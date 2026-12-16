@@ -2910,6 +2910,173 @@ describe("scenario-marks test lines", () => {
     expect(lastLine(out)).toBe("The run failed: 1 file failed after the tests ran.");
   });
 
+  // main holds `onMain`; the branch "feature" changes the scenarios to `onBranch`.
+  function branch(onMain: string, onBranch: string, commit = true): void {
+    writeScenarios(onMain);
+    initRepo();
+    git("checkout", "-q", "-b", "feature");
+    writeScenarios(onBranch);
+    if (commit) git("commit", "-q", "-am", "feature");
+  }
+
+  const groupWorks = () =>
+    canned("unit", [{ file: "pkg/a.test.ts", titles: ["group", "works"], status: "passed" }]);
+
+  it("lists the branch's own line with the wrong separator, names the runner's name and exits 1 (TOOLS-363)", () => {
+    branch(
+      scenario("001", ['pkg/a.test.ts › "group > works"']),
+      scenario("001", ['pkg/a.test.ts › "group > works"']) +
+        "\n" +
+        scenario("002", ['pkg/a.test.ts › "group › works"']),
+    );
+    const result = tool(
+      ["unit", "--", "pkg/a.test.ts"],
+      fakeEnv({ FAKE_VITEST_REPORT: groupWorks() }),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    const out = result.stdout;
+    expect(out).toContain(
+      'Test lines of this branch without a result:\nscenarios/area.md:16: [AREA-002] no result for pkg/a.test.ts › group › works\n  the runner reports: pkg/a.test.ts › "group > works"',
+    );
+    expect(out).not.toContain("Test lines from main without a result:\nscenarios");
+    expect(lastLine(out)).toBe("The run failed: 1 test line of this branch has no result.");
+  });
+
+  it("lists an inherited unmatched line apart and keeps exit 0 (TOOLS-364)", () => {
+    const stale = scenario("002", ['pkg/a.test.ts › "group > renamed long ago"']);
+    branch(
+      scenario("001", ['pkg/a.test.ts › "group > works"']) + "\n" + stale,
+      scenario("001", ['pkg/a.test.ts › "group > works"'], "not run yet") + "\n" + stale + "\n",
+    );
+    const result = tool(
+      ["unit", "--", "pkg/a.test.ts"],
+      fakeEnv({ FAKE_VITEST_REPORT: groupWorks() }),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      "Test lines from main without a result:\nscenarios/area.md:16: [AREA-002] no result for pkg/a.test.ts › group > renamed long ago",
+    );
+    expect(result.stdout).not.toContain("Test lines of this branch without a result:");
+    expect(lastLine(result.stdout)).toBe("The run passed.");
+  });
+
+  it("treats every unmatched line as inherited, and says so, when no merge base resolves", () => {
+    branch(
+      scenario("001", ['pkg/a.test.ts › "group > works"']),
+      scenario("001", ['pkg/a.test.ts › "group > works"', 'pkg/a.test.ts › "group › works"']),
+    );
+    git("branch", "-q", "-D", "main");
+    const result = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: groupWorks() }));
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      "No merge base with main resolves, so every test line counts as inherited.\nscenarios/area.md:7: [AREA-001] no result for pkg/a.test.ts › group › works",
+    );
+  });
+
+  it("counts a line that main gained during a rebase as inherited", () => {
+    const base = scenario("001", ['pkg/a.test.ts › "group > works"']);
+    const gained = scenario("002", ['pkg/a.test.ts › "group › gained on main"']);
+    branch(base, base + "\n" + scenario("003", ['pkg/a.test.ts › "group > works"']));
+    git("checkout", "-q", "main");
+    writeScenarios(base + "\n" + gained);
+    git("commit", "-q", "-am", "main gains a line");
+    git("checkout", "-q", "feature");
+    const rebase = spawnSync("git", ["rebase", "-q", "main"], { cwd: root, encoding: "utf8" });
+    // The two sides add different scenarios at the same place, so a person merges them.
+    if (rebase.status !== 0) {
+      writeScenarios(
+        base + "\n" + gained + "\n" + scenario("003", ['pkg/a.test.ts › "group > works"']),
+      );
+      git("add", ".");
+      spawnSync("git", ["-c", "core.editor=true", "rebase", "--continue"], { cwd: root });
+    }
+    const result = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: groupWorks() }));
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      "Test lines from main without a result:\nscenarios/area.md:16: [AREA-002] no result for pkg/a.test.ts › group › gained on main",
+    );
+  });
+
+  it("counts an uncommitted new line as the branch's own", () => {
+    branch(
+      scenario("001", ['pkg/a.test.ts › "group > works"']),
+      scenario("001", ['pkg/a.test.ts › "group > works"', 'pkg/a.test.ts › "group > missing"']),
+      false,
+    );
+    const result = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: groupWorks() }));
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain(
+      "Test lines of this branch without a result:\nscenarios/area.md:7: [AREA-001] no result for pkg/a.test.ts › group > missing",
+    );
+  });
+
+  it("counts an own line under a name pattern only when the pattern matches it", () => {
+    root = realpathSync(root);
+    const spec = 'e2e/tests/a.spec.mjs › "flow › ';
+    branch(
+      scenario("001", [`${spec}opens"`]),
+      scenario("001", [`${spec}opens"`, `${spec}closes"`, `${spec}opens twice"`]),
+    );
+    // Playwright leaves a test that --grep filters out of its report.
+    const report = join(root, "grep.json.canned");
+    writeFileSync(
+      report,
+      JSON.stringify({
+        config: { rootDir: join(root, "e2e", "tests") },
+        suites: [
+          {
+            title: "a.spec.mjs",
+            file: "a.spec.mjs",
+            suites: [
+              {
+                title: "flow",
+                file: "a.spec.mjs",
+                specs: [
+                  {
+                    title: "opens",
+                    file: "a.spec.mjs",
+                    tests: [{ status: "expected", results: [{ status: "passed", errors: [] }] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const result = tool(
+      ["e2e", "--", "--grep", "opens"],
+      fakeEnv({ FAKE_PLAYWRIGHT_REPORT: report }),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain("no result for e2e/tests/a.spec.mjs › flow › opens twice");
+    expect(result.stdout).not.toContain("flow › closes");
+  });
+
+  it("keeps the exit status of a red, an inconclusive and an own-line run under --dry-run", () => {
+    branch(
+      scenario("001", ['pkg/a.test.ts › "group > works"']),
+      scenario("001", ['pkg/a.test.ts › "group > works"', 'pkg/a.test.ts › "group > missing"']),
+    );
+    const before = area();
+    const own = tool(["unit", "--dry-run"], fakeEnv({ FAKE_VITEST_REPORT: groupWorks() }));
+    expect(own.status, own.stderr).toBe(1);
+    const red = tool(
+      ["unit", "--dry-run"],
+      fakeEnv({
+        FAKE_VITEST_REPORT: canned("red", [
+          { file: "pkg/a.test.ts", titles: ["group", "works"], status: "failed", message: "x" },
+        ]),
+        FAKE_VITEST_STATUS: "1",
+      }),
+    );
+    expect(red.status, red.stderr).toBe(1);
+    const broken = tool(["unit", "--dry-run"], fakeEnv({ FAKE_VITEST_STATUS: "2" }));
+    expect(broken.status, broken.stderr).toBe(3);
+    expect(area()).toBe(before);
+    expect(runLog()).not.toContain("| unit |");
+  });
+
   it("reads a Playwright spec that failed to load from the report's errors", () => {
     root = realpathSync(root);
     writeScenarios(scenario("001", ['e2e/a.spec.mjs › "flow"']));

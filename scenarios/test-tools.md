@@ -68,7 +68,8 @@ Scenario Outline: [TOOLS-362] A contributor whose run ends without a full result
 ```gherkin
 Scenario: [TOOLS-363] A contributor whose new test line joins the test's groups with the wrong separator sees the runner's name for the test
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks test lines > lists the branch's own line with the wrong separator, names the runner's name and exits 1 (TOOLS-363)"
+  # Result: not run yet
   Given a contributor's branch adds a test line that joins a Vitest test's group names with "›" instead of ">"
   When the contributor runs only that test's file through `pnpm scenario-marks`
   And the test passes
@@ -80,7 +81,8 @@ Scenario: [TOOLS-363] A contributor whose new test line joins the test's groups 
 ```gherkin
 Scenario: [TOOLS-364] A contributor whose test line was wrong before the branch sees the line listed and keeps the run's status
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks test lines > lists an inherited unmatched line apart and keeps exit 0 (TOOLS-364)"
+  # Result: not run yet
   Given the main branch holds a test line whose name no test in its file reports
   And the contributor's branch leaves that line unchanged
   When the contributor runs the line's file through `pnpm scenario-marks`
