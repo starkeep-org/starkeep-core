@@ -4,48 +4,6 @@
 
 ## Proceeding on a recommendation
 
-### F140. May the platform update bill a few KeyValueStore calls, once per existing deployment, to delete the old own-address store? — STA-409, Provisional
-
-Problem: The cloud operator of a deployment that already holds the own-address store pays for a few KeyValueStore API calls when the platform update deletes the store, though the goal allows no billed call for own addresses.
-
-Each deployment that ran STA-95's own addresses holds one store: the live deployment, the kept-up `sktest` stack, and every deployment another person updated since 2026-12-07. Deleting a store takes its own billed calls, such as a describe for the store's version tag and the delete itself. The count is a hypothesis of two to five calls, under $0.01, once per deployment; the planner confirms it. After that update, nothing calls the store's API again (requirement 2).
-
-- Option 1: The update deletes the old store and bills its few calls once. The account then holds no store, and teardown has nothing left to delete.
-- Option 2: The update drops the store from the deployment's Pulumi state without deleting it, and bills nothing. The store stays in the account with its entries and costs nothing while unused (assumption 5 of `requirements.md`). Teardown or a later cleanup still has to delete it, which bills the same calls then, and a deployment nobody tears down keeps an orphan store for good, against the project's rule that teardown leaves nothing behind.
-  The planner's count (step 3, `plan.md`, section "Upgrade of a deployment that holds the store"): 2 billed calls per deployment, $0.002. Pulumi's refresh describes the store once, and Pulumi's delete makes one call with the ETag from state and polls nothing afterwards. Each failed rerun between the refresh and the delete adds 1 call.
-
-- Recommendation: Option 1, because option 2 only defers the same calls to teardown and leaves orphan stores in accounts that are never torn down, while option 1 ends every store's calls at a known moment.
-- Scope: Provisional. Option 2 would replace the deletion step with a removal from state, one small step in the update, and drop the store from CLOUD-SETUP-380's outcome. The change waits for the answer before it merges, because the first live update spends the calls.
-
-```gherkin
-@cloud
-Scenario: [CLOUD-SETUP-380] A cloud operator whose cloud predates the change of own addresses finds the old own-address store gone after the next platform update, and every app on its address
-  # Intent: unclear F140
-  # Result: no test yet
-  # Note: The old store is the CloudFront key value store that own addresses used before STA-409, named after the deployment's prefix. The cloud operator sees it in the AWS console's list of CloudFront key value stores.
-  Given the cloud answers on "cloud.example.com", and its AWS account holds the key value store "sk1-own-addresses"
-  And "dice" answers on "dice.cloud.example.com", and "chess" answers on the shared address
-  When the cloud operator updates the platform
-  Then the AWS account no longer holds "sk1-own-addresses"
-  And "dice" still answers on "dice.cloud.example.com", and "chess" on the shared address
-  And a member who opens either app during or after the update reaches it on that address
-```
-
-Answer:
-
-### F142. May the tester run one upgrade rehearsal that bills at most 20 KeyValueStore calls ($0.02), once? — STA-409, Provisional
-
-Problem: The cloud operator's live deployment would be the first real run of the upgrade that removes the old store and carries each recent move's drain window, unless a test stack holds a store first, and creating one bills store calls.
-
-No test stack holds a store today: the `sktest` stack was torn down on 2026-12-16, and only the live deployment keeps its store. Requirement 10 assumed a kept-up `sktest` stack with a store. The rehearsal installs the current main branch's cloud data server on `sktest95` with a custom domain, installs one app, moves it once, then updates the stack with the branch and tears it down. Its store calls: the store's creation and the creation waiter's describes (about 3), the app's address write (3: a key read, a describe and a put), the move (5), the update's describe and delete (2), and the retries the installer makes while IAM propagates a grant (up to about 7 more). That totals 13 to 20 calls, $0.013 to $0.02, once.
-
-- Option 1: Run the rehearsal once, after the unit tests pass, and check CLOUD-SETUP-380 and APP-LIFE-383 on it.
-- Option 2: Run no rehearsal. Unit tests with fakes cover the upgrade, and the live update is its first real run, with a 2-call removal and the drain-window carry untested against AWS.
-- Recommendation: Option 1, because $0.02 once buys a real run of the only path that touches the live deployment's store and the members' waiting changes, while option 2 makes the live deployment the test.
-- Scope: Provisional. The rest of the work proceeds. The rehearsal itself is an action the operator approves before the agent acts (section "Permission levels" of the `development-process` skill), so the tester runs it only after the answer, and the change does not merge before the answer. Option 2 drops one test run and nothing else.
-
-Answer:
-
 ### A140. May the registry gain a nullable column for each app's last move, filled once from the edge's answers during the upgrade? — STA-409, Provisional
 
 Problem: A member whose app moved in the 30 days before the upgrade loses the drain window for the changes waiting on the old address (APP-LIFE-383), unless the move's time survives the old store's removal.
@@ -74,6 +32,48 @@ Problem: The installer must rewrite the edge functions' address map through the 
 Answer:
 
 ## Answered
+
+### F140. May the platform update bill a few KeyValueStore calls, once per existing deployment, to delete the old own-address store? — STA-409, Provisional
+
+Problem: The cloud operator of a deployment that already holds the own-address store pays for a few KeyValueStore API calls when the platform update deletes the store, though the goal allows no billed call for own addresses.
+
+Each deployment that ran STA-95's own addresses holds one store: the live deployment, the kept-up `sktest` stack, and every deployment another person updated since 2026-12-07. Deleting a store takes its own billed calls, such as a describe for the store's version tag and the delete itself. The count is a hypothesis of two to five calls, under $0.01, once per deployment; the planner confirms it. After that update, nothing calls the store's API again (requirement 2).
+
+- Option 1: The update deletes the old store and bills its few calls once. The account then holds no store, and teardown has nothing left to delete.
+- Option 2: The update drops the store from the deployment's Pulumi state without deleting it, and bills nothing. The store stays in the account with its entries and costs nothing while unused (assumption 5 of `requirements.md`). Teardown or a later cleanup still has to delete it, which bills the same calls then, and a deployment nobody tears down keeps an orphan store for good, against the project's rule that teardown leaves nothing behind.
+  The planner's count (step 3, `plan.md`, section "Upgrade of a deployment that holds the store"): 2 billed calls per deployment, $0.002. Pulumi's refresh describes the store once, and Pulumi's delete makes one call with the ETag from state and polls nothing afterwards. Each failed rerun between the refresh and the delete adds 1 call.
+
+- Recommendation: Option 1, because option 2 only defers the same calls to teardown and leaves orphan stores in accounts that are never torn down, while option 1 ends every store's calls at a known moment.
+- Scope: Provisional. Option 2 would replace the deletion step with a removal from state, one small step in the update, and drop the store from CLOUD-SETUP-380's outcome. The change waits for the answer before it merges, because the first live update spends the calls.
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-380] A cloud operator whose cloud predates the change of own addresses finds the old own-address store gone after the next platform update, and every app on its address
+  # Intent: unclear F140
+  # Result: no test yet
+  # Note: The old store is the CloudFront key value store that own addresses used before STA-409, named after the deployment's prefix. The cloud operator sees it in the AWS console's list of CloudFront key value stores.
+  Given the cloud answers on "cloud.example.com", and its AWS account holds the key value store "sk1-own-addresses"
+  And "dice" answers on "dice.cloud.example.com", and "chess" answers on the shared address
+  When the cloud operator updates the platform
+  Then the AWS account no longer holds "sk1-own-addresses"
+  And "dice" still answers on "dice.cloud.example.com", and "chess" on the shared address
+  And a member who opens either app during or after the update reaches it on that address
+```
+
+Answer: "That is fine. A one time bill of a fraction of a cent is fine." (owner, 2026-12-16, in chat to the coordinator)
+
+### F142. May the tester run one upgrade rehearsal that bills at most 20 KeyValueStore calls ($0.02), once? — STA-409, Provisional
+
+Problem: The cloud operator's live deployment would be the first real run of the upgrade that removes the old store and carries each recent move's drain window, unless a test stack holds a store first, and creating one bills store calls.
+
+No test stack holds a store today: the `sktest` stack was torn down on 2026-12-16, and only the live deployment keeps its store. Requirement 10 assumed a kept-up `sktest` stack with a store. The rehearsal installs the current main branch's cloud data server on `sktest95` with a custom domain, installs one app, moves it once, then updates the stack with the branch and tears it down. Its store calls: the store's creation and the creation waiter's describes (about 3), the app's address write (3: a key read, a describe and a put), the move (5), the update's describe and delete (2), and the retries the installer makes while IAM propagates a grant (up to about 7 more). That totals 13 to 20 calls, $0.013 to $0.02, once.
+
+- Option 1: Run the rehearsal once, after the unit tests pass, and check CLOUD-SETUP-380 and APP-LIFE-383 on it.
+- Option 2: Run no rehearsal. Unit tests with fakes cover the upgrade, and the live update is its first real run, with a 2-call removal and the drain-window carry untested against AWS.
+- Recommendation: Option 1, because $0.02 once buys a real run of the only path that touches the live deployment's store and the members' waiting changes, while option 2 makes the live deployment the test.
+- Scope: Provisional. The rest of the work proceeds. The rehearsal itself is an action the operator approves before the agent acts (section "Permission levels" of the `development-process` skill), so the tester runs it only after the answer, and the change does not merge before the answer. Option 2 drops one test run and nothing else.
+
+Answer: "Also fine. Go ahead" (owner, 2026-12-16, in chat to the coordinator)
 
 ### F143. Should the update read the edge's deployed code to skip the carry on an edge without the address route? — STA-409, Provisional
 
