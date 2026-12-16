@@ -3270,7 +3270,7 @@ Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for a
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > refuses an app that follows the default or asks for the shared address, before anything deploys"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the edge's room for the web apps > refuses the deploy before it changes anything when the web apps leave no room for their moves"
   # Test: packages/admin-installer/__tests__/edge-address-map.test.ts › "the room for web apps (F141, APP-LIFE-385) > keeps room for every map the apps can reach: on either address, each moved now"
-  # Result: not run yet
+  # Result: passing since 2026-12-16 (unit, f1ee0bef)
   # Note: The edge keeps the address map inside its functions, which CloudFront caps at 10 KB (STA-409). Every web app takes room on either address, and keeps room for a move, so a later move or platform update never runs out. The room holds at least 23 apps when every id has 63 characters, and about 110 with 8-character ids.
   Given the cloud answers on "cloud.example.com", and its edge holds no room for another web app
   When the cloud operator installs "dice", with or without choosing an address
@@ -3323,7 +3323,7 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default to the shared address after a domain removal, and keeps chosen ones (APP-LIFE-295)"
-  # Result: not run yet
+  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-95
   # Defect: STA-95. After a removal, "notes" moves to the shared address with "dice".
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
   And this computer holds the folders of "dice" and "notes" at the commits the cloud runs, built on @starkeep/app-client 0.16.0 or later

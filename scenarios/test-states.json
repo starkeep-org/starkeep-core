@@ -3875,10 +3875,10 @@
     "commit": "4003f7fc",
     "date": "2026-12-10"
   },
-  "packages/admin-installer/__tests__/edge-address-map.test.ts › the room for own addresses (F141, APP-LIFE-385) > fits 23 apps with 63-character ids that all moved this month": {
+  "packages/admin-installer/__tests__/edge-address-map.test.ts › the room for web apps (F141, APP-LIFE-385) > keeps room for every map the apps can reach: on either address, each moved now": {
     "status": "passing",
     "tier": "unit",
-    "commit": "07f49fa5",
+    "commit": "f1ee0bef",
     "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/edge-router.test.ts › a moved app > keeps the cookies of the drain's two requests on a main address inside the window": {
@@ -4289,10 +4289,16 @@
     "commit": "063b120a",
     "date": "2026-12-13"
   },
-  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > installs an app that follows the default on the shared address, and says why": {
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > refuses an app that follows the default or asks for the shared address, before anything deploys": {
     "status": "passing",
     "tier": "unit",
-    "commit": "07f49fa5",
+    "commit": "f1ee0bef",
+    "date": "2026-12-16"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > refuses an asked-for own address before anything deploys": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f1ee0bef",
     "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)": {
@@ -4399,10 +4405,22 @@
     "commit": "de21dcd4",
     "date": "2026-12-16"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the edge's room for the web apps > refuses the deploy before it changes anything when the web apps leave no room for their moves": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f1ee0bef",
+    "date": "2026-12-16"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)": {
     "status": "passing",
     "tier": "unit",
     "commit": "07f49fa5",
+    "date": "2026-12-16"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > keeps the open drain windows through a first install that stops before the registry's upgrade, and records them at the second (APP-LIFE-383)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "f1ee0bef",
     "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > stops before the deploy when the edge does not answer, and keeps the store in the config": {
@@ -4573,12 +4591,6 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
-  },
-  "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > refuses a move to an own address when the edge's map has no room, and changes nothing": {
-    "status": "passing",
-    "tier": "unit",
-    "commit": "07f49fa5",
-    "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > refuses an own address for a site-only app, and writes nothing (SITES-039)": {
     "status": "passing",
