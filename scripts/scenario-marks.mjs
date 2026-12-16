@@ -41,7 +41,7 @@
 // at the reported location or else by the test's title. An expected failure that passes
 // fails the run, and gets a plain failing mark, so a fixed defect shows.
 
-import { execSync, spawnSync } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -334,18 +334,31 @@ function browserPlan(args, reportDir) {
   };
 }
 
-function runPlan(p) {
+// Runs one step and resolves with its exit status, or with the signal that stopped it. An
+// asynchronous spawn keeps the tool's own signal handlers running while the step runs.
+function runStep(step) {
+  return new Promise((done) => {
+    const child = spawn(step.argv[0], step.argv.slice(1), {
+      cwd: step.cwd ?? ROOT,
+      env: { ...process.env, ...step.env },
+      stdio: "inherit",
+    });
+    child.on("error", (error) => {
+      console.error(error.message);
+      done({ code: 2, signal: null });
+    });
+    child.on("exit", (code, signal) => done({ code, signal }));
+  });
+}
+
+async function runPlan(p) {
   p.clear();
   let status = 0;
   const silent = [];
   for (const step of p.steps) {
     console.log(`$ ${shellJoin(step.argv)}`);
-    const run = spawnSync(step.argv[0], step.argv.slice(1), {
-      cwd: ROOT,
-      env: { ...process.env, ...step.env },
-      stdio: "inherit",
-    });
-    const code = run.status ?? 2;
+    const { code: exit, signal } = await runStep(step);
+    const code = exit ?? 2;
     if (step.build && code !== 0) throw new Error(`The build exited ${code}.`);
     // Exit 1 means failing tests; anything higher means the run itself broke.
     status = Math.max(status, code);
@@ -745,11 +758,12 @@ const MAIN_REFS = ["refs/heads/main", "refs/remotes/*/main"];
 // names the newest alone, and a ref that shares no history adds nothing. When git cannot
 // resolve the run's commit or a merge base, as outside a repository or in a shallow clone,
 // or when the main refs' merge bases diverge, nothing counts as the branch's own.
-function rebaseCheck(head) {
-  const git = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" });
-  const none = { onBranch: () => true, ownMark: () => false, ownState: () => false };
-  const refs = git("for-each-ref", "--format=%(refname)^{commit}", ...MAIN_REFS);
-  if (refs.status !== 0) return none;
+const gitSync = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" });
+
+// The newest merge base of `head` with every main ref, or null when none resolves.
+function mergeBase(head) {
+  const refs = gitSync("for-each-ref", "--format=%(refname)^{commit}", ...MAIN_REFS);
+  if (refs.status !== 0) return null;
   // A ref that names no commit, such as a tree or a missing object, would fail the whole
   // `merge-base` call, so only the commits the refs name go to it.
   const commits = spawnSync("git", ["cat-file", "--batch-check=%(objectname)"], {
@@ -759,15 +773,23 @@ function rebaseCheck(head) {
   });
   const mains =
     commits.status === 0 ? commits.stdout.split("\n").filter((l) => /^[0-9a-f]+$/.test(l)) : [];
-  if (mains.length === 0) return none;
-  const found = git("merge-base", "--all", head, ...mains);
+  if (mains.length === 0) return null;
+  const found = gitSync("merge-base", "--all", head, ...mains);
   const bases = found.status === 0 ? found.stdout.split("\n").filter(Boolean) : [];
-  if (bases.length !== 1) return none;
-  const base = bases[0];
-  const atBase = (file) => {
-    const r = git("show", `${base}:${relative(ROOT, file).split("\\").join("/")}`);
-    return r.status === 0 ? r.stdout : null;
-  };
+  return bases.length === 1 ? bases[0] : null;
+}
+
+// A file's text at `commit`, or null when the commit does not hold the file.
+function fileAt(commit, file) {
+  const r = gitSync("show", `${commit}:${relative(ROOT, file).split("\\").join("/")}`);
+  return r.status === 0 ? r.stdout : null;
+}
+
+function rebaseCheck(head, base = mergeBase(head)) {
+  const git = gitSync;
+  const none = { onBranch: () => true, ownMark: () => false, ownState: () => false };
+  if (!base) return none;
+  const atBase = (file) => fileAt(base, file);
   const baseMarks = new Map();
   const baseStates = JSON.parse(atBase(STATES) ?? "{}");
   const known = new Map();
@@ -849,8 +871,26 @@ function help() {
 
 const git = (args) => execSync(`git ${args}`, { cwd: ROOT }).toString().trim();
 
-function main() {
+// --dry-run, which main() sets before any row is written.
+const options = { dryRun: false };
+
+// The local date, as the person who ran the tests reads it.
+function localDate() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+// Appends one row to the run log. Every row of every kind goes through this function, so the
+// run log's file and format live in one place.
+function appendRunLogRow({ tier, commit, command, conclusive, summary }) {
+  const cell = command.replace(/\|/g, "\\|");
+  const row = `| ${localDate()} | ${commit} | ${tier} | \`${cell}\` | ${conclusive} | ${summary} |\n`;
+  if (!options.dryRun) appendFileSync(RUN_LOG, row);
+}
+
+async function main() {
   const args = parseArgs(process.argv.slice(2));
+  options.dryRun = args.dryRun;
   if (args.help || !args.tier) {
     console.log(help());
     return args.help ? 0 : 2;
@@ -890,7 +930,7 @@ function main() {
     command = p.command;
     const record = { commit, command, startedAt: new Date().toISOString(), reports: [] };
     if (!args.dryRun) writeRecord(args.tier, record);
-    const run = runPlan(p);
+    const run = await runPlan(p);
     reports = run.reports;
     runStatus = run.status;
     silent = run.silent;
@@ -949,15 +989,10 @@ function main() {
     : { results: new Map(), files: new Set() };
   const counts = { pass: 0, fail: 0, skip: 0 };
   for (const r of results.values()) counts[r.status]++;
-  // The local date, as the person who ran the tests reads it.
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const today = localDate();
   const summary = `${counts.pass}/${counts.fail}/${counts.skip}`;
-  const log = (conclusive) => {
-    const cell = command.replace(/\|/g, "\\|");
-    const row = `| ${today} | ${commit} | ${args.tier} | \`${cell}\` | ${conclusive} | ${summary} |\n`;
-    if (!args.dryRun) appendFileSync(RUN_LOG, row);
-  };
+  const log = (conclusive) =>
+    appendRunLogRow({ tier: args.tier, commit, command, conclusive, summary });
 
   if (args.inconclusive) {
     log(`no: ${args.inconclusive}`);
@@ -1097,7 +1132,7 @@ function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
-    process.exitCode = main();
+    process.exitCode = await main();
   } catch (error) {
     console.error(error.message);
     process.exitCode = 2;
