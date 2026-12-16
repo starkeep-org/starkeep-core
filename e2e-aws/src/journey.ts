@@ -22,7 +22,7 @@
  * journey against the real application.
  */
 
-import { describe, it, expect, afterAll, afterEach, beforeAll, onTestFailed } from "vitest";
+import { describe, it, expect, afterAll, beforeAll, onTestFailed } from "vitest";
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -64,7 +64,7 @@ import {
 import { appSyncableTableName, sqliteCompiler } from "@starkeep/storage-sqlite";
 import { AWS_TESTS_ENABLED, STACK_PREFIX, REGION, TEARDOWN } from "./env.js";
 import { refuseUnlessDisposable } from "./disposable-stack.js";
-import { recordStepFailure, stepFailedRun, type FailedAssertion } from "./failure-record.js";
+import { recordStepFailure, trackRunOutcome, type FailedAssertion } from "./failure-record.js";
 import {
   E2E_DEPLOYMENT_NAME,
   ensureBootstrapStack,
@@ -948,13 +948,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       // Teardown runs only on a fully green journey. A failed step leaves the
       // real cloud resources up so they can be inspected; the disposable stack is
       // idempotent, so the next run reuses (and eventually tears down) it. `bail:
-      // 1` stops at the first failure, and this afterEach still fires for that
-      // failing test, so `anyFailed` is set before afterAll decides.
-      let anyFailed = false;
+      // 1` stops at the first failure, and the helper's afterEach still fires for
+      // that failing test, so the outcome is set before afterAll decides.
+      const outcome = trackRunOutcome();
       let holdsPrefix = false;
-      afterEach((ctx) => {
-        if (stepFailedRun(ctx.task)) anyFailed = true;
-      });
 
       // The run dir persists between runs so a kept-up cloud stack can be reused
       // (config.json) and its admin user re-signed-in (admin.json) — but the
@@ -963,13 +960,13 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       // the two failure modes this prevents (stale schema; a stale sign-in
       // starting sync before the sign-in step does).
       beforeAll(async () => {
-        // A throw in here skips every test, so no `afterEach` fires and
-        // `anyFailed` would stay false — and afterAll would tear the stack down
+        // A throw in here skips every test, so no `afterEach` fires and the
+        // outcome would stay passing — and afterAll would tear the stack down
         // on a run that tested nothing. The suite promises that a failed run
         // leaves the cloud up for debugging; a run that failed before it
         // started is still a failed run.
         console.log(`[e2e-aws] journey for ${app.appId} on stack prefix ${STACK_PREFIX}`);
-        anyFailed = true;
+        outcome.markFailed();
         // A live deployment's prefix stops the run here, before any AWS call
         // and before the run lock. `holdsPrefix` stays false, so the afterAll
         // tears nothing down.
@@ -1012,7 +1009,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         resetLocalNodeState(paths);
         // Everything above succeeded, so the run is back to being judged by its
         // tests.
-        anyFailed = false;
+        outcome.clearFailed();
       });
 
       // The teardown may take most of an hour (`TEARDOWN_TIMEOUT_MS`), so the
@@ -1033,7 +1030,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // journey, nor run on while a teardown deletes what it works on.
         await stopLiveCliProcesses();
         await lds?.stop();
-        if (anyFailed) {
+        if (outcome.failed) {
           console.log(
             "[e2e-aws] journey failed — leaving cloud resources up for debugging. " +
               "To tear down by hand, preview the teardown, then run it without --dry-run: " +
@@ -1045,8 +1042,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           console.log("[e2e-aws] STARKEEP_AWS_TEARDOWN=none — leaving cloud resources up");
           return;
         }
-        if (TEARDOWN === "apps") await runTeardownScript("teardown-cloud-data-server.sh", paths);
-        if (TEARDOWN === "all") await runTeardownScript("teardown-bootstrap.sh", paths);
+        const script = outcome.teardownScript(TEARDOWN);
+        if (script) await runTeardownScript(script, paths);
       }
 
       it("bootstrap stack: create if missing, verify outputs", async () => {
