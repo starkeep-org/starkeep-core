@@ -4089,7 +4089,7 @@ Scenario Outline: [CLOUD-SETUP-372] A cloud operator whose cloud test run fails 
 Scenario: [CLOUD-SETUP-373] A cloud operator puts a test stack on release 1 for the upgrade suite without running release 1's whole journey
   # Intent: confirmed
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > puts a disposable stack on release 1 with release 1's own code and says it is ready (CLOUD-SETUP-373)"
-  # Result: not run yet
+  # Result: passing since 2026-12-15 (unit, 8772b65b)
   # Coverage: partial. The unit test drives the preparation with fakes for release 1's code and for AWS. Only a cloud run shows release 1's code on a real stack, and the upgrade suite's first step passing after it.
   # Note: The upgrade suite (`e2e-aws/src/common-data-upgrade.test.ts`) needs a stack that release 1's own code set up. Release 1's whole journey takes about half an hour, and a late failure in it leaves unclear whether the stack can still serve the upgrade. The upgrade suite already continues a stopped run on the same stack, so the preparation adds no second way to continue.
   Given STARKEEP_AWS_RELEASE_1_DIR names an installed and built checkout of release 1
@@ -4108,7 +4108,7 @@ Scenario: [CLOUD-SETUP-374] A cloud operator whose stack cannot serve the upgrad
   # Intent: confirmed
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > installs nothing over a later cloud and names the failed condition (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > names the condition that still fails after the installs, and leaves the stack up (CLOUD-SETUP-374)"
-  # Result: not run yet
+  # Result: passing since 2026-12-15 (unit, 8772b65b)
   # Coverage: partial. The unit tests drive the preparation with fakes for the cloud's answers. Only a cloud run on a stack that a later release upgraded shows the real reads.
   Given STARKEEP_AWS_RELEASE_1_DIR names an installed and built checkout of release 1
   And the disposable test stack holds a cloud that a later release has already upgraded
