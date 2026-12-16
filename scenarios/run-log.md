@@ -319,3 +319,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-16 | 73515c11 | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | yes | 1183/0/0 |
 | 2026-12-16 | 73515c11 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | no: markers off, no mark changed | 6772/40/0 |
 | 2026-12-16 | 73515c11 | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | no: markers off, no mark changed | 1169/14/0 |
+| 2026-12-16 | 7f4ea007 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2` | yes | 577/0/0 |

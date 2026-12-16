@@ -10,9 +10,9 @@
 - Next: 8 Ready to merge
 - Blocked by: —
 - PR: core #295; apps #98
-- Heads: core this commit on chore/sta-397-test-outcomes; apps the commit that names core #295 on chore/sta-397-test-outcomes
+- Heads: core this commit on chore/sta-397-test-outcomes; apps the commit that logs the unit run of the known-failure count fix on chore/sta-397-test-outcomes
 - IDs: 360…369, F120…129, A120…129, Q121…125, apps Q122…126
-- Updated: 2026-12-16 01:28
+- Updated: 2026-12-16 02:10
 
 ## Request
 
