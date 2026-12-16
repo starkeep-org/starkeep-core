@@ -4050,7 +4050,7 @@ Scenario: [CLOUD-SETUP-374] A cloud operator whose stack cannot serve the upgrad
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > installs nothing over a later cloud and names the failed condition (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > names the condition that still fails after the installs, and leaves the stack up (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > installs nothing over a later bootstrap stack whose saved configuration was lost (CLOUD-SETUP-374)"
-  # Result: not run yet
+  # Result: passing since 2026-12-15 (unit, 67c122e0)
   # Coverage: partial. The unit tests drive the preparation with fakes for the cloud's answers. Only a cloud run on a stack that a later release upgraded shows the real reads.
   Given STARKEEP_AWS_RELEASE_1_DIR names an installed and built checkout of release 1
   And the disposable test stack holds a cloud that a later release has already upgraded

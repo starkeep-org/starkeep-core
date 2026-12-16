@@ -151,3 +151,19 @@
 - Choice: nothing, because a typo in a setting must never delete more than the operator asked for, and a kept stack costs only a teardown by hand.
 - Cost to reverse: low, one condition.
 - Tags: test-harness
+
+### STA-398 · step 5 · 2026-12-15
+
+- Question: How does the release 1 preparation keep from rewriting a later bootstrap stack whose saved configuration was lost (review 1, R2)?
+- Alternatives: refuse when a bootstrap stack exists and the saved configuration names no gateway, as the review recommends; refuse when the bootstrap stack reports a `BootstrapVersion` output, which release 1's template never writes (`git grep BootstrapVersion 391985a6 -- packages/aws-bootstrap/src` finds nothing); probe for a later cloud data server.
+- Choice: refuse on a reported version, because it names the later stack itself. The review's rule would also refuse release 1's own bootstrap stack after a preparation that stopped before the cloud data server saved its gateway, and after an `apps` teardown, which strips `apiGatewayUrl` from the saved configuration (`scripts/teardown-cloud-data-server.sh`, step 9), so a rerun would need a full teardown. A later stack whose bootstrap an upgrade moved to version 1 reports its version too, so it refuses as well.
+- Cost to reverse: low, one condition.
+- Tags: cloud, test-harness
+
+### STA-398 · step 5 · 2026-12-15
+
+- Question: Where does the teardown setting for a value that names no setting get decided (review 1, R1)?
+- Alternatives: parse `STARKEEP_AWS_TEARDOWN` once in `env.ts` and read an unknown value as `none` with a warning, as the review recommends; explicit maps at each site; narrower decision wording.
+- Choice: the review's recommendation, through `parseTeardownSetting` in `e2e-aws/src/teardown-setting.ts`, which `env.ts` calls, so `TEARDOWN` holds a checked value for every suite and command. An empty value counts as unset (`all`).
+- Cost to reverse: low, one function.
+- Tags: cloud, test-harness
