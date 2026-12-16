@@ -30,6 +30,8 @@ describe("the preparation of a stack on release 1", () => {
   let stateDir: string;
   /** What the fake cloud answers to the checks of release 1's layout. */
   let cloud: { version: number; ledger: string[] };
+  /** The bootstrap stack the fake account holds: none, or one with its reported version. */
+  let bootstrap: { version: string | undefined } | undefined;
   let calls: string[];
   let lockHeldDuringBootstrap: boolean | undefined;
   let printed: () => string;
@@ -47,6 +49,7 @@ describe("the preparation of a stack on release 1", () => {
     vi.stubEnv("HOME", join(dir, "home"));
     vi.stubEnv("STARKEEP_DIR", undefined);
     cloud = { version: 1, ledger: ["0001_baseline"] };
+    bootstrap = undefined;
     calls = [];
     lockHeldDuringBootstrap = undefined;
     vi.clearAllMocks();
@@ -63,6 +66,10 @@ describe("the preparation of a stack on release 1", () => {
   });
 
   const deps = {
+    readBootstrapStack: (async () => {
+      calls.push("read the bootstrap stack");
+      return bootstrap && { outputs: { userPoolId: `${REGION}_unit` }, version: bootstrap.version };
+    }) as never,
     loadRelease1Bootstrap: async (checkout: string) => {
       calls.push(`load ${checkout}`);
       return async (options: { stackPrefix: string; region: string }) => {
@@ -134,7 +141,7 @@ describe("the preparation of a stack on release 1", () => {
   it("puts a disposable stack on release 1 with release 1's own code and says it is ready (CLOUD-SETUP-373)", async () => {
     expect(await prepare()).toBe(0);
 
-    expect(calls).toEqual(installs());
+    expect(calls).toEqual(["read the bootstrap stack", ...installs()]);
     expect(lockHeldDuringBootstrap).toBe(true);
     expect(readConfig(paths())?.appParentDirs).toEqual([join(release1, "test-apps")]);
     expect(printed()).toContain(
@@ -149,7 +156,7 @@ describe("the preparation of a stack on release 1", () => {
 
     expect(await prepare()).toBe(1);
 
-    expect(calls).toEqual(["check release 1's layout"]);
+    expect(calls).toEqual(["read the bootstrap stack", "check release 1's layout"]);
     expect(printed()).toContain("The cloud answers sync protocol version 2, not 1.");
     expect(printed()).toContain(
       "The migration ledger holds 0001_baseline, 0002_common_data, not 0001_baseline alone.",
@@ -165,7 +172,7 @@ describe("the preparation of a stack on release 1", () => {
 
     expect(await prepare()).toBe(1);
 
-    expect(calls).toEqual(installs());
+    expect(calls).toEqual(["read the bootstrap stack", ...installs()]);
     expect(printed()).toContain("the stack stays up");
     expect(printed()).toContain("not 0001_baseline alone.");
     expect(printed()).not.toContain("ready for the upgrade suite");
@@ -173,10 +180,36 @@ describe("the preparation of a stack on release 1", () => {
 
   it("succeeds again on a stack already on release 1's layout, and installs again", async () => {
     savedCloud();
+    bootstrap = { version: undefined };
 
     expect(await prepare()).toBe(0);
 
-    expect(calls).toEqual(["check release 1's layout", ...installs()]);
+    expect(calls).toEqual(["read the bootstrap stack", "check release 1's layout", ...installs()]);
+  });
+
+  it("installs nothing over a later bootstrap stack whose saved configuration was lost (CLOUD-SETUP-374)", async () => {
+    // A later release's template reports its version; release 1's reports none.
+    bootstrap = { version: "2" };
+
+    expect(await prepare()).toBe(1);
+
+    expect(calls).toEqual(["read the bootstrap stack"]);
+    expect(printed()).toContain(
+      `${PREFIX}'s bootstrap stack reports version 2, and release 1's template reports none.`,
+    );
+    expect(printed()).toContain(
+      `STARKEEP_DIR=${join(stateDir, PREFIX)} scripts/teardown-bootstrap.sh --dry-run --prefix ${PREFIX} --region ${REGION}`,
+    );
+    expect(existsSync(lockFile())).toBe(false);
+  });
+
+  it("goes on over release 1's own bootstrap stack when the saved configuration names no cloud", async () => {
+    // A preparation that stopped before the cloud data server saved its gateway.
+    bootstrap = { version: undefined };
+
+    expect(await prepare()).toBe(0);
+
+    expect(calls).toEqual(["read the bootstrap stack", ...installs()]);
   });
 
   it("refuses a stack that is not disposable before the lock and before any call", async () => {
