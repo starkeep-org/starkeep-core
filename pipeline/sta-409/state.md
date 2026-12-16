@@ -6,7 +6,7 @@
 - Ticket: STA-409
 - Size: normal
 - Order: 1
-- Step: 4 Implementation (in progress: plan steps 1 to 4 committed)
+- Step: 4 Implementation (in progress: plan steps 1 to 5 committed)
 - Next: 4 Implementation by `plan.md`, steps 1 to 10. F140, F141, F142 and A140 are Provisional and A141 is Merge-safe; work proceeds on each recommendation. The F142 rehearsal runs only after the owner approves it. The release needs `starkeep update --all --bootstrap` (operator channel). Assumption 9 of `plan.md` (publish-to-`Deployed` delay) is open: the step 3 probe was refused by Claude Code's auto mode, so the tier-3 run measures it.
 - Blocked by: —
 - PR: —

@@ -31,12 +31,13 @@ import {
   HOST_MODE_HEADER,
   appAssetHostFunctionCode,
   edgeRouterFunctionCode,
-  type AddressMap,
   mainAddressOnlyFunctionCode,
   commonDataFilePathFunctionCode,
   sitePathsFunctionCode,
 } from "./edge-functions";
 import { SITE_HEADERS_FUNCTION_CODE } from "./site-headers-function";
+import { buildAddressMap, nowInSeconds } from "../edge-address-map";
+import type { OwnAddressRow } from "../registry";
 import * as pulumi from "@pulumi/pulumi";
 import * as tls from "@pulumi/tls";
 import {
@@ -192,11 +193,13 @@ export interface CloudDataServerProgramContext {
    */
   customDomain?: CloudDataServerCustomDomain;
   /**
-   * The edge's address map, which the installer builds from the registry
-   * before Pulumi runs (`edge-address-map.ts`). Absent, as on a first
-   * install, no app has an entry.
+   * The installed web apps' addresses and last moves, which the installer
+   * reads from the registry before Pulumi runs. The program builds the
+   * edge's address map from them for the domain it attaches
+   * (`edge-address-map.ts`). Absent, as on a first install, no app has an
+   * entry.
    */
-  ownAddressMap?: AddressMap;
+  ownAddressRows?: readonly OwnAddressRow[];
   /**
    * Whether the deployment keeps the legacy cost and usage report (STA-148).
    * On, the program declares the report definition, the billing bucket and
@@ -1411,18 +1414,17 @@ export function buildCloudDataServerProgram(
         ? attached.name
         : "";
     const edgeOpts = { ownAddressDomain };
-    // The address map, from the registry (edge-address-map.ts).
-    const ownAddressMap: AddressMap = ctx.ownAddressMap ?? { own: [], shared: [], moved: {} };
-
-    // The own-address map: `app:<appId>` → the app's own host. Each app's
-    // compute stack writes its own entry (pulumi-program.ts), so an install
-    // changes no function. Teardown deletes the store by name, after the
-    // functions that read it; the name MUST stay in step with
-    // OWN_ADDRESS_STORE_NAME in scripts/teardown-cloud-data-server.sh.
-    const ownAddressStore = new aws.cloudfront.KeyValueStore("own-addresses", {
-      name: `${ctx.stackPrefix}-own-addresses`,
-      comment: "Maps each app with an own address to its host. Written by app installs.",
-    });
+    // The address map, from the registry (edge-address-map.ts). Installs and
+    // address changes rewrite its line in the live functions between
+    // platform updates (edge-address-publish.ts); this build starts from the
+    // same registry, so it never takes an address back. A stack from before
+    // STA-409 held a KeyValueStore here, which this update deletes after the
+    // functions drop their association (CLOUD-SETUP-380).
+    const ownAddressMap = buildAddressMap(
+      ctx.ownAddressRows ?? [],
+      ownAddressDomain,
+      nowInSeconds(),
+    );
 
     // The default behavior's function. Its name predates the host rules and
     // stays, so an update changes the function in place.
@@ -1431,7 +1433,6 @@ export function buildCloudDataServerProgram(
       runtime: "cloudfront-js-2.0",
       comment: "Host rules, the origin's trusted headers, and the signed-out redirect.",
       publish: true,
-      keyValueStoreAssociations: [ownAddressStore.arn],
       code: edgeRouterFunctionCode(ownAddressMap, edgeOpts),
     });
 
@@ -1443,7 +1444,6 @@ export function buildCloudDataServerProgram(
       runtime: "cloudfront-js-2.0",
       comment: "Serves an own address only its own app's build files.",
       publish: true,
-      keyValueStoreAssociations: [ownAddressStore.arn],
       code: appAssetHostFunctionCode(ownAddressMap, edgeOpts),
     });
 
@@ -2171,9 +2171,10 @@ export function buildCloudDataServerProgram(
       cloudfrontDomain: distribution.domainName,
       // The Route53-mode certificate, which the installer's cleanup must keep.
       customDomainCertificateArn,
-      // The own-address store, which app installs write their entries into,
-      // and the domain whose subdomains are own addresses ("" for none).
-      ownAddressStoreArn: ownAddressStore.arn,
+      // The distribution whose two functions carry the address map, which
+      // app installs rewrite and wait on, and the domain whose subdomains are
+      // own addresses ("" for none).
+      distributionId: distribution.id,
       ownAddressDomain,
       cloudfrontSigningPrivateKey: signingKey.privateKeyPem,
       authorizerId: authorizer.id,
