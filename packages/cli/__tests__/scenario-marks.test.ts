@@ -56,6 +56,7 @@ type Result = {
   status: "passed" | "failed" | "skipped";
   message?: string;
   location?: { line: number; column: number };
+  meta?: Record<string, unknown>;
 };
 
 function vitestReport(name: string, results: Result[]): string {
@@ -70,6 +71,7 @@ function vitestReport(name: string, results: Result[]): string {
         status: r.status,
         failureMessages: r.message ? [r.message] : [],
         ...(r.location ? { location: r.location } : {}),
+        ...(r.meta ? { meta: r.meta } : {}),
       })),
     })),
   };
@@ -78,7 +80,14 @@ function vitestReport(name: string, results: Result[]): string {
   return path;
 }
 
-function marks(tier: string, reports: string[], commit: string, ...extra: string[]) {
+// Runs the tool on saved reports and expects the exit status `status`.
+function marksExit(
+  status: number,
+  tier: string,
+  reports: string[],
+  commit: string,
+  ...extra: string[]
+) {
   const result = spawnSync(
     process.execPath,
     [
@@ -95,9 +104,12 @@ function marks(tier: string, reports: string[], commit: string, ...extra: string
     ],
     { encoding: "utf8" },
   );
-  expect(result.status, result.stderr).toBe(0);
+  expect(result.status, result.stderr).toBe(status);
   return result.stdout;
 }
+
+const marks = (tier: string, reports: string[], commit: string, ...extra: string[]) =>
+  marksExit(0, tier, reports, commit, ...extra);
 
 const area = () => readFileSync(join(root, "scenarios", "area.md"), "utf8");
 const runLog = () => readFileSync(join(root, "scenarios", "run-log.md"), "utf8");
@@ -152,7 +164,7 @@ describe("scenario-marks", () => {
         message: "AssertionError: expected 1 to be 2\n    at stack",
       },
     ]);
-    marks("unit", [report], "abc1234");
+    marksExit(1, "unit", [report], "abc1234");
     expect(area()).toContain(
       `# Result: failing since ${today()} (unit, abc1234): test 2 fails: AssertionError: expected 1 to be 2`,
     );
@@ -194,7 +206,8 @@ describe("scenario-marks", () => {
         'e2e-aws/src/journey.test.ts › "journey > cloud part"',
       ]),
     );
-    marks(
+    marksExit(
+      1,
       "aws",
       [
         vitestReport("aws", [
@@ -248,7 +261,8 @@ describe("scenario-marks", () => {
         "\n" +
         strip(scenario("002", ['pkg/a.test.ts › "two"'])),
     );
-    marks(
+    marksExit(
+      1,
       "unit",
       [
         vitestReport("unit", [
@@ -759,7 +773,8 @@ describe("scenario-marks reads what ran", () => {
         'e2e-aws/src/journey.test.ts › "cloud part"',
       ]),
     );
-    marks(
+    marksExit(
+      1,
       "unit",
       [
         vitestReport("unit", [
@@ -1373,7 +1388,8 @@ describe("scenario-marks merge driver", () => {
     rmSync(join(root, "unit.json"));
     git("commit", "-q", "-am", "feature run");
     git("checkout", "-q", "main");
-    marks(
+    marksExit(
+      1,
       "aws",
       [
         vitestReport("aws", [
@@ -1958,7 +1974,7 @@ describe("scenario-marks after a rebase", () => {
       { file: "pkg/a.test.ts", titles: ["works"], status: "passed" },
       { file: "pkg/a.test.ts", titles: ["fails"], status: "failed", message: "boom" },
     ]);
-    const out = marks("unit", [report], head);
+    const out = marksExit(1, "unit", [report], head);
     expect(area()).toContain(`# Result: ${failing(2)}`);
     expect(out).toContain("0 marks changed");
   });
@@ -2156,7 +2172,7 @@ describe("repaired", () => {
     const env = fakeEnv({ FAKE_VITEST_CLI: VITEST, FAKE_VITEST_DIR: join(root, "pkg") });
     writeFileSync(join(root, "bin", "pnpm"), VITEST_PNPM);
     const result = tool(["unit"], env);
-    expect(result.status, result.stderr).toBe(0);
+    expect(result.status, result.stderr).toBe(1);
     const head = git("rev-parse", "--short", "HEAD");
     expect(area()).toContain(
       `# Result: failing since ${today()} (unit, ${head}): fails as expected, STA-7`,
@@ -2226,7 +2242,7 @@ test.describe("flow", () => {
     });
     writeFileSync(join(root, "bin", "pnpm"), PLAYWRIGHT_PNPM);
     const result = tool(["example-app-e2e"], env);
-    expect(result.status, result.stderr).toBe(0);
+    expect(result.status, result.stderr).toBe(1);
     const head = git("rev-parse", "--short", "HEAD");
     expect(area()).toContain(
       `# Result: failing since ${today()} (example-app-e2e, ${head}): fails as expected, STA-7`,
@@ -2266,7 +2282,7 @@ test.describe("flow", () => {
         message: "Error: Expect test to fail\n    at runTest",
       },
     ]);
-    marks("unit", [report], "abc1234");
+    marksExit(1, "unit", [report], "abc1234");
     expect(area()).toContain(
       `# Result: failing since ${today()} (unit, abc1234): test 1 fails: Error: Expect test to fail`,
     );
@@ -2424,7 +2440,7 @@ test.describe("flow", () => {
       { file: "pkg/a.test.ts", titles: ["shows the outcome"], status: "passed" },
       { file: "pkg/a.test.ts", titles: ["keeps the outcome"], status: "failed", message: "boom" },
     ]);
-    marks("unit", [report], "abc1234");
+    marksExit(1, "unit", [report], "abc1234");
     expect(area()).toContain(
       `# Result: failing since ${today()} (unit, abc1234): test 2 fails: boom`,
     );
@@ -2451,5 +2467,106 @@ test.describe("flow", () => {
     );
     marks("unit", [report], "def5678");
     expect(area()).toContain(`# Result: ${first}: fails as expected, STA-7`);
+  });
+});
+
+// ---------- exit statuses (STA-397) ----------
+
+const lastLine = (out: string) => out.trim().split("\n").pop() ?? "";
+
+describe("scenario-marks exit status", () => {
+  beforeEach(() => {
+    writeScenarios(
+      scenario("001", ['pkg/a.test.ts › "works"']) +
+        "\n" +
+        scenario("002", ['pkg/a.test.ts › "known"']).replace(
+          "  # Intent: confirmed",
+          "  # Intent: confirmed\n  # Defect: D7",
+        ),
+    );
+    initRepo();
+  });
+
+  it("exits 1 after writing the marks when a test without a marker fails (TOOLS-360)", () => {
+    const report = canned("unit", [
+      { file: "pkg/a.test.ts", titles: ["works"], status: "failed", message: "broke" },
+    ]);
+    const result = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: report, FAKE_VITEST_STATUS: "1" }));
+    expect(result.status, result.stderr).toBe(1);
+    const head = git("rev-parse", "--short", "HEAD");
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (unit, ${head}): test 1 fails: broke`,
+    );
+    expect(lastRow()).toContain("| yes | 0/1/0 |");
+    expect(lastLine(result.stdout)).toBe("The run failed: 1 test failed.");
+  });
+
+  it("exits 1 after writing the marks when an expected failure passes (TOOLS-360)", () => {
+    // Vitest fails an it.fails test whose body passes.
+    const report = canned("unit", [
+      {
+        file: "pkg/a.test.ts",
+        titles: ["known"],
+        status: "failed",
+        message: "Expect test to fail",
+        meta: { expectedFailure: true },
+      },
+    ]);
+    const result = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: report, FAKE_VITEST_STATUS: "1" }));
+    expect(result.status, result.stderr).toBe(1);
+    const head = git("rev-parse", "--short", "HEAD");
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (unit, ${head}): test 1 fails: Expect test to fail`,
+    );
+    expect(lastRow()).toContain("| yes | 0/1/0 |");
+    expect(lastLine(result.stdout)).toBe("The run failed: 1 test failed.");
+  });
+
+  it("exits 1 after writing the marks when the runner exits 1 and no test failed (TOOLS-360)", () => {
+    // A turbo task that is not a test, such as a build, failed.
+    const report = canned("unit", [{ file: "pkg/a.test.ts", titles: ["works"], status: "passed" }]);
+    const result = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: report, FAKE_VITEST_STATUS: "1" }));
+    expect(result.status, result.stderr).toBe(1);
+    const head = git("rev-parse", "--short", "HEAD");
+    expect(area()).toContain(`# Result: passing since ${today()} (unit, ${head})`);
+    expect(lastRow()).toContain("| yes | 1/0/0 |");
+    expect(lastLine(result.stdout)).toBe(
+      "The run failed: the runner exited 1, though no test in its reports failed.",
+    );
+  });
+
+  it("exits 0 when every test passes or fails under its marker and every line of the branch has a result (TOOLS-361)", () => {
+    const report = canned("unit", [
+      { file: "pkg/a.test.ts", titles: ["works"], status: "passed" },
+      {
+        file: "pkg/a.test.ts",
+        titles: ["known"],
+        status: "passed",
+        meta: { expectedFailure: true },
+      },
+    ]);
+    const result = tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: report }));
+    expect(result.status, result.stderr).toBe(0);
+    const head = git("rev-parse", "--short", "HEAD");
+    expect(area()).toContain(`# Result: passing since ${today()} (unit, ${head})`);
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (unit, ${head}): fails as expected, D7`,
+    );
+    expect(result.stdout).not.toContain("no result for");
+    expect(lastLine(result.stdout)).toBe("The run passed.");
+  });
+
+  it("exits 1 on saved reports with a failing test, and under --dry-run writes nothing", () => {
+    const report = vitestReport("unit", [
+      { file: "pkg/a.test.ts", titles: ["works"], status: "failed", message: "broke" },
+    ]);
+    const before = area();
+    const out = marksExit(1, "unit", [report], "abc1234", "--dry-run");
+    expect(lastLine(out)).toBe("The run failed: 1 test failed.");
+    expect(area()).toBe(before);
+    marksExit(1, "unit", [report], "abc1234");
+    expect(area()).toContain(
+      `# Result: failing since ${today()} (unit, abc1234): test 1 fails: broke`,
+    );
   });
 });
