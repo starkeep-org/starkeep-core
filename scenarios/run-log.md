@@ -237,3 +237,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-16 | 38d5d52a | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer -- --maxWorkers=2` | yes | 1359/0/0 |
 | 2026-12-16 | ae31ad6c | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer -- --maxWorkers=2` | yes | 1363/0/0 |
 | 2026-12-16 | 6157a882 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer --filter=@starkeep/aws-bootstrap -- --maxWorkers=2` | yes | 1470/0/0 |
+| 2026-12-16 | 69ffe40d | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer --filter=@starkeep/aws-bootstrap -- --maxWorkers=2` | yes | 1471/0/0 |
