@@ -6,13 +6,13 @@
 - Ticket: STA-397
 - Size: normal
 - Order: 1
-- Step: 4 done
-- Next: 5 First review
+- Step: 5 done
+- Next: 6 Second review
 - Blocked by: —
 - PR: —
-- Heads: core b000195d plus this state commit on chore/sta-397-test-outcomes; apps d14dead on chore/sta-397-test-outcomes
+- Heads: core 0e877554 plus this review commit on chore/sta-397-test-outcomes; apps c2e9df2 on chore/sta-397-test-outcomes
 - IDs: 360…369, F120…129, A120…129, Q121…125, apps Q122…126
-- Updated: 2026-12-15 23:55
+- Updated: 2026-12-15 23:43
 
 ## Request
 

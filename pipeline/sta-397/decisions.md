@@ -91,7 +91,7 @@
 ### STA-397 · step 3 · 2026-12-15
 
 - Question: What do the flag and the run-log row of the run without markers look like?
-- Alternatives for the flag: `--unmarked`, `--without-markers`, `--markers-off`. Alternatives for the row: a conclusive row; a row whose conclusive cell reads `no: markers off, no mark changed`.
+- Alternatives: for the flag, `--unmarked`, `--without-markers`, `--markers-off`; for the row, a conclusive row; a row whose conclusive cell reads `no: markers off, no mark changed`.
 - Choice: `--markers-off`, which reads as the README's phrase, and the `no:` row, because the run changes no mark and a reader must not take it for a marks run. The mode writes its reports under `<tier>-markers-off.json` and no run record, so `--reports` and `--inconclusive` never take it for the tier's run.
 - Cost to reverse: low.
 - Tags: test-tools
@@ -107,7 +107,7 @@
 ### STA-397 · step 3 · 2026-12-15
 
 - Question: How does the run without markers treat Jest's `it.failing` and Playwright's `test.fail()`?
-- Alternatives for Jest: the CLI option `--setupFilesAfterEnv`, which replaces the config's own list; a wrapper config in `.scenario-reports/` that requires the package's config and appends a setup file. Alternatives for Playwright: an auto fixture that resets `testInfo.expectedStatus`, which needs every suite's fixtures edited; read the attempt status and error that the report keeps for an expected failure.
+- Alternatives: for Jest, the CLI option `--setupFilesAfterEnv`, which replaces the config's own list, or a wrapper config in `.scenario-reports/` that requires the package's config and appends a setup file; for Playwright, an auto fixture that resets `testInfo.expectedStatus`, which needs every suite's fixtures edited; read the attempt status and error that the report keeps for an expected failure.
 - Choice: the wrapper config for Jest and the report for Playwright, because Playwright already keeps the real failure and counts a timeout as unexpected, so a plain run would show the same outcome (probes in plan.md, A3 and A9).
 - Cost to reverse: medium.
 - Tags: test-tools
