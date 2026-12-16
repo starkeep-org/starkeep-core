@@ -2380,6 +2380,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws-custom-domain/src/custom-domain-refusal.unit.test.ts › the custom-domain suite's refusal of a stack that is not disposable > the custom-domain suite stops before it changes anything on a stack that is not disposable, and goes on for a disposable one (CLOUD-SETUP-370)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "7dfc79e2",
+    "date": "2026-12-15"
+  },
   "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)": {
     "status": "passing",
     "tier": "aws-custom-domain",
@@ -2583,6 +2589,72 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's install for checks by hand > install brings the stack up to date and installs the app, without a user, a browser or a teardown (APP-DEV-375)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d53f2e9d",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's install for checks by hand > install refuses while another run holds the prefix (APP-DEV-375)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d53f2e9d",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's install for checks by hand > install without STARKEEP_AWS_TESTS=1 makes no AWS call and says the cloud run is skipped (APP-DEV-375)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "d53f2e9d",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's refusal of a stack that is not disposable > app-cloud-run.ts exits with a failure status when it refuses a stack (APP-DEV-371)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b5a2cf48",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's refusal of a stack that is not disposable > finish --failed on a stack that is not disposable refuses and gives back no lock (APP-DEV-371)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b5a2cf48",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's refusal of a stack that is not disposable > the app cloud run's refusal of a stack that is not disposable (APP-DEV-371)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b5a2cf48",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-logs.unit.test.ts › the app's error lines before the uninstall > lists each error line since the run began with its function's name, and keeps them in the run state (APP-DEV-376)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "75419302",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-logs.unit.test.ts › the app's error lines before the uninstall > says that the app's functions logged no error (APP-DEV-376)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "75419302",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-logs.unit.test.ts › the app's error lines before the uninstall > says why the logs could not be read, and never throws (APP-DEV-376)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "75419302",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/cloud-suite-refusal.unit.test.ts › the refusal of a stack that is not disposable, in each cloud suite > a cloud suite pointed at a disposable test stack goes on to its first step (CLOUD-SETUP-370)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "3f317dd5",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/cloud-suite-refusal.unit.test.ts › the refusal of a stack that is not disposable, in each cloud suite > a cloud suite pointed at a stack that is not disposable stops before it changes anything (CLOUD-SETUP-370)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "3f317dd5",
+    "date": "2026-12-15"
   },
   "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > a bootstrap update before the cleanup keeps shared/ in the boundaries (CLOUD-SETUP-226)": {
     "status": "passing",
@@ -2921,6 +2993,48 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "e2e-aws/src/release-1-stack.unit.test.ts › the preparation of a stack on release 1 > hands a bootstrap stack whose create failed half way to release 1's bootstrap, which names its state and the teardown (CLOUD-SETUP-374)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "53a56b05",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/release-1-stack.unit.test.ts › the preparation of a stack on release 1 > installs nothing over a later bootstrap stack whose saved configuration was lost (CLOUD-SETUP-374)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "67c122e0",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/release-1-stack.unit.test.ts › the preparation of a stack on release 1 > installs nothing over a later cloud and names the failed condition (CLOUD-SETUP-374)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "8772b65b",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/release-1-stack.unit.test.ts › the preparation of a stack on release 1 > names the condition that still fails after the installs, and leaves the stack up (CLOUD-SETUP-374)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "8772b65b",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/release-1-stack.unit.test.ts › the preparation of a stack on release 1 > puts a disposable stack on release 1 with release 1's own code and says it is ready (CLOUD-SETUP-373)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "8772b65b",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/run-outcome.unit.test.ts › the teardown decision of a cloud suite with a known failure > a run whose only failures are expected tears down as the teardown setting says (CLOUD-SETUP-372)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "7950dd1d",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/run-outcome.unit.test.ts › the teardown decision of a cloud suite with a known failure > every cloud suite that tears down judges its steps with trackRunOutcome (CLOUD-SETUP-372)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "7950dd1d",
+    "date": "2026-12-15"
   },
   "e2e/tests/install-script.spec.ts › installs Starkeep on a computer with one line (CLI-001)": {
     "status": "passing",

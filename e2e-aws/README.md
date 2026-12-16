@@ -120,6 +120,19 @@ command holds the lock only while it works. Without `STARKEEP_AWS_TESTS=1`,
 `prepare` writes `{ "enabled": false }` and makes no AWS call. The example app's
 `e2e/playwright.cloud.config.ts` is the worked example.
 
+For checks by hand, `install` installs an app on the test stack without a test
+run:
+
+```bash
+STARKEEP_AWS_TESTS=1 pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir <app>
+```
+
+It brings the stack up to date, installs the cloud data server, Drive and the
+app, and prints the app's address and the path of `admin.json`, which holds the
+test admin's sign-in. The test admin can use apps. The command creates no user,
+opens no browser, holds the run lock only while it works, and never tears down.
+Without `STARKEEP_AWS_TESTS=1` it makes no AWS call and exits 1.
+
 ## What it does (ordered steps)
 
 1. Create-if-missing the bootstrap CloudFormation stack; read its outputs. Then
@@ -210,8 +223,20 @@ release 1, because release 1's own code writes the data that the upgrade meets.
 
 1. Create the checkout once: `git worktree add --detach <dir> 391985a6`, then
    `pnpm install --frozen-lockfile` and `pnpm turbo run build` in it.
-2. Put the stack on release 1. Run the standard journey from that checkout with
-   `STARKEEP_AWS_TEARDOWN=none`.
+2. Put the stack on release 1 from this checkout:
+
+   ```bash
+   STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=<prefix> STARKEEP_AWS_RELEASE_1_DIR=<dir> \
+     pnpm --filter @starkeep/e2e-aws release-1-stack
+   ```
+
+   Release 1's own code brings up the bootstrap stack, the test admin, the cloud
+   data server and Drive, and nothing else of release 1's journey runs. The
+   command ends with the suite's first-step checks, and says that the stack is
+   ready or names each condition that fails. On a cloud that a later release
+   already upgraded, it installs nothing and prints the teardown preview. It
+   never tears down and reruns safely (`src/release-1-stack.ts`).
+
 3. Run the suite from this checkout, with the prefix of that stack:
 
    ```bash
@@ -222,8 +247,7 @@ release 1, because release 1's own code writes the data that the upgrade meets.
 
 A run changes the stack for good. Before another run, tear the stack down and
 start again at step 2. The suite stops at its first step when the stack is not on
-release 1's layout. The suite refuses a prefix that does not start with `sktest`,
-and the prefix of a deployment on this computer.
+release 1's layout.
 
 One step stops an update on purpose, once the cloud answers no requests. The next
 step is the operator's second update, which takes the hold over and finishes.
@@ -275,16 +299,27 @@ app's table in `platform`. When that step alone fails, every other check passed.
 
 ## Environment contract (`src/env.ts`)
 
-| Var                          | Default                       | Meaning                                                                                                                                                                                                                                            |
-| ---------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STARKEEP_AWS_TESTS`         | _(unset)_                     | Must be `1` to run; otherwise the suite skips.                                                                                                                                                                                                     |
-| `STARKEEP_AWS_APP_DIR`       | _(unset)_                     | The app to run against. Unset selects `test-apps/probe`. A path with no manifest fails the run.                                                                                                                                                    |
-| `STARKEEP_AWS_STACK_PREFIX`  | `sktest`                      | Dedicated test stack prefix. **Never** point this at a live deployment's prefix.                                                                                                                                                                   |
-| `STARKEEP_AWS_FULL_DATABASE` | _(unset)_                     | `1` runs the suite that upgrades a database with no schema left (see "The upgrade of a full database").                                                                                                                                            |
-| `STARKEEP_AWS_E2E_REGION`    | _(required)_                  | The region of the test stack. Choose one that no live deployment uses (see "The test region").                                                                                                                                                     |
-| `STARKEEP_AWS_TEARDOWN`      | `all`                         | What to tear down **after a fully passing run**: `all` → `teardown-bootstrap.sh`; `apps` → `teardown-cloud-data-server.sh`; `none` → keep everything up. A run with **any failed step never tears down**, so a broken stack is left for debugging. |
-| `STARKEEP_E2E_STATE_DIR`     | `~/.local/state/starkeep-e2e` | The folder that holds each prefix's run state (see "Run state").                                                                                                                                                                                   |
-| `HMAC_CACHE_TTL_MS`          | `0` (in this suite)           | Baked into the broker Lambda at install. The suite sets `0` so a just-rotated/revoked app secret isn't served from the broker's cache. Real installs leave it unset → broker keeps its 5-min default.                                              |
+Every cloud suite and command changes a disposable test stack alone: the
+journey, the vault rotation suite, the upgrade suites, the custom-domain suite,
+`src/app-cloud-run.ts` and `release-1-stack`. A disposable test stack has a
+prefix that starts with `sktest`, and neither `~/.starkeep/config.json` nor the
+configuration in the folder that `STARKEEP_DIR` names holds the prefix. Any
+other prefix stops the run with "This suite changes a disposable test stack
+alone." and the reason, before the first AWS call, before the run lock and
+before any change to the prefix's run state. A refused run fails and tears
+nothing down, whatever `STARKEEP_AWS_TEARDOWN` says
+(`src/disposable-stack.ts`).
+
+| Var                          | Default                       | Meaning                                                                                                                                                                                                                                                                                                     |
+| ---------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STARKEEP_AWS_TESTS`         | _(unset)_                     | Must be `1` to run; otherwise the suite skips.                                                                                                                                                                                                                                                              |
+| `STARKEEP_AWS_APP_DIR`       | _(unset)_                     | The app to run against. Unset selects `test-apps/probe`. A path with no manifest fails the run.                                                                                                                                                                                                             |
+| `STARKEEP_AWS_STACK_PREFIX`  | `sktest`                      | The test stack's prefix. A suite refuses a stack that is not disposable (see above).                                                                                                                                                                                                                        |
+| `STARKEEP_AWS_FULL_DATABASE` | _(unset)_                     | `1` runs the suite that upgrades a database with no schema left (see "The upgrade of a full database").                                                                                                                                                                                                     |
+| `STARKEEP_AWS_E2E_REGION`    | _(required)_                  | The region of the test stack. Choose one that no live deployment uses (see "The test region").                                                                                                                                                                                                              |
+| `STARKEEP_AWS_TEARDOWN`      | `all`                         | What to tear down **after a fully passing run**: `all` → `teardown-bootstrap.sh`; `apps` → `teardown-cloud-data-server.sh`; `none` → keep everything up. Any other value keeps everything up too, with a warning. A run with **any failed step never tears down**, so a broken stack is left for debugging. |
+| `STARKEEP_E2E_STATE_DIR`     | `~/.local/state/starkeep-e2e` | The folder that holds each prefix's run state (see "Run state").                                                                                                                                                                                                                                            |
+| `HMAC_CACHE_TTL_MS`          | `0` (in this suite)           | Baked into the broker Lambda at install. The suite sets `0` so a just-rotated/revoked app secret isn't served from the broker's cache. Real installs leave it unset → broker keeps its 5-min default.                                                                                                       |
 
 AWS credentials come from the ambient profile/role (the default profile during
 development). The runner authenticates the admin user itself and hands the
@@ -339,6 +374,12 @@ TO=${STARKEEP_E2E_STATE_DIR:-$HOME/.local/state/starkeep-e2e}/$PREFIX
 
 A run without the copy still works: it re-seeds `config.json` from the stack
 and sets a new admin password.
+
+Before each uninstall of the app under test, the journey reads the app's cloud
+function logs, because an uninstall deletes them. The journey prints each error
+line since the run began with its function's name, and appends the same report
+to `app-logs/<run start>-<app>.log` in the prefix's run state, which no run
+start empties (`src/app-logs.ts`).
 
 ## Command-line children (`src/cli-process.ts`)
 

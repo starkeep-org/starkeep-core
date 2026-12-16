@@ -36,3 +36,6 @@ playwright-report/
 
 # Vitest browser mode's failure screenshots
 .vitest/
+
+# Fixture suites that e2e-aws/src/run-outcome.unit.test.ts writes and removes
+e2e-aws/.run-outcome-*/

@@ -10,6 +10,8 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { afterEach } from "vitest";
+import type { TeardownMode } from "./teardown-setting.js";
 
 /**
  * Whether a step failed the run, as an `afterEach` hook sees the step.
@@ -24,6 +26,55 @@ export function stepFailedRun(task: {
 }): boolean {
   const state = task.result?.state;
   return state === (task.fails ? "pass" : "fail");
+}
+
+/** What `STARKEEP_AWS_TEARDOWN` asks a passing run to tear down (`teardown-setting.ts`). */
+export type TeardownSetting = TeardownMode;
+
+/** The script that tears a passing run's stack down. */
+export type TeardownScript = "teardown-bootstrap.sh" | "teardown-cloud-data-server.sh";
+
+/** A suite's run so far, as {@link trackRunOutcome} keeps it. */
+export interface RunOutcome {
+  /** Whether a step failed the run, or the suite marked the run failed. */
+  readonly failed: boolean;
+  /** Count the run as failed, as a `beforeAll` does before its own checks. */
+  markFailed(): void;
+  /** Judge the run by its steps again, once a `beforeAll`'s checks passed. */
+  clearFailed(): void;
+  /** The teardown script for `setting`, or undefined when the stack stays up. */
+  teardownScript(setting: TeardownSetting): TeardownScript | undefined;
+}
+
+/**
+ * Register the `afterEach` that judges each step with {@link stepFailedRun},
+ * and return the run's outcome. Call it in the suite's `describe`, so every
+ * cloud suite that tears down decides the same way: a step that fails as its
+ * `it.fails` marker expects keeps the run passing (CLOUD-SETUP-372).
+ */
+export function trackRunOutcome(): RunOutcome {
+  let failed = false;
+  afterEach((ctx) => {
+    if (stepFailedRun(ctx.task)) failed = true;
+  });
+  return {
+    get failed() {
+      return failed;
+    },
+    markFailed: () => {
+      failed = true;
+    },
+    clearFailed: () => {
+      failed = false;
+    },
+    // A setting that names no mode, such as a typo, tears nothing down.
+    teardownScript: (setting) => {
+      if (failed) return undefined;
+      if (setting === "all") return "teardown-bootstrap.sh";
+      if (setting === "apps") return "teardown-cloud-data-server.sh";
+      return undefined;
+    },
+  };
 }
 
 /** One failed assertion, as vitest hands it to `onTestFailed`. */

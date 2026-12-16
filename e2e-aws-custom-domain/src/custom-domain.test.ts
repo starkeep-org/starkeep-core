@@ -15,7 +15,7 @@
  * README's "Safety" section lists the layers that keep the run away from live
  * resources; the preconditions and postconditions below are two of them.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { get as httpsGet } from "node:https";
@@ -35,6 +35,8 @@ import {
   ensureBootstrapStack,
   probeApp,
   readConfig,
+  refuseUnlessDisposable,
+  trackRunOutcome,
   runInstallCli,
   runCliProcess,
   runPaths,
@@ -239,18 +241,17 @@ const EDGE_STEADY = 10;
     let config: Config;
     let admin: AdminCredentials;
     let session: AdminSession;
-    let anyFailed = false;
-
-    afterEach((ctx) => {
-      if (ctx.task.result?.state === "fail") anyFailed = true;
-    });
+    const outcome = trackRunOutcome();
 
     beforeAll(() => {
-      // A throw here skips every step; the run still counts as failed.
       console.log(`[custom-domain] zone ${ZONE}, stack prefix ${STACK_PREFIX}, run ${RUN_ID}`);
-      anyFailed = true;
+      // A live deployment's prefix stops the suite before any AWS call. Such a
+      // run started nothing, so the afterAll prints no advice for debugging.
+      refuseUnlessDisposable(STACK_PREFIX);
+      // A throw below skips every step; the run still counts as failed.
+      outcome.markFailed();
       expect(ZONE).not.toBe("");
-      anyFailed = false;
+      outcome.clearFailed();
     });
 
     // Postconditions. They run whatever happened above, and only read: a
@@ -258,7 +259,7 @@ const EDGE_STEADY = 10;
     afterAll(async () => {
       // Nothing a timed-out step left running may outlive the suite.
       await stopLiveCliProcesses();
-      if (anyFailed) {
+      if (outcome.failed) {
         console.log(
           "[custom-domain] run failed; leaving the test stack and its records up for debugging. " +
             `Records for this run sit under ${RUN_PREFIX}*.${ZONE}.`,

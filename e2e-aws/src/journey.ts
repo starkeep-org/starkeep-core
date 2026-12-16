@@ -22,7 +22,7 @@
  * journey against the real application.
  */
 
-import { describe, it, expect, afterAll, afterEach, beforeAll, onTestFailed } from "vitest";
+import { describe, it, expect, afterAll, beforeAll, onTestFailed } from "vitest";
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -48,6 +48,7 @@ import {
   createDsqlRegistry,
   SITE_SANDBOX_POLICY,
 } from "@starkeep/admin-installer";
+import { CloudWatchLogsClient, FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
 import { LambdaClient, GetFunctionConfigurationCommand } from "@aws-sdk/client-lambda";
 import { S3Client, GetObjectTaggingCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
@@ -62,7 +63,9 @@ import {
 } from "@starkeep/protocol-primitives";
 import { appSyncableTableName, sqliteCompiler } from "@starkeep/storage-sqlite";
 import { AWS_TESTS_ENABLED, STACK_PREFIX, REGION, TEARDOWN } from "./env.js";
-import { recordStepFailure, stepFailedRun, type FailedAssertion } from "./failure-record.js";
+import { appFunctionNames, keepAppErrorLines } from "./app-logs.js";
+import { refuseUnlessDisposable } from "./disposable-stack.js";
+import { recordStepFailure, trackRunOutcome, type FailedAssertion } from "./failure-record.js";
 import {
   E2E_DEPLOYMENT_NAME,
   ensureBootstrapStack,
@@ -946,13 +949,12 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       // Teardown runs only on a fully green journey. A failed step leaves the
       // real cloud resources up so they can be inspected; the disposable stack is
       // idempotent, so the next run reuses (and eventually tears down) it. `bail:
-      // 1` stops at the first failure, and this afterEach still fires for that
-      // failing test, so `anyFailed` is set before afterAll decides.
-      let anyFailed = false;
+      // 1` stops at the first failure, and the helper's afterEach still fires for
+      // that failing test, so the outcome is set before afterAll decides.
+      const outcome = trackRunOutcome();
       let holdsPrefix = false;
-      afterEach((ctx) => {
-        if (stepFailedRun(ctx.task)) anyFailed = true;
-      });
+      // When this run began, so the app's log read skips an earlier run's lines.
+      let runStart = new Date();
 
       // The run dir persists between runs so a kept-up cloud stack can be reused
       // (config.json) and its admin user re-signed-in (admin.json) — but the
@@ -961,13 +963,18 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       // the two failure modes this prevents (stale schema; a stale sign-in
       // starting sync before the sign-in step does).
       beforeAll(async () => {
-        // A throw in here skips every test, so no `afterEach` fires and
-        // `anyFailed` would stay false — and afterAll would tear the stack down
+        // A throw in here skips every test, so no `afterEach` fires and the
+        // outcome would stay passing — and afterAll would tear the stack down
         // on a run that tested nothing. The suite promises that a failed run
         // leaves the cloud up for debugging; a run that failed before it
         // started is still a failed run.
         console.log(`[e2e-aws] journey for ${app.appId} on stack prefix ${STACK_PREFIX}`);
-        anyFailed = true;
+        outcome.markFailed();
+        // A live deployment's prefix stops the run here, before any AWS call
+        // and before the run lock. `holdsPrefix` stays false, so the afterAll
+        // tears nothing down.
+        refuseUnlessDisposable(STACK_PREFIX);
+        runStart = new Date();
         // The profile describes an app that is actually there, and is actually
         // that app. Checked here because everything downstream trusts it: the
         // install CLI resolves the app by scanning for this id, so a profile
@@ -1006,7 +1013,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         resetLocalNodeState(paths);
         // Everything above succeeded, so the run is back to being judged by its
         // tests.
-        anyFailed = false;
+        outcome.clearFailed();
       });
 
       // The teardown may take most of an hour (`TEARDOWN_TIMEOUT_MS`), so the
@@ -1022,12 +1029,34 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         }
       }, TEARDOWN_HOOK_TIMEOUT_MS);
 
+      /**
+       * Read the app's error lines since the run began and keep them in the run
+       * state, then uninstall the app under test. Each uninstall deletes the
+       * app's log groups with their lines (APP-DEV-376). The read never fails
+       * the step: it reports a log it could not read, and the step goes on.
+       */
+      async function uninstallAppUnderTest(): Promise<void> {
+        const manifest = JSON.parse(
+          readFileSync(join(app.appDir, "starkeep.manifest.json"), "utf-8"),
+        ) as Parameters<typeof appFunctionNames>[0];
+        const logs = new CloudWatchLogsClient({ region: REGION });
+        const { report } = await keepAppErrorLines({
+          filterLogEvents: (input) => logs.send(new FilterLogEventsCommand(input)),
+          functionNames: appFunctionNames(manifest, STACK_PREFIX, app.appId),
+          appId: app.appId,
+          runStart,
+          runStateDir: paths.dataDir,
+        });
+        console.log(report);
+        await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
+      }
+
       async function endJourney(): Promise<void> {
         // A CLI call that a timed-out step left running must not outlive the
         // journey, nor run on while a teardown deletes what it works on.
         await stopLiveCliProcesses();
         await lds?.stop();
-        if (anyFailed) {
+        if (outcome.failed) {
           console.log(
             "[e2e-aws] journey failed — leaving cloud resources up for debugging. " +
               "To tear down by hand, preview the teardown, then run it without --dry-run: " +
@@ -1035,12 +1064,13 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           );
           return;
         }
-        if (TEARDOWN === "none") {
-          console.log("[e2e-aws] STARKEEP_AWS_TEARDOWN=none — leaving cloud resources up");
+        // `none`, or a value that names no setting, keeps the stack.
+        const script = outcome.teardownScript(TEARDOWN);
+        if (!script) {
+          console.log(`[e2e-aws] STARKEEP_AWS_TEARDOWN=${TEARDOWN} — leaving cloud resources up`);
           return;
         }
-        if (TEARDOWN === "apps") await runTeardownScript("teardown-cloud-data-server.sh", paths);
-        if (TEARDOWN === "all") await runTeardownScript("teardown-bootstrap.sh", paths);
+        await runTeardownScript(script, paths);
       }
 
       it("bootstrap stack: create if missing, verify outputs", async () => {
@@ -2890,7 +2920,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       }
 
       it(`uninstalls ${app.appId}: app plane gone, common records persist`, async () => {
-        await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
+        await uninstallAppUnderTest();
 
         // App-plane access is gone (HMAC secret deleted → 401, or routes 404).
         const appGone = await cloudApp(appUnderTest).fetch("/health");
@@ -2957,7 +2987,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           output: expect.stringContaining("is installed in the cloud"),
         });
 
-        await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
+        await uninstallAppUnderTest();
         // This desktop holds the app's rows too. A node that keeps the data and
         // still syncs the app should upload it again after the deletion (STA-96
         // tracks that), which would refill the cloud. Uninstalling the app here
@@ -2992,7 +3022,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         expect(await query.text()).not.toContain(app.appTable.expectInBody);
 
         // Leave nothing of the app behind for the stack teardown.
-        await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
+        await uninstallAppUnderTest();
         await deleteData();
       });
 
