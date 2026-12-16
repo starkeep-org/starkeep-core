@@ -6,8 +6,8 @@
 - Ticket: STA-398
 - Size: normal
 - Order: 2
-- Step: 2 done
-- Next: 3 Implementation plan
+- Step: 3 done
+- Next: 4 Implementation
 - Blocked by: —
 - PR: —
 - IDs: 370…379, F130…139, A130…139, Q126…130

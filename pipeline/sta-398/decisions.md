@@ -47,3 +47,91 @@
 - Choice: replace it, because two recipes invite the slow one, and the upgrade suite's seed makes every piece of data that the suite checks.
 - Cost to reverse: low, one README paragraph.
 - Tags: test-harness, docs
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: Where do the confirmed assumptions live, since the repository keeps no system constraints document?
+- Alternatives: start the document in this feature; record each confirmed fact with its evidence in `plan.md`, section "Assumptions, confirmed", under IDs that name the feature.
+- Choice: the plan, because a new document needs a seeding investigation and owner answers on its invariants, which lie outside this feature. The IDs `STA-398-C1` to `STA-398-C7` cannot collide with a later document's `C<n>`.
+- Cost to reverse: low, one move of seven entries.
+- Tags: process, test-harness
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: Where does each entry point check the target?
+- Alternatives: once in `env.ts` at import; inside each suite's first step; at each entry point's start through one function `refuseUnlessDisposable`.
+- Choice: each entry point's start through one function, because a throw at import turns into a collection error for every file, and a first step comes after the upgrade suite's run lock.
+- Cost to reverse: low, one call per entry point.
+- Tags: cloud, test-harness
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: How do the tests prove that each suite refuses a live target and goes on for a disposable one?
+- Alternatives: a unit test of the rule alone; a scan of each suite's source for the call; child Vitest runs of the real suite files with simulated targets and a recording AWS endpoint.
+- Choice: child runs of the real suites, because only they fail when a suite drops the call or makes it too late, as owner item D asks. The cost is a few seconds per case.
+- Cost to reverse: low, one test file per package.
+- Tags: test-harness
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: Does `app-cloud-run.ts finish --failed` refuse a live prefix too?
+- Alternatives: refuse only `finish --passed`, which tears down; refuse every `finish` with an enabled run file.
+- Choice: every `finish`, because a `finish --failed` releases a lock in the prefix's run state, and requirement 1 refuses before any run-state change.
+- Cost to reverse: low, one condition.
+- Tags: cloud, test-harness
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: Which exit status do `app-cloud-run.ts install` and the release 1 preparation give without `STARKEEP_AWS_TESTS=1`?
+- Alternatives: 0, as `prepare` does for a skipped suite; 1, because a person runs both commands by hand and the requested work stays undone.
+- Choice: 1, because a command that leaves requested work undone fails. `prepare` keeps 0, because a suite's skip is a pass.
+- Cost to reverse: low, one exit call each.
+- Tags: test-harness
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: Before which uninstalls does the journey read the app's error lines?
+- Alternatives: the first uninstall step alone; every uninstall of the app under test, of which the journey runs three.
+- Choice: every uninstall, because each reinstall creates a new log group that the next uninstall deletes with its lines. The file appends, so one run keeps all three reads.
+- Cost to reverse: low, one helper call each.
+- Tags: test-harness
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: What form does the release 1 preparation take, and how does it run release 1's bootstrap?
+- Alternatives: a Vitest suite file; a `tsx` command beside `app-cloud-run.ts`. For the bootstrap: a dynamic import of release 1's `e2e-aws/src/bootstrap-stack.ts`; a driver under release 1's `tsx` in a child process.
+- Choice: a `tsx` command, because `vitest.config.ts` includes every `src/**/*.test.ts`, so a suite file would run inside the standard journey run. A dynamic import of release 1's module, because the module imports nothing with side effects and resolves its packages from release 1's checkout. The child driver stays contingency C-2.
+- Cost to reverse: medium, one command.
+- Tags: cloud, test-harness
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: Does the preparation pass `--allow-backward` to release 1's installers?
+- Alternatives: pass it, as every other harness install does; drop it.
+- Choice: drop it, because release 1's backward-deploy guard then refuses to put release 1 over a later cloud whose saved configuration was lost, which the preparation's first check cannot see.
+- Cost to reverse: low, one option.
+- Tags: cloud, test-harness
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: How does the journey read the app's logs?
+- Alternatives: the AWS CLI in a child process; `@aws-sdk/client-cloudwatch-logs` in `e2e-aws`, at the version `packages/admin-installer` already uses.
+- Choice: the SDK client, because the harness reads every other AWS state through SDK clients and the workspace already holds the package, so the lockfile gains no new package.
+- Cost to reverse: low, one dependency.
+- Tags: test-harness
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: How does a test catch a suite that stops using the expected-failure-aware check?
+- Alternatives: the existing test of `stepFailedRun` alone; a shared `trackRunOutcome` helper with a child-run test of its decision and a source check of its callers; a child run of the whole journey.
+- Choice: the helper with both tests, because the journey cannot reach its end without AWS, and the existing test does not cover a suite that stops calling the helper.
+- Cost to reverse: low, one helper and one test file.
+- Tags: test-harness
+
+### STA-398 · step 3 · 2026-12-15
+
+- Question: Which cloud tiers does step 7 run?
+- Alternatives: tier 3 standard and the commands' own runs on `sktest`; the same plus a tier 3 extended run.
+- Choice: no extended run, because no step changes the product's install, uninstall, delete-data, bootstrap or vault code (`skill-profiles/test-changes.md`, section "Tiers"), and the child-run test covers the teardown decision. Contingency C-4 names the trigger for an extended run.
+- Cost to reverse: one extended run of about 50 minutes.
+- Tags: cloud, test-harness
