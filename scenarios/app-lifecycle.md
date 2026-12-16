@@ -3279,6 +3279,21 @@ Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for a
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-386] A cloud operator who moves an app while a platform update runs finds the app on its new address after both finish
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > publishes the registry's map after the deploy, so an address recorded while Pulumi ran stays on the edge"
+  # Result: passing since 2026-12-16 (unit, de21dcd4)
+  # Coverage: partial. The test stands in for Pulumi's deploy and the edge.
+  # Note: The edge's address map lives in two CloudFront functions that the platform update rebuilds from the addresses it read before its deploy (STA-409).
+  Given the cloud answers on "cloud.example.com", and "dice" answers on the shared address
+  And the cloud operator started a platform update on one computer
+  When the cloud operator moves "dice" to its own address on another computer before the update's deploy ends
+  And both commands finish
+  Then "dice" answers on "dice.cloud.example.com"
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain finds apps installed earlier on their own addresses after the next platform update
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses once the domain is active, and names them"
