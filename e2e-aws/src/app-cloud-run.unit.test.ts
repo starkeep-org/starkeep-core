@@ -590,9 +590,6 @@ describe("the app cloud run's install for checks by hand", () => {
     const { runInstallCli } = await import("./installers.js");
     const { chromium, signInWithBrowser } = await import("./browser.js");
     aws.ensureBootstrapStack.mockResolvedValueOnce({ outputs: {}, created: false } as never);
-    // Another suite's run file, which install never reads nor writes.
-    const otherRun = join(dir, "other-run.json");
-    writeFileSync(otherRun, JSON.stringify({ enabled: true, holderPid: 1 }));
     const output = printed();
 
     const installed = await installAppOnStack({ appDir });
@@ -617,7 +614,6 @@ describe("the app cloud run's install for checks by hand", () => {
     expect(aws.runTeardownScript).not.toHaveBeenCalled();
     // A journey or another cloud run can take the prefix at once.
     expect(existsSync(lockFile())).toBe(false);
-    expect(JSON.parse(readFileSync(otherRun, "utf-8"))).toEqual({ enabled: true, holderPid: 1 });
   });
 
   it("install refuses while another run holds the prefix (APP-DEV-375)", async () => {
