@@ -6,12 +6,12 @@
 - Ticket: STA-409
 - Size: normal
 - Order: 1
-- Step: 0 intake
-- Next: 1 Requirements
+- Step: 2 Scenarios
+- Next: 3 Implementation plan. F140 is Provisional; the plan proceeds on its recommendation.
 - Blocked by: —
 - PR: —
 - IDs: 380…389, F140…149, A140…149, Q131…135
-- Updated: 2026-12-16 11:47
+- Updated: 2026-12-16 11:58
 
 ## Request
 
@@ -24,6 +24,7 @@ Aaron called this a major problem. A new paid service added real cost without hi
 Findings (read these first): ~/projects/starkeep/starkeep-internal-working-docs/plans/2026-12-16-cloudfront-december-cost-findings.md. The file sits on branch chore/sta-408-working-documents-aaron, PR https://github.com/starkeep-org/starkeep-internal/pull/3. See sections "Problems", "Evidence", "Cause" and "Recommendation".
 
 Short version of the cause:
+
 - STA-95 creates a CloudFront KeyValueStore per CDS stack (`<prefix>-own-addresses`) in packages/admin-installer/src/builtin-programs/cloud-data-server-program.ts:1414.
 - The installer reads and writes the store in packages/admin-installer/src/own-address-sync.ts. Each write does a Describe for the ETag, plus a GetKey and a PutKey or DeleteKey. syncAllAddresses calls update for every app on every CDS install or update.
 - KVS API calls cost $1 per 1,000, with no free tier. December 1–16 shows 1,951 calls for $1.95, up from $0 before.
