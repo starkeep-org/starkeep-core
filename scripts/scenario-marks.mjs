@@ -516,7 +516,10 @@ function statusCause({ file, where }) {
   if (!status.endedAt) return `the Vitest run of ${where} stopped before its end`;
   if (status.signals?.length)
     return `a signal (${status.signals.join(", ")}) stopped a test worker of ${where}`;
-  if (status.reason === "interrupted") return `the Vitest run of ${where} was interrupted`;
+  // A run that --bail cancelled after a failing test ends "interrupted" too, and it is a
+  // conclusive red run: its tests that ran have their results, and the rest are skipped.
+  if (status.reason === "interrupted" && !status.bail)
+    return `the Vitest run of ${where} was interrupted`;
   return null;
 }
 

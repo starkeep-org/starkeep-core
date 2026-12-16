@@ -156,6 +156,20 @@ describe("real runners", () => {
     expect(lastLine(result.stdout)).toBe("The run failed: 1 test failed.");
   });
 
+  it("a real Vitest run that --bail stops after a failing test is red, not inconclusive (TOOLS-360)", () => {
+    writeTest(
+      "a.test.ts",
+      'import { expect, it } from "vitest";\nit("breaks", () => {\n  expect(1).toBe(2);\n});\nit("works", () => {});\n',
+    );
+    writeScenarios(scenario("001", ['a.test.ts › "breaks"']));
+    commitAll();
+    const result = tool("--", "--bail", "1");
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(area()).toMatch(/# Result: failing since /);
+    expect(lastRow()).toMatch(/ \| yes \| \d+\/1\/\d+ \|$/);
+    expect(lastLine(result.stdout)).toBe("The run failed: 1 test failed.");
+  });
+
   it("a real Vitest run whose worker a signal stopped reads as inconclusive (TOOLS-362)", () => {
     writeTest(
       "a.test.ts",
