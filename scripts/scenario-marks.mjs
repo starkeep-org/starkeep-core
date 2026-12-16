@@ -202,8 +202,11 @@ function plan(tier, args) {
     command: `${spec.cloud ? `${cloudPrefix(spec)} ` : ""}${shellJoin(logged)}`,
     // Vitest writes one report per package, each in the package's own folder.
     findReports: () => findReports(ROOT, `${tier}.json`),
+    // The marker reporter writes a status file beside each Vitest report.
+    statusFiles: () => findReports(ROOT, `${tier}.json${STATUS_SUFFIX}`),
     clear: () => {
       for (const old of findReports(ROOT, `${tier}.json`)) rmSync(old);
+      for (const old of findReports(ROOT, `${tier}.json${STATUS_SUFFIX}`)) rmSync(old);
     },
   };
 }
@@ -318,6 +321,7 @@ function browserPlan(args, reportDir) {
         logged: `${engines}${shellJoin([...base, ...extra])}`,
         env: runner === "playwright" ? { PLAYWRIGHT_JSON_OUTPUT_FILE: report } : {},
         report,
+        runner,
       });
       logged.push(steps[steps.length - 1].logged);
     }
@@ -326,10 +330,15 @@ function browserPlan(args, reportDir) {
     steps,
     command: logged.join("; "),
     findReports: () => steps.filter((s) => s.report && existsSync(s.report)).map((s) => s.report),
+    statusFiles: () =>
+      steps
+        .filter((s) => s.runner === "vitest")
+        .map((s) => `${s.report}${STATUS_SUFFIX}`)
+        .filter((f) => existsSync(f)),
     clear: () => {
       if (!existsSync(reportDir)) return;
       for (const f of readdirSync(reportDir))
-        if (/^browser-\d+\.json$/.test(f)) rmSync(join(reportDir, f));
+        if (/^browser-\d+\.json(\.status\.json)?$/.test(f)) rmSync(join(reportDir, f));
     },
   };
 }
@@ -355,17 +364,21 @@ async function runPlan(p) {
   p.clear();
   let status = 0;
   const silent = [];
+  const signals = [];
   for (const step of p.steps) {
     console.log(`$ ${shellJoin(step.argv)}`);
     const { code: exit, signal } = await runStep(step);
-    const code = exit ?? 2;
-    if (step.build && code !== 0) throw new Error(`The build exited ${code}.`);
+    // A child that a signal stopped, such as a Gradle part, shows the signal here. pnpm turns
+    // its own child's death by a signal into exit 1, so the reports' status files show those.
+    if (signal) signals.push(`${step.logged ?? p.command} was stopped by ${signal}`);
+    if (step.build && exit !== 0)
+      throw new Error(`The build ${signal ? `was stopped by ${signal}` : `exited ${exit}`}.`);
     // Exit 1 means failing tests; anything higher means the run itself broke.
-    status = Math.max(status, code);
+    if (!signal) status = Math.max(status, exit);
     // A part that wrote no report ran no test the tool can count.
     if (step.report && !existsSync(step.report)) silent.push(step.logged);
   }
-  return { reports: p.findReports(), status, silent };
+  return { reports: p.findReports(), statusFiles: p.statusFiles(), status, silent, signals };
 }
 
 // ---------- run records ----------
@@ -383,6 +396,28 @@ function writeRecord(tier, record) {
 }
 
 // ---------- reports ----------
+
+// The marker reporter's status file beside a Vitest report: { startedAt, endedAt, reason,
+// signals }. A file without `endedAt` names a run that stopped before its end.
+const STATUS_SUFFIX = ".status.json";
+
+// Why a Vitest run's status file makes the run inconclusive, or null.
+function statusCause(file) {
+  const report = file.slice(0, -STATUS_SUFFIX.length);
+  const dir = dirname(dirname(report));
+  const where = dir === ROOT ? relative(ROOT, report) : relative(ROOT, dir);
+  let status;
+  try {
+    status = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return `the Vitest run of ${where} left a status file the tool cannot read`;
+  }
+  if (!status.endedAt) return `the Vitest run of ${where} stopped before its end`;
+  if (status.signals?.length)
+    return `a signal (${status.signals.join(", ")}) stopped a test worker of ${where}`;
+  if (status.reason === "interrupted") return `the Vitest run of ${where} was interrupted`;
+  return null;
+}
 
 function findReports(dir, name, found = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -436,6 +471,8 @@ function vitestExpectsFailure(file, result, sources) {
 export function readReports(paths) {
   const results = new Map();
   const files = new Set();
+  // Tests that Playwright interrupted, which make the run inconclusive.
+  const interrupted = [];
   const sources = new Map();
   const set = (path, name, status, message = "", expected = false) => {
     const key = `${path} › ${name}`;
@@ -480,7 +517,10 @@ export function readReports(paths) {
               : statuses.includes("expected") || statuses.includes("flaky")
                 ? "pass"
                 : "skip";
-          const error = runs.flatMap((t) => t.results ?? []).flatMap((r) => r.errors ?? [])[0];
+          const attempts = runs.flatMap((t) => t.results ?? []);
+          if (attempts.some((r) => r.status === "interrupted"))
+            interrupted.push(`${path} › ${[...next, spec.title].join(" › ")}`);
+          const error = attempts.flatMap((r) => r.errors ?? [])[0];
           // A `test.fail()` test that fails reports `expected`; one that passes reports
           // `unexpected` with no error, so the tool gives Playwright's own words.
           const failsAsMarked = runs.some(
@@ -500,7 +540,7 @@ export function readReports(paths) {
       throw new Error(`${p} is neither a Vitest nor a Playwright JSON report.`);
     }
   }
-  return { results, files };
+  return { results, files, interrupted };
 }
 
 // ---------- scenario files ----------
@@ -915,6 +955,8 @@ async function main() {
   let reports = args.reports;
   let runStatus = 0;
   let silent = [];
+  let signals = [];
+  let statusFiles = [];
   let consumeRecord = false;
 
   if (running) {
@@ -934,13 +976,13 @@ async function main() {
     reports = run.reports;
     runStatus = run.status;
     silent = run.silent;
+    signals = run.signals;
+    statusFiles = run.statusFiles;
     if (!args.dryRun)
       writeRecord(args.tier, { ...record, finishedAt: new Date().toISOString(), reports });
-    if (reports.length === 0)
-      throw new Error(
-        TIERS[args.tier].runner === "playwright"
-          ? 'The run wrote no report. A Playwright run writes one only when its config adds the json reporter while PLAYWRIGHT_JSON_OUTPUT_FILE is set, as scenarios/README.md, section "Tooling", says.'
-          : "The run wrote no report.",
+    if (reports.length === 0 && TIERS[args.tier].runner === "playwright")
+      console.log(
+        'A Playwright run writes a report only when its config adds the json reporter while PLAYWRIGHT_JSON_OUTPUT_FILE is set, as scenarios/README.md, section "Tooling", says.',
       );
   } else {
     for (const r of reports)
@@ -984,9 +1026,12 @@ async function main() {
     }
   }
 
-  const { results, files } = reports.length
+  // Saved reports of the tool's own runs keep their status files beside them.
+  if (!running)
+    statusFiles = reports.map((r) => `${r}${STATUS_SUFFIX}`).filter((f) => existsSync(f));
+  const { results, files, interrupted } = reports.length
     ? readReports(reports)
-    : { results: new Map(), files: new Set() };
+    : { results: new Map(), files: new Set(), interrupted: [] };
   const counts = { pass: 0, fail: 0, skip: 0 };
   for (const r of results.values()) counts[r.status]++;
   const today = localDate();
@@ -1003,15 +1048,19 @@ async function main() {
 
   // An inconclusive run changes no mark, not even for the parts that did report: a mark
   // names a conclusive run.
-  const broken = silent.length
-    ? `${silent.join(", ")} wrote no report`
-    : runStatus > 1
-      ? `the command exited ${runStatus}`
-      : null;
-  if (broken) {
-    log(`no: ${broken}`);
-    console.log(`The run was inconclusive, so no mark changed: ${broken}.`);
-    return 0;
+  const causes = [];
+  if (running && reports.length === 0) causes.push("the run wrote no report");
+  else if (silent.length) causes.push(`${silent.join(", ")} wrote no report`);
+  if (runStatus > 1) causes.push(`the command exited ${runStatus}`);
+  causes.push(...signals);
+  causes.push(...statusFiles.map(statusCause).filter(Boolean));
+  if (interrupted.length) causes.push(`Playwright interrupted ${interrupted.join(", ")}`);
+  if (causes.length) {
+    const cause = causes.join("; ");
+    log(`no: ${cause}`);
+    console.log("No mark changed.");
+    console.log(`The run was inconclusive: ${cause}.`);
+    return 3;
   }
 
   // Keep a state for each cited test, and change it only when the test's state changes, so
