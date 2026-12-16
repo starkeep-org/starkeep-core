@@ -14,7 +14,7 @@
  * PutParameter rate, and a throttled write is retried.
  */
 import { randomBytes } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SSMClient } from "@aws-sdk/client-ssm";
 import {
   deleteSecret,
@@ -22,6 +22,7 @@ import {
   putSecret,
   type VaultTarget,
 } from "../../packages/admin-installer/builtin-apps/cloud-data-server/src/vault.js";
+import { refuseUnlessDisposable } from "./disposable-stack.js";
 import { AWS_TESTS_ENABLED, REGION, STACK_PREFIX } from "./env.js";
 
 /** Writes per second, under Parameter Store's default PutParameter rate. */
@@ -53,9 +54,16 @@ describe.skipIf(!AWS_TESTS_ENABLED)("the credential vault on real Parameter Stor
     userId: randomBytes(6).toString("hex"),
   };
   const NAME = "rotating";
+  let started = false;
 
+  beforeAll(() => {
+    refuseUnlessDisposable(STACK_PREFIX);
+    started = true;
+  });
+
+  // Vitest runs afterAll after a failed beforeAll, so a refused run deletes nothing.
   afterAll(async () => {
-    await deleteSecret(target, NAME);
+    if (started) await deleteSecret(target, NAME);
   });
 
   it(`rotates one secret ${WRITES} times, past the 100-version limit`, async () => {

@@ -135,3 +135,11 @@
 - Choice: no extended run, because no step changes the product's install, uninstall, delete-data, bootstrap or vault code (`skill-profiles/test-changes.md`, section "Tiers"), and the child-run test covers the teardown decision. Contingency C-4 names the trigger for an extended run.
 - Cost to reverse: one extended run of about 50 minutes.
 - Tags: cloud, test-harness
+
+### STA-398 · step 4 · 2026-12-15
+
+- Question: How does the child-run support read a suite's outcome?
+- Alternatives: Vitest's JSON reporter, as the plan names it; the default reporter's output without colour, together with the exit status.
+- Choice: the default reporter's output, because the scenario's outcome is the message that the cloud operator reads, and the JSON reporter keeps the suite's own console lines out of the report, which the teardown check needs.
+- Cost to reverse: low, one reporter flag.
+- Tags: test-harness
