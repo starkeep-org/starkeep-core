@@ -152,6 +152,8 @@ export interface EdgeWait {
   intervalMs?: number;
   timeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** How long one request to the edge may take before it counts as not served. */
+  requestTimeoutMs?: number;
   /** The HTTP client for the edge; tests pass a fake edge. */
   fetch?: typeof fetch;
 }
@@ -164,8 +166,8 @@ export interface EdgeWait {
  * version (`MAP_VERSION_PATHS`), every 2 s for at most 2 minutes, and compares
  * it with the version of the function's live code. A newer map that another
  * writer published meanwhile counts, because each writer records in the
- * registry first and builds the map from it. A failed request counts as not
- * served yet.
+ * registry first and builds the map from it. A failed request, or one that
+ * takes more than 10 s, counts as not served yet.
  */
 export async function waitUntilEdgeServes(
   target: { client: CloudFrontSender; stackPrefix: string; cloudfrontDomain: string },
@@ -175,6 +177,7 @@ export async function waitUntilEdgeServes(
   const timeoutMs = wait.timeoutMs ?? 120_000;
   const sleep = wait.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const fetchFn = wait.fetch ?? fetch;
+  const requestTimeoutMs = wait.requestTimeoutMs ?? 10_000;
   const [router, assets] = addressMapFunctionNames(target.stackPrefix);
   const checks = [
     { name: router, path: MAP_VERSION_PATHS.router },
@@ -189,7 +192,10 @@ export async function waitUntilEdgeServes(
   };
   const servedVersion = async (path: string) => {
     try {
-      const res = await fetchFn(`https://${target.cloudfrontDomain}${path}`, { cache: "no-store" });
+      const res = await fetchFn(`https://${target.cloudfrontDomain}${path}`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(requestTimeoutMs),
+      });
       if (!res.ok) return null;
       const { map } = (await res.json()) as { map?: unknown };
       return typeof map === "string" ? map : null;
