@@ -384,6 +384,12 @@ if (target && source) {
   mkdirSync(dirname(target), { recursive: true });
   copyFileSync(source, target);
 }
+// The status file that the tool's Vitest reporter writes beside the report.
+if (out && process.env.FAKE_VITEST_RUN_STATUS) {
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(process.env.FAKE_VITEST_RUN_STATUS, target + ".status.json");
+}
+if (process.env.FAKE_PNPM_SIGNAL) process.kill(process.pid, process.env.FAKE_PNPM_SIGNAL);
 process.exit(Number((out && process.env.FAKE_VITEST_STATUS) || process.env.FAKE_PNPM_STATUS || "0"));
 `;
 
@@ -867,11 +873,12 @@ describe("scenario-marks Playwright tiers", () => {
     },
   );
 
-  it("fails a run that wrote no report and points at the json reporter convention", () => {
+  it("logs a run that wrote no report as inconclusive and points at the json reporter convention", () => {
     const result = tool(["example-app-e2e"], fakeEnv());
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain(
-      'A Playwright run writes one only when its config adds the json reporter while PLAYWRIGHT_JSON_OUTPUT_FILE is set, as scenarios/README.md, section "Tooling", says.',
+    expect(result.status).toBe(3);
+    expect(lastRow()).toContain("| no: the run wrote no report | 0/0/0 |");
+    expect(result.stdout).toContain(
+      'A Playwright run writes a report only when its config adds the json reporter while PLAYWRIGHT_JSON_OUTPUT_FILE is set, as scenarios/README.md, section "Tooling", says.',
     );
   });
 
@@ -1218,7 +1225,7 @@ describe("scenario-marks browser tier", () => {
       ["browser"],
       fakeEnv({ FAKE_PLAYWRIGHT_REPORT: playwright, FAKE_VITEST_STATUS: "1" }),
     );
-    expect(result.status, result.stderr).toBe(0);
+    expect(result.status, result.stderr).toBe(3);
     expect(lastRow()).toContain(
       "| no: pnpm --filter @starkeep/client exec vitest run --config vitest.browser.config.ts wrote no report | 1/0/0 |",
     );
@@ -1259,7 +1266,7 @@ describe("scenario-marks browser tier", () => {
         FAKE_VITEST_STATUS: "2",
       }),
     );
-    expect(result.status, result.stderr).toBe(0);
+    expect(result.status, result.stderr).toBe(3);
     expect(lastRow()).toContain("| no: the command exited 2 |");
     // Not even the part that reported gets a mark or a state.
     expect(area()).toContain("# Result: not run yet");
@@ -2568,5 +2575,165 @@ describe("scenario-marks exit status", () => {
     expect(area()).toContain(
       `# Result: failing since ${today()} (unit, abc1234): test 1 fails: broke`,
     );
+  });
+});
+
+// A status file as the tool's Vitest reporter writes it.
+function runStatusFile(status: object): string {
+  const path = join(root, "run-status.json.canned");
+  writeFileSync(path, JSON.stringify(status));
+  return path;
+}
+
+describe("scenario-marks inconclusive runs", () => {
+  beforeEach(() => {
+    writeScenarios(scenario("001", ['pkg/a.test.ts › "works"']));
+    initRepo();
+  });
+
+  const passing = () =>
+    canned("unit", [{ file: "pkg/a.test.ts", titles: ["works"], status: "passed" }]);
+
+  // Every inconclusive run leaves the mark and the states alone, logs a row with the cause,
+  // exits above 1 and names the cause last.
+  function expectInconclusive(result: ReturnType<typeof tool>, cause: string, status = 3) {
+    expect(result.status, result.stderr).toBe(status);
+    expect(area()).toContain("# Result: not run yet");
+    expect(existsSync(join(root, "scenarios", "test-states.json"))).toBe(false);
+    expect(lastRow()).toContain(`| no: ${cause} |`);
+    expect(lastLine(result.stdout)).toBe(`The run was inconclusive: ${cause}.`);
+  }
+
+  it("logs a part that wrote no report as inconclusive and exits 3 (TOOLS-362)", () => {
+    expectInconclusive(
+      tool(["unit"], fakeEnv({ FAKE_VITEST_STATUS: "1" })),
+      "the run wrote no report",
+    );
+  });
+
+  it("logs a runner exit above 1 as inconclusive and exits 3 (TOOLS-362)", () => {
+    expectInconclusive(
+      tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: passing(), FAKE_VITEST_STATUS: "2" })),
+      "the command exited 2",
+    );
+  });
+
+  it("logs a run whose test worker a signal stopped as inconclusive though the runner exited 1 (TOOLS-362)", () => {
+    const status = runStatusFile({
+      startedAt: "2026-12-15T10:00:00.000Z",
+      endedAt: "2026-12-15T10:00:05.000Z",
+      reason: "failed",
+      signals: ["SIGTERM"],
+    });
+    expectInconclusive(
+      tool(
+        ["unit"],
+        fakeEnv({
+          FAKE_VITEST_REPORT: passing(),
+          FAKE_VITEST_RUN_STATUS: status,
+          FAKE_VITEST_STATUS: "1",
+        }),
+      ),
+      "a signal (SIGTERM) stopped a test worker of pkg",
+    );
+  });
+
+  it("logs a run as inconclusive when a Vitest status file has no end", () => {
+    const status = runStatusFile({ startedAt: "2026-12-15T10:00:00.000Z" });
+    expectInconclusive(
+      tool(
+        ["unit"],
+        fakeEnv({
+          FAKE_VITEST_REPORT: passing(),
+          FAKE_VITEST_RUN_STATUS: status,
+          FAKE_VITEST_STATUS: "1",
+        }),
+      ),
+      "the Vitest run of pkg stopped before its end",
+    );
+  });
+
+  it("logs a run as inconclusive when a Vitest status file names an interrupted end reason", () => {
+    const status = runStatusFile({
+      startedAt: "2026-12-15T10:00:00.000Z",
+      endedAt: "2026-12-15T10:00:05.000Z",
+      reason: "interrupted",
+      signals: [],
+    });
+    expectInconclusive(
+      tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: passing(), FAKE_VITEST_RUN_STATUS: status })),
+      "the Vitest run of pkg was interrupted",
+    );
+  });
+
+  it("marks a run whose Vitest status file shows a whole run", () => {
+    const status = runStatusFile({
+      startedAt: "2026-12-15T10:00:00.000Z",
+      endedAt: "2026-12-15T10:00:05.000Z",
+      reason: "passed",
+      signals: [],
+    });
+    const result = tool(
+      ["unit"],
+      fakeEnv({ FAKE_VITEST_REPORT: passing(), FAKE_VITEST_RUN_STATUS: status }),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(lastRow()).toContain("| yes | 1/0/0 |");
+  });
+
+  it("logs a run as inconclusive when a Playwright result was interrupted", () => {
+    root = realpathSync(root);
+    writeScenarios(scenario("001", ['example-app/e2e/tests/a.spec.mjs › "flow"']));
+    const report = join(root, "interrupted.json.canned");
+    writeFileSync(
+      report,
+      JSON.stringify({
+        config: { rootDir: join(root, "example-app", "e2e", "tests") },
+        suites: [
+          {
+            title: "a.spec.mjs",
+            file: "a.spec.mjs",
+            specs: [
+              {
+                title: "flow",
+                file: "a.spec.mjs",
+                tests: [
+                  {
+                    expectedStatus: "passed",
+                    status: "skipped",
+                    results: [{ status: "interrupted", errors: [] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expectInconclusive(
+      tool(["example-app-e2e"], fakeEnv({ FAKE_PLAYWRIGHT_REPORT: report, FAKE_PNPM_STATUS: "1" })),
+      "Playwright interrupted example-app/e2e/tests/a.spec.mjs › flow",
+    );
+  });
+
+  it("logs a run as inconclusive when a child the tool started died by a signal", () => {
+    expectInconclusive(
+      tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: passing(), FAKE_PNPM_SIGNAL: "SIGTERM" })),
+      "pnpm turbo run test --continue --concurrency=2 was stopped by SIGTERM",
+    );
+  });
+
+  it("keeps exit status 0 for an inconclusive verdict that a person logs", () => {
+    const result = tool([
+      "unit",
+      "--inconclusive",
+      "the laptop slept",
+      "--command",
+      "pnpm test",
+      "--commit",
+      "abc1234",
+    ]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(lastRow()).toContain("| no: the laptop slept |");
   });
 });
