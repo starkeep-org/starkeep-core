@@ -175,3 +175,11 @@
 - Choice: publish after every deploy with the skip, because the registry holds every change, the extra calls are free CloudFront reads, and an unchanged map deploys nothing. The second option leaves an app off its recorded address until some later write, and a lock adds a table and a crash path for a case one publish settles.
 - Cost to reverse: low, one argument in the sync and one branch in the writer.
 - Tags: cloud, edge, concurrency
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: How does the update keep the open drain windows of a store-holding cloud whose first install stops before the registry's upgrade, so that the registry cannot record them before Pulumi deletes the store (finding 4 of review 1)?
+- Alternatives: read the windows from the old edge before every deploy of a store-holding cloud, keep them in the installer's `config.json` until an install records them in the registry, and stop the update before the deploy when the edge read fails; refuse the update of a store-holding cloud whose registry cannot record the windows, which would leave a cloud from before the upgrade flag unable to update until its windows close; keep the store through the first install, which needs the store resource back in the program.
+- Choice: the first, because it depends on no release of the deployed code: the app ids come from the registry in whichever layout it holds (`recorded-apps.ts`), the edge read is a free HTTPS request, and the windows survive a first install that stops before the upgrade, a deploy that fails after deleting the store, and a rerun. The registry's conditional write keeps the later time, so a second read or record changes nothing.
+- Cost to reverse: low, one config field and two functions in `install-cloud-data-server.ts`.
+- Tags: cloud, upgrade, migration

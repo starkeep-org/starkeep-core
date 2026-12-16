@@ -701,10 +701,19 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
      * address, moved 10 days ago, and "chess" on the shared address. The old
      * edge answers each app's address route from the store.
      */
-    function upgrade(edge: Record<string, Response | (() => Response)>) {
+    function upgrade(
+      edge: Record<string, Response | (() => Response)>,
+      // Where the registry lives: a cloud whose code predates the upgrade
+      // flag keeps it in "shared" without the move column until the second
+      // install of `starkeep update --platform` (finding 4 of review 1).
+      registry: { schema: "shared" | "platform"; moveColumn: boolean } = {
+        schema: "platform",
+        moveColumn: true,
+      },
+    ) {
       const fetched: string[] = [];
       const carried: Record<string, number> = {};
-      const deployed: { rows?: unknown; config?: Record<string, unknown> } = {};
+      const deployed: { rows?: unknown; count: number } = { count: 0 };
       const rows = [
         app("dice", { ownAddress: "dice.cloud.example.com" }),
         app("chess", { addressChoice: "shared" }),
@@ -720,6 +729,15 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
         }),
         {
           ...stubs([]),
+          installerSql: async (text: string) => {
+            if (text.includes("information_schema")) {
+              return { rows: [{ table_schema: registry.schema }] };
+            }
+            if (text.includes(`FROM ${registry.schema}.app_registry`)) {
+              return { rows: rows.map((r) => ({ app_id: r.appId, manifest: null })) };
+            }
+            throw new Error(`unexpected statement: ${text}`);
+          },
           fetch: (async (url: string) => {
             fetched.push(url);
             const answer = edge[url];
@@ -728,6 +746,7 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
           }) as typeof fetch,
           installCloudDataServer: async (config: CloudDataServerInstallConfig) => {
             deployed.rows = await config.readOwnAddresses?.();
+            deployed.count++;
             // Pulumi builds both functions from the rows it read.
             cf.deploy(
               buildAddressMap(
@@ -749,21 +768,29 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
             recordSyncedAddress: async () => {
               throw new Error("no app moves");
             },
-            recordCarriedMove: async (appId: string, at: Date) =>
-              void (carried[appId] = at.getTime() / 1000),
-            ownAddressRows: async () =>
-              rows.map((r) => ({
+            recordCarriedMove: async (appId: string, at: Date) => {
+              if (!registry.moveColumn) {
+                throw new Error('column "own_address_moved_at" does not exist');
+              }
+              carried[appId] = Math.max(carried[appId] ?? 0, at.getTime() / 1000);
+            },
+            ownAddressRows: async () => {
+              if (registry.schema !== "platform") {
+                throw new Error('relation "platform.app_registry" does not exist');
+              }
+              return rows.map((r) => ({
                 appId: r.appId,
                 ownAddress: r.ownAddress,
                 movedAt: carried[r.appId] ?? null,
-              })),
+              }));
+            },
             storedManifest: async () => null,
             close: async () => {},
           }),
           appReadiness: async () => ({ state: "ready", version: "0.17.0" }),
         } as never,
       );
-      return { t, fetched, carried, deployed };
+      return { t, fetched, carried, deployed, registry };
     }
     const answer = (drainUntil: number | null) =>
       new Response(JSON.stringify({ address: "https://x", drainUntil }), { status: 200 });
@@ -808,8 +835,84 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       const err = await installCloudDataServerOp(t.ctx, {}, t.emit).catch((e: unknown) => e);
       expect(err).toEqual(withCode("INSTALL_FAILED"));
       expect((err as Error).message).toContain("Run the update again.");
-      expect(deployed.rows).toBeUndefined();
+      expect(deployed.count).toBe(0);
       expect(readConfigIn(t.ctx.starkeepDir).ownAddressStoreArn).toBe(STORE);
+    });
+
+    it("keeps the open drain windows through a first install that stops before the registry's upgrade, and records them at the second (APP-LIFE-383)", async () => {
+      const until = NOW + 20 * DAY;
+      const { t, fetched, carried, deployed, registry } = upgrade(
+        { [DICE]: () => answer(until), [CHESS]: () => answer(null) },
+        { schema: "shared", moveColumn: false },
+      );
+      await installCloudDataServerOp(t.ctx, { stopBeforeBreaking: true }, t.emit);
+      // The first install deploys with an empty map, which deletes the store,
+      // and keeps the windows on this computer.
+      expect(deployed.count).toBe(1);
+      expect(deployed.rows).toBeUndefined();
+      const first = readConfigIn(t.ctx.starkeepDir);
+      expect(first).not.toHaveProperty("ownAddressStoreArn");
+      expect(first.carriedMoves).toEqual({
+        dice: new Date((until - 30 * DAY) * 1000).toISOString(),
+      });
+
+      // The second install runs the upgrades and finds the registry.
+      registry.schema = "platform";
+      registry.moveColumn = true;
+      await installCloudDataServerOp(t.ctx, { allowBreaking: true }, t.emit);
+      expect(fetched).toEqual([DICE, CHESS]);
+      expect(carried).toEqual({ dice: until - 30 * DAY });
+      expect(deployed.rows).toEqual([
+        { appId: "dice", ownAddress: "dice.cloud.example.com", movedAt: until - 30 * DAY },
+        { appId: "chess", ownAddress: null, movedAt: null },
+      ]);
+      expect(readConfigIn(t.ctx.starkeepDir)).not.toHaveProperty("carriedMoves");
+    });
+
+    it("stops a first install that stops before the registry's upgrade when the edge does not answer, and keeps the store", async () => {
+      const { t, deployed } = upgrade(
+        { [DICE]: () => new Response("busy", { status: 503 }) },
+        { schema: "shared", moveColumn: false },
+      );
+      const err = await installCloudDataServerOp(t.ctx, { stopBeforeBreaking: true }, t.emit).catch(
+        (e: unknown) => e,
+      );
+      expect(err).toEqual(withCode("INSTALL_FAILED"));
+      expect((err as Error).message).toContain("Nothing was deployed");
+      expect(deployed.count).toBe(0);
+      const config = readConfigIn(t.ctx.starkeepDir);
+      expect(config.ownAddressStoreArn).toBe(STORE);
+      expect(config).not.toHaveProperty("carriedMoves");
+    });
+
+    it("keeps the windows it read through a deploy that fails after deleting the store, and records them at the next run", async () => {
+      const until = NOW + 20 * DAY;
+      // The failed deploy already replaced the functions: the edge answers
+      // from an empty map at the next run.
+      let storeGone = false;
+      const { t, carried, deployed, registry } = upgrade(
+        { [DICE]: () => answer(storeGone ? null : until), [CHESS]: () => answer(null) },
+        { schema: "shared", moveColumn: false },
+      );
+      const install = t.ctx.overrides!.installCloudDataServer!;
+      t.ctx.overrides!.installCloudDataServer = async (config) => {
+        if (storeGone) return install(config);
+        await config.readOwnAddresses?.();
+        storeGone = true;
+        throw new Error("pulumi up failed");
+      };
+      await installCloudDataServerOp(t.ctx, { stopBeforeBreaking: true }, t.emit).catch(() => {});
+      expect(readConfigIn(t.ctx.starkeepDir).ownAddressStoreArn).toBe(STORE);
+      registry.schema = "platform";
+      registry.moveColumn = true;
+      await installCloudDataServerOp(t.ctx, { allowBreaking: true }, t.emit);
+      expect(carried).toEqual({ dice: until - 30 * DAY });
+      expect(deployed.rows).toContainEqual({
+        appId: "dice",
+        ownAddress: "dice.cloud.example.com",
+        movedAt: until - 30 * DAY,
+      });
+      expect(readConfigIn(t.ctx.starkeepDir)).not.toHaveProperty("carriedMoves");
     });
   });
 });

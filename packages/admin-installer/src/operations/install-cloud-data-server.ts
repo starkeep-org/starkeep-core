@@ -48,7 +48,9 @@ import { ownAddressFits } from "../edge-address-map";
 import { ownAddressEdge, ownAddressRowsOf, publishOwnAddresses } from "./edge-addresses";
 import { nowInSeconds } from "../edge-address-map";
 import { ADDRESS_ROUTE, DRAIN_WINDOW_SECONDS } from "../builtin-programs/edge-retired-address";
-import { createDsqlRegistry, type OwnAddressRow, type Registry } from "../registry";
+import { createDsqlRegistry, openInstallerPool, type OwnAddressRow } from "../registry";
+import { readRecordedApps } from "../recorded-apps";
+import type { SqlRunner } from "../dsql-migrations/state";
 import { addressDeployment, appReadiness, hiddenOwnAddressRecords } from "./install-cloud-app";
 import { ensureBackups } from "../backups";
 import { backupAwsFor, ensureResult, type EnsureBackupsOpResult } from "./ensure-backups";
@@ -233,9 +235,12 @@ async function syncAppAddresses(
 /**
  * The installed web apps' addresses and last moves, for the map the deploy
  * builds (STA-409). On a cloud that still holds the old own-address store,
- * first carry each open drain window from the edge's own answer into the
- * registry (APP-LIFE-383): the edge reads the store itself, so the carry
- * makes no store API call. A failure stops the update before the deploy.
+ * first read each open drain window from the edge's own answer, and keep the
+ * windows in `config.json` before the deploy deletes the store: the edge
+ * reads the store itself, so the carry makes no store API call. A failed
+ * read stops the update before the deploy, whichever install it is
+ * (APP-LIFE-383). The windows go into the registry once it holds the move
+ * column, which may be the second install of `starkeep update --platform`.
  */
 async function readOwnAddresses(
   ctx: OperationContext,
@@ -245,8 +250,25 @@ async function readOwnAddresses(
     region: string;
     credentials: InstallerAwsCredentials;
     stopBeforeBreaking: boolean;
+    /** Keeps the windows read so far, before anything records them. */
+    keep: (carried: Record<string, string>) => void;
   },
 ): Promise<OwnAddressRow[] | undefined> {
+  let carried = config.carriedMoves ?? {};
+  if (ownAddressEdge(config) === "store") {
+    try {
+      carried = laterMoves(carried, await edgeMoves(ctx, config, opts));
+    } catch (err) {
+      throw new OperationError(
+        "INSTALL_FAILED",
+        "Could not read the apps' recent address moves from the edge " +
+          `(${err instanceof Error ? err.message : String(err)}). ` +
+          "Nothing was deployed, and the edge keeps them. Run the update again.",
+        { cause: err },
+      );
+    }
+    opts.keep(carried);
+  }
   const registry = (ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry)({
     hostname: opts.hostname,
     region: opts.region,
@@ -254,13 +276,16 @@ async function readOwnAddresses(
     credentials: opts.credentials,
   });
   try {
-    if (ownAddressEdge(config) === "store") await carryMoves(ctx, config, registry);
+    for (const [appId, at] of Object.entries(carried)) {
+      await registry.recordCarriedMove(appId, new Date(at));
+    }
     return await registry.ownAddressRows();
   } catch (err) {
-    // A cloud from before the ledger keeps the registry under its old name
-    // until the second install of `starkeep update --platform`, which holds
-    // the cloud meanwhile and then builds the map from the registry
-    // (CLOUD-SETUP-228).
+    // A cloud from before the ledger, or one whose code predates the
+    // upgrade flag, keeps the registry under its old layout until the second
+    // install of `starkeep update --platform`, which holds the cloud
+    // meanwhile and then builds the map from the registry (CLOUD-SETUP-228).
+    // `config.json` keeps the carried windows until then.
     if (opts.stopBeforeBreaking) return undefined;
     throw new OperationError(
       "INSTALL_FAILED",
@@ -274,23 +299,60 @@ async function readOwnAddresses(
   }
 }
 
-/** Carry each open drain window from the old edge into the registry. */
-async function carryMoves(
+/** Each app's later move time of `a` and `b`. */
+function laterMoves(a: Record<string, string>, b: Record<string, string>): Record<string, string> {
+  const out = { ...a };
+  for (const [appId, at] of Object.entries(b)) {
+    if (!(appId in out) || Date.parse(at) > Date.parse(out[appId]!)) out[appId] = at;
+  }
+  return out;
+}
+
+/**
+ * Each open drain window that the old edge answers, as the move's time. The
+ * app ids come from the registry in whichever layout the cloud holds
+ * (`recorded-apps.ts`), so the read works before the registry's upgrade.
+ */
+async function edgeMoves(
   ctx: OperationContext,
   config: InstallerFileConfig,
-  registry: Pick<Registry, "ownAddressRows" | "recordCarriedMove">,
-): Promise<void> {
+  opts: { hostname: string; region: string; credentials: InstallerAwsCredentials },
+): Promise<Record<string, string>> {
   const domain = config.cloudfrontDomain;
   if (!domain) throw new Error("The installer config names no cloudfrontDomain.");
+  const apps = await installerSqlAt(ctx, config, opts, readRecordedApps);
   const fetchFn = ctx.overrides?.fetch ?? fetch;
   const now = nowInSeconds();
-  for (const { appId } of await registry.ownAddressRows()) {
+  const moves: Record<string, string> = {};
+  for (const { appId } of apps) {
     const url = `https://${domain}/apps/${encodeURIComponent(appId)}${ADDRESS_ROUTE}`;
     const res = await fetchFn(url, { cache: "no-store" });
     if (!res.ok) throw new Error(`${url} answered ${res.status}.`);
     const { drainUntil } = (await res.json()) as { drainUntil?: unknown };
     if (typeof drainUntil !== "number" || drainUntil <= now) continue;
-    await registry.recordCarriedMove(appId, new Date((drainUntil - DRAIN_WINDOW_SECONDS) * 1000));
+    moves[appId] = new Date((drainUntil - DRAIN_WINDOW_SECONDS) * 1000).toISOString();
+  }
+  return moves;
+}
+
+/** Run `body` as the installer on the cloud database at `opts.hostname`. */
+async function installerSqlAt<T>(
+  ctx: OperationContext,
+  config: InstallerFileConfig,
+  opts: { hostname: string; region: string; credentials: InstallerAwsCredentials },
+  body: (run: SqlRunner) => Promise<T>,
+): Promise<T> {
+  if (ctx.overrides?.installerSql) return body(ctx.overrides.installerSql);
+  const pool = await openInstallerPool({
+    hostname: opts.hostname,
+    region: opts.region,
+    stackPrefix: config.stackPrefix,
+    credentials: opts.credentials,
+  });
+  try {
+    return await body((text, values) => pool.query(text, values));
+  } finally {
+    await pool.end().catch(() => {});
   }
 }
 
@@ -423,6 +485,10 @@ export const installCloudDataServerOp: Operation<
   writeInstallerConfig(dir, starting);
 
   emit({ type: "progress", message: "Installing the cloud data server…" });
+  // The drain windows still to record in the registry, and whether this
+  // install recorded them (APP-LIFE-383).
+  let carriedMoves = config.carriedMoves;
+  let carriedRecorded = false;
   const install = ctx.overrides?.installCloudDataServer ?? installCloudDataServer;
   let outputs: CloudDataServerInstallOutputs;
   try {
@@ -458,6 +524,13 @@ export const installCloudDataServerOp: Operation<
                 region,
                 credentials,
                 stopBeforeBreaking: input.stopBeforeBreaking === true,
+                keep: (moves) => {
+                  carriedMoves = moves;
+                  writeInstallerConfig(dir, { ...loadInstallerConfig(dir), carriedMoves: moves });
+                },
+              }).then((rows) => {
+                carriedRecorded = rows !== undefined;
+                return rows;
               }),
           }
         : {}),
@@ -503,6 +576,7 @@ export const installCloudDataServerOp: Operation<
     // and the map in the functions replaced it (CLOUD-SETUP-380).
     ownAddressStoreArn: undefined,
     distributionId: outputs.distributionId,
+    carriedMoves: carriedRecorded ? undefined : carriedMoves,
     apiGatewayId: outputs.apiGatewayId,
     apiGatewayExecutionArn: outputs.apiGatewayExecutionArn,
     authorizerId: outputs.authorizerId,

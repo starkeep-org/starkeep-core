@@ -24,6 +24,13 @@ export interface InstallerFileConfig extends StarkeepCliConfig, CustomDomainConf
   deploymentSettings?: unknown;
   /** The distribution's own cloudfront.net name. */
   cloudfrontDomain?: string;
+  /**
+   * The open drain windows that an update read from the old own-address
+   * edge, as each app's move time, until an install records them in the
+   * registry (STA-409, APP-LIFE-383). A first install that stops before the
+   * registry's upgrade deletes the store and leaves them to the second.
+   */
+  carriedMoves?: Record<string, string>;
 }
 
 export function installerConfigPath(starkeepDir: string): string {

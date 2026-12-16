@@ -3234,6 +3234,7 @@ Scenario: [APP-LIFE-317] A member who opens a moved app's old address more than 
 Scenario: [APP-LIFE-383] A member whose app moved shortly before the platform update that removes the old own-address store still moves the waiting changes
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > keeps the open drain windows through a first install that stops before the registry's upgrade, and records them at the second (APP-LIFE-383)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the drain on an old own address inside the window, with the own address's cookies"
   # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Coverage: partial. The browser's move of the waiting changes across the update waits for the F142 rehearsal.
