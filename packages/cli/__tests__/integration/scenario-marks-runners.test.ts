@@ -160,6 +160,30 @@ describe("real runners", () => {
     );
   });
 
+  it("names a real Vitest file that imports a missing module (TOOLS-365)", () => {
+    writeTest(
+      "a.test.ts",
+      'import { it } from "vitest";\nimport "./missing-module.js";\nit("never runs", () => {});\n',
+    );
+    writeTest("b.test.ts", 'import { it } from "vitest";\nit("works", () => {});\n');
+    writeScenarios(
+      scenario("001", ['a.test.ts › "never runs"']) +
+        "\n" +
+        scenario("002", ['b.test.ts › "works"']),
+    );
+    commitAll();
+    const result = tool();
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    const named = result.stdout
+      .split("\n")
+      .filter((l) => l.startsWith("example-app/tests/a.test.ts"));
+    expect(named).toHaveLength(1);
+    expect(named[0]).toMatch(/^example-app\/tests\/a\.test\.ts failed to load: .*missing-module/);
+    expect(result.stdout).not.toContain("no result for");
+    expect(area()).toMatch(/AREA-001[^`]*# Result: not run yet/);
+    expect(lastLine(result.stdout)).toBe("The run failed: 1 file failed to load.");
+  });
+
   it("a real Ctrl-C stops a real Vitest run, and the tool logs it", async () => {
     const pidFile = join(root, "worker.pid");
     writeTest(
