@@ -25,7 +25,9 @@ export default class MarkerReporter {
     const out = vitest.config.outputFile;
     const json = typeof out === "string" ? out : out?.json;
     this.statusFile = json ? `${resolve(vitest.config.root, json)}.status.json` : null;
-    this.status = { startedAt: new Date().toISOString() };
+    // Vitest ends a run that --bail cancels after a failing test with the reason
+    // "interrupted", so the status file keeps the bail limit that tells such a run apart.
+    this.status = { startedAt: new Date().toISOString(), bail: vitest.config.bail || 0 };
     this.writeStatus();
   }
 
