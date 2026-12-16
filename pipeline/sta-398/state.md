@@ -6,12 +6,12 @@
 - Ticket: STA-398
 - Size: normal
 - Order: 2
-- Step: 4 in progress (plan step 10 of 10 done)
-- Next: 4 Implementation, final unit tier and local CI checks
+- Step: 4 done
+- Next: 5 First review
 - Blocked by: —
 - PR: #294 (draft)
 - IDs: 370…379, F130…139, A130…139, Q126…130
-- Updated: 2026-12-15 22:12
+- Updated: 2026-12-15 22:16
 
 ## Request
 

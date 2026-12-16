@@ -2994,6 +2994,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws/src/release-1-stack.unit.test.ts › the preparation of a stack on release 1 > installs nothing over a later cloud and names the failed condition (CLOUD-SETUP-374)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "8772b65b",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/release-1-stack.unit.test.ts › the preparation of a stack on release 1 > names the condition that still fails after the installs, and leaves the stack up (CLOUD-SETUP-374)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "8772b65b",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/release-1-stack.unit.test.ts › the preparation of a stack on release 1 > puts a disposable stack on release 1 with release 1's own code and says it is ready (CLOUD-SETUP-373)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "8772b65b",
+    "date": "2026-12-15"
+  },
   "e2e-aws/src/run-outcome.unit.test.ts › the teardown decision of a cloud suite with a known failure > a run whose only failures are expected tears down as the teardown setting says (CLOUD-SETUP-372)": {
     "status": "passing",
     "tier": "unit",
