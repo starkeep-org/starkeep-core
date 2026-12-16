@@ -3053,6 +3053,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws/src/release-1-stack.unit.test.ts › the preparation of a stack on release 1 > hands a bootstrap stack whose create failed half way to release 1's bootstrap, which names its state and the teardown (CLOUD-SETUP-374)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "53a56b05",
+    "date": "2026-12-15"
+  },
   "e2e-aws/src/release-1-stack.unit.test.ts › the preparation of a stack on release 1 > installs nothing over a later bootstrap stack whose saved configuration was lost (CLOUD-SETUP-374)": {
     "status": "passing",
     "tier": "unit",
