@@ -9186,6 +9186,12 @@
     "commit": "2ecd55a0",
     "date": "2026-12-15"
   },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > prints a ready line for a known failure whose scenario records none (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b59e2568",
+    "date": "2026-12-15"
+  },
   "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > refuses the aws tier, the example-app-e2e-cloud tier and a -t pattern before any test runs (TOOLS-369)": {
     "status": "passing",
     "tier": "unit",
@@ -9226,6 +9232,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > writes no mark, no test state, no run record and no scenario file, and logs one markers-off row (TOOLS-368)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b59e2568",
     "date": "2026-12-15"
   },
   "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks test lines > lists an inherited unmatched line apart and keeps exit 0 (TOOLS-364)": {
