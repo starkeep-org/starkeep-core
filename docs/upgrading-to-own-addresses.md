@@ -71,7 +71,7 @@ starkeep update <app> --cloud --shared-address
 
 `--own-address` gives the app its own address again, and `--default-address` returns it to the default. Admin's cloud app menu offers "Turn on own address" and "Turn off own address". A move redeploys nothing. The command finishes once the cloud's edge serves the new address, which can take a few minutes.
 
-The edge keeps the list of own addresses in two CloudFront functions, which CloudFront limits to 10 KB each. The list fits at least 20 apps, even with the longest ids, and more with shorter ones. When it has no room, a request for an own address fails, and an app that follows the default stays on the shared address. Either result names the reason. Move another app to the shared address or uninstall one to make room.
+The edge keeps the list of own addresses in two CloudFront functions, which CloudFront limits to 10 KB each. The list fits at least 23 apps, even with the longest ids, and more with shorter ones. When it has no room, a request for an own address fails, and an app that follows the default stays on the shared address. Either result names the reason. Move another app to the shared address or uninstall one to make room.
 
 ## Apps on an older app client
 
