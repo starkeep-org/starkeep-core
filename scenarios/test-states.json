@@ -2380,6 +2380,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws-custom-domain/src/custom-domain-refusal.unit.test.ts › the custom-domain suite's refusal of a stack that is not disposable > the custom-domain suite stops before it changes anything on a stack that is not disposable, and goes on for a disposable one (CLOUD-SETUP-370)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "7dfc79e2",
+    "date": "2026-12-15"
+  },
   "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)": {
     "status": "passing",
     "tier": "aws-custom-domain",
