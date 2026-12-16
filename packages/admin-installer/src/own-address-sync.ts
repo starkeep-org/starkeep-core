@@ -24,8 +24,9 @@
  * the shared address (APP-LIFE-288, APP-LIFE-289). A stored `own` choice that
  * the deployment cannot serve, as after a domain removal, leaves the app on
  * the shared address and keeps the choice. The edge's functions take at most
- * 10 KB, so an app that would not fit in the map stays on the shared address
- * too (F141, APP-LIFE-385).
+ * 10 KB, and every web app takes room in the map on either address, so the
+ * install of a web app that the room cannot hold stops before it changes
+ * anything (F141, APP-LIFE-385).
  *
  * Every writer records its change in the registry first, then rebuilds the
  * map from the registry and publishes it through CloudFront's function API
