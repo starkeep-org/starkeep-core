@@ -32,7 +32,9 @@
  *   STARKEEP_AWS_TEARDOWN           what to tear down after a SUCCESSFUL run:
  *                                   "all" (default) → teardown-bootstrap.sh,
  *                                   "apps" → teardown-cloud-data-server.sh,
- *                                   "none" → keep everything up. A run with any
+ *                                   "none" → keep everything up. Any other
+ *                                   value counts as "none", with a warning
+ *                                   (teardown-setting.ts). A run with any
  *                                   failed step never tears down, regardless of
  *                                   this value, so the stack is left for
  *                                   debugging.
@@ -42,6 +44,7 @@
  */
 import "@starkeep/app-client/load-env";
 import { liveDeployments, testRegion } from "./region.js";
+import { parseTeardownSetting, type TeardownMode } from "./teardown-setting.js";
 
 export const AWS_TESTS_ENABLED = process.env.STARKEEP_AWS_TESTS === "1";
 
@@ -71,7 +74,7 @@ function resolveRegion(): string {
   return region;
 }
 export const REGION = resolveRegion();
-export type TeardownMode = "all" | "apps" | "none";
+export type { TeardownMode } from "./teardown-setting.js";
 
 /**
  * Post-run teardown, applied only when the journey fully passes. Defaults to
@@ -80,8 +83,13 @@ export type TeardownMode = "all" | "apps" | "none";
  * the stack up (e.g. to iterate against a warm stack); "apps" tears down the
  * cloud-data-server + app plane but keeps the bootstrap layer.
  */
-export const TEARDOWN: TeardownMode =
-  (process.env.STARKEEP_AWS_TEARDOWN as TeardownMode | undefined) ?? "all";
+function resolveTeardown(): TeardownMode {
+  const { mode, warning } = parseTeardownSetting(process.env.STARKEEP_AWS_TEARDOWN);
+  // Straight to stderr, as the region's warning, so it shows on a green run.
+  if (warning && AWS_TESTS_ENABLED) process.stderr.write(`\n${warning}\n\n`);
+  return mode;
+}
+export const TEARDOWN: TeardownMode = resolveTeardown();
 
 /**
  * The app directory the journey runs against, or undefined for core's fixture.
