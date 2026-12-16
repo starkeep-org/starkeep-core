@@ -138,6 +138,22 @@ describe("real runners", () => {
     expect(file.assertionResults[0].status).toBe("passed");
     expect(file.assertionResults[0].failureMessages).toEqual([]);
     expect(area()).toContain(": fails as expected, D1");
+    expect(lastRow()).toMatch(/ \| yes \| 1\/0\/0 \|$/);
+    expect(lastLine(result.stdout)).toBe("The run passed.");
+  });
+
+  it("a real Vitest run with a failing test writes its marks, logs a conclusive row and exits 1 (TOOLS-360)", () => {
+    writeTest(
+      "a.test.ts",
+      'import { expect, it } from "vitest";\nit("works", () => {});\nit("breaks", () => {\n  expect(1).toBe(2);\n});\n',
+    );
+    writeScenarios(scenario("001", ['a.test.ts › "breaks"']));
+    commitAll();
+    const result = tool();
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(area()).toMatch(/# Result: failing since .*: test 1 fails: .*expected 1 to be 2/);
+    expect(lastRow()).toMatch(/ \| yes \| 1\/1\/0 \|$/);
+    expect(lastLine(result.stdout)).toBe("The run failed: 1 test failed.");
   });
 
   it("a real Vitest run whose worker a signal stopped reads as inconclusive (TOOLS-362)", () => {
@@ -182,6 +198,7 @@ describe("real runners", () => {
     expect(named[0]).toMatch(/^example-app\/tests\/a\.test\.ts failed to load: .*missing-module/);
     expect(result.stdout).not.toContain("no result for");
     expect(area()).toMatch(/AREA-001[^`]*# Result: not run yet/);
+    expect(lastRow()).toMatch(/ \| yes \| 1\/0\/0 \|$/);
     expect(lastLine(result.stdout)).toBe("The run failed: 1 file failed to load.");
   });
 
