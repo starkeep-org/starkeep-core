@@ -10,6 +10,11 @@
  *   user in to the app in a real browser, creates a `read` and a `readwrite`
  *   delegation token for the app's MCP route, and writes what the suite needs
  *   to a JSON file ({@link AppCloudRun}).
+ * - `install` does the first half of `prepare` alone, for checks by hand: it
+ *   brings the stack up to date and installs the cloud data server, Drive and
+ *   the app, and prints the app's address and the file that holds the test
+ *   admin's sign-in. It creates no user, opens no browser, holds the prefix's
+ *   run lock only while it works, and never tears down.
  * - `finish` takes the run's outcome. A passing run deletes the run's user
  *   and tears the stack down as `STARKEEP_AWS_TEARDOWN` says. A failing run
  *   leaves everything up for debugging, as the journey does.
@@ -23,6 +28,7 @@
  * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts prepare \
  *   --app-dir <app> --out <file> --signed-in-control "Sign out" --holder-pid <suite pid>
  * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts finish --out <file> --passed --holder-pid <suite pid>
+ * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir <app>
  * ```
  *
  * The run's user is new each time, so a stack kept up between runs shows the
@@ -81,6 +87,7 @@ import {
   runPaths,
   writeConfig,
   type RunPaths,
+  type TestStackConfig,
 } from "./run-state.js";
 
 /**
@@ -204,29 +211,13 @@ async function prepareHoldingPrefix(
   // Only a prepare that holds the prefix replaces it; a refused one leaves it.
   mkdirSync(dirname(out), { recursive: true });
   rmSync(out, { force: true });
-  const { outputs, created } = await ensureBootstrapStack({
-    stackPrefix: STACK_PREFIX,
-    region: REGION,
-  });
-  console.log(`[app-cloud-run] bootstrap stack ${created ? "created" : "verified"}`);
-  writeConfig(paths, stackConfigFrom(readConfig(paths), STACK_PREFIX, outputs, appDir));
-  const { session } = await signInTestAdmin(paths, readConfig(paths)!);
-
-  // --ephemeral, as in the journey: the test stack is torn down, so the
-  // install skips the production data-protection settings.
-  await runInstallCli("cli-install-cloud-data-server", ["--ephemeral"], paths, session);
-  // Drive next, as admin-web's setup wizard installs it. The cloud data server
-  // reaches the platform's own tables (delegations, public shares, the app
-  // registry) as Drive, so the consent pages answer 503 without it.
-  await runInstallCli("cli-install-drive", [], paths, session);
-  await runInstallCli("cli-install-app", [appId], paths, session);
-  const config = readConfig(paths)!;
-  if (!config.publicBaseUrl || !config.apiGatewayUrl) {
-    throw new Error(`${paths.configPath} has no publicBaseUrl or apiGatewayUrl after the install`);
+  const config = await installOnStack(paths, appDir, appId);
+  if (!config.apiGatewayUrl) {
+    throw new Error(`${paths.configPath} has no apiGatewayUrl after the install`);
   }
 
   const user = await createRunUser(config.userPoolId, appId);
-  const appUrl = `${config.publicBaseUrl.replace(/\/+$/, "")}/apps/${appId}/`;
+  const appUrl = appAddress(config, appId);
   const gatewayUrl = config.apiGatewayUrl.replace(/\/+$/, "");
   const storageState = join(dirname(out), "storage-state.json");
 
@@ -275,6 +266,95 @@ async function prepareHoldingPrefix(
   } finally {
     await browser.close();
   }
+}
+
+/**
+ * Bring the test stack up to date, sign the test admin in, and install the
+ * cloud data server, Drive and the app, under the prefix's run lock. Both
+ * `prepare` and `install` start here. Returns the configuration the installs
+ * left.
+ */
+async function installOnStack(
+  paths: RunPaths,
+  appDir: string,
+  appId: string,
+): Promise<TestStackConfig> {
+  const { outputs, created } = await ensureBootstrapStack({
+    stackPrefix: STACK_PREFIX,
+    region: REGION,
+  });
+  console.log(`[app-cloud-run] bootstrap stack ${created ? "created" : "verified"}`);
+  writeConfig(paths, stackConfigFrom(readConfig(paths), STACK_PREFIX, outputs, appDir));
+  const { session } = await signInTestAdmin(paths, readConfig(paths)!);
+
+  // --ephemeral, as in the journey: the test stack is torn down, so the
+  // install skips the production data-protection settings.
+  await runInstallCli("cli-install-cloud-data-server", ["--ephemeral"], paths, session);
+  // Drive next, as admin-web's setup wizard installs it. The cloud data server
+  // reaches the platform's own tables (delegations, public shares, the app
+  // registry) as Drive, so the consent pages answer 503 without it.
+  await runInstallCli("cli-install-drive", [], paths, session);
+  await runInstallCli("cli-install-app", [appId], paths, session);
+  const config = readConfig(paths)!;
+  if (!config.publicBaseUrl) {
+    throw new Error(`${paths.configPath} has no publicBaseUrl after the install`);
+  }
+  return config;
+}
+
+/** The app's root on the CloudFront distribution, ending in a slash. */
+function appAddress(config: TestStackConfig, appId: string): string {
+  return `${config.publicBaseUrl!.replace(/\/+$/, "")}/apps/${appId}/`;
+}
+
+export interface InstallAppOnStackOptions {
+  /** The app's source directory, which holds its `starkeep.manifest.json`. */
+  readonly appDir: string;
+  /** The run-state base directory, as for `runPaths`. */
+  readonly runStateDir?: string;
+}
+
+/** What `install` left on the stack, for a check by hand. */
+export interface InstalledApp {
+  readonly appId: string;
+  /** The app's root on the CloudFront distribution, ending in a slash. */
+  readonly appUrl: string;
+  /** The file that holds the test admin's sign-in, a member of `starkeep-users` too. */
+  readonly adminPath: string;
+}
+
+/**
+ * Install the app on the test stack for checks by hand, without a test run.
+ * The command creates no user, opens no browser and never tears down. It holds
+ * the prefix's run lock only while it works, so a journey or another cloud run
+ * can take the prefix once it ends. Without `STARKEEP_AWS_TESTS=1` it makes no
+ * AWS call and answers undefined.
+ */
+export async function installAppOnStack(
+  options: InstallAppOnStackOptions,
+): Promise<InstalledApp | undefined> {
+  if (!AWS_TESTS_ENABLED) {
+    console.log("[app-cloud-run] STARKEEP_AWS_TESTS is not 1; the cloud run is skipped.");
+    return undefined;
+  }
+  refuseUnlessDisposable(STACK_PREFIX);
+
+  const appDir = resolve(options.appDir);
+  const appId = manifestId(appDir);
+  const runStateDir = options.runStateDir === undefined ? undefined : resolve(options.runStateDir);
+  const paths = runPaths(STACK_PREFIX, runStateDir);
+  if (runStateDir === undefined) {
+    const notice = legacyRunStateNotice(STACK_PREFIX);
+    if (notice) console.log(notice);
+  }
+  return holdingPrefix(paths, { checkout: appDir, pid: process.pid }, async () => {
+    const appUrl = appAddress(await installOnStack(paths, appDir, appId), appId);
+    console.log(`[app-cloud-run] ${appId} is installed at ${appUrl}`);
+    console.log(
+      `[app-cloud-run] the test admin's sign-in, which can use apps, is in ${paths.adminPath}`,
+    );
+    return { appId, appUrl, adminPath: paths.adminPath };
+  });
 }
 
 /**
@@ -435,6 +515,16 @@ async function main(argv: string[]): Promise<void> {
       failed: { type: "boolean" },
     },
   });
+  if (command === "install") {
+    if (!values["app-dir"]) throw new Error("install needs --app-dir");
+    const installed = await installAppOnStack({
+      appDir: values["app-dir"],
+      ...(values["run-state-dir"] ? { runStateDir: values["run-state-dir"] } : {}),
+    });
+    // A skipped install leaves the requested work undone.
+    if (!installed) process.exitCode = 1;
+    return;
+  }
   if (!values.out) throw new Error("--out is required");
   if (command === "prepare") {
     if (!values["app-dir"] || !values["signed-in-control"]) {
@@ -458,7 +548,7 @@ async function main(argv: string[]): Promise<void> {
     });
     return;
   }
-  throw new Error(`Unknown command ${command ?? "(none)"}. Use prepare or finish.`);
+  throw new Error(`Unknown command ${command ?? "(none)"}. Use prepare, install or finish.`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
