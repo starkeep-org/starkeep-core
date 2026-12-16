@@ -23,18 +23,28 @@ const aws = vi.hoisted(() => ({
 }));
 
 /** The prefix the mocked environment names, which a test may change. */
-const target = vi.hoisted(() => ({ prefix: "sktestunit", enabled: true }));
-
-vi.mock("./env.js", () => ({
-  get AWS_TESTS_ENABLED() {
-    return target.enabled;
-  },
-  get STACK_PREFIX() {
-    return target.prefix;
-  },
-  REGION: "us-west-2",
-  TEARDOWN: "all",
+const target = vi.hoisted(() => ({
+  prefix: "sktestunit",
+  enabled: true,
+  teardown: undefined as string | undefined,
 }));
+
+vi.mock("./env.js", async () => {
+  const { parseTeardownSetting } = await import("./teardown-setting.js");
+  return {
+    get AWS_TESTS_ENABLED() {
+      return target.enabled;
+    },
+    get STACK_PREFIX() {
+      return target.prefix;
+    },
+    REGION: "us-west-2",
+    // Read as env.ts reads STARKEEP_AWS_TEARDOWN, so a test may set any value.
+    get TEARDOWN() {
+      return parseTeardownSetting(target.teardown).mode;
+    },
+  };
+});
 vi.mock("./bootstrap-stack.js", () => ({
   ensureBootstrapStack: aws.ensureBootstrapStack,
   // The config a finished install leaves, so a prepare that reaches it succeeds.
@@ -92,6 +102,7 @@ describe("the app cloud run's hold on the prefix", () => {
     vi.stubEnv("STARKEEP_DIR", undefined);
     target.prefix = "sktestunit";
     target.enabled = true;
+    target.teardown = undefined;
     // Back to each mock's own implementation, which fails on any AWS call.
     vi.resetAllMocks();
   });
@@ -215,6 +226,19 @@ describe("the app cloud run's hold on the prefix", () => {
     await finishAppCloudRun({ out, passed: true, holderPid: pid });
 
     expect(aws.runTeardownScript).toHaveBeenCalledTimes(1);
+    expect(existsSync(lockFile())).toBe(false);
+  });
+
+  it("finish after a pass with a teardown value that names no setting deletes the user and tears nothing down", async () => {
+    target.teardown = "al";
+    const out = passedRunFile();
+    aws.cognitoSend.mockResolvedValue({} as never);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await finishAppCloudRun({ out, passed: true });
+
+    expect(aws.cognitoSend).toHaveBeenCalledTimes(1);
+    expect(aws.runTeardownScript).not.toHaveBeenCalled();
     expect(existsSync(lockFile())).toBe(false);
   });
 
