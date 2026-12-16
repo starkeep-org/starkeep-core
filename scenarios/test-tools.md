@@ -92,7 +92,9 @@ Scenario: [TOOLS-364] A contributor whose test line was wrong before the branch 
 ```gherkin
 Scenario: [TOOLS-365] A contributor whose cited test file fails to load sees the file's error instead of a list of unmatched test names
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks test lines > names a file that failed to load once, keeps its scenarios' marks and exits 1 (TOOLS-365)"
+  # Test: packages/cli/__tests__/integration/scenario-marks-runners.test.ts › "real runners > names a real Vitest file that imports a missing module (TOOLS-365)"
+  # Result: not run yet
   Given a scenario cites a test in a file that imports a module that does not exist
   When the contributor runs the file's tier through `pnpm scenario-marks`
   Then the tool names the file once, with the error that stopped it from loading

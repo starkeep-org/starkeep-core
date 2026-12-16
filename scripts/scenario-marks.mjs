@@ -53,7 +53,7 @@ import {
   appendFileSync,
   realpathSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // --root points the tool at another checkout, such as a test's temporary folder.
@@ -544,6 +544,10 @@ export function readReports(paths) {
   // Why Playwright's tests make the run inconclusive: an interrupted test, or a worker that
   // a signal stopped.
   const interrupted = [];
+  // Files that failed before any test ran, and files that failed after their tests ran,
+  // each { path, message }.
+  const loadFailures = [];
+  const fileErrors = [];
   const sources = new Map();
   const set = (path, name, status, message = "", expected = false) => {
     const key = `${path} › ${name}`;
@@ -560,6 +564,12 @@ export function readReports(paths) {
       for (const file of data.testResults) {
         const path = relative(ROOT, file.name);
         if (file.assertionResults.length) files.add(path);
+        // A file that fails to import reports a message and no test.
+        if (file.status === "failed" && file.message)
+          (file.assertionResults.length ? fileErrors : loadFailures).push({
+            path,
+            message: file.message,
+          });
         for (const a of file.assertionResults) {
           const status = a.status === "passed" ? "pass" : a.status === "failed" ? "fail" : "skip";
           set(
@@ -615,11 +625,34 @@ export function readReports(paths) {
         for (const child of suite.suites ?? []) walk(child, next);
       };
       for (const suite of data.suites) walk(suite, []);
+      // A spec that cannot load stops the whole run before any test, and lands in the
+      // report's top-level errors, which name the file in the location or the message.
+      for (const e of data.errors ?? []) {
+        const named =
+          e.location?.file && isAbsolute(e.location.file)
+            ? e.location.file
+            : e.message?.match(/imported from (\S+)/)?.[1];
+        loadFailures.push({
+          path: named ? relative(ROOT, named) : "a Playwright spec",
+          message: e.message ?? "",
+        });
+      }
     } else {
       throw new Error(`${p} is neither a Vitest nor a Playwright JSON report.`);
     }
   }
-  return { results, files, interrupted };
+  return { results, files, interrupted, loadFailures, fileErrors };
+}
+
+// The first line of a failure that says what went wrong, without ANSI codes.
+function firstLine(message) {
+  return (
+    (message ?? "")
+      .replace(/\u001b\[[0-9;]*m/g, "")
+      .split("\n")
+      .map((l) => l.trim())
+      .find((l) => l && !/^● Test suite failed to run$/.test(l)) ?? ""
+  );
 }
 
 // ---------- scenario files ----------
@@ -1120,9 +1153,9 @@ async function main() {
   // Saved reports of the tool's own runs keep their status files beside them.
   if (!running)
     statusFiles = reports.map((r) => `${r}${STATUS_SUFFIX}`).filter((f) => existsSync(f));
-  const { results, files, interrupted } = reports.length
+  const { results, files, interrupted, loadFailures, fileErrors } = reports.length
     ? readReports(reports)
-    : { results: new Map(), files: new Set(), interrupted: [] };
+    : { results: new Map(), files: new Set(), interrupted: [], loadFailures: [], fileErrors: [] };
   const counts = { pass: 0, fail: 0, skip: 0 };
   for (const r of results.values()) counts[r.status]++;
   const today = localDate();
@@ -1259,6 +1292,10 @@ async function main() {
 
   for (const c of changes.reverse()) console.log(c);
   for (const u of unmatched.reverse()) console.log(u);
+  // A file that failed to load ran none of its tests, so its lines are not listed above.
+  for (const f of loadFailures) console.log(`${f.path} failed to load: ${firstLine(f.message)}`);
+  for (const f of fileErrors)
+    console.log(`${f.path} failed after its tests ran: ${firstLine(f.message)}`);
   console.log(
     `${changes.length} marks changed; ${unmatched.length} test lines without a result in files that ran; run ${summary} passed/failed/skipped.`,
   );
@@ -1272,7 +1309,11 @@ async function main() {
   // 1 with no failing test, such as a turbo task that is not a test.
   const failures = [];
   if (counts.fail) failures.push(`${counts.fail} test${counts.fail === 1 ? "" : "s"} failed`);
-  else if (runStatus === 1)
+  const fileCount = (n) => `${n} file${n === 1 ? "" : "s"}`;
+  if (loadFailures.length) failures.push(`${fileCount(loadFailures.length)} failed to load`);
+  if (fileErrors.length)
+    failures.push(`${fileCount(fileErrors.length)} failed after the tests ran`);
+  if (!failures.length && runStatus === 1)
     failures.push("the runner exited 1, though no test in its reports failed");
   console.log(failures.length ? `The run failed: ${failures.join("; ")}.` : "The run passed.");
   return failures.length ? 1 : 0;
