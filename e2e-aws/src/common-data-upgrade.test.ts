@@ -105,6 +105,11 @@ import {
 } from "./installers.js";
 import { probeApp } from "./probe-app.js";
 import {
+  awsRelease1LayoutReads,
+  release1Checkout,
+  release1LayoutProblems,
+} from "./release-1-layout.js";
+import {
   acquireRunLock,
   readConfig,
   releaseRunLock,
@@ -545,10 +550,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
 
     beforeAll(async () => {
       outcome.markFailed();
-      const server = join(release1, "apps/local-data-server/server.ts");
-      if (!existsSync(server)) {
-        throw new Error(`STARKEEP_AWS_RELEASE_1_DIR=${RELEASE_1_DIR} holds no Starkeep checkout.`);
-      }
+      release1Checkout(RELEASE_1_DIR, REPO_ROOT);
       refuseUnlessDisposable(STACK_PREFIX);
       const takeover = acquireRunLock(paths, REPO_ROOT);
       holdsPrefix = true;
@@ -618,31 +620,22 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     // ── Release 1 ────────────────────────────────────────────────────────────
 
     it(STACK_STEP, async () => {
-      const stack = await readBootstrapStack({ stackPrefix: STACK_PREFIX, region: REGION });
-      const saved = readConfig(paths);
       const reset =
         "Reset the stack to release 1 first (e2e-aws/README.md, section " +
         '"The upgrade from release 1").';
-      if (!stack || !saved?.apiGatewayUrl) {
-        throw new Error(`${STACK_PREFIX} holds no cloud. ${reset}`);
-      }
+      // The preparation (release-1-stack.ts) ends with the same checks.
+      expect(
+        await release1LayoutProblems(awsRelease1LayoutReads(paths, REGION, STACK_PREFIX)),
+        reset,
+      ).toEqual([]);
+      const stack = await readBootstrapStack({ stackPrefix: STACK_PREFIX, region: REGION });
       config = stackConfigFrom(
-        saved,
+        readConfig(paths),
         STACK_PREFIX,
-        stack.outputs,
+        stack!.outputs,
         join(release1, "test-apps", probeId),
       );
       writeConfig(paths, config);
-      const health = (await (await fetch(`${config.apiGatewayUrl}/health`)).json()) as {
-        syncProtocolVersion?: number;
-      };
-      expect(health.syncProtocolVersion, reset).toBe(1);
-      expect((await objectsUnder(NEW_PREFIX)).size, reset).toBe(0);
-      const ledger = await sql<{ id: string }>("SELECT id FROM platform.schema_migrations");
-      expect(
-        ledger.map((row) => row.id),
-        reset,
-      ).toEqual(["0001_baseline"]);
       await signIn();
     });
 

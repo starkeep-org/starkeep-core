@@ -2626,6 +2626,24 @@
     "commit": "b5a2cf48",
     "date": "2026-12-15"
   },
+  "e2e-aws/src/app-logs.unit.test.ts › the app's error lines before the uninstall > lists each error line since the run began with its function's name, and keeps them in the run state (APP-DEV-376)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "75419302",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-logs.unit.test.ts › the app's error lines before the uninstall > says that the app's functions logged no error (APP-DEV-376)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "75419302",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-logs.unit.test.ts › the app's error lines before the uninstall > says why the logs could not be read, and never throws (APP-DEV-376)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "75419302",
+    "date": "2026-12-15"
+  },
   "e2e-aws/src/cloud-suite-refusal.unit.test.ts › the refusal of a stack that is not disposable, in each cloud suite > a cloud suite pointed at a disposable test stack goes on to its first step (CLOUD-SETUP-370)": {
     "status": "passing",
     "tier": "unit",
