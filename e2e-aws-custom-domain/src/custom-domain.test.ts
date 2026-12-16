@@ -137,9 +137,9 @@ async function longestZoneFor(domain: string): Promise<ZoneRef | null> {
  * Retry a fetch through DNS propagation and CloudFront deployment.
  *
  * `consecutive` asks for that many good answers in a row, a second apart.
- * Each request can land on another edge server, and each server reads the
- * own-address store on its own clock, so one good answer says little about
- * the next request.
+ * Each request can land on another edge server, and each server takes up
+ * the published edge functions, which carry the address map, on its own
+ * clock, so one good answer says little about the next request.
  *
  * Every attempt opens a new connection. Node's fetch keeps one connection
  * open and sends the next request on it, and one connection reaches one edge
@@ -774,7 +774,7 @@ const EDGE_STEADY = 10;
         );
         expect(output).toContain(`https://${own()}${page}`);
         ({ idToken } = await cloudAppTokens(config, admin.email, admin.password));
-        // The store entry and the wildcard record take a moment to reach the edge.
+        // The address map and the wildcard record take a moment to reach the edge.
         await fetchEventually(
           `https://${own()}${gated}`,
           { headers: { cookie: `__Host-sk_token=${idToken}` } },
@@ -782,7 +782,7 @@ const EDGE_STEADY = 10;
           60,
           EDGE_STEADY,
         );
-        // Each edge server reads the store on its own clock, so the main
+        // Each edge server takes up the map on its own clock, so the main
         // address's forward can lag the own address by a while.
         await fetchEventually(
           `https://${FIRST}${page}/`,
