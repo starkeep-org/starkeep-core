@@ -7,7 +7,10 @@ The repository's own test tools, as a contributor uses them: the marks tool's ex
 ```gherkin
 Scenario Outline: [TOOLS-360] A contributor whose run has an unexpected test result sees the marks written and the tool exit with status 1
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks exit status > exits 1 after writing the marks when a test without a marker fails (TOOLS-360)"
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks exit status > exits 1 after writing the marks when an expected failure passes (TOOLS-360)"
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks exit status > exits 1 after writing the marks when the runner exits 1 and no test failed (TOOLS-360)"
+  # Result: not run yet
   Given a contributor runs a tier with `pnpm scenario-marks`
   And in that run <result>
   When the run ends
@@ -26,7 +29,8 @@ Scenario Outline: [TOOLS-360] A contributor whose run has an unexpected test res
 ```gherkin
 Scenario: [TOOLS-361] A contributor whose run holds only passing tests and expected failures sees the tool exit with status 0
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks exit status > exits 0 when every test passes or fails under its marker and every line of the branch has a result (TOOLS-361)"
+  # Result: not run yet
   Given a contributor runs a tier with `pnpm scenario-marks`
   And in that run every test passes, except tests marked as expected failures, which fail
   And every test line the contributor's branch added or changed has a result
