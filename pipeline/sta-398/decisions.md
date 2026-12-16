@@ -175,3 +175,11 @@
 - Choice: the version alone (`readBootstrapVersion` in `e2e-aws/src/bootstrap-stack.ts`), because release 1's own refusal of a failed stack already gives the advice, as the plan's corner condition 16 states, and the preparation keeps one extra read.
 - Cost to reverse: low, one read.
 - Tags: cloud, test-harness
+
+### STA-398 · step 7 · 2026-12-16
+
+- Question: Does the change need a tier-3 extended run, or a custom-domain run, beyond the seven cloud runs of the plan?
+- Alternatives: run tier 3 extended from a torn-down `sktest` after run 7; run neither, because runs 1 to 7 and the unit tier cover each trigger the change matches.
+- Choice: run neither. The extended trigger names install, uninstall, delete-data, bootstrap and vault code. The change wraps the journey's uninstall in a log read, which run 1 ran three times, and adds a refusal to the vault suite, which run 1 ran on a disposable stack. Run 1 made the cold install, and runs 4 and 7 ran the bootstrap teardown script. The one path that only an extended run reaches live is the journey's own teardown under `STARKEEP_AWS_TEARDOWN=all` after the expected failure of APP-LIFE-170. `e2e-aws/src/run-outcome.unit.test.ts` drives that decision through a real child Vitest run under the journey's config, and the call to `runTeardownScript` is unchanged. The custom-domain trigger names cloud domain code, which the change does not touch, and `e2e-aws-custom-domain/src/custom-domain-refusal.unit.test.ts` covers the suite's refusal.
+- Cost to reverse: one extended run of about an hour on `sktest`.
+- Tags: cloud, test-harness, tiers
