@@ -1127,7 +1127,15 @@ async function main() {
     writeFileSync(STATES, sortedJson(states));
   }
   log("yes");
-  return 0;
+  // A conclusive run with an unexpected result fails: a failing test without a marker, a
+  // marked test that passed (which the runners report as failed), or a runner that exited
+  // 1 with no failing test, such as a turbo task that is not a test.
+  const failures = [];
+  if (counts.fail) failures.push(`${counts.fail} test${counts.fail === 1 ? "" : "s"} failed`);
+  else if (runStatus === 1)
+    failures.push("the runner exited 1, though no test in its reports failed");
+  console.log(failures.length ? `The run failed: ${failures.join("; ")}.` : "The run passed.");
+  return failures.length ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
