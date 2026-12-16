@@ -53,7 +53,7 @@
 //   1     a conclusive run with a failing test, a marked test that passed, a runner exit
 //         of 1 with no failing test, a test file that failed to load or failed after its
 //         tests ran, or a test line of this branch without a result
-//   2     a refusal before any test runs, such as an unknown argument
+//   2     a stop before any test runs: a refused argument, or a failed build
 //   3     an inconclusive run: a part wrote no report or one the tool cannot read, the
 //         command exited above 1, a signal stopped a test worker, or a runner stopped
 //         before its end
