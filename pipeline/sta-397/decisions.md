@@ -271,3 +271,11 @@
 - Choice: skip the further review. Section "Step 6: Second and third reviews" lets the coordinator order one when Reviewer C's fixes change logic; this change is narrow, restores reviewed behaviour, and carries failing-first tests against the real runner.
 - Cost to reverse: one short review of one apps commit.
 - Tags: review, test-tools
+
+### STA-397 · step 7 · 2026-12-16
+
+- Question: The default `<local CI checks>` are every command of the CI workflows, which include the browser, tier-2, exchange-round and example-app jobs, and the tier runs log rows that need a commit after the runs. Which checks run locally, and on which commit?
+- Alternatives: run every CI job locally on the final commit; run the jobs whose inputs the change reaches (tier 1, unit, integration) on the code commit, and the static checks on the final commit, which changes only the run logs, the feature documents and one comment line in the apps tool.
+- Choice: the jobs the change reaches, because the change touches only `scripts/`, `packages/cli` tests, `photos` tests and documents, no other job reads those files, and the hosted run at the merge gate runs every job on the final head. Section "Tiers that did not run" of `tiers.md` names each skipped job's trigger.
+- Cost to reverse: low, one local run of the skipped jobs.
+- Tags: test-tools, ci

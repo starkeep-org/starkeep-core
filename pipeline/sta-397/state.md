@@ -6,13 +6,13 @@
 - Ticket: STA-397
 - Size: normal
 - Order: 1
-- Step: 6 done
-- Next: 7 Test tiers and PR
+- Step: 7 done
+- Next: 8 Ready to merge
 - Blocked by: —
-- PR: —
-- Heads: core this review commit on chore/sta-397-test-outcomes; apps 5720b93 on chore/sta-397-test-outcomes
+- PR: core #295; apps #98
+- Heads: core this commit on chore/sta-397-test-outcomes; apps the commit that names core #295 on chore/sta-397-test-outcomes
 - IDs: 360…369, F120…129, A120…129, Q121…125, apps Q122…126
-- Updated: 2026-12-16 00:57
+- Updated: 2026-12-16 01:28
 
 ## Request
 
