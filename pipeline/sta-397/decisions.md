@@ -151,3 +151,11 @@
 - Choice: one per repository, because the slices touch the same functions and tests, and the owner prefers fewer pull requests over long stacks.
 - Cost to reverse: low.
 - Tags: process
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: Probe P5 showed that a Playwright worker which a signal stops leaves no `interrupted` result: the test fails with `Error: worker process exited unexpectedly (code=null, signal=SIGKILL)`, and Playwright's worker ignores a SIGTERM sent to itself. How does the tool tell such a run from a red one?
+- Alternatives: contingency C3, which reads Playwright's message for an unexpected worker exit and makes the run inconclusive; leave such a run red, which reports a broken run as failing tests.
+- Choice: C3, because a test that a signal stopped proved nothing about the code. The reader takes the signal from the message, and the unit test "logs a run as inconclusive when a signal stopped a Playwright worker" guards it.
+- Cost to reverse: low, one pattern in the reader.
+- Tags: test-tools

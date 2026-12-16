@@ -3,9 +3,10 @@
  * `example-app-unit` tier through the real pnpm on a temporary checkout whose example app
  * links this checkout's Vitest. These tests guard what the tool assumes of the runners.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -156,6 +157,38 @@ describe("real runners", () => {
     expect(lastRow()).toContain("| no: a signal (SIGTERM) stopped a test worker of example-app |");
     expect(lastLine(result.stdout)).toBe(
       "The run was inconclusive: a signal (SIGTERM) stopped a test worker of example-app.",
+    );
+  });
+
+  it("a real Ctrl-C stops a real Vitest run, and the tool logs it", async () => {
+    const pidFile = join(root, "worker.pid");
+    writeTest(
+      "a.test.ts",
+      `import { writeFileSync } from "node:fs";\nimport { it } from "vitest";\nit("waits", async () => {\n  writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n  await new Promise((r) => setTimeout(r, 60000));\n}, 120000);\n`,
+    );
+    writeScenarios(scenario("001", ['a.test.ts › "waits"']));
+    commitAll();
+    // A terminal's Ctrl-C reaches every process of its foreground group, so the tool runs in
+    // a group of its own, and the test signals the group.
+    const child = spawn(process.execPath, [SCRIPT, "--root", root, "example-app-unit"], {
+      cwd: root,
+      env: env(),
+      detached: true,
+    });
+    let stdout = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", () => {});
+    const exited = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
+    while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8"))
+      await new Promise((r) => setTimeout(r, 50));
+    const worker = Number(readFileSync(pidFile, "utf8"));
+    process.kill(-child.pid!, "SIGINT");
+    expect(await exited).toBe(130);
+    expect(() => process.kill(worker, 0)).toThrow();
+    expect(area()).toContain("# Result: not run yet");
+    expect(lastRow()).toContain("| no: stopped by SIGINT |");
+    expect(lastLine(stdout)).toBe(
+      "Stopped by SIGINT: the run was inconclusive, and no mark changed.",
     );
   });
 });
