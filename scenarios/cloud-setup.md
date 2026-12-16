@@ -4106,6 +4106,7 @@ Scenario: [CLOUD-SETUP-373] A cloud operator puts a test stack on release 1 for 
 @cloud
 Scenario: [CLOUD-SETUP-374] A cloud operator whose stack cannot serve the upgrade from release 1 learns which condition fails, and the preparation installs nothing over a newer cloud
   # Intent: confirmed
+  # Review: Code reading (review 3, R12): when the saved configuration still names a gateway, the layout checks read the bootstrap stack through readBootstrapStack before release 1's bootstrap runs, so a bootstrap stack that failed to create stops the preparation with "is missing output UserPoolId" and no teardown preview.
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > installs nothing over a later cloud and names the failed condition (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > names the condition that still fails after the installs, and leaves the stack up (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > installs nothing over a later bootstrap stack whose saved configuration was lost (CLOUD-SETUP-374)"
