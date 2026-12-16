@@ -3017,6 +3017,18 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws/src/run-outcome.unit.test.ts › the teardown decision of a cloud suite with a known failure > a run whose only failures are expected tears down as the teardown setting says (CLOUD-SETUP-372)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "7950dd1d",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/run-outcome.unit.test.ts › the teardown decision of a cloud suite with a known failure > every cloud suite that tears down judges its steps with trackRunOutcome (CLOUD-SETUP-372)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "7950dd1d",
+    "date": "2026-12-15"
+  },
   "e2e/tests/drive-smoke.spec.ts › runs no file's script on Drive's address": {
     "status": "passing",
     "tier": "e2e",

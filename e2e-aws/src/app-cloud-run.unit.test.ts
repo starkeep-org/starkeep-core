@@ -23,10 +23,12 @@ const aws = vi.hoisted(() => ({
 }));
 
 /** The prefix the mocked environment names, which a test may change. */
-const target = vi.hoisted(() => ({ prefix: "sktestunit" }));
+const target = vi.hoisted(() => ({ prefix: "sktestunit", enabled: true }));
 
 vi.mock("./env.js", () => ({
-  AWS_TESTS_ENABLED: true,
+  get AWS_TESTS_ENABLED() {
+    return target.enabled;
+  },
   get STACK_PREFIX() {
     return target.prefix;
   },
@@ -68,7 +70,8 @@ vi.mock("@aws-sdk/client-cognito-identity-provider", async (importOriginal) => (
 
 const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-const { finishAppCloudRun, prepareAppCloudRun } = await import("./app-cloud-run.js");
+const { finishAppCloudRun, installAppOnStack, prepareAppCloudRun } =
+  await import("./app-cloud-run.js");
 const { acquireRunLock, runPaths } = await import("./run-state.js");
 
 describe("the app cloud run's hold on the prefix", () => {
@@ -88,6 +91,7 @@ describe("the app cloud run's hold on the prefix", () => {
     vi.stubEnv("HOME", join(dir, "home"));
     vi.stubEnv("STARKEEP_DIR", undefined);
     target.prefix = "sktestunit";
+    target.enabled = true;
     // Back to each mock's own implementation, which fails on any AWS call.
     vi.resetAllMocks();
   });
@@ -462,6 +466,12 @@ describe("the app cloud run's refusal of a stack that is not disposable", () => 
           }),
       },
       {
+        command: "install",
+        prefix: "starkeep",
+        reason: () => NO_TEST_STACK,
+        run: () => installAppOnStack({ appDir }),
+      },
+      {
         command: "finish --passed",
         prefix: "starkeep",
         reason: () => NO_TEST_STACK,
@@ -542,5 +552,133 @@ describe("the app cloud run's refusal of a stack that is not disposable", () => 
     expect(child.stderr).toContain(`${REFUSAL} ${NO_TEST_STACK}`);
     expect(existsSync(join(stateDir, "starkeep"))).toBe(false);
     expect(existsSync(join(dir, "suite"))).toBe(false);
+  });
+});
+
+describe("the app cloud run's install for checks by hand", () => {
+  let dir: string;
+  let appDir: string;
+  let stateDir: string;
+  const lockFile = () => join(stateDir, "sktestunit", "run.lock");
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "app-cloud-run-install-"));
+    stateDir = join(dir, "state");
+    appDir = join(dir, "app");
+    mkdirSync(appDir);
+    writeFileSync(join(appDir, "starkeep.manifest.json"), JSON.stringify({ id: "unitapp" }));
+    vi.stubEnv("HOME", join(dir, "home"));
+    vi.stubEnv("STARKEEP_DIR", undefined);
+    vi.stubEnv("STARKEEP_E2E_STATE_DIR", stateDir);
+    vi.resetAllMocks();
+  });
+
+  afterEach(() => {
+    target.enabled = true;
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Every line the command printed. */
+  function printed(): () => string {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    return () => log.mock.calls.map((call) => String(call[0])).join("\n");
+  }
+
+  it("install brings the stack up to date and installs the app, without a user, a browser or a teardown (APP-DEV-375)", async () => {
+    const { runInstallCli } = await import("./installers.js");
+    const { chromium, signInWithBrowser } = await import("./browser.js");
+    aws.ensureBootstrapStack.mockResolvedValueOnce({ outputs: {}, created: false } as never);
+    // Another suite's run file, which install never reads nor writes.
+    const otherRun = join(dir, "other-run.json");
+    writeFileSync(otherRun, JSON.stringify({ enabled: true, holderPid: 1 }));
+    const output = printed();
+
+    const installed = await installAppOnStack({ appDir });
+
+    expect(aws.ensureBootstrapStack).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(runInstallCli).mock.calls.map(([cli, args]) => [cli, args])).toEqual([
+      ["cli-install-cloud-data-server", ["--ephemeral"]],
+      ["cli-install-drive", []],
+      ["cli-install-app", ["unitapp"]],
+    ]);
+    const adminPath = join(stateDir, "sktestunit", "admin.json");
+    expect(installed).toEqual({
+      appId: "unitapp",
+      appUrl: "https://example.invalid/apps/unitapp/",
+      adminPath,
+    });
+    expect(output()).toContain("https://example.invalid/apps/unitapp/");
+    expect(output()).toContain(adminPath);
+    expect(aws.cognitoSend).not.toHaveBeenCalled();
+    expect(vi.mocked(chromium.launch)).not.toHaveBeenCalled();
+    expect(vi.mocked(signInWithBrowser)).not.toHaveBeenCalled();
+    expect(aws.runTeardownScript).not.toHaveBeenCalled();
+    // A journey or another cloud run can take the prefix at once.
+    expect(existsSync(lockFile())).toBe(false);
+    expect(JSON.parse(readFileSync(otherRun, "utf-8"))).toEqual({ enabled: true, holderPid: 1 });
+  });
+
+  it("install refuses while another run holds the prefix (APP-DEV-375)", async () => {
+    mkdirSync(join(stateDir, "sktestunit"), { recursive: true });
+    const held = JSON.stringify({
+      pid: process.ppid,
+      checkout: "/worktrees/other",
+      startedAt: "2026-12-15T00:00:00Z",
+    });
+    writeFileSync(lockFile(), held);
+
+    await expect(installAppOnStack({ appDir })).rejects.toThrow(
+      /Another run holds this prefix's run state: pid \d+ from \/worktrees\/other/,
+    );
+    expect(aws.ensureBootstrapStack).not.toHaveBeenCalled();
+    expect(readFileSync(lockFile(), "utf-8")).toBe(held);
+  });
+
+  it("install without STARKEEP_AWS_TESTS=1 makes no AWS call and says the cloud run is skipped (APP-DEV-375)", async () => {
+    target.enabled = false;
+    const output = printed();
+
+    expect(await installAppOnStack({ appDir })).toBeUndefined();
+    expect(output()).toContain(
+      "[app-cloud-run] STARKEEP_AWS_TESTS is not 1; the cloud run is skipped.",
+    );
+    expect(aws.ensureBootstrapStack).not.toHaveBeenCalled();
+    expect(existsSync(join(stateDir, "sktestunit"))).toBe(false);
+
+    // The command by hand fails, because the install it was asked for did not happen.
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined && !/^(STARKEEP_|AWS_|VITEST)/.test(key)) env[key] = value;
+    }
+    const envDir = join(dir, "env");
+    mkdirSync(envDir);
+    Object.assign(env, { HOME: join(dir, "home"), STARKEEP_ENV_DIR: envDir });
+    const child = spawnSync(
+      join(PACKAGE_DIR, "..", "node_modules", ".bin", "tsx"),
+      ["src/app-cloud-run.ts", "install", "--app-dir", appDir],
+      { cwd: PACKAGE_DIR, env, encoding: "utf-8", timeout: 60_000 },
+    );
+    expect(child.status, child.stderr).toBe(1);
+    expect(child.stdout).toContain("STARKEEP_AWS_TESTS is not 1; the cloud run is skipped.");
+  });
+
+  it("prepare still creates the run's user and signs it in after the shared install", async () => {
+    const { chromium, signInWithBrowser } = await import("./browser.js");
+    aws.ensureBootstrapStack.mockResolvedValueOnce({ outputs: {}, created: false } as never);
+    aws.cognitoSend.mockResolvedValue({} as never);
+    printed();
+
+    const run = await prepareAppCloudRun({
+      appDir,
+      out: join(dir, "run.json"),
+      signedInControl: "Sign out",
+    });
+
+    expect(aws.cognitoSend).toHaveBeenCalled();
+    expect(vi.mocked(chromium.launch)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(signInWithBrowser)).toHaveBeenCalledTimes(1);
+    expect(run).toMatchObject({ enabled: true, appUrl: "https://example.invalid/apps/unitapp/" });
   });
 });
