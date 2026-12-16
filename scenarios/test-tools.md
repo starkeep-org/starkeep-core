@@ -42,7 +42,11 @@ Scenario: [TOOLS-361] A contributor whose run holds only passing tests and expec
 ```gherkin
 Scenario Outline: [TOOLS-362] A contributor whose run ends without a full result sees no mark change and an exit status above 1
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks inconclusive runs > logs a part that wrote no report as inconclusive and exits 3 (TOOLS-362)"
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks inconclusive runs > logs a runner exit above 1 as inconclusive and exits 3 (TOOLS-362)"
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks inconclusive runs > logs a run whose test worker a signal stopped as inconclusive though the runner exited 1 (TOOLS-362)"
+  # Test: packages/cli/__tests__/integration/scenario-marks-runners.test.ts › "real runners > a real Vitest run whose worker a signal stopped reads as inconclusive (TOOLS-362)"
+  # Result: not run yet
   Given a contributor runs a tier with `pnpm scenario-marks`
   When <cause>
   Then no result line and no stored test state changes
