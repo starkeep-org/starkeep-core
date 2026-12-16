@@ -255,3 +255,11 @@
 - Choice: keep the matcher, because an elided actual failure cannot confirm the recorded detail, and a loose join would confirm unrelated text. Re-recording the 26 lines is data work outside this feature's slices, so the report asks for a ticket. Core's `APP-DEV-034` reads "different" for a like reason.
 - Cost to reverse: low, one function.
 - Tags: test-tools, scenarios
+
+### STA-397 · step 6 · 2026-12-16
+
+- Question: The plan's section "A runner that a signal stopped" makes a Vitest status file with the end reason `interrupted` an inconclusive run. Vitest 5.0.5 ends a run that `--bail` cancels after a failing test with that reason, so a red bail run exited 3 and wrote no mark, against R1 and R3. Which runs does the rule keep?
+- Alternatives: drop the rule; register a cancel listener in the marker reporter, which Vitest clears at each run's start after the reporters' hooks; record Vitest's bail limit in the status file and read `interrupted` as inconclusive only without one.
+- Choice: record the bail limit, because a bail run's tests that ran have real results and the rest are skipped, so the run is conclusive, while every other cancel still makes the run inconclusive.
+- Cost to reverse: low, one field and one condition.
+- Tags: test-tools

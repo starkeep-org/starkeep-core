@@ -6,13 +6,13 @@
 - Ticket: STA-397
 - Size: normal
 - Order: 1
-- Step: 5 done
-- Next: 6 Second review
+- Step: 6 second review done
+- Next: 6 Third review of rev-b-397's commits (core ca5e8fd5..HEAD, apps c2e9df2..79b4eec)
 - Blocked by: —
 - PR: —
-- Heads: core 0e877554 plus this review commit on chore/sta-397-test-outcomes; apps c2e9df2 on chore/sta-397-test-outcomes
+- Heads: core this review commit on chore/sta-397-test-outcomes; apps 79b4eec on chore/sta-397-test-outcomes
 - IDs: 360…369, F120…129, A120…129, Q121…125, apps Q122…126
-- Updated: 2026-12-15 23:43
+- Updated: 2026-12-16 00:56
 
 ## Request
 
