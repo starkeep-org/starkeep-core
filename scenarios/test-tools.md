@@ -110,7 +110,9 @@ Scenario: [TOOLS-365] A contributor whose cited test file fails to load sees the
 ```gherkin
 Scenario: [TOOLS-366] A contributor sees that each known failure still fails for its recorded reason
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > reports each known failure as failing for its recorded reason and exits 0 (TOOLS-366)"
+  # Test: packages/cli/__tests__/integration/scenario-marks-runners.test.ts › "real runners > turns it.fails off in a real Vitest run and confirms each recorded failure (TOOLS-366)"
+  # Result: not run yet
   Given every test marked as an expected failure in a file belongs to a scenario with a "# Fails with:" line for the test
   When the contributor runs the file's tier through `pnpm scenario-marks` with the expected-failure markers turned off
   And each marked test fails with the failure its "# Fails with:" line records
@@ -121,7 +123,13 @@ Scenario: [TOOLS-366] A contributor sees that each known failure still fails for
 ```gherkin
 Scenario Outline: [TOOLS-367] A contributor whose known failure fails for another reason, or does not fail, never sees it confirmed
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > reports a different failure with both failures (TOOLS-367)"
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > reports a timeout as timed out (TOOLS-367)"
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > reports a setup failure as failing in setup (TOOLS-367)"
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > reports a passing known failure as passing (TOOLS-367)"
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > reports a timeout as timed out though the recorded line names a timeout (TOOLS-367)"
+  # Test: packages/cli/__tests__/integration/scenario-marks-runners.test.ts › "real runners > never confirms a real Vitest timeout or a beforeAll that fails only when the whole file runs (TOOLS-367)"
+  # Result: not run yet
   Given a test marked as an expected failure belongs to a scenario with a "# Fails with:" line for the test
   When the contributor runs the test's tier through `pnpm scenario-marks` with the expected-failure markers turned off
   And <outcome>
@@ -141,7 +149,8 @@ Scenario Outline: [TOOLS-367] A contributor whose known failure fails for anothe
 ```gherkin
 Scenario: [TOOLS-368] A contributor's run of known failures without their markers leaves the test files and the marks as they were
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > leaves the working tree unchanged outside the run log when Ctrl-C stops the run (TOOLS-368)"
+  # Result: not run yet
   Given a contributor's working tree has no changes
   When the contributor runs a tier through `pnpm scenario-marks` with the expected-failure markers turned off
   And the contributor stops the run with Ctrl-C before it ends
@@ -152,7 +161,8 @@ Scenario: [TOOLS-368] A contributor's run of known failures without their marker
 ```gherkin
 Scenario Outline: [TOOLS-369] A contributor who asks for a run without markers that cannot run every marked test plainly is refused before any test runs
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > refuses the aws tier, the example-app-e2e-cloud tier and a -t pattern before any test runs (TOOLS-369)"
+  # Result: not run yet
   Given a contributor asks `pnpm scenario-marks` for a run with the expected-failure markers turned off
   And the request names <request>
   When the tool starts

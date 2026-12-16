@@ -10,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -182,6 +183,145 @@ describe("real runners", () => {
     expect(result.stdout).not.toContain("no result for");
     expect(area()).toMatch(/AREA-001[^`]*# Result: not run yet/);
     expect(lastLine(result.stdout)).toBe("The run failed: 1 file failed to load.");
+  });
+
+  it("turns it.fails off in a real Vitest run and confirms each recorded failure (TOOLS-366)", () => {
+    // The project's own setup file still runs under the run without markers.
+    writeFileSync(join(root, "example-app", "setup.ts"), "(globalThis as any).projectSetup = 1;\n");
+    writeFileSync(
+      join(root, "example-app", "vitest.config.mjs"),
+      'export default { test: { include: ["tests/**/*.test.ts"], pool: "forks", setupFiles: ["./setup.ts"] } };\n',
+    );
+    writeTest(
+      "a.test.ts",
+      [
+        'import { describe, expect, it } from "vitest";',
+        'describe("group", () => {',
+        "  // D1",
+        '  it.fails("known one", () => {',
+        "    expect((globalThis as any).projectSetup).toBe(1);",
+        "    expect(1).toBe(2);",
+        "  });",
+        "  // D2",
+        '  it.fails("known two", () => {',
+        '    expect("a").toBe("b");',
+        "  });",
+        '  it("plain", () => {});',
+        "});",
+        "",
+      ].join("\n"),
+    );
+    writeScenarios(
+      scenario(
+        "001",
+        ['a.test.ts › "group > known one"', 'a.test.ts › "group > known two"'],
+        [
+          "# Defect: D1. It breaks.",
+          '# Fails with: a.test.ts › "group > known one": expected 1 to be 2 // Object.is equality',
+          "# Fails with: example-app/tests/a.test.ts › \"group > known two\": expected 'a' to be 'b'",
+        ],
+      ),
+    );
+    commitAll();
+    const before = area();
+    const result = tool("--markers-off");
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      "[AREA-001] example-app/tests/a.test.ts › group > known one: same\n[AREA-001] example-app/tests/a.test.ts › group > known two: same",
+    );
+    expect(lastRow()).toContain("| no: markers off, no mark changed | 1/2/0 |");
+    expect(area()).toBe(before);
+    expect(git("status", "--porcelain")).toBe("M scenarios/run-log.md");
+    expect(lastLine(result.stdout)).toBe(
+      "The run passed: every known failure fails for its recorded reason.",
+    );
+  });
+
+  it("turns it.fails off in a jsdom test, whose setup file Vite serves only when its folder is allowed", () => {
+    const pnpmStore = join(CHECKOUT, "node_modules", ".pnpm");
+    const jsdom = readdirSync(pnpmStore).find((d) => d.startsWith("jsdom@"));
+    if (!jsdom) throw new Error("The checkout holds no jsdom.");
+    symlinkSync(
+      join(pnpmStore, jsdom, "node_modules", "jsdom"),
+      join(root, "example-app", "node_modules", "jsdom"),
+    );
+    writeTest(
+      "a.test.ts",
+      '// @vitest-environment jsdom\nimport { expect, it } from "vitest";\n// D1\nit.fails("known", () => {\n  expect(document.title).toBe("x");\n});\n',
+    );
+    writeScenarios(
+      scenario(
+        "001",
+        ['a.test.ts › "known"'],
+        ["# Defect: D1. It breaks.", "# Fails with: a.test.ts › \"known\": expected '' to be 'x'"],
+      ),
+    );
+    commitAll();
+    const result = tool("--markers-off");
+    expect(result.stdout).not.toContain("failed to load");
+    expect(result.stdout).toContain("[AREA-001] example-app/tests/a.test.ts › known: same");
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
+
+  it("never confirms a real Vitest timeout or a beforeAll that fails only when the whole file runs (TOOLS-367)", () => {
+    writeTest(
+      "a.test.ts",
+      [
+        'import { beforeAll, describe, expect, it } from "vitest";',
+        'describe("slow", () => {',
+        "  // D1",
+        '  it.fails("known slow", async () => {',
+        "    await new Promise((r) => setTimeout(r, 2000));",
+        "    expect(1).toBe(2);",
+        "  }, 200);",
+        "});",
+        'describe("first", () => {',
+        '  it("leaves a mark", () => {',
+        "    (globalThis as any).dirty = true;",
+        "  });",
+        "});",
+        'describe("hooked", () => {',
+        "  beforeAll(() => {",
+        '    if ((globalThis as any).dirty) throw new Error("left dirty by an earlier test");',
+        "  });",
+        "  // D2",
+        '  it.fails("known under hook", () => {',
+        "    expect(1).toBe(2);",
+        "  });",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    writeScenarios(
+      scenario(
+        "001",
+        ['a.test.ts › "slow > known slow"'],
+        [
+          "# Defect: D1. It hangs.",
+          '# Fails with: a.test.ts › "slow > known slow": Test timed out in 200ms.',
+        ],
+      ) +
+        "\n" +
+        scenario(
+          "002",
+          ['a.test.ts › "hooked > known under hook"'],
+          [
+            "# Defect: D2. It breaks.",
+            '# Fails with: a.test.ts › "hooked > known under hook": expected 1 to be 2',
+          ],
+        ),
+    );
+    commitAll();
+    const result = tool("--markers-off");
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(result.stdout).toContain(
+      "[AREA-002] example-app/tests/a.test.ts › hooked > known under hook: failing in setup\n  left dirty by an earlier test",
+    );
+    expect(result.stdout).toContain(
+      "[AREA-001] example-app/tests/a.test.ts › slow > known slow: timed out\n  Error: Test timed out in 200ms.",
+    );
+    expect(result.stdout).not.toContain(": same");
+    expect(lastRow()).toContain("| no: markers off, no mark changed |");
   });
 
   it("a real Ctrl-C stops a real Vitest run, and the tool logs it", async () => {
