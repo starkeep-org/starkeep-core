@@ -12,10 +12,12 @@ import type { CloudDataServerInstallConfig } from "../../src/builtin-installs.js
 import { installCloudDataServerOp } from "../../src/operations/install-cloud-data-server.js";
 import type { CloudDataServerInstallOutputs } from "../../src/builtin-installs.js";
 import { platformFingerprint, type PlatformDeployRecord } from "../../src/deployed-source.js";
+import { FakeCloudFront } from "../helpers/fake-cloudfront.js";
 import {
   INSTALLED_CONFIG,
   fakeBackupClient,
   fakeBackupWorld,
+  fullAddressRows,
   platformRepo,
   readConfigIn,
   starkeepDirWith,
@@ -426,6 +428,8 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     ...over,
   });
 
+  const ROUTER = "sktest-signed-out-redirect";
+
   function run(
     apps: ReturnType<typeof app>[],
     customDomain?: typeof DOMAIN,
@@ -435,34 +439,50 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
     overrides: Record<string, unknown> = {},
     input: Parameters<typeof installCloudDataServerOp>[1] = {},
   ) {
-    const entries = new Map<string, string>();
+    const cf = new FakeCloudFront("sktest", undefined, customDomain ? customDomain.name : "");
     const recorded: Record<string, string | null> = {};
+    const moved: string[] = [];
     const outputs = {
       ...OUTPUTS,
-      ownAddressStoreArn: STORE,
+      ownAddressStoreArn: undefined,
+      distributionId: "E1DIST",
       ...(customDomain ? { customDomain } : {}),
+    };
+    /** The address each app answers on: its row's, or the one the sync recorded. */
+    const current = (appId: string) => {
+      const row = rows.find((r) => r.appId === appId);
+      return appId in recorded ? recorded[appId]! : (row?.ownAddress ?? null);
     };
     const t = testContext(starkeepDirWith({ ...BOOTSTRAPPED, accountId: "999999999999" }), {
       ...stubs([]),
       installCloudDataServer: async () => outputs,
       ...(domainPointsAt ? { domainPointsAt } : {}),
-      ownAddressStore: {
-        get: async (k: string) => entries.get(k),
-        put: async (k: string, v: string) => void entries.set(k, v),
-        delete: async (k: string) => void entries.delete(k),
-        update: async (k: string, decide: (v?: string) => Promise<string | undefined>) => {
-          const want = await decide(entries.get(k));
-          if (want !== undefined) entries.set(k, want);
-        },
-      },
+      edgeCloudFront: cf,
+      deployWait: { sleep: async () => {} },
       createDsqlRegistry: () => ({
         listInstalledApps: async () => apps,
         recordedAddress: async (appId: string) => {
           const row = rows.find((r) => r.appId === appId);
           return row ? { choice: row.addressChoice, ownAddress: row.ownAddress } : null;
         },
-        recordOwnAddress: async (appId: string, host: string | null) =>
-          void (recorded[appId] = host),
+        recordSyncedAddress: async (
+          appId: string,
+          read: { choice: unknown; ownAddress: string | null },
+          host: string | null,
+          movedAt: Date,
+        ) => {
+          const row = rows.find((r) => r.appId === appId);
+          if (!row || row.addressChoice !== read.choice || current(appId) !== read.ownAddress) {
+            return false;
+          }
+          recorded[appId] = host;
+          if (movedAt instanceof Date) moved.push(appId);
+          return true;
+        },
+        ownAddressRows: async () =>
+          rows
+            .filter((r) => r.webApp)
+            .map((r) => ({ appId: r.appId, ownAddress: current(r.appId), movedAt: null })),
         storedManifest: async (appId: string) =>
           appId === "photos" ? { infraRequirements: { offline: { replica: true } } } : null,
         close: async () => {},
@@ -472,14 +492,16 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       appReadiness: async () => ({ state: "ready", version: "0.17.0" }),
       ...overrides,
     } as never);
-    return { t, entries, recorded, done: installCloudDataServerOp(t.ctx, input, t.emit) };
+    /** The map line the live router carries. */
+    const line = () => cf.liveLine(ROUTER);
+    return { t, cf, line, recorded, moved, done: installCloudDataServerOp(t.ctx, input, t.emit) };
   }
 
   it("leaves the addresses to the install after the upgrade, which finds the registry under its new name (CLOUD-SETUP-228)", async () => {
     const behind = () => {
       throw new Error("The cloud database needs an upgrade");
     };
-    const { entries, done } = run(
+    const { cf, done } = run(
       [app("dice")],
       DOMAIN,
       undefined,
@@ -488,26 +510,27 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
       { stopBeforeBreaking: true },
     );
     await done;
-    expect(entries.size).toBe(0);
+    expect(cf.calls).toEqual([]);
   });
 
   it("moves apps that follow the default onto own addresses once the domain is active, and names them", async () => {
-    const { t, entries, recorded, done } = run(
+    const { t, cf, line, recorded, moved, done } = run(
       [app("dice"), app("chess", { addressChoice: "shared" }), app("drive", { webApp: false })],
       DOMAIN,
     );
     await done;
-    expect(Object.fromEntries(entries)).toEqual({
-      "app:dice": "dice.cloud.example.com",
-      "app:chess": "shared",
-    });
+    // One publish of the map, then the wait for the edge.
+    expect(line()).toBe('var OWN=",dice,",SHARED=",chess,",MOVED={};');
+    expect(cf.calls.filter((c) => c === "PublishFunction")).toHaveLength(2);
+    expect(cf.calls.at(-1)).toBe("GetDistribution");
     expect(recorded).toEqual({ dice: "dice.cloud.example.com" });
+    expect(moved).toEqual(["dice"]);
     expect(t.progress()).toContain("dice -> https://dice.cloud.example.com/apps/dice");
   });
 
   it("keeps an app off an own address that a Route53 record hides, moves the others, and fails naming the app (APP-LIFE-301)", async () => {
     const lookups: { name: string; hostedZoneId: string; ownedAliasTargets: string[] }[] = [];
-    const { t, entries, recorded, done } = run(
+    const { t, line, recorded, done } = run(
       [app("dice"), app("notes")],
       DOMAIN,
       undefined,
@@ -545,20 +568,18 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
         ownedAliasTargets: ["dnew.cloudfront.net"],
       },
     ]);
-    expect(Object.fromEntries(entries)).toEqual({
-      "app:dice": "shared",
-      "app:notes": "notes.cloud.example.com",
-    });
+    expect(line()).toBe('var OWN=",notes,",SHARED=",dice,",MOVED={};');
     expect(recorded).toEqual({ notes: "notes.cloud.example.com" });
     expect(t.progress()).toContain("notes -> https://notes.cloud.example.com/apps/notes");
   });
 
   it("keeps an app whose code this computer cannot check on the shared address, and says how to move it (APP-LIFE-343)", async () => {
-    const { t, entries, recorded, done } = run([app("dice")], DOMAIN, undefined, undefined, {
+    const { t, cf, recorded, done } = run([app("dice")], DOMAIN, undefined, undefined, {
       appReadiness: async () => ({ state: "unknown" }),
     });
     await done;
-    expect(Object.fromEntries(entries)).toEqual({ "app:dice": "shared" });
+    // Nothing moved, so the map Pulumi built stands.
+    expect(cf.calls).toEqual([]);
     expect(recorded).toEqual({});
     expect(t.progress()).toContain(
       "dice stays on the shared address until `starkeep update dice --cloud` checks its code.",
@@ -567,12 +588,12 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
 
   it("leaves an app on an own address its app client cannot use where it is, warns, and reports it (APP-LIFE-342)", async () => {
     const onOwn = [app("photos", { ownAddress: "photos.cloud.example.com" })];
-    const { t, entries, done } = run(onOwn, DOMAIN, undefined, undefined, {
+    const { t, cf, recorded, done } = run(onOwn, DOMAIN, undefined, undefined, {
       appReadiness: async () => ({ state: "not-ready", version: "0.12.0" }),
     });
-    entries.set("app:photos", "photos.cloud.example.com");
     const result = await done;
-    expect(entries.get("app:photos")).toBe("photos.cloud.example.com");
+    expect(recorded).toEqual({});
+    expect(cf.calls).toEqual([]);
     expect(t.progress()).toContain(
       "Warning: photos's @starkeep/app-client 0.12.0 cannot sign members in on its own address: `starkeep update photos --cloud --shared-address` moves it.",
     );
@@ -582,59 +603,83 @@ describe("installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-2
   });
 
   it("moves apps without the lookup when the admin's role cannot read the zone's records", async () => {
-    const { entries, done } = run([app("dice")], DOMAIN, undefined, undefined, {
+    const { line, done } = run([app("dice")], DOMAIN, undefined, undefined, {
       findForeignRecords: async () => {
         throw Object.assign(new Error("not authorized"), { name: "AccessDenied" });
       },
     });
     await done;
-    expect(Object.fromEntries(entries)).toEqual({ "app:dice": "dice.cloud.example.com" });
+    expect(line()).toBe('var OWN=",dice,",SHARED=",",MOVED={};');
   });
 
   it("moves own-address apps back to the shared address without a domain", async () => {
-    const { t, entries, recorded, done } = run([
+    const { t, line, recorded, done } = run([
       app("dice", { ownAddress: "dice.cloud.example.com" }),
       app("notes", { addressChoice: "own", ownAddress: "notes.cloud.example.com" }),
     ]);
     await done;
-    expect(Object.fromEntries(entries)).toEqual({ "app:dice": "shared", "app:notes": "shared" });
+    expect(line()).toBe('var OWN=",",SHARED=",dice,notes,",MOVED={};');
     expect(recorded).toEqual({ dice: null, notes: null });
     expect(t.progress()).toContain("notes -> https://dnew.cloudfront.net/apps/notes");
   });
 
   it("keeps an app's address when DNS cannot answer, and fails naming the app", async () => {
     const external = { ...DOMAIN, mode: "external" };
-    const { t, entries, recorded, done } = run(
+    const { t, cf, recorded, done } = run(
       [app("dice", { ownAddress: "dice.cloud.example.com" })],
       external,
       async () => {
         throw new Error("queryCname ETIMEOUT dice.cloud.example.com");
       },
     );
-    entries.set("app:dice", "dice.cloud.example.com");
     await expect(done).rejects.toMatchObject({
       code: "INSTALL_FAILED",
       message: expect.stringContaining("dice keeps its address"),
     });
-    expect(Object.fromEntries(entries)).toEqual({ "app:dice": "dice.cloud.example.com" });
+    expect(cf.calls).toEqual([]);
     expect(recorded).toEqual({});
     expect(t.progress()).toContain("Install complete.");
   });
 
   it("writes the choice a concurrent move recorded after the sync listed the apps", async () => {
-    const { entries, recorded, done } = run([app("dice")], DOMAIN, undefined, [
+    const { cf, recorded, done } = run([app("dice")], DOMAIN, undefined, [
       app("dice", { addressChoice: "shared" }),
     ]);
-    entries.set("app:dice", "shared");
     await done;
-    expect(Object.fromEntries(entries)).toEqual({ "app:dice": "shared" });
+    expect(cf.calls).toEqual([]);
     expect(recorded).toEqual({});
   });
 
   it("leaves an app that an uninstall removed after the sync listed it", async () => {
-    const { entries, done } = run([app("dice")], DOMAIN, undefined, []);
+    const { cf, done } = run([app("dice")], DOMAIN, undefined, []);
     await done;
-    expect(entries.size).toBe(0);
+    expect(cf.calls).toEqual([]);
+  });
+
+  // F141, APP-LIFE-385: the edge's functions hold at most 10 KB.
+  it("keeps an app on the shared address when the edge's map has no room, and says why", async () => {
+    const full = fullAddressRows("dice", "cloud.example.com").map((r) =>
+      app(r.appId, { ownAddress: r.ownAddress }),
+    );
+    const { t, recorded, done } = run([...full, app("dice")], DOMAIN);
+    await done;
+    expect(recorded).toEqual({});
+    expect(t.progress()).toContain(
+      "dice stays on the shared address: the cloud's edge has no room for another own address.",
+    );
+  });
+
+  it("moves no app on a cloud that still holds the old own-address store", async () => {
+    const { cf, recorded, done } = run([app("dice")], DOMAIN, undefined, undefined, {
+      installCloudDataServer: async () => ({
+        ...OUTPUTS,
+        ownAddressStoreArn: STORE,
+        customDomain: DOMAIN,
+      }),
+    });
+    await done;
+    expect(cf.calls).toEqual([]);
+    expect(recorded).toEqual({});
   });
 });
 

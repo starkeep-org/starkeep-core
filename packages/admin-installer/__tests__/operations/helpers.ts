@@ -11,6 +11,8 @@ import { afterEach, expect } from "vitest";
 import { DEFAULT_APPS_DIR } from "../../src/app-discovery.js";
 import type { OperationContext, OperationOverrides } from "../../src/operations/context.js";
 import type { OperationEvent } from "../../src/operations/events.js";
+import { ownAddressFits } from "../../src/edge-address-map.js";
+import type { OwnAddressRow } from "../../src/registry.js";
 import { fakeBackupClient, fakeBackupWorld } from "../../src/testing/fake-backup-client.js";
 
 export { fakeBackupClient, fakeBackupWorld };
@@ -146,4 +148,33 @@ export function platformRepo(): {
   commit("pnpm-lock.yaml", "lock");
   commit("packages/admin-installer/index.ts", "one");
   return { dir, git, commit };
+}
+
+/**
+ * Apps on their own addresses that fill the edge's address map (F141): the
+ * map still fits them, with no room left for `appId` on its own address.
+ */
+export function fullAddressRows(appId: string, domain: string): OwnAddressRow[] {
+  const rows: OwnAddressRow[] = [];
+  const row = (id: string): OwnAddressRow => ({
+    appId: id,
+    ownAddress: `${id}.${domain}`,
+    movedAt: null,
+  });
+  const fits = (more: OwnAddressRow[]) => ownAddressFits(more, appId, `${appId}.${domain}`, 0);
+  for (let i = 0; ; i++) {
+    const id = `${String(i).padStart(3, "0")}${"a".repeat(60)}`;
+    if (fits([...rows, row(id)])) {
+      rows.push(row(id));
+      continue;
+    }
+    // Fill the last few bytes with a shorter id.
+    for (let len = 62; len > 0; len--) {
+      const short = `z${"b".repeat(len)}`;
+      if (!fits([...rows, row(short)])) continue;
+      rows.push(row(short));
+      break;
+    }
+    return rows;
+  }
 }

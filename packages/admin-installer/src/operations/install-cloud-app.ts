@@ -51,7 +51,9 @@ import {
 import type { Emit } from "./events";
 import { OperationError } from "./errors";
 import { runCommand } from "./steps";
-import { createDsqlRegistry, type RecordedAddress } from "../registry";
+import { createDsqlRegistry, type OwnAddressRow, type RecordedAddress } from "../registry";
+import { noRoomMessage, ownAddressFits } from "../edge-address-map";
+import { NO_OWN_ADDRESSES_REFUSAL, ownAddressEdge, refuseStoreEdge } from "./edge-addresses";
 import type { SourceCommit } from "../deployed-source";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
 import {
@@ -160,11 +162,9 @@ export async function requireOwnAddress(
   if (!installsWeb) {
     throw new OperationError("INVALID_INPUT", `An own address needs ${appId}'s web app.`);
   }
-  if (!config.ownAddressStoreArn) {
-    throw new OperationError(
-      "REFUSED",
-      "This cloud data server predates own addresses. Update the cloud first.",
-    );
+  refuseStoreEdge(config);
+  if (ownAddressEdge(config) !== "map") {
+    throw new OperationError("REFUSED", NO_OWN_ADDRESSES_REFUSAL);
   }
   const servable = await servableOwnAddress(appId, addressDeployment(ctx, config));
   if ("refusal" in servable) throw new OperationError("REFUSED", servable.refusal);
@@ -399,6 +399,20 @@ async function deployedAppState(
   }
 }
 
+/** The installed web apps' addresses and moves, for the map's room (F141). */
+async function installedAddressRows(
+  ctx: OperationContext,
+  registryOptions: Parameters<typeof createDsqlRegistry>[0],
+): Promise<OwnAddressRow[]> {
+  if (ctx.overrides?.ownAddressRows) return ctx.overrides.ownAddressRows();
+  const registry = (ctx.overrides?.createDsqlRegistry ?? createDsqlRegistry)(registryOptions);
+  try {
+    return await registry.ownAddressRows();
+  } finally {
+    await registry.close();
+  }
+}
+
 export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppResult> = async (
   ctx,
   input,
@@ -485,8 +499,11 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   }
   const installsWeb = surfaces.includes("web");
   // A site-only web app has no pages, so it always answers on the shared
-  // address, and its store entry says `shared` (SITES-039).
+  // address, and the edge's map lists it as shared (SITES-039).
   const installsPages = installsWeb && manifest.infraRequirements.compute.enabled;
+  // APP-LIFE-384: the edge of a cloud from before STA-409 reads the old store,
+  // which would never learn the address this install records.
+  if (installsWeb) refuseStoreEdge(config);
   // Checked before anything deploys: a web app without an approved bundle
   // command has nothing to deploy.
   const build = installsWeb ? cloudBuildCommands(appDir, manifest) : null;
@@ -542,11 +559,11 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
   });
   const deployed = state.source;
   // Omitted, the recorded choice holds, and a first install follows the
-  // default. A deployment from before the store serves no own address.
+  // default. A deployment from before the map serves no own address.
   const choice = input.address ?? state.address?.choice ?? null;
   let ownAddress =
     askedOwnAddress ??
-    (installsPages && config.ownAddressStoreArn
+    (installsPages && ownAddressEdge(config) === "map"
       ? await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config))
       : null);
   const comparison = compareWithDeployed(appDir, deployed, { held: input.heldCommits });
@@ -606,7 +623,30 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
     }
   }
   if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
-  if (installsPages && choice === "own" && !ownAddress && readiness?.state !== "not-ready") {
+  // The edge's functions hold at most 10 KB, so the map may have no room for
+  // another own address (F141, APP-LIFE-385).
+  let noRoom = false;
+  if (ownAddress && ownAddress !== state.address?.ownAddress) {
+    const rows = await installedAddressRows(ctx, {
+      hostname: config.auroraEndpoint!,
+      region,
+      stackPrefix: config.stackPrefix,
+      credentials,
+    });
+    if (!ownAddressFits(rows, appId, ownAddress)) {
+      if (input.address === "own") throw new OperationError("REFUSED", noRoomMessage(appId));
+      emit({ type: "progress", message: noRoomMessage(appId) });
+      ownAddress = null;
+      noRoom = true;
+    }
+  }
+  if (
+    installsPages &&
+    choice === "own" &&
+    !ownAddress &&
+    !noRoom &&
+    readiness?.state !== "not-ready"
+  ) {
     emit({
       type: "progress",
       message:
@@ -636,7 +676,15 @@ export const installCloudAppOp: Operation<InstallCloudAppInput, InstallCloudAppR
       region,
       accountId,
       registryCredentials: credentials,
-      ...(installsWeb ? { address: { choice, ownAddress } } : {}),
+      ...(installsWeb
+        ? {
+            address: {
+              choice,
+              ownAddress,
+              ...(state.address?.webApp ? { answeredBefore: true } : {}),
+            },
+          }
+        : {}),
     }),
   );
 

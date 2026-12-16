@@ -151,7 +151,9 @@ export function deploymentInstallerConfig(
     ...(config.delegatedAuthorizerId
       ? { delegatedAuthorizerId: config.delegatedAuthorizerId }
       : {}),
-    ...(config.ownAddressStoreArn ? { ownAddressStoreArn: config.ownAddressStoreArn } : {}),
+    ...(config.distributionId && !config.ownAddressStoreArn
+      ? { distributionId: config.distributionId }
+      : {}),
     ...deriveInstallerArns(config, accountId, region),
     ...(config.mobileAppsUserPoolClientId
       ? {

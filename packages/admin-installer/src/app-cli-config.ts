@@ -66,8 +66,17 @@ export interface StarkeepCliConfig {
   delegatedAuthorizerId?: string;
   s3Bucket?: string;
   auroraEndpoint?: string;
-  /** The CloudFront KeyValueStore that maps each app to its own address (STA-95). */
+  /**
+   * The CloudFront KeyValueStore that mapped each app to its own address
+   * before STA-409. A config that still names it belongs to a cloud whose
+   * platform update has not removed the store yet.
+   */
   ownAddressStoreArn?: string;
+  /**
+   * The platform distribution, whose two functions carry the edge's address
+   * map (STA-409). Its presence says the edge reads the map.
+   */
+  distributionId?: string;
   appParentDirs?: string[];
   /**
    * How many Lambda invocations this account can have in flight at once.
@@ -329,7 +338,9 @@ export function cloudInstallInput(opts: {
       sessionAuthorizerId: config.sessionAuthorizerId,
       originAuthorizerId: config.originAuthorizerId,
       delegatedAuthorizerId: config.delegatedAuthorizerId,
-      ...(config.ownAddressStoreArn ? { ownAddressStoreArn: config.ownAddressStoreArn } : {}),
+      ...(config.distributionId && !config.ownAddressStoreArn
+        ? { distributionId: config.distributionId }
+        : {}),
       ...deriveInstallerArns(config, accountId, region),
       ...(config.mobileAppsUserPoolClientId
         ? {

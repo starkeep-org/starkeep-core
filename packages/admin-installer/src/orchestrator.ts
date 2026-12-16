@@ -64,13 +64,14 @@ import {
   type InstallReceipt,
 } from "./compute-stack";
 import { createDsqlRegistry, type AppSurface, type Registry } from "./registry";
+import type { AddressChoice } from "./own-address-sync";
 import {
-  forgetAppAddress,
-  writeAppAddress,
-  type AddressChoice,
-  type OwnAddressStore,
-} from "./own-address-sync";
-import { installInfraOwnAddressStore } from "./own-address-access";
+  installInfraCloudFront,
+  publishAddressMap,
+  waitUntilDeployed,
+  type CloudFrontSender,
+  type DeployWait,
+} from "./edge-address-publish";
 import { setMobileAppCallback } from "./app-sign-in-clients";
 
 /**
@@ -140,11 +141,11 @@ export interface InstallerConfig {
    */
   mobileSignIn?: { userPoolId: string; mobileAppsClientId: string };
   /**
-   * The CloudFront KeyValueStore that maps apps to their own addresses
-   * (STA-95). Absent for a cloud data server install that predates it, which
-   * then gives no app an own address.
+   * The platform distribution, whose two functions carry the edge's address
+   * map (STA-409). Absent for a cloud data server install that predates the
+   * map, which then writes no app's address to the edge.
    */
-  ownAddressStoreArn?: string;
+  distributionId?: string;
 }
 
 export interface InstallInput {
@@ -191,11 +192,21 @@ export interface InstallInput {
    * The web app's address (STA-95, `own-address-sync.ts`): the cloud
    * operator's choice, null for the default, and the own address the app
    * answers on, such as `dice.cloud.example.com`, null for the shared
-   * address. The install writes the edge's store entry and records both. The
-   * caller checks that the deployment can serve the own address. Omitted, as
-   * for an install without the web app, the address stays as recorded.
+   * address. The install records both, then publishes the edge's address
+   * map and waits for the distribution. The caller checks that the
+   * deployment can serve the own address and that the map has room.
+   * `answeredBefore` says the web app already answered on an address before
+   * this install, so a change of address counts as a move (APP-LIFE-293).
+   * Omitted, as for an install without the web app, the address stays as
+   * recorded.
    */
-  address?: { choice: AddressChoice | null; ownAddress: string | null };
+  address?: {
+    choice: AddressChoice | null;
+    ownAddress: string | null;
+    answeredBefore?: boolean;
+  };
+  /** How the wait for the distribution polls. Tests pass a sleep that returns at once. */
+  deployWait?: DeployWait;
 }
 
 export interface RegistryCredentials {
@@ -526,7 +537,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   );
 
   let receipt: InstallReceipt | null = null;
-  let ownAddressStore: OwnAddressStore | undefined;
+  let edge: CloudFrontSender | undefined;
   if (web) {
     // install-infra owns the install-time AWS-provisioning grants (bundle
     // upload + Pulumi up). Attach the per-app temp policy on install-infra,
@@ -552,7 +563,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
           config.accountId,
           config.region,
           managerCreds,
-          config.ownAddressStoreArn,
+          config.distributionId,
         ),
       { alwaysRun: true },
     );
@@ -664,15 +675,11 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
       );
     }
 
-    // The entry's write runs after `record_address` below, under this run's
-    // temp install-infra grant, which the install detaches last. The store
-    // retries on a new session while IAM propagates the grant (STA-297).
-    const storeArn = config.ownAddressStoreArn;
-    if (storeArn) {
-      ownAddressStore = installInfraOwnAddressStore(storeArn, [
-        config.managerRoleArn,
-        config.installInfraRoleArn,
-      ]);
+    // The map's write runs after `record_address` below, under this run's
+    // temp install-infra grant, which the install detaches last. Its calls
+    // retry on a new session while IAM propagates the grant (STA-297).
+    if (config.distributionId) {
+      edge = installInfraCloudFront([config.managerRoleArn, config.installInfraRoleArn]);
     }
 
     // The app does not use the bucket, so any files there are public paths no
@@ -796,31 +803,43 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
       done,
       async () => {
         await registry.recordAddressChoice(appId, address.choice);
-        await registry.recordOwnAddress(appId, address.ownAddress);
+        await registry.recordOwnAddress(
+          appId,
+          address.ownAddress,
+          address.answeredBefore ? new Date() : undefined,
+        );
       },
       { alwaysRun: true },
     );
   }
 
-  // After the record, as `set-cloud-app-address` does: a failure in between
-  // leaves the registry ahead of the store, and a platform update applies
-  // the record, where a store ahead of the record would revert. After the
-  // compute stack too: a stack from before PR 5 owned the entry, and its
-  // update deletes it. alwaysRun: an address change rewrites it.
-  const store = ownAddressStore;
-  if (address && store) {
+  // After the record, as `set-cloud-app-address` does: the map comes from
+  // the registry, so a failure in between leaves the registry ahead of the
+  // edge, and the next write or platform update publishes it. Waits until
+  // the distribution serves the map (requirement 5 of STA-409). alwaysRun:
+  // an address change rewrites it.
+  const cloudFront = edge;
+  const distributionId = config.distributionId;
+  if (address && cloudFront && distributionId) {
     await runStep(
       registry,
       appId,
       "install",
       "write_own_address",
       done,
-      () => writeAppAddress(store, appId, address.ownAddress),
+      async () => {
+        await publishAddressMap({
+          client: cloudFront,
+          stackPrefix: config.stackPrefix,
+          rows: () => registry.ownAddressRows(),
+        });
+        await waitUntilDeployed(cloudFront, distributionId, input.deployWait);
+      },
       { alwaysRun: true },
     );
   }
 
-  // Last, after the store write, which runs under this policy's grant.
+  // Last, after the map's write, which runs under this policy's grant.
   // alwaysRun: mirror the attach above — the policy is re-attached on every
   // run, so it must be torn down on every run too (never left dangling on
   // install-infra after the install completes). Idempotent: detach tolerates
@@ -879,7 +898,13 @@ async function uninstallAppInner(input: UninstallInput, registry: Registry): Pro
   // existed, and an empty bucket prefix deletes nothing. A built-in app, such
   // as Drive, can never have had either.
   if (!RESERVED_APP_IDS.has(appId)) {
-    await removeComputeSteps(appId, config, uninstallStep(registry, appId, done), managerCreds);
+    await removeComputeSteps(
+      appId,
+      config,
+      uninstallStep(registry, appId, done),
+      managerCreds,
+      registry,
+    );
   }
 
   // The app's files under apps/<appId>/ in the files bucket stay, as its
@@ -979,7 +1004,13 @@ async function removeSurfacesInner(
 ): Promise<void> {
   const { appId, manifest, config } = input;
   if (surfaces.includes("web")) {
-    await removeComputeSteps(appId, config, uninstallStep(registry, appId, done), managerCreds);
+    await removeComputeSteps(
+      appId,
+      config,
+      uninstallStep(registry, appId, done),
+      managerCreds,
+      registry,
+    );
     await runStep(registry, appId, "uninstall", "delete_iam_exec_role", done, () =>
       deleteAppExecRoleWithPolicies(config.stackPrefix, appId, managerCreds),
     );
@@ -1030,6 +1061,7 @@ async function removeComputeSteps(
   config: InstallerConfig,
   step: StepRunner,
   managerCreds: AwsCredentials,
+  registry: Registry,
 ): Promise<void> {
   await step("attach_temp_uninstall_infra_policy", () =>
     attachTempUninstallInfraPolicy(
@@ -1038,7 +1070,7 @@ async function removeComputeSteps(
       config.accountId,
       config.region,
       managerCreds,
-      config.ownAddressStoreArn,
+      config.distributionId,
     ),
   );
 
@@ -1049,17 +1081,18 @@ async function removeComputeSteps(
 
   await tearDownCompute(appId, config, step, infraCreds);
 
-  // After the compute stack: a stack from before PR 5 owned the entry, and
-  // its destroy deletes it. Uninstall only; an install whose manifest drops
-  // compute keeps the app's recorded address. The store retries on a new
-  // session while IAM propagates the grant attached above (STA-297).
-  const storeArn = config.ownAddressStoreArn;
-  if (storeArn) {
+  // After the compute stack, under the grant attached above: the map drops
+  // the app, which the registry still lists until the uninstall's last
+  // steps. Uninstall only; an install whose manifest drops compute keeps the
+  // app's recorded address. No wait: the app is gone either way.
+  const distributionId = config.distributionId;
+  if (distributionId) {
     await step("forget_own_address", () =>
-      forgetAppAddress(
-        installInfraOwnAddressStore(storeArn, [config.managerRoleArn, config.installInfraRoleArn]),
-        appId,
-      ),
+      publishAddressMap({
+        client: installInfraCloudFront([config.managerRoleArn, config.installInfraRoleArn]),
+        stackPrefix: config.stackPrefix,
+        rows: async () => (await registry.ownAddressRows()).filter((r) => r.appId !== appId),
+      }),
     );
   }
 
