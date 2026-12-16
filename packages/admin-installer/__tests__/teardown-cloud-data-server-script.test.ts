@@ -51,6 +51,17 @@ const installCli = readFileSync(
   ),
   "utf8",
 );
+const uninstallOp = readFileSync(
+  join(
+    REPO_ROOT,
+    "packages",
+    "admin-installer",
+    "src",
+    "operations",
+    "uninstall-cloud-data-server.ts",
+  ),
+  "utf8",
+);
 
 /** The keys in the script's STALE list. */
 function staleKeys(): string[] {
@@ -121,6 +132,16 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     expect(written.length).toBeGreaterThan(0);
     const stale = staleKeys();
     for (const key of written) expect(stale, key).toContain(key);
+  });
+
+  it("strips every key the cloud data server's uninstall clears from config.json", () => {
+    // Both remove the deployment, so a reinstall after either starts from the
+    // same config: a kept key, such as the drain windows an update carried
+    // from the old own-address edge, would apply to the next deployment.
+    const cleared = [...uninstallOp.matchAll(/^\s*delete cleared\.(\w+);/gm)].map((m) => m[1]!);
+    expect(cleared).toContain("carriedMoves");
+    const stale = staleKeys();
+    for (const key of cleared) expect(stale, key).toContain(key);
   });
 
   it("retries a throttled cluster lookup and finishes", () => {
