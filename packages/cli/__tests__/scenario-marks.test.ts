@@ -3334,12 +3334,13 @@ describe("scenario-marks markers off", () => {
     );
   });
 
-  it("prints a ready line for a known failure whose scenario records none", () => {
+  it("prints a ready line for a known failure whose scenario records none (TOOLS-367)", () => {
     const result = run(
       [known(`AssertionError: ${"x".repeat(300)}`)],
       knownScenario("001", ['pkg/a.test.ts › "known"']),
     );
     expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain("[AREA-001] pkg/a.test.ts › known: not recorded\n");
     const ready = result.stdout.split("\n").find((l) => l.startsWith("  # Fails with:")) ?? "";
     expect(ready).toMatch(/^ {2}# Fails with: pkg\/a\.test\.ts › "known": AssertionError: x+…$/);
     expect(ready.trim()).toHaveLength(200);
@@ -3388,7 +3389,7 @@ describe("scenario-marks markers off", () => {
     expect(lastRow()).toContain("| no: markers off, the markers stayed on in pkg/a.test.ts |");
   });
 
-  it("writes no mark, no test state, no run record and no scenario file, and logs one markers-off row", () => {
+  it("writes no mark, no test state, no run record and no scenario file, and logs one markers-off row (TOOLS-368)", () => {
     const result = run(
       [known("AssertionError: expected 1 to be 2")],
       recorded("expected 1 to be 2"),
