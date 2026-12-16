@@ -4417,6 +4417,12 @@
     "commit": "07f49fa5",
     "date": "2026-12-16"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries nothing and deploys when the edge predates the address route (review 2, finding 1)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ae31ad6c",
+    "date": "2026-12-16"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > keeps the open drain windows through a first install that stops before the registry's upgrade, and records them at the second (APP-LIFE-383)": {
     "status": "passing",
     "tier": "unit",
