@@ -200,3 +200,12 @@
 - Choice: the per-test timeout `SUITE_CHILD_TEST_TIMEOUT_MS`, which is the child limit of 120 s plus 30 s. The children of one test end in about 5 s on the CI runner (the e2e-aws file took 14 s for 3 tests in that run), so the bound leaves a slow runner room. The child limit stops a hung child first, and the test then fails on the child's exit code with its output. Other unit tests keep their own timeouts.
 - Cost to reverse: low, one constant.
 - Tags: test-harness, ci
+
+### STA-398 · step 8 · 2026-12-16 · CI timeout fix
+
+- Question: Does the timeout fix 4ae8987c need a review before the merge gate?
+- Alternatives: order a review of the commit; exempt it as a small fix outside the review chain.
+- Choice: exempt it by the bullet "A small fix outside the review chain closes without another review when its tests failed before the fix and the full tier passes after it" of section "Reviews: judgment over ritual": the custom-domain refusal test failed in hosted run 49727355937 at the 5 s default, the fix only passes a timeout to the four tests that start suite child runs, and the hosted run on the new head must pass before the ready mark.
+- Cost to reverse: one short review.
+- Tags: review, merge-gate, ci
+- Review exemption: 4ae8987c3444 — test timeout only; failed in hosted run 49727355937, the full unit tier passes after the fix.
