@@ -159,3 +159,11 @@
 - Choice: the pattern, because it grants exactly the two actions in the length of the pattern it replaces. Step 8's static check pins what the pattern matches.
 - Cost to reverse: low, one line.
 - Tags: iam, cost
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: May the cloud data server's temp install policy keep `cloudfront:ListKeyValueStores`, which its read wildcard `cloudfront:List*` covers, when requirement 4 allows only the describe and the delete?
+- Alternatives: keep the wildcard and pin the action in `no-key-value-store.test.ts`; replace the wildcard with the list actions Pulumi needs; add a deny statement for the action.
+- Choice: keep the wildcard, because no code calls the action, and the policy sits exactly at IAM's 10,240-character quota for the longest prefix and a 240-character domain, so either narrower grant would shorten the longest custom domain the install accepts. The later release that drops the two store actions (the ticket in this step's report) can revisit it.
+- Cost to reverse: low, one pattern, at the price of domain length.
+- Tags: iam, cost
