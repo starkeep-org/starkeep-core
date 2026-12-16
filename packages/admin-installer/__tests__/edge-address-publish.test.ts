@@ -115,7 +115,11 @@ describe("publishing the address map", () => {
       const id = `${String(i).padStart(2, "0")}${"a".repeat(61)}`;
       return { appId: id, ownAddress: `${id}.${DOMAIN}`, movedAt: NOW };
     });
-    await expect(publish(cf, async () => many)).rejects.toThrow(/10 KB limit/);
+    // A shared entry takes the same room as an own one, and a move adds
+    // room, so only an uninstall makes room.
+    await expect(publish(cf, async () => many)).rejects.toThrow(
+      /10 KB limit\. Uninstall a web app to make room\.$/,
+    );
     expect(cf.calls).not.toContain("UpdateFunction");
   });
 });
