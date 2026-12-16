@@ -128,9 +128,10 @@ Scenario Outline: [TOOLS-367] A contributor whose known failure fails for anothe
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > reports a setup failure as failing in setup (TOOLS-367)"
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > reports a passing known failure as passing (TOOLS-367)"
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > reports a timeout as timed out though the recorded line names a timeout (TOOLS-367)"
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > prints a ready line for a known failure whose scenario records none (TOOLS-367)"
   # Test: packages/cli/__tests__/integration/scenario-marks-runners.test.ts › "real runners > never confirms a real Vitest timeout or a beforeAll that fails only when the whole file runs (TOOLS-367)"
-  # Result: passing since 2026-12-15 (integration, 2ecd55a0)
-  Given a test marked as an expected failure belongs to a scenario with a "# Fails with:" line for the test
+  # Result: not run yet
+  Given a test marked as an expected failure belongs to a scenario
   When the contributor runs the test's tier through `pnpm scenario-marks` with the expected-failure markers turned off
   And <outcome>
   Then the tool reports the test as <report>
@@ -138,24 +139,31 @@ Scenario Outline: [TOOLS-367] A contributor whose known failure fails for anothe
   And the tool exits with status 1
 
   Examples:
-    | outcome                                                                    | report                                          |
-    | the test fails with a different failure                                    | failing differently, with both failures         |
-    | the test runs past its time limit                                          | timed out                                       |
-    | a setup step before the test fails, only when the whole file runs          | failing in setup, with the setup step's failure |
-    | the test passes                                                            | passing, so the known defect may be fixed       |
-    | the scenario's "# Fails with:" line names a timeout and the test times out | timed out                                       |
+    | outcome                                                                    | report                                                         |
+    | the test fails with another failure than its "# Fails with:" line records  | failing differently, with both failures                        |
+    | the test runs past its time limit                                          | timed out                                                      |
+    | a setup step before the test fails, only when the whole file runs          | failing in setup, with the setup step's failure                |
+    | the test passes                                                            | passing, so the known defect may be fixed                      |
+    | the scenario's "# Fails with:" line names a timeout and the test times out | timed out                                                      |
+    | the scenario has no "# Fails with:" line for the test, and the test fails  | not recorded, with the failure as a ready "# Fails with:" line |
 ```
 
 ```gherkin
-Scenario: [TOOLS-368] A contributor's run of known failures without their markers leaves the test files and the marks as they were
+Scenario Outline: [TOOLS-368] A contributor's run of known failures without their markers leaves the test files and the marks as they were
   # Intent: confirmed
+  # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > writes no mark, no test state, no run record and no scenario file, and logs one markers-off row (TOOLS-368)"
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > leaves the working tree unchanged outside the run log when Ctrl-C stops the run (TOOLS-368)"
-  # Result: passing since 2026-12-15 (unit, 2ecd55a0)
+  # Result: not run yet
   Given a contributor's working tree has no changes
   When the contributor runs a tier through `pnpm scenario-marks` with the expected-failure markers turned off
-  And the contributor stops the run with Ctrl-C before it ends
+  And <end>
   Then the working tree still has no changes outside the run log
   And the run log holds a row that names the run as one without markers, which changes no mark
+
+  Examples:
+    | end                                                      |
+    | the run ends                                             |
+    | the contributor stops the run with Ctrl-C before it ends |
 ```
 
 ```gherkin
