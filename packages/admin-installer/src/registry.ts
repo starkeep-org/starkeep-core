@@ -90,6 +90,21 @@ export interface RecordedAddress {
   ownAddress: string | null;
   /** Set when the web app is only a public site (SITES-039). */
   siteOnly?: true;
+  /** Set when the web app is installed, so it answers on an address already. */
+  webApp?: true;
+}
+
+/**
+ * One installed web app as the edge's address map needs it
+ * (`edge-address-map.ts`): its address, and the time of its last move in
+ * seconds since the epoch, or null for none.
+ */
+export interface OwnAddressRow {
+  appId: string;
+  ownAddress: string | null;
+  /** Set when the web app is only a public site (SITES-039). */
+  siteOnly?: true;
+  movedAt: number | null;
 }
 
 export interface Registry {
@@ -149,8 +164,35 @@ export interface Registry {
   recordedAddress(appId: string): Promise<RecordedAddress | null>;
   /** Store the cloud operator's address choice; null returns to the default. */
   recordAddressChoice(appId: string, choice: AddressChoice | null): Promise<void>;
-  /** Store the own address the app answers on now; null for the shared address. */
-  recordOwnAddress(appId: string, ownAddress: string | null): Promise<void>;
+  /**
+   * Store the own address the app answers on now; null for the shared
+   * address. With `movedAt`, a change of the address also records the move's
+   * time, which opens the old address's drain window (APP-LIFE-293). A first
+   * address is no move, so its caller passes none.
+   */
+  recordOwnAddress(appId: string, ownAddress: string | null, movedAt?: Date): Promise<void>;
+  /**
+   * Store the address the platform's sync decided, only while the row still
+   * holds the choice and the address the sync read, and record the move's
+   * time when the address changes. False when the row changed meanwhile, as
+   * after a concurrent move, or is gone; the sync then decides again.
+   */
+  recordSyncedAddress(
+    appId: string,
+    read: { choice: AddressChoice | null; ownAddress: string | null },
+    ownAddress: string | null,
+    movedAt: Date,
+  ): Promise<boolean>;
+  /**
+   * Keep a move's time that the edge still knows from before the registry
+   * held it (STA-409), unless the row already holds a later one.
+   */
+  recordCarriedMove(appId: string, movedAt: Date): Promise<void>;
+  /**
+   * Every installed web app's address and last move, for the edge's address
+   * map. A cluster whose schema predates the move column reads as no moves.
+   */
+  ownAddressRows(): Promise<OwnAddressRow[]>;
   /**
    * The manifest the app was last installed with, or null when the app has no
    * row or its row predates the stored manifest.
@@ -193,6 +235,21 @@ function siteOnlyOf(row: {
   const manifest =
     typeof row.manifest === "string" ? (JSON.parse(row.manifest) as AppManifest) : row.manifest;
   return manifest.infraRequirements?.compute?.enabled === false ? { siteOnly: true } : {};
+}
+
+/**
+ * The move column's new value: `movedAt` when the row's address changes to
+ * `ownAddress`, else the time it holds.
+ */
+function movedAtIfChanged(ownAddress: string | null, movedAt: Date) {
+  return sql`CASE WHEN own_address IS DISTINCT FROM ${ownAddress} THEN ${movedAt}::timestamptz ELSE own_address_moved_at END`;
+}
+
+/** A stored time in whole seconds since the epoch, or null. */
+function secondsOf(value: Date | string | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const ms = (value instanceof Date ? value : new Date(value)).getTime();
+  return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
 }
 
 /** A one-connection pool on the cloud database as the installer. The caller ends it. */
@@ -471,6 +528,7 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           choice: addressChoiceOf(row.address_choice),
           ownAddress: row.own_address ?? null,
           ...siteOnlyOf(row),
+          ...(row.web_app === true ? { webApp: true as const } : {}),
         };
       });
     },
@@ -485,13 +543,75 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
       });
     },
 
-    async recordOwnAddress(appId, ownAddress) {
+    async recordOwnAddress(appId, ownAddress, movedAt) {
       await withRetry(async (k) => {
         await k
           .updateTable(CLOUD_TABLES.appRegistry)
-          .set({ own_address: ownAddress, updated_at: sql`now()` })
+          .set({
+            own_address: ownAddress,
+            updated_at: sql`now()`,
+            ...(movedAt ? { own_address_moved_at: movedAtIfChanged(ownAddress, movedAt) } : {}),
+          })
           .where("app_id", "=", appId)
           .execute();
+      });
+    },
+
+    async recordSyncedAddress(appId, read, ownAddress, movedAt) {
+      return await withRetry(async (k) => {
+        const result = await k
+          .updateTable(CLOUD_TABLES.appRegistry)
+          .set({
+            own_address: ownAddress,
+            updated_at: sql`now()`,
+            own_address_moved_at: movedAtIfChanged(ownAddress, movedAt),
+          })
+          .where("app_id", "=", appId)
+          .where(sql<boolean>`address_choice IS NOT DISTINCT FROM ${read.choice}`)
+          .where(sql<boolean>`own_address IS NOT DISTINCT FROM ${read.ownAddress}`)
+          .executeTakeFirst();
+        return Number(result.numUpdatedRows) > 0;
+      });
+    },
+
+    async recordCarriedMove(appId, movedAt) {
+      await withRetry(async (k) => {
+        await k
+          .updateTable(CLOUD_TABLES.appRegistry)
+          .set({ own_address_moved_at: movedAt })
+          .where("app_id", "=", appId)
+          .where((eb) =>
+            eb.or([
+              eb("own_address_moved_at", "is", null),
+              eb("own_address_moved_at", "<", movedAt),
+            ]),
+          )
+          .execute();
+      });
+    },
+
+    async ownAddressRows() {
+      return await withRetry(async (k) => {
+        // Every column, so a cluster whose schema predates the move column
+        // still lists.
+        const rows = (await k
+          .selectFrom(CLOUD_TABLES.appRegistry)
+          .selectAll()
+          .where("web_app", "=", true)
+          .orderBy("app_id", "asc")
+          .execute()) as unknown as Array<{
+          app_id: string;
+          own_address?: string | null;
+          own_address_moved_at?: Date | string | null;
+          web_app?: boolean | null;
+          manifest?: string | null;
+        }>;
+        return rows.map((r) => ({
+          appId: r.app_id,
+          ownAddress: r.own_address ?? null,
+          ...siteOnlyOf(r),
+          movedAt: secondsOf(r.own_address_moved_at),
+        }));
       });
     },
 
