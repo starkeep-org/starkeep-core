@@ -40,6 +40,18 @@
 // report. For a report of a hand run, the tool reads the marker from the test file's source,
 // at the reported location or else by the test's title. An expected failure that passes
 // fails the run, and gets a plain failing mark, so a fixed defect shows.
+//
+// Exit status, with the verdict on the last line:
+//   0     a conclusive run with only expected results
+//   1     a conclusive run with a failing test, a marked test that passed, a runner exit
+//         of 1 with no failing test, or a test file that failed to load or failed after
+//         its tests ran
+//   2     a refusal before any test runs, such as an unknown argument
+//   3     an inconclusive run: a part wrote no report, the command exited above 1, a signal
+//         stopped a test worker, or a runner stopped before its end
+//   130   SIGINT stopped the tool, which stopped its runner first and logged the run
+//   143   SIGTERM did the same
+// --dry-run keeps the status and writes nothing. --inconclusive exits 0.
 
 import { execSync, spawn, spawnSync } from "node:child_process";
 import {
