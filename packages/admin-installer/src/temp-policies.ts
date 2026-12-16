@@ -85,6 +85,61 @@ function ownAddressStoreStatements(sid: string, storeArn: string | undefined): o
 }
 
 /**
+ * The edge's address map (STA-409, `edge-address-publish.ts`): an app's
+ * install, an address change, an uninstall of a web app and the platform's
+ * sync rewrite the map line of the deployment's two functions, publish them,
+ * and wait for the distribution. The grant names the two functions and the
+ * one distribution. Absent, as for a cloud data server install that predates
+ * the map, the policy grants nothing on them.
+ */
+export function edgeAddressStatements(
+  sid: string,
+  stackPrefix: string,
+  accountId: string,
+  distributionId: string | undefined,
+): object[] {
+  if (!distributionId) return [];
+  return [
+    {
+      Sid: `${sid}Functions`,
+      Effect: "Allow",
+      Action: [
+        "cloudfront:GetFunction",
+        "cloudfront:DescribeFunction",
+        "cloudfront:UpdateFunction",
+        "cloudfront:PublishFunction",
+      ],
+      Resource: [
+        `arn:aws:cloudfront::${accountId}:function/${stackPrefix}-signed-out-redirect`,
+        `arn:aws:cloudfront::${accountId}:function/${stackPrefix}-app-asset-host`,
+      ],
+    },
+    {
+      Sid: `${sid}Distribution`,
+      Effect: "Allow",
+      Action: "cloudfront:GetDistribution",
+      Resource: `arn:aws:cloudfront::${accountId}:distribution/${distributionId}`,
+    },
+  ];
+}
+
+/**
+ * Temp policy for the install-infra-role that holds only the address map's
+ * grant, for an address change or the platform's sync, which rewrite the map
+ * without deploying anything (`withEdgeAddressWriter`).
+ */
+export function buildTempEdgeAddressPolicy(
+  stackPrefix: string,
+  accountId: string,
+  distributionId: string,
+): string {
+  return JSON.stringify({
+    Version: "2012-10-17",
+    Statement: edgeAddressStatements("TempOwnAddress", stackPrefix, accountId, distributionId),
+  });
+}
+
+/**
  * Temp policy for the install-infra-role that holds only the own-address
  * store grant, for an address change or a platform update, which write the
  * store without deploying anything (`own-address-access.ts`).

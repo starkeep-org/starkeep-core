@@ -95,3 +95,19 @@
 - Choice: the caller passes the time, because `own_address` is null both for a shared app and for an app with no web app yet, so a registry-only rule would open a 30-day drain window on a first install, and comparing the live map loses a move when a concurrent writer publishes first. `recordedAddress` gains `webApp` for the install's check.
 - Cost to reverse: low, one parameter in three callers.
 - Tags: data, own-address
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: How does the writer keep each function's configuration when `UpdateFunction` requires it, and which domain does it build the map for?
+- Alternatives: read the configuration with `DescribeFunction` and the domain from the live code's `DOMAIN` line; pass the program's comment and runtime as shared constants, and the domain from the installer config.
+- Choice: read both from the live function, because a constant or a config value can drift from what the platform deployed, and a map built for another domain would drop every own address. `DescribeFunction` is a free control-plane call; the price table gains it, and the temp policies and the boundary grant it on the two functions.
+- Cost to reverse: low, one call in the writer.
+- Tags: cloud, edge, cost
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: In which commit do the KeyValueStore client, the SigV4A signer and `own-address-access.ts` go, when the plan's step 3 retires them and step 4 still calls them?
+- Alternatives: retire them in the operations commit (step 4), so every commit builds and passes; retire them in step 3 and fold steps 3 and 4 into one commit.
+- Choice: the operations commit, because the merge method is rebase-only and every commit must stand alone; step 3 adds the CloudFront client beside them.
+- Cost to reverse: low, the order of two commits.
+- Tags: process
