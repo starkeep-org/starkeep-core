@@ -38,6 +38,7 @@ const ON_DOMAIN = {
   ...INSTALLED_CONFIG,
   publicBaseUrl: "https://cloud.example.com",
   distributionId: "E1DIST",
+  cloudfrontDomain: "d123.cloudfront.net",
   customDomainStatus: DOMAIN_STATUS,
 };
 
@@ -71,7 +72,7 @@ function setup(
   let closed = 0;
   const t = testContext(starkeepDirWith(options.config ?? ON_DOMAIN), {
     edgeCloudFront: cf,
-    deployWait: { sleep: async () => {} },
+    edgeWait: { sleep: async () => {}, fetch: cf.edgeFetch },
     // This computer holds the app's folder at the commit the cloud runs.
     appReadiness: async () => options.readiness ?? { state: "ready", version: "0.17.0" },
     ...(options.foreignRecords ? { findForeignRecords: options.foreignRecords } : {}),
@@ -119,7 +120,9 @@ describe("setCloudAppAddressOp", () => {
     expect(recorded).toEqual({ choice: "own", ownAddress: "dice.cloud.example.com" });
     // A move records its time, and the command waits for the edge.
     expect(moves).toEqual([expect.any(Date)]);
-    expect(cf.calls.at(-1)).toBe("GetDistribution");
+    // The wait read the live maps and asked the nearest edge.
+    expect(cf.calls.slice(-2)).toEqual(["GetFunction", "GetFunction"]);
+    expect(cf.edgeRequests).toHaveLength(2);
     expect(cf.calls.some((c) => /KeyValueStore|Key$/.test(c))).toBe(false);
     expect(t.progress()).toContain("sign in to dice once more");
   });

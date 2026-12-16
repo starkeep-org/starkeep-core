@@ -161,6 +161,7 @@ export function deploymentInstallerConfig(
     ...(config.distributionId && !config.ownAddressStoreArn
       ? { distributionId: config.distributionId }
       : {}),
+    ...(config.cloudfrontDomain ? { cloudfrontDomain: config.cloudfrontDomain } : {}),
     ...deriveInstallerArns(config, accountId, region),
     ...(config.mobileAppsUserPoolClientId
       ? {

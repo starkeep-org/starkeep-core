@@ -223,3 +223,11 @@
 - Choice: F143, Provisional, recommending option 1. Section "Step 6: Second and third reviews" of the coordinator skill sends findings still open after the last review to the owner, so the loop ends. Both paths need a rare cloud state, and the first has an operator workaround.
 - Cost to reverse: Low. Option 2 changes one function of the carry and its tests before merge.
 - Tags: process, owner-question
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: How does an address write know that the edge serves the new map, when the tier-3 run showed that a function's publish leaves the distribution `Deployed` (assumption 9, contingency 1, second case)?
+- Alternatives: both functions answer the map's version, a 32-bit hash of `OWN`, `SHARED` and `MOVED`, and the installer polls the nearest edge on the cloudfront.net name until each answer matches the version of the function's live code; poll the address route of the written app, whose answer shows an own-address change only on a deployment with a domain and never shows a shared entry or an uninstall; return the whole map at the edge, which would list a deployment's apps to anyone.
+- Choice: the version, because it covers every write on every deployment, names no app, and costs about 300 bytes of the 10 KB, with the room for 23 apps of 63 characters intact. The wait polls every 2 s with no fixed delay first, since the edge served most maps 2 to 6 s after the command's success. It gives up after 2 minutes, more than twice the slowest observed 46 s, and then fails with a message that the change is recorded and reaches members once the edge serves it. It compares against the live code, which it rereads each round, so a newer map from a concurrent writer counts. A failed request counts as not served yet. The `GetDistribution` call goes, and with it install-infra's grant to read the distribution's configuration and the origin's secret header in it.
+- Cost to reverse: low, the wait function, two edge lines and two policy statements.
+- Tags: edge, cost, iam

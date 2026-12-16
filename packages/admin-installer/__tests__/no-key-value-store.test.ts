@@ -148,9 +148,7 @@ describe("no KeyValueStore (STA-409)", () => {
       "temp uninstall-infra": allowed(
         statementsOf(buildTempUninstallInfraPolicy(PREFIX, "dice", ACCOUNT_ID, REGION, "E1")),
       ),
-      "temp address write": allowed(
-        statementsOf(buildTempEdgeAddressPolicy(PREFIX, ACCOUNT_ID, "E1")),
-      ),
+      "temp address write": allowed(statementsOf(buildTempEdgeAddressPolicy(PREFIX, ACCOUNT_ID))),
       "temp move objects": allowed(statementsOf(buildTempMoveObjectsPolicy("files", "move"))),
       "app exec": allowed(statementsOf(buildAppExecPolicy(PREFIX, "dice"))),
       "app runtime": allowed(

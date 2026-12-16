@@ -14,6 +14,8 @@ import {
   HOST_MODE_HEADER,
   VIEWER_HOST_HEADER,
   addressMapLine,
+  MAP_VERSION_PATHS,
+  addressMapVersion,
   appAssetHostFunctionCode,
   edgeRouterFunctionCode,
   mainAddressOnlyFunctionCode,
@@ -37,6 +39,41 @@ const mainOnly = loadFunction(mainAddressOnlyFunctionCode(opts));
 const sites = loadFunction(sitePathsFunctionCode(opts));
 
 const navigate = { dest: "document", mode: "navigate", site: "none" };
+
+describe("the map's version at the edge (STA-409, assumption 9)", () => {
+  const body = (res: unknown) =>
+    JSON.parse((res as { body: { data: string } }).body.data) as { map?: string };
+
+  it("answers the map's version on the router's address route and on the build-file function's path", async () => {
+    const version = addressMapVersion(MAP);
+    expect(version).toMatch(/^[0-9a-f]{1,8}$/);
+    for (const host of [CF_NAME, DOMAIN]) {
+      const res = await router({
+        request: cfRequest(MAP_VERSION_PATHS.router, { host, dest: "empty", mode: "cors" }),
+      });
+      expect(outcome(res as CfResponse)).toBe(200);
+      expect(body(res).map).toBe(version);
+    }
+    const res = (await assets({
+      request: cfRequest(MAP_VERSION_PATHS.assets, { host: CF_NAME }),
+    })) as CfResponse;
+    expect(outcome(res)).toBe(200);
+    expect(res.headers!["cache-control"]!.value).toBe("no-store");
+    expect(body(res).map).toBe(version);
+  });
+
+  it("changes with every change of the map", () => {
+    const maps: AddressMap[] = [
+      MAP,
+      { ...MAP, own: [] },
+      { ...MAP, shared: ["notes", "photos"] },
+      { ...MAP, moved: { dice: 1_766_000_000 } },
+      { ...MAP, moved: { dice: 1_766_000_001 } },
+      { own: [], shared: [], moved: {} },
+    ];
+    expect(new Set(maps.map(addressMapVersion)).size).toBe(maps.length);
+  });
+});
 
 describe("the address map (STA-409)", () => {
   it("names an app's own address under the deployment's domain", () => {
@@ -459,7 +496,11 @@ describe("a moved app", () => {
       for (const host of [DOMAIN, CF_NAME]) {
         const { status, body, res } = await address(host, "dice");
         expect(status).toBe(200);
-        expect(body).toEqual({ address: `https://${DICE}`, drainUntil: now - day + 30 * day });
+        expect(body).toEqual({
+          address: `https://${DICE}`,
+          drainUntil: now - day + 30 * day,
+          map: addressMapVersion(MOVED),
+        });
         expect(res.headers!["cache-control"]!.value).toBe("no-store");
       }
     });
@@ -468,10 +509,12 @@ describe("a moved app", () => {
       expect((await address(CF_NAME, "photos")).body).toEqual({
         address: `https://${CF_NAME}`,
         drainUntil: now - day + 30 * day,
+        map: addressMapVersion(MOVED),
       });
       expect((await address(DOMAIN, "ghost")).body).toEqual({
         address: `https://${DOMAIN}`,
         drainUntil: null,
+        map: addressMapVersion(MOVED),
       });
     });
 

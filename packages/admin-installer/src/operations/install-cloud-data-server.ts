@@ -214,7 +214,7 @@ async function syncAppAddresses(
     // meanwhile, so the deploy may have put an older map back. The publish
     // rebuilds the map from the registry, which holds every change, and
     // writes nothing when the live map already matches. The update reports
-    // success once the distribution serves it (requirement 5 of STA-409).
+    // success once the nearest edge serves it (requirement 5 of STA-409).
     await publishOwnAddresses(
       ctx,
       { ...config, distributionId },

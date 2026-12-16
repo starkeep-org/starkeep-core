@@ -1,13 +1,13 @@
 /**
  * The address map's writer (STA-409): it rebuilds the map from the registry,
  * replaces the first line of both live functions, publishes them, and waits
- * for the distribution. Every call is a free CloudFront control-plane call on
- * functions and distributions; none touches a KeyValueStore.
+ * until the nearest edge serves them. Every CloudFront call is a free
+ * control-plane call on the two functions; none touches a KeyValueStore.
  */
 import { describe, expect, it } from "vitest";
 import { addressMapLine } from "../src/builtin-programs/edge-functions";
 import { buildAddressMap } from "../src/edge-address-map";
-import { publishAddressMap, waitUntilDeployed } from "../src/edge-address-publish";
+import { publishAddressMap, waitUntilEdgeServes } from "../src/edge-address-publish";
 import { buildTempEdgeAddressPolicy } from "../src/temp-policies";
 import type { OwnAddressRow } from "../src/registry";
 import { FakeCloudFront } from "./helpers/fake-cloudfront";
@@ -128,29 +128,73 @@ describe("waiting for the edge", () => {
   const sleep = async (ms: number) => {
     sleeps.push(ms);
   };
-
-  it("polls every 10 s until the distribution reports Deployed", async () => {
-    const cf = new FakeCloudFront();
-    cf.statuses = ["InProgress", "InProgress", "Deployed"];
+  const CF_NAME = "d111.cloudfront.net";
+  function wait(cf: FakeCloudFront, fetch: typeof globalThis.fetch = cf.edgeFetch) {
     sleeps.length = 0;
-    await waitUntilDeployed(cf, "E1DIST", { sleep });
-    expect(cf.calls).toEqual(["GetDistribution", "GetDistribution", "GetDistribution"]);
-    expect(sleeps).toEqual([10_000, 10_000]);
+    return waitUntilEdgeServes(
+      { client: cf, stackPrefix: "sk1", cloudfrontDomain: CF_NAME },
+      { sleep, fetch },
+    );
+  }
+
+  it("polls the nearest edge every 2 s until both functions serve the live map", async () => {
+    const cf = new FakeCloudFront();
+    cf.edgeLag = 2;
+    await publish(cf);
+    cf.calls.length = 0;
+    await wait(cf);
+    expect(sleeps).toEqual([2_000, 2_000]);
+    expect(cf.edgeRequests.every((u) => u.startsWith(`https://${CF_NAME}/apps/_starkeep/`))).toBe(
+      true,
+    );
+    // The live maps, read once, and again only while the edge differs.
+    expect(cf.calls.every((c) => c === "GetFunction")).toBe(true);
+    expect(cf.calls.some((c) => /Distribution|KeyValueStore/.test(c))).toBe(false);
   });
 
-  it("gives up after 20 minutes with a message", async () => {
+  it("returns at once when the edge already serves the live map, after the two live reads", async () => {
     const cf = new FakeCloudFront();
-    cf.statuses = ["InProgress"];
-    await expect(waitUntilDeployed(cf, "E1DIST", { sleep })).rejects.toThrow(
-      "The cloud's edge did not finish deploying within 20 minutes.",
+    await wait(cf);
+    expect(sleeps).toEqual([]);
+    expect(cf.calls).toEqual(["GetFunction", "GetFunction"]);
+    expect(cf.edgeRequests).toHaveLength(2);
+  });
+
+  it("counts a failed request as not served yet", async () => {
+    const cf = new FakeCloudFront();
+    let failures = 4; // Two rounds of the two requests.
+    await wait(cf, (async (url: string) => {
+      if (failures-- > 0) throw new Error("ECONNRESET");
+      return cf.edgeFetch(url);
+    }) as typeof fetch);
+    expect(sleeps).toEqual([2_000, 2_000]);
+  });
+
+  it("follows a newer map that another writer published meanwhile", async () => {
+    const cf = new FakeCloudFront();
+    cf.edgeLag = 1;
+    await publish(cf);
+    // Another writer publishes the next map before the edge serves ours.
+    await publish(cf, async () => [...rows, { appId: "notes", ownAddress: null, movedAt: null }]);
+    await wait(cf);
+    expect(cf.liveLine(ROUTER)).toContain("notes");
+  });
+
+  it("gives up after 2 minutes and says the change may not have reached members yet", async () => {
+    const cf = new FakeCloudFront();
+    cf.edgeLag = Infinity;
+    await publish(cf);
+    await expect(wait(cf)).rejects.toThrow(
+      "The cloud's edge did not serve the new addresses within 2 minutes. " +
+        "They are recorded and reach members once it does. Run the command again to check.",
     );
-    expect(cf.calls).toHaveLength(121);
+    expect(sleeps).toHaveLength(60);
   });
 });
 
 describe("the temp policy for an address write", () => {
-  it("grants the four function calls on the two functions and the distribution's read, and nothing on a store", () => {
-    const policy = JSON.parse(buildTempEdgeAddressPolicy("sk1", "111122223333", "E1DIST")) as {
+  it("grants the four function calls on the two functions, and nothing on the distribution or a store", () => {
+    const policy = JSON.parse(buildTempEdgeAddressPolicy("sk1", "111122223333")) as {
       Statement: Array<{ Action: string | string[]; Resource: string | string[] }>;
     };
     expect(policy.Statement).toEqual([
@@ -166,11 +210,8 @@ describe("the temp policy for an address write", () => {
           "arn:aws:cloudfront::111122223333:function/sk1-app-asset-host",
         ],
       }),
-      expect.objectContaining({
-        Action: "cloudfront:GetDistribution",
-        Resource: "arn:aws:cloudfront::111122223333:distribution/E1DIST",
-      }),
     ]);
+    expect(JSON.stringify(policy)).not.toMatch(/Distribution|distribution\//);
     expect(JSON.stringify(policy)).not.toMatch(/KeyValueStore|keyvaluestore/);
   });
 });

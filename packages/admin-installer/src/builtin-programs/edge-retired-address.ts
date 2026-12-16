@@ -61,7 +61,7 @@ async function addressOf(host, appId) {
     statusCode: 200,
     statusDescription: "OK",
     headers: { "content-type": { value: "application/json" }, "cache-control": { value: "no-store" } },
-    body: { encoding: "text", data: JSON.stringify({ address: "https://" + at, drainUntil: until }) },
+    body: { encoding: "text", data: JSON.stringify({ address: "https://" + at, drainUntil: until, map: mapV() }) },
   };
 }
 `;

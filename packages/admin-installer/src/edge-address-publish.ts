@@ -1,6 +1,6 @@
 /**
  * Publish the edge's address map to the live functions, and wait until the
- * distribution serves it (STA-409).
+ * nearest edge serves it (STA-409).
  *
  * The map is the first line of the router and the asset function
  * (`edge-address-map.ts`). Every address write rebuilds it from the
@@ -23,13 +23,16 @@
 import {
   CloudFrontClient,
   DescribeFunctionCommand,
-  GetDistributionCommand,
   GetFunctionCommand,
   PublishFunctionCommand,
   UpdateFunctionCommand,
 } from "@aws-sdk/client-cloudfront";
 import { DeleteRolePolicyCommand, IAMClient, PutRolePolicyCommand } from "@aws-sdk/client-iam";
-import { addressMapLine } from "./builtin-programs/edge-functions";
+import {
+  MAP_VERSION_PATHS,
+  addressMapLine,
+  addressMapVersionOfLine,
+} from "./builtin-programs/edge-functions";
 import {
   AddressMapMissingError,
   FUNCTION_SIZE_LIMIT,
@@ -144,35 +147,64 @@ export async function publishAddressMap(opts: {
   }
 }
 
-/** How often the wait asks, and for how long, before it gives up. */
-export interface DeployWait {
+/** How often the wait asks the nearest edge, and for how long. */
+export interface EdgeWait {
   intervalMs?: number;
   timeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** The HTTP client for the edge; tests pass a fake edge. */
+  fetch?: typeof fetch;
 }
 
 /**
- * Wait until the distribution reports `Deployed`: CloudFront serves a
- * published function "as soon as the distributions finish deploying"
- * (requirement 5 of STA-409). Polls every 10 s for at most 20 minutes.
+ * Wait until the nearest edge serves the live map in both functions
+ * (requirement 5 of STA-409). The distribution's `Deployed` status says
+ * nothing here: a function's publish leaves it `Deployed` (assumption 9). So
+ * the wait asks the edge on the cloudfront.net name for each function's map
+ * version (`MAP_VERSION_PATHS`), every 2 s for at most 2 minutes, and compares
+ * it with the version of the function's live code. A newer map that another
+ * writer published meanwhile counts, because each writer records in the
+ * registry first and builds the map from it. A failed request counts as not
+ * served yet.
  */
-export async function waitUntilDeployed(
-  client: CloudFrontSender,
-  distributionId: string,
-  wait: DeployWait = {},
+export async function waitUntilEdgeServes(
+  target: { client: CloudFrontSender; stackPrefix: string; cloudfrontDomain: string },
+  wait: EdgeWait = {},
 ): Promise<void> {
-  const intervalMs = wait.intervalMs ?? 10_000;
-  const timeoutMs = wait.timeoutMs ?? 20 * 60_000;
+  const intervalMs = wait.intervalMs ?? 2_000;
+  const timeoutMs = wait.timeoutMs ?? 120_000;
   const sleep = wait.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const fetchFn = wait.fetch ?? fetch;
+  const [router, assets] = addressMapFunctionNames(target.stackPrefix);
+  const checks = [
+    { name: router, path: MAP_VERSION_PATHS.router },
+    { name: assets, path: MAP_VERSION_PATHS.assets },
+  ];
+  const liveVersion = async (name: string) => {
+    const live = (await target.client.send(
+      new GetFunctionCommand({ Name: name, Stage: "LIVE" }),
+    )) as { FunctionCode?: Uint8Array };
+    const code = new TextDecoder().decode(live.FunctionCode);
+    return addressMapVersionOfLine(name, code.slice(0, code.indexOf("\n")));
+  };
+  const servedVersion = async (path: string) => {
+    try {
+      const res = await fetchFn(`https://${target.cloudfrontDomain}${path}`, { cache: "no-store" });
+      if (!res.ok) return null;
+      const { map } = (await res.json()) as { map?: unknown };
+      return typeof map === "string" ? map : null;
+    } catch {
+      return null;
+    }
+  };
   for (let waited = 0; ; waited += intervalMs) {
-    const got = (await client.send(new GetDistributionCommand({ Id: distributionId }))) as {
-      Distribution?: { Status?: string };
-    };
-    if (got.Distribution?.Status === "Deployed") return;
+    const live = await Promise.all(checks.map((c) => liveVersion(c.name)));
+    const served = await Promise.all(checks.map((c) => servedVersion(c.path)));
+    if (served.every((v, i) => v === live[i])) return;
     if (waited >= timeoutMs) {
       throw new Error(
-        `The cloud's edge did not finish deploying within ${Math.round(timeoutMs / 60_000)} minutes. ` +
-          "The change reaches members once it does; run the command again to check.",
+        `The cloud's edge did not serve the new addresses within ${Math.round(timeoutMs / 60_000)} minutes. ` +
+          "They are recorded and reach members once it does. Run the command again to check.",
       );
     }
     await sleep(intervalMs);
@@ -204,7 +236,6 @@ export function installInfraCloudFront(
 export interface EdgeAddressAccess {
   stackPrefix: string;
   accountId: string;
-  distributionId: string;
   managerRoleArn: string;
   installInfraRoleArn: string;
   /** Names the temp policy: an app id, or `platform`. */
@@ -219,7 +250,7 @@ export function ownAddressPolicyName(holder: string): string {
 /**
  * Run `fn` with a CloudFront client as install-infra, under the temp policy
  * `temp-own-address-<holder>`, which grants the writes on the deployment's
- * two functions and the read of its distribution. Detaches the policy after.
+ * two functions. Detaches the policy after.
  */
 export async function withEdgeAddressWriter<T>(
   access: EdgeAddressAccess,
@@ -233,11 +264,7 @@ export async function withEdgeAddressWriter<T>(
     new PutRolePolicyCommand({
       RoleName,
       PolicyName,
-      PolicyDocument: buildTempEdgeAddressPolicy(
-        access.stackPrefix,
-        access.accountId,
-        access.distributionId,
-      ),
+      PolicyDocument: buildTempEdgeAddressPolicy(access.stackPrefix, access.accountId),
     }),
   );
   try {

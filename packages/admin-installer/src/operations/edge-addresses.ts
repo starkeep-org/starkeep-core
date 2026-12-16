@@ -7,7 +7,7 @@ import { deriveInstallerArns } from "../app-cli-config";
 import { addressRoomFits, edgeFullMessage } from "../edge-address-map";
 import {
   publishAddressMap,
-  waitUntilDeployed,
+  waitUntilEdgeServes,
   withEdgeAddressWriter,
   type CloudFrontSender,
 } from "../edge-address-publish";
@@ -78,7 +78,7 @@ export function ownAddressRowsOf(
 
 /**
  * Publish the map built from `rows` as install-infra, under the temp policy
- * `temp-own-address-<holder>`, and wait until the distribution serves it.
+ * `temp-own-address-<holder>`, and wait until the nearest edge serves it.
  * Without `rows`, only wait, as after a deploy that built the map itself.
  */
 export async function publishOwnAddresses(
@@ -95,7 +95,15 @@ export async function publishOwnAddresses(
     if (opts.rows) {
       await publishAddressMap({ client, stackPrefix: config.stackPrefix, rows: opts.rows });
     }
-    await waitUntilDeployed(client, config.distributionId, ctx.overrides?.deployWait);
+    if (!config.cloudfrontDomain) {
+      throw new Error(
+        "The installer config names no cloudfrontDomain. Run the platform update again.",
+      );
+    }
+    await waitUntilEdgeServes(
+      { client, stackPrefix: config.stackPrefix, cloudfrontDomain: config.cloudfrontDomain },
+      ctx.overrides?.edgeWait,
+    );
   };
   if (ctx.overrides?.edgeCloudFront) return run(ctx.overrides.edgeCloudFront);
   const arns = deriveInstallerArns(config, opts.accountId, opts.region);
@@ -103,7 +111,6 @@ export async function publishOwnAddresses(
     {
       stackPrefix: config.stackPrefix,
       accountId: opts.accountId,
-      distributionId: config.distributionId,
       managerRoleArn: arns.managerRoleArn,
       installInfraRoleArn: arns.installInfraRoleArn,
       holder: opts.holder,
