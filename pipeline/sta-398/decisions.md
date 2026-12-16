@@ -192,3 +192,11 @@
 - Cost to reverse: one short review of a records-only commit.
 - Tags: review, merge-gate
 - Review exemption: 673c2da0f632 — records only: run-log rows, a step-7 decision entry and state lines; no code, test or scenario text changes.
+
+### STA-398 · step 7 · 2026-12-16
+
+- Question: Which timeout bounds a test that starts suite child runs, now that hosted CI run 49727355937 timed the custom-domain refusal test out at Vitest's default 5 s?
+- Alternatives: a `testTimeout` in `e2e-aws-custom-domain/vitest.unit.config.ts`, which would loosen every unit test of the package; keep the 30-minute timeout that the `e2e-aws` unit run inherits from the journey's config; one per-test timeout, exported from `e2e-aws/src/suite-child-run.ts`, that each test which starts child runs passes.
+- Choice: the per-test timeout `SUITE_CHILD_TEST_TIMEOUT_MS`, which is the child limit of 120 s plus 30 s. The children of one test end in about 5 s on the CI runner (the e2e-aws file took 14 s for 3 tests in that run), so the bound leaves a slow runner room. The child limit stops a hung child first, and the test then fails on the child's exit code with its output. Other unit tests keep their own timeouts.
+- Cost to reverse: low, one constant.
+- Tags: test-harness, ci

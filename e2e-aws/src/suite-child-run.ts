@@ -60,8 +60,20 @@ export interface SuiteChildResult {
   readonly configPath?: string;
 }
 
-/** How long a child may run before the support gives up on it. */
+/**
+ * How long a child may run before the support stops it. A child on a CI
+ * runner ends in about 5 s, so the limit leaves room for a slow runner and
+ * still stops a hung child, whose test then fails on its exit code.
+ */
 const CHILD_LIMIT_MS = 120_000;
+
+/**
+ * The timeout for a test that starts suite child runs. It outlasts the child
+ * limit, so a hung child fails the test with the child's output rather than
+ * with a bare timeout. Each such test passes it, because Vitest's default of
+ * 5 s is too short for a few children on a CI runner.
+ */
+export const SUITE_CHILD_TEST_TIMEOUT_MS = CHILD_LIMIT_MS + 30_000;
 
 function vitestEntry(packageDir: string): string {
   const require = createRequire(join(packageDir, "package.json"));
