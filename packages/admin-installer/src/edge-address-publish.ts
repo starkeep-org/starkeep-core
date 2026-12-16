@@ -70,6 +70,7 @@ function domainOf(functionName: string, code: string): string {
 /**
  * Replace the map line of each live function with the map built from
  * `rows()`, and publish it. `rows` reads the registry anew for every attempt.
+ * A function that already serves the map gets no write.
  */
 export async function publishAddressMap(opts: {
   client: CloudFrontSender;
@@ -86,6 +87,22 @@ export async function publishAddressMap(opts: {
       const code = new TextDecoder().decode(got.FunctionCode);
       const map = buildAddressMap(await opts.rows(), domainOf(name, code), now());
       const patched = replaceAddressMapLine(name, code, addressMapLine(map));
+      // A write that changes nothing skips the update, so the distribution
+      // does not deploy again. The live stage may still lag, after a publish
+      // that failed, and then gets the development code.
+      if (patched === code) {
+        const live = (await opts.client.send(
+          new GetFunctionCommand({ Name: name, Stage: "LIVE" }),
+        )) as { FunctionCode?: Uint8Array };
+        if (new TextDecoder().decode(live.FunctionCode) === code) break;
+        try {
+          await opts.client.send(new PublishFunctionCommand({ Name: name, IfMatch: got.ETag }));
+          break;
+        } catch (err) {
+          if (!isStaleEtag(err) || attempt >= MAX_ATTEMPTS) throw err;
+          continue;
+        }
+      }
       if (Buffer.byteLength(patched) > FUNCTION_SIZE_LIMIT) {
         throw new Error(
           `The cloud's edge has no room for the apps' own addresses: ${name} would pass ` +
