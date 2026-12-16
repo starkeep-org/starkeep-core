@@ -3413,6 +3413,12 @@
     "commit": "c5a981ba",
     "date": "2026-12-11"
   },
+  "packages/admin-installer/__tests__/cloudfront-distribution.test.ts › the address map and the host rules (STA-95, STA-409) > declares no KeyValueStore, and names the distribution whose functions carry the map": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
+  },
   "packages/admin-installer/__tests__/cloudfront-distribution.test.ts › the frame header (ACCESS-247) > sets it on every behavior that can answer a page, and not on the signed file bytes": {
     "status": "passing",
     "tier": "unit",
@@ -3869,6 +3875,12 @@
     "commit": "4003f7fc",
     "date": "2026-12-10"
   },
+  "packages/admin-installer/__tests__/edge-address-map.test.ts › the room for own addresses (F141, APP-LIFE-385) > fits 23 apps with 63-character ids that all moved this month": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
+  },
   "packages/admin-installer/__tests__/edge-router.test.ts › a moved app > keeps the cookies of the drain's two requests on a main address inside the window": {
     "status": "passing",
     "tier": "unit",
@@ -4121,6 +4133,18 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/no-key-value-store.test.ts › no KeyValueStore (STA-409) > no boundary or temp policy grants a store action, except the cloud data server's describe and delete": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
+  },
+  "packages/admin-installer/__tests__/no-key-value-store.test.ts › no KeyValueStore (STA-409) > no source file uses the store's client, reads a store at the edge, or declares one": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
+  },
   "packages/admin-installer/__tests__/old-layout-objects.test.ts › copyToCommonData > copies an older original without a copy when a record still names it": {
     "status": "passing",
     "tier": "unit",
@@ -4265,6 +4289,12 @@
     "commit": "063b120a",
     "date": "2026-12-13"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > installs an app that follows the default on the shared address, and says why": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)": {
     "status": "failing",
     "expected": true,
@@ -4301,6 +4331,12 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > refuses a web app on a cloud that still holds the old own-address store, before anything deploys": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › installCloudAppOp with an own address (STA-95) > refuses an external domain until the wildcard name points at the cloud (CLOUD-SETUP-176)": {
     "status": "passing",
@@ -4356,6 +4392,18 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > stops before the deploy when the edge does not answer, and keeps the store in the config": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > checks the account before the deploy guard and the build, then installs with the request": {
     "status": "passing",
@@ -4520,6 +4568,12 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > refuses a move to an own address when the edge's map has no room, and changes nothing": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
+  },
   "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > refuses an own address for a site-only app, and writes nothing (SITES-039)": {
     "status": "passing",
     "tier": "unit",
@@ -4531,6 +4585,12 @@
     "tier": "unit",
     "commit": "063b120a",
     "date": "2026-12-13"
+  },
+  "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > refuses on a cloud that still holds the old own-address store, before any change": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › setCloudAppAddressOp > returns an app to the default, which is its own address on a custom domain": {
     "status": "passing",
@@ -4549,6 +4609,12 @@
     "tier": "unit",
     "commit": "0ae9b8d8",
     "date": "2026-12-09"
+  },
+  "packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › uninstallCloudDataServerOp > uninstalls Drive, then the cloud data server, and clears the domain and edge fields": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › uninstallCloudDataServerOp: the database's backups (STA-309, CLOUD-SETUP-243) > says how many backups it kept and when the last expires, and deletes none": {
     "status": "passing",
@@ -4688,11 +4754,11 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/admin-installer/__tests__/orchestrator.test.ts › the web app's address (STA-95) > removes the site and the entry when the web app alone goes and the store refuses its first call": {
+  "packages/admin-installer/__tests__/orchestrator.test.ts › the web app's address (STA-95, STA-409) > removes the site and drops the app from the map when the web app alone goes and CloudFront refuses its first call": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c8bd3383",
-    "date": "2026-12-07"
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/orchestrator.test.ts › uninstall > empties the app's files and compute even when the stored manifest declares neither": {
     "status": "passing",
@@ -4784,11 +4850,11 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
-  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps every app's entry when DNS cannot answer, and names the apps": {
+  "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps every app's address when DNS cannot answer, and names the apps": {
     "status": "passing",
     "tier": "unit",
-    "commit": "c8e5303e",
-    "date": "2026-12-04"
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/own-address-sync.test.ts › the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses after a domain setup, and keeps chosen ones": {
     "status": "passing",
@@ -5210,6 +5276,18 @@
     "tier": "unit",
     "commit": "ee063cf8",
     "date": "2026-12-09"
+  },
+  "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > the old own-address store (STA-409, CLOUD-SETUP-381) > deletes the store that the functions still read, after the functions": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
+  },
+  "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > the old own-address store (STA-409, CLOUD-SETUP-381) > finds the store through the Pulumi state on a rerun after the functions went": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "07f49fa5",
+    "date": "2026-12-16"
   },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > treats resources that are already gone as deleted": {
     "status": "passing",
