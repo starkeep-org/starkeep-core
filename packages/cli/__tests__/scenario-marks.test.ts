@@ -2714,6 +2714,25 @@ describe("scenario-marks exit status", () => {
     );
   });
 
+  it("marks a run that --bail ended after a failing test as red, though Vitest calls it interrupted", () => {
+    // Vitest ends a run that --bail cancels with the reason "interrupted".
+    const status = runStatusFile({
+      startedAt: "2026-12-15T10:00:00.000Z",
+      bail: 1,
+      endedAt: "2026-12-15T10:00:05.000Z",
+      reason: "interrupted",
+      signals: [],
+    });
+    const red = canned("unit", [{ file: "pkg/a.test.ts", titles: ["works"], status: "failed" }]);
+    const result = tool(
+      ["unit"],
+      fakeEnv({ FAKE_VITEST_REPORT: red, FAKE_VITEST_RUN_STATUS: status, FAKE_VITEST_STATUS: "1" }),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(lastRow()).toContain("| yes | 0/1/0 |");
+    expect(lastLine(result.stdout)).toBe("The run failed: 1 test failed.");
+  });
+
   it("marks a run whose Vitest status file shows a whole run", () => {
     const status = runStatusFile({
       startedAt: "2026-12-15T10:00:00.000Z",
