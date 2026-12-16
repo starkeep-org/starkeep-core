@@ -6,12 +6,12 @@
 - Ticket: STA-409
 - Size: normal
 - Order: 1
-- Step: 5 First review, done 2026-12-16 (review-1.md: 3 fixed, 2 design findings, 1 declined)
-- Next: the implementer handles design findings 4 and 5 of review-1.md (drain windows on the `stopBeforeBreaking` path; the map's room beyond own addresses, with F141's text), then Reviewer B, then the test tiers by plan step 10: tier 3 standard, custom domain and extended on a fresh `sktest` stack, the CloudTrail check for KeyValueStore events, and the publish-to-`Deployed` delay for assumption 9. The F142 rehearsal runs only after the owner approves it. F140 and F141 stay Provisional. The release needs `starkeep update --all --bootstrap` (operator channel).
+- Step: 6 Second review, done 2026-12-16 (review-2.md: 5 fixed, 1 design finding; review 1 findings 1 to 5 resolved)
+- Next: Reviewer C reviews Reviewer B's commits (5f3e6bc0 to 38d5d52a), and the implementer handles design finding 1 of review-2.md (a store-holding cloud whose edge predates the address route cannot finish the update). Then the test tiers by plan step 10: tier 3 standard, custom domain and extended on a fresh `sktest` stack on a head that holds 3bde4abc (the new CLOUD-SETUP-382 check), the CloudTrail check for KeyValueStore events, and the publish-to-`Deployed` delay for assumption 9. The F142 rehearsal runs only after the owner approves it. F140 and F141 stay Provisional. The release needs `starkeep update --all --bootstrap` (operator channel).
 - Blocked by: —
 - PR: #296 (draft)
 - IDs: 380…389, F140…149, A140…149, Q131…135
-- Updated: 2026-12-16 14:00
+- Updated: 2026-12-16 14:40
 
 ## Request
 
