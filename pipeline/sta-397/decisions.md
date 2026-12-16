@@ -39,3 +39,115 @@
 - Choice: only the branch's own lines, because a contributor can fix those in the same change, while an inherited wrong line would fail every branch's runs until someone fixes `main`. Inherited lines stay listed.
 - Cost to reverse: low, one condition.
 - Tags: process, test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: Where do the confirmed assumptions live, when Starkeep keeps no system constraints document on main?
+- Alternatives: start a system constraints document in this feature; record each confirmed assumption with its evidence in `plan.md`.
+- Choice: the plan's section "Assumptions confirmed", because a new repository document needs its own seeding investigation, and the facts here concern only the test tools. Each entry names the test that guards it.
+- Cost to reverse: low, the entries move into a document once one exists.
+- Tags: process, test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: How does this feature sequence against STA-384, which moves the run log to a file per branch?
+- Alternatives: this feature first, with one logging function that STA-384 later repoints; STA-384 first; both in parallel with a later merge of both logging changes.
+- Choice: this feature first. The tool writes every run-log row through one module-level function, `appendRunLogRow`, and section "Tooling" of both READMEs keeps every fact about the run log's file in one bullet, so STA-384's rebase changes one function and one bullet per repository. STA-384 sits in the backlog with nobody on it.
+- Cost to reverse: low.
+- Tags: process, test-tools, sequencing
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: Which exit statuses does the marks tool use?
+- Alternatives: 0, 1 and one status 2 for every result above 1; 0, 1, 2 for a refusal or usage error, 3 for an inconclusive run, and 130 or 143 for a run that a signal stopped.
+- Choice: the second, because a script or an agent then tells a typo from a broken run, and the shell's own convention covers a stopped tool.
+- Cost to reverse: low, constants and tests.
+- Tags: test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: How does the tool stop its runner when a signal stops the tool?
+- Alternatives: signal only the direct child, pnpm, and trust pnpm to forward the signal; start the runner in its own process group and signal the group; signal every descendant of the tool, wait up to 10 seconds, then SIGKILL the rest.
+- Choice: the descendant walk, because a separate process group leaves the terminal's foreground group, where a runner that reads the terminal stops on SIGTTIN, and orphans the runner if the tool dies, while pnpm's forwarding is unverified.
+- Cost to reverse: low, one function.
+- Tags: test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: How does the tool learn that a signal stopped its runner, when pnpm turns a child's death by a signal into exit status 1?
+- Alternatives: parse pnpm's stderr line "Command was killed with SIGTERM"; trust the exit status; read the runners' own evidence: a status file that the Vitest marker reporter writes at the run's start and end, Jest's `wasInterrupted` and terminated-worker message, Playwright's `interrupted` results, and a direct child's signal.
+- Choice: the runners' evidence, because parsing stderr needs the tool to pipe and relay the runner's output and binds the tool to pnpm's wording, and the exit status hides the signal (probe in plan.md, A7).
+- Cost to reverse: medium, one reader per runner.
+- Tags: test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: Which unmatched test lines count under a test-name pattern, when Playwright leaves the tests that `--grep` filters out of its report?
+- Alternatives: count every line, which fails a focused Playwright run on every own line the pattern excluded; skip the own-line check for any run with a pattern, which misses problem 4's case of a focused run of the misnamed test; count a line only when the pattern matches its group and test names joined with spaces.
+- Choice: the third, because it keeps problem 4's case and drops only lines the pattern excluded.
+- Cost to reverse: low, one condition.
+- Tags: test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: What do the flag and the run-log row of the run without markers look like?
+- Alternatives for the flag: `--unmarked`, `--without-markers`, `--markers-off`. Alternatives for the row: a conclusive row; a row whose conclusive cell reads `no: markers off, no mark changed`.
+- Choice: `--markers-off`, which reads as the README's phrase, and the `no:` row, because the run changes no mark and a reader must not take it for a marks run. The mode writes its reports under `<tier>-markers-off.json` and no run record, so `--reports` and `--inconclusive` never take it for the tier's run.
+- Cost to reverse: low.
+- Tags: test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: How does the run without markers turn Vitest's `it.fails` off without editing a file?
+- Alternatives: Vitest's CLI, which has no `--setupFiles` option; an environment variable read by a committed setup file in every Vitest config, which turbo's strict environment mode drops and which needs every config edited; a generated wrapper config, which must understand every config's projects; a second reporter whose `onInit` appends a setup file to every project's `setupFiles`, passed as an argument after `--`.
+- Choice: the reporter, because a probe showed it turns the marker off while each project's own setup still runs, and arguments pass through turbo.
+- Cost to reverse: medium, two script files.
+- Tags: test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: How does the run without markers treat Jest's `it.failing` and Playwright's `test.fail()`?
+- Alternatives for Jest: the CLI option `--setupFilesAfterEnv`, which replaces the config's own list; a wrapper config in `.scenario-reports/` that requires the package's config and appends a setup file. Alternatives for Playwright: an auto fixture that resets `testInfo.expectedStatus`, which needs every suite's fixtures edited; read the attempt status and error that the report keeps for an expected failure.
+- Choice: the wrapper config for Jest and the report for Playwright, because Playwright already keeps the real failure and counts a timeout as unexpected, so a plain run would show the same outcome (probes in plan.md, A3 and A9).
+- Cost to reverse: medium.
+- Tags: test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: What does the run without markers report for a Vitest known failure whose `beforeEach` hook failed?
+- Alternatives: "failing in setup", which needs a way to tell a hook failure from a body failure that Vitest 5 does not offer; "different", with the hook's failure shown.
+- Choice: "different", with the failure shown. The outcome never confirms the defect, so R10's goal holds; only the label differs from R10's wording for this one hook. A failing `beforeAll` or file still reports "failing in setup", and so does every Jest hook.
+- Cost to reverse: low, once Vitest exposes the phase.
+- Tags: test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: When does an actual failure match a recorded `# Fails with:` line?
+- Alternatives: an exact match of the first line; a prefix match; ordered fragments anywhere, after removing ANSI codes and stack frames and collapsing white space, with each `…` and a trailing `...` as a wildcard.
+- Choice: ordered fragments, because the recorded lines on main hold assertion messages before the `expected …` part and elisions in the middle, such as temporary paths, so a stricter match would call most of them different. A different value in any fragment still fails the match.
+- Cost to reverse: low, one function.
+- Tags: test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: Where does R14's profile line go, when neither `skill-profiles/test-changes.md` has a section "Tooling"?
+- Alternatives: a new section "Tooling" in each profile; the core profile's "Marks" bullet of section "Tiers", and a new "Marks" bullet in the same section of the apps profile.
+- Choice: section "Tiers", because the core profile already names the marks tool there, and a one-line section would split the tool's facts.
+- Cost to reverse: low.
+- Tags: process, docs
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: Which core commit does the apps tool's second line name, when core merges by rebase and the branch commit never lands on main?
+- Alternatives: the core branch commit; the core pull request while it is open, replaced by the landed commit after core merges.
+- Choice: the pull request, then the landed commit, which the shipper writes in step 7.
+- Cost to reverse: low, one line.
+- Tags: process, test-tools
+
+### STA-397 · step 3 · 2026-12-15
+
+- Question: How many pull requests does the feature ship?
+- Alternatives: one per slice and repository, six in all; one per repository with all three slices.
+- Choice: one per repository, because the slices touch the same functions and tests, and the owner prefers fewer pull requests over long stacks.
+- Cost to reverse: low.
+- Tags: process
