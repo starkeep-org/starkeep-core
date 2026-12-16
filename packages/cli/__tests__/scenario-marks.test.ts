@@ -373,6 +373,15 @@ if (args.includes("build")) process.exit(Number(process.env.FAKE_BUILD_STATUS ??
 if (process.env.FAKE_PNPM_SLEEP) {
   if (process.env.FAKE_PNPM_IGNORE_SIGNALS)
     for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => {});
+  // A runner's own child, such as a test worker, that ignores every signal it can.
+  if (process.env.FAKE_PNPM_GRANDCHILD) {
+    const worker = require("node:child_process").spawn(
+      process.execPath,
+      ["-e", 'for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => {}); setTimeout(() => {}, 60000);'],
+      { stdio: "ignore" },
+    );
+    require("node:fs").writeFileSync(process.env.FAKE_PNPM_GRANDCHILD, String(worker.pid));
+  }
   require("node:fs").writeFileSync(process.env.FAKE_PNPM_SLEEP, String(process.pid));
   setTimeout(() => process.exit(0), 60000);
   return;
@@ -2858,6 +2867,22 @@ describe("scenario-marks exit status", () => {
     ]);
     for (const row of rows)
       expect(row).toMatch(new RegExp(`^\\| ${today()} \\| .+ \\| \\d+/\\d+/\\d+ \\|$`));
+  });
+
+  it("stops the runner's own children when a signal reaches the tool alone", async () => {
+    // As under `kill <tool>`: the signal reaches the tool, not its runner's process group.
+    const worker = join(root, "bin", "worker.pid");
+    const result = await stopTool(
+      "SIGTERM",
+      fakeEnv({ FAKE_PNPM_GRANDCHILD: worker, SCENARIO_MARKS_STOP_GRACE_MS: "500" }),
+    );
+    expect(result.status, result.stderr).toBe(143);
+    expect(gone(result.runner)).toBe(true);
+    // The killed worker's new parent reaps it soon after.
+    const pid = Number(readFileSync(worker, "utf8"));
+    for (let i = 0; i < 40 && !gone(pid); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(gone(pid)).toBe(true);
+    expect(lastRow()).toContain("| no: stopped by SIGTERM |");
   });
 
   it("kills a runner that ignores the forwarded signal after the grace period", async () => {
