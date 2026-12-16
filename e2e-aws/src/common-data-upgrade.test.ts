@@ -92,7 +92,7 @@ import {
   TEARDOWN,
   UPGRADE_CONTINUE,
 } from "./env.js";
-import { stepFailedRun } from "./failure-record.js";
+import { stepFailedRun, trackRunOutcome } from "./failure-record.js";
 import { refuseUnlessDisposable } from "./disposable-stack.js";
 import {
   updatePlatform,
@@ -201,7 +201,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     const probeRole = `"${STACK_PREFIX}_app_${probeId}"`;
     const s3 = new S3Client({ region: REGION });
 
-    let anyFailed = false;
+    const outcome = trackRunOutcome();
     let holdsPrefix = false;
     let config: TestStackConfig;
     let admin: AdminCredentials;
@@ -544,7 +544,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     }
 
     beforeAll(async () => {
-      anyFailed = true;
+      outcome.markFailed();
       const server = join(release1, "apps/local-data-server/server.ts");
       if (!existsSync(server)) {
         throw new Error(`STARKEEP_AWS_RELEASE_1_DIR=${RELEASE_1_DIR} holds no Starkeep checkout.`);
@@ -558,7 +558,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         resetLocalNodeState(paths);
         rmSync(savedPath, { force: true });
       }
-      anyFailed = false;
+      outcome.clearFailed();
     });
 
     /** Take up the journey that an earlier run stopped after its seed. */
@@ -590,8 +590,8 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
     });
 
     afterEach((ctx) => {
-      if (stepFailedRun(ctx.task)) anyFailed = true;
-      else if (saved && !saved.done.includes(ctx.task.name)) {
+      if (stepFailedRun(ctx.task)) return;
+      if (saved && !saved.done.includes(ctx.task.name)) {
         saved.done.push(ctx.task.name);
         save();
       }
@@ -602,16 +602,14 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
       try {
         await stopLiveCliProcesses();
         await lds?.stop();
-        if (anyFailed || TEARDOWN === "none") {
+        const script = outcome.teardownScript(TEARDOWN);
+        if (!script) {
           console.log(
-            `[e2e-aws] leaving ${STACK_PREFIX} up (${anyFailed ? "a step failed" : "teardown none"})`,
+            `[e2e-aws] leaving ${STACK_PREFIX} up (${outcome.failed ? "a step failed" : "teardown none"})`,
           );
           return;
         }
-        await runTeardownScript(
-          TEARDOWN === "apps" ? "teardown-cloud-data-server.sh" : "teardown-bootstrap.sh",
-          paths,
-        );
+        await runTeardownScript(script, paths);
       } finally {
         releaseRunLock(paths);
       }

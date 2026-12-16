@@ -2590,6 +2590,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's refusal of a stack that is not disposable > app-cloud-run.ts exits with a failure status when it refuses a stack (APP-DEV-371)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b5a2cf48",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's refusal of a stack that is not disposable > finish --failed on a stack that is not disposable refuses and gives back no lock (APP-DEV-371)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b5a2cf48",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/app-cloud-run.unit.test.ts › the app cloud run's refusal of a stack that is not disposable > the app cloud run's refusal of a stack that is not disposable (APP-DEV-371)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "b5a2cf48",
+    "date": "2026-12-15"
+  },
   "e2e-aws/src/cloud-suite-refusal.unit.test.ts › the refusal of a stack that is not disposable, in each cloud suite > a cloud suite pointed at a disposable test stack goes on to its first step (CLOUD-SETUP-370)": {
     "status": "passing",
     "tier": "unit",
