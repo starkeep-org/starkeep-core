@@ -3977,7 +3977,9 @@ Scenario: [CLOUD-SETUP-248] A cloud operator whose cloud test suite tears down i
 @cloud
 Scenario Outline: [CLOUD-SETUP-370] A cloud operator who points a cloud test suite at a stack that is not a disposable test stack sees the suite stop before it changes anything
   # Intent: confirmed
-  # Result: no test yet
+  # Test: e2e-aws/src/cloud-suite-refusal.unit.test.ts › "the refusal of a stack that is not disposable, in each cloud suite > a cloud suite pointed at a stack that is not disposable stops before it changes anything (CLOUD-SETUP-370)"
+  # Test: e2e-aws/src/cloud-suite-refusal.unit.test.ts › "the refusal of a stack that is not disposable, in each cloud suite > a cloud suite pointed at a disposable test stack goes on to its first step (CLOUD-SETUP-370)"
+  # Result: not run yet
   # Note: A disposable test stack has a prefix that starts with `sktest`, and no Starkeep configuration on the computer names the prefix: the default `~/.starkeep/config.json`, and the configuration in the folder that `STARKEEP_DIR` names. The rule comes from the project's test profile (`skill-profiles/test-changes.md`), which counts every other stack as live. CLOUD-SETUP-138 keeps the custom-domain suite's own checks of the test zone. APP-DEV-371 states the same rule for an app's cloud run.
   Given STARKEEP_AWS_STACK_PREFIX names <target>
   When the cloud operator starts <suite> with STARKEEP_AWS_TESTS=1

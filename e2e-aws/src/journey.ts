@@ -62,6 +62,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import { appSyncableTableName, sqliteCompiler } from "@starkeep/storage-sqlite";
 import { AWS_TESTS_ENABLED, STACK_PREFIX, REGION, TEARDOWN } from "./env.js";
+import { refuseUnlessDisposable } from "./disposable-stack.js";
 import { recordStepFailure, stepFailedRun, type FailedAssertion } from "./failure-record.js";
 import {
   E2E_DEPLOYMENT_NAME,
@@ -968,6 +969,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // started is still a failed run.
         console.log(`[e2e-aws] journey for ${app.appId} on stack prefix ${STACK_PREFIX}`);
         anyFailed = true;
+        // A live deployment's prefix stops the run here, before any AWS call
+        // and before the run lock. `holdsPrefix` stays false, so the afterAll
+        // tears nothing down.
+        refuseUnlessDisposable(STACK_PREFIX);
         // The profile describes an app that is actually there, and is actually
         // that app. Checked here because everything downstream trusts it: the
         // install CLI resolves the app by scanning for this id, so a profile
