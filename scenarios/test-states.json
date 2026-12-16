@@ -8880,6 +8880,30 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > a real Vitest run whose worker a signal stopped reads as inconclusive (TOOLS-362)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > names a real Vitest file that imports a missing module (TOOLS-365)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > never confirms a real Vitest timeout or a beforeAll that fails only when the whole file runs (TOOLS-367)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > turns it.fails off in a real Vitest run and confirms each recorded failure (TOOLS-366)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
   "packages/cli/__tests__/integration/typed-ahead.test.ts › counts no answer that a person typed before the question (CLI-041)": {
     "status": "passing",
     "tier": "integration",
@@ -9107,6 +9131,120 @@
     "tier": "unit",
     "commit": "2d71d0f2",
     "date": "2026-12-13"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > exits 0 when every test passes or fails under its marker and every line of the branch has a result (TOOLS-361)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > exits 1 after writing the marks when a test without a marker fails (TOOLS-360)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > exits 1 after writing the marks when an expected failure passes (TOOLS-360)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > exits 1 after writing the marks when the runner exits 1 and no test failed (TOOLS-360)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > logs a part that wrote no report as inconclusive and exits 3 (TOOLS-362)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > logs a run whose test worker a signal stopped as inconclusive though the runner exited 1 (TOOLS-362)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > logs a runner exit above 1 as inconclusive and exits 3 (TOOLS-362)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks exit status > stops the runner, logs the run as inconclusive and exits 130 on Ctrl-C (TOOLS-362)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > leaves the working tree unchanged outside the run log when Ctrl-C stops the run (TOOLS-368)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > refuses the aws tier, the example-app-e2e-cloud tier and a -t pattern before any test runs (TOOLS-369)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports a different failure with both failures (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports a passing known failure as passing (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports a setup failure as failing in setup (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports a timeout as timed out (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports a timeout as timed out though the recorded line names a timeout (TOOLS-367)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks markers off > reports each known failure as failing for its recorded reason and exits 0 (TOOLS-366)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks test lines > lists an inherited unmatched line apart and keeps exit 0 (TOOLS-364)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks test lines > lists the branch's own line with the wrong separator, names the runner's name and exits 1 (TOOLS-363)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/scenario-marks.test.ts › scenario-marks test lines > names a file that failed to load once, keeps its scenarios' marks and exits 1 (TOOLS-365)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "2ecd55a0",
+    "date": "2026-12-15"
   },
   "packages/cli/__tests__/setup-cloud.test.ts › setup --cloud > asks for the region, the name and the admin's email before touching AWS": {
     "status": "passing",
