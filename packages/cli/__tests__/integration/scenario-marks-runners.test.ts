@@ -166,7 +166,7 @@ describe("real runners", () => {
     const result = tool("--", "--bail", "1");
     expect(result.status, result.stdout + result.stderr).toBe(1);
     expect(area()).toMatch(/# Result: failing since /);
-    expect(lastRow()).toMatch(/ \| yes \| \d+\/1\/\d+ \|$/);
+    expect(lastRow()).toMatch(/ \| yes \| 0\/1\/1 \|$/);
     expect(lastLine(result.stdout)).toBe("The run failed: 1 test failed.");
   });
 
