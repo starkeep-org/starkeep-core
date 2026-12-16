@@ -7,7 +7,7 @@ Shipper `ship-397`, 2026-12-16. Neither main moved since the branches' bases (co
 1. Core's unit tier without markers can never exit 0 on main's tests. The sibling test "stepFailedRun > counts neither of them as a failure of the run" in `e2e-aws/src/failure-record.unit.test.ts` reads the `fails` flag of the marked test "a step that fails as expected", so the run without markers turns the sibling red.
 2. Core holds 33 `# Fails with:` lines that the run without markers reads as "different" (24 unit, 9 integration), and 3 known failures without a line.
 3. The apps unit tier holds 30 lines that read "different", 4 more than the 26 photos-mobile lines that STA-402 covers, and 11 known failures without a line.
-4. The summary line of a run without markers counts rows per scenario, not tests: core's unit run printed "40 known failures" for 39 tests, because two scenarios cite one test.
+4. The summary line of a run without markers counts rows per scenario, not tests: core's unit run printed "40 known failures" for 39 tests, because two scenarios cite one test. Core 7f4ea007 and apps cc92ee4 count each test once and name the rows apart.
 
 None of these is a failure of the tiers that this change matches: every marks run passed, and no known failure timed out, failed in setup or passed.
 
