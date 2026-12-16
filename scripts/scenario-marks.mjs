@@ -31,7 +31,9 @@
 // The tool keeps the latest state of every cited test in scenarios/test-states.json, so a
 // scenario whose tests span tiers gets one mark from all of them. It lists every
 // "# Test:" line whose file ran but whose test did not, which catches a renamed test or a
-// mistyped name.
+// mistyped name. Lines that the branch added or changed since its merge base with main come
+// first, each with the runner's name for a test that differs only in its separators, and
+// fail the run; lines inherited from main follow and leave the status alone.
 //
 // A test that runs as an expected failure, such as Vitest's `it.fails` or Playwright's
 // `test.fail()`, and fails gets the mark "fails as expected, <defect>", with the defect from
@@ -44,8 +46,8 @@
 // Exit status, with the verdict on the last line:
 //   0     a conclusive run with only expected results
 //   1     a conclusive run with a failing test, a marked test that passed, a runner exit
-//         of 1 with no failing test, or a test file that failed to load or failed after
-//         its tests ran
+//         of 1 with no failing test, a test file that failed to load or failed after its
+//         tests ran, or a test line of this branch without a result
 //   2     a refusal before any test runs, such as an unknown argument
 //   3     an inconclusive run: a part wrote no report, the command exited above 1, a signal
 //         stopped a test worker, or a runner stopped before its end
@@ -980,6 +982,73 @@ function rebaseCheck(head, base = mergeBase(head)) {
   };
 }
 
+// ---------- test lines of this branch ----------
+
+// The test-name patterns among runner arguments: Vitest's and Jest's -t, Playwright's --grep.
+const NAME_PATTERNS = ["-t", "--testNamePattern", "--grep", "-g"];
+function namePatterns(argv) {
+  const found = [];
+  for (let i = 0; i < argv.length; i++) {
+    const eq = argv[i].indexOf("=");
+    const name = eq > 0 ? argv[i].slice(0, eq) : argv[i];
+    if (!NAME_PATTERNS.includes(name)) continue;
+    found.push(eq > 0 ? argv[i].slice(eq + 1) : argv[++i]);
+  }
+  return found;
+}
+
+// A test's group and test names, without the separators between them.
+const nameWords = (name) => name.split(/\s*[›>]\s*/).join(" ");
+const sameButSeparators = (a, b) =>
+  a.replace(/[›>]/g, ">").replace(/\s+/g, "") === b.replace(/[›>]/g, ">").replace(/\s+/g, "");
+
+// Splits the unmatched test lines into the branch's own and the inherited ones. A line is the
+// branch's own when no scenario with its ID at the merge base with main cites the same test,
+// as for a line that the branch added, changed or has not committed yet. Each own line gets
+// the runner's name for a test in its file whose name differs only in the separators between
+// group names. Under a test-name pattern, an own line counts only when the pattern matches
+// its names joined with spaces, because Playwright leaves a test that --grep filters out of
+// its report.
+function branchLines(unmatched, { base, results, patterns }) {
+  if (!base) {
+    if (unmatched.length)
+      console.log("No merge base with main resolves, so every test line counts as inherited.");
+    return { own: [], inherited: unmatched };
+  }
+  const atBase = new Map();
+  for (const file of scenarioFiles()) {
+    const text = fileAt(base, file);
+    if (text === null) continue;
+    for (const b of scenariosIn(file, text.split("\n")))
+      atBase.set(b.id, new Set(b.tests.map((t) => t.ref)));
+  }
+  const matches = (name) =>
+    patterns.every((p) => {
+      try {
+        return new RegExp(p).test(nameWords(name));
+      } catch {
+        return true;
+      }
+    });
+  const own = [];
+  const inherited = [];
+  for (const u of unmatched) {
+    if (atBase.get(u.s.id)?.has(u.t.ref)) {
+      inherited.push(u);
+      continue;
+    }
+    const [path, ...rest] = u.t.ref.split(" › ");
+    const name = rest.join(" › ");
+    if (!matches(name)) continue;
+    const reported = [...results.keys()]
+      .filter((k) => k.startsWith(`${path} › `))
+      .map((k) => k.slice(path.length + 3))
+      .find((n) => sameButSeparators(n, name));
+    own.push({ ...u, hint: reported === undefined ? null : `${path} › "${reported}"` });
+  }
+  return { own, inherited };
+}
+
 // The commit a passing or failing mark names: "... since <date> (<tier>, <commit>)...".
 function commitOfMark(value) {
   return value?.match(/^(?:passing|failing) since \S+ \([^,]+, ([0-9a-f]+)\)/)?.[1] ?? null;
@@ -1203,7 +1272,8 @@ async function main() {
   // the date, tier and commit name the run that first showed the state. A state or a mark
   // that the branch wrote itself and whose commit its rebase dropped names a run of code the
   // branch no longer has, so this run's result replaces it (scenarios/README.md, "Tooling").
-  const rebase = rebaseCheck(commit);
+  const base = mergeBase(commit);
+  const rebase = rebaseCheck(commit, base);
   const stale = (commitOf) => !rebase.onBranch(commitOf);
   const all = [...scenarios()];
   const cited = new Set(all.flatMap((s) => s.tests.map((t) => t.ref)));
@@ -1241,7 +1311,11 @@ async function main() {
     for (const t of s.tests) {
       const path = t.ref.split(" › ")[0];
       if (files.has(path) && !results.has(t.ref))
-        unmatched.push(`${relative(ROOT, s.file)}:${t.line + 1}: [${s.id}] no result for ${t.ref}`);
+        unmatched.push({
+          s,
+          t,
+          text: `${relative(ROOT, s.file)}:${t.line + 1}: [${s.id}] no result for ${t.ref}`,
+        });
     }
     // A scenario counts only when this run reported at least one of its tests.
     if (!s.tests.some((t) => results.has(t.ref) && results.get(t.ref).status !== "skip")) continue;
@@ -1303,13 +1377,28 @@ async function main() {
   }
 
   for (const c of changes.reverse()) console.log(c);
-  for (const u of unmatched.reverse()) console.log(u);
+  const lines = branchLines(unmatched.reverse(), {
+    base,
+    results,
+    patterns: running ? namePatterns(args.passthrough) : [],
+  });
+  if (lines.own.length) {
+    console.log("Test lines of this branch without a result:");
+    for (const u of lines.own) {
+      console.log(u.text);
+      if (u.hint) console.log(`  the runner reports: ${u.hint}`);
+    }
+  }
+  if (lines.inherited.length) {
+    if (lines.own.length || base) console.log("Test lines from main without a result:");
+    for (const u of lines.inherited) console.log(u.text);
+  }
   // A file that failed to load ran none of its tests, so its lines are not listed above.
   for (const f of loadFailures) console.log(`${f.path} failed to load: ${firstLine(f.message)}`);
   for (const f of fileErrors)
     console.log(`${f.path} failed after its tests ran: ${firstLine(f.message)}`);
   console.log(
-    `${changes.length} marks changed; ${unmatched.length} test lines without a result in files that ran; run ${summary} passed/failed/skipped.`,
+    `${changes.length} marks changed; ${lines.own.length + lines.inherited.length} test lines without a result in files that ran; run ${summary} passed/failed/skipped.`,
   );
   if (!args.dryRun) {
     for (const [file, lines] of touched) writeFileSync(file, lines.join("\n"));
@@ -1325,6 +1414,12 @@ async function main() {
   if (loadFailures.length) failures.push(`${fileCount(loadFailures.length)} failed to load`);
   if (fileErrors.length)
     failures.push(`${fileCount(fileErrors.length)} failed after the tests ran`);
+  if (lines.own.length)
+    failures.push(
+      lines.own.length === 1
+        ? "1 test line of this branch has no result"
+        : `${lines.own.length} test lines of this branch have no result`,
+    );
   if (!failures.length && runStatus === 1)
     failures.push("the runner exited 1, though no test in its reports failed");
   console.log(failures.length ? `The run failed: ${failures.join("; ")}.` : "The run passed.");
