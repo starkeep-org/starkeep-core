@@ -403,7 +403,7 @@ Scenario Outline: [APP-DEV-371] An app developer whose cloud run names a stack t
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > the app cloud run's refusal of a stack that is not disposable (APP-DEV-371)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > finish --failed on a stack that is not disposable refuses and gives back no lock (APP-DEV-371)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > app-cloud-run.ts exits with a failure status when it refuses a stack (APP-DEV-371)"
-  # Result: passing since 2026-12-15 (unit, b5a2cf48)
+  # Result: not run yet
   # Note: A disposable test stack has a prefix that starts with `sktest`, and no Starkeep configuration on the computer names the prefix (CLOUD-SETUP-370). The rule protects a live deployment from the run's installs and from its teardown.
   Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names <target>
   When the app developer runs `app-cloud-run.ts <command>`
@@ -423,7 +423,10 @@ Scenario Outline: [APP-DEV-371] An app developer whose cloud run names a stack t
 @cloud
 Scenario: [APP-DEV-375] An app developer installs an app on a test stack for checks by hand, without a test run, and finds it still there afterwards
   # Intent: confirmed
-  # Result: no test yet
+  # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's install for checks by hand > install brings the stack up to date and installs the app, without a user, a browser or a teardown (APP-DEV-375)"
+  # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's install for checks by hand > install refuses while another run holds the prefix (APP-DEV-375)"
+  # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's install for checks by hand > install without STARKEEP_AWS_TESTS=1 makes no AWS call and says the cloud run is skipped (APP-DEV-375)"
+  # Result: not run yet
   # Note: The journey uninstalls the app near its end, so a check by hand after a journey once needed two more installs and a self-written install script. `prepare` also creates a run user, signs that user in through a browser and creates delegation tokens, and any of those steps can fail for reasons that a check by hand does not care about.
   Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names a disposable test stack, kept up or not yet created
   When the app developer runs `app-cloud-run.ts install --app-dir <app>`

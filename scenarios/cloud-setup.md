@@ -4067,7 +4067,7 @@ Scenario Outline: [CLOUD-SETUP-372] A cloud operator whose cloud test run fails 
   # Intent: confirmed
   # Test: e2e-aws/src/run-outcome.unit.test.ts › "the teardown decision of a cloud suite with a known failure > a run whose only failures are expected tears down as the teardown setting says (CLOUD-SETUP-372)"
   # Test: e2e-aws/src/run-outcome.unit.test.ts › "the teardown decision of a cloud suite with a known failure > every cloud suite that tears down judges its steps with trackRunOutcome (CLOUD-SETUP-372)"
-  # Result: not run yet
+  # Result: passing since 2026-12-15 (unit, 7950dd1d)
   # Coverage: partial. The tests check which teardown script the suites' shared decision picks, and that each suite that tears down uses it; no unit test runs a teardown script or reads a suite's printed advice.
   # Note: A step marked as a known failure is an `it.fails` step in Vitest. A green run of 48 minutes once kept its stack up because the suite counted two such steps as failures, and the cleanup took ten minutes by hand. This scenario keeps that case as a regression check of the suites' own teardown decision.
   Given STARKEEP_AWS_TEARDOWN is <setting>

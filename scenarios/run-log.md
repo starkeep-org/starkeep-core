@@ -273,3 +273,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-15 | 3f317dd5 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/e2e-aws -- --maxWorkers=2` | yes | 97/0/0 |
 | 2026-12-15 | 7dfc79e2 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/e2e-aws-custom-domain -- --maxWorkers=2` | yes | 10/0/0 |
 | 2026-12-15 | b5a2cf48 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/e2e-aws -- --maxWorkers=2` | yes | 100/0/0 |
+| 2026-12-15 | 7950dd1d | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/e2e-aws -- --maxWorkers=2` | yes | 104/0/0 |
