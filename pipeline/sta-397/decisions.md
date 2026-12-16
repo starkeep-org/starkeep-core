@@ -159,3 +159,11 @@
 - Choice: C3, because a test that a signal stopped proved nothing about the code. The reader takes the signal from the message, and the unit test "logs a run as inconclusive when a signal stopped a Playwright worker" guards it.
 - Cost to reverse: low, one pattern in the reader.
 - Tags: test-tools
+
+### STA-397 · step 4 · 2026-12-15
+
+- Question: Probe P2 showed that a Playwright spec which fails to load stops the whole run before any test: the report holds no suite, and the error sits in the report's top-level `errors` with the location `<anonymous>` and the importing file named in the message (`… imported from <path>`). How does the reader name the file?
+- Alternatives: contingency C2, which takes each top-level error as a load failure of the file that its location or its message names, and "a Playwright spec" when neither names one; ignore top-level errors, which shows a run with no test as passing.
+- Choice: C2, with the unit test "reads a Playwright spec that failed to load from the report's errors".
+- Cost to reverse: low, one loop in the reader.
+- Tags: test-tools

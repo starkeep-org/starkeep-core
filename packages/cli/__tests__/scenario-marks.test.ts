@@ -2843,3 +2843,94 @@ describe("scenario-marks exit status", () => {
     expect(lastRow()).toContain("| no: the laptop slept |");
   });
 });
+
+// ---------- files that fail to load (STA-397) ----------
+
+describe("scenario-marks test lines", () => {
+  // A Vitest or Jest report entry for a file, with its own status and message.
+  function fileReport(name: string, files: object[]): string {
+    const path = join(root, `${name}.json`);
+    writeFileSync(path, JSON.stringify({ testResults: files }));
+    return path;
+  }
+
+  it("names a file that failed to load once, keeps its scenarios' marks and exits 1 (TOOLS-365)", () => {
+    writeScenarios(
+      scenario(
+        "001",
+        ['pkg/a.test.ts › "group > one"', 'pkg/a.test.ts › "group > two"'],
+        "passing since 2026-01-02 (unit, 1111111)",
+      ) +
+        "\n" +
+        scenario("002", ['pkg/b.test.ts › "works"']),
+    );
+    const report = fileReport("unit", [
+      {
+        name: join(root, "pkg/a.test.ts"),
+        status: "failed",
+        message:
+          "Failed to load url ./missing-module.js (resolved id: ./missing-module.js) in pkg/a.test.ts. Does the file exist?\n    at loadAndTransform",
+        assertionResults: [],
+      },
+      {
+        name: join(root, "pkg/b.test.ts"),
+        status: "passed",
+        message: "",
+        assertionResults: [
+          { ancestorTitles: [], title: "works", status: "passed", failureMessages: [] },
+        ],
+      },
+    ]);
+    const out = marksExit(1, "unit", [report], "abc1234");
+    const named = out.split("\n").filter((l) => l.includes("pkg/a.test.ts"));
+    expect(named).toEqual([
+      "pkg/a.test.ts failed to load: Failed to load url ./missing-module.js (resolved id: ./missing-module.js) in pkg/a.test.ts. Does the file exist?",
+    ]);
+    expect(out).not.toContain("no result for");
+    expect(area()).toContain("# Result: passing since 2026-01-02 (unit, 1111111)");
+    expect(area()).toContain("# Result: passing since " + today() + " (unit, abc1234)");
+    expect(lastLine(out)).toBe("The run failed: 1 file failed to load.");
+  });
+
+  it("prints the message of a file that failed after its tests ran, and exits 1", () => {
+    writeScenarios(scenario("001", ['pkg/a.test.ts › "works"']));
+    const report = fileReport("unit", [
+      {
+        name: join(root, "pkg/a.test.ts"),
+        status: "failed",
+        message: "Error: afterAll broke\n    at stack",
+        assertionResults: [
+          { ancestorTitles: [], title: "works", status: "passed", failureMessages: [] },
+        ],
+      },
+    ]);
+    const out = marksExit(1, "unit", [report], "abc1234");
+    expect(out).toContain("pkg/a.test.ts failed after its tests ran: Error: afterAll broke");
+    expect(area()).toContain(`# Result: passing since ${today()} (unit, abc1234)`);
+    expect(lastLine(out)).toBe("The run failed: 1 file failed after the tests ran.");
+  });
+
+  it("reads a Playwright spec that failed to load from the report's errors", () => {
+    root = realpathSync(root);
+    writeScenarios(scenario("001", ['e2e/a.spec.mjs › "flow"']));
+    const report = join(root, "e2e.json");
+    writeFileSync(
+      report,
+      JSON.stringify({
+        config: { rootDir: join(root, "e2e") },
+        suites: [],
+        errors: [
+          {
+            message: `Error: Cannot find module '${root}/e2e/missing.mjs' imported from ${root}/e2e/a.spec.mjs`,
+            location: { file: "<anonymous>", line: 1, column: 1 },
+          },
+        ],
+      }),
+    );
+    const out = marksExit(1, "e2e", [report], "abc1234");
+    expect(out).toContain(
+      `e2e/a.spec.mjs failed to load: Error: Cannot find module '${root}/e2e/missing.mjs' imported from ${root}/e2e/a.spec.mjs`,
+    );
+    expect(area()).toContain("# Result: not run yet");
+  });
+});
