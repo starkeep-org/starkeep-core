@@ -2584,6 +2584,18 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e-aws/src/cloud-suite-refusal.unit.test.ts › the refusal of a stack that is not disposable, in each cloud suite > a cloud suite pointed at a disposable test stack goes on to its first step (CLOUD-SETUP-370)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "3f317dd5",
+    "date": "2026-12-15"
+  },
+  "e2e-aws/src/cloud-suite-refusal.unit.test.ts › the refusal of a stack that is not disposable, in each cloud suite > a cloud suite pointed at a stack that is not disposable stops before it changes anything (CLOUD-SETUP-370)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "3f317dd5",
+    "date": "2026-12-15"
+  },
   "e2e-aws/src/common-data-upgrade.test.ts › the upgrade from release 1 to the common data layout, on a real AWS account > a bootstrap update before the cleanup keeps shared/ in the boundaries (CLOUD-SETUP-226)": {
     "status": "passing",
     "tier": "aws",
