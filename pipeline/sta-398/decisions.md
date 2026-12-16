@@ -183,3 +183,12 @@
 - Choice: run neither. The extended trigger names install, uninstall, delete-data, bootstrap and vault code. The change wraps the journey's uninstall in a log read, which run 1 ran three times, and adds a refusal to the vault suite, which run 1 ran on a disposable stack. Run 1 made the cold install, and runs 4 and 7 ran the bootstrap teardown script. The one path that only an extended run reaches live is the journey's own teardown under `STARKEEP_AWS_TEARDOWN=all` after the expected failure of APP-LIFE-170. `e2e-aws/src/run-outcome.unit.test.ts` drives that decision through a real child Vitest run under the journey's config, and the call to `runTeardownScript` is unchanged. The custom-domain trigger names cloud domain code, which the change does not touch, and `e2e-aws-custom-domain/src/custom-domain-refusal.unit.test.ts` covers the suite's refusal.
 - Cost to reverse: one extended run of about an hour on `sktest`.
 - Tags: cloud, test-harness, tiers
+
+### STA-398 · step 8 · 2026-12-16
+
+- Question: Does the shipper's commit 673c2da0 need a review before the merge gate?
+- Alternatives: order a fourth review of the commit; exempt it, because it adds only run-log rows, a decision entry and state lines, and changes no code, test or scenario text.
+- Choice: exempt it by the bullet "Log every decision to skip a review, with the reason" of section "Reviews: judgment over ritual": the commit records the step-7 results, and the three reviews cover every code commit.
+- Cost to reverse: one short review of a records-only commit.
+- Tags: review, merge-gate
+- Review exemption: 673c2da0f632 — records only: run-log rows, a step-7 decision entry and state lines; no code, test or scenario text changes.
