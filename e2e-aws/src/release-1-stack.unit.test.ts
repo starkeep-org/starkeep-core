@@ -18,7 +18,21 @@ const unfaked = vi.hoisted(() => ({
 vi.mock("./installers.js", () => unfaked);
 vi.mock("./admin-user.js", () => ({ signInTestAdmin: unfaked.signInTestAdmin }));
 
+/** CloudFormation's answers, for the one test that reads the bootstrap stack for real. */
+const cloudFormation = vi.hoisted(() => ({
+  send: vi.fn(async (_command: unknown): Promise<unknown> => {
+    throw new Error("the unit test reached CloudFormation");
+  }),
+}));
+vi.mock("@aws-sdk/client-cloudformation", async (original) => ({
+  ...(await original<typeof import("@aws-sdk/client-cloudformation")>()),
+  CloudFormationClient: class {
+    send = cloudFormation.send;
+  },
+}));
+
 const { prepareRelease1Stack } = await import("./release-1-stack.js");
+const bootstrapStack = await import("./bootstrap-stack.js");
 const { readConfig, runPaths, writeConfig } = await import("./run-state.js");
 
 const PREFIX = "sktestunit";
@@ -66,10 +80,10 @@ describe("the preparation of a stack on release 1", () => {
   });
 
   const deps = {
-    readBootstrapStack: (async () => {
+    readBootstrapVersion: async () => {
       calls.push("read the bootstrap stack");
-      return bootstrap && { outputs: { userPoolId: `${REGION}_unit` }, version: bootstrap.version };
-    }) as never,
+      return bootstrap?.version;
+    },
     loadRelease1Bootstrap: async (checkout: string) => {
       calls.push(`load ${checkout}`);
       return async (options: { stackPrefix: string; region: string }) => {
@@ -210,6 +224,42 @@ describe("the preparation of a stack on release 1", () => {
     expect(await prepare()).toBe(0);
 
     expect(calls).toEqual(["read the bootstrap stack", ...installs()]);
+  });
+
+  it("hands a bootstrap stack whose create failed half way to release 1's bootstrap, which names its state and the teardown (CLOUD-SETUP-374)", async () => {
+    // A failed create leaves the stack without outputs, the version included.
+    cloudFormation.send.mockResolvedValueOnce({
+      Stacks: [{ StackName: `${PREFIX}-bootstrap`, StackStatus: "ROLLBACK_COMPLETE" }],
+    });
+    const release1Refusal =
+      `bootstrap stack ${PREFIX}-bootstrap exists but is in state ROLLBACK_COMPLETE; ` +
+      `preview its teardown (scripts/teardown-bootstrap.sh --dry-run --prefix ${PREFIX} --region ${REGION}), ` +
+      "run the teardown without --dry-run, and re-run";
+    const withRealRead = {
+      ...deps,
+      readBootstrapVersion: bootstrapStack.readBootstrapVersion,
+      loadRelease1Bootstrap: async (checkout: string) => {
+        calls.push(`load ${checkout}`);
+        // Release 1's ensureBootstrapStack refuses a stack in a failed state.
+        return async () => {
+          calls.push(`bootstrap ${PREFIX} ${REGION}`);
+          throw new Error(release1Refusal);
+        };
+      },
+    };
+
+    await expect(
+      prepareRelease1Stack({
+        enabled: true,
+        prefix: PREFIX,
+        region: REGION,
+        release1Dir: release1,
+        deps: withRealRead,
+      }),
+    ).rejects.toThrow(release1Refusal);
+
+    expect(calls).toEqual([`load ${release1}`, `bootstrap ${PREFIX} ${REGION}`]);
+    expect(existsSync(lockFile())).toBe(false);
   });
 
   it("refuses a stack that is not disposable before the lock and before any call", async () => {
