@@ -104,6 +104,7 @@ describe("stepFailedRun", () => {
     seen[ctx.task.name] = stepFailedRun(ctx.task);
   });
 
+  // STA-398: a fixture that fails on purpose, as a step marked as a known failure does.
   it.fails("a step that fails as expected", () => {
     expect(1).toBe(2);
   });
