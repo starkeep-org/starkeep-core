@@ -3,8 +3,12 @@
  * `pnpm test:aws` without it reports a skipped suite, never touches AWS.
  *
  *   STARKEEP_AWS_TESTS=1            enable (required)
- *   STARKEEP_AWS_STACK_PREFIX       dedicated test prefix (default "sktest";
- *                                   must never be the live deployment's prefix)
+ *   STARKEEP_AWS_STACK_PREFIX       dedicated test prefix (default "sktest").
+ *                                   Every cloud suite and command refuses a
+ *                                   prefix that does not start with "sktest",
+ *                                   or that a configuration on this computer
+ *                                   names, before its first AWS call
+ *                                   (disposable-stack.ts).
  *   STARKEEP_AWS_E2E_REGION         the region of the test stack (required,
  *                                   no default; see region.ts). A region that
  *                                   a live deployment uses prints a warning
