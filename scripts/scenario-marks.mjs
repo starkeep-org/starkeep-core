@@ -1148,10 +1148,12 @@ function compareKnownFailures({ results, files, loadFailures, all }) {
       if (load) known.set(t.ref, { status: "skip", loadFailure: load.message });
       else if (files.has(path) && results.has(t.ref)) known.set(t.ref, results.get(t.ref));
     }
+  // `counts` tallies the outcomes, one per known failure and citing scenario; `unconfirmed`
+  // holds the known failures with an outcome other than "same".
   const counts = new Map();
   const out = [];
-  let confirmed = 0;
-  let unconfirmed = 0;
+  let rows = 0;
+  const unconfirmed = new Set();
   for (const [key, r] of [...known].sort(([a], [b]) => a.localeCompare(b))) {
     const { outcome, failure } = classify(r);
     const citing = all.filter((s) => s.tests.some((t) => t.ref === key));
@@ -1175,8 +1177,8 @@ function compareKnownFailures({ results, files, loadFailures, all }) {
       }
       const kind = shown.split(",")[0];
       counts.set(kind, (counts.get(kind) ?? 0) + 1);
-      if (kind === "same") confirmed++;
-      else unconfirmed++;
+      rows++;
+      if (kind !== "same") unconfirmed.add(key);
       out.push(`${label}: ${shown}`, ...lines);
     }
   }
@@ -1185,14 +1187,15 @@ function compareKnownFailures({ results, files, loadFailures, all }) {
   for (const [key, r] of unexpected)
     console.log(`Unexpected failure: ${key}: ${firstLine(r.message)}`);
   const tally = [...counts].map(([k, n]) => `${n} ${k}`).join(", ");
-  const total = confirmed + unconfirmed;
+  const total = known.size;
+  const outcomes = rows === total ? "" : `, with ${rows} outcomes for the scenarios that cite them`;
   console.log(
-    `${total} known failure${total === 1 ? "" : "s"}${tally ? `: ${tally}` : ""}; ${unexpected.length} unexpected failure${unexpected.length === 1 ? "" : "s"}.`,
+    `${total} known failure${total === 1 ? "" : "s"}${outcomes}${tally ? `: ${tally}` : ""}; ${unexpected.length} unexpected failure${unexpected.length === 1 ? "" : "s"}.`,
   );
   const failures = [];
-  if (unconfirmed)
+  if (unconfirmed.size)
     failures.push(
-      `${unconfirmed} known failure${unconfirmed === 1 ? " was" : "s were"} not confirmed`,
+      `${unconfirmed.size} known failure${unconfirmed.size === 1 ? " was" : "s were"} not confirmed`,
     );
   if (unexpected.length)
     failures.push(

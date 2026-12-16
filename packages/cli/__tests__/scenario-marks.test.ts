@@ -3358,6 +3358,27 @@ describe("scenario-marks markers off", () => {
     );
   });
 
+  it("counts each known failure once in its summary, however many scenarios cite it", () => {
+    const result = run(
+      [
+        known("AssertionError: expected 1 to be 2"),
+        { ...known("AssertionError: expected 3 to be 4"), titles: ["other"] },
+      ],
+      recorded("expected 1 to be 2") +
+        "\n" +
+        knownScenario(
+          "002",
+          ['pkg/a.test.ts › "known"', 'pkg/a.test.ts › "other"'],
+          ['"known": expected 1 to be 2', '"other": expected 3 to be 5'],
+        ),
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain(
+      "2 known failures, with 3 outcomes for the scenarios that cite them: 2 same, 1 different; 0 unexpected failures.",
+    );
+    expect(lastLine(result.stdout)).toBe("The run failed: 1 known failure was not confirmed.");
+  });
+
   it("reports a known failure that no scenario cites as not recorded", () => {
     const result = run(
       [
