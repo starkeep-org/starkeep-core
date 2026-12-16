@@ -48,6 +48,7 @@ import {
   createDsqlRegistry,
   SITE_SANDBOX_POLICY,
 } from "@starkeep/admin-installer";
+import { CloudWatchLogsClient, FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
 import { LambdaClient, GetFunctionConfigurationCommand } from "@aws-sdk/client-lambda";
 import { S3Client, GetObjectTaggingCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
@@ -62,6 +63,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import { appSyncableTableName, sqliteCompiler } from "@starkeep/storage-sqlite";
 import { AWS_TESTS_ENABLED, STACK_PREFIX, REGION, TEARDOWN } from "./env.js";
+import { appFunctionNames, keepAppErrorLines } from "./app-logs.js";
 import { refuseUnlessDisposable } from "./disposable-stack.js";
 import { recordStepFailure, trackRunOutcome, type FailedAssertion } from "./failure-record.js";
 import {
@@ -951,6 +953,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       // that failing test, so the outcome is set before afterAll decides.
       const outcome = trackRunOutcome();
       let holdsPrefix = false;
+      // When this run began, so the app's log read skips an earlier run's lines.
+      let runStart = new Date();
 
       // The run dir persists between runs so a kept-up cloud stack can be reused
       // (config.json) and its admin user re-signed-in (admin.json) — but the
@@ -970,6 +974,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // and before the run lock. `holdsPrefix` stays false, so the afterAll
         // tears nothing down.
         refuseUnlessDisposable(STACK_PREFIX);
+        runStart = new Date();
         // The profile describes an app that is actually there, and is actually
         // that app. Checked here because everything downstream trusts it: the
         // install CLI resolves the app by scanning for this id, so a profile
@@ -1023,6 +1028,28 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           releaseRunLock(paths);
         }
       }, TEARDOWN_HOOK_TIMEOUT_MS);
+
+      /**
+       * Read the app's error lines since the run began and keep them in the run
+       * state, then uninstall the app under test. Each uninstall deletes the
+       * app's log groups with their lines (APP-DEV-376). The read never fails
+       * the step: it reports a log it could not read, and the step goes on.
+       */
+      async function uninstallAppUnderTest(): Promise<void> {
+        const manifest = JSON.parse(
+          readFileSync(join(app.appDir, "starkeep.manifest.json"), "utf-8"),
+        ) as Parameters<typeof appFunctionNames>[0];
+        const logs = new CloudWatchLogsClient({ region: REGION });
+        const { report } = await keepAppErrorLines({
+          filterLogEvents: (input) => logs.send(new FilterLogEventsCommand(input)),
+          functionNames: appFunctionNames(manifest, STACK_PREFIX, app.appId),
+          appId: app.appId,
+          runStart,
+          runStateDir: paths.dataDir,
+        });
+        console.log(report);
+        await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
+      }
 
       async function endJourney(): Promise<void> {
         // A CLI call that a timed-out step left running must not outlive the
@@ -2892,7 +2919,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       }
 
       it(`uninstalls ${app.appId}: app plane gone, common records persist`, async () => {
-        await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
+        await uninstallAppUnderTest();
 
         // App-plane access is gone (HMAC secret deleted → 401, or routes 404).
         const appGone = await cloudApp(appUnderTest).fetch("/health");
@@ -2959,7 +2986,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           output: expect.stringContaining("is installed in the cloud"),
         });
 
-        await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
+        await uninstallAppUnderTest();
         // This desktop holds the app's rows too. A node that keeps the data and
         // still syncs the app should upload it again after the deletion (STA-96
         // tracks that), which would refill the cloud. Uninstalling the app here
@@ -2994,7 +3021,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         expect(await query.text()).not.toContain(app.appTable.expectInBody);
 
         // Leave nothing of the app behind for the stack teardown.
-        await runInstallCli("cli-uninstall-app", [app.appId], paths, session);
+        await uninstallAppUnderTest();
         await deleteData();
       });
 
