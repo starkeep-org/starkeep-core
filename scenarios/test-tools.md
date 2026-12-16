@@ -10,6 +10,7 @@ Scenario Outline: [TOOLS-360] A contributor whose run has an unexpected test res
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks exit status > exits 1 after writing the marks when a test without a marker fails (TOOLS-360)"
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks exit status > exits 1 after writing the marks when an expected failure passes (TOOLS-360)"
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks exit status > exits 1 after writing the marks when the runner exits 1 and no test failed (TOOLS-360)"
+  # Test: packages/cli/__tests__/integration/scenario-marks-runners.test.ts › "real runners > a real Vitest run with a failing test writes its marks, logs a conclusive row and exits 1 (TOOLS-360)"
   # Result: passing since 2026-12-15 (unit, 2ecd55a0)
   Given a contributor runs a tier with `pnpm scenario-marks`
   And in that run <result>
