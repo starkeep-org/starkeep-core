@@ -8,36 +8,10 @@
 import { eventually } from "@starkeep/e2e";
 import { appPgRole } from "../../packages/admin-installer/src/cloud-app-tables.js";
 import { appSchemas, ownSchemas, type Sql } from "./cloud-database.js";
-import type { LiveDeployment } from "./region.js";
 
 /** What DSQL answers to the schema after the tenth. */
 export const TOO_MANY_SCHEMAS = "54000";
 const FILLER = "e2e_filler_";
-
-/**
- * Why a suite may not change a stack for good, or null for a disposable test
- * stack. A stack is disposable when its prefix starts with `sktest`, no
- * deployment on this computer has the prefix, and its database has no deletion
- * protection, which the cloud data server's install gives to every real one
- * (`scripts/teardown-cloud-data-server.sh` goes by the same rule). Without
- * `cluster`, the check reads the prefix alone and needs no request to AWS.
- */
-export function whyNotDisposable(
-  prefix: string,
-  live: readonly LiveDeployment[],
-  cluster?: { deletionProtectionEnabled?: boolean; tags?: Record<string, string> },
-): string | null {
-  if (!prefix.startsWith("sktest"))
-    return `${prefix} is no test stack: its prefix does not start with "sktest".`;
-  const owner = live.find((d) => d.stackPrefix === prefix);
-  if (owner) return `${prefix} is the deployment that ${owner.configPath} names.`;
-  if (!cluster) return null;
-  if (cluster.deletionProtectionEnabled !== false)
-    return `${prefix}'s database has deletion protection, so it may hold real data.`;
-  const stack = cluster.tags?.["starkeep:stackPrefix"];
-  if (stack !== prefix) return `The database belongs to ${stack ?? "no stack"}, not to ${prefix}.`;
-  return null;
-}
 
 /**
  * Two made-up apps as an earlier release installed them. A key and an index of
