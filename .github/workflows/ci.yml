@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+    # ready_for_review starts the run that the draft skipped.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -13,11 +15,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Every job skips a draft PR, so a push to a draft costs no hosted run;
+  # `gh pr ready` starts the run. A job skipped by `if` reports success, so
+  # the required checks show as passed on a draft. Push events always run.
+
   # Tier 1 is two jobs that run side by side: this one (format, lint,
   # typecheck) and tier-1-unit (unit tests). Branch protection requires both.
   # Integration tests run in their own jobs below.
   tier-1:
     name: Tier 1 (format, lint, typecheck)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -94,6 +101,7 @@ jobs:
   # requires both Tier 1 jobs.
   tier-1-unit:
     name: Tier 1 (unit)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -128,6 +136,7 @@ jobs:
   # Advisory; branch protection requires the two Tier 1 jobs only.
   exchange-round-model:
     name: Exchange-round model (TLC)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -169,6 +178,7 @@ jobs:
   # `test:integration` task runs in exactly one of the two jobs.
   integration-pglite:
     name: Integration (PGlite)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -197,6 +207,7 @@ jobs:
   # three packages, so a package that gains `test:integration` later runs here.
   integration-processes:
     name: Integration (processes)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -232,6 +243,7 @@ jobs:
   # jobs only.
   browser-sqlite:
     name: Browser (storage-sqlite, offline copy)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -281,6 +293,7 @@ jobs:
   # it has run two weeks without a flake; branch protection does not require it.
   tier-2:
     name: Tier 2 (local end-to-end)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -331,6 +344,7 @@ jobs:
   # app-facing operation fails here.
   example-tier-2:
     name: Example app (tier 2)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -402,6 +416,7 @@ jobs:
   # tsconfig, a tool core's root installs, a path that climbs out of the folder.
   example-copied-out:
     name: Example app (copied out)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
