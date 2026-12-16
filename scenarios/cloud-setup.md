@@ -1688,7 +1688,7 @@ Scenario: [CLOUD-SETUP-231] A cloud operator whose cloud never set up backups ge
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-380] A cloud operator whose cloud predates the change of own addresses finds the old own-address store gone after the next platform update, and every app on its address
-  # Intent: unclear F140
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > stops before the deploy when the edge does not answer, and keeps the store in the config"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries nothing and deploys when the edge predates the address route (review 2, finding 1)"
