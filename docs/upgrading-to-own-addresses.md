@@ -69,7 +69,7 @@ An app follows the deployment's default unless you choose its address. To keep a
 starkeep update <app> --cloud --shared-address
 ```
 
-`--own-address` gives the app its own address again, and `--default-address` returns it to the default. Admin's cloud app menu offers "Turn on own address" and "Turn off own address". A move redeploys nothing. The command finishes once the cloud's edge serves the new address, which can take a few minutes.
+`--own-address` gives the app its own address again, and `--default-address` returns it to the default. Admin's cloud app menu offers "Turn on own address" and "Turn off own address". A move redeploys nothing. The command finishes once the cloud's edge nearest you serves the new address, usually within seconds. After 2 minutes it stops with a message, and the change still arrives.
 
 The edge keeps the list of web apps and their addresses in two CloudFront functions, which CloudFront limits to 10 KB each. Every web app takes room in the list, on its own address or on the shared one, and the installer keeps room for each app to move. The list fits at least 23 apps, even with the longest ids, and about 110 with 8-character ids. When it has no room, the install of another web app stops before it changes anything. The message says that this limit was anticipated, and asks you to contact the maintainer or file an issue at https://github.com/starkeep-org/starkeep-core/issues so the maintainers can resolve it. As a quick workaround, uninstall a web app.
 
