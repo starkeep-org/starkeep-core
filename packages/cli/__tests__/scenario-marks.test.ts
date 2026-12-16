@@ -2,7 +2,7 @@
  * scripts/scenario-marks.mjs, which writes the scenarios' result marks from
  * Vitest and Playwright JSON reports by the rules in scenarios/README.md.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -369,6 +369,14 @@ appendFileSync(process.env.FAKE_PNPM_LOG, JSON.stringify({
   playwrightOutput: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ?? null,
 }) + "\\n");
 if (args.includes("build")) process.exit(Number(process.env.FAKE_BUILD_STATUS ?? "0"));
+// A runner that runs until a signal stops it, and names its process in FAKE_PNPM_SLEEP.
+if (process.env.FAKE_PNPM_SLEEP) {
+  if (process.env.FAKE_PNPM_IGNORE_SIGNALS)
+    for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => {});
+  require("node:fs").writeFileSync(process.env.FAKE_PNPM_SLEEP, String(process.pid));
+  setTimeout(() => process.exit(0), 60000);
+  return;
+}
 const out = args.find((a) => a.startsWith("--outputFile.json="));
 let target = null;
 let source = null;
@@ -2585,7 +2593,7 @@ function runStatusFile(status: object): string {
   return path;
 }
 
-describe("scenario-marks inconclusive runs", () => {
+describe("scenario-marks exit status", () => {
   beforeEach(() => {
     writeScenarios(scenario("001", ['pkg/a.test.ts › "works"']));
     initRepo();
@@ -2716,11 +2724,109 @@ describe("scenario-marks inconclusive runs", () => {
     );
   });
 
+  it("logs a run as inconclusive when a signal stopped a Playwright worker", () => {
+    root = realpathSync(root);
+    writeScenarios(scenario("001", ['example-app/e2e/tests/a.spec.mjs › "flow"']));
+    const report = join(root, "killed.json.canned");
+    writeFileSync(
+      report,
+      JSON.stringify({
+        config: { rootDir: join(root, "example-app", "e2e", "tests") },
+        suites: [
+          {
+            title: "a.spec.mjs",
+            file: "a.spec.mjs",
+            specs: [
+              {
+                title: "flow",
+                file: "a.spec.mjs",
+                tests: [
+                  {
+                    expectedStatus: "passed",
+                    status: "unexpected",
+                    results: [
+                      {
+                        status: "failed",
+                        errors: [
+                          {
+                            message:
+                              "Error: worker process exited unexpectedly (code=null, signal=SIGKILL)",
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expectInconclusive(
+      tool(["example-app-e2e"], fakeEnv({ FAKE_PLAYWRIGHT_REPORT: report, FAKE_PNPM_STATUS: "1" })),
+      "a signal (SIGKILL) stopped the Playwright worker of example-app/e2e/tests/a.spec.mjs › flow",
+    );
+  });
+
   it("logs a run as inconclusive when a child the tool started died by a signal", () => {
     expectInconclusive(
       tool(["unit"], fakeEnv({ FAKE_VITEST_REPORT: passing(), FAKE_PNPM_SIGNAL: "SIGTERM" })),
       "pnpm turbo run test --continue --concurrency=2 was stopped by SIGTERM",
     );
+  });
+
+  // Runs the tool until its runner started, sends the tool `signal`, and waits for its exit.
+  async function stopTool(signal: NodeJS.Signals, env: NodeJS.ProcessEnv, args = ["unit"]) {
+    const pidFile = join(root, "runner.pid");
+    const child = spawn(process.execPath, [SCRIPT, "--root", root, ...args], {
+      cwd: root,
+      env: { ...env, FAKE_PNPM_SLEEP: pidFile },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    const exited = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
+    while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8"))
+      await new Promise((r) => setTimeout(r, 20));
+    const runner = Number(readFileSync(pidFile, "utf8"));
+    const started = Date.now();
+    child.kill(signal);
+    const status = await exited;
+    return { status, stdout, stderr, runner, took: Date.now() - started };
+  }
+
+  const gone = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+
+  it("stops the runner, logs the run as inconclusive and exits 130 on Ctrl-C (TOOLS-362)", async () => {
+    const result = await stopTool("SIGINT", fakeEnv({ FAKE_VITEST_REPORT: passing() }));
+    expect(result.status, result.stderr).toBe(130);
+    expect(gone(result.runner)).toBe(true);
+    expect(area()).toContain("# Result: not run yet");
+    expect(existsSync(join(root, "scenarios", "test-states.json"))).toBe(false);
+    expect(lastRow()).toContain("| no: stopped by SIGINT |");
+    expect(lastLine(result.stdout)).toBe(
+      "Stopped by SIGINT: the run was inconclusive, and no mark changed.",
+    );
+  });
+
+  it("kills a runner that ignores the forwarded signal after the grace period", async () => {
+    const result = await stopTool(
+      "SIGTERM",
+      fakeEnv({ FAKE_PNPM_IGNORE_SIGNALS: "1", SCENARIO_MARKS_STOP_GRACE_MS: "500" }),
+    );
+    expect(result.status, result.stderr).toBe(143);
+    expect(result.took).toBeGreaterThanOrEqual(500);
+    expect(gone(result.runner)).toBe(true);
+    expect(lastRow()).toContain("| no: stopped by SIGTERM |");
   });
 
   it("keeps exit status 0 for an inconclusive verdict that a person logs", () => {
