@@ -6,12 +6,12 @@
 - Ticket: STA-409
 - Size: normal
 - Order: 1
-- Step: 6 Third review, done 2026-12-16 (review-3.md: 1 fixed, 1 design finding; review 2's fixes and the implementer's 8d19f892 and ae31ad6c checked)
-- Next: Step 7. First the coordinator routes design finding 1 of review-3.md (an edge without the address route still stops the update on a persistent 5xx from an app, and the old route reads a failed store read as no window) to the implementer, or to `owner-questions.md` as a Provisional question. Then the test tiers by plan step 10: tier 3 standard, custom domain and extended on a fresh `sktest` stack on a head that holds 3bde4abc (the CLOUD-SETUP-382 check), the CloudTrail check for KeyValueStore events, and the publish-to-`Deployed` delay for assumption 9. The F142 rehearsal runs only after the owner approves it. F141 is answered; F140 and F142 stay Provisional. The release needs `starkeep update --all --bootstrap` (operator channel).
+- Step: 6 Fourth review, done 2026-12-16 (review-4.md on 6157a882: 7 fixed, 1 design finding, 1 declined)
+- Next: Step 7. First the coordinator routes design finding 8 of review-4.md (requirement 5 promises members the change within one minute, and the wait proves it only at the edge location nearest the cloud operator) to the requirements, as the recommended restatement, or to `owner-questions.md`. Then tier 3 standard, custom domain and extended on a fresh `sktest` stack from this head: the first address write shows whether both version paths answer in the `cloudfront-js-2.0` runtime, then the CloudTrail check for KeyValueStore events. F140 to F143 are answered. The release needs `starkeep update --all --bootstrap` (operator channel).
 - Blocked by: —
 - PR: #296 (draft)
 - IDs: 380…389, F140…149, A140…149, Q131…135
-- Updated: 2026-12-16 15:10
+- Updated: 2026-12-16 18:35
 
 ## Request
 
