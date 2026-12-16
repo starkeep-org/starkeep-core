@@ -286,13 +286,18 @@ describe("the registry's surfaces", () => {
 
   it("records the address choice and the own address, lists them, and keeps them through a reinstall (STA-95)", async () => {
     await registry.registerApp(photos, "photos", ["web"]);
-    expect(await registry.recordedAddress("photos")).toEqual({ choice: null, ownAddress: null });
+    expect(await registry.recordedAddress("photos")).toEqual({
+      choice: null,
+      ownAddress: null,
+      webApp: true,
+    });
     await registry.recordAddressChoice("photos", "own");
     await registry.recordOwnAddress("photos", "photos.cloud.example.com");
     await registry.registerApp(photos, "photos", ["web"]);
     expect(await registry.recordedAddress("photos")).toEqual({
       choice: "own",
       ownAddress: "photos.cloud.example.com",
+      webApp: true,
     });
     expect(await registry.listInstalledApps()).toEqual([
       expect.objectContaining({
@@ -320,12 +325,89 @@ describe("the registry's surfaces", () => {
       choice: null,
       ownAddress: null,
       siteOnly: true,
+      webApp: true,
     });
     expect((await registry.listInstalledApps())[0]).toMatchObject({ siteOnly: true });
     // A reinstall that adds compute gives the app pages again.
     await registry.registerApp(photos, "photos", ["web"]);
-    expect(await registry.recordedAddress("photos")).toEqual({ choice: null, ownAddress: null });
+    expect(await registry.recordedAddress("photos")).toEqual({
+      choice: null,
+      ownAddress: null,
+      webApp: true,
+    });
     expect((await registry.listInstalledApps())[0]!.siteOnly).toBeUndefined();
+  });
+
+  // STA-409: the edge's address map comes from the registry, moves included.
+  describe("an app's last move", () => {
+    const DICE = "dice.cloud.example.com";
+    const dice = { ...photos, id: "dice", name: "Dice" } as AppManifest;
+    const at = new Date("2026-12-01T10:00:00Z");
+    const later = new Date("2026-12-05T10:00:00Z");
+    const seconds = (d: Date) => Math.floor(d.getTime() / 1000);
+
+    beforeEach(async () => {
+      await registry.registerApp(dice, "dice", ["web"]);
+      await registry.registerApp(photos, "photos", ["mobile"]);
+    });
+
+    it("lists only web apps, with no move before the first", async () => {
+      expect(await registry.ownAddressRows()).toEqual([
+        { appId: "dice", ownAddress: null, movedAt: null },
+      ]);
+    });
+
+    it("records a first address with no move, and a change with the move's time", async () => {
+      await registry.recordOwnAddress("dice", DICE);
+      expect((await registry.ownAddressRows())[0]).toEqual({
+        appId: "dice",
+        ownAddress: DICE,
+        movedAt: null,
+      });
+      await registry.recordOwnAddress("dice", DICE, at);
+      expect((await registry.ownAddressRows())[0]!.movedAt).toBeNull();
+      await registry.recordOwnAddress("dice", null, at);
+      expect((await registry.ownAddressRows())[0]).toEqual({
+        appId: "dice",
+        ownAddress: null,
+        movedAt: seconds(at),
+      });
+    });
+
+    it("writes the sync's address only over the choice and address it read", async () => {
+      await registry.recordAddressChoice("dice", "own");
+      const read = { choice: "own" as const, ownAddress: null };
+      expect(await registry.recordSyncedAddress("dice", read, DICE, at)).toBe(true);
+      expect((await registry.ownAddressRows())[0]).toMatchObject({
+        ownAddress: DICE,
+        movedAt: seconds(at),
+      });
+      // A move that landed meanwhile wins: the sync's stale read writes nothing.
+      expect(await registry.recordSyncedAddress("dice", read, null, later)).toBe(false);
+      await registry.recordAddressChoice("dice", "shared");
+      expect(
+        await registry.recordSyncedAddress(
+          "dice",
+          { choice: "own", ownAddress: DICE },
+          null,
+          later,
+        ),
+      ).toBe(false);
+      expect((await registry.ownAddressRows())[0]).toMatchObject({
+        ownAddress: DICE,
+        movedAt: seconds(at),
+      });
+      expect(await registry.recordSyncedAddress("ghost", read, DICE, at)).toBe(false);
+    });
+
+    it("keeps a carried move unless the row holds a later one", async () => {
+      await registry.recordCarriedMove("dice", at);
+      expect((await registry.ownAddressRows())[0]!.movedAt).toBe(seconds(at));
+      await registry.recordCarriedMove("dice", new Date("2026-11-01T00:00:00Z"));
+      expect((await registry.ownAddressRows())[0]!.movedAt).toBe(seconds(at));
+      await registry.recordCarriedMove("dice", later);
+      expect((await registry.ownAddressRows())[0]!.movedAt).toBe(seconds(later));
+    });
   });
 
   it("clears both step ledgers for one app and keeps another app's", async () => {
@@ -596,6 +678,32 @@ describe("the recorded source commit", () => {
       branch: null,
     });
     expect(await registry.deployedSource("photos")).toMatchObject({ commit: "a" });
+  });
+});
+
+describe("migration 0004_own_address_moved_at", () => {
+  it("adds the move column, and a cluster without it still lists the apps' addresses", async () => {
+    await initSchema(CLOUD_MIGRATIONS.slice(0, 3));
+    const registry = createDsqlRegistry(connection);
+    try {
+      await registry.registerApp(photos, "photos", ["web"]);
+      await registry.recordOwnAddress("photos", "photos.cloud.example.com");
+      expect(await registry.ownAddressRows()).toEqual([
+        { appId: "photos", ownAddress: "photos.cloud.example.com", movedAt: null },
+      ]);
+      await initSchema();
+      const { rows } = await state.pg.query<{ data_type: string; is_nullable: string }>(
+        `SELECT data_type, is_nullable FROM information_schema.columns
+         WHERE table_schema = 'platform' AND table_name = 'app_registry'
+           AND column_name = 'own_address_moved_at'`,
+      );
+      expect(rows).toEqual([{ data_type: "timestamp with time zone", is_nullable: "YES" }]);
+      expect(await registry.ownAddressRows()).toEqual([
+        { appId: "photos", ownAddress: "photos.cloud.example.com", movedAt: null },
+      ]);
+    } finally {
+      await registry.close();
+    }
   });
 });
 

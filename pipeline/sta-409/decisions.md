@@ -79,3 +79,19 @@
 - Choice: refuse and skip (APP-LIFE-384), because writing the store bills calls, and writing nothing records addresses the old edge never learns, which the next update would then apply as moves. STA-95 already refuses the same way on a deployment that predates own addresses.
 - Cost to reverse: low, one guard in two operations.
 - Tags: cloud, upgrade
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: Where does a new database get the move column?
+- Alternatives: only from migration `0004_own_address_moved_at`, which a new cluster runs after the baseline; also in the baseline's DDL in `dsql-schema-init.ts`, as the plan's module list names.
+- Choice: only the migration, because the runner runs every migration on a new cluster, and the project rule forbids editing a released table's DDL in place. The plan's mention of `dsql-schema-init.ts` drops.
+- Cost to reverse: low, one statement.
+- Tags: data, migration
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: How does the registry tell a move from an app's first address, now that the store's "no entry yet" is gone?
+- Alternatives: the caller passes the move's time only when the app already answered on an address (an installed web app before the install, every app an address change or the sync touches), and the registry records it only when the address changes; the registry records a move on every change of `own_address`; the writer compares the live map with the registry.
+- Choice: the caller passes the time, because `own_address` is null both for a shared app and for an app with no web app yet, so a registry-only rule would open a 30-day drain window on a first install, and comparing the live map loses a move when a concurrent writer publishes first. `recordedAddress` gains `webApp` for the install's check.
+- Cost to reverse: low, one parameter in three callers.
+- Tags: data, own-address
