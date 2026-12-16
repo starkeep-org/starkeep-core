@@ -78,7 +78,7 @@
 // `edge-retired-address.ts` holds the source of two rules:
 //
 // - `GET /apps/<appId>/_starkeep/address` answers on every host, before any
-//   host rule, with `{ address, drainUntil }` and `no-store`. The address is
+//   host rule, with `{ address, drainUntil, map }` and `no-store`. The address is
 //   the app's own address, the requesting main host for a shared-address app,
 //   or the main domain on an old own address whose entry is `shared`. Another
 //   app's own address answers 404. `drainUntil` is the move's time plus 30
@@ -158,6 +158,13 @@
 // installer's writes would not (STA-409). An app id holds no comma
 // (`CLOUD_APP_ID_RE` in iam.ts), and `listed` refuses one from a request, so a
 // lookup never matches part of an id.
+//
+// Both functions answer the map's version, a hash that names no app, so the
+// installer learns when the nearest edge serves a new map: the router in the
+// `map` field of its address route, and the build-file function on
+// `MAP_VERSION_PATHS.assets`. Both paths use the id `_starkeep`, which no app
+// can have. Both answers come from a viewer-request function, which runs
+// before the cache, and carry `no-store`.
 //
 // ## Names
 //
