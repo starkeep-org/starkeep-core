@@ -1389,7 +1389,7 @@ export function buildCloudDataServerProgram(
       .apply((p) => p.id!);
 
     // -----------------------------------------------------------------------
-    // Viewer-request functions and the own-address store
+    // Viewer-request functions and the own-address map
     // -----------------------------------------------------------------------
     //
     // The sources and the reasoning behind each rule live in edge-functions.ts:

@@ -108,7 +108,7 @@ export const setCloudAppAddressOp: Operation<
       ? null
       : (asked ?? (await effectiveOwnAddress(appId, choice, addressDeployment(ctx, config))));
     // A move onto an own address needs code that signs members in there,
-    // checked before the choice or the store changes (STA-392, APP-LIFE-341).
+    // checked before the choice or the map changes (STA-392, APP-LIFE-341).
     if (ownAddress && ownAddress !== app.ownAddress) {
       const readiness = await appReadiness(ctx, config, appId, () =>
         registry.deployedSource(appId),
