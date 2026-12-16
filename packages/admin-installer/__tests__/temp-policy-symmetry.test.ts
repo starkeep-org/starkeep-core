@@ -18,6 +18,7 @@ import {
   buildTempInstallDdlPolicy,
   buildTempInstallInfraPolicy,
   buildTempUninstallInfraPolicy,
+  buildTempEdgeAddressPolicy,
   buildTempInstallCloudDataServerPolicy,
   buildTempMoveObjectsPolicy,
   buildRuntimePolicy,
@@ -64,18 +65,15 @@ describe("temp/runtime policies are subsumed by their boundaries", () => {
     ).toEqual([]);
   });
 
-  // Step 6 of STA-409 grants the function calls in the bootstrap boundary.
-  it.fails(
-    "temp-install-infra and temp-uninstall-infra with the address map ⊆ install-infra boundary",
-    () => {
-      for (const policy of [
-        buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
-        buildTempUninstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
-      ]) {
-        expect(uncovered(policy, installInfraBoundaryStatements(STACK_PREFIX))).toEqual([]);
-      }
-    },
-  );
+  it("temp-install-infra, temp-uninstall-infra and the address write's policy with the address map ⊆ install-infra boundary", () => {
+    for (const policy of [
+      buildTempInstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
+      buildTempUninstallInfraPolicy(STACK_PREFIX, APP_ID, ACCOUNT_ID, REGION, "E1DIST"),
+      buildTempEdgeAddressPolicy(STACK_PREFIX, ACCOUNT_ID, "E1DIST"),
+    ]) {
+      expect(uncovered(policy, installInfraBoundaryStatements(STACK_PREFIX))).toEqual([]);
+    }
+  });
 
   it("temp-install-infra and temp-uninstall-infra with the address map name the deployment's two functions and its distribution", () => {
     for (const policy of [
