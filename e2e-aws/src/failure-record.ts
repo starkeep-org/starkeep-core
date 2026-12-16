@@ -11,6 +11,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach } from "vitest";
+import type { TeardownMode } from "./teardown-setting.js";
 
 /**
  * Whether a step failed the run, as an `afterEach` hook sees the step.
@@ -27,8 +28,8 @@ export function stepFailedRun(task: {
   return state === (task.fails ? "pass" : "fail");
 }
 
-/** What `STARKEEP_AWS_TEARDOWN` asks a passing run to tear down (`env.ts`). */
-export type TeardownSetting = "all" | "apps" | "none";
+/** What `STARKEEP_AWS_TEARDOWN` asks a passing run to tear down (`teardown-setting.ts`). */
+export type TeardownSetting = TeardownMode;
 
 /** The script that tears a passing run's stack down. */
 export type TeardownScript = "teardown-bootstrap.sh" | "teardown-cloud-data-server.sh";
