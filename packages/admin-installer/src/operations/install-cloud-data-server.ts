@@ -557,7 +557,12 @@ export const installCloudDataServerOp: Operation<
                     domain,
                   )
                 ) {
-                  throw new OperationError("REFUSED", edgeFullMessage(domain));
+                  throw new OperationError(
+                    "REFUSED",
+                    edgeFullMessage(
+                      "The update stopped before the deploy, and nothing was deployed.",
+                    ),
+                  );
                 }
                 carriedRecorded = rows !== undefined;
                 return rows;

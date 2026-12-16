@@ -199,3 +199,11 @@
 - Choice: the first, the coordinator's recommendation with 429 added to the stopping answers, because CloudFront answers 429 when it throttles, which says nothing about the route. An edge from before the route never held a move time, since move times arrived with it, so carrying nothing loses nothing.
 - Cost to reverse: low, one condition in `edgeMoves`.
 - Tags: cloud, upgrade
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: How do the four refusals of the edge's room carry the owner's F141 answer, when the writer's refusal can come after the registry recorded a change?
+- Alternatives: one helper, `edgeFullMessage(refused)`, whose first sentence each caller writes to say what stopped and what changed, followed by the same fixed text with the anticipated limit, the issues link and the workaround; one fixed message for all four, which would claim that nothing changed after the registry did.
+- Choice: the helper, because the shared text stays identical in all four while each first sentence stays true: the install and the address change say that nothing changed, the platform deploy that nothing was deployed, and the writer that the edge's address map was not updated.
+- Cost to reverse: low, one function and four call sites.
+- Tags: ux, edge

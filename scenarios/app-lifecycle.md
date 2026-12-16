@@ -3265,7 +3265,7 @@ Scenario: [APP-LIFE-384] A cloud operator whose cloud still holds the old own-ad
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for another web app cannot install one
-  # Intent: unclear F141
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > refuses an asked-for own address before anything deploys"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > refuses an app that follows the default or asks for the shared address, before anything deploys"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the edge's room for the web apps > refuses the deploy before it changes anything when the web apps leave no room for their moves"
@@ -3275,7 +3275,7 @@ Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for a
   Given the cloud answers on "cloud.example.com", and its edge holds no room for another web app
   When the cloud operator installs "dice", with or without choosing an address
   Then the install stops before it changes anything
-  And the install says "The cloud's edge has no room for dice: every web app takes room in the edge's 10 KB address map. Uninstall a web app to make room."
+  And the install says "dice was not installed, and nothing changed. The cloud's edge has no room for more web apps. This limit was anticipated. Contact the maintainer, or file an issue at https://github.com/starkeep-org/starkeep-core/issues, and the maintainers will resolve it. As a quick workaround, uninstall a web app."
   And every installed app keeps its address, and can still move between its own and the shared address
 ```
 

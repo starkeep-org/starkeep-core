@@ -4,7 +4,7 @@
  * the publish with its wait (`edge-address-publish.ts`).
  */
 import { deriveInstallerArns } from "../app-cli-config";
-import { addressRoomFits, noRoomMessage } from "../edge-address-map";
+import { addressRoomFits, edgeFullMessage } from "../edge-address-map";
 import {
   publishAddressMap,
   waitUntilDeployed,
@@ -54,9 +54,10 @@ export function refuseNoRoom(
   config: InstallerFileConfig,
   appIds: readonly string[],
   appId: string,
+  refused: string,
 ): void {
   if (!addressRoomFits([...appIds, appId], roomDomain(config))) {
-    throw new OperationError("REFUSED", noRoomMessage(appId));
+    throw new OperationError("REFUSED", edgeFullMessage(refused));
   }
 }
 

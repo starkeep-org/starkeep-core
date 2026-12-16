@@ -22,8 +22,10 @@ const ROUTER = "sktest-signed-out-redirect";
 /** Apps on their own addresses that leave no room for "dice" on its own. */
 const FULL = fullAddressRows("dice", "cloud.example.com");
 const NO_ROOM =
-  "The cloud's edge has no room for dice: every web app takes room in the edge's 10 KB address map. " +
-  "Uninstall a web app to make room.";
+  "dice did not move, and nothing changed. " +
+  "The cloud's edge has no room for more web apps. This limit was anticipated. " +
+  "Contact the maintainer, or file an issue at https://github.com/starkeep-org/starkeep-core/issues, " +
+  "and the maintainers will resolve it.\nAs a quick workaround, uninstall a web app.";
 const DOMAIN_STATUS = {
   name: "cloud.example.com",
   mode: "route53",

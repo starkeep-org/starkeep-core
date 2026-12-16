@@ -113,18 +113,15 @@ export function addressRoomFits(appIds: readonly string[], domain: string): bool
   return addressMapFits({ own, shared: [], moved }, domain);
 }
 
-/** The refusal of an install or a move that the room cannot hold (APP-LIFE-385). */
-export function noRoomMessage(appId: string): string {
+/**
+ * Every refusal of the edge's 10 KB room: the install, the address change,
+ * the platform deploy and the writer (F141, answered 2026-12-16). `refused`
+ * says what stopped and what changed.
+ */
+export function edgeFullMessage(refused: string): string {
   return (
-    `The cloud's edge has no room for ${appId}: every web app takes room in the edge's 10 KB address map. ` +
-    "Uninstall a web app to make room."
-  );
-}
-
-/** The refusal of a platform deploy whose web apps the room cannot hold. */
-export function edgeFullMessage(domain: string): string {
-  return (
-    `The cloud's edge has no room for its web apps${domain ? ` under ${domain}` : ""}: every web app takes room ` +
-    "in the edge's 10 KB address map. Nothing was deployed. Uninstall a web app, then run the update again."
+    `${refused} The cloud's edge has no room for more web apps. This limit was anticipated. ` +
+    "Contact the maintainer, or file an issue at https://github.com/starkeep-org/starkeep-core/issues, " +
+    "and the maintainers will resolve it.\nAs a quick workaround, uninstall a web app."
   );
 }

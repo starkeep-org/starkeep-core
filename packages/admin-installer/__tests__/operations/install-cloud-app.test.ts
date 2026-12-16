@@ -556,8 +556,10 @@ describe("installCloudAppOp with an own address (STA-95)", () => {
     const FULL = fullAddressRows("example-app", "cloud.example.com");
 
     const NO_ROOM =
-      "The cloud's edge has no room for example-app: every web app takes room in the edge's 10 KB address map. " +
-      "Uninstall a web app to make room.";
+      "example-app was not installed, and nothing changed. " +
+      "The cloud's edge has no room for more web apps. This limit was anticipated. " +
+      "Contact the maintainer, or file an issue at https://github.com/starkeep-org/starkeep-core/issues, " +
+      "and the maintainers will resolve it.\nAs a quick workaround, uninstall a web app.";
 
     it("refuses an asked-for own address before anything deploys", async () => {
       const { appDir, installs, commands, t } = setup({ config: ready, rows: FULL });

@@ -65,7 +65,7 @@ Rejected paid items, for the record: Lambda@Edge costs $0.60 per 1M requests and
 
 - A is chosen. A keeps every request at the edge, adds no service and no resource, and needs one nullable column (A140). B saves that column but splits one fact over two stores and adds deletions to every teardown path (requirement 9). C saves the column too, but makes the live function code a database, so a recreated function or a failed read loses every drain window silently. E puts a Lambda invocation on every cached build file, against the account's concurrency limit of ten. D, F and G bill.
 - The address map's encoding saves bytes: `var OWN=",dice,photos,",SHARED=",chess,",MOVED={"dice":1765900000};` as the first line of each function. An app on its own address costs its id's length plus 1 byte; a move in the last 30 days costs the id's length plus 14 bytes. The builder writes `OWN` only for an app whose recorded `own_address` equals `<appId>.<domain>` for the function's domain, so an entry that names another host still counts as no entry, as the store's equality check does today. Moves older than 30 days drop out at the next build. A cloud app id holds no comma (`CLOUD_APP_ID_RE` in `packages/admin-installer/src/iam.ts`), so the lookup `OWN.indexOf("," + id + ",") >= 0` cannot match a part of an id.
-- The cap: the router reaches 10,240 bytes first. Without the store lines the router holds about 6,880 bytes, so the map gets about 3,300 bytes: at least 23 apps when every id has 63 characters, and about 110 apps with 8-character ids, because every web app keeps room for a move (review 1, finding 5). The existing test that holds the router's rules under 9 KB stays, now on the code without the map, so the map keeps at least 1 KB whatever rules come later. F141 asks the owner to accept the cap and what happens at it.
+- The cap: the router reaches 10,240 bytes first. Without the store lines the router holds about 6,880 bytes, so the map gets about 3,300 bytes: at least 23 apps when every id has 63 characters, and about 110 apps with 8-character ids, because every web app keeps room for a move (review 1, finding 5). The existing test that holds the router's rules under 9 KB stays, now on the code without the map, so the map keeps at least 1 KB whatever rules come later. The owner accepted the cap and the refusal at it under F141 (option 1, 2026-12-16).
 
 ### Who writes the map, and how
 
@@ -223,7 +223,7 @@ Core keeps no system constraints document, so no listed corner condition applies
 ## Owner and architecture questions
 
 - F140, Provisional: may the update bill the store's removal? The count is now 2 calls, $0.002, per deployment.
-- F141, Provisional: the byte cap on own addresses and what an app beyond it gets.
+- F141, answered 2026-12-16 with option 1: the byte cap, and a refusal that names the anticipated limit, the maintainers and the workaround.
 - F142, Provisional: may the tester run one billed upgrade rehearsal, at most 20 store calls ($0.02)? The run itself waits for the answer, by the permission level "The operator approves before the agent acts".
 - A140, Provisional: the registry column for move times, filled once from the edge's answers.
 - A141, Merge-safe: the swap of the store's SDK client for `@aws-sdk/client-cloudfront`.

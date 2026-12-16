@@ -33,6 +33,7 @@ import { addressMapLine } from "./builtin-programs/edge-functions";
 import {
   AddressMapMissingError,
   FUNCTION_SIZE_LIMIT,
+  edgeFullMessage,
   buildAddressMap,
   nowInSeconds,
   replaceAddressMapLine,
@@ -104,10 +105,8 @@ export async function publishAddressMap(opts: {
         }
       }
       if (Buffer.byteLength(patched) > FUNCTION_SIZE_LIMIT) {
-        throw new Error(
-          `The cloud's edge has no room for its web apps: ${name} would pass ` +
-            "CloudFront's 10 KB limit. Uninstall a web app to make room.",
-        );
+        // CloudFront caps each function at 10 KB.
+        throw new Error(edgeFullMessage("The edge's address map was not updated."));
       }
       const described = (await opts.client.send(
         new DescribeFunctionCommand({ Name: name, Stage: "DEVELOPMENT" }),
