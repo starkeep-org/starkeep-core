@@ -201,7 +201,7 @@
 - Cost to reverse: low, one constant.
 - Tags: test-harness, ci
 
-### STA-398 · step 8 · 2026-12-16 · CI timeout fix
+### STA-398 · step 8 · 2026-12-16 — CI timeout fix
 
 - Question: Does the timeout fix 4ae8987c need a review before the merge gate?
 - Alternatives: order a review of the commit; exempt it as a small fix outside the review chain.
