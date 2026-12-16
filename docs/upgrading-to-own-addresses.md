@@ -69,7 +69,7 @@ An app follows the deployment's default unless you choose its address. To keep a
 starkeep update <app> --cloud --shared-address
 ```
 
-`--own-address` gives the app its own address again, and `--default-address` returns it to the default. Admin's cloud app menu offers "Turn on own address" and "Turn off own address". A move redeploys nothing. The command finishes once the cloud's edge nearest you serves the new address, usually within seconds. After 2 minutes it stops with a message, and the change still arrives.
+`--own-address` gives the app its own address again, and `--default-address` returns it to the default. Admin's cloud app menu offers "Turn on own address" and "Turn off own address". A move redeploys nothing. The command finishes once the cloud's edge nearest you serves the new address, usually within seconds. After 2 minutes it stops with a message, and the change still arrives. Members near other edge locations get the change on CloudFront's own schedule, which no test has measured.
 
 The edge keeps the list of web apps and their addresses in two CloudFront functions, which CloudFront limits to 10 KB each. Every web app takes room in the list, on its own address or on the shared one, and the installer keeps room for each app to move. The list fits at least 23 apps, even with the longest ids, and about 110 with 8-character ids. When it has no room, the install of another web app stops before it changes anything. The message says that this limit was anticipated, and asks you to contact the maintainer or file an issue at https://github.com/starkeep-org/starkeep-core/issues so the maintainers can resolve it. As a quick workaround, uninstall a web app.
 
@@ -87,5 +87,6 @@ Clouds that took the first release of own addresses kept the list of own address
 
 1. Run `starkeep update --all`, then `starkeep update --all --bootstrap` when the command says that a bootstrap update is pending. The bootstrap update lets app installs write the new list.
 2. The platform update reads each app's address from the cloud's database, and the time of each move from the last 30 days from the edge itself. It then deploys the edge with the list in its functions and deletes the store. The deletion makes two calls to the store's API, once per cloud.
+3. If the update stops because an app's address answered with a server error, fix the app or uninstall it, then run the update again.
 
 Every app keeps its address, and a member who moved an app's waiting changes within 30 days of its move can still move them. Until the platform update runs, installing a web app or moving an app between addresses stops with "This cloud predates the current own addresses. Update the platform first: starkeep update --all."

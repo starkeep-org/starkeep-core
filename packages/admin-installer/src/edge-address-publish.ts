@@ -167,7 +167,9 @@ export interface EdgeWait {
  * it with the version of the function's live code. A newer map that another
  * writer published meanwhile counts, because each writer records in the
  * registry first and builds the map from it. A failed request, or one that
- * takes more than 10 s, counts as not served yet.
+ * takes more than 10 s, counts as not served yet. Only the location nearest
+ * the installer answers; other locations follow on CloudFront's own schedule,
+ * which no run has measured (F144).
  */
 export async function waitUntilEdgeServes(
   target: { client: CloudFrontSender; stackPrefix: string; cloudfrontDomain: string },

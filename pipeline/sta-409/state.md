@@ -6,12 +6,12 @@
 - Ticket: STA-409
 - Size: normal
 - Order: 1
-- Step: 6 Fourth review, done 2026-12-16 (review-4.md on 6157a882: 7 fixed, 1 design finding, 1 declined)
-- Next: Step 7. First the coordinator routes design finding 8 of review-4.md (requirement 5 promises members the change within one minute, and the wait proves it only at the edge location nearest the cloud operator) to the requirements, as the recommended restatement, or to `owner-questions.md`. Then tier 3 standard, custom domain and extended on a fresh `sktest` stack from this head: the first address write shows whether both version paths answer in the `cloudfront-js-2.0` runtime, then the CloudTrail check for KeyValueStore events. F140 to F143 are answered. The release needs `starkeep update --all --bootstrap` (operator channel).
+- Step: 7 Test tiers and PR, started 2026-12-16 (ship-409): requirement 5 restated by F144's recommendation, F143 recorded in requirement 6
+- Next: ship-409 runs the unit and integration tiers, tier 3 standard, the custom-domain suite and tier 3 extended on a fresh `sktest` stack, then the CloudTrail check for KeyValueStore events, the marks, the local CI checks and the PR description. The release needs `starkeep update --all`, then `starkeep update --all --bootstrap` (operator channel).
 - Blocked by: —
 - PR: #296 (draft)
 - IDs: 380…389, F140…149, A140…149, Q131…135
-- Updated: 2026-12-16 18:35
+- Updated: 2026-12-16 23:15
 
 ## Request
 
