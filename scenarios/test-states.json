@@ -8880,11 +8880,23 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > a real Vitest run that --bail stops after a failing test is red, not inconclusive (TOOLS-360)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "3dd2e22a",
+    "date": "2026-12-16"
+  },
   "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > a real Vitest run whose worker a signal stopped reads as inconclusive (TOOLS-362)": {
     "status": "passing",
     "tier": "integration",
     "commit": "2ecd55a0",
     "date": "2026-12-15"
+  },
+  "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > a real Vitest run with a failing test writes its marks, logs a conclusive row and exits 1 (TOOLS-360)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "3dd2e22a",
+    "date": "2026-12-16"
   },
   "packages/cli/__tests__/integration/scenario-marks-runners.test.ts › real runners > names a real Vitest file that imports a missing module (TOOLS-365)": {
     "status": "passing",
