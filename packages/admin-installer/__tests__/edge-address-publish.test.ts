@@ -170,6 +170,29 @@ describe("waiting for the edge", () => {
     expect(sleeps).toEqual([2_000, 2_000]);
   });
 
+  it("abandons a request that hangs and counts it as not served yet, so the wait stays bounded", async () => {
+    const cf = new FakeCloudFront();
+    let hangs = 2; // One round of the two requests.
+    sleeps.length = 0;
+    await waitUntilEdgeServes(
+      { client: cf, stackPrefix: "sk1", cloudfrontDomain: CF_NAME },
+      {
+        sleep,
+        requestTimeoutMs: 10,
+        fetch: (async (url: string, init?: RequestInit) => {
+          if (hangs-- > 0) {
+            // Settles only when the wait aborts the request.
+            return new Promise<Response>((_, reject) =>
+              init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+            );
+          }
+          return cf.edgeFetch(url);
+        }) as typeof fetch,
+      },
+    );
+    expect(sleeps).toEqual([2_000]);
+  });
+
   it("follows a newer map that another writer published meanwhile", async () => {
     const cf = new FakeCloudFront();
     cf.edgeLag = 1;
