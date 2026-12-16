@@ -11,8 +11,9 @@ import {
   FUNCTION_SIZE_LIMIT,
   addressMapFits,
   buildAddressMap,
+  addressRoomFits,
+  edgeFullMessage,
   noRoomMessage,
-  ownAddressFits,
   replaceAddressMapLine,
 } from "../src/edge-address-map";
 import type { OwnAddressRow } from "../src/registry";
@@ -88,43 +89,60 @@ describe("the live code's first line", () => {
   });
 });
 
-describe("the room for own addresses (F141, APP-LIFE-385)", () => {
+describe("the room for web apps (F141, APP-LIFE-385)", () => {
   const long = (i: number) => `${String(i).padStart(2, "0")}${"a".repeat(61)}`;
   const host = (id: string) => `${id}.${DOMAIN}`;
+  /** As many 63-character ids as the room holds under `domain`. */
+  const fill = (domain: string) => {
+    const ids: string[] = [];
+    while (addressRoomFits([...ids, long(ids.length)], domain)) ids.push(long(ids.length));
+    return ids;
+  };
 
-  it("fits 23 apps with 63-character ids that all moved this month", () => {
-    const rows = Array.from({ length: 22 }, (_, i) => row(long(i), host(long(i)), NOW - DAY));
-    expect(ownAddressFits(rows, long(22), host(long(22)), NOW)).toBe(true);
-  });
-
-  it("stops at the byte cap, not at a count", () => {
-    const rows: OwnAddressRow[] = [];
-    let i = 0;
-    while (ownAddressFits(rows, long(i), host(long(i)), NOW)) {
-      rows.push(row(long(i), host(long(i)), NOW));
-      i++;
-    }
-    const map = buildAddressMap(rows, DOMAIN, NOW);
-    expect(addressMapFits(map, DOMAIN)).toBe(true);
-    const router = edgeRouterFunctionCode(map, { ownAddressDomain: DOMAIN });
-    expect(Buffer.byteLength(router)).toBeLessThanOrEqual(FUNCTION_SIZE_LIMIT);
+  it("holds 23 apps with 63-character ids", () => {
     expect(
-      addressMapFits(
-        buildAddressMap([...rows, row(long(i), host(long(i)), NOW)], DOMAIN, NOW),
+      addressRoomFits(
+        Array.from({ length: 23 }, (_, i) => long(i)),
         DOMAIN,
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
-  it("counts an app already on its own address once", () => {
-    const rows = [row("dice", host("dice"))];
-    expect(ownAddressFits(rows, "dice", host("dice"), NOW)).toBe(true);
+  it("keeps room for every map the apps can reach: on either address, each moved now", () => {
+    const ids = fill(DOMAIN);
+    for (const own of [true, false]) {
+      const rows = ids.map((id) => row(id, own ? host(id) : null, NOW));
+      const map = buildAddressMap(rows, DOMAIN, NOW);
+      expect(addressMapFits(map, DOMAIN)).toBe(true);
+      const router = edgeRouterFunctionCode(map, { ownAddressDomain: DOMAIN });
+      expect(Buffer.byteLength(router)).toBeLessThanOrEqual(FUNCTION_SIZE_LIMIT);
+    }
+    expect(addressRoomFits([...ids, long(ids.length)], DOMAIN)).toBe(false);
+  });
+
+  it("counts the domain, which the functions carry", () => {
+    const ids = fill("");
+    expect(addressRoomFits(ids, "")).toBe(true);
+    expect(addressRoomFits(ids, `${"d".repeat(200)}.example.com`)).toBe(false);
+  });
+
+  it("counts an app id once", () => {
+    const ids = fill(DOMAIN);
+    expect(addressRoomFits([...ids, ids[0]!], DOMAIN)).toBe(true);
   });
 
   it("names the reason in words the cloud operator acts on", () => {
     expect(noRoomMessage("dice")).toBe(
-      "dice stays on the shared address: the cloud's edge has no room for another own address. " +
-        "Move an app to the shared address or uninstall one to make room.",
+      "The cloud's edge has no room for dice: every web app takes room in the edge's 10 KB address map. " +
+        "Uninstall a web app to make room.",
+    );
+    expect(edgeFullMessage("cloud.example.com")).toBe(
+      "The cloud's edge has no room for its web apps under cloud.example.com: every web app takes room " +
+        "in the edge's 10 KB address map. Nothing was deployed. Uninstall a web app, then run the update again.",
+    );
+    expect(edgeFullMessage("")).toBe(
+      "The cloud's edge has no room for its web apps: every web app takes room " +
+        "in the edge's 10 KB address map. Nothing was deployed. Uninstall a web app, then run the update again.",
     );
   });
 });

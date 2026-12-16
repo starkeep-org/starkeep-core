@@ -36,7 +36,6 @@
  */
 import { ownAddressOf } from "./builtin-programs/edge-functions";
 import { checkDomainPointsAt, ownAddressDomain, type CustomDomainStatus } from "./custom-domain";
-import { noRoomMessage } from "./edge-address-map";
 import { readinessMessages, type OwnAddressReadiness } from "./own-address-readiness";
 
 /** The cloud operator's choice; null leaves the app on the deployment's default. */
@@ -211,10 +210,10 @@ interface SyncDecision {
  * `hiddenBy` names the records that hide an own address (APP-LIFE-300,
  * APP-LIFE-301). An app that would move onto a hidden address answers on the
  * shared address instead, and `hidden` names it, so the update can fail with
- * the record to remove. `fits` says whether the edge's map has room for the
- * app's own address (F141); an app that has none stays on the shared address,
- * and `keptShared` says why (APP-LIFE-385). Only a move looks either up: an
- * app already on its address keeps it, as an install would.
+ * the record to remove. Only a move looks it up: an app already on its
+ * address keeps it, as an install would. The edge's map always has room for
+ * a move, because the platform deploy before the sync checked that every web
+ * app fits with one (F141, APP-LIFE-385).
  */
 export async function syncAllAddresses(opts: {
   appIds: readonly string[];
@@ -231,8 +230,6 @@ export async function syncAllAddresses(opts: {
    * (STA-392). Without it, every app counts as ready.
    */
   readiness?: (appId: string) => Promise<OwnAddressReadiness>;
-  /** Whether the edge's map has room for the app's own address. Without it, every app fits. */
-  fits?: (appId: string, host: string) => Promise<boolean>;
 }): Promise<SyncedAddresses> {
   const result: SyncedAddresses = {
     moves: [],
@@ -285,9 +282,6 @@ export async function syncAllAddresses(opts: {
         }
         const records = await lookup;
         if (records.length > 0) return { to: null, hidden: { host, records } };
-      }
-      if (opts.fits && !(await opts.fits(appId, host))) {
-        return { to: null, keptShared: noRoomMessage(appId) };
       }
       return { to: host };
     };

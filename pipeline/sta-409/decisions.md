@@ -183,3 +183,11 @@
 - Choice: the first, because it depends on no release of the deployed code: the app ids come from the registry in whichever layout it holds (`recorded-apps.ts`), the edge read is a free HTTPS request, and the windows survive a first install that stops before the upgrade, a deploy that fails after deleting the store, and a rerun. The registry's conditional write keeps the later time, so a second read or record changes nothing.
 - Cost to reverse: low, one config field and two functions in `install-cloud-data-server.ts`.
 - Tags: cloud, upgrade, migration
+
+### STA-409 · step 4 · 2026-12-16
+
+- Question: How does every path that grows the edge's address map stay under the 10 KB cap, when the room check covered only a move onto an own address (finding 5 of review 1)?
+- Alternatives: keep room for every web app's entry and a move at the one step that adds a web app, its install, and check the same room before every platform deploy under the deploy's domain, so that no move, domain removal or sync after a deploy can overflow; check each path where it grows the map, which leaves a domain removal's moves to fail after the deploy; drop the oldest moves from the map when it runs full, which loses drain windows.
+- Choice: the first, because a shared entry costs the same bytes as an own one, so the old fallback to the shared address saved no room, and the reserve turns every later step into one that always fits. The cost is the room: about 110 apps with 8-character ids in place of about 360, and still at least 23 with 63-character ids. An install beyond the room stops before it changes anything, whatever address it asks for, and F141's text now says so. The address change keeps the same check as a guard for a registry from before the reserve. The sync's own room check goes, since the deploy's check covers it.
+- Cost to reverse: low, one function in `edge-address-map.ts` and its three callers.
+- Tags: edge, cost, ux

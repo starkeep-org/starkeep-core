@@ -4,6 +4,7 @@
  * the publish with its wait (`edge-address-publish.ts`).
  */
 import { deriveInstallerArns } from "../app-cli-config";
+import { addressRoomFits, noRoomMessage } from "../edge-address-map";
 import {
   publishAddressMap,
   waitUntilDeployed,
@@ -41,6 +42,29 @@ export const NO_OWN_ADDRESSES_REFUSAL =
  */
 export function refuseStoreEdge(config: InstallerFileConfig): void {
   if (ownAddressEdge(config) === "store") throw new OperationError("REFUSED", STORE_EDGE_REFUSAL);
+}
+
+/**
+ * Refuse a write that would leave the web apps `appIds` without room in the
+ * edge's map, before anything changes (F141, APP-LIFE-385). The functions
+ * carry the domain the edge serves, so the check counts the longer of the
+ * domain the operator chose and the one the last install attached.
+ */
+export function refuseNoRoom(
+  config: InstallerFileConfig,
+  appIds: readonly string[],
+  appId: string,
+): void {
+  if (!addressRoomFits([...appIds, appId], roomDomain(config))) {
+    throw new OperationError("REFUSED", noRoomMessage(appId));
+  }
+}
+
+/** The longest domain the edge's functions carry before or after the next deploy. */
+export function roomDomain(config: InstallerFileConfig): string {
+  const chosen = config.customDomain ?? "";
+  const attached = config.customDomainStatus?.name ?? "";
+  return chosen.length >= attached.length ? chosen : attached;
 }
 
 /** The installed web apps' addresses and moves, from the registry or a test's override. */

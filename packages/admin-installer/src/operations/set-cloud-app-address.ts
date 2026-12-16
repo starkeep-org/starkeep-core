@@ -13,7 +13,6 @@
  * Each member signs in once more on the new address, since a browser keeps
  * cookies per host.
  */
-import { noRoomMessage, ownAddressFits } from "../edge-address-map";
 import { effectiveOwnAddress, type AddressChoice } from "../own-address-sync";
 import { createDsqlRegistry } from "../registry";
 import type { Operation } from "./context";
@@ -29,6 +28,7 @@ import {
   NO_OWN_ADDRESSES_REFUSAL,
   ownAddressEdge,
   ownAddressRowsOf,
+  refuseNoRoom,
   publishOwnAddresses,
   refuseStoreEdge,
 } from "./edge-addresses";
@@ -128,15 +128,15 @@ export const setCloudAppAddressOp: Operation<
       }
     }
     if (ownAddress) await refuseHiddenOwnAddress(ctx, config, ownAddress, credentials);
-    // The edge's functions hold at most 10 KB, so the map may have no room
-    // for another own address (F141, APP-LIFE-385).
+    // The edge's functions hold at most 10 KB, and a move takes room for 30
+    // days (F141, APP-LIFE-385).
     const rows = ownAddressRowsOf(ctx, registry);
-    if (ownAddress && ownAddress !== app.ownAddress) {
-      if (!ownAddressFits(await rows(), appId, ownAddress)) {
-        if (choice === "own") throw new OperationError("REFUSED", noRoomMessage(appId));
-        emit({ type: "progress", message: noRoomMessage(appId) });
-        ownAddress = null;
-      }
+    if (ownAddress !== app.ownAddress) {
+      refuseNoRoom(
+        config,
+        (await rows()).map((r) => r.appId),
+        appId,
+      );
     }
     // The registry goes first, and the map comes from it: a platform update
     // publishes the record even when the publish below fails.

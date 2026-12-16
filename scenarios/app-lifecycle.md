@@ -3264,18 +3264,19 @@ Scenario: [APP-LIFE-384] A cloud operator whose cloud still holds the old own-ad
 
 ```gherkin
 @cloud
-Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for another own address finds a newly installed app on the shared address
+Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for another web app cannot install one
   # Intent: unclear F141
-  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > installs an app that follows the default on the shared address, and says why"
-  # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses a move to an own address when the edge's map has no room, and changes nothing"
-  # Test: packages/admin-installer/__tests__/edge-address-map.test.ts › "the room for own addresses (F141, APP-LIFE-385) > fits 23 apps with 63-character ids that all moved this month"
-  # Result: passing since 2026-12-16 (unit, 07f49fa5)
-  # Note: The edge keeps the address map inside its functions, which CloudFront caps at 10 KB (STA-409). The room depends on the apps' id lengths: at least 23 apps when every id has 63 characters, about 360 with 8-character ids.
-  Given the cloud answers on "cloud.example.com", and its edge holds no room for another own address
-  When the cloud operator installs "dice" without choosing an address
-  Then the install finishes, and "dice" answers on the shared address
-  And the install says "dice stays on the shared address: the cloud's edge has no room for another own address. Move an app to the shared address or uninstall one to make room."
-  And a move of "dice" to its own address stops with the same reason
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > refuses an asked-for own address before anything deploys"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > refuses an app that follows the default or asks for the shared address, before anything deploys"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the edge's room for the web apps > refuses the deploy before it changes anything when the web apps leave no room for their moves"
+  # Test: packages/admin-installer/__tests__/edge-address-map.test.ts › "the room for web apps (F141, APP-LIFE-385) > keeps room for every map the apps can reach: on either address, each moved now"
+  # Result: not run yet
+  # Note: The edge keeps the address map inside its functions, which CloudFront caps at 10 KB (STA-409). Every web app takes room on either address, and keeps room for a move, so a later move or platform update never runs out. The room holds at least 23 apps when every id has 63 characters, and about 110 with 8-character ids.
+  Given the cloud answers on "cloud.example.com", and its edge holds no room for another web app
+  When the cloud operator installs "dice", with or without choosing an address
+  Then the install stops before it changes anything
+  And the install says "The cloud's edge has no room for dice: every web app takes room in the edge's 10 KB address map. Uninstall a web app to make room."
+  And every installed app keeps its address, and can still move between its own and the shared address
 ```
 
 ```gherkin

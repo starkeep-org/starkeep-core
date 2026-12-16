@@ -15,7 +15,10 @@
  * path reads or writes a CloudFront KeyValueStore, whose every API call bills.
  *
  * CloudFront caps a function at 10 KB, so the map takes the room the rules
- * leave (F141). An app that would not fit stays on the shared address.
+ * leave (F141). Every installed web app keeps room for its entry and for a
+ * move (`addressRoomFits`), so no move, address change or platform update
+ * runs out of room; an install beyond the room stops before it changes
+ * anything.
  */
 import {
   ADDRESS_MAP_MARKER,
@@ -94,26 +97,34 @@ export function addressMapFits(map: AddressMap, domain: string): boolean {
   );
 }
 
-/** The reason an app stays on the shared address when the map is full (APP-LIFE-385). */
+/** A move time with as many digits as any the edge compares until 2286. */
+const LATEST_MOVE = 9_999_999_999;
+
+/**
+ * Whether the edge has room for the web apps `appIds` under `domain` in every
+ * map they can reach: each app on either address and each moved in the last
+ * 30 days, the largest case. Every entry costs the same on either list, so a
+ * map that this check admits stays under the cap after any move or address
+ * change (F141, APP-LIFE-385).
+ */
+export function addressRoomFits(appIds: readonly string[], domain: string): boolean {
+  const own = [...new Set(appIds)].sort();
+  const moved = Object.fromEntries(own.map((id) => [id, LATEST_MOVE]));
+  return addressMapFits({ own, shared: [], moved }, domain);
+}
+
+/** The refusal of an install or a move that the room cannot hold (APP-LIFE-385). */
 export function noRoomMessage(appId: string): string {
   return (
-    `${appId} stays on the shared address: the cloud's edge has no room for another own address. ` +
-    "Move an app to the shared address or uninstall one to make room."
+    `The cloud's edge has no room for ${appId}: every web app takes room in the edge's 10 KB address map. ` +
+    "Uninstall a web app to make room."
   );
 }
 
-/**
- * Whether the edge has room for `appId` on its own address `host`, beside the
- * apps in `rows`. The check counts a move for the app, the larger case.
- */
-export function ownAddressFits(
-  rows: readonly OwnAddressRow[],
-  appId: string,
-  host: string,
-  now: number = nowInSeconds(),
-): boolean {
-  const domain = host.slice(appId.length + 1);
-  const others = rows.filter((r) => r.appId !== appId);
-  const map = buildAddressMap([...others, { appId, ownAddress: host, movedAt: now }], domain, now);
-  return addressMapFits(map, domain);
+/** The refusal of a platform deploy whose web apps the room cannot hold. */
+export function edgeFullMessage(domain: string): string {
+  return (
+    `The cloud's edge has no room for its web apps${domain ? ` under ${domain}` : ""}: every web app takes room ` +
+    "in the edge's 10 KB address map. Nothing was deployed. Uninstall a web app, then run the update again."
+  );
 }

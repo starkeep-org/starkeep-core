@@ -21,6 +21,9 @@ const STORE = "arn:aws:cloudfront::123456789012:key-value-store/abc";
 const ROUTER = "sktest-signed-out-redirect";
 /** Apps on their own addresses that leave no room for "dice" on its own. */
 const FULL = fullAddressRows("dice", "cloud.example.com");
+const NO_ROOM =
+  "The cloud's edge has no room for dice: every web app takes room in the edge's 10 KB address map. " +
+  "Uninstall a web app to make room.";
 const DOMAIN_STATUS = {
   name: "cloud.example.com",
   mode: "route53",
@@ -260,22 +263,21 @@ describe("setCloudAppAddressOp", () => {
     const { t, cf, recorded } = setup({ others: FULL });
     const move = setCloudAppAddressOp(t.ctx, { appId: "dice", address: "own" }, t.emit);
     await expect(move).rejects.toEqual(withCode("REFUSED"));
-    await expect(move).rejects.toThrow(
-      "dice stays on the shared address: the cloud's edge has no room for another own address. " +
-        "Move an app to the shared address or uninstall one to make room.",
-    );
+    await expect(move).rejects.toThrow(NO_ROOM);
     expect(cf.calls).toEqual([]);
     expect(recorded).toEqual({});
   });
 
-  it("keeps an app on the shared address when it returns to the default and the map has no room, and says why", async () => {
-    const { t, recorded } = setup({ app: { addressChoice: "shared" }, others: FULL });
-    const result = await setCloudAppAddressOp(t.ctx, { appId: "dice", address: "default" }, t.emit);
-    expect(result.ownAddress).toBeNull();
-    expect(recorded).toEqual({ choice: null, ownAddress: null });
-    expect(t.progress()).toContain(
-      "dice stays on the shared address: the cloud's edge has no room for another own address.",
-    );
+  it("refuses a move to the shared address too when the map has no room, since a move takes room", async () => {
+    const { t, cf, recorded } = setup({
+      app: { ownAddress: "dice.cloud.example.com" },
+      others: FULL,
+    });
+    const move = setCloudAppAddressOp(t.ctx, { appId: "dice", address: "shared" }, t.emit);
+    await expect(move).rejects.toEqual(withCode("REFUSED"));
+    await expect(move).rejects.toThrow(NO_ROOM);
+    expect(cf.calls).toEqual([]);
+    expect(recorded).toEqual({});
   });
 
   it("refuses an app without a web app in the cloud, and closes the registry", async () => {
