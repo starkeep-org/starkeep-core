@@ -229,8 +229,13 @@ function plan(tier, args) {
     command: `${spec.cloud ? `${cloudPrefix(spec)} ` : ""}${shellJoin(logged)}`,
     // Vitest writes one report per package, each in the package's own folder.
     findReports: () => findReports(ROOT, `${name}.json`),
-    // The marker reporter writes a status file beside each Vitest report.
-    statusFiles: () => findReports(ROOT, `${name}.json${STATUS_SUFFIX}`),
+    // The marker reporter writes a status file beside each Vitest report, which sits in its
+    // package's folder.
+    statusFiles: () =>
+      findReports(ROOT, `${name}.json${STATUS_SUFFIX}`).map((file) => ({
+        file,
+        where: relative(ROOT, dirname(dirname(file))) || ".",
+      })),
     clear: () => {
       for (const old of findReports(ROOT, `${name}.json`)) rmSync(old);
       for (const old of findReports(ROOT, `${name}.json${STATUS_SUFFIX}`)) rmSync(old);
@@ -359,9 +364,8 @@ function browserPlan(args, reportDir) {
     findReports: () => steps.filter((s) => s.report && existsSync(s.report)).map((s) => s.report),
     statusFiles: () =>
       steps
-        .filter((s) => s.runner === "vitest")
-        .map((s) => `${s.report}${STATUS_SUFFIX}`)
-        .filter((f) => existsSync(f)),
+        .filter((s) => s.runner === "vitest" && existsSync(`${s.report}${STATUS_SUFFIX}`))
+        .map((s) => ({ file: `${s.report}${STATUS_SUFFIX}`, where: s.logged })),
     clear: () => {
       if (!existsSync(reportDir)) return;
       for (const f of readdirSync(reportDir))
@@ -499,11 +503,9 @@ function writeRecord(tier, record) {
 // signals }. A file without `endedAt` names a run that stopped before its end.
 const STATUS_SUFFIX = ".status.json";
 
-// Why a Vitest run's status file makes the run inconclusive, or null.
-function statusCause(file) {
-  const report = file.slice(0, -STATUS_SUFFIX.length);
-  const dir = dirname(dirname(report));
-  const where = dir === ROOT ? relative(ROOT, report) : relative(ROOT, dir);
+// Why a Vitest run's status file makes the run inconclusive, or null. `where` names the run:
+// its package, or the part that wrote the report.
+function statusCause({ file, where }) {
   let status;
   try {
     status = JSON.parse(readFileSync(file, "utf8"));
@@ -1461,7 +1463,9 @@ async function main() {
 
   // Saved reports of the tool's own runs keep their status files beside them.
   if (!running)
-    statusFiles = reports.map((r) => `${r}${STATUS_SUFFIX}`).filter((f) => existsSync(f));
+    statusFiles = reports
+      .filter((r) => existsSync(`${r}${STATUS_SUFFIX}`))
+      .map((r) => ({ file: `${r}${STATUS_SUFFIX}`, where: relative(ROOT, r) }));
   const { results, files, interrupted, loadFailures, fileErrors } = reports.length
     ? readReports(reports)
     : { results: new Map(), files: new Set(), interrupted: [], loadFailures: [], fileErrors: [] };
