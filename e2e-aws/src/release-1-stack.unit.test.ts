@@ -258,6 +258,11 @@ describe("the preparation of a stack on release 1", () => {
       }),
     ).rejects.toThrow(release1Refusal);
 
+    // The one real read asks for the prefix's bootstrap stack.
+    expect(cloudFormation.send).toHaveBeenCalledTimes(1);
+    expect((cloudFormation.send.mock.calls[0]![0] as { input: unknown }).input).toEqual({
+      StackName: `${PREFIX}-bootstrap`,
+    });
     expect(calls).toEqual([`load ${release1}`, `bootstrap ${PREFIX} ${REGION}`]);
     expect(existsSync(lockFile())).toBe(false);
   });
