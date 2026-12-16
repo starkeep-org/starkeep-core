@@ -54,8 +54,9 @@
 //         of 1 with no failing test, a test file that failed to load or failed after its
 //         tests ran, or a test line of this branch without a result
 //   2     a refusal before any test runs, such as an unknown argument
-//   3     an inconclusive run: a part wrote no report, the command exited above 1, a signal
-//         stopped a test worker, or a runner stopped before its end
+//   3     an inconclusive run: a part wrote no report or one the tool cannot read, the
+//         command exited above 1, a signal stopped a test worker, or a runner stopped
+//         before its end
 //   130   SIGINT stopped the tool, which stopped its runner first and logged the run
 //   143   SIGTERM did the same
 // --dry-run keeps the status and writes nothing. --inconclusive exits 0.
@@ -591,7 +592,12 @@ export function readReports(paths) {
     results.set(key, { status, expected: failsAsMarked, message, ...detail });
   };
   for (const p of paths) {
-    const data = JSON.parse(readFileSync(p, "utf8"));
+    let data;
+    try {
+      data = JSON.parse(readFileSync(p, "utf8"));
+    } catch (error) {
+      throw new Error(`the report ${relative(ROOT, p)} cannot be read: ${error.message}`);
+    }
     if (data.testResults) {
       for (const file of data.testResults) {
         const path = relative(ROOT, file.name);
@@ -1466,9 +1472,24 @@ async function main() {
     statusFiles = reports
       .filter((r) => existsSync(`${r}${STATUS_SUFFIX}`))
       .map((r) => ({ file: `${r}${STATUS_SUFFIX}`, where: relative(ROOT, r) }));
-  const { results, files, interrupted, loadFailures, fileErrors } = reports.length
-    ? readReports(reports)
-    : { results: new Map(), files: new Set(), interrupted: [], loadFailures: [], fileErrors: [] };
+  // A report that cannot be read, such as half a report that a stopped runner left, makes
+  // the tool's own run inconclusive, and a person's inconclusive verdict still logs. Other
+  // saved reports that cannot be read are refused.
+  let read = {
+    results: new Map(),
+    files: new Set(),
+    interrupted: [],
+    loadFailures: [],
+    fileErrors: [],
+  };
+  let unreadable = null;
+  try {
+    if (reports.length) read = readReports(reports);
+  } catch (error) {
+    if (!running && !args.inconclusive) throw error;
+    unreadable = error.message;
+  }
+  const { results, files, interrupted, loadFailures, fileErrors } = read;
   const counts = { pass: 0, fail: 0, skip: 0 };
   for (const r of results.values()) counts[r.status]++;
   const today = localDate();
@@ -1486,6 +1507,7 @@ async function main() {
   // An inconclusive run changes no mark, not even for the parts that did report: a mark
   // names a conclusive run.
   const causes = [];
+  if (unreadable) causes.push(unreadable);
   if (running && reports.length === 0) causes.push("the run wrote no report");
   else if (silent.length) causes.push(`${silent.join(", ")} wrote no report`);
   if (runStatus > 1) causes.push(`the command exited ${runStatus}`);
