@@ -74,7 +74,11 @@ export interface Account {
   certificates: { CertificateArn: string; DomainName: string; Tags: Record<string, string> }[];
   buckets: string[];
   /** Objects in an unversioned bucket. A bucket with none lists as empty. */
-  objects: { bucket: string; key: string }[];
+  objects: { bucket: string; key: string; body?: string }[];
+  /** CloudFront functions, each with the ARNs of the KeyValueStores it reads. */
+  cloudFrontFunctions: { Name: string; keyValueStores: string[] }[];
+  /** CloudFront KeyValueStores. */
+  keyValueStores: { Name: string; ARN: string }[];
   ssmParameters: string[];
   curReports: string[];
   /** AWS Backup plans, each with its selections. */
@@ -136,6 +140,8 @@ export function emptyAccount(): Account {
     certificates: [],
     buckets: [],
     objects: [],
+    cloudFrontFunctions: [],
+    keyValueStores: [],
     ssmParameters: [],
     curReports: [],
     backupPlans: [],
@@ -281,6 +287,8 @@ export function identifiersOf(a: Account): string[] {
     ...a.apis.flatMap((x) => [x.ApiId, x.Name]),
     ...a.dsqlClusters.map((c) => c.identifier),
     ...a.distributions.map((d) => d.Id),
+    ...a.cloudFrontFunctions.map((f) => f.Name),
+    ...a.keyValueStores.map((k) => k.Name),
     ...a.certificates.map((c) => c.CertificateArn),
     ...a.buckets,
     ...a.ssmParameters,
@@ -512,8 +520,23 @@ switch (service + " " + op) {
   case "cloudfront list-origin-access-controls": out({ OriginAccessControlList: { Items: [] } });
   case "cloudfront list-cache-policies": out({ CachePolicyList: { Items: [] } });
   case "cloudfront list-response-headers-policies": out({ ResponseHeadersPolicyList: { Items: [] } });
-  case "cloudfront describe-function": fail("NoSuchFunctionExists", "The function does not exist");
-  case "cloudfront describe-key-value-store": fail("EntityNotFound", "The key value store does not exist");
+  case "cloudfront describe-function": {
+    const f = st.cloudFrontFunctions.find((x) => x.Name === opt("--name"));
+    if (!f) fail("NoSuchFunctionExists", "The function does not exist");
+    const arns = f.keyValueStores;
+    out({ ETag: "E1", FunctionSummary: { Name: f.Name, FunctionConfig: { Comment: "", Runtime: "cloudfront-js-2.0",
+      ...(arns.length ? { KeyValueStoreAssociations: { Quantity: arns.length,
+        Items: arns.map((a) => ({ KeyValueStoreARN: a })) } } : {}) } } });
+  }
+  case "cloudfront delete-function":
+    remove(st.cloudFrontFunctions, (x) => x.Name === opt("--name"), "Function");
+  case "cloudfront describe-key-value-store": {
+    const k = st.keyValueStores.find((x) => x.Name === opt("--name"));
+    if (!k) fail("EntityNotFound", "The key value store does not exist");
+    out({ ETag: "K1", KeyValueStore: { Name: k.Name, ARN: k.ARN } });
+  }
+  case "cloudfront delete-key-value-store":
+    remove(st.keyValueStores, (x) => x.Name === opt("--name"), "Key value store");
 
   case "acm list-certificates":
     out({ CertificateSummaryList: st.certificates.map((c) => ({ CertificateArn: c.CertificateArn })) });
@@ -535,7 +558,7 @@ switch (service + " " + op) {
     out(held.length ? { Versions: held.map((o) => ({ Key: o.key, VersionId: "null" })) } : {});
   }
   case "s3api list-objects-v2": {
-    const held = st.objects.filter((o) => o.bucket === opt("--bucket"));
+    const held = st.objects.filter((o) => o.bucket === opt("--bucket") && o.key.startsWith(opt("--prefix") || ""));
     out(held.length ? { Contents: held.map((o) => ({ Key: o.key })) } : {});
   }
   case "s3api delete-objects": {
@@ -543,6 +566,13 @@ switch (service + " " + op) {
     const keys = new Set(payload.Objects.map((o) => o.Key));
     st.objects = st.objects.filter((o) => o.bucket !== opt("--bucket") || !keys.has(o.key));
     fs.writeFileSync(statePath, JSON.stringify(st));
+    out({});
+  }
+  case "s3api get-object": {
+    if (!st.buckets.includes(opt("--bucket"))) fail("NoSuchBucket", "The specified bucket does not exist");
+    const o = st.objects.find((x) => x.bucket === opt("--bucket") && x.key === opt("--key"));
+    if (!o) fail("NoSuchKey", "The specified key does not exist.");
+    fs.writeFileSync(args[args.length - 1], o.body || "");
     out({});
   }
   case "s3api delete-bucket-policy": out({});

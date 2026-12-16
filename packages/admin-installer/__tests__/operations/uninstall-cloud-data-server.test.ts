@@ -32,11 +32,13 @@ function setup(config: Record<string, unknown>, driveFails = false, backups = fa
 }
 
 describe("uninstallCloudDataServerOp", () => {
-  it("uninstalls Drive, then the cloud data server, and clears the domain fields", async () => {
+  it("uninstalls Drive, then the cloud data server, and clears the domain and edge fields", async () => {
     const { dir, calls, t } = setup({
       ...INSTALLED_CONFIG,
       customDomain: "a.example.com",
       cloudfrontDomain: "d1.cloudfront.net",
+      distributionId: "E1DIST",
+      ownAddressStoreArn: "arn:aws:cloudfront::123456789012:key-value-store/abc",
     });
     await expect(uninstallCloudDataServerOp(t.ctx, { confirm: true }, t.emit)).resolves.toEqual({
       uninstalled: true,
@@ -46,6 +48,9 @@ describe("uninstallCloudDataServerOp", () => {
     const after = readConfigIn(dir);
     expect(after.customDomain).toBeUndefined();
     expect(after.cloudfrontDomain).toBeUndefined();
+    // CLOUD-SETUP-381: the destroy took the old store with the stack.
+    expect(after.ownAddressStoreArn).toBeUndefined();
+    expect(after.distributionId).toBeUndefined();
     expect(after.stackPrefix).toBe("sktest");
   });
 

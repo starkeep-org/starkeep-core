@@ -200,12 +200,97 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     ]) {
       expect(output).toContain(`Function: ${fn} not found, skipping.`);
     }
-    expect(output).toContain("Key value store: sktest-own-addresses not found, skipping.");
     expect(output).toContain("Response headers policy sktest-frame-options: not found, skipping.");
+  });
+
+  describe("the old own-address store (STA-409, CLOUD-SETUP-381)", () => {
+    const STORE_ARN = "arn:aws:cloudfront::123456789012:key-value-store/abc123";
+    const storeCalls = (calls: string[]) => calls.filter((c) => c.includes("key-value-store"));
+    /** The target's two map functions, reading the store when `reads` holds. */
+    const withFunctions = (reads: boolean) => {
+      const account = mergeAccounts(live, target);
+      account.cloudFrontFunctions.push(
+        ...["sktest-signed-out-redirect", "sktest-app-asset-host"].map((Name) => ({
+          Name,
+          keyValueStores: reads ? [STORE_ARN] : [],
+        })),
+      );
+      if (reads) account.keyValueStores.push({ Name: "sktest-own-addresses", ARN: STORE_ARN });
+      return account;
+    };
+
+    it("deletes the store that the functions still read, after the functions", () => {
+      const { status, output, account, calls } = run(["--force"], withFunctions(true));
+      expect(status, output).toBe(0);
+      expect(output).toContain("Key value store: deleted sktest-own-addresses.");
+      expect(account.keyValueStores).toEqual([]);
+      expect(account.cloudFrontFunctions).toEqual([]);
+      expect(storeCalls(calls)).toEqual([
+        expect.stringContaining("cloudfront describe-key-value-store --name sktest-own-addresses"),
+        expect.stringContaining("cloudfront delete-key-value-store --name sktest-own-addresses"),
+      ]);
+      const functionDeletes = calls.flatMap((c, n) =>
+        c.startsWith("cloudfront delete-function") ? [n] : [],
+      );
+      const lastFunctionDelete = Math.max(...functionDeletes);
+      expect(lastFunctionDelete).toBeLessThan(
+        calls.findIndex((c) => c.startsWith("cloudfront delete-key-value-store")),
+      );
+    });
+
+    it("makes no store call for a stack whose functions read no store, since every call bills", () => {
+      const { status, output, calls } = run(["--force"], withFunctions(false));
+      expect(status, output).toBe(0);
+      expect(output).toContain("Key value store: sktest-own-addresses not held, skipping.");
+      expect(storeCalls(calls)).toEqual([]);
+    });
+
+    it("makes no store call when the functions and the Pulumi state are gone", () => {
+      const { status, calls } = run(["--force"]);
+      expect(status).toBe(0);
+      expect(storeCalls(calls)).toEqual([]);
+    });
+
+    it("finds the store through the Pulumi state on a rerun after the functions went", () => {
+      const account = mergeAccounts(live, target);
+      account.keyValueStores.push({ Name: "sktest-own-addresses", ARN: STORE_ARN });
+      account.objects.push({
+        bucket: `sktest-pulumi-state-123456789012-${REGION}`,
+        key: ".pulumi/stacks/sktest-cloud-data-server.json",
+        body: JSON.stringify({
+          checkpoint: {
+            latest: {
+              resources: [
+                { type: "aws:cloudfront/keyValueStore:KeyValueStore", id: "sktest-own-addresses" },
+              ],
+            },
+          },
+        }),
+      });
+      const { status, output, account: after } = run(["--force"], account);
+      expect(status, output).toBe(0);
+      expect(output).toContain("Key value store: deleted sktest-own-addresses.");
+      expect(after.keyValueStores).toEqual([]);
+    });
+
+    it("reports a failed read of the Pulumi state rather than skipping the store", () => {
+      const account = mergeAccounts(live, target);
+      account.errors.push({
+        match: "s3api get-object",
+        error: "An error occurred (AccessDenied) when calling the GetObject operation: denied",
+      });
+      const { status, output } = run(["--force"], account);
+      expect(status, output).toBe(1);
+      expect(output).toContain("key value store lookup in the Pulumi state");
+    });
   });
 
   it("reports a failed lookup of the own-address store rather than skipping it", () => {
     const account = mergeAccounts(live, target);
+    account.cloudFrontFunctions.push({
+      Name: "sktest-signed-out-redirect",
+      keyValueStores: ["arn:aws:cloudfront::123456789012:key-value-store/abc123"],
+    });
     account.errors.push({
       match: "cloudfront describe-key-value-store",
       error:
