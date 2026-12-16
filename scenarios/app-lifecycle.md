@@ -3233,7 +3233,10 @@ Scenario: [APP-LIFE-317] A member who opens a moved app's old address more than 
 @cloud
 Scenario: [APP-LIFE-383] A member whose app moved shortly before the platform update that removes the old own-address store still moves the waiting changes
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the drain on an old own address inside the window, with the own address's cookies"
   # Result: no test yet
+  # Coverage: partial. The browser's move of the waiting changes across the update waits for the F142 rehearsal.
   # Note: The 30 days count from the move, not from the update (APP-LIFE-317). CLOUD-SETUP-380 covers the update itself.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
   And the cloud operator moved the app to another address 10 days ago
@@ -3247,6 +3250,8 @@ Scenario: [APP-LIFE-383] A member whose app moved shortly before the platform up
 @cloud
 Scenario: [APP-LIFE-384] A cloud operator whose cloud still holds the old own-address store is told to update the platform before installing a web app or moving one
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > refuses a web app on a cloud that still holds the old own-address store, before anything deploys"
+  # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses on a cloud that still holds the old own-address store, before any change"
   # Result: no test yet
   # Note: The old store is the CloudFront key value store of CLOUD-SETUP-380. A newer starkeep keeps the address map in the edge's code, which the platform update brings, so an install before the update would record an address that the edge never learns.
   Given the cloud's AWS account holds the key value store "sk1-own-addresses", because the cloud's last platform update predates the change of own addresses
@@ -3260,6 +3265,9 @@ Scenario: [APP-LIFE-384] A cloud operator whose cloud still holds the old own-ad
 @cloud
 Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for another own address finds a newly installed app on the shared address
   # Intent: unclear F141
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > installs an app that follows the default on the shared address, and says why"
+  # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses a move to an own address when the edge's map has no room, and changes nothing"
+  # Test: packages/admin-installer/__tests__/edge-address-map.test.ts › "the room for own addresses (F141, APP-LIFE-385) > fits 23 apps with 63-character ids that all moved this month"
   # Result: no test yet
   # Note: The edge keeps the address map inside its functions, which CloudFront caps at 10 KB (STA-409). The room depends on the apps' id lengths: at least 23 apps when every id has 63 characters, about 360 with 8-character ids.
   Given the cloud answers on "cloud.example.com", and its edge holds no room for another own address
@@ -3291,7 +3299,7 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses after a domain setup, and keeps chosen ones"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps a site-only app on the shared address, and moves one that dropped its compute there (SITES-039)"
-  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps every app's entry when DNS cannot answer, and names the apps"
+  # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps every app's address when DNS cannot answer, and names the apps"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > decides on the choice recorded when it writes, not when it started"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps an app off an own address that a record hides, and names it, while the others move (APP-LIFE-301)"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > records nothing and moves nothing when every app already answers where it should"

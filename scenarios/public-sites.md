@@ -421,7 +421,7 @@ Scenario Outline: [SITES-012] A site disappears when the cloud operator uninstal
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > empties the app's files and compute even when the stored manifest declares neither"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > empties the site's files on removing a site-only app's web app alone"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes the site again when the web app alone goes after a failed removal and a reinstall"
-  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "the web app's address (STA-95) > removes the site and the entry when the web app alone goes and the store refuses its first call"
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "the web app's address (STA-95, STA-409) > removes the site and drops the app from the map when the web app alone goes and CloudFront refuses its first call"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > hands the bundle deletion an opener that assumes install-infra once per hop on each call"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > hands the site deletion an opener that assumes install-infra once per hop on each call"
   # Test: packages/admin-installer/__tests__/static-assets.test.ts › "deleting the app's served files while IAM propagates the temp policy (STA-312) > removes the build files and the site on a new session when S3 refuses the first one"
