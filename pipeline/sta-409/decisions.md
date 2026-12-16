@@ -207,3 +207,11 @@
 - Choice: the helper, because the shared text stays identical in all four while each first sentence stays true: the install and the address change say that nothing changed, the platform deploy that nothing was deployed, and the writer that the edge's address map was not updated.
 - Cost to reverse: low, one function and four call sites.
 - Tags: ux, edge
+
+### STA-409 · step 6 · 2026-12-16
+
+- Question: Does the tier-3 check of CLOUD-SETUP-382 also read the stack's resources for a KeyValueStore, as the plan's scenario table says, or only the two functions' associations (commit 3bde4abc)?
+- Alternatives: describe the two functions and expect no store association, and rely on the unit test "declares no KeyValueStore, and names the distribution whose functions carry the map" in `cloudfront-distribution.test.ts` for the program; add a read of the stack's Pulumi state from the state bucket, which needs a new harness helper; list the account's stores, which bills every call.
+- Choice: the first. A fresh install's state holds only what the program declares, and the unit test already shows the program declares no store, so a state read would repeat that test against a copy of its own input. The function check reads the deployed result, which the unit test cannot, and a function that reads a store needs an association (the program on main declared `keyValueStoreAssociations` on both functions).
+- Cost to reverse: low, one tier-3 step and a harness helper.
+- Tags: test, cost

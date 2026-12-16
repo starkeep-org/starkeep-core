@@ -6,12 +6,12 @@
 - Ticket: STA-409
 - Size: normal
 - Order: 1
-- Step: 6 Second review, done 2026-12-16 (review-2.md: 5 fixed, 1 design finding; review 1 findings 1 to 5 resolved)
-- Next: Reviewer C reviews Reviewer B's commits (5f3e6bc0 to 38d5d52a), and the implementer handles design finding 1 of review-2.md (a store-holding cloud whose edge predates the address route cannot finish the update). Then the test tiers by plan step 10: tier 3 standard, custom domain and extended on a fresh `sktest` stack on a head that holds 3bde4abc (the new CLOUD-SETUP-382 check), the CloudTrail check for KeyValueStore events, and the publish-to-`Deployed` delay for assumption 9. The F142 rehearsal runs only after the owner approves it. F140 and F141 stay Provisional. The release needs `starkeep update --all --bootstrap` (operator channel).
+- Step: 6 Third review, done 2026-12-16 (review-3.md: 1 fixed, 1 design finding; review 2's fixes and the implementer's 8d19f892 and ae31ad6c checked)
+- Next: Step 7. First the coordinator routes design finding 1 of review-3.md (an edge without the address route still stops the update on a persistent 5xx from an app, and the old route reads a failed store read as no window) to the implementer, or to `owner-questions.md` as a Provisional question. Then the test tiers by plan step 10: tier 3 standard, custom domain and extended on a fresh `sktest` stack on a head that holds 3bde4abc (the CLOUD-SETUP-382 check), the CloudTrail check for KeyValueStore events, and the publish-to-`Deployed` delay for assumption 9. The F142 rehearsal runs only after the owner approves it. F141 is answered; F140 and F142 stay Provisional. The release needs `starkeep update --all --bootstrap` (operator channel).
 - Blocked by: —
 - PR: #296 (draft)
 - IDs: 380…389, F140…149, A140…149, Q131…135
-- Updated: 2026-12-16 14:40
+- Updated: 2026-12-16 15:10
 
 ## Request
 
