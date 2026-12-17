@@ -2404,6 +2404,12 @@
     "commit": "a775f2a0",
     "date": "2026-12-04"
   },
+  "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > keeps the address map in the edge functions, which read no key value store (CLOUD-SETUP-382)": {
+    "status": "passing",
+    "tier": "aws-custom-domain",
+    "commit": "8f517e5f",
+    "date": "2026-12-17"
+  },
   "e2e-aws-custom-domain/src/custom-domain.test.ts › custom domains on a dedicated, delegated test zone > an app on its own address > moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)": {
     "status": "passing",
     "tier": "aws-custom-domain",
@@ -2735,11 +2741,10 @@
     "date": "2026-12-07"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops compute removes the Lambda and keeps the site": {
-    "status": "failing",
+    "status": "passing",
     "tier": "aws",
-    "commit": "e6633c62",
-    "date": "2026-12-16",
-    "message": "Error: cli-install-app probe-site --app-dir /tmp/starkeep-probe-site-u1gVXR exited with code 1"
+    "commit": "8f517e5f",
+    "date": "2026-12-17"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops the site takes it down": {
     "status": "passing",
