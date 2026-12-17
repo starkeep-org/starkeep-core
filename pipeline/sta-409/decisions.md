@@ -239,3 +239,15 @@
 - Choice: F144, Provisional, recommending the restatement. The finding narrows a promise to members, so the owner sees it, and section "Step 6: Second and third reviews" of the coordinator skill ends the review loop with an owner question. The shipper applies the recommended restatement to requirement 5 and the docs.
 - Cost to reverse: Low. Option 2 adds one constant and one wait to the writer.
 - Tags: process, owner-question
+
+### STA-409 · step 7 · 2026-12-17 — no review for three commits after review 4
+
+- Question: Do f96cef86, e6633c62 and b037e8a2, which landed after review 4, need a fifth review?
+- Alternatives: order a short review of the three commits; exempt each by section "Reviews: judgment over ritual" of the coordinator skill.
+- Choice: exempt each. f96cef86 changes documents and one code comment only, applying F144's recommended restatement, and changes no logic. e6633c62 changes three test expectations that failed on f96cef86 and pass in the full integration tier on e6633c62 (277/0), which the second bullet covers. b037e8a2 holds only run records, scenario marks and state.
+- Cost to reverse: low, one short review.
+- Tags: process, review
+
+- Review exemption: f96cef866aaf — documents and one code comment only, no logic changed; by the first bullet's judgment that documentation changes need no review
+- Review exemption: e6633c62e404 — a small test fix outside the review chain: the three tests failed before the fix on f96cef86 and the full integration tier passes after it (277/0); second bullet
+- Review exemption: b037e8a24c70 — run records, scenario marks and state only; no code or test changed; by the first bullet's judgment that non-logic changes need no review
