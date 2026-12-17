@@ -3237,7 +3237,7 @@ Scenario: [APP-LIFE-383] A member whose app moved shortly before the platform up
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > keeps the open drain windows through a first install that stops before the registry's upgrade, and records them at the second (APP-LIFE-383)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the drain on an old own address inside the window, with the own address's cookies"
   # Result: passing since 2026-12-16 (unit, 07f49fa5)
-  # Coverage: partial. The browser's move of the waiting changes across the update waits for the F142 rehearsal.
+  # Coverage: partial. The F142 rehearsal on 2026-12-16 (run log, manual row on c962a513) checked by hand that the edge kept the moved app's drain window, 30 days from the move, on all three hosts after the update. No test moves a browser's waiting changes across the update.
   # Note: The 30 days count from the move, not from the update (APP-LIFE-317). CLOUD-SETUP-380 covers the update itself.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
   And the cloud operator moved the app to another address 10 days ago

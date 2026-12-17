@@ -2735,10 +2735,11 @@
     "date": "2026-12-07"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops compute removes the Lambda and keeps the site": {
-    "status": "passing",
+    "status": "failing",
     "tier": "aws",
-    "commit": "02d781d4",
-    "date": "2026-12-10"
+    "commit": "e6633c62",
+    "date": "2026-12-16",
+    "message": "Error: cli-install-app probe-site --app-dir /tmp/starkeep-probe-site-u1gVXR exited with code 1"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a reinstall whose manifest drops the site takes it down": {
     "status": "passing",
