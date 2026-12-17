@@ -259,3 +259,4 @@
 - Choice: leave them to the hosted run. The branch changes no file under `specs/exchange-round/` and no file under `example-app/`, and the example app builds from published packages, so none of the three jobs reads a changed file. Every other job ran locally on 8f517e5f and passed: tier 1 (changeset status, format, scenarios, icons, the vendor check, lint and typecheck), unit 6812/0/0, integration 1179/0/0, browser 387/0/1 (Chromium and Firefox) and tier 2 45/0/0.
 - Cost to reverse: low, three runs.
 - Tags: process, ci
+- Review exemption: 3632a0ec6f51 — run records, scenario marks, test states, state and one decision entry only; no code or test changed; by the first bullet's judgment that non-logic changes need no review
