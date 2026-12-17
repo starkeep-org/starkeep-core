@@ -2,6 +2,10 @@
 
 ## Needs an answer
 
+## Proceeding on a recommendation
+
+## Answered
+
 ### F144. May the one-minute promise of requirement 5 rest on the edge location nearest the cloud operator? — STA-409, Provisional
 
 Problem: A member far from the cloud operator may reach an edge location that still serves the old address map after the operator's install, move or update reports success, and no run has measured how long other locations take. Review 4 found the gap (`review-4.md`, section "For the user", finding 8).
@@ -13,11 +17,7 @@ Requirement 5 promises members the change within one minute of the command's suc
 - Recommendation: Option 1, because the nearest-edge check already proves the publish took effect, a fixed delay adds a minute to every write without proving anything about other locations, and the old store gave no stronger promise.
 - Scope: Provisional. Option 2 adds one constant and one wait to the writer before merge.
 
-Answer:
-
-## Proceeding on a recommendation
-
-## Answered
+Answer: "F144 option 1" (owner, 2026-12-17, in chat to the coordinator)
 
 ### A140. May the registry gain a nullable column for each app's last move, filled once from the edge's answers during the upgrade? — STA-409, Provisional
 

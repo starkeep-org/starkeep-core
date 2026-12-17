@@ -7,7 +7,7 @@
 - Size: normal
 - Order: 1
 - Step: 7 Test tiers and PR, done 2026-12-17 (ship-409b): on 8f517e5f tier 3 standard 180/0/32 on the warm `sktest` stack (after one run inconclusive on a sleeping machine), custom domain 41/0/0, tier 3 extended 182/0/30 with teardown, 0 KeyValueStore events in CloudTrail, local CI checks green; `sktest` torn down
-- Next: Step 8, the merge gate. F144 (Provisional) awaits the owner's answer. Evidence: `~/projects/starkeep/coord/evidence-sta-409-s7b/results.md`. The release needs `starkeep update --all`, then `starkeep update --all --bootstrap` (operator channel).
+- Next: Step 8, the merge gate. Every owner question is answered (F144 option 1, 2026-12-17, no code change). Evidence: `~/projects/starkeep/coord/evidence-sta-409-s7b/results.md`. The release needs `starkeep update --all`, then `starkeep update --all --bootstrap` (operator channel).
 - Blocked by: —
 - PR: #296 (draft)
 - IDs: 380…389, F140…149, A140…149, Q131…135
