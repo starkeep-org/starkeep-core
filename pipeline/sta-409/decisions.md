@@ -251,3 +251,11 @@
 - Review exemption: f96cef866aaf — documents and one code comment only, no logic changed; by the first bullet's judgment that documentation changes need no review
 - Review exemption: e6633c62e404 — a small test fix outside the review chain: the three tests failed before the fix on f96cef86 and the full integration tier passes after it (277/0); second bullet
 - Review exemption: b037e8a24c70 — run records, scenario marks and state only; no code or test changed; by the first bullet's judgment that non-logic changes need no review
+
+### STA-409 · step 7 · 2026-12-17 — local CI checks without the exchange-round model and the example-app jobs
+
+- Question: Must the shipper's local CI checks on the final commit include the CI jobs `exchange-round-model`, `example-tier-2` and `example-copied-out`?
+- Alternatives: run all three locally, which needs a downloaded `tla2tools.jar` and a separate example-app install; leave them to the hosted run of the merge gate.
+- Choice: leave them to the hosted run. The branch changes no file under `specs/exchange-round/` and no file under `example-app/`, and the example app builds from published packages, so none of the three jobs reads a changed file. Every other job ran locally on 8f517e5f and passed: tier 1 (changeset status, format, scenarios, icons, the vendor check, lint and typecheck), unit 6812/0/0, integration 1179/0/0, browser 387/0/1 (Chromium and Firefox) and tier 2 45/0/0.
+- Cost to reverse: low, three runs.
+- Tags: process, ci
