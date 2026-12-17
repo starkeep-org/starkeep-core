@@ -6,12 +6,12 @@
 - Ticket: STA-409
 - Size: normal
 - Order: 1
-- Step: 7 Test tiers and PR, started 2026-12-16 (ship-409): requirement 5 restated by F144's recommendation, F143 recorded in requirement 6
-- Next: ship-409 runs the unit and integration tiers, tier 3 standard, the custom-domain suite and tier 3 extended on a fresh `sktest` stack, then the CloudTrail check for KeyValueStore events, the marks, the local CI checks and the PR description. The release needs `starkeep update --all`, then `starkeep update --all --bootstrap` (operator channel).
+- Step: 7 Test tiers and PR, stopped 2026-12-17 (ship-409): unit and integration green on e6633c62; tier 3 standard run 1 failed SITES-021 on a Pulumi state 403, runs 2 and 3 inconclusive on machine memory (swap full); custom domain and extended not run
+- Next: Once the machine has free memory, a shipper reruns tier 3 standard on the warm `sktest` stack, then the custom-domain suite and tier 3 extended, the CloudTrail check from that run's start, the marks, the local CI checks on the final commit, and the PR description's test lines. Evidence so far: `~/projects/starkeep/coord/evidence-sta-409-s7/results.md`. The release needs `starkeep update --all`, then `starkeep update --all --bootstrap` (operator channel).
 - Blocked by: —
 - PR: #296 (draft)
 - IDs: 380…389, F140…149, A140…149, Q131…135
-- Updated: 2026-12-16 23:15
+- Updated: 2026-12-17 02:58
 
 ## Request
 
