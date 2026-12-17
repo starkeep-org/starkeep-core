@@ -2,8 +2,6 @@
 
 ## Needs an answer
 
-## Proceeding on a recommendation
-
 ### F144. May the one-minute promise of requirement 5 rest on the edge location nearest the cloud operator? — STA-409, Provisional
 
 Problem: A member far from the cloud operator may reach an edge location that still serves the old address map after the operator's install, move or update reports success, and no run has measured how long other locations take. Review 4 found the gap (`review-4.md`, section "For the user", finding 8).
@@ -16,6 +14,8 @@ Requirement 5 promises members the change within one minute of the command's suc
 - Scope: Provisional. Option 2 adds one constant and one wait to the writer before merge.
 
 Answer:
+
+## Proceeding on a recommendation
 
 ## Answered
 
