@@ -85,6 +85,8 @@ import {
   SETTINGS_TYPE_ID,
   OTHER_TYPE_ID,
   DEPLOYMENT_SETTINGS_ROUTE,
+  PUSH_TICKET_ROUTE,
+  MAX_TICKET_CHANNELS,
   AUTH_CONFIG_ROUTE,
   MOBILE_KEYS_ROUTE,
   BROWSER_KEYS_ROUTE,
@@ -102,6 +104,7 @@ import {
   fileUrlLifetime,
   FILE_URL_MAX_LIFETIME_SECONDS,
 } from "@starkeep/protocol-primitives";
+import { issueTicket, pushConfig, pushSettings, requestedChannels } from "./push-ticket.js";
 import type {
   Category,
   DataRecord,
@@ -400,7 +403,8 @@ const PLATFORM_CATEGORY = typeCategory(SETTINGS_TYPE_ID);
  * host's sync calls, and nothing else. A stolen device can then sync, which its
  * key already allowed, but cannot delete records through the record routes.
  *
- * That is health, the deployment's settings, the exchange and the file routes
+ * That is health, the deployment's settings, the exchange, its notice ticket
+ * and the file routes
  * the object-storage adapter calls, plus a read-only view of the cloud's
  * records, which Drive's UI shows beside the local view through the local data
  * server, and the owner's public-share routes, so a person can publish a
@@ -419,6 +423,8 @@ export function deviceMayCall(method: string, subPath: string): boolean {
   if (method === "GET" && subPath === "/health") return true;
   if (method === "GET" && subPath === DEPLOYMENT_SETTINGS_ROUTE) return true;
   if (method === "POST" && subPath === "/sync/exchange") return true;
+  // A notice ticket (STA-353): the channels a device may sync, nothing more.
+  if (method === "POST" && subPath === PUSH_TICKET_ROUTE) return true;
   if (method === "POST" && UPLOAD_WRITE_ROUTES.has(subPath)) return true;
   if (method === "GET" && /^\/files\/.+\/(presign|stat)$/.test(subPath)) return true;
   if (method === "HEAD" && /^\/files\/.+$/.test(subPath)) return true;
@@ -790,6 +796,33 @@ async function loadAppHmacSecret(appId: string): Promise<string | null> {
     if (err instanceof ParameterNotFound) return null;
     throw err;
   }
+}
+
+/**
+ * Why a signed-in device may not sync on `appId`'s channel, or null when it
+ * may (STA-353, plan section "D4"). The device branch's gate asks it for the
+ * path's app, and the notice ticket route asks it for each channel a computer
+ * requests, so one check decides both: a check added here narrows the ticket
+ * with no second change (R18).
+ *
+ * Today the check is that the cloud holds the app: its HMAC credential,
+ * which a mobile-only registration also holds. SSM errors other than "not
+ * found" propagate.
+ */
+async function deviceChannelRefusal(
+  claims: { sub: string },
+  appId: string,
+): Promise<string | null> {
+  void claims;
+  return (await loadAppHmacSecret(appId)) ? null : `Unknown app: ${appId}`;
+}
+
+/** Whether an AWS error is a throttle, which a caller may retry. */
+function isThrottled(err: unknown): boolean {
+  const name = (err as { name?: string } | null)?.name ?? "";
+  return /Throttl|TooManyRequests|RequestLimitExceeded|Rate exceeded/i.test(
+    `${name} ${(err as Error | null)?.message ?? ""}`,
+  );
 }
 
 // Freshness window for the signed timestamp (skew-tolerant). Mirrors
@@ -3281,10 +3314,16 @@ async function admitBrowserKey(req: {
   accountId: string;
   toClose: Array<() => Promise<void>>;
 }): Promise<
-  { userId: string; key: BrowserKeyRecord; channel: string } | { status: number; message: string }
+  | { userId: string; key: BrowserKeyRecord; channel: string; exp: number }
+  | { status: number; message: string }
 > {
-  if (req.method !== "POST" || req.subPath !== "/sync/exchange") {
-    return { status: 403, message: "A browser key signs sync exchanges only" };
+  // The exchange, and its notice ticket (STA-353). The signature covers the
+  // sub-path, so a signed exchange cannot become a ticket request.
+  if (
+    req.method !== "POST" ||
+    (req.subPath !== "/sync/exchange" && req.subPath !== PUSH_TICKET_ROUTE)
+  ) {
+    return { status: 403, message: "A browser key signs sync exchanges and notice tickets only" };
   }
   if (!cameThroughCloudFront(req.headers)) {
     return {
@@ -3361,7 +3400,7 @@ async function admitBrowserKey(req: {
     // A missed touch only shortens the key's idle clock by an hour.
     console.warn("[browser-key] renewing the key's idle clock failed:", err);
   }
-  return { userId: claims.sub, key, channel };
+  return { userId: claims.sub, key, channel, exp: claims.exp };
 }
 
 /**
@@ -3892,6 +3931,11 @@ async function handleEvent(
     /** The browser key an offline copy's exchange signed with; its app's grants apply. */
     let browserKey: BrowserKeyRecord | null = null;
     /**
+     * When the credential the request presented ends, epoch seconds, on the
+     * device, mobile and browser branches. A notice ticket never outlives it.
+     */
+    let credentialExp: number | null = null;
+    /**
      * The user the request acts for: the token's `sub`. Null only for the
      * app-scoped health check, which needs no token.
      */
@@ -3980,6 +4024,7 @@ async function handleEvent(
         return clientErr("This account has no data library on this cloud", 403);
       }
       subjectUserId = claims.sub;
+      credentialExp = claims.exp;
       mobileKey = record;
     } else if (browserKeyId !== undefined) {
       // A browser's offline copy of an app (STA-95). The session cookie says
@@ -4005,6 +4050,7 @@ async function handleEvent(
       });
       if ("status" in refusal) return clientErr(refusal.message, refusal.status);
       subjectUserId = refusal.userId;
+      credentialExp = refusal.exp;
       browserKey = refusal.key;
       appId = refusal.channel;
     } else if (signedInDevice) {
@@ -4026,9 +4072,8 @@ async function handleEvent(
       }
       // A device acts only as an installed app, so a typo'd or uninstalled
       // appId is rejected before any role assumption.
-      if (!(await loadAppHmacSecret(appId))) {
-        return clientErr(`Unknown app: ${appId}`, 401);
-      }
+      const channelRefusal = await deviceChannelRefusal(claims, appId);
+      if (channelRefusal) return clientErr(channelRefusal, 401);
       // One device client serves desktops and phones alike, so a signed-in
       // device holds the desktop's scope: Drive and every cloud-installed app,
       // through the sync routes alone.
@@ -4044,6 +4089,7 @@ async function handleEvent(
         return clientErr("This account has no data library on this cloud", 403);
       }
       subjectUserId = claims.sub;
+      credentialExp = claims.exp;
     } else {
       const hmacSecret = await loadAppHmacSecret(appId);
       if (!hmacSecret) {
@@ -4124,11 +4170,80 @@ async function handleEvent(
     if (method === "GET" && subPath === DEPLOYMENT_SETTINGS_ROUTE) {
       if (appId !== DRIVE_APP_ID) return clientErr("Not found", 404);
       try {
-        return ok({ settings: (await readDeploymentSettingsParameter()) ?? null });
+        // The notice block comes from the deployed infrastructure, never from
+        // the operator's settings document, so a settings save cannot remove
+        // it (STA-353, R4). A cloud that cannot send notices offers none.
+        const push = pushConfig();
+        return ok({
+          settings: (await readDeploymentSettingsParameter()) ?? null,
+          ...(push ? { push: pushSettings(push) } : {}),
+        });
       } catch (err) {
         console.error("[settings] reading the deployment's settings failed:", err);
         return clientErr("The deployment's settings are unreadable", 503);
       }
+    }
+
+    // POST /apps/{appId}/push/ticket — a device's notice ticket (STA-353,
+    // plan section "D4"). Answered after the branch's own admission, which
+    // refuses a ticket exactly as it refuses an exchange (R17), and before any
+    // app role is assumed: the route reads only SSM and the environment.
+    //
+    // - A computer names the channels it syncs; the ticket keeps those the
+    //   device branch's per-channel check admits (R18, ACCESS-411).
+    // - A phone app's ticket names Drive's channel and the attested app's,
+    //   while the cloud still holds the app (ACCESS-412, ACCESS-421).
+    // - A browser copy's ticket names Drive's channel and the key's app
+    //   (ACCESS-413).
+    //
+    // A cloud that sends no notices answers 404, as a cloud from before
+    // notices does, so a device has one fallback: its timer.
+    if (method === "POST" && subPath === PUSH_TICKET_ROUTE) {
+      const push = pushConfig();
+      if (!push) return clientErr("Not found", 404);
+      if (credentialExp === null || subjectUserId === null) {
+        return clientErr("Notice tickets are for devices", 403);
+      }
+      const subject = { sub: subjectUserId };
+      let channels: string[];
+      try {
+        if (mobileKey) {
+          channels = [DRIVE_APP_ID];
+          if (
+            mobileKey.appId !== DRIVE_APP_ID &&
+            (await deviceChannelRefusal(subject, mobileKey.appId)) === null
+          ) {
+            channels.push(mobileKey.appId);
+          }
+        } else if (browserKey) {
+          channels = [...new Set([DRIVE_APP_ID, browserKey.appId])];
+        } else {
+          const requested = requestedChannels(bodyBytes);
+          if (requested === null) {
+            return clientErr(
+              'The body names the channels to listen to as { "channels": [...] }',
+              400,
+            );
+          }
+          channels = [];
+          for (const channel of requested) {
+            if (channels.length >= MAX_TICKET_CHANNELS) break;
+            if ((await deviceChannelRefusal(subject, channel)) === null) channels.push(channel);
+          }
+        }
+      } catch (err) {
+        if (!isThrottled(err)) throw err;
+        console.warn("[push-ticket] the channel check was throttled:", err);
+        const busy = clientErr("The cloud is busy; ask again shortly", 503);
+        return { ...busy, headers: { ...busy.headers, "Retry-After": "5" } };
+      }
+      const outcome = issueTicket(push, {
+        libraryId: subjectUserId,
+        channels,
+        credentialExp,
+        nowSeconds: Math.floor(Date.now() / 1000),
+      });
+      return outcome.ok ? ok(outcome.answer) : clientErr(outcome.message, outcome.status);
     }
 
     const accountId = getAccountId(context.invokedFunctionArn);

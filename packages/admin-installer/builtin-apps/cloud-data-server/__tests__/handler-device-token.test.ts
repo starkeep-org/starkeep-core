@@ -329,6 +329,26 @@ describe("a device token, beyond the sync routes", () => {
 });
 
 describe("deviceMayCall", () => {
+  it("asks for a notice ticket, and nothing else under that path (ACCESS-082)", () => {
+    expect(deviceMayCall("POST", "/push/ticket")).toBe(true);
+    expect(deviceMayCall("GET", "/push/ticket")).toBe(false);
+    expect(deviceMayCall("POST", "/push/ticket/extra")).toBe(false);
+    expect(deviceMayCall("POST", "/push")).toBe(false);
+  });
+
+  it("refuses every route beyond sync, notices, uploads, settings, reads and public links (ACCESS-082)", () => {
+    for (const [method, subPath] of [
+      ["POST", "/data/records"],
+      ["DELETE", "/data/records/abc"],
+      ["PUT", "/app-data/rows/x"],
+      ["POST", "/browser/keys"],
+      ["POST", "/jobs/run"],
+      ["GET", "/vault"],
+    ] as const) {
+      expect(deviceMayCall(method, subPath), `${method} ${subPath}`).toBe(false);
+    }
+  });
+
   it("lets a device read the deployment's settings, and nothing else under that path", () => {
     expect(deviceMayCall("GET", "/deployment/settings")).toBe(true);
     expect(deviceMayCall("PUT", "/deployment/settings")).toBe(false);
