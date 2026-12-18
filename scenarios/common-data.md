@@ -1786,6 +1786,9 @@ Scenario Outline: [SHARED-440] A member who opens a photo's, PDF's or video's fi
 @local @cloud
 Scenario Outline: [SHARED-441] A member who opens the file link of a web page or a drawing sees no script in the file run
   # Intent: confirmed
+  # Test: packages/protocol-primitives/__tests__/file-response-headers.test.ts › "fileResponseSecurityHeaders > sandboxes a page, a drawing, a PDF, an image and a missing or unknown type (SHARED-441)"
+  # Test: apps/local-data-server/__tests__/integration/file-response-headers.test.ts › "GET /data/files/:token — security headers > sends nosniff and a sandbox with a file stored as text/html (SHARED-441)"
+  # Test: apps/local-data-server/__tests__/integration/file-response-headers.test.ts › "GET /data/files/:token — security headers > sends nosniff and a sandbox with a file stored as image/svg+xml (SHARED-441)"
   # Result: no test yet
   # Note: An app may store a file of any type, and a web page or a drawing can carry script. The browser still shows the file's content, without its script.
   Given an app stored "<file>", which holds a script

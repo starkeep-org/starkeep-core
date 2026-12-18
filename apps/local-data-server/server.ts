@@ -92,6 +92,7 @@ import {
   type AccessGrants,
 } from "../../packages/protocol-primitives/src/access/grants.js";
 import { deserializeHLC } from "../../packages/protocol-primitives/src/hlc/index.js";
+import { fileResponseSecurityHeaders } from "../../packages/protocol-primitives/src/file-response/index.js";
 import {
   dataRecordObjectKey,
   appSyncableObjectKey,
@@ -3147,8 +3148,13 @@ async function main() {
         // ones: a <video> element reads it from the first response to decide
         // whether seeking is possible at all, and without it the browser
         // disables the scrub bar even though ranges would have worked.
+        //
+        // The security headers keep a stored page's or drawing's script from
+        // running on this address when a member opens the link in a tab
+        // (SHARED-441); `file-response/headers.ts` holds the rule.
         const headers: Record<string, string | number> = {
           "Content-Type": parsed.mimeType,
+          ...fileResponseSecurityHeaders(parsed.mimeType),
           "Accept-Ranges": "bytes",
           // Cached, and `immutable` is a statement of fact rather than
           // optimism: object keys are content-addressed — a `common-data/` key is
