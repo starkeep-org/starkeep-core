@@ -123,23 +123,38 @@ Scenario: [SYNC-009] An app on another computer reads a label set on the first c
 
 ```gherkin
 @local @cloud
-Scenario: [SYNC-010] A member's change on one computer shows on the member's other computer within about half a minute
+Scenario Outline: [SYNC-010] A member's change on one computer shows on the member's other computer within about half a minute when the other computer gets no change notices
   # Intent: confirmed
-  # Note: A local write nudges the computer's sync half a second later. An idle computer asks the cloud for changes every 30 seconds. A local operator can change both intervals with `pushDebounceMs` and `pullIntervalMs` in the computer's `config.json`. A large file adds its transfer time.
+  # Result: no test yet
+  # Note: A local write nudges the computer's sync half a second later. A computer without change notices asks the cloud for changes every 30 seconds. A local operator can change both intervals with `pushDebounceMs` and `pullIntervalMs` in the computer's `config.json`. A large file adds its transfer time. SYNC-402 states how soon a change arrives with change notices.
   Given a member's two computers are signed in, online, and idle
+  And <situation>
   When the member adds a document with an app on the first computer
   Then Drive on the second computer lists the document within about 30 seconds
+
+  Examples:
+    | situation                                                                        |
+    | the cloud runs a version from before change notices                              |
+    | the second computer runs a version from before change notices                    |
+    | the second computer's network blocks the address of the cloud's change notices   |
 ```
 
 ```gherkin
 @local @cloud
-Scenario: [SYNC-400] A cloud operator finds an idle signed-in computer asking the cloud for changes on each of its channels about every 30 seconds
+Scenario Outline: [SYNC-400] A cloud operator finds an idle signed-in computer without change notices asking the cloud for changes on each of its channels about every 30 seconds
   # Intent: confirmed
   # Result: no test yet
-  # Note: A computer's channels are Drive's and the channel of each app installed both on the computer and in the cloud. SYNC-063 states the log line of one exchange.
+  # Note: A computer's channels are Drive's and the channel of each app installed both on the computer and in the cloud. SYNC-063 states the log line of one exchange. SYNC-401 states the idle computer with change notices.
   Given a member's computer is signed in, online, and idle
+  And <situation>
   When the cloud operator reads the cloud data server's logs for ten minutes
   Then the logs hold one exchange from the computer on each of its channels about every 30 seconds
+
+  Examples:
+    | situation                                                                  |
+    | the cloud runs a version from before change notices                        |
+    | the computer runs a version from before change notices                     |
+    | the computer's network blocks the address of the cloud's change notices    |
 ```
 
 ```gherkin
@@ -180,6 +195,145 @@ Scenario: [SYNC-014] A member's large library reaches a new computer completely 
   When the member signs a new computer in and leaves the data server running
   Then Drive on the new computer eventually lists all 50,000 records
   And the member never has to start a sync by hand
+```
+
+### Change notices
+
+A cloud that offers change notices tells each connected device, a moment after a change lands in the cloud, which channel of the member's library changed. The device then asks for the change as it always does. A notice carries no records, rows, file names or types. A device holds one connection for its notices and renews it every fifteen minutes, and each renewal runs one catch-up exchange per channel. A device without the connection asks for changes on its usual timer (SYNC-010, SYNC-068).
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-401] A cloud operator finds an idle computer with change notices asking the cloud for changes only once per channel every fifteen minutes
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The once-per-fifteen-minutes exchange is the catch-up at each renewal of the computer's notice connection. A local write still nudges the computer's sync half a second later, as SYNC-010's note says, so the computer stays idle only while nobody changes anything.
+  Given a member's computer is signed in, online, and idle
+  And the cloud and the computer both offer change notices
+  When the cloud operator reads the cloud data server's logs for an hour
+  Then the logs hold one exchange from the computer on each of its channels about every fifteen minutes
+  And the logs hold no other exchange from the computer
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-402] A member's change on one computer shows on the member's other computer within a few seconds with change notices
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A change usually arrives in two or three seconds. The ten-second bound leaves room for a cloud that starts cold. A large file adds its transfer time.
+  Given a member's two computers are signed in, online, and idle
+  And the cloud and both computers offer change notices
+  When the member adds a document with an app on the first computer
+  Then Drive on the second computer lists the document within about ten seconds
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [SYNC-403] A member's change made in the cloud shows on the member's computer within a few seconds
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's computer is signed in, online, and idle
+  And the cloud and the computer both offer change notices
+  When <change>
+  Then the computer shows the change within about ten seconds
+
+  Examples:
+    | change                                                                                  |
+    | the member labels a photo with Photos in the cloud                                       |
+    | the member adds a row with a cloud app that keeps its own rows                           |
+    | a scheduled job of a cloud app adds a row for the member while the member is not signed in |
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-404] A member's document opens on the other computer soon after its file finishes uploading
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The second computer lists the document as soon as its record arrives (SYNC-402), and learns from a second notice when the file's bytes reach the cloud. Which files a computer downloads belongs to residency-and-stand-ins.md.
+  Given a member's two computers are signed in, online, and idle
+  And the cloud and both computers offer change notices
+  When the member adds a 500 MB document on the first computer
+  Then the second computer starts downloading the document's file within about ten seconds after the first computer finishes uploading it
+  And the document opens on the second computer once the download ends
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [SYNC-405] A member's change whose notice the cloud could not send still saves, and reaches the member's computer within fifteen minutes
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The catch-up exchange at the computer's next renewal brings the change.
+  Given a member's computer is signed in, online, and idle, and holds a notice connection
+  And the cloud's notice service has an outage
+  When the member makes a change with <where>
+  Then the change saves there without an error
+  And the computer shows the change within fifteen minutes, with nobody starting a sync
+
+  Examples:
+    | where                                   |
+    | an app on the member's other computer   |
+    | Photos in the cloud                     |
+```
+
+```gherkin
+@local @mobile @cloud
+Scenario: [SYNC-406] A member's devices receive changes again after the notice service dropped every connection, while the member's cloud apps keep answering
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Each device waits a random, growing delay before it reconnects, so the devices of a deployment do not all reconnect at the same moment. Planned tests spread the reconnects of many simulated devices; no planned test drives many real devices at once. A device without its connection asks for changes on its usual timer meanwhile.
+  Given a member's computer, phone and open offline-ready app all hold notice connections
+  And the cloud's notice service dropped every connection at once for maintenance
+  When the member keeps using a cloud app while the devices reconnect
+  Then the cloud app answers each of the member's requests
+  And a change the member makes in the cloud app reaches each device within about half a minute
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-407] A member's computers get change notices after a cloud operator updates an existing cloud, without a restart or a new sign-in
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A cloud gains change notices through the bootstrap update and the platform update together (cloud-setup.md).
+  Given a member's two computers run a version that offers change notices and sync with a cloud from before change notices
+  When the cloud operator updates the cloud's bootstrap and then its platform
+  Then within fifteen minutes a document the member adds on one computer shows on the other within about ten seconds
+  And nobody restarted either computer or signed either one in again
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-408] A member's computers keep syncing within about half a minute when a cloud operator updates the cloud's platform but not its bootstrap
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The cloud cannot send notices without the bootstrap update, so it offers none, and the computers keep their 30-second timer (SYNC-010).
+  Given a member's two computers run a version that offers change notices and sync with a cloud from before change notices
+  When the cloud operator updates the cloud's platform without updating its bootstrap
+  Then a document the member adds on one computer shows on the other within about 30 seconds
+  And it keeps doing so an hour later
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-409] A member sees a change from another device in an open offline-ready app within a few seconds with change notices, without a reload
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The app may run on the cloud's shared address or on its own address. A copy with no visible tab still pauses, as SYNC-068's note says, and catches up when a tab shows again.
+  Given a member has an offline-ready app open in a visible browser tab
+  And the cloud and the app both offer change notices
+  When the member changes a row of the app on a computer
+  Then the open tab shows the change without a reload, within about ten seconds of the computer's next sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-410] A cloud operator finds an idle open offline-ready app with change notices asking for changes only once per channel every fifteen minutes
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A browser copy's channels are the app's own and Drive's, narrowed to the app's types.
+  Given a member has an offline-ready app open and idle in a visible browser tab
+  And the cloud and the app both offer change notices
+  When the cloud operator reads the cloud data server's logs for an hour
+  Then the logs hold one exchange from the browser copy on each of its channels about every fifteen minutes
+  And the logs hold no other exchange from the browser copy
 ```
 
 ## Conflicting changes
@@ -376,16 +530,22 @@ Scenario: [SYNC-067] A member's row changed offline in a browser and on a comput
 
 ```gherkin
 @cloud
-Scenario: [SYNC-068] A member sees a change from another device in an open offline-ready app within about a minute, without a reload
+Scenario Outline: [SYNC-068] A member sees a change from another device in an open offline-ready app within about a minute without change notices, without a reload
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)"
   # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The test shortens the minute between rounds to half a second, and a common record that the fake cloud receives stands in for a row changed on a computer.
-  # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible. A copy with no visible tab pauses.
+  # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible and the copy gets no change notices. A copy with no visible tab pauses. SYNC-409 states how soon a change arrives with change notices.
   Given a member has an offline-ready app open in a visible browser tab
+  And <situation>
   When the member changes a row of the app on a computer
   Then the open tab shows the change without a reload, within about a minute of the computer's next sync
+
+  Examples:
+    | situation                                                   |
+    | the cloud runs a version from before change notices         |
+    | the app runs an app client from before change notices       |
 ```
 
 ```gherkin
