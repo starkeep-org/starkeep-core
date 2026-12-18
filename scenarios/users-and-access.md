@@ -2248,7 +2248,10 @@ Scenario Outline: [ACCESS-414] An app developer gets no notice ticket for a requ
 @cloud
 Scenario Outline: [ACCESS-415] An app developer cannot listen to another member's library or to a channel the ticket does not name
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > grants Subscribe on each channel's exact topic and Receive on the library's channels (ACCESS-415)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > grants Connect on the ticket's client id prefix only (ACCESS-415)"
+  # Result: not run yet
+  # Coverage: partial. The unit tests check the authorizer's grants; no test yet subscribes through AWS IoT Core and sees the connection close (tier 3, plan step A16).
   Given a member's device holds a notice connection opened with the member's own ticket
   When the device asks to listen to <topic>
   Then the cloud refuses to let the device listen
@@ -2265,7 +2268,12 @@ Scenario Outline: [ACCESS-415] An app developer cannot listen to another member'
 @cloud
 Scenario Outline: [ACCESS-416] An app developer cannot open a notice connection with an altered, expired, or foreign ticket
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer refuses (ACCESS-416) > an altered ticket"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer refuses (ACCESS-416) > an expired ticket"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer refuses (ACCESS-416) > a ticket under a foreign key"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer refuses (ACCESS-416) > a ticket for another prefix"
+  # Result: not run yet
+  # Coverage: partial. The unit tests check the authorizer's refusals; no test yet connects to AWS IoT Core with an altered ticket (tier 3, plan step A16).
   Given an app developer holds <ticket>
   When the app opens a notice connection with the ticket
   Then the cloud refuses the connection
@@ -2281,7 +2289,11 @@ Scenario Outline: [ACCESS-416] An app developer cannot open a notice connection 
 @cloud
 Scenario: [ACCESS-417] An app developer's device cannot send a change notice
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > never grants Publish, a wildcard action or a wildcard resource (ACCESS-417)"
+  # Test: packages/protocol-primitives/__tests__/notices-mqtt.test.ts › "NoticeSubscriber > offers no way to publish"
+  # Test: packages/iam-permission-tests/test/push-grants.test.ts › "app roles > an app's runtime role holds no IoT action"
+  # Result: not run yet
+  # Coverage: partial. No test yet publishes from a device connection through AWS IoT Core and checks that a second connection receives nothing (tier 3, plan step A16).
   Given a member's device holds a notice connection
   When the device tries to send a notice on a channel that its ticket names
   Then the cloud refuses the notice
