@@ -19,6 +19,13 @@ export {
   type BootstrapVersion,
 } from "./bootstrap-version.js";
 
+export {
+  BOOTSTRAP_CAPABILITIES,
+  bootstrapCapabilitiesParameterName,
+  parseBootstrapCapabilities,
+  type BootstrapCapability,
+} from "./bootstrap-capabilities.js";
+
 export { managerPolicyStatements } from "./manager-policy.js";
 export { adminAppPolicyStatements } from "./admin-app-policy.js";
 export { appPermissionsBoundaryStatements } from "./permissions-boundary.js";

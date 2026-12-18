@@ -255,10 +255,20 @@ export function foundationalPermissionsBoundaryStatements(stackPrefix: string): 
       // enumerated verbs left no room in the 6144-character limit for the
       // job dispatcher's invoke config. The install-time temp policy grants
       // the specific verbs, and only while an install runs.
+      //
+      // The same statement carries every IoT verb on the deployment's notice
+      // topics and its notice authorizer (STA-353): the broker publishes
+      // change notices, and the install creates the authorizer. A separate
+      // statement would not fit the size limit. `DenyOtherIam` below denies
+      // the two account-wide IoT effects.
       Sid: "Lambda",
       Effect: "Allow",
-      Action: "lambda:*",
-      Resource: `arn:aws:lambda:*:*:function:${stackPrefix}-app-${cdsAppId}-*`,
+      Action: ["lambda:*", "iot:*"],
+      Resource: [
+        `arn:aws:lambda:*:*:function:${stackPrefix}-app-${cdsAppId}-*`,
+        `arn:aws:iot:*:*:topic/starkeep/${stackPrefix}/*`,
+        `arn:aws:iot:*:*:authorizer/${stackPrefix}-push`,
+      ],
     },
     {
       // The job dispatcher runs one user's job by invoking that app's own
@@ -278,28 +288,23 @@ export function foundationalPermissionsBoundaryStatements(stackPrefix: string): 
       Resource: `arn:aws:events:*:*:rule/${stackPrefix}-*`,
     },
     {
+      // Every log verb on the cloud-data-server's own log groups: a wildcard
+      // ceiling, as for Lambda above, which made room for the IoT grants.
+      // The temp policy grants the specific verbs.
       Sid: "Logs",
       Effect: "Allow",
-      Action: [
-        "logs:CreateLogGroup",
-        "logs:DeleteLogGroup",
-        "logs:PutRetentionPolicy",
-        "logs:TagResource",
-        "logs:UntagResource",
-        "logs:ListTagsForResource",
-        "logs:CreateLogStream",
-        "logs:PutLogEvents",
-      ],
+      Action: "logs:*",
       Resource: `arn:aws:logs:*:*:log-group:/aws/lambda/${stackPrefix}-app-${cdsAppId}-*`,
     },
     {
       // DescribeLogGroups is a list-level action — AWS evaluates it against
       // the all-zeros resource arn:aws:logs:…:log-group::log-stream:, so it
       // must be granted on Resource:"*" regardless of which group we want
-      // to filter for in the API call.
+      // to filter for in the API call. IoT's DescribeEndpoint, which names
+      // the account's notice endpoint, authorizes on "*" too.
       Sid: "LogsList",
       Effect: "Allow",
-      Action: ["logs:DescribeLogGroups"],
+      Action: ["logs:DescribeLogGroups", "iot:DescribeEndpoint"],
       Resource: "*",
     },
     {
@@ -424,6 +429,9 @@ export function foundationalPermissionsBoundaryStatements(stackPrefix: string): 
       // explicit subverbs rather than the wildcard so CreateServiceLinkedRole
       // isn't accidentally caught (G9i). Read-only iam:Get*/List* are not
       // denied — they remain implicitly denied because nothing Allows them.
+      // The two IoT verbs are the account-wide effects that one deployment
+      // must never cause in a shared account (STA-353): the account's
+      // default authorizer and retained messages.
       Sid: "DenyOtherIam",
       Effect: "Deny",
       Action: [
@@ -456,6 +464,8 @@ export function foundationalPermissionsBoundaryStatements(stackPrefix: string): 
         "iam:Untag*",
         "iam:Update*",
         "iam:Upload*",
+        "iot:SetDefaultAuthorizer",
+        "iot:RetainPublish",
       ],
       Resource: "*",
     },
