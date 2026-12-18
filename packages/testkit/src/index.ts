@@ -23,3 +23,8 @@ export {
   createFakePool,
   type FakePool,
 } from "./fake-pool.js";
+export {
+  startFakeNoticeBroker,
+  type FakeNoticeBroker,
+  type FakeNoticeBrokerOptions,
+} from "./fake-notice-broker.js";
