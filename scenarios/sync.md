@@ -132,6 +132,17 @@ Scenario: [SYNC-010] A member's change on one computer shows on the member's oth
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [SYNC-400] A cloud operator finds an idle signed-in computer asking the cloud for changes on each of its channels about every 30 seconds
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A computer's channels are Drive's and the channel of each app installed both on the computer and in the cloud. SYNC-063 states the log line of one exchange.
+  Given a member's computer is signed in, online, and idle
+  When the cloud operator reads the cloud data server's logs for ten minutes
+  Then the logs hold one exchange from the computer on each of its channels about every 30 seconds
+```
+
+```gherkin
 @local
 Scenario: [SYNC-011] A member sees new files listed on a computer before their bytes finish downloading
   # Intent: confirmed
