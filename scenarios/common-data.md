@@ -1744,6 +1744,27 @@ Scenario: [SHARED-106] A member who leaves a video halfway through its download 
   Then the next photo or video the member opens loads normally
 ```
 
+### Opening a file link in a browser tab
+
+A file link opens on the address that serves file links: the cloud's main address, or the local data server on the member's computer.
+
+```gherkin
+@local @cloud
+Scenario Outline: [SHARED-440] A member who opens a photo's, PDF's or video's file link in a browser tab sees the file
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: An app shows the member the link, or opens it in a new tab for the member.
+  Given an app showed the member the file link of "<file>"
+  When the member opens the link in a new browser tab
+  Then the browser shows <shown>
+
+  Examples:
+    | file      | shown                               |
+    | beach.jpg | the photo                           |
+    | paper.pdf | the PDF in its viewer               |
+    | clip.mp4  | the video in a player that plays it |
+```
+
 ### File URLs after the move to the common data layout
 
 The update that moves a deployment to the common data layout (CLOUD-SETUP-220 to CLOUD-SETUP-227 in [cloud-setup.md](cloud-setup.md)) moves the cloud's file paths from `/shared/` to `/common-data/`. Links under the old path stop working, with no redirect.
