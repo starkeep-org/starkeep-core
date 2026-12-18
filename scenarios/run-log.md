@@ -271,3 +271,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-18 | 457fd97b | example-app-e2e | `pnpm --dir example-app run test:e2e` | yes | 30/0/11 |
 | 2026-12-18 | 457fd97b | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/protocol-primitives -- --maxWorkers=1 __tests__/stored-names-guard.test.ts` | yes | 3/0/0 |
 | 2026-12-18 | e89f855a | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server --filter=@starkeep/protocol-primitives --filter=@starkeep/iam-permission-tests -- --maxWorkers=2` | yes | 1521/0/0 |
+| 2026-12-18 | 0f0526d7 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server --filter=@starkeep/protocol-primitives --filter=@starkeep/iam-permission-tests -- --maxWorkers=2` | yes | 1559/0/0 |
