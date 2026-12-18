@@ -215,3 +215,35 @@
 - Choice: no subpath export. An esbuild browser bundle of an entry that imports only `base64UrlEncode` from the package, resolved through the package name, held none of the subscriber's code, while an entry that imports `NoticeSubscriber` held it. The package's `package.json` now declares `"sideEffects": false`: no module of the package registers anything, patches a global or loads a polyfill at import time; its module-level code builds constants, schemas and a ULID factory only.
 - Cost to reverse: low, one export entry.
 - Tags: dependency, bundle
+
+### STA-353 · step 4 · 2026-12-18 — The ticket route refuses a credential that ends in under five minutes
+
+- Question: What does `POST /push/ticket` answer when the presented token or session ends sooner than the authorizer's 300-second floor, so the ticket it could issue would be refused at CONNECT?
+- Alternatives: issue the short ticket and let the CONNECT fail, which the device counts as a failure with backoff; refuse with 401, which tells the device to refresh its sign-in and ask again.
+- Choice: refuse with 401 and the message "The sign-in ends in under five minutes; refresh it and ask again". A device then refreshes before it spends a connect on a ticket IoT would refuse. Plan section "D9" already has a computer refresh its ID token before each renewal, so the refusal only meets a device that skipped the refresh.
+- Cost to reverse: low, one branch in `push-ticket.ts`.
+- Tags: auth, push
+
+### STA-353 · step 4 · 2026-12-18 — A phone app's ticket drops the app's channel once the cloud no longer holds the app
+
+- Question: Does the mobile branch's ticket apply the device branch's per-channel check to the attested app's channel?
+- Alternatives: name Drive's channel and the attested app's channel on every admitted request, as plan section "D4" states; apply `deviceChannelRefusal` to the attested app, so the ticket names only Drive's channel once the cloud no longer holds the app's credential.
+- Choice: apply the check. ACCESS-421's phone row asks that the next ticket no longer lets the phone listen to the app's channel after the app's mobile surface goes, and the mobile branch's admission alone does not look at the app's registration. Drive's channel stays, because Drive follows the library. The check costs one cached SSM read per ticket.
+- Cost to reverse: low, one condition in the ticket route.
+- Tags: auth, mobile, push
+
+### STA-353 · step 4 · 2026-12-18 — The ticket route answers 403 to a cloud app's server and a delegation
+
+- Question: What does `POST /push/ticket` answer on the server (app HMAC) branch and the delegated branch, which requirement R17 does not list?
+- Alternatives: 404, as a cloud without notices answers; 403 with "Notice tickets are for devices".
+- Choice: 403. The route exists on this cloud, and a server or an outside client holds no credential with an end that a ticket could follow, so the refusal names the reason. Devices never take these branches, so the answer changes no device's fallback.
+- Cost to reverse: low.
+- Tags: auth, push
+
+### STA-353 · step 4 · 2026-12-18 — The authorizer's build entry lands with the authorizer
+
+- Question: Plan step A6 adds `push-authorizer` to `build.mjs`, but the source file arrives in step A7, and `build.mjs` fails on a missing entry. Where does the entry go?
+- Alternatives: add a placeholder source in A6; move the entry to A7.
+- Choice: move the entry to A7, the commit that adds `push-authorizer.ts`. The program in A6 names only the handler string, which a deploy resolves after the build.
+- Cost to reverse: none.
+- Tags: build

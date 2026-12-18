@@ -495,3 +495,121 @@ describe("a mobile-client token without a key", () => {
     }
   });
 });
+
+// STA-353: a phone app's notice ticket, after the mobile branch's admission.
+describe("a phone app's notice ticket", () => {
+  const TICKET = { method: "POST", subPath: "/push/ticket", body: "{}" };
+  const PUSH_ENV = {
+    STARKEEP_STACK_PREFIX: "teststack",
+    STARKEEP_PUSH_ENDPOINT: "a1b2c3-ats.iot.us-east-1.amazonaws.com",
+    STARKEEP_PUSH_AUTHORIZER: "teststack-push",
+    STARKEEP_PUSH_TICKET_KEY: "ticket-key",
+  };
+
+  beforeEach(() => {
+    Object.assign(process.env, PUSH_ENV);
+  });
+  afterEach(() => {
+    for (const name of Object.keys(PUSH_ENV)) delete process.env[name];
+  });
+
+  async function registered(over: Record<string, unknown> = {}) {
+    const token = await mobileToken(over);
+    const { body, key } = await register(token);
+    return { token, keyId: body.keyId as string, key };
+  }
+
+  function ask(headers: Record<string, string>, appId = "starkeep-drive") {
+    return handler(
+      event({ method: "POST", path: `/apps/${appId}/push/ticket`, headers, body: "{}" }),
+      context,
+    );
+  }
+
+  function exchange(headers: Record<string, string>) {
+    return handler(
+      event({ method: "POST", path: "/apps/starkeep-drive/sync/exchange", headers, body: "{}" }),
+      context,
+    );
+  }
+
+  it.each([["with compute"], ["as a mobile-only registration"]])(
+    "names Drive's channel and the app's own channel of the member's library, for an app %s (ACCESS-412)",
+    async () => {
+      // Both registrations hold the app's credential parameter, which is all
+      // the ticket route checks for the app's channel.
+      const { token, keyId, key } = await registered({ sub: "user-a" });
+      const res = await ask(signed(token, keyId, key, TICKET));
+      expect(res.statusCode, res.body).toBe(200);
+      const answer = JSON.parse(res.body) as { channels: string[]; ticket: string };
+      expect(answer.channels).toEqual(["starkeep-drive", "photos"]);
+      const payload = JSON.parse(
+        Buffer.from(answer.ticket.split(".")[0]!, "base64url").toString("utf8"),
+      ) as { lib: string; ch: string[] };
+      expect(payload.lib).toBe("user-a");
+      expect(payload.ch).toEqual(["starkeep-drive", "photos"]);
+    },
+  );
+
+  it("names the same channels when asked under the app's own path", async () => {
+    const { token, keyId, key } = await registered();
+    const res = await ask(signed(token, keyId, key, { ...TICKET, appId: "photos" }), "photos");
+    expect((JSON.parse(res.body) as { channels: string[] }).channels).toEqual([
+      "starkeep-drive",
+      "photos",
+    ]);
+  });
+
+  it("is refused for a bad key signature, as the exchange is (ACCESS-414)", async () => {
+    const { token, keyId, key } = await registered();
+    const ticketHeaders = signed(token, keyId, key, { ...TICKET, body: '{"other":1}' });
+    const exchangeHeaders = signed(token, keyId, key, {
+      method: "POST",
+      subPath: "/sync/exchange",
+      body: '{"other":1}',
+    });
+    const [ticket, sync] = [await ask(ticketHeaders), await exchange(exchangeHeaders)];
+    expect(ticket.statusCode).toBe(401);
+    expect(sync.statusCode).toBe(401);
+    expect(errorOf(ticket)).toBe(errorOf(sync));
+  });
+
+  it("is refused for another member's key, as the exchange is (ACCESS-414)", async () => {
+    const { keyId, key } = await registered();
+    const other = await mobileToken({ sub: "user-b" });
+    const ticket = await ask(signed(other, keyId, key, TICKET));
+    const sync = await exchange(
+      signed(other, keyId, key, { method: "POST", subPath: "/sync/exchange", body: "{}" }),
+    );
+    expect(ticket.statusCode).toBe(401);
+    expect(errorOf(ticket)).toBe(errorOf(sync));
+  });
+
+  it("never outlives the phone's token (ACCESS-419)", async () => {
+    const tokenExp = Math.floor(Date.now() / 1000) + 600;
+    const { token, keyId, key } = await registered({ exp: tokenExp });
+    const res = await ask(signed(token, keyId, key, TICKET));
+    expect((JSON.parse(res.body) as { exp: number }).exp).toBe(tokenExp);
+  });
+
+  it("is refused once the member leaves the data group, as the exchange is (ACCESS-419)", async () => {
+    const { keyId, key } = await registered();
+    const outside = await mobileToken({ "cognito:groups": ["other"] });
+    const ticket = await ask(signed(outside, keyId, key, TICKET));
+    const sync = await exchange(
+      signed(outside, keyId, key, { method: "POST", subPath: "/sync/exchange", body: "{}" }),
+    );
+    expect(ticket.statusCode).toBe(403);
+    expect(errorOf(ticket)).toBe(errorOf(sync));
+  });
+
+  it("no longer names the app's channel once the cloud no longer holds the app (ACCESS-421)", async () => {
+    const { token, keyId, key } = await registered();
+    ssmMock
+      .on(GetParameterCommand, { Name: "/teststack/app-creds/photos", WithDecryption: true })
+      .rejects(new ParameterNotFound({ message: "not found", $metadata: {} }));
+    const res = await ask(signed(token, keyId, key, TICKET));
+    expect(res.statusCode, res.body).toBe(200);
+    expect((JSON.parse(res.body) as { channels: string[] }).channels).toEqual(["starkeep-drive"]);
+  });
+});
