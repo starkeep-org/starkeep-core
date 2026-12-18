@@ -9,14 +9,14 @@
  * as a 401 or 403.
  */
 import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand, ParameterNotFound } from "@aws-sdk/client-ssm";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
 import { signRequest } from "@starkeep/app-client";
 import { BROWSER_KEY_IDLE_LIFETIME_MS, mobileSignedMessage } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
-import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
+import { installUserTokenFixture, mintTestUserToken, TEST_USER_ID } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
 
 const ssmMock = mockClient(SSMClient);
@@ -471,10 +471,11 @@ describe("a browser's signed exchange", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it("signs nothing but the sync exchange", async () => {
+  it("signs nothing but the sync exchange and its notice ticket", async () => {
     const { token, key } = await registered();
     const res = await exchange(key, token, { subPath: "/data/rows" });
     expect(res.statusCode).toBe(403);
+    expect(errorOf(res)).toBe("A browser key signs sync exchanges and notice tickets only");
   });
 
   it("refuses an unknown key and a key that went idle too long", async () => {
@@ -495,5 +496,120 @@ describe("a browser's signed exchange", () => {
     keys.get(key.keyId)!.last_used_at_ms = recent;
     await exchange(key, token);
     expect(keys.get(key.keyId)!.last_used_at_ms).toBe(recent);
+  });
+});
+
+// STA-353: a browser copy's notice ticket, after the browser branch's admission.
+describe("a browser copy's notice ticket", () => {
+  const PUSH_ENV = {
+    STARKEEP_STACK_PREFIX: "teststack",
+    STARKEEP_PUSH_ENDPOINT: "a1b2c3-ats.iot.us-east-1.amazonaws.com",
+    STARKEEP_PUSH_AUTHORIZER: "teststack-push",
+    STARKEEP_PUSH_TICKET_KEY: "ticket-key",
+  };
+  const TICKET = { subPath: "/push/ticket" };
+
+  beforeEach(() => {
+    Object.assign(process.env, PUSH_ENV);
+  });
+  afterEach(() => {
+    for (const name of Object.keys(PUSH_ENV)) delete process.env[name];
+  });
+
+  function payloadOf(ticket: string): { lib: string; ch: string[]; exp: number } {
+    return JSON.parse(Buffer.from(ticket.split(".")[0]!, "base64url").toString("utf8")) as {
+      lib: string;
+      ch: string[];
+      exp: number;
+    };
+  }
+
+  it("names Drive's channel and the app's own channel of the member's library (ACCESS-413)", async () => {
+    const { token, key } = await registered("photos");
+    const res = await exchange(key, token, TICKET);
+    expect(res.statusCode, res.body).toBe(200);
+    const answer = JSON.parse(res.body) as { channels: string[]; ticket: string };
+    expect(answer.channels).toEqual(["starkeep-drive", "photos"]);
+    expect(payloadOf(answer.ticket)).toMatchObject({
+      lib: TEST_USER_ID,
+      ch: ["starkeep-drive", "photos"],
+    });
+  });
+
+  it("names the same channels when the request names Drive's channel", async () => {
+    const { token, key } = await registered("photos");
+    const res = await exchange(key, token, { ...TICKET, channel: "starkeep-drive" });
+    expect((JSON.parse(res.body) as { channels: string[] }).channels).toEqual([
+      "starkeep-drive",
+      "photos",
+    ]);
+  });
+
+  it("never outlives the session it came from (ACCESS-420)", async () => {
+    const sessionExp = Math.floor(Date.now() / 1000) + 600;
+    const token = await memberToken({ exp: sessionExp });
+    const key = newKey();
+    expect((await register("photos", token, key.spki)).statusCode).toBe(200);
+    const res = await exchange(key, token, TICKET);
+    expect((JSON.parse(res.body) as { exp: number }).exp).toBe(sessionExp);
+  });
+
+  it("is refused once the session ends, as the exchange is (ACCESS-420)", async () => {
+    const { key } = await registered("photos");
+    const ended = await memberToken({ exp: Math.floor(Date.now() / 1000) - 10 });
+    const ticket = await exchange(key, ended, TICKET);
+    const sync = await exchange(key, ended);
+    expect(ticket.statusCode).toBe(401);
+    expect(errorOf(ticket)).toBe(errorOf(sync));
+  });
+
+  it.each([
+    ["no member session", { cookie: "other=1" }],
+    ["a key that another app registered", { appId: "dice" }],
+    ["a request that skipped the cloud's own address", { origin: null }],
+  ] as const)("is refused for %s, as the exchange is (ACCESS-414)", async (_name, opts) => {
+    const { token, key } = await registered("photos");
+    const ticket = await exchange(key, token, { ...TICKET, ...opts });
+    const sync = await exchange(key, token, opts);
+    expect(ticket.statusCode).toBeGreaterThanOrEqual(400);
+    expect(ticket.statusCode).toBe(sync.statusCode);
+    expect(errorOf(ticket)).toBe(errorOf(sync));
+  });
+
+  it("cannot turn a signed exchange into a ticket request", async () => {
+    const { token, key } = await registered("photos");
+    // The signature names /sync/exchange; the request names /push/ticket.
+    const ts = Date.now();
+    const message = mobileSignedMessage("photos", "POST", "/sync/exchange", ts, Buffer.from("{}"));
+    const res = await handler(
+      {
+        rawPath: "/apps/photos/push/ticket",
+        requestContext: { http: { method: "POST" } },
+        headers: {
+          ...SYNC_HEADERS,
+          "x-starkeep-browser-key-id": key.keyId,
+          "x-starkeep-key-sig": sign("sha256", message, {
+            key: key.privateKey,
+            dsaEncoding: "ieee-p1363",
+          }).toString("base64"),
+          "x-starkeep-app-ts": String(ts),
+          "x-starkeep-host-mode": "shared",
+          "x-starkeep-origin": ORIGIN_SECRET,
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-mode": "cors",
+        },
+        cookies: [`sk_token=${token}`],
+        body: "{}",
+      },
+      context,
+    );
+    expect(res.statusCode).toBe(401);
+    expect(errorOf(res)).toMatch(/signature/);
+  });
+
+  it("answers 404 on a cloud without notices", async () => {
+    for (const name of Object.keys(PUSH_ENV)) delete process.env[name];
+    const { token, key } = await registered("photos");
+    expect((await exchange(key, token, TICKET)).statusCode).toBe(404);
   });
 });

@@ -6381,6 +6381,48 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer admits a valid ticket > grants Connect on the ticket's client id prefix only (ACCESS-415)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e89f855a",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer admits a valid ticket > grants Subscribe on each channel's exact topic and Receive on the library's channels (ACCESS-415)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e89f855a",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer admits a valid ticket > never grants Publish, a wildcard action or a wildcard resource (ACCESS-417)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e89f855a",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer refuses (ACCESS-416) > a ticket for another prefix": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e89f855a",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer refuses (ACCESS-416) > a ticket under a foreign key": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e89f855a",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer refuses (ACCESS-416) > an altered ticket": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e89f855a",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer refuses (ACCESS-416) > an expired ticket": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e89f855a",
+    "date": "2026-12-18"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › /app-data routes > answers a server error, not a 400, when the database fails the query (CLOUD-RUN-027)": {
     "status": "failing",
     "expected": true,
@@ -10218,6 +10260,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/iam-permission-tests/test/push-grants.test.ts › app roles > an app's runtime role holds no IoT action": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e89f855a",
+    "date": "2026-12-18"
+  },
   "packages/iam-permission-tests/test/temp-install-cloud-data-server.test.ts › install-cloud-data-server-custom-domain: acm:DeleteCertificate > allows a certificate tagged with this deployment's prefix": {
     "status": "passing",
     "tier": "unit",
@@ -10613,6 +10661,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/protocol-primitives/__tests__/notices-mqtt.test.ts › NoticeSubscriber > offers no way to publish": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e89f855a",
+    "date": "2026-12-18"
   },
   "packages/protocol-primitives/__tests__/object-keys.test.ts › dataRecordObjectKey > places data record blobs under common-data/<userId>/<category>/<shard>/<hash>": {
     "status": "passing",
