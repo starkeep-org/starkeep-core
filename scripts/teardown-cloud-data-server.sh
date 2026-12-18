@@ -3,8 +3,8 @@
 #
 # Order of operations:
 #   1. Per-app installs (teardown-cloud-apps.sh)
-#   2. cloud-data-server: Lambdas, log groups, the jobs tick rule, API Gateway, DSQL cluster,
-#      files bucket, billing bucket, CUR report, IAM role
+#   2. cloud-data-server: the notice authorizer, Lambdas, log groups, the jobs tick rule,
+#      API Gateway, DSQL cluster, files bucket, billing bucket, CUR report, IAM role
 #
 # The database's backups and their schedule stay: they belong to the
 # bootstrap layer, and the backups outlive the cluster until each expires.
@@ -157,6 +157,10 @@ CDS_ROLE="${STACK_PREFIX}-app-cloud-data-server-role"
 GATEWAY_NAME="${STACK_PREFIX}-gateway"
 # The EventBridge rule that wakes the job dispatcher every five minutes.
 JOBS_TICK_RULE="${STACK_PREFIX}-jobs-tick"
+# The IoT custom authorizer of the change notices (STA-353). IoT Core has one
+# set of authorizers per account and region, shared by every deployment, so
+# the script selects this one by its exact name and never by a prefix match.
+PUSH_AUTHORIZER="${STACK_PREFIX}-push"
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -315,6 +319,12 @@ CDS_LOG_GROUPS=$(aws_call logs describe-log-groups \
 JOBS_TICK_RULES=$(aws_call events list-rules --name-prefix "$JOBS_TICK_RULE" \
   --query "Rules[?Name=='${JOBS_TICK_RULE}'].Name" --output text) || true
 
+# "<name> <status>" of the notice authorizer, or empty when the deployment
+# has none, as a deployment without the bootstrap's push capability does.
+PUSH_AUTHORIZER_STATE=$(aws_call iot describe-authorizer --authorizer-name "$PUSH_AUTHORIZER" \
+  --query 'authorizerDescription.[authorizerName,status]' --output text) || true
+PUSH_AUTHORIZERS="${PUSH_AUTHORIZER_STATE%%[[:space:]]*}"
+
 # A DSQL cluster's identifier is assigned by AWS, so unlike every other resource
 # here it cannot be selected by a prefixed name — the `starkeep:stackPrefix` tag
 # is the only thing that says which deployment a cluster belongs to. Clusters
@@ -444,6 +454,7 @@ echo "  API Gateway  : $GATEWAY_NAME ($(list_or_none "$API_IDS"))"
 echo "  Lambdas      : $(list_or_none "$CDS_LAMBDAS")"
 echo "  Log groups   : $(list_or_none "$CDS_LOG_GROUPS")"
 echo "  Jobs tick    : $(list_or_none "$JOBS_TICK_RULES")"
+echo "  Notice auth  : $(list_or_none "$PUSH_AUTHORIZERS")"
 if [[ -z "$CLUSTERS" ]]; then
   echo "  DSQL cluster : <none>"
 else
@@ -522,6 +533,21 @@ if [[ -n "$API_IDS" ]]; then
   for api_id in $API_IDS; do
     try_delete "API Gateway $api_id ($GATEWAY_NAME)" apigatewayv2 delete-api --api-id "$api_id"
   done
+else
+  skip
+fi
+
+# ── Step 2b: the notice authorizer ────────────────────────────────────────────
+# IoT Core refuses to delete an ACTIVE authorizer ("Update status to INACTIVE
+# and delete"), so the script sets it inactive first. It goes before the
+# Lambdas, so no authorizer points at a deleted function in between.
+
+step "Deleting IoT authorizer: $PUSH_AUTHORIZER"
+if [[ -n "$PUSH_AUTHORIZERS" ]]; then
+  if [[ "${PUSH_AUTHORIZER_STATE##*[[:space:]]}" != "INACTIVE" ]]; then
+    try_quiet iot update-authorizer --authorizer-name "$PUSH_AUTHORIZER" --status INACTIVE
+  fi
+  try_delete "IoT authorizer $PUSH_AUTHORIZER" iot delete-authorizer --authorizer-name "$PUSH_AUTHORIZER"
 else
   skip
 fi

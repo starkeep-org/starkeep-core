@@ -482,14 +482,21 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
   });
 
   // STA-353: the cloud-data-server teardown owns the notice authorizer. One
-  // that outlives it would keep invoking a function that no longer exists,
-  // so the bootstrap teardown names it and goes on.
+  // that outlives it, here because the teardown's lookup missed it, would
+  // keep invoking a function that no longer exists, so the bootstrap teardown
+  // names it and goes on.
   it("warns about a notice authorizer that outlives the cloud-data-server teardown", () => {
     const account = mergeAccounts(live, target);
     account.iotAuthorizers.push(
       { authorizerName: "sktest-push", status: "ACTIVE" },
       { authorizerName: "live-push", status: "ACTIVE" },
     );
+    account.errors.push({
+      match: "iot describe-authorizer --authorizer-name sktest-push --query",
+      error:
+        "An error occurred (ResourceNotFoundException) when calling the DescribeAuthorizer operation: not found",
+      times: 1,
+    });
     const { status, output, calls } = runTeardown("sktest", account, [
       "--force",
       "--delete-backups",
