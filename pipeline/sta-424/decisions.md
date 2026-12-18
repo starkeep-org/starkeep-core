@@ -23,3 +23,51 @@
 - Choice: scenarios 440…449, F180…189, A180…189, core Q146…150, the next ranges above STA-353's reservations in every repository.
 - Cost to reverse: low; no ID is used yet.
 - Tags: process
+
+### STA-424 · fast track · 2026-12-18 — A viewer-response function, not a headers policy
+
+- Question: Which edge mechanism stops script in `common-data/*` files while photos, PDFs and video keep showing?
+- Alternatives: a response headers policy with `nosniff` and `CSP: sandbox` (findings option A); the same with `sandbox allow-same-origin`; the same with `script-src 'none'`; the findings' viewer-response function that downloads HTML (option C); a viewer-response function that sandboxes every type except video and audio (C2).
+- Choice: C2. The local browser check showed that Chrome and Chromium never load a video opened in a tab under plain `sandbox`, which breaks SHARED-440. `allow-same-origin` let a stored page's image request carry the member's cookie. `script-src 'none'` leaves forms and frames live. C would change the type apps receive for every type outside its allowlist. C2 costs $0.10 per million file responses beyond the account's free 2,000,000 function invocations a month (AWS pay-as-you-go pricing page, read 2026-12-18). It passes 10 cents a month only above about 33,000 extra file responses a day, which a typical deployment likely stays far below, so it is under the owner's cost bar.
+- Cost to reverse: low; the function is one resource and one module.
+- Tags: security, cloud, cost
+
+### STA-424 · fast track · 2026-12-18 — Six-hour cap on file links
+
+- Question: What bound do the file-url routes put on a link's lifetime?
+- Alternatives: six hours with a 60-second floor, as `content-url` already clamps; one hour, the default; a cap without a floor.
+- Choice: six hours with a 60-second floor, on the cloud's and the local data server's `file-url` and `file-urls` and on the local app-data file-url routes, which mint the same tokens. One helper per server serves every route. No first-party caller asks for more than an hour. The answer's `expiresIn` states the clamped value.
+- Cost to reverse: low; one constant.
+- Tags: security, api
+
+### STA-424 · fast track · 2026-12-18 — Unbounded lifetime is a defect
+
+- Question: Does the unbounded link lifetime get an `# Intent: confirmed` scenario before the fix changes it (section "Step 2: Scenarios")?
+- Alternatives: a confirmed scenario of today's unbounded lifetime, committed first; no such scenario, because today's lifetime breaks the flow's own design.
+- Choice: no such scenario. SHARED-088 promises a time-limited URL, and a URL that works until 2262 breaks that design. SHARED-443 states the bound.
+- Cost to reverse: low.
+- Tags: scenarios
+
+### STA-424 · fast track · 2026-12-18 — Option D stays a follow-up
+
+- Question: Does the fix also pin a response type at `signCommonDataCloudFrontUrl`, as the reporter proposed?
+- Alternatives: pin the type now; leave it as a follow-up ticket.
+- Choice: a follow-up ticket. Links issued before the fix keep their stored type until they expire, so only the edge rule covers them. Pinning needs each caller's record type, which `GET /files/<key>/presign` lacks, and changes every cache key once.
+- Cost to reverse: low; the follow-up adds to the signer only.
+- Tags: security
+
+### STA-424 · fast track · 2026-12-18 — One rule module for the local data server and Drive
+
+- Question: Where does the response rule live?
+- Alternatives: a module in `@starkeep/protocol-primitives`, which all three surfaces depend on; a module in `@starkeep/app-client`, which the local data server has only as a development dependency; a copy per surface.
+- Choice: `packages/protocol-primitives/src/file-response/headers.ts`. The cloud function's code interpolates its constants, as `site-headers-function.ts` does.
+- Cost to reverse: low.
+- Tags: architecture
+
+### STA-424 · fast track · 2026-12-18 — Drive reads the record's type
+
+- Question: Where does Drive get the type it serves a file under, once it ignores the link's `type`?
+- Alternatives: the data server's `GET /data/records/:id`; a new `type` field in the `file-url` answer.
+- Choice: `GET /data/records/:id`, because it exists and leaves the app-facing `file-url` answer unchanged. The route makes one more local request per opened file.
+- Cost to reverse: low.
+- Tags: drive

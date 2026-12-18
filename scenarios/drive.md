@@ -512,6 +512,30 @@ Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a d
 
 ```gherkin
 @local
+Scenario: [DRIVE-440] A member who follows a Drive file link that another website changed sees the file as its own kind
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: Drive takes the file's kind from the file's record, never from the link.
+  Given the member's library holds "notes.txt" of type text/txt on this computer
+  And another website links to "notes.txt" in Drive with the link's type changed to a web page
+  When the member follows that link
+  Then the browser shows the text of "notes.txt"
+  And no script in the file runs
+```
+
+```gherkin
+@local
+Scenario: [DRIVE-441] A member who opens a file that its app declared a web page sees no script in the file run
+  # Intent: confirmed
+  # Result: no test yet
+  Given the member's library holds "report.bin" on this computer, which holds a script
+  And the app that added "report.bin" declared it a web page, under a type Drive does not know
+  When the member presses "report.bin" in Drive's Name column
+  Then no script in the file runs
+```
+
+```gherkin
+@local
 Scenario: [DRIVE-037] A member whose file's bytes cannot be fetched reads why in plain words
   # Intent: unclear Q27
   # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > says in plain words that the bytes are not on this computer and could not be fetched from the cloud (DRIVE-037)"

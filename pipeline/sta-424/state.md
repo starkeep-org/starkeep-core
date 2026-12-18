@@ -6,12 +6,12 @@
 - Ticket: STA-424, STA-181
 - Size: tiny (fast track: one combined document for steps 1 to 3)
 - Order: 1 (security; merges before STA-353)
-- Step: 1–3 fast track wrapped up at the usage limit, partly done (handoff/1.md)
-- Next: resume the 1–3 fast-track document from handoff/1.md
+- Step: 1–3 fast track done (`fast-track.md`)
+- Next: step 4, implement steps 1 to 5 and 7 of `fast-track.md` on the local branch; step 6 waits for F181
 - Blocked by: F180 blocks the first push and the PR only; local work proceeds
 - PR: —
 - IDs: 440…449, F180…189, A180…189, Q146…150
-- Updated: 2026-12-18 17:10
+- Updated: 2026-12-18 17:58
 
 ## Request
 
