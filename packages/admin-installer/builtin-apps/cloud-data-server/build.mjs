@@ -17,8 +17,9 @@
  * so its layout is "files at the zip root" — `api-handler.handler` resolves to
  * api-handler.js's `handler` export.
  *
- * The zip carries five entry points. The session, origin and delegated
- * authorizers are much smaller Lambdas that share this artifact rather than
+ * The zip carries six entry points. The session, origin and delegated
+ * authorizers, and the notice authorizer that IoT Core invokes, are much
+ * smaller Lambdas that share this artifact rather than
  * getting their own: each is deployed alongside the broker, versioned with
  * it, and giving each a separate build would be a second thing to remember
  * to rebuild. The job dispatcher (`dispatcher.handler`) shares the broker's
@@ -68,6 +69,10 @@ const ENTRIES = {
   "origin-authorizer": "origin-authorizer",
   "delegated-authorizer": "delegated-authorizer",
   dispatcher: "dispatcher-handler",
+  // The notice authorizer (STA-353), which IoT Core invokes on each device's
+  // CONNECT. Built only into the artifact; the program deploys it only with
+  // the bootstrap's push capability.
+  "push-authorizer": "push-authorizer",
 };
 for (const [entry, source] of Object.entries(ENTRIES)) {
   console.log(`Bundling ${entry} with esbuild…`);
