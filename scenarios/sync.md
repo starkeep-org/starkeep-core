@@ -218,7 +218,10 @@ Scenario: [SYNC-401] A cloud operator finds an idle computer with change notices
 @local @cloud
 Scenario: [SYNC-402] A member's change on one computer shows on the member's other computer within a few seconds with change notices
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › "the exchange's rows notice > publishes one notice for Drive's channel after the applied rows committed (R5, R6)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › "the exchange's rows notice > publishes one notice for an app's channel for the app rows that changed (R6)"
+  # Result: not run yet
+  # Coverage: partial. The tests cover the cloud's notice only. No test yet has the second computer act on the notice (plan step A14) or runs two computers against a real cloud (tier 3, plan step A16).
   # Note: A change usually arrives in two or three seconds. The ten-second bound leaves room for a cloud that starts cold. A large file adds its transfer time.
   Given a member's two computers are signed in, online, and idle
   And the cloud and both computers offer change notices
@@ -260,7 +263,9 @@ Scenario: [SYNC-404] A member's document opens on the other computer soon after 
 @local @cloud
 Scenario Outline: [SYNC-405] A member's change whose notice the cloud could not send still saves, and reaches the member's computer within fifteen minutes
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › "the exchange's rows notice > answers the exchange as usual when the publish fails, and logs once (R10)"
+  # Result: not run yet
+  # Coverage: partial. The test covers the first example's save only. No test yet covers a cloud write's save (plan step A10) or the computer's catch-up at its next renewal (plan step A14).
   # Note: The catch-up exchange at the computer's next renewal brings the change.
   Given a member's computer is signed in, online, and idle, and holds a notice connection
   And the cloud's notice service has an outage
