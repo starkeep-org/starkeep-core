@@ -25,7 +25,8 @@ import { resetUserCheckCache } from "../src/delegation-user-check.js";
 import { resetKeySetCache } from "../src/verify-user-token.js";
 import type { DelegationRow } from "../src/delegation-store.js";
 import type { JobRow } from "../src/job-store.js";
-import { FakeDsql } from "./fake-dsql.js";
+import { FakeDsql, fakeDsqlWithGrants } from "./fake-dsql.js";
+import { NS_SELECT, PUSH_ENV, notesNamespace, recordPublishes } from "./notice-harness.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import { installUserTokenFixture, mintTestUserToken, TEST_USER_ID } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
@@ -601,6 +602,33 @@ describe("the job channel", () => {
     enrolled({ mode: "readwrite" });
     const res = await read(jobToken());
     expect(passedGate(res), res.body).toBe(true);
+  });
+
+  it("sends one rows notice on the app's channel for a row a readwrite run writes (SYNC-403)", async () => {
+    Object.assign(process.env, PUSH_ENV);
+    try {
+      db = fakeDsqlWithGrants()
+        .on(/from "delegation"\."jobs"/, [jobRow({ mode: "readwrite" })])
+        .on(/update "delegation"\."jobs"/, [])
+        .on(NS_SELECT, [notesNamespace(APP)])
+        .on(/insert into "app_data"\."probe__notes"/, [{ written: 1 }]);
+      setDbFactory(db);
+      setKey(key);
+      const sent = recordPublishes(db);
+      const res = await call({
+        method: "POST",
+        subPath: "/app-data/db/notes",
+        delegation: jobToken({ mode: "readwrite" }),
+        body: JSON.stringify({ row: { id: "n1", text: "from a job" } }),
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(sent.map((s) => s.topic)).toEqual([
+        `starkeep/teststack/lib/${TEST_USER_ID}/ch/${APP}`,
+      ]);
+      expect(sent[0]!.body).toMatchObject({ v: 1, kind: "rows", origin: null });
+    } finally {
+      for (const name of Object.keys(PUSH_ENV)) delete process.env[name];
+    }
   });
 
   it("holds a read job to the read allowlist", async () => {

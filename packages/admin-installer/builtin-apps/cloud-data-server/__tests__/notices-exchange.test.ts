@@ -4,92 +4,30 @@
  * rows committed, an exchange that applied nothing publishes none, and a
  * failed publish leaves the exchange's answer as it is.
  *
- * Same harness as `routes-db.test.ts`: the handler runs against the scripted
- * DSQL fake, and IoT's data plane is mocked with aws-sdk-client-mock.
+ * The harness lives in `notice-harness.ts`.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mockClient } from "aws-sdk-client-mock";
-import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
-import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
-import { IoTDataPlaneClient, PublishCommand } from "@aws-sdk/client-iot-data-plane";
-import { signRequest } from "@starkeep/app-client";
-import { dataRecordObjectKey, serializeHLC, utf8Decode } from "@starkeep/protocol-primitives";
-import { installUserTokenFixture, TEST_USER_ID } from "./user-token.js";
-import { SYNC_HEADERS } from "./sync-headers.js";
-import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
+import { describe, expect, it, vi } from "vitest";
+import { PublishCommand } from "@aws-sdk/client-iot-data-plane";
+import { dataRecordObjectKey, serializeHLC } from "@starkeep/protocol-primitives";
+import { TEST_USER_ID } from "./user-token.js";
 import { fakeDsqlWithGrants, recordRow, type FakeDsql } from "./fake-dsql.js";
+import {
+  NS_SELECT,
+  context,
+  iotMock,
+  notesNamespace,
+  recordPublishes,
+  signedEvent,
+  useNoticeHarness,
+} from "./notice-harness.js";
 
-const ssmMock = mockClient(SSMClient);
-const stsMock = mockClient(STSClient);
-const iotMock = mockClient(IoTDataPlaneClient);
-
-const context: LambdaContext = {
-  invokedFunctionArn: "arn:aws:lambda:us-east-1:123456789012:function:teststack-cds",
-};
-
-const PUSH_ENV = {
-  STARKEEP_PUSH_ENDPOINT: "abc123-ats.iot.us-east-1.amazonaws.com",
-  STARKEEP_PUSH_AUTHORIZER: "teststack-push",
-  STARKEEP_PUSH_TICKET_KEY: "k".repeat(64),
-};
-
-type HandlerModule = typeof import("../src/api-handler.js");
-let handler: HandlerModule["handler"];
-let setDbFactory: HandlerModule["__setDatabaseClientFactoryForTests"];
-
-let userToken = "";
-beforeAll(async () => {
-  process.env.STACK_PREFIX = "teststack";
-  process.env.AURORA_ENDPOINT = "aurora.invalid";
-  process.env.S3_BUCKET = "fake-bucket";
-  process.env.AWS_REGION = "us-east-1";
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  ({ token: userToken } = await installUserTokenFixture());
-  const mod = await import("../src/api-handler.js");
-  handler = mod.handler;
-  setDbFactory = mod.__setDatabaseClientFactoryForTests;
-});
-
-afterAll(() => {
-  setDbFactory(null);
-  for (const name of Object.keys(PUSH_ENV)) delete process.env[name];
-});
-
-beforeEach(() => {
-  ssmMock.reset();
-  stsMock.reset();
-  iotMock.reset();
-  Object.assign(process.env, PUSH_ENV);
-  ssmMock.on(GetParameterCommand).callsFake(async (input: { Name?: string }) => {
-    const appId = input.Name!.split("/").pop()!;
-    return { Parameter: { Value: JSON.stringify({ hmacSecret: `secret-${appId}` }) } };
-  });
-  stsMock.on(AssumeRoleCommand).resolves({
-    Credentials: {
-      AccessKeyId: "AKIAFAKE",
-      SecretAccessKey: "fake-secret",
-      SessionToken: "fake-token",
-      Expiration: new Date(Date.now() + 900_000),
-    },
-  });
-});
+const { handler, setDbFactory } = useNoticeHarness();
 
 function exchange(appId: string, body: unknown): Promise<{ statusCode: number; body: string }> {
-  const bodyStr = JSON.stringify(body);
-  const headers = signRequest({
-    appId,
-    hmacSecret: `secret-${appId}`,
-    method: "POST",
-    path: "/sync/exchange",
-    body: bodyStr,
-  });
-  const event: APIGatewayEvent = {
-    rawPath: `/apps/${appId}/sync/exchange`,
-    requestContext: { http: { method: "POST" } },
-    headers: { ...SYNC_HEADERS, ...headers, "X-Starkeep-User-Token": userToken },
-    body: bodyStr,
-  };
-  return handler(event, context);
+  return handler()(
+    signedEvent({ appId, method: "POST", subPath: "/sync/exchange", body }),
+    context,
+  );
 }
 
 const RECORDS_SELECT = /select \* from "common_data"\."records"/;
@@ -132,29 +70,13 @@ function applyingStore(): FakeDsql {
   return db;
 }
 
-const NS_SELECT = /from "platform"\."app_syncable_namespaces"/;
 const NOTES_INSERT = /insert into "app_data"\."notesapp__notes"/;
-const notesNamespace = {
-  app_id: "notesapp",
-  tables_json: JSON.stringify([
-    {
-      name: "notes",
-      pkColumns: ["id"],
-      columns: [
-        { name: "id", type: "text", notNull: true, primaryKey: true },
-        { name: "text", type: "text", notNull: false, primaryKey: false },
-        { name: "updated_at", type: "text", notNull: true, primaryKey: false },
-        { name: "node_id", type: "text", notNull: true, primaryKey: false },
-        { name: "deleted_at", type: "text", notNull: false, primaryKey: false },
-      ],
-    },
-  ]),
-  files_enabled: false,
-};
 
 /** A store for the app `notesapp`, whose inserts answer with `written`. */
 function appStore(written: (q: { values: unknown[] }) => Record<string, unknown>[]): FakeDsql {
-  const db = fakeDsqlWithGrants().on(NS_SELECT, [notesNamespace]).on(NOTES_INSERT, written);
+  const db = fakeDsqlWithGrants()
+    .on(NS_SELECT, [notesNamespace("notesapp")])
+    .on(NOTES_INSERT, written);
   setDbFactory(db);
   return db;
 }
@@ -174,20 +96,6 @@ function appRow(id: string, nodeId: string, wallTime: number) {
       deleted_at: null,
     },
   };
-}
-
-/** Each publish: its topic, its decoded body, and the SQL run before it. */
-function recordPublishes(db: FakeDsql) {
-  const sent: Array<{ topic: string; body: unknown; sqlBefore: string[] }> = [];
-  iotMock.on(PublishCommand).callsFake(async (input: { topic: string; payload: Uint8Array }) => {
-    sent.push({
-      topic: input.topic,
-      body: JSON.parse(utf8Decode(input.payload)),
-      sqlBefore: db.log.map((q) => q.text),
-    });
-    return {};
-  });
-  return sent;
 }
 
 describe("the exchange's rows notice", () => {
