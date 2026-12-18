@@ -92,6 +92,8 @@ export interface Account {
     BackupVaultName: string;
     recoveryPoints: { RecoveryPointArn: string; DeleteAt: string }[];
   }[];
+  /** IoT custom authorizers (STA-353's notice authorizer is `<prefix>-push`). */
+  iotAuthorizers: { authorizerName: string; status: "ACTIVE" | "INACTIVE" }[];
   /**
    * Calls that fail: when the call's joined arguments contain `match`, it prints
    * `error`. With `times`, the error fires that many times and then stops.
@@ -146,6 +148,7 @@ export function emptyAccount(): Account {
     curReports: [],
     backupPlans: [],
     backupVaults: [],
+    iotAuthorizers: [],
     errors: [],
   };
 }
@@ -298,6 +301,7 @@ export function identifiersOf(a: Account): string[] {
       v.BackupVaultName,
       ...v.recoveryPoints.map((r) => r.RecoveryPointArn),
     ]),
+    ...a.iotAuthorizers.map((x) => x.authorizerName),
   ];
 }
 
@@ -620,6 +624,11 @@ switch (service + " " + op) {
   case "cur describe-report-definitions":
     out({ ReportDefinitions: st.curReports.map((n) => ({ ReportName: n })) });
   case "cur delete-report-definition": remove(st.curReports, (n) => n === opt("--report-name"), "Report");
+
+  case "iot describe-authorizer": {
+    const a = find(st.iotAuthorizers, (x) => x.authorizerName === opt("--authorizer-name"), "Authorizer");
+    out({ authorizerDescription: { authorizerName: a.authorizerName, status: a.status } });
+  }
 
   default:
     fail("FakeUnmodeled", args.join(" "));

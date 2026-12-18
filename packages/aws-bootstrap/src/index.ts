@@ -19,6 +19,10 @@ export {
   BOOTSTRAP_VERSION,
   bootstrapVersionForUpdate,
   bootstrapVersionParameterName,
+  BOOTSTRAP_CAPABILITIES,
+  bootstrapCapabilitiesParameterName,
+  parseBootstrapCapabilities,
+  type BootstrapCapability,
   type BootstrapVersion,
   type GenerateBootstrapTemplateInput,
 } from "./bootstrap/index.js";
