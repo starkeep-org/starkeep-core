@@ -34,19 +34,19 @@ This document covers steps 1 to 3 of STA-424 and STA-181: requirements, scenario
 
 ## Requirement | Scenarios
 
-| Requirement | Scenarios |
-| --- | --- |
-| 1 | SHARED-441, SHARED-442 |
-| 2 | SHARED-440, SHARED-088, SHARED-214 |
-| 3 | SHARED-443 |
-| 4 | SHARED-443 |
-| 5 | SHARED-441, SHARED-440 |
-| 6 | DRIVE-440, DRIVE-033 |
-| 7 | DRIVE-441 |
-| 8 | SHARED-442 |
-| 9 | CLOUD-SETUP-118, CLOUD-SETUP-119 |
-| 10 | SHARED-161, SHARED-164, SHARED-165 |
-| 11 | DRIVE-036 (unclear Q26, carried by F181) |
+| Requirement | Scenarios                                |
+| ----------- | ---------------------------------------- |
+| 1           | SHARED-441, SHARED-442                   |
+| 2           | SHARED-440, SHARED-088, SHARED-214       |
+| 3           | SHARED-443                               |
+| 4           | SHARED-443                               |
+| 5           | SHARED-441, SHARED-440                   |
+| 6           | DRIVE-440, DRIVE-033                     |
+| 7           | DRIVE-441                                |
+| 8           | SHARED-442                               |
+| 9           | CLOUD-SETUP-118, CLOUD-SETUP-119         |
+| 10          | SHARED-161, SHARED-164, SHARED-165       |
+| 11          | DRIVE-036 (unclear Q26, carried by F181) |
 
 SHARED-440 describes a flow that the fix touches and that no scenario described: opening a photo, PDF or video link in a tab. The branch commits it first, as the flow works today. No requirement changes it. SHARED-443 narrows SHARED-088's "time-limited URL" to six hours; today's unbounded lifetime breaks SHARED-088's own design of a time-limited URL, so no confirmed scenario states the old behaviour (decision "Unbounded lifetime is a defect").
 
@@ -75,13 +75,13 @@ Header sets: "today" sends only `Content-Type`. "A" adds `nosniff` and `CSP: san
 
 Observed, opened in a tab:
 
-| File | Today | A | S1 | S2 | C |
-| --- | --- | --- | --- | --- | --- |
-| PDF | Shows (Chrome, Chromium, Firefox) | Shows (Chrome, Chromium, Firefox; screenshots) | Shows (Chrome, Firefox) | Shows (Chrome, Firefox) | Shows |
-| PNG | Shows | Shows | Shows | Shows | Shows |
-| WebM, MP4 | Plays | Chrome and Chromium: player shows, never loads, also after a press on play. Firefox, WebKit: plays | Plays | Plays | Plays |
-| SVG | Script runs and reads the cookie | No script; drawing shows | No script; drawing shows | No script | No script |
-| HTML | Script runs and reads the cookie | No script; text shows | No script; text shows | No script; text shows | Downloads |
+| File      | Today                             | A                                                                                                  | S1                       | S2                      | C         |
+| --------- | --------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------ | ----------------------- | --------- |
+| PDF       | Shows (Chrome, Chromium, Firefox) | Shows (Chrome, Chromium, Firefox; screenshots)                                                     | Shows (Chrome, Firefox)  | Shows (Chrome, Firefox) | Shows     |
+| PNG       | Shows                             | Shows                                                                                              | Shows                    | Shows                   | Shows     |
+| WebM, MP4 | Plays                             | Chrome and Chromium: player shows, never loads, also after a press on play. Firefox, WebKit: plays | Plays                    | Plays                   | Plays     |
+| SVG       | Script runs and reads the cookie  | No script; drawing shows                                                                           | No script; drawing shows | No script               | No script |
+| HTML      | Script runs and reads the cookie  | No script; text shows                                                                              | No script; text shows    | No script; text shows   | Downloads |
 
 - Inside an app page, `<img>` and `<video>` loaded under every header set in every browser (ready state 4).
 - Chromium's headless shell and WebKit download a PDF opened in a tab under every header set, today's included, so neither shows the PDF result. Safari did not load a main-frame PDF under `CSP: sandbox` until Safari 18.4, which fixed it ("Fixed main frame PDFs served with a CSP sandbox header not loading. (141166987)", [WebKit Features in Safari 18.4](https://webkit.org/blog/16574/webkit-features-in-safari-18-4/); [WebKit bug 284594](https://bugs.webkit.org/show_bug.cgi?id=284594)).
@@ -100,13 +100,13 @@ The browser then opens any page or drawing in an opaque origin with no script, n
 
 ### Choice of mechanism in the cloud
 
-| Option | Stops script | Keeps a video playing in a Chrome tab | Opaque origin for pages | Cost | Edge code |
-| --- | --- | --- | --- | --- | --- |
-| A. Response headers policy, `nosniff` and `CSP: sandbox` | Yes | No (observed) | Yes | None | None |
-| A2. Response headers policy, `nosniff` and `CSP: sandbox allow-same-origin` | Yes | Yes | No: a stored page's own requests to the origin carry the member's cookies (observed) | None | None |
-| S2. Response headers policy, `nosniff` and `CSP: script-src 'none'` | Yes | Yes | No; forms and frames stay live | None | None |
-| C. Viewer-response function from the findings: allowlisted types pass, HTML downloads as `application/octet-stream` | Yes | Yes | Yes for SVG; HTML downloads | One invocation per response | Yes |
-| **C2. Viewer-response function: the rule above** | Yes | Yes | Yes | One invocation per response | Yes |
+| Option                                                                                                              | Stops script | Keeps a video playing in a Chrome tab | Opaque origin for pages                                                              | Cost                        | Edge code |
+| ------------------------------------------------------------------------------------------------------------------- | ------------ | ------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------- | --------- |
+| A. Response headers policy, `nosniff` and `CSP: sandbox`                                                            | Yes          | No (observed)                         | Yes                                                                                  | None                        | None      |
+| A2. Response headers policy, `nosniff` and `CSP: sandbox allow-same-origin`                                         | Yes          | Yes                                   | No: a stored page's own requests to the origin carry the member's cookies (observed) | None                        | None      |
+| S2. Response headers policy, `nosniff` and `CSP: script-src 'none'`                                                 | Yes          | Yes                                   | No; forms and frames stay live                                                       | None                        | None      |
+| C. Viewer-response function from the findings: allowlisted types pass, HTML downloads as `application/octet-stream` | Yes          | Yes                                   | Yes for SVG; HTML downloads                                                          | One invocation per response | Yes       |
+| **C2. Viewer-response function: the rule above**                                                                    | Yes          | Yes                                   | Yes                                                                                  | One invocation per response | Yes       |
 
 Choice: C2, a CloudFront Function `<prefix>-common-data-headers` at viewer-response on the `common-data/*` behaviour.
 
@@ -180,16 +180,16 @@ A helper `fileUrlLifetime(requested)` in `api-handler.ts` returns `min(max(reque
 
 ### Scenario tests
 
-| Scenario | Tier and test |
-| --- | --- |
-| SHARED-440 | `e2e`: a Playwright suite in the e2e package against a real local data server opens a photo, a PDF and a video link in Chromium (new headless) and asserts each shows or plays. `aws`: the journey asserts the cloud headers per type. Coverage partial: no automated test opens a cloud link in a browser |
-| SHARED-441 | `unit`: the rule's table and the cloud function's code. `integration`: the local data server's `/data/files/:token` headers. `e2e`: the Playwright suite asserts that no script runs for HTML and SVG on the local data server. `aws`: the journey asserts `nosniff` and `sandbox` on an HTML file |
-| SHARED-442 | `unit`: the function code ignores the URL's signing time. `aws`: the journey's header assertion on a link signed before a second fetch. Coverage partial: no test signs a link before a platform update |
-| SHARED-443 | `unit`: `routes-db.test.ts` for both cloud routes. `integration`: the local data server's file-url tests for both routes |
-| DRIVE-440 | `unit`: `apps/drive/__tests__/file-route.test.ts`, a `type=document/html` query on a `text/txt` record serves `text/plain` |
-| DRIVE-441 | `unit`: the same file, an `other/other` record declared `text/html` gets `nosniff` and `sandbox`. `e2e`: `drive-smoke.spec.ts` gains the script check |
-| CLOUD-SETUP-118, CLOUD-SETUP-119 | `unit`: `teardown-cloud-data-server-script.test.ts` lists and deletes `<prefix>-common-data-headers` |
-| DRIVE-036 | `unit`: the existing `it.fails` test; step 6 removes the marker after F181 |
+| Scenario                         | Tier and test                                                                                                                                                                                                                                                                                              |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SHARED-440                       | `e2e`: a Playwright suite in the e2e package against a real local data server opens a photo, a PDF and a video link in Chromium (new headless) and asserts each shows or plays. `aws`: the journey asserts the cloud headers per type. Coverage partial: no automated test opens a cloud link in a browser |
+| SHARED-441                       | `unit`: the rule's table and the cloud function's code. `integration`: the local data server's `/data/files/:token` headers. `e2e`: the Playwright suite asserts that no script runs for HTML and SVG on the local data server. `aws`: the journey asserts `nosniff` and `sandbox` on an HTML file         |
+| SHARED-442                       | `unit`: the function code ignores the URL's signing time. `aws`: the journey's header assertion on a link signed before a second fetch. Coverage partial: no test signs a link before a platform update                                                                                                    |
+| SHARED-443                       | `unit`: `routes-db.test.ts` for both cloud routes. `integration`: the local data server's file-url tests for both routes                                                                                                                                                                                   |
+| DRIVE-440                        | `unit`: `apps/drive/__tests__/file-route.test.ts`, a `type=document/html` query on a `text/txt` record serves `text/plain`                                                                                                                                                                                 |
+| DRIVE-441                        | `unit`: the same file, an `other/other` record declared `text/html` gets `nosniff` and `sandbox`. `e2e`: `drive-smoke.spec.ts` gains the script check                                                                                                                                                      |
+| CLOUD-SETUP-118, CLOUD-SETUP-119 | `unit`: `teardown-cloud-data-server-script.test.ts` lists and deletes `<prefix>-common-data-headers`                                                                                                                                                                                                       |
+| DRIVE-036                        | `unit`: the existing `it.fails` test; step 6 removes the marker after F181                                                                                                                                                                                                                                 |
 
 ### Further tests
 
@@ -217,11 +217,11 @@ Each step is one commit, with its tests and its scenarios' `# Test:` lines.
 
 ## Reachability
 
-| Capability | Where it lives | Least-authenticated reachable caller |
-| --- | --- | --- |
-| Mints CloudFront signed URLs for `common-data/*` through `file-url` and `file-urls` | `api-handler.ts` (`signCommonDataCloudFrontUrl`) | Any installed app, device, read delegation or OAuth MCP client with read on the category. A new link works for at most six hours (was: until 2262) and reaches anyone it is forwarded to. A link issued before the fix keeps its expiry |
-| Serves `common-data/*` bytes under the uploader's stored type on the main address | CloudFront `common-data/*` behaviour, new viewer-response function `common-data-headers` | Anyone who holds a link, and any signed-in member who opens it. After the fix the browser runs no script from the file on the main address; a page or drawing opens in an opaque origin |
-| Mints public direct-link and public-share display URLs | `api-handler.ts` (`signPublicFileCloudFrontUrl`, `signPublicShareCloudFrontUrl`) | The anonymous internet. The same edge rule applies to their bytes |
-| Serves local file tokens under the stored type | `apps/local-data-server/server.ts` `GET /data/files/:token` | Any local app with read on the type, and anyone it hands the link to on this computer. A token works for at most seven hours and dies at the data server's restart; no script runs on `127.0.0.1:9820` |
-| Serves any local record's bytes on Drive's address | `apps/drive/src/routes/record-file.ts` | Any web page, through a cross-site navigation, that knows a record's id. After the fix the record decides the type, and no script runs on Drive's address |
-| Deletes the new function by name | `scripts/teardown-cloud-data-server.sh` | The cloud operator with the AWS account's credentials |
+| Capability                                                                          | Where it lives                                                                           | Least-authenticated reachable caller                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mints CloudFront signed URLs for `common-data/*` through `file-url` and `file-urls` | `api-handler.ts` (`signCommonDataCloudFrontUrl`)                                         | Any installed app, device, read delegation or OAuth MCP client with read on the category. A new link works for at most six hours (was: until 2262) and reaches anyone it is forwarded to. A link issued before the fix keeps its expiry |
+| Serves `common-data/*` bytes under the uploader's stored type on the main address   | CloudFront `common-data/*` behaviour, new viewer-response function `common-data-headers` | Anyone who holds a link, and any signed-in member who opens it. After the fix the browser runs no script from the file on the main address; a page or drawing opens in an opaque origin                                                 |
+| Mints public direct-link and public-share display URLs                              | `api-handler.ts` (`signPublicFileCloudFrontUrl`, `signPublicShareCloudFrontUrl`)         | The anonymous internet. The same edge rule applies to their bytes                                                                                                                                                                       |
+| Serves local file tokens under the stored type                                      | `apps/local-data-server/server.ts` `GET /data/files/:token`                              | Any local app with read on the type, and anyone it hands the link to on this computer. A token works for at most seven hours and dies at the data server's restart; no script runs on `127.0.0.1:9820`                                  |
+| Serves any local record's bytes on Drive's address                                  | `apps/drive/src/routes/record-file.ts`                                                   | Any web page, through a cross-site navigation, that knows a record's id. After the fix the record decides the type, and no script runs on Drive's address                                                                               |
+| Deletes the new function by name                                                    | `scripts/teardown-cloud-data-server.sh`                                                  | The cloud operator with the AWS account's credentials                                                                                                                                                                                   |
