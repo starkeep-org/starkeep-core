@@ -1532,6 +1532,9 @@ Scenario: [SHARED-094] An app that names an id twice in a batch gets one entry f
 @local @cloud
 Scenario Outline: [SHARED-443] An app that asks for a file URL lasting longer than six hours receives one that lasts six hours
   # Intent: confirmed
+  # Test: packages/protocol-primitives/__tests__/file-url-lifetime.test.ts › "fileUrlLifetime > clamps a lifetime of two days to six hours (SHARED-443)"
+  # Test: apps/local-data-server/__tests__/integration/file-url-lifetime.test.ts › "file-url lifetimes > clamps a common record's file URL asked for two days to six hours (SHARED-443)"
+  # Test: apps/local-data-server/__tests__/integration/file-url-lifetime.test.ts › "file-url lifetimes > clamps a batch of common records' file URLs asked for two days to six hours (SHARED-443)"
   # Result: no test yet
   # Note: The computer rounds a link's expiry up to the next full hour, so a link from the local data server can work up to an hour longer than its stated lifetime.
   Given a member's library holds two photos that an app can read

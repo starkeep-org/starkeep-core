@@ -71,3 +71,11 @@
 - Choice: `GET /data/records/:id`, because it exists and leaves the app-facing `file-url` answer unchanged. The route makes one more local request per opened file.
 - Cost to reverse: low.
 - Tags: drive
+
+### STA-424 · step 4 · 2026-12-18 — One lifetime helper for both servers
+
+- Question: Where does `fileUrlLifetime` live, which `fast-track.md` section "Lifetime clamp in the cloud" places in `api-handler.ts` and the local data server separately?
+- Alternatives: one helper per server, as the plan says; one helper in `packages/protocol-primitives/src/file-response/lifetime.ts` beside the response rule, which both servers already import.
+- Choice: one helper in `protocol-primitives`, because the two servers must apply the same bound, and two copies can drift. The cloud's `VARIANT_URL_TTL_SECONDS` and the helper's maximum stay equal at six hours. The local data server's `createFileToken` also calls the helper, so no local route mints a longer read token.
+- Cost to reverse: low; two call sites move back to local copies.
+- Tags: architecture, security
