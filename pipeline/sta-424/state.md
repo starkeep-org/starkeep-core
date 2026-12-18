@@ -6,12 +6,12 @@
 - Ticket: STA-424, STA-181
 - Size: tiny (fast track: one combined document for steps 1 to 3)
 - Order: 1 (security; merges before STA-353)
-- Step: 4 in progress (implementation; `fast-track.md` step 1 done)
-- Next: step 4 continues with `fast-track.md` step 2 on the local branch
+- Step: 4 in progress (implementation; `fast-track.md` steps 1 and 2 done)
+- Next: step 4 continues with `fast-track.md` step 3 on the local branch
 - Blocked by: F180 blocks the first push and the PR only; local work proceeds
 - PR: —
 - IDs: 440…449, F180…189, A180…189, Q146…150
-- Updated: 2026-12-18 18:22
+- Updated: 2026-12-18 18:23
 
 ## Request
 

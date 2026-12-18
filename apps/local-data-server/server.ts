@@ -92,7 +92,10 @@ import {
   type AccessGrants,
 } from "../../packages/protocol-primitives/src/access/grants.js";
 import { deserializeHLC } from "../../packages/protocol-primitives/src/hlc/index.js";
-import { fileResponseSecurityHeaders } from "../../packages/protocol-primitives/src/file-response/index.js";
+import {
+  fileResponseSecurityHeaders,
+  fileUrlLifetime,
+} from "../../packages/protocol-primitives/src/file-response/index.js";
 import {
   dataRecordObjectKey,
   appSyncableObjectKey,
@@ -2824,12 +2827,7 @@ async function main() {
               json(res, { error: "subKeys must contain at most 200 entries" });
               return;
             }
-            const expiresIn =
-              typeof body.expiresIn === "number" &&
-              Number.isFinite(body.expiresIn) &&
-              body.expiresIn > 0
-                ? body.expiresIn
-                : 3600;
+            const expiresIn = fileUrlLifetime(body.expiresIn);
             const urls: Record<string, string> = {};
             for (const subKey of new Set(body.subKeys as string[])) {
               const fileUrl = await view.fileUrl(subKey, { expiresIn });
@@ -2876,7 +2874,7 @@ async function main() {
             // Writes go through the presign + /record flow above — there is no
             // body-through PUT on the app-data file plane.
             if (req.method === "GET") {
-              const expiresIn = parseInt(url.searchParams.get("expiresIn") ?? "3600", 10);
+              const expiresIn = fileUrlLifetime(url.searchParams.get("expiresIn"));
               const fileUrl = await view.fileUrl(subKey, { expiresIn });
               if (!fileUrl) {
                 res.writeHead(404);
@@ -2926,12 +2924,7 @@ async function main() {
           json(res, { error: "ids must contain at most 500 record ids" });
           return;
         }
-        const expiresIn =
-          typeof parsed.expiresIn === "number" &&
-          Number.isFinite(parsed.expiresIn) &&
-          parsed.expiresIn > 0
-            ? parsed.expiresIn
-            : 3600;
+        const expiresIn = fileUrlLifetime(parsed.expiresIn);
         const urls: Record<
           string,
           { url: string; mimeType?: string | null; sizeBytes?: number | null }
@@ -3036,7 +3029,7 @@ async function main() {
           json(res, { error: "NotFound", detail: "the record that answers this size has no file" });
           return;
         }
-        const expiresIn = parseInt(url.searchParams.get("expiresIn") || "3600", 10);
+        const expiresIn = fileUrlLifetime(url.searchParams.get("expiresIn"));
         const availableHere = await ensureLocalBytes(served);
         const fileUrl = availableHere
           ? `http://127.0.0.1:${PORT}/data/files/${createFileToken(
@@ -3080,7 +3073,7 @@ async function main() {
           json(res, { error: "Record has no attached file" });
           return;
         }
-        const expiresIn = parseInt(url.searchParams.get("expiresIn") || "3600", 10);
+        const expiresIn = fileUrlLifetime(url.searchParams.get("expiresIn"));
         const mimeType = record.mimeType ?? "application/octet-stream";
 
         if (await ensureLocalBytes(record)) {
@@ -4215,7 +4208,9 @@ const TOKEN_EXPIRY_BUCKET_SECONDS = 60 * 60;
  * stable one to help.
  */
 function createFileToken(key: string, mimeType: string, expiresIn: number): string {
-  const expires = quantisedExpiry(expiresIn);
+  // Clamped here as well as in each route, so no caller mints a read token
+  // that outlives the six-hour bound (SHARED-443).
+  const expires = quantisedExpiry(fileUrlLifetime(expiresIn));
   const payload = `r|${key}|${mimeType}|${expires}`;
   const sig = createHmac("sha256", TOKEN_SECRET).update(payload).digest("base64url");
   return `${Buffer.from(payload).toString("base64url")}.${sig}`;
