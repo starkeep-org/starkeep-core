@@ -629,6 +629,18 @@ switch (service + " " + op) {
     const a = find(st.iotAuthorizers, (x) => x.authorizerName === opt("--authorizer-name"), "Authorizer");
     out({ authorizerDescription: { authorizerName: a.authorizerName, status: a.status } });
   }
+  case "iot update-authorizer": {
+    const a = find(st.iotAuthorizers, (x) => x.authorizerName === opt("--authorizer-name"), "Authorizer");
+    if (opt("--status")) a.status = opt("--status");
+    fs.writeFileSync(statePath, JSON.stringify(st));
+    out({ authorizerName: a.authorizerName });
+  }
+  case "iot delete-authorizer": {
+    // IoT Core refuses to delete an active authorizer (STA-353 plan, probe P2).
+    const a = find(st.iotAuthorizers, (x) => x.authorizerName === opt("--authorizer-name"), "Authorizer");
+    if (a.status === "ACTIVE") fail("InvalidRequestException", "Cannot delete authorizer " + a.authorizerName + " in ACTIVE status. Update status to INACTIVE and delete.");
+    remove(st.iotAuthorizers, (x) => x === a, "Authorizer");
+  }
 
   default:
     fail("FakeUnmodeled", args.join(" "));

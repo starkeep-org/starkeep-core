@@ -17,7 +17,7 @@
  */
 import { describe, it, expect, beforeAll } from "vitest";
 import { unwrapSecrets } from "./pulumi-secrets";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as pulumi from "@pulumi/pulumi";
@@ -263,6 +263,19 @@ describe("cloud-data-server resource names sit inside the policies that govern t
         true,
       );
     }
+  });
+
+  it("teardown deletes the notice authorizer by the name the program gives it (CLOUD-SETUP-422)", () => {
+    const script = readFileSync(
+      join(__dirname, "..", "..", "..", "scripts", "teardown-cloud-data-server.sh"),
+      "utf8",
+    );
+    const expression = /^PUSH_AUTHORIZER="([^"]+)"$/m.exec(script)?.[1];
+    expect(expression).toBe("${STACK_PREFIX}-push");
+    const names = created
+      .filter((r) => r.type.endsWith("iot/authorizer:Authorizer"))
+      .map((r) => r.inputs.name as string);
+    expect(names).toEqual([expression!.replace("${STACK_PREFIX}", STACK_PREFIX)]);
   });
 
   it("teardown's prefix sweep reaches every Lambda and log group", () => {

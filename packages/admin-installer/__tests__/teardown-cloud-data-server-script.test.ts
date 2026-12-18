@@ -373,6 +373,58 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     expect(account).toEqual(before);
   });
 
+  describe("the notice authorizer (STA-353, CLOUD-SETUP-422)", () => {
+    /** Both deployments with an active notice authorizer, and one whose name only starts alike. */
+    function withAuthorizers() {
+      const account = mergeAccounts(live, target);
+      account.iotAuthorizers.push(
+        { authorizerName: "live-push", status: "ACTIVE" },
+        { authorizerName: "sktest-push", status: "ACTIVE" },
+        { authorizerName: "sktest-push-sentinel", status: "ACTIVE" },
+      );
+      return account;
+    }
+
+    it("sets the target's authorizer inactive and deletes it, by its exact name", () => {
+      const { status, output, calls, account } = run(["--force"], withAuthorizers());
+      expect(status, output).toBe(0);
+      expect(account.iotAuthorizers.map((a) => a.authorizerName)).toEqual([
+        "live-push",
+        "sktest-push-sentinel",
+      ]);
+      const writes = calls.filter((c) => c.startsWith("iot ") && !isReadCall(c));
+      expect(writes).toEqual([
+        expect.stringMatching(
+          /^iot update-authorizer --authorizer-name sktest-push --status INACTIVE/,
+        ),
+        expect.stringMatching(/^iot delete-authorizer --authorizer-name sktest-push( |$)/),
+      ]);
+    });
+
+    it("lists the authorizer on --dry-run and changes nothing", () => {
+      const before = withAuthorizers();
+      const { status, output, calls, account } = run(["--dry-run", "--force"], before);
+      expect(status, output).toBe(0);
+      expect(output).toMatch(/Notice auth\s*: sktest-push\n/);
+      expect(calls.filter((c) => !isReadCall(c))).toEqual([]);
+      expect(account).toEqual(before);
+    });
+
+    it("deletes an authorizer that a failed delete already left inactive", () => {
+      const account = withAuthorizers();
+      account.iotAuthorizers.find((a) => a.authorizerName === "sktest-push")!.status = "INACTIVE";
+      const { status, output, account: after } = run(["--force"], account);
+      expect(status, output).toBe(0);
+      expect(after.iotAuthorizers.map((a) => a.authorizerName)).not.toContain("sktest-push");
+    });
+
+    it("skips a deployment without notices", () => {
+      const { status, output } = run(["--force"]);
+      expect(status, output).toBe(0);
+      expect(output).toMatch(/Notice auth\s*: <none>/);
+    });
+  });
+
   it("reports a failed delete, still deletes the rest, and exits 1", () => {
     const account = mergeAccounts(live, target);
     account.errors.push({
