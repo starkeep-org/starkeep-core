@@ -18,6 +18,7 @@
  */
 import { IoTDataPlaneClient, PublishCommand } from "@aws-sdk/client-iot-data-plane";
 import {
+  DRIVE_CHANNEL_ID,
   buildChangeNotice,
   compareHLC,
   encodeChangeNotice,
@@ -78,6 +79,26 @@ export class NoticeBatch {
     this.add(libraryId, channelId, "rows", stamp, stamp.nodeId);
   }
 
+  private write: { libraryId: string; channelId: string; stamp: () => HLCTimestamp } | null = null;
+
+  /**
+   * Notes that the request may write on `channelId` of `libraryId`. The
+   * notice joins the batch only when {@link settle} sees a 2xx answer, so a
+   * refused write sends none. `stamp` gives the cloud clock's stamp after the
+   * write.
+   */
+  expectWrite(libraryId: string, channelId: string, stamp: () => HLCTimestamp): void {
+    this.write = { libraryId, channelId, stamp };
+  }
+
+  /** Adds the expected write's notice when the answer's status says it succeeded. */
+  settle(statusCode: number): void {
+    const write = this.write;
+    this.write = null;
+    if (!write || statusCode < 200 || statusCode >= 300) return;
+    this.add(write.libraryId, write.channelId, "rows", write.stamp(), null);
+  }
+
   get size(): number {
     return this.pending.size;
   }
@@ -85,6 +106,35 @@ export class NoticeBatch {
   notices(): PendingNotice[] {
     return [...this.pending.values()];
   }
+}
+
+/** POST routes under `/data` and `/app-data` that write nothing. */
+const POSTS_THAT_READ = new Set([
+  "/data/records/file-urls",
+  "/app-data/file-urls",
+  // Presigns an upload; the bytes' arrival sends its own notice, and the
+  // index row arrives through the `/record` route.
+  "/app-data/files/presign",
+]);
+
+/**
+ * The channel whose rows notice a successful request sends, or null (R7,
+ * plan decision "One publish hook for the write routes"). Every method but
+ * GET and HEAD under `/data/` writes common records, labels or their
+ * metadata, so it names Drive's channel; under `/app-data/` it writes the
+ * app's own rows, so it names `appId`. A new write route under either prefix
+ * sends its notice with no change here, and a spurious notice costs one
+ * exchange.
+ *
+ * Public shares send none, because no exchange returns them, and the POST
+ * routes that only read send none, because each page view calls them.
+ */
+export function writeNoticeChannel(method: string, subPath: string, appId: string): string | null {
+  if (method === "GET" || method === "HEAD" || POSTS_THAT_READ.has(subPath)) return null;
+  if (subPath === "/data/public-shares" || subPath.startsWith("/data/public-shares/")) return null;
+  if (subPath.startsWith("/data/")) return DRIVE_CHANNEL_ID;
+  if (subPath.startsWith("/app-data/")) return appId;
+  return null;
 }
 
 /**

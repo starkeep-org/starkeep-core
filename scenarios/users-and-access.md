@@ -2322,7 +2322,7 @@ Scenario: [ACCESS-417] An app developer's device cannot send a change notice
 Scenario: [ACCESS-418] An app developer finds in a change notice only the channel that changed, never what changed
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices.test.ts › "the notice body > holds v, kind, hlc and origin and nothing else (ACCESS-418)"
-  # Result: not run yet
+  # Result: passing since 2026-12-18 (unit, e52eb733)
   # Coverage: partial. No test yet reads a notice that AWS IoT Core delivered to a device after a labelled upload (tier 3, plan step A16).
   # Note: A notice holds its format version, whether rows or file bytes changed, the cloud's change mark after the change, and the device that made the change when a device made it.
   Given a member's device listens to Drive's channel of the member's library

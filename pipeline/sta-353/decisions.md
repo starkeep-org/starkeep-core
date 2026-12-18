@@ -263,3 +263,11 @@
 - Choice: exactly 3.1051.0, published on 2026-05-20. The client shares its `@aws-sdk/core` and `@smithy` dependencies with the other clients, so the install added one package. The install moved the shared `@aws-sdk/core`, `@aws-sdk/types` and `@smithy/core` entries of other packages in `pnpm-lock.yaml` to 3.981.3, 3.975.2 and 3.42.0, releases of 2026-12-04 that the lock file already held. The cloud data server is a private package, so no published package's dependencies change.
 - Cost to reverse: low, one version.
 - Tags: dependency, cloud
+
+### STA-353 · step 4 · 2026-12-18 — The write hook skips the POST routes that only read
+
+- Question: Does the write routes' hook send a notice for every successful request under `/data/` and `/app-data/` but GET and HEAD, as plan section "D7" states, when three POST routes only read or presign?
+- Alternatives: every such request, as the plan states; every such request except `/data/records/file-urls`, `/app-data/file-urls` and `/app-data/files/presign`.
+- Choice: skip the three. An app calls the file-URL routes on every page it shows, so a notice per call would send each of the member's devices an exchange per page view, which defeats R32. The presign route writes no row; the file's arrival sends its own bytes notice (plan step A11). `writeNoticeChannel` in `notices.ts` holds the list, and its unit test names each route. STA-424 changes the file-URL routes on another branch; whichever feature merges second keeps the list in step with the routes' paths.
+- Cost to reverse: low, one set in `notices.ts`.
+- Tags: sync, push
