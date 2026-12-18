@@ -1530,6 +1530,23 @@ Scenario: [SHARED-094] An app that names an id twice in a batch gets one entry f
 
 ```gherkin
 @local @cloud
+Scenario Outline: [SHARED-443] An app that asks for a file URL lasting longer than six hours receives one that lasts six hours
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The computer rounds a link's expiry up to the next full hour, so a link from the local data server can work up to an hour longer than its stated lifetime.
+  Given a member's library holds two photos that an app can read
+  When the app asks for <request> with a lifetime of two days
+  Then the answer states a lifetime of six hours
+  And each URL stops working within seven hours
+
+  Examples:
+    | request                                        |
+    | the first photo's file URL                     |
+    | file URLs for both photos in one request       |
+```
+
+```gherkin
+@local @cloud
 Scenario Outline: [SHARED-095] An app that sends a batch with a bad id list is refused
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/file-urls-batch.test.ts › "POST /data/records/file-urls > 400s on a missing, empty, non-string, or oversized ids array"
@@ -1763,6 +1780,35 @@ Scenario Outline: [SHARED-440] A member who opens a photo's, PDF's or video's fi
     | beach.jpg | the photo                           |
     | paper.pdf | the PDF in its viewer               |
     | clip.mp4  | the video in a player that plays it |
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [SHARED-441] A member who opens the file link of a web page or a drawing sees no script in the file run
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: An app may store a file of any type, and a web page or a drawing can carry script. The browser still shows the file's content, without its script.
+  Given an app stored "<file>", which holds a script
+  And the app showed the member the file's link
+  When the member opens the link in a new browser tab
+  Then no script in the file runs
+
+  Examples:
+    | file        |
+    | page.html   |
+    | drawing.svg |
+```
+
+```gherkin
+@cloud
+Scenario: [SHARED-442] A member who opens a web page's file link that an app received before the platform update sees no script in the file run
+  # Intent: confirmed
+  # Result: no test yet
+  Given an app stored "page.html", which holds a script
+  And the app received the file's link before the cloud operator updated the platform
+  And the cloud operator has since updated the platform
+  When the member opens the link in a new browser tab
+  Then no script in the file runs
 ```
 
 ### File URLs after the move to the common data layout
