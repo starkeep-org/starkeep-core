@@ -236,7 +236,7 @@ Scenario Outline: [SYNC-403] A member's change made in the cloud shows on the me
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › "a write through the cloud's routes (SYNC-403) > sends one rows notice on Drive's channel for a label written in the cloud"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › "a write through the cloud's routes (SYNC-403) > sends one rows notice on the app's own channel for an app row written in the cloud"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-delegation.test.ts › "the job channel > sends one rows notice on the app's channel for a row a readwrite run writes (SYNC-403)"
-  # Result: not run yet
+  # Result: passing since 2026-12-18 (unit, 6463f3f6)
   # Coverage: partial. The tests cover the cloud's notice for each example. No test yet has the computer act on the notice (plan step A14) or runs the examples against a real cloud (tier 3, plan step A16).
   Given a member's computer is signed in, online, and idle
   And the cloud and the computer both offer change notices
@@ -254,7 +254,11 @@ Scenario Outline: [SYNC-403] A member's change made in the cloud shows on the me
 @local @cloud
 Scenario: [SYNC-404] A member's document opens on the other computer soon after its file finishes uploading
   # Intent: confirmed
-  # Result: no test yet
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-bytes.test.ts › "an object that lands in the files bucket (SYNC-404) > sends one bytes notice on Drive's channel for a common file"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-bytes.test.ts › "an object that lands in the files bucket (SYNC-404) > holds a second bytes notice for the same channel within five seconds"
+  # Test: packages/admin-installer/__tests__/cloud-data-server-push.test.ts › "the cloud data server program with the push capability > sends the broker each object that lands in the common or app-private namespace (SYNC-404)"
+  # Result: not run yet
+  # Coverage: partial. The tests cover the cloud's bytes notice and its throttle. No test yet has the second computer start the download on the notice or run its trailing exchange (plan step A14), or uploads a large file to a real cloud (tier 3, plan step A16).
   # Note: The second computer lists the document as soon as its record arrives (SYNC-402), and learns from a second notice when the file's bytes reach the cloud. Which files a computer downloads belongs to residency-and-stand-ins.md.
   Given a member's two computers are signed in, online, and idle
   And the cloud and both computers offer change notices
@@ -269,7 +273,7 @@ Scenario Outline: [SYNC-405] A member's change whose notice the cloud could not 
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › "the exchange's rows notice > answers the exchange as usual when the publish fails, and logs once (R10)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › "a write through the cloud's routes (SYNC-403) > answers a cloud write as usual when its notice cannot be sent (SYNC-405)"
-  # Result: not run yet
+  # Result: passing since 2026-12-18 (unit, 6463f3f6)
   # Coverage: partial. The tests cover each example's save. No test yet covers the computer's catch-up at its next renewal (plan step A14).
   # Note: The catch-up exchange at the computer's next renewal brings the change.
   Given a member's computer is signed in, online, and idle, and holds a notice connection
