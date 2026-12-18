@@ -65,6 +65,9 @@ pulumi.runtime.setMocks(
       };
     },
     call(args: pulumi.runtime.MockCallArgs) {
+      if (args.token === "aws:iot/getEndpoint:getEndpoint") {
+        return { ...args.inputs, endpointAddress: "mock-ats.iot.us-east-2.amazonaws.com" };
+      }
       return args.inputs;
     },
   },
@@ -91,6 +94,8 @@ function makeCtx(): CloudDataServerProgramContext {
     deviceUserPoolClientId: "deviceclient456",
     ephemeral: false,
     costReport: true,
+    // Every resource the program can declare, push sync's included (STA-353).
+    push: true,
   };
 }
 
@@ -227,6 +232,7 @@ describe("cloud-data-server resource names sit inside the policies that govern t
       "cloudwatch/eventTarget:EventTarget": "events:PutTargets",
       "lambda/functionEventInvokeConfig:FunctionEventInvokeConfig":
         "lambda:PutFunctionEventInvokeConfig",
+      "iot/authorizer:Authorizer": "iot:CreateAuthorizer",
     };
     const policy = parse(buildTempInstallCloudDataServerPolicy(STACK_PREFIX, ACCOUNT_ID, REGION));
     // Patterns count: the policy grants some verbs as `cloudfront:*Function`.
@@ -238,6 +244,24 @@ describe("cloud-data-server resource names sit inside the policies that govern t
         granted.some((pattern) => matchesArn(pattern, verb)),
         `program creates ${type} but the temp policy lacks ${verb}`,
       ).toBe(true);
+    }
+  });
+
+  // STA-353: the notice authorizer's name sits inside the temp policy's and
+  // the boundary's one authorizer resource, which teardown also names.
+  it("names the notice authorizer as the temp policy and the boundary grant it", () => {
+    const names = created
+      .filter((r) => r.type.endsWith("iot/authorizer:Authorizer"))
+      .map((r) => r.inputs.name as string);
+    expect(names).toEqual([`${STACK_PREFIX}-push`]);
+    const arn = `arn:aws:iot:${REGION}:${ACCOUNT_ID}:authorizer/${names[0]}`;
+    for (const statements of [
+      parse(buildTempInstallCloudDataServerPolicy(STACK_PREFIX, ACCOUNT_ID, REGION)),
+      foundationalPermissionsBoundaryStatements(STACK_PREFIX) as unknown as Statement[],
+    ]) {
+      expect(resourcesFor(statements, "iot:CreateAuthorizer").some((p) => matchesArn(p, arn))).toBe(
+        true,
+      );
     }
   });
 
