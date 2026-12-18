@@ -102,40 +102,40 @@ Terms used below:
 
 Scenarios that a requirement changes: SYNC-010 (now the case without notices), SYNC-068 (now the case without notices), SYNC-400 (written first as today's flow, now the case without notices) and ACCESS-082 (now names change notices among the computer's allowed uses).
 
-| Requirement | Scenarios |
-| --- | --- |
-| R1 | ACCESS-418 |
-| R2 | ACCESS-415 |
-| R3 | SYNC-402. Unit tests cover the unknown `v`, the watermark skip and the origin skip: no actor observes them apart from timing. |
-| R4 | SYNC-010, SYNC-407. A contract test of the settings response covers the push block; no actor observes the field. |
-| R5 | SYNC-402. An integration test checks that the publish follows the commit. |
-| R6 | SYNC-402, SYNC-401. A unit test covers one notice per channel per exchange, and none for an exchange that applied nothing. |
-| R7 | SYNC-403 |
-| R8 | SYNC-404 |
-| R9 | SYNC-405 |
-| R10 | SYNC-405 |
-| R11 | SYNC-401, SYNC-402, SYNC-403, SYNC-404 |
-| R12 | SYNC-401, SYNC-405 |
-| R13 | SYNC-010, SYNC-068, SYNC-400 |
-| R14 | SYNC-406. Unit tests with fake timers check the spread of many simulated devices' reconnects. |
-| R15 | SYNC-407 |
-| R16 | SYNC-409, SYNC-410 |
-| R17 | ACCESS-414, ACCESS-082 |
-| R18 | ACCESS-411, ACCESS-412, ACCESS-413 |
-| R19 | ACCESS-416, ACCESS-419, ACCESS-420 |
-| R20 | ACCESS-415, ACCESS-416, ACCESS-417 |
-| R21 | ACCESS-419, ACCESS-420, ACCESS-421 |
-| R22 | ACCESS-417. The IAM permission tests (`packages/iam-permission-tests`) cover the grant and the boundary. |
-| R23 | ACCESS-415, CLOUD-SETUP-422 |
-| R24 | None yet: the second feature to merge writes the scenario beside STA-351's ACCESS-267 to ACCESS-269. |
-| R25 | ACCESS-412 (row "as a mobile-only registration") |
-| R26 | CLOUD-SETUP-422 |
-| R27 | SYNC-407 |
-| R28 | SYNC-408 |
-| R29 | SYNC-010, SYNC-068, SYNC-400 |
-| R30 | No behaviour: a documentation and review requirement. |
-| R31 | No behaviour: the planner confirms the figure from the probe's findings (assumption A1). |
-| R32 | SYNC-401, SYNC-410. Planned check: an integration test runs a computer against a fake broker with a shortened ticket life and counts the exchanges the cloud receives; the tier-3 run reads the exchange log lines of an idle computer on `sktest` (SYNC-063's log line). |
+| Requirement | Scenarios                                                                                                                                                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1          | ACCESS-418                                                                                                                                                                                                                                                                |
+| R2          | ACCESS-415                                                                                                                                                                                                                                                                |
+| R3          | SYNC-402. Unit tests cover the unknown `v`, the watermark skip and the origin skip: no actor observes them apart from timing.                                                                                                                                             |
+| R4          | SYNC-010, SYNC-407. A contract test of the settings response covers the push block; no actor observes the field.                                                                                                                                                          |
+| R5          | SYNC-402. An integration test checks that the publish follows the commit.                                                                                                                                                                                                 |
+| R6          | SYNC-402, SYNC-401. A unit test covers one notice per channel per exchange, and none for an exchange that applied nothing.                                                                                                                                                |
+| R7          | SYNC-403                                                                                                                                                                                                                                                                  |
+| R8          | SYNC-404                                                                                                                                                                                                                                                                  |
+| R9          | SYNC-405                                                                                                                                                                                                                                                                  |
+| R10         | SYNC-405                                                                                                                                                                                                                                                                  |
+| R11         | SYNC-401, SYNC-402, SYNC-403, SYNC-404                                                                                                                                                                                                                                    |
+| R12         | SYNC-401, SYNC-405                                                                                                                                                                                                                                                        |
+| R13         | SYNC-010, SYNC-068, SYNC-400                                                                                                                                                                                                                                              |
+| R14         | SYNC-406. Unit tests with fake timers check the spread of many simulated devices' reconnects.                                                                                                                                                                             |
+| R15         | SYNC-407                                                                                                                                                                                                                                                                  |
+| R16         | SYNC-409, SYNC-410                                                                                                                                                                                                                                                        |
+| R17         | ACCESS-414, ACCESS-082                                                                                                                                                                                                                                                    |
+| R18         | ACCESS-411, ACCESS-412, ACCESS-413                                                                                                                                                                                                                                        |
+| R19         | ACCESS-416, ACCESS-419, ACCESS-420                                                                                                                                                                                                                                        |
+| R20         | ACCESS-415, ACCESS-416, ACCESS-417                                                                                                                                                                                                                                        |
+| R21         | ACCESS-419, ACCESS-420, ACCESS-421                                                                                                                                                                                                                                        |
+| R22         | ACCESS-417. The IAM permission tests (`packages/iam-permission-tests`) cover the grant and the boundary.                                                                                                                                                                  |
+| R23         | ACCESS-415, CLOUD-SETUP-422                                                                                                                                                                                                                                               |
+| R24         | None yet: the second feature to merge writes the scenario beside STA-351's ACCESS-267 to ACCESS-269.                                                                                                                                                                      |
+| R25         | ACCESS-412 (row "as a mobile-only registration")                                                                                                                                                                                                                          |
+| R26         | CLOUD-SETUP-422                                                                                                                                                                                                                                                           |
+| R27         | SYNC-407                                                                                                                                                                                                                                                                  |
+| R28         | SYNC-408                                                                                                                                                                                                                                                                  |
+| R29         | SYNC-010, SYNC-068, SYNC-400                                                                                                                                                                                                                                              |
+| R30         | No behaviour: a documentation and review requirement.                                                                                                                                                                                                                     |
+| R31         | No behaviour: the planner confirms the figure from the probe's findings (assumption A1).                                                                                                                                                                                  |
+| R32         | SYNC-401, SYNC-410. Planned check: an integration test runs a computer against a fake broker with a shortened ticket life and counts the exchanges the cloud receives; the tier-3 run reads the exchange log lines of an idle computer on `sktest` (SYNC-063's log line). |
 
 The plan's section "Tests" names behaviours the owner expects covered. They map as follows: a change between two computers within a few seconds (SYNC-402), a lost notice healed at the next renewal (SYNC-405), revocation within fifteen minutes and a refused foreign library (ACCESS-419, ACCESS-415, ACCESS-416), a phone app's ticket naming only Drive and its own channel (ACCESS-412), an idle connected computer making no exchange between renewals (SYNC-401), and a cloud or a device without push syncing as before (SYNC-010, SYNC-400). The first four need tier 3 on `sktest`, because only AWS has IoT Core.
 
