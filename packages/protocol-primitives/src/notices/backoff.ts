@@ -1,0 +1,62 @@
+/**
+ * Timing of a device's notice connection (STA-353, requirement R14 and plan
+ * section "D9. Devices: connect, renew, reconnect").
+ *
+ * Every delay that spreads devices out takes a random number in [0, 1), so a
+ * test passes a fixed value and production passes `Math.random`. The plan's
+ * decision "Connect, renewal and reconnect timing" logs the values.
+ */
+
+/** The timing values of a notice connection, in milliseconds. */
+export const NOTICE_TIMING = {
+  /** The first ticket request after start-up waits a random time up to this. */
+  startupJitterMs: 10_000,
+  /** The first reconnect after a dropped connection waits a random time up to this. */
+  firstReconnectJitterMs: 30_000,
+  /** Later reconnects wait a random time up to this, doubled per attempt. */
+  reconnectBaseMs: 2_000,
+  /** The cap on any reconnect delay. */
+  reconnectCapMs: 5 * 60_000,
+  /** A renewal starts at least this long before the ticket ends. */
+  renewalLeadMinMs: 60_000,
+  /** A renewal starts at most this long before the ticket ends. */
+  renewalLeadMaxMs: 180_000,
+  /** The catch-up exchange runs this long after SUBACK. */
+  catchUpAfterSubackMs: 3_000,
+  /** A change of the channel set renews this long later. */
+  channelChangeRenewalMs: 2_000,
+  /** A drain that a bytes notice started gets one more drain this long later. */
+  bytesTrailingDrainMs: 7_000,
+  /** The cloud sends at most one bytes notice per library and channel this often. */
+  bytesNoticeThrottleMs: 5_000,
+  /** The MQTT keepalive: a PINGREQ this often. */
+  keepaliveMs: 60_000,
+} as const;
+
+/** A random number in [0, 1). */
+export type RandomSource = () => number;
+
+/** The wait before the first ticket request after start-up. */
+export function startupDelayMs(random: RandomSource): number {
+  return Math.floor(random() * NOTICE_TIMING.startupJitterMs);
+}
+
+/**
+ * The wait before reconnect attempt `attempt` after a failure: attempt 0 is
+ * the first reconnect after a drop. Later attempts use full jitter on a
+ * doubling base, capped at {@link NOTICE_TIMING.reconnectCapMs}.
+ */
+export function reconnectDelayMs(attempt: number, random: RandomSource): number {
+  if (attempt <= 0) return Math.floor(random() * NOTICE_TIMING.firstReconnectJitterMs);
+  const ceiling = Math.min(
+    NOTICE_TIMING.reconnectCapMs,
+    NOTICE_TIMING.reconnectBaseMs * 2 ** Math.min(attempt, 30),
+  );
+  return Math.floor(random() * ceiling);
+}
+
+/** How long before a ticket ends its renewal starts. */
+export function renewalLeadMs(random: RandomSource): number {
+  const { renewalLeadMinMs, renewalLeadMaxMs } = NOTICE_TIMING;
+  return renewalLeadMinMs + Math.floor(random() * (renewalLeadMaxMs - renewalLeadMinMs));
+}
