@@ -481,6 +481,36 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
     expect(output).toContain("STARKEEP_AWS_E2E_REGION");
   });
 
+  // STA-353: the cloud-data-server teardown owns the notice authorizer. One
+  // that outlives it would keep invoking a function that no longer exists,
+  // so the bootstrap teardown names it and goes on.
+  it("warns about a notice authorizer that outlives the cloud-data-server teardown", () => {
+    const account = mergeAccounts(live, target);
+    account.iotAuthorizers.push(
+      { authorizerName: "sktest-push", status: "ACTIVE" },
+      { authorizerName: "live-push", status: "ACTIVE" },
+    );
+    const { status, output, calls } = runTeardown("sktest", account, [
+      "--force",
+      "--delete-backups",
+    ]);
+    expect(status, output).toBe(0);
+    expect(output).toContain("WARNING: the notice authorizer sktest-push still exists");
+    expect(calls).toContain(
+      `iot describe-authorizer --authorizer-name sktest-push --region ${REGION}`,
+    );
+    expect(calls.filter((c) => c.includes("live-push"))).toEqual([]);
+  });
+
+  it("does not warn about a notice authorizer that is gone", () => {
+    const { status, output } = runTeardown("sktest", mergeAccounts(live, target), [
+      "--force",
+      "--delete-backups",
+    ]);
+    expect(status, output).toBe(0);
+    expect(output).not.toContain("notice authorizer");
+  });
+
   it("does not warn when no other deployment's pool is in the target's region", () => {
     const { status, output } = sandbox.run(
       "teardown-bootstrap.sh",

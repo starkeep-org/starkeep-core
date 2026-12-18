@@ -2,6 +2,10 @@ import { renderPolicyDocumentJson, renderStatementsYaml } from "../iam-utils.js"
 import { managerPolicyStatements } from "./manager-policy.js";
 import { adminAppPolicyStatements } from "./admin-app-policy.js";
 import { bootstrapVersionParameterName, type BootstrapVersion } from "./bootstrap-version.js";
+import {
+  BOOTSTRAP_CAPABILITIES,
+  bootstrapCapabilitiesParameterName,
+} from "./bootstrap-capabilities.js";
 import { appPermissionsBoundaryStatements } from "./permissions-boundary.js";
 import { foundationalPermissionsBoundaryStatements } from "./foundational-permissions-boundary.js";
 import { userDataOwnerPermissionsBoundaryStatements } from "./user-data-owner-permissions-boundary.js";
@@ -38,7 +42,7 @@ export interface GenerateBootstrapTemplateInput {
  * Not cosmetic: every `${stackPrefix}` occurrence in a permissions-boundary
  * managed policy grows with the prefix, and the foundational boundary is the
  * closest to AWS's hard 6144-char managed-policy size limit. At length 16 it
- * renders to ~6091 chars (~53 headroom); a longer cap would risk a
+ * renders to ~6062 chars (~82 headroom); a longer cap would risk a
  * PolicySize deploy failure. `policies.test.ts` asserts every managed policy
  * fits at exactly this length, so the cap and the boundaries stay in lockstep.
  */
@@ -690,6 +694,16 @@ ${installInfraBoundaryPolicyYaml}
       Name: !Sub '${bootstrapVersionParameterName("\${StackPrefix}")}'
       Type: String
       Value: '${input.version}'
+
+  # What the boundaries admit beyond the version, such as push notices
+  # (STA-353). The installer reads it through Manager and builds a feature's
+  # resources only when the stack names the feature.
+  BootstrapCapabilitiesParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '${bootstrapCapabilitiesParameterName("\${StackPrefix}")}'
+      Type: String
+      Value: '${BOOTSTRAP_CAPABILITIES.join(",")}'
 
 Outputs:
   UserPoolId:

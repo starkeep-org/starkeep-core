@@ -14,6 +14,9 @@ import {
   BOOTSTRAP_VERSION,
   bootstrapVersionForUpdate,
   bootstrapVersionParameterName,
+  BOOTSTRAP_CAPABILITIES,
+  bootstrapCapabilitiesParameterName,
+  parseBootstrapCapabilities,
   type BootstrapVersion,
 } from "../src/bootstrap/index.js";
 import { localCallbackUrls } from "@starkeep/protocol-primitives";
@@ -678,6 +681,37 @@ describe("the bootstrap version (STA-295, R25, R44, R63)", () => {
       expect(bootstrapVersionParameterName("teststk")).toBe("/teststk/platform/bootstrap-version");
     },
   );
+
+  // STA-353: the installer builds the notice resources only on a stack whose
+  // boundary admits them, and reads that from this parameter through Manager.
+  it.each([BOOTSTRAP_VERSION.bothPrefixes, BOOTSTRAP_VERSION.commonDataOnly])(
+    "version %i names its capabilities in a stack-owned parameter that Manager reads",
+    (version) => {
+      const t = parseTemplate("teststk", version);
+      expect(t.Resources.BootstrapCapabilitiesParameter).toEqual({
+        Type: "AWS::SSM::Parameter",
+        Properties: {
+          Name: { "Fn::Sub": "/${StackPrefix}/platform/bootstrap-capabilities" },
+          Type: "String",
+          Value: "push",
+        },
+      });
+      expect(BOOTSTRAP_CAPABILITIES).toEqual(["push"]);
+      expect(bootstrapCapabilitiesParameterName("teststk")).toBe(
+        "/teststk/platform/bootstrap-capabilities",
+      );
+    },
+  );
+
+  it.each([
+    [undefined, []],
+    ["", []],
+    ["push", ["push"]],
+    ["push,later", ["push", "later"]],
+    [" push , ", ["push"]],
+  ])("reads the capabilities %j", (value, expected) => {
+    expect([...parseBootstrapCapabilities(value)]).toEqual(expected);
+  });
 
   it("names shared/ in the per-user boundaries of version 1 alone", () => {
     const boundaries = (version: BootstrapVersion) => {

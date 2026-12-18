@@ -327,8 +327,35 @@ describe("foundational boundary (cloud-data-server only)", () => {
       Resource: `arn:aws:lambda:*:*:function:${PREFIX}-app-*`,
     });
     expect(byId(statements, "Lambda")).toMatchObject({
-      Action: "lambda:*",
-      Resource: `arn:aws:lambda:*:*:function:${PREFIX}-app-cloud-data-server-*`,
+      Action: ["lambda:*", "iot:*"],
+      Resource: [
+        `arn:aws:lambda:*:*:function:${PREFIX}-app-cloud-data-server-*`,
+        `arn:aws:iot:*:*:topic/starkeep/${PREFIX}/*`,
+        `arn:aws:iot:*:*:authorizer/${PREFIX}-push`,
+      ],
+    });
+  });
+
+  // STA-353: the publisher's topics and the notice authorizer, under the
+  // deployment's prefix only. The account-wide effects stay out of reach.
+  it("admits IoT on its own topics and authorizer only, and denies the account-wide settings", () => {
+    const iot = statements.filter((s) => [s.Action].flat().some((a) => a.startsWith("iot:")));
+    expect(iot.map((s) => s.Sid).sort()).toEqual(["DenyOtherIam", "Lambda", "LogsList"]);
+    expect(byId(statements, "LogsList")).toMatchObject({
+      Action: ["logs:DescribeLogGroups", "iot:DescribeEndpoint"],
+      Resource: "*",
+    });
+    const deny = byId(statements, "DenyOtherIam");
+    expect(deny.Action).toEqual(
+      expect.arrayContaining(["iot:SetDefaultAuthorizer", "iot:RetainPublish"]),
+    );
+    expect(deny.Resource).toBe("*");
+  });
+
+  it("holds every log verb on its own functions' log groups only", () => {
+    expect(byId(statements, "Logs")).toMatchObject({
+      Action: "logs:*",
+      Resource: `arn:aws:logs:*:*:log-group:/aws/lambda/${PREFIX}-app-cloud-data-server-*`,
     });
   });
 

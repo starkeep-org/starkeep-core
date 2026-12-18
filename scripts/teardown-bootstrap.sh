@@ -494,6 +494,22 @@ echo ">>> Running teardown-cloud-data-server.sh (phases 1–2: apps, then cloud-
 # unquoted is safe.
 "$SCRIPT_DIR/teardown-cloud-data-server.sh" --yes $CDS_FORCE_FLAG --prefix "$STACK_PREFIX" --region "$REGION"
 
+# The cloud-data-server's uninstall and its teardown remove the notice
+# authorizer (STA-353). One that outlives them points IoT Core at a function
+# that no longer exists, and the bootstrap layer cannot remove it once the
+# boundary that admits it is gone. The warning names it and the run goes on.
+PUSH_AUTHORIZER="${STACK_PREFIX}-push"
+rc=0
+aws_probe iot describe-authorizer --authorizer-name "$PUSH_AUTHORIZER" --region "$REGION" >/dev/null || rc=$?
+case $rc in
+  0) echo ""
+     echo "  WARNING: the notice authorizer $PUSH_AUTHORIZER still exists after the cloud-data-server"
+     echo "           teardown. Remove it with: aws iot update-authorizer --authorizer-name $PUSH_AUTHORIZER"
+     echo "           --status INACTIVE --region $REGION, then aws iot delete-authorizer with the same name." ;;
+  1) ;;
+  *) echo "  WARN could not check for the notice authorizer $PUSH_AUTHORIZER: ${AWS_ERROR//$'\n'/ }" >&2 ;;
+esac
+
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 step() { echo ""; echo "==> $*"; }
