@@ -247,3 +247,19 @@
 - Choice: move the entry to A7, the commit that adds `push-authorizer.ts`. The program in A6 names only the handler string, which a deploy resolves after the build.
 - Cost to reverse: none.
 - Tags: build
+
+### STA-353 · step 4 · 2026-12-18 — An exchange notice's origin is the applied rows' one author
+
+- Question: Which node id does an exchange's rows notice carry as its `origin`, when plan section "D1" names the caller's node id and the exchange request carries none?
+- Alternatives: add the caller's node id to the exchange request, which changes the exchange's wire format that R4 keeps unchanged; always send a null origin, so every pushing device runs one needless exchange per push; take the author node (`updatedAt.nodeId`, or `timestamp.nodeId` for an app row) of the rows the exchange applied, when every applied row names the same author, and null otherwise.
+- Choice: the applied rows' one author. The author already holds every row the notice announces, so its skip loses nothing, and a computer pushes the rows it authored, so the common case of R3's origin skip still holds. A row the cloud re-authors, such as a refused tombstone, names the cloud's node, which no device skips. `NoticeBatch` folds two origins that differ to null.
+- Cost to reverse: low, one call in `notices.ts` and two in `api-handler.ts`.
+- Tags: sync, push
+
+### STA-353 · step 4 · 2026-12-18 — The IoT data-plane client pins 3.1051.0
+
+- Question: Which release of `@aws-sdk/client-iot-data-plane` does the cloud data server take, given that its other AWS clients use caret ranges?
+- Alternatives: a caret range, which resolves to a release of the last days; the exact release 3.1051.0, which `@aws-sdk/client-lambda` already uses in the same package.
+- Choice: exactly 3.1051.0, published on 2026-05-20. The client shares its `@aws-sdk/core` and `@smithy` dependencies with the other clients, so the install added one package. The install moved the shared `@aws-sdk/core`, `@aws-sdk/types` and `@smithy/core` entries of other packages in `pnpm-lock.yaml` to 3.981.3, 3.975.2 and 3.42.0, releases of 2026-12-04 that the lock file already held. The cloud data server is a private package, so no published package's dependencies change.
+- Cost to reverse: low, one version.
+- Tags: dependency, cloud
