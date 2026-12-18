@@ -15,8 +15,8 @@
   "dependencies": {
     "@starkeep/admin-installer": "workspace:*",
     "@starkeep/app-client": "workspace:*",
-    "@starkeep/protocol-primitives": "workspace:*",
     "@starkeep/common-data-api": "workspace:*",
+    "@starkeep/protocol-primitives": "workspace:*",
     "@starkeep/storage-adapter": "workspace:*",
     "@starkeep/storage-fs": "workspace:*",
     "@starkeep/storage-sqlite": "workspace:*",
@@ -24,7 +24,10 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "@types/ws": "^8.18.2",
+    "aedes": "~1.2.0",
     "typescript": "^5.7.0",
-    "vitest": "^5.0.5"
+    "vitest": "^5.0.5",
+    "ws": "^8.23.1"
   }
 }
