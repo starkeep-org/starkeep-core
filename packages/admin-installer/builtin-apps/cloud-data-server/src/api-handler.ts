@@ -105,6 +105,7 @@ import {
   FILE_URL_MAX_LIFETIME_SECONDS,
 } from "@starkeep/protocol-primitives";
 import { issueTicket, pushConfig, pushSettings, requestedChannels } from "./push-ticket.js";
+import { NoticeBatch, countingApplier, iotPublisher, publishNotices } from "./notices.js";
 import type {
   Category,
   DataRecord,
@@ -3597,7 +3598,16 @@ export async function handler(
   context: LambdaContext,
 ): Promise<APIGatewayResponse> {
   const extraHeaders: Record<string, string> = {};
-  const response = await handleEvent(event, context, extraHeaders);
+  const notices = new NoticeBatch();
+  const response = await handleEvent(event, context, extraHeaders, notices);
+  // The request's change notices go out after the route has its answer, so
+  // every write they announce has committed (R5), and before the function
+  // returns, because a Lambda freezes after its response (R10). A failed or
+  // slow publish logs and leaves the answer as it is.
+  const push = notices.size > 0 ? pushConfig() : null;
+  if (push) {
+    await publishNotices(notices, { prefix: push.prefix, publish: iotPublisher(push.endpoint) });
+  }
   if (Object.keys(extraHeaders).length === 0) return response;
   return { ...response, headers: { ...response.headers, ...extraHeaders } };
 }
@@ -3609,11 +3619,15 @@ export async function handler(
  * response the event ends with, so no single `return` has to carry them. The
  * deprecation notice for the flat `order` spelling (STA-101) is the one such
  * header.
+ *
+ * `notices` collects the change notices of the writes the event commits,
+ * which `handler` publishes once the answer exists (STA-353, `notices.ts`).
  */
 async function handleEvent(
   event: APIGatewayEvent,
   context: LambdaContext,
   extraHeaders: Record<string, string>,
+  notices: NoticeBatch,
 ): Promise<APIGatewayResponse> {
   // S3 notifications arrive at the same function as HTTP requests, so the shape
   // has to be discriminated before anything reads `requestContext` — which an
@@ -6936,6 +6950,10 @@ async function handleEvent(
           // stamped under a fresh cloud clock, so this exchange's reply
           // carries the stamp back.
           onApplied: async ({ records, labels }) => {
+            // The rows this exchange applied, for Drive's rows notice (R6).
+            for (const row of [...records, ...labels]) {
+              notices.rowApplied(subject.userId, DRIVE_APP_ID, row.updatedAt);
+            }
             const stamped = await stampUnstampedOriginals(
               db,
               records,
@@ -6967,7 +6985,12 @@ async function handleEvent(
           clock,
           appSyncableSource: {
             namespaces: scopedNamespaces,
-            applier: source.applier,
+            // The transport reports no app rows to `onApplied`, so the
+            // applier itself counts the rows that changed for the app's
+            // rows notice (R6).
+            applier: countingApplier(source.applier, (entry) =>
+              notices.rowApplied(subject.userId, appId, entry.timestamp),
+            ),
           },
           objectStorage: storage,
           syncCommonRecords: false,

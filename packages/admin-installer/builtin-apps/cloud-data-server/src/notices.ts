@@ -1,0 +1,204 @@
+/**
+ * The change notice publisher (STA-353, plan section "D7. The publisher").
+ *
+ * A request collects its notices in a {@link NoticeBatch} while it runs. The
+ * batch folds them to one notice per library, channel and kind, so an
+ * exchange that applied a thousand rows sends one notice (R6). `handler` in
+ * `api-handler.ts` publishes the batch after the route has its answer and
+ * before the function returns, because a Lambda freezes after its response
+ * (R10). Every write a notice announces has committed by then (R5).
+ *
+ * A publish that fails or takes longer than {@link PUBLISH_TIMEOUT_MS} logs
+ * one `push-publish-failed` line and leaves the answer as it is: a lost
+ * notice delays a change until the device's next catch-up exchange, at most
+ * fifteen minutes later (R10, R12).
+ *
+ * A notice carries the four fields of `buildChangeNotice` and nothing else
+ * (R1, ACCESS-418).
+ */
+import { IoTDataPlaneClient, PublishCommand } from "@aws-sdk/client-iot-data-plane";
+import {
+  buildChangeNotice,
+  compareHLC,
+  encodeChangeNotice,
+  noticeTopic,
+  serializeHLC,
+  type ChangeNoticeKind,
+  type HLCTimestamp,
+} from "@starkeep/protocol-primitives";
+import type { AppSyncableApplier, AppSyncableRowEntry } from "@starkeep/sync-engine";
+
+/** The longest a request waits for its publishes (plan decision "Publisher uses the IoT data-plane SDK client with a 500 ms bound"). */
+export const PUBLISH_TIMEOUT_MS = 500;
+
+/** One folded notice: what the batch publishes for a library, channel and kind. */
+export interface PendingNotice {
+  libraryId: string;
+  channelId: string;
+  kind: ChangeNoticeKind;
+  /** The highest stamp the request applied or wrote, or null. */
+  hlc: HLCTimestamp | null;
+  /** The node every folded change came from, or null when they differ or none named one. */
+  origin: string | null;
+}
+
+/**
+ * The notices one request collects. Adding the same library, channel and
+ * kind twice keeps one notice with the higher stamp, and an origin only when
+ * both name the same node.
+ */
+export class NoticeBatch {
+  private readonly pending = new Map<string, PendingNotice>();
+
+  /** Records a change: `hlc` and `origin` as {@link PendingNotice} states them. */
+  add(
+    libraryId: string,
+    channelId: string,
+    kind: ChangeNoticeKind,
+    hlc: HLCTimestamp | null,
+    origin: string | null,
+  ): void {
+    const key = `${libraryId}\u0000${channelId}\u0000${kind}`;
+    const held = this.pending.get(key);
+    if (!held) {
+      this.pending.set(key, { libraryId, channelId, kind, hlc, origin });
+      return;
+    }
+    if (hlc !== null && (held.hlc === null || compareHLC(hlc, held.hlc) > 0)) held.hlc = hlc;
+    if (held.origin !== origin) held.origin = null;
+  }
+
+  /**
+   * Records one row that an exchange applied. The row's author is the
+   * notice's origin: that node already holds the row, so it may skip the
+   * notice (plan decision "An exchange notice's origin is the applied rows'
+   * one author").
+   */
+  rowApplied(libraryId: string, channelId: string, stamp: HLCTimestamp): void {
+    this.add(libraryId, channelId, "rows", stamp, stamp.nodeId);
+  }
+
+  get size(): number {
+    return this.pending.size;
+  }
+
+  notices(): PendingNotice[] {
+    return [...this.pending.values()];
+  }
+}
+
+/**
+ * `applier` with every other method as it is, calling `onChanged` for each
+ * row whose apply changed the table. An exchange on an app's channel counts
+ * its applied rows this way, because the transport reports no app rows to
+ * `onApplied`. An applier that reports no outcome counts every row: a
+ * needless notice costs one exchange, a missing one a change's delay.
+ */
+export function countingApplier<T extends AppSyncableApplier>(
+  applier: T,
+  onChanged: (entry: AppSyncableRowEntry) => void,
+): T {
+  const apply: AppSyncableApplier["apply"] = async (entry, conditions) => {
+    const outcome = await applier.apply(entry, conditions);
+    if (!outcome || outcome.changes > 0) onChanged(entry);
+    return outcome;
+  };
+  return new Proxy(applier, {
+    get(target, property) {
+      if (property === "apply") return apply;
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === "function"
+        ? (value as (...a: unknown[]) => unknown).bind(target)
+        : value;
+    },
+  });
+}
+
+/** Sends one notice's bytes to one topic. */
+export type PublishNotice = (
+  topic: string,
+  payload: Uint8Array,
+  signal: AbortSignal,
+) => Promise<void>;
+
+/**
+ * Publishes every notice of `batch` in parallel and waits at most
+ * `timeoutMs`. Never throws: a failure or a timeout logs one
+ * `push-publish-failed` line for the request.
+ */
+export async function publishNotices(
+  batch: NoticeBatch,
+  options: {
+    prefix: string;
+    publish: PublishNotice;
+    timeoutMs?: number;
+    log?: (line: string) => void;
+  },
+): Promise<void> {
+  const notices = batch.notices();
+  if (notices.length === 0) return;
+  const timeoutMs = options.timeoutMs ?? PUBLISH_TIMEOUT_MS;
+  const log = options.log ?? ((line: string) => console.warn(line));
+  const abort = new AbortController();
+  const startedAt = Date.now();
+  const sends = notices.map((n) =>
+    options.publish(
+      noticeTopic(options.prefix, n.libraryId, n.channelId),
+      encodeChangeNotice(
+        buildChangeNotice(n.kind, n.hlc === null ? null : serializeHLC(n.hlc), n.origin),
+      ),
+      abort.signal,
+    ),
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+  const outcome = await Promise.race([Promise.allSettled(sends), timedOut]);
+  clearTimeout(timer);
+  if (outcome === "timeout") {
+    abort.abort();
+    log(
+      JSON.stringify({
+        event: "push-publish-failed",
+        reason: "timeout",
+        notices: notices.length,
+        durationMs: Date.now() - startedAt,
+      }),
+    );
+    return;
+  }
+  const failures = outcome.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (failures.length > 0) {
+    log(
+      JSON.stringify({
+        event: "push-publish-failed",
+        reason: String((failures[0]!.reason as Error)?.message ?? failures[0]!.reason),
+        failed: failures.length,
+        notices: notices.length,
+        durationMs: Date.now() - startedAt,
+      }),
+    );
+  }
+}
+
+let iotClient: { endpoint: string; client: IoTDataPlaneClient } | null = null;
+
+/**
+ * Publishes through IoT Core's data plane at `endpoint` (the account's
+ * `iot:Data-ATS` host), QoS 1 and never retained, under the function's own
+ * role, whose broker-power policy grants `iot:Publish` on this deployment's
+ * topics only (R22).
+ */
+export function iotPublisher(endpoint: string): PublishNotice {
+  if (!iotClient || iotClient.endpoint !== endpoint) {
+    iotClient = {
+      endpoint,
+      client: new IoTDataPlaneClient({ endpoint: `https://${endpoint}` }),
+    };
+  }
+  const client = iotClient.client;
+  return async (topic, payload, signal) => {
+    await client.send(new PublishCommand({ topic, qos: 1, payload }), { abortSignal: signal });
+  };
+}
