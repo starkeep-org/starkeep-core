@@ -6387,6 +6387,30 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › the exchange's rows notice > answers the exchange as usual when the publish fails, and logs once (R10)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e52eb733",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › the exchange's rows notice > publishes one notice for Drive's channel after the applied rows committed (R5, R6)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e52eb733",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › the exchange's rows notice > publishes one notice for an app's channel for the app rows that changed (R6)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e52eb733",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices.test.ts › the notice body > holds v, kind, hlc and origin and nothing else (ACCESS-418)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e52eb733",
+    "date": "2026-12-18"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-metadata.test.ts › protected resource metadata > names the resource on the viewer's host and the issuer": {
     "status": "passing",
     "tier": "unit",

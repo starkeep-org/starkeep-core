@@ -326,3 +326,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-19 | 9de3a412 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue` | yes | 231/0/32 |
 | 2026-12-18 | e89f855a | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server --filter=@starkeep/protocol-primitives --filter=@starkeep/iam-permission-tests -- --maxWorkers=2` | yes | 1521/0/0 |
 | 2026-12-18 | 0f0526d7 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server --filter=@starkeep/protocol-primitives --filter=@starkeep/iam-permission-tests -- --maxWorkers=2` | yes | 1559/0/0 |
+| 2026-12-18 | e52eb733 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server -- --maxWorkers=2` | yes | 907/0/0 |

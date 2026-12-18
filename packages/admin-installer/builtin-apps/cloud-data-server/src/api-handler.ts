@@ -105,7 +105,13 @@ import {
   FILE_URL_MAX_LIFETIME_SECONDS,
 } from "@starkeep/protocol-primitives";
 import { issueTicket, pushConfig, pushSettings, requestedChannels } from "./push-ticket.js";
-import { NoticeBatch, countingApplier, iotPublisher, publishNotices } from "./notices.js";
+import {
+  NoticeBatch,
+  countingApplier,
+  iotPublisher,
+  publishNotices,
+  writeNoticeChannel,
+} from "./notices.js";
 import type {
   Category,
   DataRecord,
@@ -3600,6 +3606,7 @@ export async function handler(
   const extraHeaders: Record<string, string> = {};
   const notices = new NoticeBatch();
   const response = await handleEvent(event, context, extraHeaders, notices);
+  notices.settle(response.statusCode);
   // The request's change notices go out after the route has its answer, so
   // every write they announce has committed (R5), and before the function
   // returns, because a Lambda freezes after its response (R10). A failed or
@@ -4412,6 +4419,11 @@ async function handleEvent(
     const keyAppId = mobileKey?.appId ?? browserKey?.appId ?? null;
     const grants: AccessGrants = await loadAccessGrants(grantClient, keyAppId ?? appId);
     const clock: HLCClock = await makeCloudClock(grantClient, subject.userId);
+    // A successful write through `/data/*` or `/app-data/*` sends one rows
+    // notice for its channel, on every branch, a scheduled job's run on the
+    // delegated branch included (R7). `handler` settles it by the answer.
+    const writeChannel = writeNoticeChannel(method, subPath, appId);
+    if (writeChannel) notices.expectWrite(subject.userId, writeChannel, () => clock.now());
 
     // The deployment's settings, read by the request that needs them through
     // the minute-long parameter cache above, so a change made in admin-web
