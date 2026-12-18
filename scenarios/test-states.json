@@ -5769,6 +5769,12 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-delegation.test.ts › the job channel > sends one rows notice on the app's channel for a row a readwrite run writes (SYNC-403)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6463f3f6",
+    "date": "2026-12-18"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › a device token > is refused on a route outside the sync routes": {
     "status": "passing",
     "tier": "unit",
@@ -6403,6 +6409,24 @@
     "status": "passing",
     "tier": "unit",
     "commit": "e52eb733",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › a write through the cloud's routes (SYNC-403) > answers a cloud write as usual when its notice cannot be sent (SYNC-405)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6463f3f6",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › a write through the cloud's routes (SYNC-403) > sends one rows notice on Drive's channel for a label written in the cloud": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6463f3f6",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › a write through the cloud's routes (SYNC-403) > sends one rows notice on the app's own channel for an app row written in the cloud": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "6463f3f6",
     "date": "2026-12-18"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices.test.ts › the notice body > holds v, kind, hlc and origin and nothing else (ACCESS-418)": {

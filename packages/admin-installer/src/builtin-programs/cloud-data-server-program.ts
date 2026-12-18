@@ -874,7 +874,9 @@ export function buildCloudDataServerProgram(
     // creation is deliberately not among them — a newly written object is
     // instant, which is already the default for a key with no stored row, so
     // subscribing would write a row per upload to record something nothing
-    // needed told.
+    // needed told. The one exception is a deployment that sends change
+    // notices, which hears of each landed object to send its bytes notice and
+    // still writes no row for it (see the entries below).
     //
     // Delivered straight to the same Lambda rather than through SNS or SQS: the
     // handler is idempotent (observations carry their own timestamp and older
@@ -928,6 +930,28 @@ export function buildCloudDataServerProgram(
             filterPrefix: INVENTORY_PREFIX,
             filterSuffix: "manifest.checksum",
           },
+          // With notices (STA-353, R8): every object that lands in the common
+          // or the app-private namespace, so the broker sends the channel's
+          // bytes notice the moment a file's bytes are in the cloud. The
+          // broker writes no availability row for a created object, and holds
+          // the notices to one per library and channel every five seconds.
+          // Without notices nothing needs the event, so a deployment without
+          // the capability pays no invocation per upload.
+          ...(ctx.push
+            ? [
+                {
+                  lambdaFunctionArn: fn.arn,
+                  events: ["s3:ObjectCreated:*"],
+                  filterPrefix: COMMON_DATA_KEY_PREFIX,
+                },
+                {
+                  lambdaFunctionArn: fn.arn,
+                  events: ["s3:ObjectCreated:*"],
+                  // `apps/<appId>/<userId>/syncable/...`, an app's own files.
+                  filterPrefix: "apps/",
+                },
+              ]
+            : []),
         ],
       },
       // S3 validates that it may invoke the function while *creating* the

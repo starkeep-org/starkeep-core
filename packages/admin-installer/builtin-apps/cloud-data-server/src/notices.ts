@@ -15,15 +15,40 @@
  *
  * A notice carries the four fields of `buildChangeNotice` and nothing else
  * (R1, ACCESS-418).
+ *
+ * ## Which writers send a notice (R9)
+ *
+ * - An exchange that applied rows sends a rows notice for its channel (R6).
+ *   The archive triggers and the stamping of originals run inside that
+ *   exchange, so its notice covers them.
+ * - A successful write through `/data/*` or `/app-data/*` sends a rows notice
+ *   for its channel (R7), on every branch. A scheduled job's run writes
+ *   through the delegated branch, so it sends one too.
+ * - An object that lands in the files bucket sends a bytes notice for its
+ *   channel (R8), at most once every {@link BYTES_NOTICE_INTERVAL_MS} per
+ *   library and channel on one instance. A device runs one more exchange a
+ *   few seconds after a bytes notice's exchange, which fetches what the
+ *   throttle held back.
+ * - Deletions, storage class transitions and restores of objects send none:
+ *   the exchange reports no change a device acts on at once, and the next
+ *   catch-up brings them.
+ * - Manager's data operations (delete-data, the old-layout move, migrations)
+ *   and the daily availability reconcile send none. They run rarely and under
+ *   the operator's eye, and a connected device sees their changes at its next
+ *   catch-up exchange, within fifteen minutes.
+ * - Public shares send none, because no exchange returns them.
  */
 import { IoTDataPlaneClient, PublishCommand } from "@aws-sdk/client-iot-data-plane";
 import {
+  COMMON_DATA_KEY_PREFIX,
   DRIVE_CHANNEL_ID,
   buildChangeNotice,
   compareHLC,
   encodeChangeNotice,
+  isNoticeChannelId,
   noticeTopic,
   serializeHLC,
+  userIdFromObjectKey,
   type ChangeNoticeKind,
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
@@ -162,6 +187,47 @@ export function countingApplier<T extends AppSyncableApplier>(
         : value;
     },
   });
+}
+
+/** The shortest time between two bytes notices for one library and channel on one instance. */
+export const BYTES_NOTICE_INTERVAL_MS = 5_000;
+
+/**
+ * Admits at most one bytes notice per library and channel every
+ * {@link BYTES_NOTICE_INTERVAL_MS} (plan decision "Bytes notices: a 5-second
+ * cloud throttle and one trailing drain"). A bulk import lands one file per
+ * S3 event, so a notice per file would cost one IoT message per file and
+ * device.
+ */
+export class BytesNoticeThrottle {
+  private readonly lastAdmittedMs = new Map<string, number>();
+
+  admit(libraryId: string, channelId: string, nowMs: number): boolean {
+    const key = `${libraryId}\u0000${channelId}`;
+    const last = this.lastAdmittedMs.get(key);
+    if (last !== undefined && nowMs - last < BYTES_NOTICE_INTERVAL_MS) return false;
+    this.lastAdmittedMs.set(key, nowMs);
+    // The map holds only open windows, so a long-lived instance stays small.
+    if (this.lastAdmittedMs.size > 1_000) {
+      for (const [k, at] of this.lastAdmittedMs) {
+        if (nowMs - at >= BYTES_NOTICE_INTERVAL_MS) this.lastAdmittedMs.delete(k);
+      }
+    }
+    return true;
+  }
+}
+
+/**
+ * The library and channel whose bytes notice an object's key names: Drive's
+ * channel for `common-data/<user>/...`, the app's channel for
+ * `apps/<appId>/<user>/syncable/...`, and null for any other key.
+ */
+export function bytesNoticeTarget(key: string): { libraryId: string; channelId: string } | null {
+  const libraryId = userIdFromObjectKey(key);
+  if (libraryId === null) return null;
+  if (key.startsWith(COMMON_DATA_KEY_PREFIX)) return { libraryId, channelId: DRIVE_CHANNEL_ID };
+  const appId = key.split("/")[1] ?? "";
+  return isNoticeChannelId(appId) ? { libraryId, channelId: appId } : null;
 }
 
 /** Sends one notice's bytes to one topic. */
