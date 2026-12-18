@@ -191,3 +191,27 @@
 - Choice: aedes, so the subscriber meets an independent MQTT implementation. Both are development dependencies and ship in no package.
 - Cost to reverse: low.
 - Tags: tests, dependency
+
+### STA-353 · step 4 · 2026-12-18 — The fake broker pins aedes 1.2
+
+- Question: Which aedes release does `testkit` take as its development dependency?
+- Alternatives: aedes 2.1.0 or 1.3.0, both published on 2026-12-09, nine days before this step; aedes 1.2.0, published on 2026-09-16.
+- Choice: `aedes` at `~1.2.0` with `ws` 8. A release that has been out for three months carries less supply-chain risk than one from the last two weeks, and 1.2 has every hook the fake broker uses (`authenticate`, `authorizeSubscribe`, `authorizePublish`).
+- Cost to reverse: low, one version range in a development dependency.
+- Tags: tests, dependency
+
+### STA-353 · step 4 · 2026-12-18 — The authorizer's install grant is `iot:*` on its one name, folded into the jobs tick statement
+
+- Question: How does the cloud data server role's temporary install policy grant the notice authorizer's verbs, when the plan's seven enumerated verbs in a statement of their own lowered the longest custom domain an install accepts from 240 to 108 characters, not to about 178 as the plan estimated?
+- Alternatives: the plan's statement with seven verbs (one domain up to 108 characters, a change between two domains up to 102 in total); contingency K1, which drops the three tag verbs and still leaves the domain cap near 130; `iot:*` on the authorizer's one ARN, folded into the `TempInstallJobsTick` statement as `events:*` already is.
+- Choice: `iot:*` folded into `TempInstallJobsTick`, with the resource `arn:aws:iot:*:<account>:authorizer/<prefix>-push`. The grant reaches the same single authorizer, the foundational boundary denies `iot:SetDefaultAuthorizer`, and the jobs tick statement set the precedent for a service wildcard on one named resource. The IoT grants then add 174 characters at the longest prefix and region, so one domain fits up to 182 characters and a change between two domains up to 176 in total. `cds-inline-policy-size.test.ts` and `custom-domain-check.test.ts` hold the new figures. The plan's estimate of 396 characters for the grants held, but its domain figures assumed one character of policy per domain character, while each domain character costs three (the domain, its wildcard name and its validation name).
+- Cost to reverse: low, one statement, unless a later grant needs the room.
+- Tags: iam, custom-domain
+
+### STA-353 · step 4 · 2026-12-18 — No subpath export for the notice client
+
+- Question: Does `@starkeep/protocol-primitives` need a `./notices` subpath export so an app bundle that does not use the notice client leaves it out (owner answer to A170)?
+- Alternatives: add the subpath export now; check a bundle first, and add it only if the client leaks.
+- Choice: no subpath export. An esbuild browser bundle of an entry that imports only `base64UrlEncode` from the package, resolved through the package name, held none of the subscriber's code, while an entry that imports `NoticeSubscriber` held it. The package's `package.json` now declares `"sideEffects": false`: no module of the package registers anything, patches a global or loads a polyfill at import time; its module-level code builds constants, schemas and a ULID factory only.
+- Cost to reverse: low, one export entry.
+- Tags: dependency, bundle

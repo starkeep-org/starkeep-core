@@ -4,6 +4,8 @@
 
 ## Proceeding on a recommendation
 
+## Answered
+
 ### A170. May devices use a small in-house MQTT subscriber instead of the MQTT.js library? — STA-353, Provisional
 
 Problem: App developers ship `@starkeep/app-client` inside every offline-ready app, and computers and phones need the same notice connection. A library dependency there grows every app's bundle and adds a protocol stack to maintain, while devices only listen and never publish.
@@ -15,4 +17,4 @@ The connection needs only MQTT 3.1.1's CONNECT, SUBSCRIBE, PUBLISH receipt with 
 - Recommendation: Option 1, because devices use a small, fixed part of the protocol, the probe already proved that part against IoT Core, and app bundles stay free of a broker library. Option 2 stays as contingency K6 if React Native refuses the in-house client.
 - Scope: Provisional. Option 2 replaces one module behind the same interface, and the change waits for the answer because it decides a published package's dependencies.
 
-## Answered
+Answer: Option 1 (owner, in chat on 2026-12-18, verbatim: "The in house client approach as you described it sounds good for A170"). The approach is option 1: the in-house MQTT 3.1.1 subscriber in `packages/protocol-primitives/src/notices/`, shipped inside the published `@starkeep/protocol-primitives` package with no new runtime dependency, and aedes only as a development dependency of `testkit`. The package is marked side-effect-free (`"sideEffects": false`), so app bundles drop the client when they do not use it; a `@starkeep/protocol-primitives/notices` subpath export follows only if a bundle check shows the client leaking into a bundle that does not use it.

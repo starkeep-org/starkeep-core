@@ -42,7 +42,8 @@ beforeEach(() => {
 });
 
 describe("customDomainSetRefusal (CLOUD-SETUP-182)", () => {
-  const long = (c: string) => `${c.repeat(63)}.${c.repeat(63)}.${c.repeat(63)}.${c.repeat(24)}.com`;
+  // 172 characters: one fits the role's quota on its own, two do not.
+  const long = (c: string) => `${c.repeat(63)}.${c.repeat(63)}.${c.repeat(40)}.com`;
 
   it("allows a domain that fits, with nothing in its way", () => {
     expect(customDomainSetRefusal({ stackPrefix: "sk" }, "photos.example.com", "us-east-2")).toBe(

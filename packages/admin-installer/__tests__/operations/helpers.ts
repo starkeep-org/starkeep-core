@@ -106,6 +106,7 @@ export function testContext(
         sts: { send: async () => ({ Account: "999999999999" }) } as never,
         platformRecord: { read: async () => null, write: async () => {} },
         bootstrapVersion: async () => 2,
+        bootstrapCapabilities: async () => new Set(["push"]),
         deployedAppSource: async () => null,
         findForeignRecords: async () => [],
         backupClient: fakeBackupClient(fakeBackupWorld()),

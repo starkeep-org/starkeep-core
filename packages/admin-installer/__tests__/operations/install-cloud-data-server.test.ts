@@ -271,6 +271,50 @@ describe("installCloudDataServerOp on a bootstrap stack older than the code need
   });
 });
 
+// STA-353, SYSTEM: R28 and SYNC-408. The install builds the notice resources
+// only on a bootstrap whose boundary admits them; otherwise it deploys
+// today's cloud and names the bootstrap update.
+describe("installCloudDataServerOp and the bootstrap's push capability (STA-353)", () => {
+  function capturing(calls: string[], seen: { push?: boolean }[]) {
+    return {
+      ...stubs(calls),
+      installCloudDataServer: async (config: { push?: boolean }) => {
+        seen.push({ push: config.push });
+        return OUTPUTS;
+      },
+    };
+  }
+
+  it("builds the notice resources when the bootstrap names push", async () => {
+    const calls: string[] = [];
+    const seen: { push?: boolean }[] = [];
+    const dir = starkeepDirWith(BOOTSTRAPPED);
+    const t = testContext(dir, {
+      ...capturing(calls, seen),
+      bootstrapCapabilities: async () => new Set(["push"]),
+    } as never);
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(seen).toEqual([{ push: true }]);
+    expect(t.progress()).not.toContain("predates push sync");
+  });
+
+  it("deploys without notices and names the bootstrap update when the bootstrap does not name push", async () => {
+    const calls: string[] = [];
+    const seen: { push?: boolean }[] = [];
+    const dir = starkeepDirWith(BOOTSTRAPPED);
+    const t = testContext(dir, {
+      ...capturing(calls, seen),
+      bootstrapCapabilities: async () => new Set<string>(),
+    } as never);
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(seen).toEqual([{ push: false }]);
+    expect(t.progress()).toContain(
+      "This deployment's bootstrap predates push sync, so devices keep syncing on their timers. " +
+        "Run `starkeep update --platform --bootstrap`, then update the platform again, to add it.",
+    );
+  });
+});
+
 describe("installCloudDataServerOp's deployed record and backward-deploy guard", () => {
   function recordStore(initial: PlatformDeployRecord | null = null) {
     const store = { record: initial, writes: [] as PlatformDeployRecord[] };

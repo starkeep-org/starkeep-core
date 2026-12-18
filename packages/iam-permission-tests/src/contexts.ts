@@ -804,6 +804,36 @@ const CONTEXTS: Record<string, ContextBuilder> = {
             why: "Creates the jobs tick, rate(5 minutes), and points it at the dispatcher.",
           }),
         ),
+        // ---- Push sync (STA-353). ------------------------------------------
+        // The notice authorizer is a second handler on the CDS role, which
+        // IoT Core invokes on each device's CONNECT.
+        ...[
+          "iot:CreateAuthorizer",
+          "iot:UpdateAuthorizer",
+          "iot:DescribeAuthorizer",
+          "iot:DeleteAuthorizer",
+          "iot:TagResource",
+          "iot:ListTagsForResource",
+        ].map((action) => ({
+          action,
+          resource: `arn:aws:iot:${region}:${accountId}:authorizer/${stackPrefix}-push`,
+          why: "Creates, refreshes and, on uninstall, deletes the deployment's notice authorizer.",
+        })),
+        {
+          action: "iot:DescribeEndpoint",
+          resource: "*",
+          why: "Reads the account's IoT data endpoint, which devices connect to for notices.",
+        },
+        ...["lambda:CreateFunction", "lambda:AddPermission", "lambda:GetPolicy"].map((action) => ({
+          action,
+          resource: `arn:aws:lambda:${region}:${accountId}:function:${stackPrefix}-app-cloud-data-server-push-auth`,
+          why: "Creates the notice authorizer's function and lets IoT Core invoke it.",
+        })),
+        {
+          action: "logs:CreateLogGroup",
+          resource: `arn:aws:logs:${region}:${accountId}:log-group:/aws/lambda/${stackPrefix}-app-cloud-data-server-push-auth`,
+          why: "Creates the notice authorizer's log group.",
+        },
         {
           action: "lambda:PutFunctionConcurrency",
           resource: `arn:aws:lambda:${region}:${accountId}:function:${stackPrefix}-app-cloud-data-server-api`,
@@ -990,6 +1020,11 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           action: "lambda:InvokeFunction",
           resource: `arn:aws:lambda:${region}:${accountId}:function:${stackPrefix}-app-cloud-data-server-dispatcher`,
           why: 'The broker hands a user\'s "run now" to the dispatcher asynchronously.',
+        },
+        {
+          action: "iot:Publish",
+          resource: `arn:aws:iot:${region}:${accountId}:topic/starkeep/${stackPrefix}/lib/user-1/ch/starkeep-drive`,
+          why: "The broker publishes a change notice after a write commits (STA-353).",
         },
         {
           action: "logs:CreateLogStream",
