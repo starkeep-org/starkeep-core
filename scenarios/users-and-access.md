@@ -1739,7 +1739,7 @@ Scenario: [ACCESS-081] A member finds an app's rows kept on the computer when th
 Scenario: [ACCESS-082] A member can use a computer's sign-in only for sync, settings, reads, and public links
   # Intent: confirmed
   Given a member's computer is signed in
-  When the member uses the computer's sign-in for anything beyond syncing, uploading, reading the deployment's settings, reading the cloud's record listing, and managing the member's public links
+  When the member uses the computer's sign-in for anything beyond syncing, receiving change notices, uploading, reading the deployment's settings, reading the cloud's record listing, and managing the member's public links
   Then the member's request is refused
 ```
 
@@ -2175,6 +2175,178 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
   When the browser's copy learns the narrowed access, within fifteen minutes or at the next open
   Then the app refuses further labels that the narrowed access forbids
   And the copy keeps the earlier label, and the member still sees it
+```
+
+## Change notices
+
+A device that syncs asks the cloud for a notice ticket with the same sign-in it syncs with, and the cloud runs the same checks as for a sync exchange. The ticket lets the device's notice connection listen to the channels of the member's own library that the same sign-in may sync, for at most fifteen minutes and never past the sign-in's own end. No ticket lets a device send a notice. [sync.md](sync.md) states how soon a notice brings a change.
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-411] An app developer finds that a computer's sign-in listens to Drive's channel and each cloud-installed app's channel of the member's own library
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The ticket names the channels that the computer's sign-in may sync (ACCESS-082), mobile-only registrations included. The computer listens only to the channels it syncs.
+  Given a member's computer is signed in
+  And the cloud holds Photos with compute and Dice as a mobile-only registration
+  When the computer asks the cloud for a notice ticket
+  Then the ticket lets the computer listen to Drive's, Photos' and Dice's channels of the member's library
+  And the ticket names no other channel and no other library
+```
+
+```gherkin
+@mobile @cloud
+Scenario Outline: [ACCESS-412] An app developer finds that a phone app listens only to Drive's channel and the app's own channel
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The phone app asks with its registered key's signature beside its phone token, as for a sync (ACCESS-093).
+  Given an app developer's phone app holds a registered key on a member's phone
+  And the cloud holds the app <registration>
+  When the app asks the cloud for a notice ticket
+  Then the ticket lets the app listen to Drive's channel and the app's own channel of the member's library
+  And the ticket names no other channel and no other library
+
+  Examples:
+    | registration                   |
+    | with compute                   |
+    | as a mobile-only registration  |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-413] An app developer finds that a browser's offline copy listens only to Drive's channel and the app's own channel
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: The copy asks with its browser key's signature beside the member's session, through the cloud's own address, as for a sync (ACCESS-241).
+  Given a member signed in to an app developer's offline-ready app in a browser, and the app registered the browser's key
+  When the copy asks the cloud for a notice ticket
+  Then the ticket lets the copy listen to Drive's channel and the app's own channel of the member's library
+  And the ticket names no other channel and no other library
+```
+
+```gherkin
+@local @mobile @cloud
+Scenario Outline: [ACCESS-414] An app developer gets no notice ticket for a request that the same sign-in could not sync with
+  # Intent: confirmed
+  # Result: no test yet
+  Given <request>
+  When the request asks the cloud for a notice ticket
+  Then the cloud refuses the request with the answer that a sync exchange with the same sign-in gets
+
+  Examples:
+    | request                                                                       |
+    | a computer's request carries an expired device token                          |
+    | a computer's request comes from an account that belongs to no data group      |
+    | a phone app's request carries a bad key signature                             |
+    | a phone app's request names another member's key                              |
+    | a browser copy's request carries no member session                            |
+    | a browser copy's request carries a key that another app registered            |
+    | a browser copy's request reaches the cloud without passing its own address    |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-415] An app developer cannot listen to another member's library or to a channel the ticket does not name
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's device holds a notice connection opened with the member's own ticket
+  When the device asks to listen to <topic>
+  Then the cloud refuses to let the device listen
+  And the device receives no notice for that channel
+
+  Examples:
+    | topic                                                               |
+    | Drive's channel of another member's library                         |
+    | the channel of an app that the ticket does not name                 |
+    | Drive's channel of another deployment in the same AWS account       |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-416] An app developer cannot open a notice connection with an altered, expired, or foreign ticket
+  # Intent: confirmed
+  # Result: no test yet
+  Given an app developer holds <ticket>
+  When the app opens a notice connection with the ticket
+  Then the cloud refuses the connection
+
+  Examples:
+    | ticket                                                           |
+    | a member's ticket with another member's library written into it  |
+    | a member's ticket whose fifteen minutes have passed              |
+    | a ticket that another deployment issued                          |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-417] An app developer's device cannot send a change notice
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's device holds a notice connection
+  When the device tries to send a notice on a channel that its ticket names
+  Then the cloud refuses the notice
+  And the member's other devices receive nothing from the device
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-418] An app developer finds in a change notice only the channel that changed, never what changed
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A notice holds its format version, whether rows or file bytes changed, the cloud's change mark after the change, and the device that made the change when a device made it.
+  Given a member's device listens to Drive's channel of the member's library
+  When the member adds a photo named "beach.jpg" with a label on another device
+  Then the device receives a notice on Drive's channel
+  And the notice holds no record, row, key, file name, type, or label
+```
+
+```gherkin
+@local @mobile @cloud
+Scenario Outline: [ACCESS-419] An app developer's computer and phone app stop receiving change notices within fifteen minutes after a cloud operator ends the member's access
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A ticket lasts at most fifteen minutes and never outlives the sign-in it came from. ACCESS-008, ACCESS-017 and ACCESS-022 state the same limit for sync. A browser copy follows ACCESS-420.
+  Given a member's computer and phone app hold notice connections
+  And a cloud operator <action>
+  When the member's changes keep reaching the cloud from a cloud app
+  Then within fifteen minutes neither device receives a notice for the member's library
+  And the cloud refuses each device's next request for a notice ticket
+
+  Examples:
+    | action                                         |
+    | chose "Sign out all devices" for the member    |
+    | chose "Disable" for the member                 |
+    | cleared the member's Data box                  |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-420] An app developer's browser copy stops receiving change notices no later than the copy stops syncing
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: ACCESS-244 states when a browser copy stops syncing after a cloud operator ends the member's access. A notice ticket never outlives the session it came from.
+  Given a member's offline-ready app in a browser holds a notice connection
+  And a cloud operator chose "Sign out all devices" for the member
+  When the copy's next sync exchange is refused
+  Then the copy receives no further notice for the member's library
+  And the cloud refuses the copy's next request for a notice ticket
+```
+
+```gherkin
+@local @mobile @cloud
+Scenario Outline: [ACCESS-421] An app developer's device stops receiving notices on an app's channel within fifteen minutes after the device loses that channel
+  # Intent: confirmed
+  # Result: no test yet
+  Given a member's <device> holds a notice connection that names an app's channel
+  And <event>
+  When the device asks the cloud for its next notice ticket
+  Then the ticket no longer lets the device listen to the app's channel, or the cloud refuses the request
+  And within fifteen minutes the device receives no notice on the app's channel
+
+  Examples:
+    | device     | event                                                  |
+    | computer   | a cloud operator uninstalled the app from the cloud    |
+    | phone app  | a cloud operator removed the app's mobile surface      |
 ```
 
 ## Keeping members' data apart

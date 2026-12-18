@@ -3707,6 +3707,24 @@ Scenario Outline: [CLOUD-SETUP-381] A cloud operator who removes a cloud data se
     | confirms the cloud data server's uninstall                                         |
 ```
 
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-422] A cloud operator who removes a deployment with change notices finds none of its notice resources left, and another deployment's notices keep working
+  # Intent: confirmed
+  # Result: no test yet
+  # Note: A deployment's notice resources are the notice authorizer with its function, the ticket key, and the cloud data server's grant to send notices. The notice service's address belongs to the AWS account and region, not to one deployment, so it stays.
+  Given the AWS account holds deployments "sk1" and "sk2" with change notices in us-east-2
+  When the cloud operator <removal>
+  Then the AWS account holds no notice resource of "sk1"
+  And the devices of "sk2" keep receiving change notices
+
+  Examples:
+    | removal                                                                                          |
+    | confirms the uninstall of "sk1"'s cloud data server                                              |
+    | runs "scripts/teardown-cloud-data-server.sh --prefix sk1 --region us-east-2 --yes"               |
+    | runs the cloud data server teardown and then "scripts/teardown-bootstrap.sh --prefix sk1 --region us-east-2 --yes" |
+```
+
 ### Removing everything
 
 ```gherkin
