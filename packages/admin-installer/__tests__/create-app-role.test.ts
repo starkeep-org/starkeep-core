@@ -135,13 +135,14 @@ describe("inline policies", () => {
     expect(broker.Statement[3].Resource).toBe(
       "arn:aws:ssm:*:111122223333:parameter/starkeep/platform/*",
     );
-    // The single hop into app roles, and the job dispatcher's invoke of app
-    // functions, share one statement.
+    // The single hop into app roles, the job dispatcher's invoke of app
+    // functions and the change notices' publish (STA-353) share one statement.
     expect(broker.Statement[0]).toMatchObject({
-      Action: ["sts:AssumeRole", "lambda:InvokeFunction"],
+      Action: ["sts:AssumeRole", "lambda:InvokeFunction", "iot:Publish"],
       Resource: [
         "arn:aws:iam::111122223333:role/starkeep-app-*",
         "arn:aws:lambda:*:111122223333:function:starkeep-app-*",
+        "arn:aws:iot:*:111122223333:topic/starkeep/starkeep/*",
       ],
     });
     // The broker may name a session's user and nothing else: a session tag

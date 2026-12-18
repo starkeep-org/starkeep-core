@@ -175,6 +175,13 @@ export interface CloudDataServerProgramContext {
    */
   ephemeral: boolean;
   /**
+   * Whether the deployment sends change notices (STA-353). True only when
+   * the bootstrap names the `push` capability, because the notice
+   * authorizer's create needs the boundary's IoT grants. When false, the
+   * program builds no push resource and the broker offers no notices.
+   */
+  push?: boolean;
+  /**
    * Days an `archive`-intent original waits, after its ladder is confirmed
    * complete, before transitioning to Deep Archive.
    *

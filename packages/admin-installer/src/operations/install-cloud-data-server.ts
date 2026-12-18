@@ -31,6 +31,7 @@ import {
   type PlatformDeployRecord,
 } from "../deployed-source";
 import { bootstrapVersionRefusal, readBootstrapVersion } from "../bootstrap-version";
+import { PUSH_NEEDS_BOOTSTRAP_NOTE, readBootstrapCapabilities } from "../bootstrap-capabilities";
 import { roleChain } from "../session";
 import type { InstallerAwsCredentials } from "../aws-env";
 import { assertNotBackward, comparisonNote, compareWithDeployed } from "./deploy-guard";
@@ -431,6 +432,20 @@ export const installCloudDataServerOp: Operation<
   );
   if (bootstrapRefusal) throw new OperationError("REFUSED", bootstrapRefusal);
 
+  // Push sync needs the boundary's IoT grants (STA-353, R28). Without them the
+  // deploy goes on with today's cloud, which offers devices no notices.
+  const capabilities = await (ctx.overrides?.bootstrapCapabilities?.() ??
+    readBootstrapCapabilities({
+      stackPrefix: config.stackPrefix,
+      region,
+      awsCreds: await roleChain([arns.managerRoleArn], {
+        region,
+        sessionPrefix: "starkeep-bootstrap-capabilities",
+      }),
+    }));
+  const push = capabilities.has("push");
+  if (!push) emit({ type: "progress", message: PUSH_NEEDS_BOOTSTRAP_NOTE });
+
   // Before anything changes: does the cloud run patches this checkout lacks?
   const checkout = ctx.overrides?.platformCheckout ?? workspaceRoot();
   const records = platformRecordStore(ctx, {
@@ -525,6 +540,7 @@ export const installCloudDataServerOp: Operation<
       cognitoDomain: config.cognitoDomain,
       deploymentName: config.deploymentName,
       ephemeral: input.ephemeral === true,
+      push,
       ...(config.deploymentSettings !== undefined
         ? { deploymentSettings: config.deploymentSettings }
         : {}),

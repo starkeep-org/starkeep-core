@@ -64,22 +64,32 @@ describe("cloud-data-server role inline policies", () => {
 
   // The wildcard name's record grant (STA-95) costs a domain's length again,
   // so the quota now caps one domain below DNS's 253 characters. A longer one
-  // gets the "too long" refusal (CLOUD-SETUP-089).
-  it("fit with one 240-character domain", () => {
-    const domain = domainOf(240);
-    expect(domain).toHaveLength(240);
+  // gets the "too long" refusal (CLOUD-SETUP-089). The notice grants (STA-353)
+  // took 174 characters, which lowered the cap from 240 to 182.
+  it("fit with one 182-character domain", () => {
+    const domain = domainOf(182);
+    expect(domain).toHaveLength(182);
     expect(customDomainPolicyFits(LONGEST_PREFIX, LONGEST_REGION, [domain])).toBe(true);
   });
 
-  it("refuse one 241-character domain, so the installer must check", () => {
-    expect(customDomainPolicyFits(LONGEST_PREFIX, LONGEST_REGION, [domainOf(241)])).toBe(false);
+  it("refuse one 183-character domain, so the installer must check", () => {
+    expect(customDomainPolicyFits(LONGEST_PREFIX, LONGEST_REGION, [domainOf(183)])).toBe(false);
   });
 
-  it("fit during a change between two domains totalling 234 characters", () => {
-    const first = domainOf(117, "a");
-    const second = domainOf(117, "b");
-    expect(first.length + second.length).toBe(234);
+  it("fit during a change between two domains totalling 176 characters", () => {
+    const first = domainOf(88, "a");
+    const second = domainOf(88, "b");
+    expect(first.length + second.length).toBe(176);
     expect(customDomainPolicyFits(LONGEST_PREFIX, LONGEST_REGION, [first, second])).toBe(true);
+  });
+
+  it("refuse a change between two domains totalling 178 characters", () => {
+    expect(
+      customDomainPolicyFits(LONGEST_PREFIX, LONGEST_REGION, [
+        domainOf(89, "a"),
+        domainOf(89, "b"),
+      ]),
+    ).toBe(false);
   });
 
   it("refuse two 253-character domains, so the installer must check", () => {
@@ -134,5 +144,50 @@ describe("temp-install S3 statements", () => {
         expect(action, s.Sid).not.toBe("s3:Get*");
       }
     }
+  });
+});
+
+// STA-353: the notice grants. The install creates the deployment's notice
+// authorizer and reads the account's IoT endpoint; the broker publishes to the
+// deployment's notice topics. Each grant names the deployment's prefix.
+describe("notice grants", () => {
+  type Statement = { Sid: string; Action: string | string[]; Resource: string | string[] };
+  const temp = (
+    JSON.parse(buildTempInstallCloudDataServerPolicy("starkeep", "111122223333", "us-east-2")) as {
+      Statement: Statement[];
+    }
+  ).Statement;
+  const broker = (
+    JSON.parse(buildBrokerPowerPolicy("starkeep", "111122223333")) as { Statement: Statement[] }
+  ).Statement;
+  const iotStatements = (statements: Statement[]) =>
+    statements.filter((s) => [s.Action].flat().some((a) => a.startsWith("iot:")));
+
+  it("give the install every IoT verb on the deployment's authorizer alone, and the endpoint read", () => {
+    expect(iotStatements(temp).map((s) => s.Sid)).toEqual([
+      "TempInstallJobsTick",
+      "TempInstallLogsList",
+    ]);
+    expect(temp.find((s) => s.Sid === "TempInstallJobsTick")).toMatchObject({
+      Action: ["events:*", "iot:*"],
+      Resource: [
+        "arn:aws:events:*:111122223333:rule/starkeep-jobs-tick",
+        "arn:aws:iot:*:111122223333:authorizer/starkeep-push",
+      ],
+    });
+    expect(temp.find((s) => s.Sid === "TempInstallLogsList")).toMatchObject({
+      Action: ["logs:DescribeLogGroups", "iot:DescribeEndpoint"],
+      Resource: "*",
+    });
+  });
+
+  it("give the broker iot:Publish on the deployment's notice topics alone", () => {
+    const [statement] = iotStatements(broker);
+    expect(iotStatements(broker)).toHaveLength(1);
+    expect(statement!.Action).toContain("iot:Publish");
+    expect([statement!.Action].flat().filter((a) => a.startsWith("iot:"))).toEqual(["iot:Publish"]);
+    expect([statement!.Resource].flat().filter((r) => r.startsWith("arn:aws:iot:"))).toEqual([
+      "arn:aws:iot:*:111122223333:topic/starkeep/starkeep/*",
+    ]);
   });
 });

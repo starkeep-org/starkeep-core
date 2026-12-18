@@ -161,6 +161,12 @@ export interface CloudDataServerInstallConfig {
    */
   ephemeral?: boolean;
   /**
+   * Whether the bootstrap's boundary admits push sync's IoT grants (STA-353).
+   * The program builds the notice authorizer, its function and the
+   * publisher's environment only when true.
+   */
+  push?: boolean;
+  /**
    * The deployment's settings this machine held while it had no cloud
    * (`deploymentSettings` in `~/.starkeep/config.json`). The install seeds the
    * SSM parameter from them, only when no parameter exists yet, so a later
@@ -699,6 +705,7 @@ export async function installCloudDataServer(
       deviceUserPoolClientId: config.deviceUserPoolClientId,
       cognitoDomain: config.cognitoDomain,
       ephemeral: config.ephemeral ?? false,
+      push: config.push ?? false,
       customDomain: plan.program,
       costReport: false,
       keepBillingBucket: false,
