@@ -106,7 +106,9 @@ import {
 } from "@starkeep/protocol-primitives";
 import { issueTicket, pushConfig, pushSettings, requestedChannels } from "./push-ticket.js";
 import {
+  BytesNoticeThrottle,
   NoticeBatch,
+  bytesNoticeTarget,
   countingApplier,
   iotPublisher,
   publishNotices,
@@ -3036,8 +3038,13 @@ export async function handleS3Availability(
    * adapter.
    */
   dbFor: (userId: string) => Promise<DatabaseAdapter>,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- for the inventory reconcile; STA-80 connects it
+  // For the inventory reconcile; STA-80 connects it.
   storage?: ObjectStorageAdapter,
+  /**
+   * Where a created object's bytes notice goes (STA-353, R8). The program
+   * subscribes object creation only on a deployment that sends notices.
+   */
+  notices?: { batch: NoticeBatch; throttle: BytesNoticeThrottle; nowMs: () => number },
 ): Promise<{ applied: number; skipped: number }> {
   let applied = 0;
   let skipped = 0;
@@ -3063,6 +3070,22 @@ export async function handleS3Availability(
         objectStorageKey.endsWith("manifest.checksum")
       ) {
         inventoryManifests.push(objectStorageKey);
+        continue;
+      }
+
+      // An object that landed: a new key is instant, which a key with no
+      // stored row already reads as, so no row is written. It sends the
+      // channel's bytes notice, held to one per window (R8).
+      if ((record.eventName ?? "").startsWith("ObjectCreated")) {
+        const target = bytesNoticeTarget(objectStorageKey);
+        if (
+          target &&
+          notices &&
+          notices.throttle.admit(target.libraryId, target.channelId, notices.nowMs())
+        ) {
+          notices.batch.add(target.libraryId, target.channelId, "bytes", null, null);
+        }
+        skipped += 1;
         continue;
       }
 
@@ -3599,6 +3622,9 @@ async function admitDelegation(req: {
   return { userId: row.user_id, channel: "app" };
 }
 
+/** One window per library and channel for this instance's bytes notices. */
+const bytesNoticeThrottle = new BytesNoticeThrottle();
+
 export async function handler(
   event: APIGatewayEvent,
   context: LambdaContext,
@@ -3667,6 +3693,7 @@ async function handleEvent(
         event as unknown as S3EventEnvelope,
         dbFor,
         makeStorage(creds),
+        { batch: notices, throttle: bytesNoticeThrottle, nowMs: Date.now },
       );
       // Returned in the HTTP shape even though nothing reads it: an
       // S3-triggered invocation's return value is discarded, and keeping one

@@ -101,6 +101,19 @@ const fnNamed = (name: string) =>
   ofType("lambda/function:Function").find((r) => r.inputs.name === name);
 const envOf = (fn: CreatedResource | undefined) =>
   (fn?.inputs.environment as { variables: Record<string, string> } | undefined)?.variables ?? {};
+/** The bucket notification's entries that deliver object creation, in order. */
+function createdObjectNotifications(): Array<{ prefix: unknown; suffix: unknown }> {
+  const notifications = ofType("s3/bucketNotification:BucketNotification");
+  expect(notifications).toHaveLength(1);
+  const entries = notifications[0]!.inputs.lambdaFunctions as Array<{
+    events: string[];
+    filterPrefix?: string;
+    filterSuffix?: string;
+  }>;
+  return entries
+    .filter((e) => e.events.includes("s3:ObjectCreated:*"))
+    .map((e) => ({ prefix: e.filterPrefix, suffix: e.filterSuffix }));
+}
 const TICKET_KEY = createHmac("sha256", "mock-private-key-starkeep-delegation-signing-key")
   .update("starkeep-push-ticket")
   .digest("base64url");
@@ -187,6 +200,16 @@ describe("the cloud data server program with the push capability", () => {
     }
   });
 
+  it("sends the broker each object that lands in the common or app-private namespace (SYNC-404)", async () => {
+    await build(true);
+    const created = createdObjectNotifications();
+    expect(created).toEqual([
+      { prefix: "_starkeep/inventory/", suffix: "manifest.checksum" },
+      { prefix: "common-data/", suffix: undefined },
+      { prefix: "apps/", suffix: undefined },
+    ]);
+  });
+
   it("forwards a shorter ticket life only when the installer process sets one", async () => {
     process.env.STARKEEP_PUSH_TICKET_SECONDS = "360";
     await build(true);
@@ -209,5 +232,9 @@ describe("the cloud data server program without the push capability (SYNC-408)",
     expect(calls).not.toContain("aws:iot/getEndpoint:getEndpoint");
     const broker = envOf(fnNamed("starkeep-app-cloud-data-server-api"));
     expect(Object.keys(broker).filter((k) => k.startsWith("STARKEEP_PUSH_"))).toEqual([]);
+    // Object creation reaches the broker only for the inventory report.
+    expect(createdObjectNotifications()).toEqual([
+      { prefix: "_starkeep/inventory/", suffix: "manifest.checksum" },
+    ]);
   });
 });

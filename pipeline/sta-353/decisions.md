@@ -271,3 +271,11 @@
 - Choice: skip the three. An app calls the file-URL routes on every page it shows, so a notice per call would send each of the member's devices an exchange per page view, which defeats R32. The presign route writes no row; the file's arrival sends its own bytes notice (plan step A11). `writeNoticeChannel` in `notices.ts` holds the list, and its unit test names each route. STA-424 changes the file-URL routes on another branch; whichever feature merges second keeps the list in step with the routes' paths.
 - Cost to reverse: low, one set in `notices.ts`.
 - Tags: sync, push
+
+### STA-353 · step 4 · 2026-12-18 — Object creation reaches the broker only on a deployment with notices
+
+- Question: How does the availability path learn that a file's bytes landed, when plan section "D7" adds the bytes notice to `handleS3Availability` but the program subscribes that path only to transitions, restores and the inventory report, never to object creation?
+- Alternatives: subscribe `s3:ObjectCreated:*` on `common-data/` and `apps/` for every deployment; subscribe it only with the bootstrap's `push` capability; send the bytes notice from the exchange whose walk finds the bytes, which runs only when some device exchanges after its upload, and a connected idle device no longer does.
+- Choice: subscribe object creation on both prefixes only with the `push` capability. The broker writes no availability row for a created object, so the program's reason for leaving creation out (a row per upload) still holds, and a deployment without notices pays no invocation per upload. The cost: one broker invocation per landed object on a deployment with notices, about 30,000 for a 10,000-photo import with stand-ins, each a few milliseconds warm and inside Lambda's free tier; S3 retries an invocation that the concurrency limit throttles. The permission and the notification resource exist already, so no IAM grant changes.
+- Cost to reverse: low, two notification entries and one branch in `handleS3Availability`.
+- Tags: sync, cloud, cost
