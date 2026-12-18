@@ -71,3 +71,123 @@
 - Choice: CLOUD-SETUP-422 in section "Removing the cloud data server" of `scenarios/cloud-setup.md`, because each behaviour lives in the file that owns it. The scenarios call the notification a "change notice" and the MQTT connection a "notice connection", because "push" already names a device's outbound sync in ACCESS-097 and ACCESS-100.
 - Cost to reverse: low, nothing depends on it yet.
 - Tags: scenarios
+
+### STA-353 · step 3 · 2026-12-18 — Ticket key derived from the delegation key
+
+- Question: Where does the ticket's signing key live, when the owner's design names a SecureString at `/<prefix>/push/ticket-key` that the cloud data server role can neither read nor write under its boundary?
+- Alternatives: a new SecureString written by Manager after Pulumi, with a boundary change and two new teardown lines; a key that the program derives from the delegation signing key, as the origin secret is, passed in the environment of the broker and the authorizer.
+- Choice: the derived key (plan section "D2. The notice ticket and its key"). It needs no SSM read in the authorizer, no new path and no teardown change, and only the AWS account owner can read Lambda configuration. Requirements R19 and R20 now say this.
+- Cost to reverse: low, one derivation and two environment variables.
+- Tags: auth, infrastructure
+
+### STA-353 · step 3 · 2026-12-18 — IoT grants on the foundational boundary, with room made by `logs:*`
+
+- Question: Which boundary and policies carry the IoT grants, and how do they fit a boundary 94 characters under its limit?
+- Alternatives: the install-infra boundary, as the probe suggested; the foundational boundary with a new IoT statement, which overflows; the foundational boundary with `iot:*` folded into the Lambda statement, `logs:*` in place of eight log verbs, and `iot:SetDefaultAuthorizer` and `iot:RetainPublish` denied.
+- Choice: the last (plan section "D8. Infrastructure, permissions and the bootstrap gate"). The cloud data server's program runs under the foundational boundary, so the install-infra boundary never sees these calls. The result measures about 6,063 characters at the longest prefix, and the denies keep both account-wide effects out of reach.
+- Cost to reverse: medium, a bootstrap update.
+- Tags: iam, bootstrap
+
+### STA-353 · step 3 · 2026-12-18 — The custom domain cap drops to fit the IoT grants
+
+- Question: How does the install make room for 396 characters of IoT grants in the cloud data server role's inline policies, which the custom domain's grants already fill?
+- Alternatives: lower the longest accepted domain from 240 to about 178 characters; compact other temporary statements with wildcards; move grants to a managed policy, which needs a new Manager permission.
+- Choice: lower the cap. `customDomainPolicyFits` already refuses an overlong domain with CLOUD-SETUP-089's message before any change, the scenario names no number, and domains over 178 characters are extremely rare. The threshold decides no stored record, so it is a small question.
+- Cost to reverse: low, a test figure, unless a later grant needs the room back.
+- Tags: iam, custom-domain
+
+### STA-353 · step 3 · 2026-12-18 — A bootstrap capability marker gates the notice resources
+
+- Question: How does a platform update behave against a bootstrap without the IoT grants, when the authorizer's create would fail inside Pulumi?
+- Alternatives: refuse the platform update with the bootstrap hint, as the job dispatcher does; read a linear bootstrap version, which cannot carry the capability because version 1 waits for the storage cleanup; add a stack-owned parameter `/<prefix>/platform/bootstrap-capabilities` that the installer reads through Manager and that gates the push resources.
+- Choice: the marker parameter (requirement R28, SYNC-408). The platform update then succeeds with today's behaviour and prints the bootstrap command, and the next platform update after the bootstrap update adds notices.
+- Cost to reverse: low, one parameter and one read.
+- Tags: bootstrap, upgrade
+
+### STA-353 · step 3 · 2026-12-18 — A computer asks for the channels it syncs
+
+- Question: Does a computer's ticket name every installed app, or the channels the computer asks for that pass the device branch's check?
+- Alternatives: enumerate every app-creds parameter; take the requested channels and keep those that `deviceChannelRefusal` admits.
+- Choice: the requested channels (plan section "D4. The ticket route"). The ticket stays as small as the computer's subscriptions, the check is the branch's own (R18), and STA-351's account check joins the same function (R24).
+- Cost to reverse: low, inside the ticket route.
+- Tags: auth, sync
+
+### STA-353 · step 3 · 2026-12-18 — Bytes notices: a 5-second cloud throttle and one trailing drain
+
+- Question: How do bytes notices stay affordable during an import, when every uploaded object arrives in its own S3 event?
+- Alternatives: one notice per object, about 9 cents for a 10,000-photo import; a new database table that coalesces across instances, which is an owner question; a per-instance throttle of one bytes notice per library and channel every 5 seconds, plus one drain 7 seconds after each bytes-notice drain on the device, which fetches whatever the throttle held back.
+- Choice: the throttle with the trailing drain (plan section "D10. The computer"). The trailing drain follows a notice and never repeats on its own, so it is no fallback poll under the owner's decision 3.
+- Cost to reverse: low, constants in two modules.
+- Tags: sync, cost
+
+### STA-353 · step 3 · 2026-12-18 — Origin skip only
+
+- Question: Does slice A implement R3's optional watermark skip?
+- Alternatives: compare the notice's `hlc` against the device's per-node watermarks; skip only notices whose origin is the device's own node.
+- Choice: the origin skip only. The common case of a needless exchange is the device's own push, the watermark comparison needs the originating node beside the stamp, and a needless exchange costs one invocation. The `hlc` field ships for a later skip.
+- Cost to reverse: low, device-side only.
+- Tags: sync, device
+
+### STA-353 · step 3 · 2026-12-18 — One publish hook for the write routes
+
+- Question: Do the `/data/*` and `/app-data/*` routes publish one by one, or through one hook?
+- Alternatives: a call in each write route; one hook at the end of `handleEvent` for every successful non-read request on those prefixes, the delegated branch included.
+- Choice: the hook (requirement R7). A new write route publishes without a change, and a spurious notice costs one exchange.
+- Cost to reverse: low.
+- Tags: sync, cloud
+
+### STA-353 · step 3 · 2026-12-18 — Publisher uses the IoT data-plane SDK client with a 500 ms bound
+
+- Question: How does the cloud data server publish, and how long does a write wait for it?
+- Alternatives: `@aws-sdk/client-iot-data-plane`; a hand-signed HTTPS request; waits of 250 ms, 500 ms or 1 s.
+- Choice: the SDK client, as for the handler's other AWS calls, and a 500 ms bound (requirement R10). The probe measured 0.3 s from publish to receipt.
+- Cost to reverse: low.
+- Tags: cloud, dependency
+
+### STA-353 · step 3 · 2026-12-18 — Connect, renewal and reconnect timing
+
+- Question: Which delays spread connects and close the SUBACK window?
+- Alternatives: the probe's suggestion of a second catch-up after subscribing; one catch-up 3 seconds after SUBACK with overlapping renewals.
+- Choice: catch-up 3 seconds after SUBACK; renewals open the new connection before closing the old; first ticket after start-up at a random 0 to 10 s; first reconnect after a drop at a random 0 to 30 s, then full jitter on 2 s doubling, capped at 5 minutes; renewal 60 to 180 s before the ticket ends (requirements R12 and R14). Contingency K3 adds a second catch-up if tier 3 shows a lost change.
+- Cost to reverse: low, constants.
+- Tags: sync, device
+
+### STA-353 · step 3 · 2026-12-18 — Authorizer refuses a ticket with under 300 seconds left
+
+- Question: What does the authorizer do with a ticket whose remaining life is below IoT's 300-second connection floor?
+- Alternatives: accept it and let the connection outlive the ticket by up to five minutes; refuse it, and have devices renew their credential before asking.
+- Choice: refuse it, so no connection outlives its ticket and a browser copy's notices never outlive its session (ACCESS-420). `refreshAfterInSeconds` equals the connection's life, so IoT runs no refresh invocation.
+- Cost to reverse: low.
+- Tags: auth
+
+### STA-353 · step 3 · 2026-12-18 — A browser copy discovers notices through the ticket route
+
+- Question: How does a browser copy learn that the cloud offers notices, when its branch admits no settings read?
+- Alternatives: admit the settings read on the browser branch; read the ticket route's answer, where a cloud without notices answers 404 as an older cloud does.
+- Choice: the ticket route (requirement R4 now says this). The browser branch stays at two routes.
+- Cost to reverse: low.
+- Tags: browser, auth
+
+### STA-353 · step 3 · 2026-12-18 — A hidden browser copy closes its notice connection
+
+- Question: Does a browser copy with no visible tab keep its notice connection?
+- Alternatives: keep it open; close it while the copy pauses and reconnect when a tab shows.
+- Choice: close it. A hidden copy runs no rounds (SYNC-409's note), and the catch-up on showing brings every change, so an open connection would cost connection minutes for nothing.
+- Cost to reverse: low.
+- Tags: browser, cost
+
+### STA-353 · step 3 · 2026-12-18 — Authorizer in the broker's bundle and role
+
+- Question: Does the authorizer get its own bundle and role?
+- Alternatives: a separate role, which the foundational boundary's IAM deny forbids the program to create; the broker's role and bundle with a second handler, as the job dispatcher does.
+- Choice: the broker's role and bundle, function `<prefix>-app-cloud-data-server-push-auth`, which the boundary's Lambda and log patterns already cover. The reachability table records that anonymous connects reach it.
+- Cost to reverse: medium, a bootstrap change for a new role.
+- Tags: iam, infrastructure
+
+### STA-353 · step 3 · 2026-12-18 — The fake broker runs aedes
+
+- Question: What does the integration tier use as its MQTT broker?
+- Alternatives: a hand-written fake; aedes with ws as development dependencies, with hooks that mirror IoT's ticket check, topic grants and closing behaviour.
+- Choice: aedes, so the subscriber meets an independent MQTT implementation. Both are development dependencies and ship in no package.
+- Cost to reverse: low.
+- Tags: tests, dependency
