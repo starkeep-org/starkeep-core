@@ -10,6 +10,9 @@
  *   - The job dispatcher (a second function on the same role and bundle) and
  *     the EventBridge rule that wakes it every five minutes
  *   - API Gateway v2 + Cognito JWT authorizer + explicit reserved sub-namespaces
+ *   - With the bootstrap's `push` capability (STA-353): the notice
+ *     authorizer's function, the IoT custom authorizer `<prefix>-push` and
+ *     the broker's notice environment
  *
  * Stack outputs match the previous SST shape so per-app Pulumi installs can
  * read apiGatewayId and authorizerId to attach their own routes:
@@ -69,6 +72,7 @@ import {
   LADDER_TAG_KEY,
   LADDER_TAG_COMPLETE,
   COMMON_DATA_KEY_PREFIX,
+  TICKET_KEY_LABEL,
 } from "@starkeep/protocol-primitives";
 
 // ---------------------------------------------------------------------------
@@ -661,6 +665,94 @@ export function buildCloudDataServerProgram(
         ? { HMAC_CACHE_TTL_MS: process.env.HMAC_CACHE_TTL_MS }
         : {}),
     };
+    // -----------------------------------------------------------------------
+    // Push sync: the notice authorizer (STA-353)
+    // -----------------------------------------------------------------------
+    //
+    // Only with the bootstrap's `push` capability, because the authorizer's
+    // create needs the foundational boundary's IoT grants. Without it the
+    // broker gets no notice environment and offers devices no notices, so
+    // they keep their timers (R28).
+    //
+    // The authorizer is a third function in the broker's bundle and on the
+    // broker's role, as the dispatcher is: the boundary forbids this program
+    // to create a role. IoT Core invokes it on every CONNECT that names
+    // `<prefix>-push`. Token signing is off, because the ticket carries its
+    // own HMAC. Nothing here sets an account-wide IoT setting: no default
+    // authorizer, logging options, retained messages or registry entries.
+    //
+    // The ticket key derives from the delegation key, as the origin secret
+    // does, and reaches only the broker, which issues tickets, and the
+    // authorizer, which verifies them.
+    const pushEnv: Record<string, pulumi.Input<string>> = {};
+    if (ctx.push) {
+      const pushAuthName = `${ctx.stackPrefix}-app-cloud-data-server-push-auth`;
+      const authorizerName = `${ctx.stackPrefix}-push`;
+      const ticketKey = pulumi.secret(
+        delegationKey.privateKeyPem.apply((pem) =>
+          createHmac("sha256", pem).update(TICKET_KEY_LABEL).digest("base64url"),
+        ),
+      );
+      const pushAuthLogGroup = new aws.cloudwatch.LogGroup("push-auth-log-group", {
+        name: `/aws/lambda/${pushAuthName}`,
+        retentionInDays: 14,
+        tags: {
+          "starkeep:managed": "true",
+          "starkeep:appId": "cloud-data-server",
+        },
+      });
+      const pushAuthFn = new aws.lambda.Function(
+        "push-auth",
+        {
+          name: pushAuthName,
+          role: ctx.appRoleArn,
+          runtime: aws.lambda.Runtime.NodeJS24dX,
+          handler: "push-authorizer.handler",
+          code: new pulumi.asset.FileArchive(ctx.distZipPath),
+          sourceCodeHash: ctx.bundleHash,
+          memorySize: 128,
+          timeout: 5,
+          environment: {
+            variables: {
+              STARKEEP_STACK_PREFIX: ctx.stackPrefix,
+              STARKEEP_AWS_ACCOUNT_ID: ctx.accountId,
+              STARKEEP_PUSH_TICKET_KEY: ticketKey,
+            },
+          },
+          tags: {
+            "starkeep:managed": "true",
+            "starkeep:appId": "cloud-data-server",
+          },
+        },
+        { dependsOn: [pushAuthLogGroup] },
+      );
+      const pushAuthorizer = new aws.iot.Authorizer(authorizerName, {
+        name: authorizerName,
+        authorizerFunctionArn: pushAuthFn.arn,
+        signingDisabled: true,
+        status: "ACTIVE",
+        tags: {
+          "starkeep:managed": "true",
+          "starkeep:appId": "cloud-data-server",
+        },
+      });
+      new aws.lambda.Permission("push-auth-invoke", {
+        action: "lambda:InvokeFunction",
+        function: pushAuthFn.name,
+        principal: "iot.amazonaws.com",
+        sourceArn: pushAuthorizer.arn,
+      });
+      const endpoint = aws.iot.getEndpointOutput({ endpointType: "iot:Data-ATS" });
+      pushEnv.STARKEEP_PUSH_ENDPOINT = endpoint.endpointAddress;
+      pushEnv.STARKEEP_PUSH_AUTHORIZER = authorizerName;
+      pushEnv.STARKEEP_PUSH_TICKET_KEY = ticketKey;
+      // Forwarded only when the installer process sets it (the Tier-3 e2e
+      // suite does, to shorten each ticket). Absent in real installs.
+      if (process.env.STARKEEP_PUSH_TICKET_SECONDS !== undefined) {
+        pushEnv.STARKEEP_PUSH_TICKET_SECONDS = process.env.STARKEEP_PUSH_TICKET_SECONDS;
+      }
+    }
+
     const fn = new aws.lambda.Function(
       "api",
       {
@@ -688,6 +780,8 @@ export function buildCloudDataServerProgram(
             ...brokerEnv,
             // The job dispatcher, which a user's "run now" hands its run to.
             STARKEEP_DISPATCHER_FUNCTION: dispatcherName,
+            // Push sync's endpoint, authorizer and ticket key, or nothing.
+            ...pushEnv,
           },
         },
         tags: {
