@@ -233,12 +233,16 @@ export function buildBrokerPowerPolicy(stackPrefix: string, accountId: string): 
         //   broker hands a "run now" to the dispatcher. The role already
         //   holds the delegation signing key, so invoking an app's function
         //   gives it no reach a token it could mint would not.
+        // - `iot:Publish` on the deployment's notice topics (STA-353): the
+        //   broker tells devices that a library's channel changed. The
+        //   foundational boundary admits it only after a bootstrap update.
         Sid: "BrokerAssumeAppRoles",
         Effect: "Allow",
-        Action: ["sts:AssumeRole", "lambda:InvokeFunction"],
+        Action: ["sts:AssumeRole", "lambda:InvokeFunction", "iot:Publish"],
         Resource: [
           `arn:aws:iam::${accountId}:role/${stackPrefix}-app-*`,
           `arn:aws:lambda:*:${accountId}:function:${stackPrefix}-app-*`,
+          `arn:aws:iot:*:${accountId}:topic/starkeep/${stackPrefix}/*`,
         ],
       },
       {

@@ -75,6 +75,8 @@ export interface OperationOverrides {
   };
   /** The bootstrap stack's version, read through Manager (`bootstrap-version.ts`). */
   bootstrapVersion?: () => Promise<number>;
+  /** The bootstrap stack's capabilities, read through Manager (`bootstrap-capabilities.ts`). */
+  bootstrapCapabilities?: () => Promise<Set<string>>;
   /** SQL on the cloud database as the installer (`cloud-access.ts`). */
   installerSql?: SqlRunner;
   /** The cloud database's admin writes (`cloud-access.ts`). */

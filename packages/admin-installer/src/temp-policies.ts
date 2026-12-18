@@ -745,10 +745,22 @@ export function buildTempInstallCloudDataServerPolicy(
         // resource policy, so no role is passed. One wildcard rather than the
         // nine verbs Pulumi uses keeps the role's inline policies within
         // IAM's quota.
+        //
+        // The same statement carries every IoT verb on the notice authorizer
+        // (STA-353), on its one name: create, update, describe, tag and
+        // delete. Each service's verbs apply only to its own resource type.
+        // Enumerating the seven verbs in a statement of their own would cost
+        // the custom domain about 70 characters of its length cap. The
+        // foundational boundary denies `iot:SetDefaultAuthorizer`. The
+        // uninstall holds the same policy, and Pulumi's delete sets the
+        // authorizer INACTIVE before it deletes it.
         Sid: "TempInstallJobsTick",
         Effect: "Allow",
-        Action: "events:*",
-        Resource: `arn:aws:events:*:${accountId}:rule/${stackPrefix}-jobs-tick`,
+        Action: ["events:*", "iot:*"],
+        Resource: [
+          `arn:aws:events:*:${accountId}:rule/${stackPrefix}-jobs-tick`,
+          `arn:aws:iot:*:${accountId}:authorizer/${stackPrefix}-push`,
+        ],
       },
       {
         Sid: "TempInstallLogs",
@@ -764,10 +776,11 @@ export function buildTempInstallCloudDataServerPolicy(
         Resource: `arn:aws:logs:*:${accountId}:log-group:/aws/lambda/${stackPrefix}-app-${appId}-*`,
       },
       {
-        // List-level action — must be granted on Resource:"*".
+        // List-level actions — must be granted on Resource:"*". IoT's
+        // DescribeEndpoint names the account's notice endpoint (STA-353).
         Sid: "TempInstallLogsList",
         Effect: "Allow",
-        Action: ["logs:DescribeLogGroups"],
+        Action: ["logs:DescribeLogGroups", "iot:DescribeEndpoint"],
         Resource: "*",
       },
       {
