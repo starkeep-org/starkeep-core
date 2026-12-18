@@ -5637,6 +5637,42 @@
     "commit": "0e63bd4a",
     "date": "2026-12-11"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > is refused for a key that another app registered, as the exchange is (ACCESS-414)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > is refused for a request that skipped the cloud's own address, as the exchange is (ACCESS-414)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > is refused for no member session, as the exchange is (ACCESS-414)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > is refused once the session ends, as the exchange is (ACCESS-420)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > names Drive's channel and the app's own channel of the member's library (ACCESS-413)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > never outlives the session it came from (ACCESS-420)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > forbids a channel header that names any app but Drive (ACCESS-242)": {
     "status": "passing",
     "tier": "unit",
@@ -5733,6 +5769,66 @@
     "commit": "c8e5303e",
     "date": "2026-12-04"
   },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › a device token > is refused on a route outside the sync routes": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › deviceMayCall > asks for a notice ticket, and nothing else under that path (ACCESS-082)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › deviceMayCall > refuses every route beyond sync, notices, uploads, settings, reads and public links (ACCESS-082)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > is refused for a bad key signature, as the exchange is (ACCESS-414)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > is refused for another member's key, as the exchange is (ACCESS-414)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > is refused once the member leaves the data group, as the exchange is (ACCESS-419)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > names Drive's channel and the app's own channel of the member's library, for an app as a mobile-only registration (ACCESS-412)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > names Drive's channel and the app's own channel of the member's library, for an app with compute (ACCESS-412)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > never outlives the phone's token (ACCESS-419)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > no longer names the app's channel once the cloud no longer holds the app (ACCESS-421)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a signed request > passes the gate for its attested app's public links": {
     "status": "passing",
     "tier": "unit",
@@ -5798,6 +5894,48 @@
     "tier": "unit",
     "commit": "88f30e0b",
     "date": "2026-12-10"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › a computer that loses an app's channel (ACCESS-421, computer) > gets its next ticket without the app a cloud operator uninstalled": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › a computer's notice ticket (ACCESS-411) > names Drive, an app with compute and a mobile-only app, of the member's own library": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › a computer's notice ticket (ACCESS-411) > names no channel the computer did not ask for": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › the ticket's life (ACCESS-419) > lasts fifteen minutes": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › the ticket's life (ACCESS-419) > never outlives the token it came from": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › the ticket's life (ACCESS-419) > refuses an account outside the data group, as the exchange does": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › the ticket's life (ACCESS-419) > refuses an expired token, as the exchange does": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › on an app's own address > completes on the app's host with __Host- cookies at Path=/, and returns to the app": {
     "status": "passing",
@@ -6380,6 +6518,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer admits a valid ticket > ends the connection at the ticket's end when less than fifteen minutes remain": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "0f0526d7",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer admits a valid ticket > grants Connect on the ticket's client id prefix only (ACCESS-415)": {
     "status": "passing",
