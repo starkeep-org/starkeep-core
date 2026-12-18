@@ -12,3 +12,4 @@ export * from "./markup/index.js";
 export * from "./protocol-version/index.js";
 export * from "./delegation/index.js";
 export * from "./encoding/index.js";
+export * from "./file-response/index.js";
