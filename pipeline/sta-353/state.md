@@ -4,14 +4,14 @@
 - Short name: Push sync over MQTT
 - Operator: amkoller
 - Ticket: STA-353
-- Size: large (cloud infrastructure and IoT authorizer, ticket route on three branches, publisher on every write path, desktop, browser and Photos mobile clients); slices proposed by the plan's section "Steps", final slices set at step 1
+- Size: large; slices A (core: cloud and computer), B (core: browser offline copy) and C (starkeep-apps: Photos mobile), set at step 1 in requirements.md, section "Slices"
 - Order: 1 (owner request of 2026-12-18; STA-351 stays paused)
-- Step: intake done
-- Next: 1 Requirements and 2 Scenarios
+- Step: 2 Scenarios done
+- Next: 3 Implementation plan (requirements.md; slices A and B in core, C in starkeep-apps; the planner reads the IoT probe's findings and confirms assumptions A1 to A8)
 - Blocked by: —
 - PR: —
 - IDs: 400…429, apps 430…439, F170…179, A170…179, Q141…145, apps Q131…135
-- Updated: 2026-12-18 15:10
+- Updated: 2026-12-18 15:21
 
 ## Request
 
