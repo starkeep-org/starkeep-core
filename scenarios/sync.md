@@ -215,7 +215,7 @@ Scenario: [SYNC-401] A cloud operator finds an idle computer with change notices
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > makes no timed exchange while the notice connection holds (SYNC-401)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > holds the computer's notice connection, with no timed exchange between renewals (SYNC-401)"
-  # Result: not run yet
+  # Result: passing since 2026-12-19 (aws, 926b0f74)
   # Coverage: partial. The integration test runs against the fake cloud and the fake broker for four seconds, and the tier-3 step watches the journey's computer idle for two minutes with six-minute tickets, not for an hour, through its sync status rather than the cloud's logs.
   # Note: The once-per-fifteen-minutes exchange is the catch-up at each renewal of the computer's notice connection. A local write still nudges the computer's sync half a second later, as SYNC-010's note says, so the computer stays idle only while nobody changes anything.
   Given a member's computer is signed in, online, and idle
@@ -251,7 +251,7 @@ Scenario Outline: [SYNC-403] A member's change made in the cloud shows on the me
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-delegation.test.ts › "the job channel > sends one rows notice on the app's channel for a row a readwrite run writes (SYNC-403)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > asks for a channel the moment the cloud announces a change there (SYNC-403)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a cloud write to a listener as a four-field notice, and to the computer within ten seconds (ACCESS-418, SYNC-403)"
-  # Result: not run yet
+  # Result: passing since 2026-12-19 (aws, 926b0f74)
   # Coverage: partial. The tests cover the cloud's notice for each example and the computer's exchange on a notice; the tier-3 step covers a record written in the cloud by an app's server. No tier-3 step yet writes an app's own row in the cloud or runs a job.
   Given a member's computer is signed in, online, and idle
   And the cloud and the computer both offer change notices

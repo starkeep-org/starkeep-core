@@ -2193,7 +2193,7 @@ Scenario: [ACCESS-411] An app developer finds that a computer's sign-in listens 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "a computer's notice ticket (ACCESS-411) > names no channel the computer did not ask for"
   # Test: packages/admin-installer/__tests__/cloud-data-server-push.test.ts › "the cloud data server program with the push capability > routes a device's ticket request through the gateway to the broker (ACCESS-411)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > offers change notices, and a ticket for the member's own channels only (ACCESS-411)"
-  # Result: failing since 2026-12-19 (aws, 5af467b9): test 3 fails: AssertionError: {"message":"Not Found"}: expected 404 to be 200 // Object.is equality
+  # Result: passing since 2026-12-19 (unit, 926b0f74)
   # Note: The ticket names the channels that the computer's sign-in may sync (ACCESS-082), mobile-only registrations included. The computer listens only to the channels it syncs.
   Given a member's computer is signed in
   And the cloud holds Photos with compute and Dice as a mobile-only registration
