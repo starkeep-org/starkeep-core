@@ -226,3 +226,17 @@
 - Choice: tier 3 extended. `sktest` held no stack (its bootstrap stack reads DELETE_COMPLETE at 2026-12-19 03:34 UTC, and the teardown dry run found nothing to delete), so both full runs start cold, and the extended run adds only the teardown. The teardown runs the branch's expected-failure-aware teardown decision live for the first time, after the step-7 decision of 2026-12-16 left that path to a unit test, and it runs STA-409's teardown change under the branch's harness. A green run leaves no stack in the account. The custom-domain tier stays out, because neither the branch nor the rebase changes cloud domain code, and the merged `custom-domain.test.ts` reaches the unit tier through `custom-domain-refusal.unit.test.ts`.
 - Cost to reverse: one standard run on `sktest`, which would leave the stack up for the next run.
 - Tags: cloud, tiers, rebase
+
+### STA-398 · step 8 · 2026-12-19 — Review exemptions after the rebase onto STA-424
+
+- Question: Does the rebase of 2026-12-19 onto a346893d need a fresh review, given that it rewrote every reviewed commit?
+- Alternatives: order a review of the rebased branch; exempt the rebased review and the commits after it by section "Reviews: judgment over ritual" of the coordinator skill.
+- Choice: exempt them. The reviewed head 3f6c5293e became 435d4d43 with the same stable patch ID (99b863717832), and the range-diff changes only the context of `scenarios/run-log.md` and `scenarios/test-states.json` (decision "rebase onto STA-424" above). a598bf84 and 62459d6d carry the same patch IDs as the exempted 4ae8987c and 673c2da0. 4b7b026c and 2a09bb4e hold run records, result marks, test states, decision entries and state only.
+- Cost to reverse: low, one short review.
+- Tags: process, review
+
+- Review exemption: 60cbad8d5d45 — review 3 rebased onto a346893d; the reviewed head's patch is unchanged (stable patch ID 99b863717832 before and after)
+- Review exemption: a598bf849669 — the rebased 4ae8987c, same stable patch ID; test timeout only, exempted before the rebase
+- Review exemption: 62459d6debee — the rebased 673c2da0, same stable patch ID; records only
+- Review exemption: 4b7b026c2090 — run records, result marks, test states and decision entries only; no code, test or scenario text changed; first bullet
+- Review exemption: 2a09bb4e0505 — run records, a result mark, test states and state only; first bullet
