@@ -47,3 +47,25 @@ The tier 1 checks ran in this order, each with exit 0: `pnpm changeset status --
 - The whole integration tier passed with an install record that named another commit (requirement 1). Turbo executed the CLI package's integration task ("cache bypass"), and the log holds no stale-build warning.
 - The record's SHA-1 read 0d0799e3 and its modification time read 13:44:37 both before and after the integration run (requirement 2). The script then set the record back to the head before the tier 2 run.
 - The run without markers for `@starkeep/e2e-aws` exited 0 with no known failure and no unexpected failure (requirements 4 and 5).
+
+# STA-404 step 7: rebase onto STA-353 slice A and the tiers on the rebased head
+
+Shipper `ship-404r`, 2026-12-19. #302 (STA-353 slice A) merged into main at 1c09c818, so the branch rebased once onto 1c09c818 (decision "STA-404 · step 7 · 2026-12-19 — Rebase onto STA-353 slice A"). The rebased head reads 1eee48b6. `pnpm install --frozen-lockfile` set the install record to 1eee48b6 first. Every tier below ran on 1eee48b6 through `pnpm scenario-marks` in a test-run slot of `run-tier.py slot`, and the marks tool logged each run in `scenarios/run-log.md`. No run changed a mark or a stored test state.
+
+## Runs
+
+| Command                                                                         | Install record            | Exit | Result                                                                     |
+| ------------------------------------------------------------------------------- | ------------------------- | ---- | -------------------------------------------------------------------------- |
+| Tier 1 checks of the CI job "Tier 1 (format, lint, typecheck)", listed below    | 1eee48b6 (current)        | 0    | every check passed                                                         |
+| `pnpm scenario-marks unit --workers 2`                                          | 1eee48b6 (current)        | 0    | 7186/0/0                                                                   |
+| `pnpm scenario-marks unit --markers-off --filter @starkeep/e2e-aws --workers 2` | 1eee48b6 (current)        | 0    | 143/0/0; 0 known failures; 0 unexpected failures                           |
+| `pnpm scenario-marks integration --workers 2`                                   | 1c09c818 (another commit) | 0    | 1223/0/0; the CLI package 161 passed, 1 expected failure; record unchanged |
+| `pnpm scenario-marks e2e --workers 2`                                           | 1eee48b6 (current)        | 0    | 51/0/0                                                                     |
+
+The tier 1 checks ran in this order, each with exit 0: `pnpm changeset status --since=origin/main`, `pnpm format:check`, `pnpm check:scenarios` (2089 scenarios, 0 errors), `pnpm check:icons`, `test ! -d example-app/vendor` and `pnpm turbo run lint typecheck --concurrency=2` (54 tasks successful).
+
+## What the runs show
+
+- The whole integration tier passed with an install record that named main's head 1c09c818 instead of the branch head (requirement 1). Turbo executed the CLI package's integration task ("cache bypass"), and the log holds no stale-build warning.
+- The record's SHA-1 read 1b58e95e and its modification time read 14:15:27 both before and after the integration run (requirement 2). The agent then restored the record of the head before the tier 2 run.
+- The run without markers for `@starkeep/e2e-aws` exited 0 with no known failure and no unexpected failure (requirements 4 and 5). The run counts 143 tests, against 137 before the rebase, because #302 added `lambda-durations.unit.test.ts`.
