@@ -1923,6 +1923,60 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer with a cloud that offers no notices > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "798e63c6",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer with a cloud whose ticket route answers 404 > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "798e63c6",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer with a notice service that refuses the connection > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "798e63c6",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > asks for a channel the moment the cloud announces a change there (SYNC-403)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "798e63c6",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > brings a change whose notice was lost at the next renewal (SYNC-405)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "798e63c6",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > drains once more a few seconds after a bytes notice's drain (SYNC-404)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "798e63c6",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > makes no timed exchange while the notice connection holds (SYNC-401)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "798e63c6",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > returns to the timer when the notice service drops every connection (SYNC-406)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "798e63c6",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > shows a change from one computer on the other within a few seconds (SYNC-402)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "798e63c6",
+    "date": "2026-12-18"
+  },
   "apps/local-data-server/__tests__/integration/range-serving.test.ts › serving a range > answers 416 with the real length when the start is past the end": {
     "status": "passing",
     "tier": "integration",
