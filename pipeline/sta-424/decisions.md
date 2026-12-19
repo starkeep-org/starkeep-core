@@ -119,3 +119,11 @@
 - Choice: accept review 3. The three commits change a test name, scenario marks and two guide sentences, no product code, and tier 3 at step 7 reruns the tests they touch.
 - Cost to reverse: low; a fresh review of three small commits can still run before the PR.
 - Tags: process, review
+
+### STA-424 · step 7 · 2026-12-18 — Local CI checks without the model check and the copied-out example
+
+- Question: Which jobs of the `CI` workflow does the shipper run locally on the final head before opening the PR?
+- Alternatives: every job, including the exchange-round model check and the copied-out example app; every job but those two.
+- Choice: every job but those two: changesets, format, scenarios, icons, the vendored-package check, lint and typecheck, unit, both integration jobs, browser (Chromium and Firefox), tier 2 and the example app's tier 2. The branch changes neither the exchange-round protocol nor its specification, and the copied-out example installs every core package from npm, so neither job reads the change. This machine also holds no `tla2tools.jar`. The hosted run at the merge gate runs both jobs.
+- Cost to reverse: low; either job can run locally before the merge.
+- Tags: process, ci
