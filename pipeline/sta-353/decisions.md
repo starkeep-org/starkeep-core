@@ -391,3 +391,11 @@
 - Choice: the first, in `apps/local-data-server/bytes-drain-scheduler.ts`. A lone notice after 30 quiet seconds still drains at once, the trailing drain still fetches the files whose notices the cloud held back, and any stream of notices costs each computer at most about two drains per 30 seconds. The gaps of 10, 20 and 30 seconds and the 30-second cap stay, so SYNC-423 holds.
 - Cost to reverse: low, one condition and one flag in one module.
 - Tags: sync, device, cost
+
+### STA-353 · step 6 · 2026-12-18 — The duration line reads the broker's log group from the journey's start
+
+- Question: Which window does the `[tier3] lambda-durations` line summarize, when review 2 (finding 4) found that the five uploads' own window holds a cold start only when an upload happens to start a new instance, so most runs give the concurrency model of A171 no cold or init figure?
+- Alternatives: keep the uploads' window; read the whole journey from its start, which holds the cold starts that follow the install and every later cold start of an exchange or an S3 invocation; force a cold start before the uploads, such as by an update of the function's configuration, which changes the deployment under the journey and needs a new Lambda grant for the test.
+- Choice: the journey's start, through `durationLine` in `e2e-aws/src/lambda-durations.ts`. The step still waits on the uploads' own window until both kinds and an S3 invocation through `notices` appear (`uploadsReachedBroker`), and asserts on that window, then reads the window from the journey's start once and logs its summary. The line keeps the warm, cold and init durations of `s3-availability` and of `sync-exchange` apart and adds `fromMs` and `toMs`, so the model knows the span the figures cover. The journey's start is the time Vitest collects the notice steps, before the install runs. On a run that reuses a stack already up, the window holds the cold starts of the new instances that the journey's own requests start. The step's timeout rises from 240 to 300 seconds for the longer read.
+- Cost to reverse: low, one step and two functions.
+- Tags: tests, tier-3, cost
