@@ -39,3 +39,15 @@
 - Choice: rebase and rerun the tiers of the step 7 entry above. `git rebase origin/main` replayed all nine commits without a conflict; the union merge of `scenarios/run-log.md` kept main's 47 new rows and the branch's 10 rows, the branch's rows after main's. `git patch-id --stable` gives the same ID before and after for eight commits; 4b7993ab became f6480013 with a new ID (cf9574e0 before, 1df8f1cc after), and its diff differs only in the context lines and line numbers of its `scenarios/run-log.md` hunk. The reviewed head 4b7993ab of review 1 is that commit, so the reviewed code is unchanged. #302 touches no file of this branch, but it changes `e2e-aws/src/` (`journey.ts`, `installers.ts`, `push-steps.ts` and the new `lambda-durations.ts` with its unit test), `apps/local-data-server/`, `packages/testkit/` and `packages/protocol-primitives/`, which the e2e-aws unit run, the CLI integration suites and tier 2 exercise, so a narrower set would leave those runs unconfirmed on the combined code. Tier 3 stays out for the reason of the step 7 entry above: the branch changes no deployed code and no tier-3 path. The CI jobs "Browser (storage-sqlite, offline copy)", "Exchange-round model (TLC)", "Example app (tier 2)" and "Example app (copied out)" stay with the hosted run, as before.
 - Cost to reverse: none; the entry records a rebase with unchanged patches and the runs in `tiers.md`.
 - Tags: rebase, test-tools
+
+### STA-404 · step 7 · 2026-12-19 — Review exemptions after the rebase onto STA-353 slice A
+
+- Question: Does the rebase of 2026-12-19 onto 1c09c818 need a second review, given that it rewrote every reviewed commit?
+- Alternatives: order a review of the rebased branch; exempt the rebased review and the two record commits after it by section "Reviews: judgment over ritual" of the coordinator skill.
+- Choice: exempt them. The reviewed head 4b7993ab became f6480013, and its diff differs from the original only in the context lines of its `scenarios/run-log.md` hunk; the review's fix 941361ca became 0290e307 and the review commit cc51f1dd became 8c9f12f2, both with unchanged stable patch IDs (decision "Rebase onto STA-353 slice A" above). 1eee48b6 and 864f2021 hold run records, decision entries and state only.
+- Cost to reverse: low, one short review.
+- Tags: process, review
+
+- Review exemption: 8c9f12f2b9a1 — review 1 rebased onto 1c09c818; the reviewed commits keep their patches apart from run-log context lines
+- Review exemption: 1eee48b66660 — run records, decision entries and state only; no code, test or scenario text changed
+- Review exemption: 864f2021154a — run records, decision entries and state only; no code, test or scenario text changed
