@@ -12,7 +12,11 @@ const B = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 const C = "99999999-8888-4777-8666-555544443333";
 
 const line = (id: string, event: string) =>
-  `2026-12-18T21:00:00.000Z\t${id}\tINFO\t{"event":"${event}","records":1}\n`;
+  `2026-12-18T21:00:00.000Z\t${id}\tINFO\t${JSON.stringify({
+    event,
+    records: 1,
+    ...(event === "s3-availability" ? { qualifier: "notices" } : {}),
+  })}\n`;
 const report = (id: string, ms: number, initMs?: number) =>
   `REPORT RequestId: ${id}\tDuration: ${ms} ms\tBilled Duration: ${Math.ceil(ms)} ms\t` +
   `Memory Size: 1024 MB\tMax Memory Used: 180 MB\t` +
@@ -90,6 +94,26 @@ describe("the cloud data server's invocation durations (A171)", () => {
         cold: { count: 1, minMs: 300, medianMs: 300, maxMs: 300 },
         init: { count: 1, minMs: 900, medianMs: 900, maxMs: 900 },
       },
+    });
+  });
+
+  it("times only the landed objects' S3 invocations, not an inventory or archive event's", () => {
+    const s3 = (id: string, qualifier: string | null) =>
+      `2026-12-18T21:00:00.000Z\t${id}\tINFO\t${JSON.stringify({ event: "s3-availability", records: 1, qualifier })}\n`;
+    // Over a whole journey, a kept stack's daily inventory report or a
+    // lifecycle transition invokes the function itself, and its ingestion
+    // takes far longer than a landed object's notice.
+    const result = durationLine(
+      [s3(A, "notices"), report(A, 40), s3(B, null), report(B, 9_000)],
+      0,
+      1,
+    );
+    expect(result.s3Via).toEqual({ notices: 1, unqualified: 1 });
+    expect(result["s3-availability"].warm).toEqual({
+      count: 1,
+      minMs: 40,
+      medianMs: 40,
+      maxMs: 40,
     });
   });
 
