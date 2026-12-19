@@ -23,6 +23,7 @@ import {
   noticeTopic,
   noticeTopicRoot,
   parseChangeNotice,
+  readNoticeTicketPayload,
   reconnectDelayMs,
   renewalLeadMs,
   startupDelayMs,
@@ -193,6 +194,13 @@ describe("notice ticket", () => {
     const many = Array.from({ length: MAX_TICKET_CHANNELS + 1 }, (_, i) => `app${i}`);
     const tooMany = encodeNoticeTicket({ ...payload, ch: many }, KEY);
     expect(verifyNoticeTicket(tooMany, KEY, { nowSeconds: NOW }).ok).toBe(false);
+  });
+
+  it("lets the holder read its own ticket's prefix, library and channels without the key", () => {
+    // A device builds its topics from its ticket; the authorizer alone verifies it.
+    expect(readNoticeTicketPayload(encodeNoticeTicket(payload, KEY))).toEqual(payload);
+    expect(readNoticeTicketPayload("no-dot")).toBeNull();
+    expect(readNoticeTicketPayload(`${base64UrlEncode(utf8Encode("{}"))}.sig`)).toBeNull();
   });
 
   it("names the client id prefix and the CONNECT username", () => {
