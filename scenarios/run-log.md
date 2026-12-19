@@ -282,3 +282,6 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-18 | 798e63c6 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- --maxWorkers=2` | yes | 482/0/0 |
 | 2026-12-18 | 798e63c6 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server -- --maxWorkers=2` | yes | 168/0/0 |
 | 2026-12-18 | 798e63c6 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/testkit -- --maxWorkers=2` | yes | 31/0/0 |
+| 2026-12-18 | 36325c86 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- --maxWorkers=2 __tests__/integration/push-notices.test.ts` | yes | 11/0/0 |
+| 2026-12-18 | 36325c86 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/local-data-server -- --maxWorkers=2 __tests__/notice-connection.test.ts` | yes | 20/0/0 |
+| 2026-12-18 | 36325c86 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server -- --maxWorkers=2 __tests__/handler-push-ticket.test.ts __tests__/handler-device-token.test.ts __tests__/handler-mobile-key.test.ts __tests__/handler-browser-key.test.ts` | yes | 126/0/0 |
