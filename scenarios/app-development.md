@@ -403,7 +403,7 @@ Scenario Outline: [APP-DEV-371] An app developer whose cloud run names a stack t
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > the app cloud run's refusal of a stack that is not disposable (APP-DEV-371)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > finish --failed on a stack that is not disposable refuses and gives back no lock (APP-DEV-371)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > app-cloud-run.ts exits with a failure status when it refuses a stack (APP-DEV-371)"
-  # Result: passing since 2026-12-15 (unit, d53f2e9d)
+  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Note: A disposable test stack has a prefix that starts with `sktest`, and no Starkeep configuration on the computer names the prefix (CLOUD-SETUP-370). The rule protects a live deployment from the run's installs and from its teardown.
   Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names <target>
   When the app developer runs `app-cloud-run.ts <command>`
@@ -426,7 +426,7 @@ Scenario: [APP-DEV-375] An app developer installs an app on a test stack for che
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's install for checks by hand > install brings the stack up to date and installs the app, without a user, a browser or a teardown (APP-DEV-375)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's install for checks by hand > install refuses while another run holds the prefix (APP-DEV-375)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's install for checks by hand > install without STARKEEP_AWS_TESTS=1 makes no AWS call and says the cloud run is skipped (APP-DEV-375)"
-  # Result: passing since 2026-12-15 (unit, d53f2e9d)
+  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Note: The journey uninstalls the app near its end, so a check by hand after a journey once needed two more installs and a self-written install script. `prepare` also creates a run user, signs that user in through a browser and creates delegation tokens, and any of those steps can fail for reasons that a check by hand does not care about.
   Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names a disposable test stack, kept up or not yet created
   When the app developer runs `app-cloud-run.ts install --app-dir <app>`
@@ -448,7 +448,7 @@ Scenario Outline: [APP-DEV-376] An app developer whose cloud journey uninstalls 
   # Test: e2e-aws/src/app-logs.unit.test.ts › "the app's error lines before the uninstall > lists each error line since the run began with its function's name, and keeps them in the run state (APP-DEV-376)"
   # Test: e2e-aws/src/app-logs.unit.test.ts › "the app's error lines before the uninstall > says that the app's functions logged no error (APP-DEV-376)"
   # Test: e2e-aws/src/app-logs.unit.test.ts › "the app's error lines before the uninstall > says why the logs could not be read, and never throws (APP-DEV-376)"
-  # Result: passing since 2026-12-15 (unit, 75419302)
+  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Coverage: partial. The unit tests drive the log read and its report with a fake CloudWatch Logs. Only the tier-3 journey shows the report before a real uninstall, and Probe may log no error, so a live run covers the second row alone.
   # Note: An uninstall removes the app's cloud functions together with their logs. A journey once removed the log of the app under test before anyone could read it, so no check could say whether the app had logged errors during the run.
   Given an app developer runs the tier-3 journey against their app

@@ -209,3 +209,20 @@
 - Cost to reverse: one short review.
 - Tags: review, merge-gate, ci
 - Review exemption: 4ae8987c3444 — test timeout only; failed in hosted run 49727355937, the full unit tier passes after the fix.
+
+### STA-398 · step 7 · 2026-12-19 — rebase onto STA-424
+
+- Question: Does the rebase of the branch from 291d78f6 onto origin/main a346893d (STA-409 and STA-424) need a new review?
+- Alternatives: order a review of the rebased branch; let the coordinator exempt the rebase from the range-diff evidence below.
+- Choice: no new review proposed. `git rebase origin/main` replayed all 31 commits without a conflict stop: the scenario-marks merge driver merged `scenarios/run-log.md` and `scenarios/test-states.json`, and git merged `e2e-aws/src/journey.ts`, `e2e-aws-custom-domain/src/custom-domain.test.ts`, `scenarios/cloud-setup.md` and `pnpm-lock.yaml` by text. `git range-diff origin/main 291d78f6 HEAD` lists 27 commits as unchanged and 4 as changed: 7dfc79e2 → cb698c3f, b5a2cf48 → a2724d35, 7950dd1d → adb928c7 and d53f2e9d → 311c2286. Each of the four patches changed only in the context lines of `scenarios/run-log.md` and `scenarios/test-states.json`, where main's new rows and states now sit beside the branch's. No patch to code, tests or scenario text changed.
+- Cost to reverse: one review of the merged `journey.ts` and `custom-domain.test.ts`.
+- Tags: rebase, review
+- Pre-rebase head: 291d78f6
+
+### STA-398 · step 7 · 2026-12-19 — tier 3 after the rebase
+
+- Question: Which cloud tier covers the rebased head, now that STA-424 changed the journey's file-response steps in `e2e-aws/src/journey.ts`, STA-409 changed the bootstrap's edge functions and teardown, and the branch changes the harness that runs both?
+- Alternatives: tier 3 standard from the torn-down `sktest`, which leaves the stack up; tier 3 extended from the torn-down `sktest`, which adds the journey's own teardown under `STARKEEP_AWS_TEARDOWN=all`; a filtered run of the branch's steps only.
+- Choice: tier 3 extended. `sktest` held no stack (its bootstrap stack reads DELETE_COMPLETE at 2026-12-19 03:34 UTC, and the teardown dry run found nothing to delete), so both full runs start cold, and the extended run adds only the teardown. The teardown runs the branch's expected-failure-aware teardown decision live for the first time, after the step-7 decision of 2026-12-16 left that path to a unit test, and it runs STA-409's teardown change under the branch's harness. A green run leaves no stack in the account. The custom-domain tier stays out, because neither the branch nor the rebase changes cloud domain code, and the merged `custom-domain.test.ts` reaches the unit tier through `custom-domain-refusal.unit.test.ts`.
+- Cost to reverse: one standard run on `sktest`, which would leave the stack up for the next run.
+- Tags: cloud, tiers, rebase
