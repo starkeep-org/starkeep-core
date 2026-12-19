@@ -447,3 +447,14 @@
 - Choice: no further run. STA-397 changes only `scripts/scenario-marks.mjs`, the three `scripts/vitest-marker*.mjs` and `vitest-markers-off*.mjs` helpers, `scenarios/README.md`, its own scenarios and tests, and the test-changes profile; no product package, harness test, installer, bootstrap or teardown script changes. The new reporter adds a status file and records setup errors and markers, and changes no test's behaviour. `node scripts/scenario-marks.mjs aws --reports e2e-aws/.scenario-reports/aws.json --dry-run` on the rebased head judged the saved report of the run on 9f3577db at 198 passed, 0 failed and 30 skipped, the counts of its run-log row, and changed no mark. The tool's only complaint named six test lines of APP-DEV-371 and APP-DEV-375, which STA-398 added after that run's base a346893d, so the run's commit lacked those tests. The previous decision "STA-398's harness changes get no further tier-3 run" already covers them.
 - Cost to reverse: low, one tier-3 run.
 - Tags: tests, tier-3, rebase
+
+### STA-353 · step 8 · 2026-12-19 — Review exemptions after the rebase onto STA-397
+
+- Question: Does the rebase of 2026-12-19 onto c0fd93e2 need a sixth review, given that it rewrote every reviewed commit?
+- Alternatives: order a review of the rebased branch; exempt the rebased review and the record commit by section "Reviews: judgment over ritual" of the coordinator skill.
+- Choice: exempt them. The reviewed head 91ce57fbe became dc858496 with the same stable patch ID (b15824927a9a); 60 of 63 commits keep their patch IDs, and the other three change only context lines of `scenarios/run-log.md` (decision "rebase onto STA-397" above). 595565f9 holds run records, result marks, test states, decision entries and state only.
+- Cost to reverse: low, one short review.
+- Tags: process, review
+
+- Review exemption: 71f3fa446873 — review 5's formatting commit rebased onto c0fd93e2; the reviewed head's patch is unchanged (stable patch ID b15824927a9a before and after)
+- Review exemption: 595565f96daf — run records, result marks, test states, decision entries and state only; no code, test or scenario text changed; first bullet
