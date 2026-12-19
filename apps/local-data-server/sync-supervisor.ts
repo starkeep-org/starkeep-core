@@ -628,8 +628,10 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     if (paused) return;
     // A channel whose notice subscription holds waits for a notice or the
     // next renewal's catch-up instead of its idle timer (R11). A failed drain
-    // still backs off on the timer (SYNC-027).
-    if (noticeCovered.has(entry.appId) && entry.lastError === null) return;
+    // still backs off on the timer (SYNC-027), and a closed version gate keeps
+    // the timer, so the gate's health check reopens sync within about a
+    // minute of the cloud's update (SYNC-076).
+    if (noticeWaits(entry)) return;
     if (entry.tickTimer) clearTimeout(entry.tickTimer);
     entry.tickTimer = setTimeout(() => runExchangeOnce(entry), entry.backoffMs);
   }
@@ -761,6 +763,11 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   /** The channels a working notice connection covers. */
   let noticeCovered = new Set<string>();
 
+  /** Whether a channel waits for notices rather than its idle timer. */
+  function noticeWaits(entry: EngineEntry): boolean {
+    return noticeCovered.has(entry.appId) && entry.lastError === null && versionGate.state().open;
+  }
+
   /** Clears a channel's idle tick and runs its exchange now. */
   function exchangeNow(entry: EngineEntry): Promise<void> {
     if (entry.tickTimer) {
@@ -799,7 +806,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     noticeCovered = new Set(channelIds);
     for (const entry of engines.values()) {
       const covered = noticeCovered.has(entry.appId);
-      if (covered && entry.lastError === null && entry.tickTimer) {
+      if (noticeWaits(entry) && entry.tickTimer) {
         clearTimeout(entry.tickTimer);
         entry.tickTimer = null;
       } else if (!covered && before.has(entry.appId) && !entry.tickTimer) {

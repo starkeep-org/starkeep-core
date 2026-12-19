@@ -910,6 +910,7 @@ Scenario: [SYNC-076] A member's changes made on a computer while sync waited for
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)"
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > asks the cloud once a minute while closed, and opens without a restart once the versions match (SYNC-076)"
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud from before sync versions > gets nothing from a newer computer, not even at its start, until the cloud updates (SYNC-075, SYNC-076)"
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > resumes on its timer once an older cloud updates, without a notice (SYNC-076)"
   # Result: passing since 2026-12-11 (integration, b85b64cc)
   # Coverage: partial. The tests show the computer's change reach the cloud without a restart; the member's other devices wait for tier 3.
   Given a member's computer stopped syncing because the cloud runs an older sync version
