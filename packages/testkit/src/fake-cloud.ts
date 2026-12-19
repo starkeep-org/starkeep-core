@@ -219,8 +219,11 @@ export interface FakeCloud {
    * `null` turns the offer off again, and the ticket route answers 404.
    */
   setPush(push: FakeCloudPush | null): void;
-  /** Publishes a notice on one of the user's channels, as a cloud write or a landed file does. */
-  publishNotice(channelId: string, kind: "rows" | "bytes"): Promise<void>;
+  /**
+   * Publishes a notice on one of the user's channels, as a cloud write or a
+   * landed file does. `origin` names the node whose exchange made the change.
+   */
+  publishNotice(channelId: string, kind: "rows" | "bytes", origin?: string | null): Promise<void>;
   /** Every ticket request, as the channel list it asked for. */
   ticketRequests: string[][];
   /**
@@ -1020,7 +1023,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     setPush: (next) => {
       push = next;
     },
-    publishNotice: (channelId, kind) => publishNotice(channelId, kind),
+    publishNotice: (channelId, kind, origin) => publishNotice(channelId, kind, origin ?? null),
     ticketRequests,
     setAppSecret: (appId, hmacSecret) => {
       appSecrets.set(appId, hmacSecret);

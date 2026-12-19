@@ -28,9 +28,14 @@ const PREFIX = "sktest";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A local data server on `cloud`, with notices through `broker` when given. */
-async function computer(cloud: FakeCloud, broker: FakeNoticeBroker | null) {
+async function computer(cloud: FakeCloud, broker: FakeNoticeBroker | null, nodeId?: string) {
   const server = await startLocalDataServer({
-    config: { apiGatewayUrl: cloud.url, pullIntervalMs: 1_000, pushDebounceMs: 50 },
+    config: {
+      apiGatewayUrl: cloud.url,
+      pullIntervalMs: 1_000,
+      pushDebounceMs: 50,
+      ...(nodeId ? { nodeId } : {}),
+    },
     ...(broker ? { env: { STARKEEP_NOTICE_BROKER_URL: broker.url } } : {}),
   });
   const manifest = testAppManifest();
@@ -156,6 +161,40 @@ describe("two computers with change notices", () => {
       intervalMs: 500,
     });
   }, 60_000);
+});
+
+describe("a computer and a notice of its own change (R3)", () => {
+  const NODE = "own-node";
+  let cloud: FakeCloud;
+  let broker: FakeNoticeBroker;
+  let only: { server: LocalDataServer; app: InstalledApp };
+
+  beforeAll(async () => {
+    broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
+    cloud = await startFakeCloud();
+    // Fifteen-minute tickets, so no renewal's catch-up lands in the test.
+    cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 900 });
+    only = await computer(cloud, broker, NODE);
+    await eventually(() => expect(broker.connectedCount()).toBe(1), { timeoutMs: 30_000 });
+    await sleep(3_500);
+  }, 90_000);
+
+  afterAll(async () => {
+    await only?.server.stop();
+    await cloud?.close();
+    await broker?.close();
+  });
+
+  it("skips a notice that names this computer as the origin, and asks on another's", async () => {
+    cloud.clearExchangeLog();
+    await cloud.publishNotice("starkeep-drive", "rows", NODE);
+    await sleep(3_000);
+    expect(driveExchanges(cloud)).toEqual([]);
+    await cloud.publishNotice("starkeep-drive", "rows", "another-node");
+    await eventually(() => expect(driveExchanges(cloud).length).toBeGreaterThanOrEqual(1), {
+      timeoutMs: 5_000,
+    });
+  }, 30_000);
 });
 
 describe.each([
