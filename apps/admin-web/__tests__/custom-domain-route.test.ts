@@ -89,9 +89,9 @@ describe("PUT", () => {
   it("refuses a domain whose grants would overflow the role's policy quota", async () => {
     // A change of domain names both, and two names this long cannot fit
     // beside the longest stack prefix, which the policies name throughout.
-    // 220 characters: one fits, beside the wildcard name's grant (STA-95).
-    const long = (c: string) =>
-      `${c.repeat(63)}.${c.repeat(63)}.${c.repeat(63)}.${c.repeat(24)}.com`;
+    // 172 characters: one fits, beside the wildcard name's grant (STA-95)
+    // and the notice grants (STA-353); two do not.
+    const long = (c: string) => `${c.repeat(63)}.${c.repeat(63)}.${c.repeat(40)}.com`;
     writeAdminConfig(dataDir, {
       stackPrefix: "x".repeat(MAX_STACK_PREFIX_LENGTH),
       userPoolId: "us-east-2_x",
