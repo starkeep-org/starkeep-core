@@ -3560,6 +3560,7 @@ Scenario: [CLOUD-SETUP-117] A cloud operator who runs teardown-cloud-data-server
 Scenario: [CLOUD-SETUP-118] A cloud operator sees the resources the teardown would remove before it asks, and a dry run deletes nothing
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > lists the resolved resources on --dry-run, including the apps, and deletes nothing"
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > names the common data headers function among the functions on --dry-run, and deletes nothing (CLOUD-SETUP-118)"
   # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh lists the resolved resources on --dry-run, including the apps, and deletes nothing" (unit, against a stubbed AWS CLI) checks the listed resources and that nothing is deleted. No test checks the "DRY RUN" line, runs without "--yes", or answers the question.
   Given the deployment holds cloud apps and the cloud data server
@@ -3579,6 +3580,7 @@ Scenario: [CLOUD-SETUP-119] A cloud operator who tears down a cloud data server 
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes every signing SecureString the install writes"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes a billing bucket that turning the report off kept, with its files (CLOUD-SETUP-119)"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > skips the cost report without a failure where a control policy denies the report read (CLOUD-SETUP-119)"
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes the common data headers function, whose name would block the next install (CLOUD-SETUP-119)"
   # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh deletes the target's resources and never changes the other deployment's" and "teardown-cloud-data-server.sh deletes every signing SecureString the install writes" (unit, against a stubbed AWS CLI) check that the target's resources are gone and the other deployment's are unchanged. No test checks that the cloud apps go first, or that the role goes.
   # Note: A database with no deployment tag stays when it is deletion-protected, and the script prints the command that tags it. The script deletes an untagged database without protection as a disposable test database.

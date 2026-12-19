@@ -1772,6 +1772,9 @@ A file link opens on the address that serves file links: the cloud's main addres
 @local @cloud
 Scenario Outline: [SHARED-440] A member who opens a photo's, PDF's or video's file link in a browser tab sees the file
   # Intent: confirmed
+  # Test: packages/protocol-primitives/__tests__/file-response-headers.test.ts › "fileResponseSecurityHeaders > leaves a single video or audio type unsandboxed, so it plays in a tab (SHARED-440)"
+  # Test: apps/local-data-server/__tests__/integration/file-response-headers.test.ts › "GET /data/files/:token — security headers > sends nosniff and no sandbox with a video, so it plays in a tab (SHARED-440)"
+  # Test: packages/admin-installer/__tests__/common-data-headers-function.test.ts › "common-data-headers function > sends nosniff and no sandbox with a single video or audio type, so it plays in a tab (SHARED-440)"
   # Result: no test yet
   # Note: An app shows the member the link, or opens it in a new tab for the member.
   Given an app showed the member the file link of "<file>"
@@ -1792,6 +1795,8 @@ Scenario Outline: [SHARED-441] A member who opens the file link of a web page or
   # Test: packages/protocol-primitives/__tests__/file-response-headers.test.ts › "fileResponseSecurityHeaders > sandboxes a page, a drawing, a PDF, an image and a missing or unknown type (SHARED-441)"
   # Test: apps/local-data-server/__tests__/integration/file-response-headers.test.ts › "GET /data/files/:token — security headers > sends nosniff and a sandbox with a file stored as text/html (SHARED-441)"
   # Test: apps/local-data-server/__tests__/integration/file-response-headers.test.ts › "GET /data/files/:token — security headers > sends nosniff and a sandbox with a file stored as image/svg+xml (SHARED-441)"
+  # Test: packages/admin-installer/__tests__/common-data-headers-function.test.ts › "common-data-headers function > sends nosniff and a sandbox with a page, a drawing and every type but video or audio (SHARED-441)"
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "common-data/* — Part B signed common-data bytes > sends nosniff and a sandbox on every file but video and audio, through the headers function (SHARED-441, SHARED-442)"
   # Result: no test yet
   # Note: An app may store a file of any type, and a web page or a drawing can carry script. The browser still shows the file's content, without its script.
   Given an app stored "<file>", which holds a script
@@ -1809,6 +1814,8 @@ Scenario Outline: [SHARED-441] A member who opens the file link of a web page or
 @cloud
 Scenario: [SHARED-442] A member who opens a web page's file link that an app received before the platform update sees no script in the file run
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/common-data-headers-function.test.ts › "common-data-headers function > sandboxes a page whatever the link's signing time (SHARED-442)"
+  # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "common-data/* — Part B signed common-data bytes > sends nosniff and a sandbox on every file but video and audio, through the headers function (SHARED-441, SHARED-442)"
   # Result: no test yet
   Given an app stored "page.html", which holds a script
   And the app received the file's link before the cloud operator updated the platform

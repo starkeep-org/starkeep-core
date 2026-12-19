@@ -191,6 +191,26 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     expect(output).toContain("Function: sktest-site-headers not found, skipping.");
   });
 
+  it("deletes the common data headers function, whose name would block the next install (CLOUD-SETUP-119)", () => {
+    const account = mergeAccounts(live, target);
+    account.cloudFrontFunctions.push(
+      { Name: "sktest-common-data-headers", keyValueStores: [] },
+      { Name: "live-common-data-headers", keyValueStores: [] },
+    );
+    const { status, output, account: after } = run(["--force"], account);
+    expect(status, output).toBe(0);
+    expect(after.cloudFrontFunctions.map((f) => f.Name)).toEqual(["live-common-data-headers"]);
+  });
+
+  it("names the common data headers function among the functions on --dry-run, and deletes nothing (CLOUD-SETUP-118)", () => {
+    const before = mergeAccounts(live, target);
+    before.cloudFrontFunctions.push({ Name: "sktest-common-data-headers", keyValueStores: [] });
+    const { status, output, account } = run(["--dry-run", "--force"], before);
+    expect(status, output).toBe(0);
+    expect(output).toContain("viewer-request and viewer-response functions");
+    expect(account).toEqual(before);
+  });
+
   it("reports a failed lookup of the viewer-request functions rather than skipping them", () => {
     const account = mergeAccounts(live, target);
     account.errors.push({
@@ -214,6 +234,7 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     for (const fn of [
       "sktest-signed-out-redirect",
       "sktest-common-data-file-path",
+      "sktest-common-data-headers",
       // The name that a cloud on the old layout still holds.
       "sktest-shared-file-path",
       "sktest-app-asset-host",
