@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  durationLine,
   invocationDurations,
   s3InvocationsByQualifier,
   summarizeDurations,
+  uploadsReachedBroker,
 } from "./lambda-durations.js";
 
 const A = "0f1e2d3c-4b5a-4968-8776-655443322110";
@@ -61,5 +63,50 @@ describe("the cloud data server's invocation durations (A171)", () => {
         report(A, 12),
       ]),
     ).toEqual({ notices: 2, unqualified: 1 });
+  });
+
+  it("builds the duration line over the whole window, with the window's bounds", () => {
+    const s3 = (id: string) =>
+      `2026-12-18T21:00:00.000Z\t${id}\tINFO\t${JSON.stringify({ event: "s3-availability", records: 1, qualifier: "notices" })}\n`;
+    // The journey's first exchange starts cold after the install; the
+    // uploads' S3 invocation runs warm.
+    const result = durationLine(
+      [line(A, "sync-exchange"), report(A, 300, 900), s3(B), report(B, 40), report(C, 20)],
+      1_000,
+      9_000,
+    );
+    expect(result).toEqual({
+      fromMs: 1_000,
+      toMs: 9_000,
+      invocations: 2,
+      s3Via: { notices: 1 },
+      "s3-availability": {
+        warm: { count: 1, minMs: 40, medianMs: 40, maxMs: 40 },
+        cold: null,
+        init: null,
+      },
+      "sync-exchange": {
+        warm: null,
+        cold: { count: 1, minMs: 300, medianMs: 300, maxMs: 300 },
+        init: { count: 1, minMs: 900, medianMs: 900, maxMs: 900 },
+      },
+    });
+  });
+
+  it("sees the uploads only once both kinds and an S3 invocation through notices appear", () => {
+    const s3 = (id: string, qualifier: string | null) =>
+      `2026-12-18T21:00:00.000Z\t${id}\tINFO\t${JSON.stringify({ event: "s3-availability", records: 1, qualifier })}\n`;
+    expect(uploadsReachedBroker([line(A, "sync-exchange"), report(A, 90)])).toBe(false);
+    expect(
+      uploadsReachedBroker([line(A, "sync-exchange"), report(A, 90), s3(B, null), report(B, 30)]),
+    ).toBe(false);
+    expect(
+      uploadsReachedBroker([
+        line(A, "sync-exchange"),
+        report(A, 90),
+        s3(B, "notices"),
+        report(B, 30),
+      ]),
+    ).toBe(true);
   });
 });
