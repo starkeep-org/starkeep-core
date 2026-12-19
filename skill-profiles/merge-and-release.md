@@ -9,6 +9,7 @@ This profile holds Starkeep's values for the `merge-and-release` skill.
 - `<no-ticket ID>`: none. Starkeep has no ID for housekeeping without a ticket, so housekeeping, such as an operator's working-documents PR, takes a ticket of its own, and its branch and commits follow `<branch format>` and `<commit format>` with that ticket.
 - `<merge method>`: rebase only, so every commit lands on main and must stand alone. The owner merges.
 - `<CI workflows>`: `CI` (`.github/workflows/ci.yml`), every job green on the PR's head commit.
+- `<hosted CI trigger>`: a draft is free; `gh pr ready` starts the run. The `CI` workflow skips every job while a PR is a draft and runs on the `ready_for_review` event and on each later push. Source: the owner's answer to Q2 of the process triage of 2026-12-16 (amkoller/skills#126, #127).
 - `<upgrade policy>`: none yet. Other people run Starkeep, so a change that breaks existing deployments names its upgrade path in the plan, and the owner approves it.
 - `<release process>`: add a changeset with the change, merge the version PR, and the owner runs `pnpm release:publish`. An agent never releases (section "Permission levels" of the development-process profile).
 
