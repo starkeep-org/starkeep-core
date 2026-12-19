@@ -9,7 +9,7 @@
 - Step: 7 done for slice A (tier 3 extended on sktest95 passed on 9f3577db, based on a346893d, after two fixes from the tiers; the branch is rebased onto 82f66c25 and the local CI checks passed on 92647ce4; the stack is torn down)
 - Next: a review of the two fixes from the tiers, "Fit the admin-web custom domain test to the notice grants' quota" and "Route a device's notice ticket request through the gateway", then step 8, the merge gate
 - Blocked by: —
-- PR: —
+- PR: #302 (draft)
 - IDs: 400…429, apps 430…439, F170…179, A170…179, Q141…145, apps Q131…135
 - Updated: 2026-12-19 12:40
 
