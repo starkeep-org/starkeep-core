@@ -1,6 +1,8 @@
 /**
- * When a channel drains after bytes notices (STA-353, plan section "D10. The
- * computer", and owner question A171).
+ * When a channel drains after bytes notices (STA-353, plan sections "D10. The
+ * computer" and "D11. The browser offline copy", and owner question A171).
+ * A computer runs one scheduler per channel; a browser copy runs one for its
+ * rounds, which cover both its channels.
  *
  * The cloud sends at most one bytes notice per channel every five seconds and
  * one instance, so an import of many files sends a notice every few seconds
@@ -34,7 +36,7 @@
  * notice starts more than five seconds after the last notice. A file whose
  * event or notice the cloud drops waits for a later drain or that catch-up.
  */
-import { NOTICE_TIMING } from "@starkeep/protocol-primitives";
+import { NOTICE_TIMING } from "./backoff.js";
 
 export interface BytesDrainSchedulerOptions {
   /** Runs the channel's drain, and resolves once that drain has ended. */

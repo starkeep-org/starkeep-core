@@ -12,15 +12,29 @@ import {
 } from "node:http";
 import { createDataRecord, createHLCClock, type StarkeepId } from "@starkeep/protocol-primitives";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
+import {
+  startFakeNoticeBroker,
+  type FakeNoticeBroker,
+} from "../../../testkit/src/fake-notice-broker.js";
 import { DICE_INSTALLED_ACCESS, DICE_MANIFEST } from "./fixture.js";
 
 let cloud: FakeCloud;
+let broker: FakeNoticeBroker;
+/** The fake cloud's ticket key and stack prefix, which the broker checks (STA-353). */
+const NOTICE_KEY = "browser-test-ticket-key";
+const NOTICE_PREFIX = "sktest";
 const seedClock = createHLCClock({ nodeId: "stand-in-cloud-seed" });
 let server: Server;
 
 export default async function setup() {
   cloud = await startFakeCloud();
   cloud.installApp(DICE_MANIFEST);
+  broker = await startFakeNoticeBroker({ key: NOTICE_KEY, prefix: NOTICE_PREFIX });
+  /**
+   * What the ticket route answers in place of the fake cloud, as a cloud from
+   * before change notices answers 403 on the browser branch; null forwards.
+   */
+  let ticketStatus: number | null = null;
   const target = new URL(cloud.url);
   let keys = 0;
   let signedIn = true;
@@ -58,7 +72,13 @@ export default async function setup() {
   }> = [];
   function record(req: IncomingMessage, res: ServerResponse): void {
     const path = (req.url ?? "").split("?")[0]!;
-    if (!path.endsWith("/sync/exchange") && !path.endsWith("/browser-key")) return;
+    if (
+      !path.endsWith("/sync/exchange") &&
+      !path.endsWith("/browser-key") &&
+      !path.endsWith("/push/ticket")
+    ) {
+      return;
+    }
     const header = (name: string) => {
       const value = req.headers[name];
       return typeof value === "string" ? value : null;
@@ -197,6 +217,60 @@ export default async function setup() {
       });
       return;
     }
+    // Change notices (STA-353): `on` offers them through the fake broker, with
+    // tickets of `ticketSeconds`; `ticketStatus` answers the ticket route in
+    // the fake cloud's place.
+    if (url.pathname === "/__stand-in-cloud/push" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const asked = JSON.parse(body) as {
+          on: boolean;
+          ticketSeconds?: number;
+          ticketStatus?: number | null;
+        };
+        cloud.setPush(
+          asked.on
+            ? {
+                broker,
+                key: NOTICE_KEY,
+                prefix: NOTICE_PREFIX,
+                ...(asked.ticketSeconds ? { ticketSeconds: asked.ticketSeconds } : {}),
+              }
+            : null,
+        );
+        ticketStatus = asked.ticketStatus ?? null;
+        if (!asked.on) broker.dropAll();
+        json(200, asked);
+      });
+      return;
+    }
+    // A notice on one of the member's channels, as another device's change sends.
+    if (url.pathname === "/__stand-in-cloud/notice" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const asked = JSON.parse(body) as {
+          channel: string;
+          kind: "rows" | "bytes";
+          origin?: string | null;
+        };
+        void cloud
+          .publishNotice(asked.channel, asked.kind, asked.origin ?? null)
+          .then(() => json(200, asked));
+      });
+      return;
+    }
+    // The broker's open connections and every connect attempt so far.
+    if (url.pathname === "/__stand-in-cloud/notices") {
+      return json(200, {
+        connected: broker.connectedCount(),
+        connects: broker.connectAttempts(),
+      });
+    }
+    if (url.pathname.endsWith("/push/ticket") && ticketStatus !== null) {
+      return json(ticketStatus, { error: "Forbidden" });
+    }
     if (url.pathname === "/__stand-in-cloud/proxied") return json(200, { proxied });
     // The ids of the app's rows that reached the cloud.
     if (url.pathname === "/__stand-in-cloud/rows") {
@@ -213,7 +287,9 @@ export default async function setup() {
     // No network: the connection drops, as a browser sees it offline.
     if (
       offline &&
-      (url.pathname.endsWith("/sync/exchange") || url.pathname.endsWith("/browser-key"))
+      (url.pathname.endsWith("/sync/exchange") ||
+        url.pathname.endsWith("/browser-key") ||
+        url.pathname.endsWith("/push/ticket"))
     ) {
       req.socket.destroy();
       return;
@@ -267,7 +343,10 @@ export default async function setup() {
     if (url.pathname.endsWith("/sync/exchange") && refuseExchanges) {
       return json(403, { error: "The cloud refused the push" });
     }
-    if (url.pathname.endsWith("/sync/exchange") && !signedIn) {
+    if (
+      (url.pathname.endsWith("/sync/exchange") || url.pathname.endsWith("/push/ticket")) &&
+      !signedIn
+    ) {
       return json(401, { error: "Not authenticated" });
     }
     const keyId = /^key-(\d+)$/.exec(String(req.headers["x-starkeep-browser-key-id"] ?? ""));
@@ -315,6 +394,7 @@ export default async function setup() {
   await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
   return async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await broker.close();
     await cloud.close();
   };
 }

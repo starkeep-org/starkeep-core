@@ -113,6 +113,8 @@ export interface BrowserNodeOptions {
 }
 
 export interface BrowserNode {
+  /** The replica's HLC node id, which a change notice names when this copy's exchange made the change. */
+  readonly nodeId: string;
   readonly adapter: SqliteDatabaseAdapter;
   /** The row API over the replica, as the data servers serve it. */
   readonly view: AppSpecificOperations;
@@ -156,7 +158,8 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   };
   const applier = new SqliteAppSyncableApplier(raw, only);
   const driveState = createSqliteSyncStateStore({ db: raw });
-  const clock = createHLCClock({ nodeId: o.nodeId ?? replicaNodeId(raw) });
+  const nodeId = o.nodeId ?? replicaNodeId(raw);
+  const clock = createHLCClock({ nodeId });
 
   const transport = (channel: string) =>
     createHttpSyncTransport({
@@ -219,6 +222,7 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   }
 
   return {
+    nodeId,
     adapter,
     view,
     get commonRecords() {
