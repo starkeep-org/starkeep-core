@@ -371,3 +371,9 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-19 | 50d8e976 | example-app-unit | `pnpm --dir example-app run test --maxWorkers=2` | yes | 230/0/0 |
 | 2026-12-19 | 50d8e976 | example-app-e2e | `pnpm --dir example-app run test:e2e --workers=2` | yes | 30/0/11 |
 | 2026-12-19 | 50d8e976 | browser | `pnpm turbo run build --filter=@starkeep/app-client; STARKEEP_BROWSERS=chromium,firefox pnpm --filter @starkeep/app-client exec vitest run --config vitest.browser.config.ts --maxWorkers=2 __tests__/browser/offline.test.ts; STARKEEP_BROWSERS=chromium,firefox pnpm --filter @starkeep/app-client exec playwright test --config playwright.shell.config.ts --workers=2 __tests__/browser/offline.test.ts` | yes | 46/0/0 |
+| 2026-12-19 | 45dc17e9 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/cli --filter=@starkeep/e2e-aws -- --maxWorkers=2` | yes | 715/0/0 |
+| 2026-12-19 | 45dc17e9 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2` | yes | 162/0/0 |
+| 2026-12-19 | 45dc17e9 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2` | no: stopped by SIGTERM | 0/0/0 |
+| 2026-12-19 | 45dc17e9 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2` | yes | 162/0/0 |
+| 2026-12-19 | 45dc17e9 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/e2e-aws -- --maxWorkers=2` | no: markers off, no mark changed | 137/0/0 |
+| 2026-12-19 | 45dc17e9 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | no: markers off, no mark changed | 6904/37/0 |
