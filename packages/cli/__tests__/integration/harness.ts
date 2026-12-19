@@ -62,9 +62,13 @@ export interface Run {
   err: string;
 }
 
-/** Run the CLI through its wrapper, with no terminal attached. */
+/**
+ * Run the CLI through its wrapper, with no terminal attached. `--no-install`
+ * keeps the wrapper from installing into this checkout and from warning about
+ * its install record, so no run changes the checkout or depends on its record.
+ */
 export function starkeep(args: string[], options: { cwd?: string } = {}): Run {
-  const result = spawnSync(process.execPath, [WRAPPER, ...args], {
+  const result = spawnSync(process.execPath, [WRAPPER, ...args, "--no-install"], {
     cwd: options.cwd ?? root,
     env: process.env,
     encoding: "utf8",
