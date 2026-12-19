@@ -17,8 +17,9 @@
  *    --platform` and `update --all` get no warning: before the CLI starts,
  *    the wrapper installs a changed checkout, or one with no record of its
  *    last install, and leaves the restart-pending marker that the update
- *    acts on. The CLI then never starts on an old install. The wrapper's own
- *    flag `--no-install` skips both the install and the warning.
+ *    acts on. The CLI then never starts on an old install. Under the
+ *    wrapper's own flag `--no-install`, an installed checkout gets neither
+ *    the install of `setup` or the update nor the warning.
  * 4. Runs the CLI under tsx, in the person's own folder.
  *
  * pnpm runs a root script from the checkout root and records the person's
