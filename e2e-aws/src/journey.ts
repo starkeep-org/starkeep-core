@@ -2660,7 +2660,36 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           );
           const cached = await fetch(url);
           await cached.arrayBuffer();
+          // The answer checked here must itself come from the edge cache.
+          expect(cached.headers.get("x-cache"), `${file.contentType} cached fetch`).toMatch(
+            /Hit from cloudfront/i,
+          );
           check(cached, "cached fetch");
+
+          // Assumption C3 of pipeline/sta-424/fast-track.md: whether a 304
+          // carries content-type. A 304 without it passes unchanged, and the
+          // browser keeps the headers of its copy. A 304 with it carries the
+          // same security headers as the file.
+          const etag = cached.headers.get("etag");
+          expect(etag, `${file.contentType} etag`).toBeTruthy();
+          const revalidated = await fetch(url, { headers: { "If-None-Match": etag! } });
+          await revalidated.arrayBuffer();
+          const revalidatedType = revalidated.headers.get("content-type");
+          console.log(
+            `[e2e-aws] C3: a ${revalidated.status} to a conditional request for ${file.contentType} carries ${revalidatedType === null ? "no content-type" : `content-type ${revalidatedType}`}`,
+          );
+          expect([200, 304], `${file.contentType} conditional fetch`).toContain(revalidated.status);
+          if (revalidated.status === 200) check(revalidated, "conditional fetch");
+          else if (revalidatedType !== null) {
+            expect(
+              revalidated.headers.get("x-content-type-options"),
+              `${file.contentType} 304`,
+            ).toBe(expected["X-Content-Type-Options"]);
+            expect(
+              revalidated.headers.get("content-security-policy"),
+              `${file.contentType} 304`,
+            ).toBe(expected["Content-Security-Policy"] ?? null);
+          }
         }
       });
 
