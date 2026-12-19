@@ -6,12 +6,12 @@
 - Ticket: STA-353
 - Size: large; slices A (core: cloud and computer), B (core: browser offline copy) and C (starkeep-apps: Photos mobile), set at step 1 in requirements.md, section "Slices"
 - Order: 1 (owner request of 2026-12-18; STA-351 stays paused)
-- Step: 7 done for slice A (review 5 of the two tier fixes done; tier 3 extended on sktest95 passed on 9f3577db, based on a346893d, after two fixes from the tiers; the branch is rebased onto 82f66c25 and the local CI checks passed on 92647ce4; the stack is torn down)
-- Next: 8 Ready to merge after hosted CI. Review 5 (`review-5.md`) passed the two tier fixes and raised owner question F170 (Merge-safe); the gate's "no test yet" rule meets slice B's SYNC-409 and SYNC-410, which process issue amkoller/skills#176 covers
+- Step: 7 done for slice A (review 5 of the two tier fixes done; tier 3 extended on sktest95 passed on 9f3577db, based on a346893d; the branch is rebased onto c0fd93e2, where STA-397 merged, with no patch changed but the run log's context; the local CI checks passed on 50d8e976, with the browser tier's offline suite green only in a rerun alone after 9 failures under load; the stack is torn down)
+- Next: 8 Ready to merge after hosted CI. Decisions "The rebase onto STA-397 changed no patch but the run log's context" and "STA-397's marks tool gets no further tier-3 run" wait for the coordinator's review exemption; F170 and the decision on SYNC-409 and SYNC-410 are answered
 - Blocked by: —
 - PR: #302 (draft)
 - IDs: 400…429, apps 430…439, F170…179, A170…179, Q141…145, apps Q131…135
-- Updated: 2026-12-19 12:01
+- Updated: 2026-12-19 13:35
 
 ## Request
 

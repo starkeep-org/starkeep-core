@@ -746,7 +746,7 @@
   "apps/admin-web/__tests__/custom-domain-route.test.ts › PUT > refuses a domain whose grants would overflow the role's policy quota": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/admin-web/__tests__/custom-domain-route.test.ts › PUT > refuses a name the cloud could not answer on, and writes nothing": {
@@ -1334,49 +1334,49 @@
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > damps an import whose files land ten seconds apart, slower than the trailing drain": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > drains after the last notice of a burst, so no file waits for another notice": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > drains at once again on the first notice after a quiet spell": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > drains once more after a held drain during which a notice arrived": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > holds the drains of a burst, each twice as far apart up to the idle timer": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > starts no drain that can fetch nothing new, at notice paces from 5 to 40 seconds": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > starts no second drain at once for a notice that arrives while the trailing drain runs": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > starts no second drain for a notice that arrives while a drain runs": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/access-control.test.ts › all-access identities > starkeep-drive reads and writes every type with no grant rows": {
@@ -1974,73 +1974,73 @@
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer whose notice connection holds on fifteen-minute tickets > backs off on its timer while one channel's exchanges fail, and waits for notices again once one succeeds (SYNC-027)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer whose notice connection holds on fifteen-minute tickets > holds the drains of a burst of bytes notices, and fetches once the burst's gap ends (SYNC-423)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer whose notice connection holds on fifteen-minute tickets > resumes on its timer once an older cloud updates, without a notice (SYNC-076)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer with a cloud that offers no notices > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer with a cloud whose ticket route answers 404 > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer with a notice service that refuses the connection > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > asks for a channel the moment the cloud announces a change there (SYNC-403)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > brings a change whose notice was lost at the next renewal (SYNC-405)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > drains once more a few seconds after a bytes notice's drain (SYNC-404)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > makes no timed exchange while the notice connection holds (SYNC-401)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > returns to the timer when the notice service drops every connection (SYNC-406)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › two computers with change notices > shows a change from one computer on the other within a few seconds (SYNC-402)": {
     "status": "passing",
     "tier": "integration",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/integration/range-serving.test.ts › serving a range > answers 416 with the real length when the start is past the end": {
@@ -2508,19 +2508,19 @@
   "apps/local-data-server/__tests__/notice-connection.test.ts › a computer's notice connection > connects once a cloud starts offering notices, without a restart (SYNC-407)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/notice-connection.test.ts › a computer's notice connection > returns the channels to their timers when the connection drops, and reconnects after a random delay": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/notice-connection.test.ts › many computers after the notice service drops every connection (SYNC-406) > spreads fifty computers' reconnects over the first-reconnect window": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "apps/local-data-server/__tests__/range-requests.test.ts › parsing a Range header > clamps an end that overruns the file": {
@@ -3625,7 +3625,7 @@
   "packages/admin-installer/__tests__/cds-resource-names-vs-policy.test.ts › cloud-data-server resource names sit inside the policies that govern them > teardown deletes the notice authorizer by the name the program gives it (CLOUD-SETUP-422)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/__tests__/cli-install-app-local.test.ts › cli:install-app-local > shows no cloud-only line for an app with a site, jobs and an offline copy, and publishes nothing": {
@@ -3709,25 +3709,25 @@
   "packages/admin-installer/__tests__/cloud-data-server-push.test.ts › the cloud data server program with the push capability > gives the broker, and no other function, the endpoint, the authorizer and the ticket key": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/__tests__/cloud-data-server-push.test.ts › the cloud data server program with the push capability > routes a device's ticket request through the gateway to the broker (ACCESS-411)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/__tests__/cloud-data-server-push.test.ts › the cloud data server program with the push capability > sends the broker each object that lands in the common or app-private namespace (SYNC-404)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/__tests__/cloud-data-server-push.test.ts › the cloud data server program without the push capability (SYNC-408) > builds no push resource and gives the broker no notice environment": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › Route53 mode > makes the custom domain canonical and keeps exporting the cloudfront.net name": {
@@ -4881,13 +4881,13 @@
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the bootstrap's push capability (STA-353) > builds the notice resources when the bootstrap names push": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the bootstrap's push capability (STA-353) > deploys without notices and names the bootstrap update when the bootstrap does not name push": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > checks the account before the deploy guard and the build, then installs with the request": {
@@ -5771,7 +5771,7 @@
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > the notice authorizer (STA-353, CLOUD-SETUP-422) > sets the target's authorizer inactive and deletes it, by its exact name": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > the old own-address store (STA-409, CLOUD-SETUP-381) > deletes the store that the functions still read, after the functions": {
@@ -5868,37 +5868,37 @@
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > is refused for a key that another app registered, as the exchange is (ACCESS-414)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > is refused for a request that skipped the cloud's own address, as the exchange is (ACCESS-414)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > is refused for no member session, as the exchange is (ACCESS-414)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > is refused once the session ends, as the exchange is (ACCESS-420)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > names Drive's channel and the app's own channel of the member's library (ACCESS-413)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser copy's notice ticket > never outlives the session it came from (ACCESS-420)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › a browser's signed exchange > forbids a channel header that names any app but Drive (ACCESS-242)": {
@@ -6000,67 +6000,67 @@
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-delegation.test.ts › the job channel > sends one rows notice on the app's channel for a row a readwrite run writes (SYNC-403)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › a device token > is refused on a route outside the sync routes": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › deviceMayCall > asks for a notice ticket, and nothing else under that path (ACCESS-082)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › deviceMayCall > refuses every route beyond sync, notices, uploads, settings, reads and public links (ACCESS-082)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > is refused for a bad key signature, as the exchange is (ACCESS-414)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > is refused for another member's key, as the exchange is (ACCESS-414)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > is refused once the member leaves the data group, as the exchange is (ACCESS-419)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > names Drive's channel and the app's own channel of the member's library, for an app as a mobile-only registration (ACCESS-412)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > names Drive's channel and the app's own channel of the member's library, for an app with compute (ACCESS-412)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > never outlives the phone's token (ACCESS-419)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a phone app's notice ticket > no longer names the app's channel once the cloud no longer holds the app (ACCESS-421)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › a signed request > passes the gate for its attested app's public links": {
@@ -6132,43 +6132,43 @@
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › a computer that loses an app's channel (ACCESS-421, computer) > gets its next ticket without the app a cloud operator uninstalled": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › a computer's notice ticket (ACCESS-411) > names Drive, an app with compute and a mobile-only app, of the member's own library": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › a computer's notice ticket (ACCESS-411) > names no channel the computer did not ask for": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › the ticket's life (ACCESS-419) > lasts fifteen minutes": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › the ticket's life (ACCESS-419) > never outlives the token it came from": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › the ticket's life (ACCESS-419) > refuses an account outside the data group, as the exchange does": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › the ticket's life (ACCESS-419) > refuses an expired token, as the exchange does": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › on an app's own address > completes on the app's host with __Host- cookies at Path=/, and returns to the app": {
@@ -6624,55 +6624,55 @@
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-bytes.test.ts › an object that lands in the files bucket (SYNC-404) > holds a second bytes notice for the same channel within five seconds": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-bytes.test.ts › an object that lands in the files bucket (SYNC-404) > sends one bytes notice on Drive's channel for a common file": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › the exchange's rows notice > answers the exchange as usual when the publish fails, and logs once (R10)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › the exchange's rows notice > publishes one notice for Drive's channel after the applied rows committed (R5, R6)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › the exchange's rows notice > publishes one notice for an app's channel for the app rows that changed (R6)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › a write through the cloud's routes (SYNC-403) > answers a cloud write as usual when its notice cannot be sent (SYNC-405)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › a write through the cloud's routes (SYNC-403) > sends one rows notice on Drive's channel for a label written in the cloud": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › a write through the cloud's routes (SYNC-403) > sends one rows notice on the app's own channel for an app row written in the cloud": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices.test.ts › the notice body > holds v, kind, hlc and origin and nothing else (ACCESS-418)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-metadata.test.ts › protected resource metadata > names the resource on the viewer's host and the issuer": {
@@ -6810,49 +6810,49 @@
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer admits a valid ticket > ends the connection at the ticket's end when less than fifteen minutes remain": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer admits a valid ticket > grants Connect on the ticket's client id prefix only (ACCESS-415)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer admits a valid ticket > grants Subscribe on each channel's exact topic and Receive on the library's channels (ACCESS-415)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer admits a valid ticket > never grants Publish, a wildcard action or a wildcard resource (ACCESS-417)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer refuses (ACCESS-416) > a ticket for another prefix": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer refuses (ACCESS-416) > a ticket under a foreign key": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer refuses (ACCESS-416) > an altered ticket": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › the notice authorizer refuses (ACCESS-416) > an expired ticket": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › /app-data routes > answers a server error, not a 400, when the database fails the query (CLOUD-RUN-027)": {
@@ -7441,8 +7441,8 @@
   "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)": {
     "status": "passing",
     "tier": "browser",
-    "commit": "0e63bd4a",
-    "date": "2026-12-11"
+    "commit": "50d8e976",
+    "date": "2026-12-19"
   },
   "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > reads a common record offline, labels it, and ships the label to the cloud": {
     "status": "passing",
@@ -7453,8 +7453,8 @@
   "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)": {
     "status": "passing",
     "tier": "browser",
-    "commit": "0e63bd4a",
-    "date": "2026-12-11"
+    "commit": "50d8e976",
+    "date": "2026-12-19"
   },
   "packages/app-client/__tests__/browser/offline.test.ts › the common-record routes from the copy > sends common-record calls to the data proxy until it knows the install's access (ACCESS-252)": {
     "status": "passing",
@@ -7483,8 +7483,8 @@
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers a sign-out whose rounds outlast the deadline with the waiting count, and deletes nothing afterwards (ACCESS-243)": {
     "status": "passing",
     "tier": "browser",
-    "commit": "0e63bd4a",
-    "date": "2026-12-11"
+    "commit": "50d8e976",
+    "date": "2026-12-19"
   },
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > answers a tab opened with no network from the open copy (SYNC-069)": {
     "status": "passing",
@@ -7513,8 +7513,8 @@
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > deletes the copy on sign-out, so the next open starts empty (ACCESS-243)": {
     "status": "passing",
     "tier": "browser",
-    "commit": "0e63bd4a",
-    "date": "2026-12-11"
+    "commit": "50d8e976",
+    "date": "2026-12-19"
   },
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > gets the rows back from the cloud after the browser clears the copy (SYNC-071)": {
     "status": "passing",
@@ -7537,20 +7537,20 @@
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps offline changes across a close, and sends them at the next open with the network back (SYNC-066)": {
     "status": "passing",
     "tier": "browser",
-    "commit": "0e63bd4a",
-    "date": "2026-12-11"
+    "commit": "50d8e976",
+    "date": "2026-12-19"
   },
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)": {
     "status": "passing",
     "tier": "browser",
-    "commit": "0e63bd4a",
-    "date": "2026-12-11"
+    "commit": "50d8e976",
+    "date": "2026-12-19"
   },
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > keeps the copy without a network while the cloud lacks a change, unless told to discard it (ACCESS-243)": {
     "status": "passing",
     "tier": "browser",
-    "commit": "0e63bd4a",
-    "date": "2026-12-11"
+    "commit": "50d8e976",
+    "date": "2026-12-19"
   },
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > leaves every tab off the copy after a follower's sign-out, and the next open opens it again (ACCESS-243)": {
     "status": "passing",
@@ -7603,8 +7603,8 @@
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > ships a write made during the sign-out's round before it deletes the copy (ACCESS-243)": {
     "status": "passing",
     "tier": "browser",
-    "commit": "0e63bd4a",
-    "date": "2026-12-11"
+    "commit": "50d8e976",
+    "date": "2026-12-19"
   },
   "packages/app-client/__tests__/browser/offline.test.ts › the offline copy > signs out of the remembered member's copy with no tab leading it, from a signed-out page (ACCESS-243)": {
     "status": "passing",
@@ -10695,7 +10695,7 @@
   "packages/iam-permission-tests/test/push-grants.test.ts › app roles > an app's runtime role holds no IoT action": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/iam-permission-tests/test/temp-install-cloud-data-server.test.ts › install-cloud-data-server-custom-domain: acm:DeleteCertificate > allows a certificate tagged with this deployment's prefix": {
@@ -11097,7 +11097,7 @@
   "packages/protocol-primitives/__tests__/notices-mqtt.test.ts › NoticeSubscriber > offers no way to publish": {
     "status": "passing",
     "tier": "unit",
-    "commit": "92647ce4",
+    "commit": "50d8e976",
     "date": "2026-12-19"
   },
   "packages/protocol-primitives/__tests__/object-keys.test.ts › dataRecordObjectKey > places data record blobs under common-data/<userId>/<category>/<shard>/<hash>": {

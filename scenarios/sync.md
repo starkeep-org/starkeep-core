@@ -128,7 +128,7 @@ Scenario Outline: [SYNC-010] A member's change on one computer shows on the memb
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a cloud that offers no notices > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a cloud whose ticket route answers 404 > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a notice service that refuses the connection > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
-  # Result: passing since 2026-12-19 (integration, 92647ce4)
+  # Result: passing since 2026-12-19 (integration, 50d8e976)
   # Coverage: partial. The tests show the computer's timer still running, at a one-second interval, against a cloud without notices, a cloud whose ticket route answers 404, and a notice service that refuses the connection. No test adds a document on one computer and reads it on the other in these situations, and the row of a computer from before change notices runs the timer-only code no test here changes.
   # Note: A local write nudges the computer's sync half a second later. A computer without change notices asks the cloud for changes every 30 seconds. A local operator can change both intervals with `pushDebounceMs` and `pullIntervalMs` in the computer's `config.json`. A large file adds its transfer time. SYNC-402 states how soon a change arrives with change notices.
   Given a member's two computers are signed in, online, and idle
@@ -150,7 +150,7 @@ Scenario Outline: [SYNC-400] A cloud operator finds an idle signed-in computer w
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a cloud that offers no notices > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a cloud whose ticket route answers 404 > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a notice service that refuses the connection > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
-  # Result: passing since 2026-12-19 (integration, 92647ce4)
+  # Result: passing since 2026-12-19 (integration, 50d8e976)
   # Coverage: partial. The tests run a one-second interval for a few seconds in each situation, not 30 seconds for ten minutes, and count the Drive channel's exchanges at the fake cloud.
   # Note: A computer's channels are Drive's and the channel of each app installed both on the computer and in the cloud. SYNC-063 states the log line of one exchange. SYNC-401 states the idle computer with change notices.
   Given a member's computer is signed in, online, and idle
@@ -352,7 +352,7 @@ Scenario: [SYNC-407] A member's computers get change notices after a cloud opera
   # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a computer's notice connection > connects once a cloud starts offering notices, without a restart (SYNC-407)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the bootstrap's push capability (STA-353) > builds the notice resources when the bootstrap names push"
   # Test: packages/admin-installer/__tests__/cloud-data-server-push.test.ts › "the cloud data server program with the push capability > gives the broker, and no other function, the endpoint, the authorizer and the ticket key"
-  # Result: passing since 2026-12-19 (unit, 92647ce4)
+  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Coverage: partial. The tests cover the installer's notice resources after the bootstrap update and the computer's discovery of a newly offered cloud. Tier 3 has no cloud from before change notices to update, so no test runs the update itself.
   # Note: A cloud gains change notices through the bootstrap update and the platform update together (cloud-setup.md).
   Given a member's two computers run a version that offers change notices and sync with a cloud from before change notices
@@ -571,7 +571,7 @@ Scenario: [SYNC-065] A member's edits in an offline-ready app made with no netwo
 Scenario: [SYNC-066] A member's offline edits survive closing the browser before the network returns
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps offline changes across a close, and sends them at the next open with the network back (SYNC-066)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
+  # Result: passing since 2026-12-19 (browser, 50d8e976)
   # Coverage: partial. A new client in the same page stands in for a browser that closed and opened again, and the test reads the change back from the cloud rather than on another device.
   Given a member changed rows in an offline-ready app with no network
   And the member closed the browser before the network returned
@@ -695,7 +695,7 @@ Scenario: [SYNC-026] A member's changes made while the computer was offline reac
 Scenario: [SYNC-027] A member's computer resumes syncing within five minutes after the cloud comes back, without a restart
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > backs off on its timer while one channel's exchanges fail, and waits for notices again once one succeeds (SYNC-027)"
-  # Result: passing since 2026-12-19 (integration, 92647ce4)
+  # Result: passing since 2026-12-19 (integration, 50d8e976)
   # Note: While sync fails, the computer retries with a delay that doubles up to five minutes, and the first success returns it to the usual 30-second rhythm.
   Given a member's computer kept running through an hour in which the cloud did not answer
   And the cloud now answers again

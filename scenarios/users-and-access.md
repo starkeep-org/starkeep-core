@@ -1741,7 +1741,7 @@ Scenario: [ACCESS-082] A member can use a computer's sign-in only for sync, sett
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "deviceMayCall > asks for a notice ticket, and nothing else under that path (ACCESS-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "deviceMayCall > refuses every route beyond sync, notices, uploads, settings, reads and public links (ACCESS-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "a device token > is refused on a route outside the sync routes"
-  # Result: passing since 2026-12-19 (unit, 92647ce4)
+  # Result: passing since 2026-12-19 (unit, 50d8e976)
   Given a member's computer is signed in
   When the member uses the computer's sign-in for anything beyond syncing, receiving change notices, uploading, reading the deployment's settings, reading the cloud's record listing, and managing the member's public links
   Then the member's request is refused
@@ -2063,7 +2063,7 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers a follower's sign-out at the leader's deadline, and keeps the copy (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers two followers' sign-outs at once with one deletion (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > signs out of the remembered member's copy with no tab leading it, from a signed-out page (ACCESS-243)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
+  # Result: passing since 2026-12-19 (browser, 50d8e976)
   # Coverage: partial. No test shows the app's confirmation prompt, which the app owns; the tests drive the client's answer.
   Given a member uses an offline-ready app in a browser
   When the member signs out of the app
@@ -2077,7 +2077,7 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
 Scenario: [ACCESS-257] A second member who signs in to an offline-ready app in the same browser sees none of the first member's data, and the first member's waiting changes stay for the first member
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
+  # Result: passing since 2026-12-19 (browser, 50d8e976)
   # Coverage: partial. The fake cloud keeps one data set for every member, so the test checks only rows that never reached the cloud; no test checks that the cloud sends the second member none of the first member's rows.
   # Note: The browser keeps one copy per app and member (option 6A). Another member's copy never opens beside this one, and a sign-out deletes the signed-out member's copy alone.
   Given a member signed out of an offline-ready app in a browser with no network, and kept the changes the cloud had not received
@@ -2154,7 +2154,7 @@ Scenario: [ACCESS-252] A member's offline-ready app answers common records from 
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > sends common-record calls to the data proxy until it knows the install's access (ACCESS-252)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)"
   # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > keeps the last access it learned in the replica, for an open that learns none"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
+  # Result: passing since 2026-12-19 (browser, 50d8e976)
   # Coverage: partial. A new client in the same page stands in for a reload, and the tests run against the testkit's fake cloud.
   Given a member opens an offline-ready app in a browser
   And the cloud has not yet told the browser's copy which records and label keys the app may use
@@ -2172,7 +2172,7 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
   # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > checks writes against the access it was last given, not an earlier one"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
+  # Result: passing since 2026-12-19 (browser, 50d8e976)
   # Coverage: partial. The test refreshes the access at once, not within fifteen minutes.
   Given a member labelled a photo in an offline-ready app's browser copy, and the label has not reached the cloud yet
   And a cloud operator then narrowed the app's access, so that the app may no longer write that label
@@ -2208,7 +2208,7 @@ Scenario Outline: [ACCESS-412] An app developer finds that a phone app listens o
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > names Drive's channel and the app's own channel of the member's library, for an app with compute (ACCESS-412)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > names Drive's channel and the app's own channel of the member's library, for an app as a mobile-only registration (ACCESS-412)"
-  # Result: passing since 2026-12-19 (unit, 92647ce4)
+  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Note: The phone app asks with its registered key's signature beside its phone token, as for a sync (ACCESS-093).
   Given an app developer's phone app holds a registered key on a member's phone
   And the cloud holds the app <registration>
@@ -2227,7 +2227,7 @@ Scenario Outline: [ACCESS-412] An app developer finds that a phone app listens o
 Scenario: [ACCESS-413] An app developer finds that a browser's offline copy listens only to Drive's channel and the app's own channel
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > names Drive's channel and the app's own channel of the member's library (ACCESS-413)"
-  # Result: passing since 2026-12-19 (unit, 92647ce4)
+  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Note: The copy asks with its browser key's signature beside the member's session, through the cloud's own address, as for a sync (ACCESS-241).
   Given a member signed in to an app developer's offline-ready app in a browser, and the app registered the browser's key
   When the copy asks the cloud for a notice ticket
@@ -2246,7 +2246,7 @@ Scenario Outline: [ACCESS-414] An app developer gets no notice ticket for a requ
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused for no member session, as the exchange is (ACCESS-414)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused for a key that another app registered, as the exchange is (ACCESS-414)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused for a request that skipped the cloud's own address, as the exchange is (ACCESS-414)"
-  # Result: passing since 2026-12-19 (unit, 92647ce4)
+  # Result: passing since 2026-12-19 (unit, 50d8e976)
   Given <request>
   When the request asks the cloud for a notice ticket
   Then the cloud refuses the request with the answer that a sync exchange with the same sign-in gets
@@ -2345,7 +2345,7 @@ Scenario Outline: [ACCESS-419] An app developer's computer and phone app stop re
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > never outlives the phone's token (ACCESS-419)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > is refused once the member leaves the data group, as the exchange is (ACCESS-419)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > ends the connection at the ticket's end when less than fifteen minutes remain"
-  # Result: passing since 2026-12-19 (unit, 92647ce4)
+  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Coverage: partial. The unit tests model each action as the expired or narrowed token it leaves the devices with; no test yet ends a member's access in a cloud and watches an open connection end at tier 3.
   # Note: A ticket lasts at most fifteen minutes and never outlives the sign-in it came from. ACCESS-008, ACCESS-017 and ACCESS-022 state the same limit for sync. A browser copy follows ACCESS-420.
   Given a member's computer and phone app hold notice connections
@@ -2367,7 +2367,7 @@ Scenario: [ACCESS-420] An app developer's browser copy stops receiving change no
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > never outlives the session it came from (ACCESS-420)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused once the session ends, as the exchange is (ACCESS-420)"
-  # Result: passing since 2026-12-19 (unit, 92647ce4)
+  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Coverage: partial. No test yet holds a browser copy's open connection past the end of its session (tier 3).
   # Note: ACCESS-244 states when a browser copy stops syncing after a cloud operator ends the member's access. A notice ticket never outlives the session it came from.
   Given a member's offline-ready app in a browser holds a notice connection
@@ -2383,7 +2383,7 @@ Scenario Outline: [ACCESS-421] An app developer's device stops receiving notices
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "a computer that loses an app's channel (ACCESS-421, computer) > gets its next ticket without the app a cloud operator uninstalled"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > no longer names the app's channel once the cloud no longer holds the app (ACCESS-421)"
-  # Result: passing since 2026-12-19 (unit, 92647ce4)
+  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Coverage: partial. The phone row's test removes the app's credential parameter, as removing an app's last surface does; no test removes only the mobile surface of an app that keeps its cloud compute.
   Given a member's <device> holds a notice connection that names an app's channel
   And <event>
