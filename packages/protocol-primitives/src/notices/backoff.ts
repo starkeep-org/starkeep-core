@@ -11,10 +11,11 @@
 export const NOTICE_TIMING = {
   /** The first ticket request after start-up waits a random time up to this. */
   startupJitterMs: 10_000,
-  /** The first reconnect after a dropped connection waits a random time up to this. */
+  /**
+   * The first reconnect after a dropped connection waits a random time up to
+   * this, and each later attempt's window doubles it (R14).
+   */
   firstReconnectJitterMs: 30_000,
-  /** Later reconnects wait a random time up to this, doubled per attempt. */
-  reconnectBaseMs: 2_000,
   /** The cap on any reconnect delay. */
   reconnectCapMs: 5 * 60_000,
   /** A renewal starts at least this long before the ticket ends. */
@@ -43,14 +44,15 @@ export function startupDelayMs(random: RandomSource): number {
 
 /**
  * The wait before reconnect attempt `attempt` after a failure: attempt 0 is
- * the first reconnect after a drop. Later attempts use full jitter on a
- * doubling base, capped at {@link NOTICE_TIMING.reconnectCapMs}.
+ * the first reconnect after a drop. Each attempt draws full jitter from a
+ * window that doubles from {@link NOTICE_TIMING.firstReconnectJitterMs}
+ * (30, 60, 120, 240 s), capped at {@link NOTICE_TIMING.reconnectCapMs}, so a
+ * wave that a mass drop throttled spreads wider on its next try.
  */
 export function reconnectDelayMs(attempt: number, random: RandomSource): number {
-  if (attempt <= 0) return Math.floor(random() * NOTICE_TIMING.firstReconnectJitterMs);
   const ceiling = Math.min(
     NOTICE_TIMING.reconnectCapMs,
-    NOTICE_TIMING.reconnectBaseMs * 2 ** Math.min(attempt, 30),
+    NOTICE_TIMING.firstReconnectJitterMs * 2 ** Math.min(Math.max(attempt, 0), 30),
   );
   return Math.floor(random() * ceiling);
 }

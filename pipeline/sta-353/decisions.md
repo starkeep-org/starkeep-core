@@ -327,3 +327,11 @@
 - Choice: the second. The steps read a real ticket (ACCESS-411), connect with an altered ticket (ACCESS-416), subscribe outside the ticket (ACCESS-415), publish from a device (ACCESS-417), watch the journey's computer idle for two minutes on six-minute tickets through its sync status, which now names the channels a notice connection covers (SYNC-401), and time a cloud write's notice at a test connection and at the computer (ACCESS-418, SYNC-403). The step logs the seconds from the write's answer to the notice's arrival, which covers the broker's publish and IoT Core's delivery together, so the broker adds no log line per request. SYNC-402, SYNC-404, ACCESS-419 and CLOUD-SETUP-422 keep their integration, unit and script tests, and their `# Coverage:` lines name the missing tier-3 runs; the extended run's check that no `<prefix>-push` authorizer outlives the uninstall is not added either.
 - Cost to reverse: low, more steps in `e2e-aws/src/push-steps.ts`.
 - Tags: tests, tier-3
+
+### STA-353 · step 6 · 2026-12-18 — The reconnect window doubles from 30 seconds
+
+- Question: Which window does a reconnect after the first one draw from, when review 1 (finding 7) found the second attempt's window of 4 seconds narrower than the first's 30 seconds, against requirement R14's delay that grows with each attempt?
+- Alternatives: keep the 2-second base and start its doubling at the fifth attempt, so the windows read 30, 32, 64 seconds; double the first window, so the windows read 30, 60, 120, 240 and 300 seconds; keep the 2-second doubling and only widen the first attempt.
+- Choice: the doubling of the first window, which changes decision "Connect, renewal and reconnect timing" for every attempt after the first. A wave of devices that a mass drop throttled spreads twice as wide on its next try, and a lone device's channels keep their 30-second timer meanwhile (R13), so the longer wait delays no change. `NOTICE_TIMING.reconnectBaseMs` goes, and plan section "D9. Devices: connect, renew, reconnect" states the new windows.
+- Cost to reverse: low, one constant and one function in `packages/protocol-primitives/src/notices/backoff.ts`.
+- Tags: sync, device
