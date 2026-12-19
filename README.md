@@ -224,6 +224,8 @@ The command updates Starkeep first. The command pulls the checkout, restarts the
 
 Rarely, an upgrade also needs a bootstrap stack update. With AWS credentials in your terminal, `starkeep update --all` checks for one, and stops before the cloud redeploys and the apps when one is pending. Run `starkeep update --all --bootstrap` to apply the bootstrap update and finish the upgrade. Without AWS credentials, the command prints a warning, skips the check and continues, so sign in to AWS first.
 
+Push sync needs both updates. A cloud that has them tells your computers about each change within seconds, so an idle computer stops asking the cloud every 30 seconds. After `starkeep update --platform` without the bootstrap update, the cloud works as before, your computers keep asking every 30 seconds, and the command prints "This deployment's bootstrap predates push sync". Run `starkeep update --platform --bootstrap`, then `starkeep update --platform` again. Your computers pick push sync up within fifteen minutes, without a restart.
+
 [`packages/cli/README.md`](packages/cli/README.md#update) describes the other update options.
 
 [`docs/upgrading-to-own-addresses.md`](docs/upgrading-to-own-addresses.md) lists the extra steps for the release that gives each cloud app on a custom domain its own address.
