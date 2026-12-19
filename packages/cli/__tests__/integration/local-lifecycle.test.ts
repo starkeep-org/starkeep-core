@@ -32,8 +32,9 @@ function freePort(): Promise<number> {
 
 let env: NodeJS.ProcessEnv;
 
+/** Run the CLI through its wrapper, which neither installs nor checks the install record. */
 function starkeep(...args: string[]): { code: number; out: string; err: string } {
-  const result = spawnSync(process.execPath, [WRAPPER, ...args], {
+  const result = spawnSync(process.execPath, [WRAPPER, ...args, "--no-install"], {
     cwd: dataDir,
     env,
     encoding: "utf8",
