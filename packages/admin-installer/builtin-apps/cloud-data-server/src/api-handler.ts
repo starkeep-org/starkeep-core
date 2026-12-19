@@ -3697,11 +3697,15 @@ async function handleEvent(
       );
       // One structured line per S3 invocation, as per exchange: the tier-3
       // journey pairs it with Lambda's REPORT line by request id to read the
-      // S3 path's warm and cold durations (owner question A171).
+      // S3 path's warm and cold durations (owner question A171). The
+      // qualifier names the alias S3 invoked, `notices` for a landed object
+      // on a deployment with notices, so the journey sees that those events
+      // reach the alias whose invoke config drops a throttled one.
       console.log(
         JSON.stringify({
           event: "s3-availability",
           records: (event as unknown as S3EventEnvelope).Records?.length ?? 0,
+          qualifier: context.invokedFunctionArn.split(":")[7] ?? null,
         }),
       );
       // Returned in the HTTP shape even though nothing reads it: an

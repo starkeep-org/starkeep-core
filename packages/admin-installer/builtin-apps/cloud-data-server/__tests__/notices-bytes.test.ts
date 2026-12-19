@@ -5,7 +5,7 @@
  * five seconds per library and channel on one instance. Deletions, storage
  * class transitions and restores send none.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DatabaseAdapter } from "@starkeep/storage-adapter";
 import { dataRecordObjectKey } from "@starkeep/protocol-primitives";
 import { TEST_USER_ID } from "./user-token.js";
@@ -82,6 +82,33 @@ describe("an object that lands in the files bucket (SYNC-404)", () => {
     );
     expect(sent.map((s) => s.topic)).toEqual([
       `starkeep/teststack/lib/${TEST_USER_ID}/ch/notesapp`,
+    ]);
+  });
+
+  it("logs one line per S3 invocation that names the alias S3 invoked (A171)", async () => {
+    const db = new FakeDsql();
+    setDbFactory(db);
+    recordPublishes(db);
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      const event = s3Event([{ eventName: "ObjectCreated:Put", key: commonKey("bytes-user-9") }]);
+      await handler()(event as never, {
+        ...context,
+        invokedFunctionArn: `${context.invokedFunctionArn}:notices`,
+      });
+      await handler()(event as never, context);
+    } finally {
+      spy.mockRestore();
+    }
+    const logged = lines
+      .filter((l) => l.includes('"event":"s3-availability"'))
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(logged).toEqual([
+      { event: "s3-availability", records: 1, qualifier: "notices" },
+      { event: "s3-availability", records: 1, qualifier: null },
     ]);
   });
 

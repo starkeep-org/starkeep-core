@@ -29,7 +29,9 @@
  *   data server's log group and writes the warm and cold durations of the S3
  *   path and of the computer's sync exchanges to the run's output, as one
  *   `[tier3] lambda-durations` JSON line, for the concurrency model of owner
- *   question A171. It measures; it holds no threshold.
+ *   question A171. It measures; it holds no threshold. The line also counts
+ *   the S3 invocations by the alias S3 invoked, and the step fails when none
+ *   came through the alias `notices`.
  *
  * The install sets `STARKEEP_PUSH_TICKET_SECONDS=360` (`installers.ts`), so
  * the computer renews every three to five minutes, and a two-minute window
@@ -62,6 +64,7 @@ import {
   invocationDurations,
   readInvocationMessages,
   readLogMessages,
+  s3InvocationsByQualifier,
   summarizeDurations,
 } from "./lambda-durations.js";
 import { passwordSignIn } from "./password-sign-in.js";
@@ -333,21 +336,27 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
     // CloudWatch takes a while to ingest, so read until both kinds appear.
     const deadline = Date.now() + 120_000;
     let summary = summarizeDurations([]);
+    let s3Via: Record<string, number> = {};
     let count = 0;
     while (Date.now() < deadline) {
       await sleep(10_000);
-      const durations = invocationDurations(
-        await readInvocationMessages(logs, logGroup, startMs, Date.now()),
-      );
+      const messages = await readInvocationMessages(logs, logGroup, startMs, Date.now());
+      const durations = invocationDurations(messages);
       count = durations.length;
       summary = summarizeDurations(durations);
+      s3Via = s3InvocationsByQualifier(messages);
       const kinds = Object.values(summary);
       if (kinds.every((k) => k.warm !== null || k.cold !== null)) break;
     }
-    console.log(`[tier3] lambda-durations ${JSON.stringify({ invocations: count, ...summary })}`);
+    console.log(
+      `[tier3] lambda-durations ${JSON.stringify({ invocations: count, s3Via, ...summary })}`,
+    );
     for (const [kind, k] of Object.entries(summary)) {
       expect(k.warm ?? k.cold, `no ${kind} invocation in ${logGroup}`).not.toBeNull();
     }
+    // The uploads' S3 events reach the broker through its alias `notices`,
+    // whose invoke config drops a throttled event (A171).
+    expect(s3Via.notices ?? 0, "no S3 invocation through the alias notices").toBeGreaterThan(0);
   }, 240_000);
 
   it("brings a file added on the computer to a listener as a rows notice and a bytes notice (SYNC-402, SYNC-404)", async () => {

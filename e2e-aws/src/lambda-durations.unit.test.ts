@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { invocationDurations, summarizeDurations } from "./lambda-durations.js";
+import {
+  invocationDurations,
+  s3InvocationsByQualifier,
+  summarizeDurations,
+} from "./lambda-durations.js";
 
 const A = "0f1e2d3c-4b5a-4968-8776-655443322110";
 const B = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -43,5 +47,19 @@ describe("the cloud data server's invocation durations (A171)", () => {
     });
     expect(summary["sync-exchange"].cold).toBeNull();
     expect(summary["sync-exchange"].warm?.count).toBe(1);
+  });
+
+  it("counts the S3 invocations by the alias S3 invoked", () => {
+    const s3 = (id: string, qualifier: string | null) =>
+      `2026-12-18T21:00:00.000Z\t${id}\tINFO\t${JSON.stringify({ event: "s3-availability", records: 1, qualifier })}\n`;
+    expect(
+      s3InvocationsByQualifier([
+        s3(A, "notices"),
+        s3(B, "notices"),
+        s3(C, null),
+        line(A, "sync-exchange"),
+        report(A, 12),
+      ]),
+    ).toEqual({ notices: 2, unqualified: 1 });
   });
 });
