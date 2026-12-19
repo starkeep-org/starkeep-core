@@ -1331,6 +1331,12 @@
     "commit": "aa081ddf",
     "date": "2026-12-10"
   },
+  "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > damps an import whose files land ten seconds apart, slower than the trailing drain": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e8404180",
+    "date": "2026-12-18"
+  },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > drains after the last notice of a burst, so no file waits for another notice": {
     "status": "passing",
     "tier": "unit",
@@ -1347,6 +1353,12 @@
     "status": "passing",
     "tier": "unit",
     "commit": "cbbee28c",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > starts no second drain at once for a notice that arrives while the trailing drain runs": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "e8404180",
     "date": "2026-12-18"
   },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > starts no second drain for a notice that arrives while a drain runs": {

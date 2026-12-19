@@ -6,12 +6,12 @@
 - Ticket: STA-353
 - Size: large; slices A (core: cloud and computer), B (core: browser offline copy) and C (starkeep-apps: Photos mobile), set at step 1 in requirements.md, section "Slices"
 - Order: 1 (owner request of 2026-12-18; STA-351 stays paused)
-- Step: 6 done (slice A: the design findings of review 1, items 1 to 7 of its section "For the user", resolved by the implementer)
-- Next: 6 Second review of slice A (Reviewer B), with extra attention to the commits since review 1 (1ddb8393 to the head); the next tier-3 run reads the `[tier3] lambda-durations` line for the concurrency model of A171
+- Step: 6 Second review of slice A done (review-2.md: 3 findings fixed in c6404547 and e8404180, 2 design findings)
+- Next: 6 Third review of slice A (Reviewer C) of c6404547 and e8404180; then the design findings of review 2, section "For the user"; the next tier-3 run reads the `[tier3] lambda-durations` line, now with `s3Via`, for the concurrency model of A171
 - Blocked by: —
 - PR: —
 - IDs: 400…429, apps 430…439, F170…179, A170…179, Q141…145, apps Q131…135
-- Updated: 2026-12-18 21:56
+- Updated: 2026-12-18 22:14
 
 ## Request
 
