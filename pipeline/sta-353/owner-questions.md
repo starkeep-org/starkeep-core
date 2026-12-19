@@ -4,21 +4,21 @@
 
 ## Proceeding on a recommendation
 
+## Answered
+
 ### A171. Should uploads reach the push broker through a queue? — STA-353, step 5, Provisional
 
-Problem: Devices upload file bytes straight to S3, so the cloud learns that an upload finished only from an S3 event. With push on, every object that lands under `common-data/` or `apps/` invokes the cloud data server Lambda once. A 10,000-photo import with stand-ins adds about 30,000 invocations, and the old-layout move adds one per copied object. These invocations share the account's Lambda concurrency cap of 10 with the members' own requests, and one cloud app page load already uses about 14. Each bytes notice also makes every connected device sync at once and again 7 seconds later, so devices sync about every 5 seconds during an import instead of every 30.
+Problem: Devices upload file bytes straight to S3, so the cloud learns that an upload finished only from an S3 event. With push on, every object that lands under `common-data/` or `apps/` invokes the cloud data server Lambda once. A 10,000-photo import with stand-ins adds about 30,000 invocations, and the old-layout move adds one per copied object, 16 copies at a time. These invocations share the account's Lambda concurrency cap of 10 with the members' own requests, and one cloud app page load already uses about 14. A throttled member request fails: an app page or API call answers 503, a sync exchange retries later, a file link fails to load. Each bytes notice also makes every connected device sync at once and again 7 seconds later, and those syncs use the same cap.
 
-Throttling of the members' requests is a hypothesis: no run has measured it, and no probe confirmed how Lambda retries throttled S3 events. Review 1 records the finding (`pipeline/sta-353/review-1.md`, section "Findings", finding 1).
+A lost notice costs at most a delay: the device's next catch-up exchange brings the change within about fifteen minutes (R12). By default, Lambda queues a throttled S3 event and retries it for up to six hours, so retries keep competing with members' requests after an import ends, to deliver notices that no longer matter. Concurrency depends on the rate objects arrive times each invocation's duration, not on the file count. A phone's first backup is limited by its upload speed; the old-layout move is the fastest burst. Review 1 records the finding (`pipeline/sta-353/review-1.md`, section "Findings", finding 1).
 
-- Option 1: Keep the direct S3 event and measure first. The tier-3 run imports about 1,000 files while a client calls a cloud app route, and counts 429 and 503 answers and the function's `Throttles` metric. Devices skip the second sync while one is pending and slow their bytes throttle during a burst. A queue follows only if the measurement shows throttling.
+- Option 1: Keep the direct S3 event and drop what throttling refuses. The S3 event path gets no retries and a short maximum event age. Devices skip the second sync while one is pending and slow their bytes throttle during a burst. The normal tier-3 run logs the warm and cold durations of the S3 handler and of a sync exchange from a handful of uploads. A model then estimates peak concurrency for a phone's first backup, a household importing at once, and the old-layout move, each with the device syncs it triggers. A queue follows only if the model shows members' requests crowded out.
 - Option 2: Put an SQS queue between S3 and the broker now, with a batching window and at most 2 concurrent invocations. Uploads can never take more than 2 of the 10 slots, and one invocation sends the notices for a batch. SQS is a new kind of infrastructure for Starkeep, with its own teardown entry and permissions, and stays inside the free tier for a household.
-- Option 3: Send no notice for uploads. Devices learn about new bytes at their next sync, which with push on happens only after some other change or after the 30-second timer.
-- Recommendation: Option 1, because the risk is unmeasured, the device changes help in every option, and option 2 still remains a contained addition if the measurement shows throttling.
-- Scope: Provisional. The implementer builds option 1 now. Option 2 adds a queue, an event source mapping, teardown entries and one IAM grant, and changes no device code.
+- Option 3: Send no notice for uploads. Connected devices learn about new bytes after some other change or at their next catch-up exchange, up to fifteen minutes later.
+- Recommendation: Option 1, because a lost notice is harmless, dropping throttled events stops the retry pile-up at once, and a model covers more scenarios than one live import.
+- Scope: Provisional. Option 2 adds a queue, an event source mapping, teardown entries and one IAM grant, and changes no device code.
 
-Answer:
-
-## Answered
+Answer: Option 1 as written above (owner, in chat on 2026-12-18). The owner asked whether a 1,000-file live import was justified and noted that clients need not receive every notice; the coordinator proposed the revised option 1, and the owner answered, verbatim: "Yes, update A171 to relect those changes". The earlier draft's 1,000-file tier-3 import is dropped.
 
 ### A170. May devices use a small in-house MQTT subscriber instead of the MQTT.js library? — STA-353, Provisional
 
