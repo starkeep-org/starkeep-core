@@ -125,6 +125,41 @@ describe("a channel's drains after bytes notices", () => {
     );
   });
 
+  it("starts no drain that can fetch nothing new, at notice paces from 5 to 40 seconds", async () => {
+    for (const paceMs of [5_000, 10_000, 20_000, 31_000, 40_000]) {
+      vi.setSystemTime(0);
+      const env = setup();
+      const notices: number[] = [];
+      for (let t = 0; t < 600_000; t += paceMs) {
+        notices.push(Date.now());
+        env.scheduler.onBytesNotice();
+        await vi.advanceTimersByTimeAsync(paceMs);
+      }
+      await vi.advanceTimersByTimeAsync(120_000);
+      const last = notices.at(-1)!;
+      const final = env.starts.at(-1)!;
+      // Every drain follows a notice that arrived since the previous drain
+      // started, or less than the cloud's throttle window before that start:
+      // the cloud held back the notices of that notice's later files, which
+      // may have landed after the previous drain started.
+      env.starts.slice(1).forEach((at, i) => {
+        const previous = env.starts[i]!;
+        expect(
+          notices.some((n) => n >= previous - NOTICE_TIMING.bytesNoticeThrottleMs && n <= at),
+          `pace ${paceMs} ms, drain at ${at} ms`,
+        ).toBe(true);
+      });
+      // SYNC-423: the final drain starts after the cloud's throttle window of
+      // the last notice closed.
+      expect(final, `pace ${paceMs} ms`).toBeGreaterThan(
+        last + NOTICE_TIMING.bytesNoticeThrottleMs,
+      );
+      expect(final - last, `pace ${paceMs} ms`).toBeLessThanOrEqual(
+        NOTICE_TIMING.bytesBurstGapCapMs + DRAIN_MS + NOTICE_TIMING.bytesTrailingDrainMs,
+      );
+    }
+  });
+
   it("drains at once again on the first notice after a quiet spell", async () => {
     const env = setup();
     for (let t = 0; t < 30_000; t += 5_000) {

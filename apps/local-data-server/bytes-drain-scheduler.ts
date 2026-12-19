@@ -20,13 +20,17 @@
  *   starts twice as long after the previous drain's start, the trailing
  *   drain's included, from 10 seconds up to 30 seconds, the computer's idle
  *   timer. An import therefore never reaches a computer later than it would
- *   without notices, and a slow import, whose files land further apart than
- *   the trailing drain's wait, drains about twice per idle period rather than
- *   twice per file.
+ *   without notices.
+ * - A drain that starts more than the cloud's throttle window after the last
+ *   notice gets no trailing drain: the files whose notices the cloud held back
+ *   landed before that drain started. An import whose files land 10 or
+ *   20 seconds apart therefore drains about once per idle period, and every
+ *   drain but a burst's final one follows a notice since the previous drain.
  *
  * No file goes unfetched: the cloud holds back only the notices of files that
- * land within five seconds after a notice it sent, and the drain or trailing
- * drain that follows each notice starts more than five seconds after it.
+ * land less than five seconds after a notice it sent, and the drain or
+ * trailing drain that follows each notice starts more than five seconds after
+ * the last notice.
  */
 import { NOTICE_TIMING } from "@starkeep/protocol-primitives";
 
@@ -45,6 +49,7 @@ export class BytesDrainScheduler {
   private draining = false;
   private trailingDraining = false;
   private lastStartMs = Number.NEGATIVE_INFINITY;
+  private lastNoticeMs = Number.NEGATIVE_INFINITY;
   /** The wait between drains of the current burst, or 0 outside a burst. */
   private gapMs = 0;
   private readonly now: () => number;
@@ -56,6 +61,7 @@ export class BytesDrainScheduler {
   /** A bytes notice arrived on the channel. */
   onBytesNotice(): void {
     if (!this.options.active()) return;
+    this.lastNoticeMs = this.now();
     if (this.heldTimer !== null || this.draining) return;
     const inBurst =
       this.trailingTimer !== null ||
@@ -91,7 +97,8 @@ export class BytesDrainScheduler {
   private async run(): Promise<void> {
     if (!this.options.active()) return;
     this.draining = true;
-    this.lastStartMs = this.now();
+    const startMs = this.now();
+    this.lastStartMs = startMs;
     try {
       await this.options.drain();
     } catch {
@@ -100,6 +107,11 @@ export class BytesDrainScheduler {
       this.draining = false;
     }
     if (!this.options.active() || this.heldTimer !== null) return;
+    // The cloud holds back the notices of files that land less than its
+    // throttle window after a notice it sent, and the computer receives that
+    // notice after the cloud sent it. A drain that started more than the
+    // window after the last notice has already fetched those files.
+    if (startMs - this.lastNoticeMs > NOTICE_TIMING.bytesNoticeThrottleMs) return;
     this.trailingTimer = setTimeout(() => {
       this.trailingTimer = null;
       if (!this.options.active()) return;
