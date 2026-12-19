@@ -6,12 +6,12 @@
 - Ticket: STA-353
 - Size: large; slices A (core: cloud and computer), B (core: browser offline copy) and C (starkeep-apps: Photos mobile), set at step 1 in requirements.md, section "Slices"
 - Order: 1 (owner request of 2026-12-18; STA-351 stays paused)
-- Step: 7 in progress for slice A (tier 3 extended on sktest95 passed on 926b0f74 after two fixes: the admin-web custom domain test, 5af467b9, and the missing gateway route for the ticket request, 926b0f74; the stack is torn down)
-- Next: 7 continues: rebase onto main after STA-424 (a346893d), rerun the local CI checks and tier 3 on the rebased head, then open the PR; commits 5af467b9 and 926b0f74 need a review before the PR is marked ready
+- Step: 7 in progress for slice A (tier 3 extended on sktest95 passed on 926b0f74 and, after the rebase onto a346893d, on 9f3577db; the branch is rebased onto 82f66c25; the stack is torn down)
+- Next: 7 continues: the local CI checks on the head, then the PR; the two fixes from the tiers (the admin-web custom domain test and the gateway route for the ticket request) need a review before the PR is marked ready
 - Blocked by: —
 - PR: —
 - IDs: 400…429, apps 430…439, F170…179, A170…179, Q141…145, apps Q131…135
-- Updated: 2026-12-19 10:10
+- Updated: 2026-12-19 11:40
 
 ## Request
 
