@@ -303,3 +303,19 @@
 - Choice: read it at every attempt. A renewal comes at most every fifteen minutes and a cloud without notices is asked again after fifteen minutes, so an updated cloud's notices reach the computer within fifteen minutes without a restart (R15), and a cloud that stops offering them closes the connection at its next renewal. The read costs one settings request per attempt.
 - Cost to reverse: low, inside `notice-connection.ts`.
 - Tags: push, device
+
+### STA-353 · step 4 · 2026-12-18 — The supervisor's notices are switched on by the server
+
+- Question: Does `createSyncSupervisor` open a notice connection by default, when the existing supervisor tests count every request a supervisor sends and a notice connection adds a settings read within ten seconds?
+- Alternatives: on by default, with an opt-out the existing tests would each need; on only when the caller passes the `notices` option, which `server.ts` always does.
+- Choice: on when the caller passes `notices`. The server passes `{}`, so every computer gets notices, and the existing tests keep observing the timer alone. A test that runs its own broker names it through `STARKEEP_NOTICE_BROKER_URL`, as the tests name their user pool through `STARKEEP_COGNITO_ENDPOINT`.
+- Cost to reverse: low, one default.
+- Tags: tests, device
+
+### STA-353 · step 4 · 2026-12-18 — A short ticket renews at half its life
+
+- Question: When does a computer renew a ticket shorter than the renewal lead of 60 to 180 seconds, as the tier-3 suite's 360-second tickets near their end and the integration tests' 60-second tickets are?
+- Alternatives: at once, which renews again and again; at the later of half the remaining life and the end minus the lead.
+- Choice: the later of the two. A fifteen-minute ticket still renews 60 to 180 seconds before its end, and a short ticket renews once per half life.
+- Cost to reverse: low, one expression in `notice-connection.ts`.
+- Tags: push, device, tests

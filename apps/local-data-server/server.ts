@@ -1119,6 +1119,13 @@ async function main() {
       // rather than a value, because the sign-in changes while the server
       // runs — see makeSignerFor in sync-supervisor.ts.
       getTokenSource: activeTokenSource,
+      // Change notices replace the idle timer while the cloud offers them
+      // (STA-353); a notice from this computer's own exchange starts none.
+      // A test that runs its own broker names it here, as it names its pool.
+      notices: process.env.STARKEEP_NOTICE_BROKER_URL
+        ? { brokerUrl: () => process.env.STARKEEP_NOTICE_BROKER_URL! }
+        : {},
+      nodeId: NODE_ID,
       listInstalledApps: () =>
         listAppRegistry(localDb).map((row) => ({
           appId: row.appId,

@@ -12,6 +12,7 @@ export {
   type FakeCloudFailures,
   type FakeCloudPlatform,
   type FakeCloudExchangeLogEntry,
+  type FakeCloudPush,
   type FakePublicShare,
 } from "./fake-cloud.js";
 export {

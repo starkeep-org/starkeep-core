@@ -1,9 +1,11 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import {
   DEPLOYMENT_SETTINGS_ROUTE,
+  NOTICE_TIMING,
   withUserToken,
   type AnyRecord,
   type CloudTokenSource,
+  type ReceivedChangeNotice,
 } from "@starkeep/protocol-primitives";
 import {
   HttpObjectStorageAdapter,
@@ -33,6 +35,12 @@ import type { ReplicaProbe } from "../../packages/sync-engine/src/durability.js"
 import { createPerAppSyncStateStore } from "./per-app-sync-state-store.js";
 import { createEngineRunner, type EngineRunner } from "./engine-runner.js";
 import { LOCAL_WATCHER_APP_ID } from "../../packages/admin-installer/src/iam.js";
+import {
+  NoticeConnection,
+  TICKET_TOKEN_MIN_REMAINING_MS,
+  noticeCloudClient,
+  type NoticeConnectionOptions,
+} from "./notice-connection.js";
 
 // In Node 24, allowing redirects clones the request and tees a streamed
 // body. The unused branch retains every uploaded chunk. A presigned PUT
@@ -132,7 +140,24 @@ export interface SyncSupervisorOptions {
    * runs. Signed out, no engine starts.
    */
   readonly getTokenSource: () => CloudTokenSource | null;
+  /**
+   * This computer's node id. A change notice that names it as the origin
+   * announces rows this computer already holds, so it starts no exchange.
+   */
+  readonly nodeId?: string;
+  /**
+   * The change notices (STA-353): with this set, the computer holds a notice
+   * connection while it is signed in and the cloud offers notices. The server
+   * passes `{}`; a test passes seams, such as a local broker's address.
+   * Without it the channels run on their timers alone.
+   */
+  readonly notices?: Partial<
+    Pick<NoticeConnectionOptions, "createSocket" | "brokerUrl" | "random" | "log">
+  >;
 }
+
+/** How long after a drain that a bytes notice started the channel drains once more (plan section "D10"). */
+const BYTES_TRAILING_DRAIN_MS = NOTICE_TIMING.bytesTrailingDrainMs;
 
 interface EngineEntry {
   readonly appId: string;
@@ -143,6 +168,8 @@ interface EngineEntry {
   tickTimer: NodeJS.Timeout | null;
   /** Local-write nudge timer — debounces local-change-recorded into one exchange. */
   nudgeTimer: NodeJS.Timeout | null;
+  /** The one more drain after a bytes notice's drain, which fetches what the cloud's throttle held back. */
+  trailingTimer: NodeJS.Timeout | null;
   /** Detaches the engine→SDK change-event forwarding on engine teardown. */
   unsubscribeForwarding: () => void;
   lastExchangeAt: string | null;
@@ -367,6 +394,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     residency,
     afterDriveDrain,
     getTokenSource,
+    nodeId,
   } = options;
 
   const engines = new Map<string, EngineEntry>();
@@ -451,6 +479,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       syncState,
       tickTimer: null,
       nudgeTimer: null,
+      trailingTimer: null,
       unsubscribeForwarding,
       lastExchangeAt: null,
       lastError: null,
@@ -465,6 +494,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     // gate lets run also starts the uploader.
     scheduleNudge(appId);
     console.log(`[sync] started loop for app=${appId} at ${baseUrl}`);
+    notices?.channelsChanged();
   }
 
   /**
@@ -572,9 +602,11 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     entry.engine.uploader.stop();
     if (entry.tickTimer) clearTimeout(entry.tickTimer);
     if (entry.nudgeTimer) clearTimeout(entry.nudgeTimer);
+    if (entry.trailingTimer) clearTimeout(entry.trailingTimer);
     entry.unsubscribeForwarding();
     engines.delete(appId);
     console.log(`[sync] stopped loop for app=${appId}`);
+    notices?.channelsChanged();
   }
 
   /**
@@ -592,6 +624,11 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
   function scheduleTick(entry: EngineEntry): void {
     if (paused) return;
+    // A channel whose notice subscription holds waits for a notice or the
+    // next renewal's catch-up instead of its idle timer (R11). A failed drain
+    // still backs off on the timer (SYNC-027).
+    if (noticeCovered.has(entry.appId) && entry.lastError === null) return;
+    if (entry.tickTimer) clearTimeout(entry.tickTimer);
     entry.tickTimer = setTimeout(() => runExchangeOnce(entry), entry.backoffMs);
   }
 
@@ -716,6 +753,84 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     const owned = await entry.runner.drain(() => driveDrain(entry));
     if (owned && !paused) scheduleTick(entry);
   }
+
+  // ── Change notices (STA-353) ────────────────────────────────────────────────
+
+  /** The channels a working notice connection covers. */
+  let noticeCovered = new Set<string>();
+
+  /** Clears a channel's idle tick and runs its exchange now. */
+  function exchangeNow(entry: EngineEntry): Promise<void> {
+    if (entry.tickTimer) {
+      clearTimeout(entry.tickTimer);
+      entry.tickTimer = null;
+    }
+    return runExchangeOnce(entry);
+  }
+
+  function onNotice(appId: string, notice: ReceivedChangeNotice): void {
+    const entry = engines.get(appId);
+    if (!entry || paused) return;
+    // This computer's own exchange made the change, so it holds it already.
+    if (nodeId !== undefined && notice.origin === nodeId) return;
+    if (notice.kind !== "bytes") {
+      void exchangeNow(entry);
+      return;
+    }
+    // A bytes notice: drain now, and once more a few seconds later for the
+    // files whose notices the cloud's five-second throttle held back. A later
+    // bytes notice moves that drain back.
+    if (entry.trailingTimer) clearTimeout(entry.trailingTimer);
+    entry.trailingTimer = null;
+    void exchangeNow(entry).then(() => {
+      if (entry.stopped || paused) return;
+      if (entry.trailingTimer) clearTimeout(entry.trailingTimer);
+      entry.trailingTimer = setTimeout(() => {
+        entry.trailingTimer = null;
+        void exchangeNow(entry);
+      }, BYTES_TRAILING_DRAIN_MS);
+    });
+  }
+
+  function onCoverage(channelIds: string[]): void {
+    const before = noticeCovered;
+    noticeCovered = new Set(channelIds);
+    for (const entry of engines.values()) {
+      const covered = noticeCovered.has(entry.appId);
+      if (covered && entry.lastError === null && entry.tickTimer) {
+        clearTimeout(entry.tickTimer);
+        entry.tickTimer = null;
+      } else if (!covered && before.has(entry.appId) && !entry.tickTimer) {
+        // The connection went: the channel's timer starts again (R13).
+        scheduleTick(entry);
+      }
+    }
+  }
+
+  const tokenSourceProxy = (): CloudTokenSource | null => getTokenSource();
+  const driveChannelUrl = `${cloudUrlBase}/apps/${encodeURIComponent(DRIVE_APP_ID)}`;
+  const notices: NoticeConnection | null =
+    options.notices === undefined
+      ? null
+      : new NoticeConnection({
+          ...noticeCloudClient({
+            channelUrl: driveChannelUrl,
+            fetch: channelFetch(driveChannelUrl),
+            ensureFreshToken: async () => {
+              await tokenSourceProxy()?.current({ minRemainingMs: TICKET_TOKEN_MIN_REMAINING_MS });
+            },
+          }),
+          channels: () => Array.from(engines.keys()),
+          onNotice,
+          onCatchUp: (channelIds) => {
+            for (const appId of channelIds) {
+              const entry = engines.get(appId);
+              if (entry && !paused) void exchangeNow(entry);
+            }
+          },
+          onCoverage,
+          ...options.notices,
+        });
 
   function scheduleNudge(appId: string): void {
     const entry = engines.get(appId);
@@ -886,6 +1001,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         );
       }
       rescan();
+      if (!paused) notices?.start();
     },
 
     /**
@@ -905,6 +1021,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
      */
     async stop() {
       paused = true;
+      notices?.stop();
       const stopping = Array.from(engines.values());
       for (const appId of Array.from(engines.keys())) {
         stopEngineFor(appId);
@@ -914,7 +1031,12 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
     pause() {
       paused = true;
+      notices?.stop();
       for (const entry of engines.values()) {
+        if (entry.trailingTimer) {
+          clearTimeout(entry.trailingTimer);
+          entry.trailingTimer = null;
+        }
         entry.engine.uploader.stop();
         if (entry.tickTimer) {
           clearTimeout(entry.tickTimer);
@@ -929,6 +1051,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
     async resume() {
       paused = false;
+      if (hasCredential()) notices?.start();
       const open = await gateOpen(() => versionGate.allows());
       if (open) for (const entry of engines.values()) entry.engine.uploader.start();
       await Promise.all(
