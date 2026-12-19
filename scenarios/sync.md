@@ -292,7 +292,10 @@ Scenario Outline: [SYNC-405] A member's change whose notice the cloud could not 
 @local @mobile @cloud
 Scenario: [SYNC-406] A member's devices receive changes again after the notice service dropped every connection, while the member's cloud apps keep answering
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "many computers after the notice service drops every connection (SYNC-406) > spreads fifty computers' reconnects over the first-reconnect window"
+  # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a computer's notice connection > returns the channels to their timers when the connection drops, and reconnects after a random delay"
+  # Result: not run yet
+  # Coverage: partial. The tests cover the computer's reconnect timing and its fallback to the timer. No test yet has a reconnected computer receive a change (plan step A14) or covers the phone and the offline-ready app (slices B and C).
   # Note: Each device waits a random, growing delay before it reconnects, so the devices of a deployment do not all reconnect at the same moment. Planned tests spread the reconnects of many simulated devices; no planned test drives many real devices at once. A device without its connection asks for changes on its usual timer meanwhile.
   Given a member's computer, phone and open offline-ready app all hold notice connections
   And the cloud's notice service dropped every connection at once for maintenance
@@ -305,7 +308,9 @@ Scenario: [SYNC-406] A member's devices receive changes again after the notice s
 @local @cloud
 Scenario: [SYNC-407] A member's computers get change notices after a cloud operator updates an existing cloud, without a restart or a new sign-in
   # Intent: confirmed
-  # Result: no test yet
+  # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a computer's notice connection > connects once a cloud starts offering notices, without a restart (SYNC-407)"
+  # Result: not run yet
+  # Coverage: partial. The test covers the computer's discovery of a newly offered cloud. No test yet runs the bootstrap and platform updates (plan steps A14 and A16), and tier 3 has no cloud from before change notices to update.
   # Note: A cloud gains change notices through the bootstrap update and the platform update together (cloud-setup.md).
   Given a member's two computers run a version that offers change notices and sync with a cloud from before change notices
   When the cloud operator updates the cloud's bootstrap and then its platform

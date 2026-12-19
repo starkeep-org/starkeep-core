@@ -1,0 +1,476 @@
+/**
+ * A computer's notice connection (STA-353, plan sections "D9" and "D10"):
+ * discovery through the settings, the ticket, connect and subscribe, the
+ * catch-up after SUBACK, the overlapping renewal, the backoff after a
+ * failure and the fallback to the timers. The socket is a fake that answers
+ * as IoT Core does; the integration tests run the real broker.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MqttPacketReader,
+  NOTICE_TIMING,
+  encodeNoticeTicket,
+  encodeRemainingLength,
+  noticeClientIdPrefix,
+  reconnectDelayMs,
+  renewalLeadMs,
+  utf8Decode,
+  utf8Encode,
+  type PushSettings,
+  type PushTicketResponse,
+  type ReceivedChangeNotice,
+  type WebSocketLike,
+} from "@starkeep/protocol-primitives";
+import {
+  NOTICE_OFFER_RECHECK_MS,
+  NoticeConnection,
+  noticeCloudClient,
+} from "../notice-connection.js";
+
+const T0 = Date.UTC(2026, 11, 18, 12, 0, 0);
+const LIB = "6b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8";
+const PREFIX = "sktest";
+const SETTINGS: PushSettings = {
+  v: 1,
+  endpoint: "abc-ats.iot.us-east-2.amazonaws.com",
+  authorizer: "sktest-push",
+  topicPrefix: "starkeep/sktest",
+};
+const RANDOM = 0.5;
+const topicOf = (ch: string) => `starkeep/${PREFIX}/lib/${LIB}/ch/${ch}`;
+
+/** A socket that answers CONNECT and SUBSCRIBE as IoT Core does for a valid ticket. */
+class BrokerSocket implements WebSocketLike {
+  binaryType = "blob";
+  readyState = 0;
+  closed = false;
+  clientId = "";
+  password = "";
+  filters: string[] = [];
+  refuse = false;
+  onopen: ((ev: unknown) => void) | null = null;
+  onmessage: ((ev: { data: unknown }) => void) | null = null;
+  onclose: ((ev: unknown) => void) | null = null;
+  onerror: ((ev: unknown) => void) | null = null;
+  private readonly reader = new MqttPacketReader();
+  constructor(readonly url: string) {
+    queueMicrotask(() => {
+      this.readyState = 1;
+      this.onopen?.({});
+    });
+  }
+  send(data: Uint8Array): void {
+    for (const p of this.reader.push(new Uint8Array(data))) {
+      if (p.type === 1) {
+        const fields = readStrings(p.body.slice(10));
+        this.clientId = fields[0] ?? "";
+        this.password = fields[2] ?? "";
+        if (this.refuse) return void queueMicrotask(() => this.close());
+        queueMicrotask(() => this.deliver([0x20, 2, 0, 0]));
+      } else if (p.type === 12) {
+        queueMicrotask(() => this.deliver([0xd0, 0]));
+      } else if (p.type === 8) {
+        const filters = readStrings(p.body.slice(2), true);
+        this.filters.push(...filters);
+        queueMicrotask(() =>
+          this.deliver([0x90, 2 + filters.length, p.body[0]!, p.body[1]!, ...filters.map(() => 1)]),
+        );
+      }
+    }
+  }
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.readyState = 3;
+    this.onclose?.({});
+  }
+  deliver(bytes: number[]): void {
+    this.onmessage?.({ data: Uint8Array.from(bytes).buffer });
+  }
+  publish(topic: string, body: string, packetId = 7): void {
+    const t = utf8Encode(topic);
+    const rest = [
+      t.length >> 8,
+      t.length & 255,
+      ...t,
+      packetId >> 8,
+      packetId & 255,
+      ...utf8Encode(body),
+    ];
+    this.deliver([0x32, ...encodeRemainingLength(rest.length), ...rest]);
+  }
+}
+
+/** The length-prefixed strings of an MQTT body; `withQos` skips each SUBSCRIBE filter's QoS byte. */
+function readStrings(body: Uint8Array, withQos = false): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i + 1 < body.length) {
+    const len = (body[i]! << 8) | body[i + 1]!;
+    out.push(utf8Decode(body.slice(i + 2, i + 2 + len)));
+    i += 2 + len + (withQos ? 1 : 0);
+  }
+  return out;
+}
+
+function ticketFor(channels: string[], lifeSeconds = 900): PushTicketResponse {
+  const exp = Math.floor(Date.now() / 1000) + lifeSeconds;
+  const cid = noticeClientIdPrefix(PREFIX, LIB);
+  return {
+    ticket: encodeNoticeTicket({ v: 1, p: PREFIX, lib: LIB, ch: channels, cid, exp }, "key"),
+    exp,
+    channels,
+    endpoint: SETTINGS.endpoint,
+    authorizer: SETTINGS.authorizer,
+    clientIdPrefix: cid,
+  };
+}
+
+function setup(
+  over: {
+    settings?: () => Promise<PushSettings | null>;
+    ticket?: (channels: string[]) => Promise<PushTicketResponse | null>;
+    refuse?: () => boolean;
+  } = {},
+) {
+  const sockets: BrokerSocket[] = [];
+  let channels = ["starkeep-drive", "notes"];
+  const coverage: string[][] = [];
+  const catchUps: string[][] = [];
+  const notices: Array<{ channel: string; notice: ReceivedChangeNotice }> = [];
+  const readPushSettings = vi.fn(over.settings ?? (async () => SETTINGS));
+  const requestTicket = vi.fn(over.ticket ?? (async (asked: string[]) => ticketFor(asked)));
+  const connection = new NoticeConnection({
+    readPushSettings,
+    requestTicket,
+    channels: () => channels,
+    onNotice: (channel, notice) => notices.push({ channel, notice }),
+    onCatchUp: (ids) => catchUps.push(ids),
+    onCoverage: (ids) => coverage.push(ids),
+    createSocket: (url) => {
+      const socket = new BrokerSocket(url);
+      socket.refuse = over.refuse?.() ?? false;
+      sockets.push(socket);
+      return socket;
+    },
+    random: () => RANDOM,
+    log: () => {},
+  });
+  return {
+    connection,
+    sockets,
+    coverage,
+    catchUps,
+    notices,
+    readPushSettings,
+    requestTicket,
+    setChannels(next: string[]) {
+      channels = next;
+    },
+  };
+}
+
+const startupMs = Math.floor(RANDOM * NOTICE_TIMING.startupJitterMs);
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: T0 });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("a computer's notice connection", () => {
+  it("waits a random start-up delay, then connects and subscribes to the ticket's channels", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs - 1);
+    expect(env.readPushSettings).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(env.requestTicket).toHaveBeenCalledWith(["starkeep-drive", "notes"]);
+    expect(env.sockets).toHaveLength(1);
+    const socket = env.sockets[0]!;
+    expect(socket.url).toBe(`wss://${SETTINGS.endpoint}/mqtt`);
+    expect(socket.clientId).toMatch(
+      new RegExp(`^${noticeClientIdPrefix(PREFIX, LIB)}[0-9a-f]{16}$`),
+    );
+    expect(socket.filters).toEqual([topicOf("starkeep-drive"), topicOf("notes")]);
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"]]);
+    env.connection.stop();
+  });
+
+  it("runs one catch-up exchange per channel three seconds after SUBACK", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.catchUpAfterSubackMs - 1);
+    expect(env.catchUps).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(env.catchUps).toEqual([["starkeep-drive", "notes"]]);
+    env.connection.stop();
+  });
+
+  it("routes a notice to its channel, whatever its body holds", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.sockets[0]!.publish(topicOf("notes"), '{"v":1,"kind":"rows","hlc":null,"origin":"n1"}');
+    env.sockets[0]!.publish(topicOf("starkeep-drive"), "not json", 8);
+    expect(env.notices).toEqual([
+      { channel: "notes", notice: { v: 1, kind: "rows", hlc: null, origin: "n1" } },
+      { channel: "starkeep-drive", notice: { v: null, kind: null, hlc: null, origin: null } },
+    ]);
+    env.connection.stop();
+  });
+
+  it("subscribes only to the channels the ticket names", async () => {
+    const env = setup({ ticket: async () => ticketFor(["starkeep-drive"]) });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(env.sockets[0]!.filters).toEqual([topicOf("starkeep-drive")]);
+    expect(env.coverage).toEqual([["starkeep-drive"]]);
+    env.connection.stop();
+  });
+
+  it("renews before the ticket ends and closes the old connection only after the new one's catch-up", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    const renewAt = 900_000 - renewalLeadMs(() => RANDOM);
+    await vi.advanceTimersByTimeAsync(renewAt - 1);
+    expect(env.sockets).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(env.sockets).toHaveLength(2);
+    const [old, renewed] = env.sockets as [BrokerSocket, BrokerSocket];
+    expect(renewed.clientId).not.toBe(old.clientId);
+    expect(old.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.catchUpAfterSubackMs);
+    expect(old.closed).toBe(true);
+    expect(env.catchUps).toHaveLength(2);
+    // Coverage never lapsed during the renewal.
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"]]);
+    env.connection.stop();
+  });
+
+  it("renews a ticket shorter than the renewal lead at half its life", async () => {
+    const env = setup({ ticket: async (asked) => ticketFor(asked, 20) });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    await vi.advanceTimersByTimeAsync(10_000 - 1);
+    expect(env.sockets).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(env.sockets).toHaveLength(2);
+    env.connection.stop();
+  });
+
+  it("leaves every channel on its timer, and asks again later, when the cloud offers no notices", async () => {
+    const env = setup({ settings: async () => null });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(env.requestTicket).not.toHaveBeenCalled();
+    expect(env.sockets).toEqual([]);
+    expect(env.coverage).toEqual([]);
+    await vi.advanceTimersByTimeAsync(NOTICE_OFFER_RECHECK_MS);
+    expect(env.readPushSettings).toHaveBeenCalledTimes(2);
+    env.connection.stop();
+  });
+
+  it("treats a ticket route that answers 404 as a cloud without notices", async () => {
+    const env = setup({ ticket: async () => null });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(env.sockets).toEqual([]);
+    await vi.advanceTimersByTimeAsync(NOTICE_OFFER_RECHECK_MS);
+    expect(env.requestTicket).toHaveBeenCalledTimes(2);
+    env.connection.stop();
+  });
+
+  it("connects once a cloud starts offering notices, without a restart (SYNC-407)", async () => {
+    let offered = false;
+    const env = setup({ settings: async () => (offered ? SETTINGS : null) });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    offered = true;
+    await vi.advanceTimersByTimeAsync(NOTICE_OFFER_RECHECK_MS);
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"]]);
+    env.connection.stop();
+  });
+
+  it("backs off with growing random delays after throttled ticket requests", async () => {
+    const env = setup({
+      ticket: async () => {
+        throw new Error("the ticket route answered 503");
+      },
+    });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(env.requestTicket).toHaveBeenCalledTimes(1);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const delay = reconnectDelayMs(attempt, () => RANDOM);
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(env.requestTicket).toHaveBeenCalledTimes(attempt + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(env.requestTicket).toHaveBeenCalledTimes(attempt + 2);
+    }
+    expect(env.coverage).toEqual([]);
+    env.connection.stop();
+  });
+
+  it("returns the channels to their timers when the connection drops, and reconnects after a random delay", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.sockets[0]!.close();
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"], []]);
+    await vi.advanceTimersByTimeAsync(reconnectDelayMs(0, () => RANDOM));
+    expect(env.sockets).toHaveLength(2);
+    expect(env.coverage.at(-1)).toEqual(["starkeep-drive", "notes"]);
+    env.connection.stop();
+  });
+
+  it("counts a refused CONNECT as a failure and tries again after a random delay", async () => {
+    let refuse = true;
+    const env = setup({ refuse: () => refuse });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(env.sockets).toHaveLength(1);
+    expect(env.sockets[0]!.closed).toBe(true);
+    expect(env.coverage).toEqual([]);
+    refuse = false;
+    await vi.advanceTimersByTimeAsync(reconnectDelayMs(0, () => RANDOM));
+    expect(env.sockets).toHaveLength(2);
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"]]);
+    env.connection.stop();
+  });
+
+  it("renews two seconds after the channel set changes, naming the new channels", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.setChannels(["starkeep-drive", "notes", "photos"]);
+    env.connection.channelsChanged();
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.channelChangeRenewalMs);
+    expect(env.requestTicket).toHaveBeenLastCalledWith(["starkeep-drive", "notes", "photos"]);
+    expect(env.sockets[1]!.filters).toContain(topicOf("photos"));
+    env.connection.stop();
+  });
+
+  it("closes the connection and returns every channel to its timer on stop", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.connection.stop();
+    expect(env.sockets[0]!.closed).toBe(true);
+    expect(env.coverage.at(-1)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(NOTICE_OFFER_RECHECK_MS);
+    expect(env.readPushSettings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the notice connection's cloud client", () => {
+  const CHANNEL_URL = "https://cloud.example/apps/starkeep-drive";
+
+  function client(answer: (url: string, init?: RequestInit) => Response) {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const order: string[] = [];
+    const api = noticeCloudClient({
+      channelUrl: CHANNEL_URL,
+      fetch: async (input, init) => {
+        const url = String(input);
+        calls.push({ url, ...(init ? { init } : {}) });
+        order.push(url);
+        return answer(url, init);
+      },
+      ensureFreshToken: async () => {
+        order.push("refresh");
+      },
+    });
+    return { api, calls, order };
+  }
+
+  it("reads the push block of the settings, and null when the cloud offers none", async () => {
+    const offered = client(() => Response.json({ settings: null, push: SETTINGS }));
+    expect(await offered.api.readPushSettings()).toEqual(SETTINGS);
+    expect(offered.calls[0]!.url).toBe(`${CHANNEL_URL}/deployment/settings`);
+    const none = client(() => Response.json({ settings: { a: 1 } }));
+    expect(await none.api.readPushSettings()).toBeNull();
+  });
+
+  it("refreshes the token, then asks for a ticket naming the channels", async () => {
+    const ticket = ticketFor(["starkeep-drive"]);
+    const env = client(() => Response.json(ticket));
+    expect(await env.api.requestTicket(["starkeep-drive", "notes"])).toEqual(ticket);
+    expect(env.order).toEqual(["refresh", `${CHANNEL_URL}/push/ticket`]);
+    expect(env.calls[0]!.init?.method).toBe("POST");
+    expect(JSON.parse(String(env.calls[0]!.init?.body))).toEqual({
+      channels: ["starkeep-drive", "notes"],
+    });
+  });
+
+  it("answers null for a cloud without the ticket route, and throws on a throttled one", async () => {
+    const old = client(() => new Response("{}", { status: 404 }));
+    expect(await old.api.requestTicket(["starkeep-drive"])).toBeNull();
+    for (const status of [429, 503]) {
+      const throttled = client(() => new Response("{}", { status }));
+      await expect(throttled.api.requestTicket(["starkeep-drive"])).rejects.toMatchObject({
+        status,
+      });
+      const settings = client(() => new Response("{}", { status }));
+      await expect(settings.api.readPushSettings()).rejects.toMatchObject({ status });
+    }
+  });
+});
+
+describe("many computers after the notice service drops every connection (SYNC-406)", () => {
+  /** A small seeded generator, so each simulated computer draws its own delays. */
+  function seeded(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  it("spreads fifty computers' reconnects over the first-reconnect window", async () => {
+    const reconnectAt: number[] = [];
+    const sockets: BrokerSocket[] = [];
+    const connections = Array.from({ length: 50 }, (_, i) => {
+      let connects = 0;
+      return new NoticeConnection({
+        readPushSettings: async () => SETTINGS,
+        requestTicket: async (asked) => ticketFor(asked),
+        channels: () => ["starkeep-drive"],
+        onNotice: () => {},
+        onCatchUp: () => {},
+        onCoverage: () => {},
+        createSocket: (url) => {
+          connects += 1;
+          if (connects === 2) reconnectAt.push(Date.now());
+          const socket = new BrokerSocket(url);
+          sockets.push(socket);
+          return socket;
+        },
+        random: seeded(i + 1),
+        log: () => {},
+      });
+    });
+    for (const c of connections) c.start();
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.startupJitterMs);
+    const droppedAt = Date.now();
+    for (const s of [...sockets]) s.close();
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.firstReconnectJitterMs);
+    expect(reconnectAt).toHaveLength(50);
+    const perSecond = new Map<number, number>();
+    for (const at of reconnectAt) {
+      const second = Math.floor((at - droppedAt) / 1000);
+      perSecond.set(second, (perSecond.get(second) ?? 0) + 1);
+    }
+    // Fifty reconnects over thirty seconds average under two a second; no
+    // second takes more than the account's Lambda concurrency of 10.
+    expect(Math.max(...perSecond.values())).toBeLessThanOrEqual(6);
+    expect(perSecond.size).toBeGreaterThanOrEqual(20);
+    for (const c of connections) c.stop();
+  });
+});

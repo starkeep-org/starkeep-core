@@ -51,8 +51,12 @@ export class SignedOutError extends Error {
 }
 
 export interface CloudTokenSource {
-  /** A live ID token, or null when the device has no session or the pool ended it. */
-  current(): Promise<string | null>;
+  /**
+   * A live ID token, or null when the device has no session or the pool ended
+   * it. `minRemainingMs` refreshes a cached token with less life left than
+   * that, as a notice ticket needs, whose life ends with the token's.
+   */
+  current(options?: { minRemainingMs?: number }): Promise<string | null>;
 }
 
 export interface CloudTokenSourceOptions {
@@ -106,16 +110,17 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
   }
 
   return {
-    async current() {
+    async current(asked) {
       const stored = await options.store.read();
       if (!stored) {
         cached = null;
         return null;
       }
+      const margin = Math.max(REFRESH_MARGIN_MS, asked?.minRemainingMs ?? 0);
       if (
         cached &&
         cached.refreshToken === stored.refreshToken &&
-        cached.expiresAtMs - now() > REFRESH_MARGIN_MS
+        cached.expiresAtMs - now() > margin
       ) {
         return cached.idToken;
       }

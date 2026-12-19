@@ -156,6 +156,17 @@ function readPayload(body: string): NoticeTicketPayload | null {
 }
 
 /**
+ * The payload of a ticket, read without checking its signature, or null when
+ * the ticket is malformed. A device reads its own ticket's prefix, library
+ * and channels to build its topics; only the authorizer verifies a ticket.
+ */
+export function readNoticeTicketPayload(ticket: string): NoticeTicketPayload | null {
+  const dot = ticket.indexOf(".");
+  if (dot <= 0 || dot !== ticket.lastIndexOf(".")) return null;
+  return readPayload(ticket.slice(0, dot));
+}
+
+/**
  * Verifies a ticket's signature, its expiry against `nowSeconds` and, when
  * given, its prefix. `minRemainingSeconds` refuses a ticket that ends sooner.
  */

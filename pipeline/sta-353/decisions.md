@@ -279,3 +279,27 @@
 - Choice: subscribe object creation on both prefixes only with the `push` capability. The broker writes no availability row for a created object, so the program's reason for leaving creation out (a row per upload) still holds, and a deployment without notices pays no invocation per upload. The cost: one broker invocation per landed object on a deployment with notices, about 30,000 for a 10,000-photo import with stand-ins, each a few milliseconds warm and inside Lambda's free tier; S3 retries an invocation that the concurrency limit throttles. The permission and the notification resource exist already, so no IAM grant changes.
 - Cost to reverse: low, two notification entries and one branch in `handleS3Availability`.
 - Tags: sync, cloud, cost
+
+### STA-353 · step 4 · 2026-12-18 — A computer refreshes its ID token before each ticket
+
+- Question: How does a computer's ticket get most of fifteen minutes, when a ticket ends with the ID token it came from, the ticket route refuses a token with under five minutes left, and the token source refreshes a token only in its last two minutes?
+- Alternatives: retry the refused request with backoff until the token source refreshes, which fails about a quarter of all attempts and delays each by up to three minutes; give `CloudTokenSource.current` an optional `minRemainingMs` that refreshes a cached token with less life left.
+- Choice: the optional `minRemainingMs`, which `@starkeep/protocol-primitives` adds without changing any existing caller. The computer asks for ten minutes before each ticket request (`TICKET_TOKEN_MIN_REMAINING_MS` in `notice-connection.ts`), so each ticket lasts ten to fifteen minutes and one refresh at most precedes it.
+- Cost to reverse: low, one optional argument.
+- Tags: auth, push, device
+
+### STA-353 · step 4 · 2026-12-18 — A device builds its topics from its own ticket
+
+- Question: Where does a device learn its library id and the deployment's prefix for its topics, when the ticket route's answer names neither and a browser copy holds no ID token to read the library from?
+- Alternatives: add the topics to the ticket route's answer; read the prefix and the library from the ticket's own payload, which the device holds anyway.
+- Choice: read the payload. `readNoticeTicketPayload` in `@starkeep/protocol-primitives` decodes it without the key; the authorizer alone verifies a ticket. The route's answer stays as plan section "D4" states, and every device uses the one reader.
+- Cost to reverse: low, one exported function.
+- Tags: push, device
+
+### STA-353 · step 4 · 2026-12-18 — A computer reads the notice offer at every connect and every fifteen minutes without one
+
+- Question: When does a computer read the settings' `push` block, which plan section "D6" ties to each ID token refresh?
+- Alternatives: hook the token source's refreshes, which `CloudTokenSource` does not report; read the block at every connect and renewal, and every fifteen minutes while the cloud offers no notices or answers the ticket route with 404.
+- Choice: read it at every attempt. A renewal comes at most every fifteen minutes and a cloud without notices is asked again after fifteen minutes, so an updated cloud's notices reach the computer within fifteen minutes without a restart (R15), and a cloud that stops offering them closes the connection at its next renewal. The read costs one settings request per attempt.
+- Cost to reverse: low, inside `notice-connection.ts`.
+- Tags: push, device
