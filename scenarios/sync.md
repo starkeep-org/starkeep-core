@@ -232,8 +232,9 @@ Scenario: [SYNC-402] A member's change on one computer shows on the member's oth
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › "the exchange's rows notice > publishes one notice for Drive's channel after the applied rows committed (R5, R6)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › "the exchange's rows notice > publishes one notice for an app's channel for the app rows that changed (R6)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > shows a change from one computer on the other within a few seconds (SYNC-402)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a file added on the computer to a listener as a rows notice and a bytes notice (SYNC-402, SYNC-404)"
   # Result: passing since 2026-12-18 (integration, 798e63c6)
-  # Coverage: partial. The tests run two computers against the fake cloud and the fake broker. No test yet runs two computers against a real cloud at tier 3.
+  # Coverage: partial. The tests run two computers against the fake cloud and the fake broker. The tier-3 step shows a file added on the journey's computer reach a listening connection on a real cloud as the exchange's rows notice. No test yet runs two computers against a real cloud.
   # Note: A change usually arrives in two or three seconds. The ten-second bound leaves room for a cloud that starts cold. A large file adds its transfer time.
   Given a member's two computers are signed in, online, and idle
   And the cloud and both computers offer change notices
@@ -272,8 +273,9 @@ Scenario: [SYNC-404] A member's document opens on the other computer soon after 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-bytes.test.ts › "an object that lands in the files bucket (SYNC-404) > holds a second bytes notice for the same channel within five seconds"
   # Test: packages/admin-installer/__tests__/cloud-data-server-push.test.ts › "the cloud data server program with the push capability > sends the broker each object that lands in the common or app-private namespace (SYNC-404)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > drains once more a few seconds after a bytes notice's drain (SYNC-404)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a file added on the computer to a listener as a rows notice and a bytes notice (SYNC-402, SYNC-404)"
   # Result: passing since 2026-12-18 (integration, 798e63c6)
-  # Coverage: partial. The tests cover the cloud's bytes notice, its throttle, and the computer's exchange and trailing exchange on a notice. No test yet uploads a large file to a real cloud at tier 3.
+  # Coverage: partial. The tests cover the cloud's bytes notice, its throttle, and the computer's exchange and trailing exchange on a notice. The tier-3 step shows a small file's bytes notice reach a listening connection on a real cloud. No test yet uploads a large file at tier 3 or times the second computer's download.
   # Note: The second computer lists the document as soon as its record arrives (SYNC-402), and learns from a second notice when the file's bytes reach the cloud. Which files a computer downloads belongs to residency-and-stand-ins.md.
   Given a member's two computers are signed in, online, and idle
   And the cloud and both computers offer change notices

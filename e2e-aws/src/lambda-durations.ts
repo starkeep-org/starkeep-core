@@ -90,11 +90,28 @@ export function summarizeDurations(durations: readonly InvocationDuration[]): Du
 }
 
 /** Every log message of `logGroup` between the two times that may pair a REPORT with a kind. */
-export async function readInvocationMessages(
+export function readInvocationMessages(
   client: CloudWatchLogsClient,
   logGroup: string,
   startMs: number,
   endMs: number,
+): Promise<string[]> {
+  return readLogMessages(
+    client,
+    logGroup,
+    startMs,
+    endMs,
+    '?REPORT ?"s3-availability" ?"sync-exchange"',
+  );
+}
+
+/** Every log message of `logGroup` between the two times that matches `filterPattern`. */
+export async function readLogMessages(
+  client: CloudWatchLogsClient,
+  logGroup: string,
+  startMs: number,
+  endMs: number,
+  filterPattern: string,
 ): Promise<string[]> {
   const messages: string[] = [];
   let nextToken: string | undefined;
@@ -104,7 +121,7 @@ export async function readInvocationMessages(
         logGroupName: logGroup,
         startTime: startMs,
         endTime: endMs,
-        filterPattern: '?REPORT ?"s3-availability" ?"sync-exchange"',
+        filterPattern,
         nextToken,
       }),
     );

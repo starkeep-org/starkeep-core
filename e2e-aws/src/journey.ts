@@ -102,7 +102,7 @@ import { defineSiteSteps } from "./site-steps.js";
 import { defineDelegationSteps } from "./delegation-steps.js";
 import { defineOAuthSteps } from "./oauth-steps.js";
 import { defineBackupSteps } from "./backup-steps.js";
-import { defineNoticeSteps } from "./push-steps.js";
+import { defineNoticeSteps, expectNoNoticeAuthorizer } from "./push-steps.js";
 import { defineJobSteps, expectNoEnrollment, expectNoVault } from "./job-steps.js";
 import { appClientServes } from "./app-client-adoption.js";
 import { costReportSteps } from "./cost-report-steps.js";
@@ -1073,6 +1073,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           return;
         }
         await runTeardownScript(script, paths);
+        await expectNoNoticeAuthorizer(STACK_PREFIX, REGION);
       }
 
       it("bootstrap stack: create if missing, verify outputs", async () => {
@@ -3007,6 +3008,15 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           });
           expectCreated(result, "the notice step's cloud write");
           return result.body.record!.id;
+        },
+        localWrite: async () => {
+          const { record } = await createRecordWithBytes(drive, {
+            type: "image/png",
+            contentType: "image/png",
+            bytes: solidPng([...randomBytes(3)] as [number, number, number], 12),
+            fileName: `notice-${randomBytes(4).toString("hex")}.png`,
+          });
+          return record.id;
         },
       });
 
