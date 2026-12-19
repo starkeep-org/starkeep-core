@@ -8,7 +8,10 @@
  * per S3 invocation (`s3-availability`), and Node's runtime prefixes every
  * such line with the request id, so the request id pairs a REPORT line with
  * the kind of work the invocation did. A later concurrency model reads the
- * summary that the tier-3 journey writes to the run's output.
+ * summary that the tier-3 journey writes to the run's output. The summary
+ * covers the whole journey from its start, so it holds the cold starts that
+ * follow the install, and not only those that the duration step's own
+ * uploads happen to cause.
  */
 import { CloudWatchLogsClient, FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
 
@@ -109,6 +112,45 @@ export function s3InvocationsByQualifier(messages: readonly string[]): Record<st
     counts[key] = (counts[key] ?? 0) + 1;
   }
   return counts;
+}
+
+/**
+ * The `[tier3] lambda-durations` line's fields: the window's bounds in epoch
+ * milliseconds, the paired invocations, the S3 invocations per alias, and the
+ * warm, cold and init durations of each kind kept apart.
+ */
+export type DurationLine = {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly invocations: number;
+  readonly s3Via: Record<string, number>;
+} & DurationSummary;
+
+/** The duration line of the messages that `readInvocationMessages` read between the two times. */
+export function durationLine(
+  messages: readonly string[],
+  fromMs: number,
+  toMs: number,
+): DurationLine {
+  const durations = invocationDurations(messages);
+  return {
+    fromMs,
+    toMs,
+    invocations: durations.length,
+    s3Via: s3InvocationsByQualifier(messages),
+    ...summarizeDurations(durations),
+  };
+}
+
+/**
+ * Whether the messages show a paired invocation of each kind and an S3
+ * invocation through the alias `notices`: CloudWatch has then ingested the
+ * uploads' invocations.
+ */
+export function uploadsReachedBroker(messages: readonly string[]): boolean {
+  const summary = summarizeDurations(invocationDurations(messages));
+  const bothKinds = Object.values(summary).every((k) => k.warm !== null || k.cold !== null);
+  return bothKinds && (s3InvocationsByQualifier(messages).notices ?? 0) > 0;
 }
 
 /** Every log message of `logGroup` between the two times that may pair a REPORT with a kind. */

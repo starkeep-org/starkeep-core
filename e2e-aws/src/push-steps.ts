@@ -25,13 +25,15 @@
  *   notice steps; the step logs the count.
  * - After the extended run's teardown, no `<prefix>-push` authorizer is left
  *   (CLOUD-SETUP-422, `expectNoNoticeAuthorizer`).
- * - A handful of cloud writes upload their files; the step reads the cloud
- *   data server's log group and writes the warm and cold durations of the S3
- *   path and of the computer's sync exchanges to the run's output, as one
+ * - A handful of cloud writes upload their files; once their invocations
+ *   show in the cloud data server's log group, the step reads the group from
+ *   the journey's start and writes the warm and cold durations of the S3 path
+ *   and of the computer's sync exchanges to the run's output, as one
  *   `[tier3] lambda-durations` JSON line, for the concurrency model of owner
- *   question A171. It measures; it holds no threshold. The line also counts
- *   the S3 invocations by the alias S3 invoked, and the step fails when none
- *   came through the alias `notices`.
+ *   question A171. Reading from the journey's start brings in the cold starts
+ *   that follow the install. It measures; it holds no threshold. The line
+ *   also counts the S3 invocations by the alias S3 invoked, and the step
+ *   fails when none of the uploads came through the alias `notices`.
  *
  * The install sets `STARKEEP_PUSH_TICKET_SECONDS=360` (`installers.ts`), so
  * the computer renews every three to five minutes, and a two-minute window
@@ -61,11 +63,10 @@ import {
 import type { LdsApp } from "@starkeep/e2e";
 import { REGION } from "./env.js";
 import {
-  invocationDurations,
+  durationLine,
   readInvocationMessages,
   readLogMessages,
-  s3InvocationsByQualifier,
-  summarizeDurations,
+  uploadsReachedBroker,
 } from "./lambda-durations.js";
 import { passwordSignIn } from "./password-sign-in.js";
 import type { TestStackConfig } from "./run-state.js";
@@ -140,7 +141,9 @@ function within(closed: Promise<NoticeCloseReason>, ms: number): Promise<string>
 export function defineNoticeSteps(n: NoticeStepsContext): void {
   const gateway = () => n.config().apiGatewayUrl!.replace(/\/+$/, "");
   const brokerLogGroup = () => `/aws/lambda/${n.config().stackPrefix}-app-cloud-data-server-api`;
-  const stepsStartedAt = Date.now();
+  // Vitest calls this while it collects the journey, before any step runs, so
+  // the time precedes the install and its first cold starts.
+  const journeyStartedAt = Date.now();
   let deviceToken = "";
   let ticket: PushTicketResponse;
   let settings: PushSettings;
@@ -324,40 +327,46 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
   }, 60_000);
 
   it("logs the warm and cold durations of the S3 path and of a sync exchange (A171)", async () => {
-    // Five uploads a few seconds apart: the first S3 invocation may start
-    // cold, and each upload's notices make the computer exchange.
-    const startMs = Date.now() - 1_000;
+    // Five uploads a few seconds apart: each upload's notices make the
+    // computer exchange, so the window holds both kinds.
+    const uploadsStartMs = Date.now() - 1_000;
     for (let i = 0; i < 5; i += 1) {
       await n.cloudWrite();
       await sleep(3_000);
     }
     const logGroup = brokerLogGroup();
     const logs = new CloudWatchLogsClient({ region: REGION });
-    // CloudWatch takes a while to ingest, so read until both kinds appear.
+    // CloudWatch takes a while to ingest, so read the uploads' window until
+    // both kinds and an S3 invocation through `notices` appear.
     const deadline = Date.now() + 120_000;
-    let summary = summarizeDurations([]);
-    let s3Via: Record<string, number> = {};
-    let count = 0;
+    let uploads: string[] = [];
     while (Date.now() < deadline) {
       await sleep(10_000);
-      const messages = await readInvocationMessages(logs, logGroup, startMs, Date.now());
-      const durations = invocationDurations(messages);
-      count = durations.length;
-      summary = summarizeDurations(durations);
-      s3Via = s3InvocationsByQualifier(messages);
-      const kinds = Object.values(summary);
-      if (kinds.every((k) => k.warm !== null || k.cold !== null)) break;
+      uploads = await readInvocationMessages(logs, logGroup, uploadsStartMs, Date.now());
+      if (uploadsReachedBroker(uploads)) break;
     }
+    // The summary covers the journey from its start, so it holds the cold
+    // starts after the install, not only those the five uploads happen to cause.
+    const toMs = Date.now();
+    const journey = await readInvocationMessages(logs, logGroup, journeyStartedAt, toMs);
     console.log(
-      `[tier3] lambda-durations ${JSON.stringify({ invocations: count, s3Via, ...summary })}`,
+      `[tier3] lambda-durations ${JSON.stringify(durationLine(journey, journeyStartedAt, toMs))}`,
     );
-    for (const [kind, k] of Object.entries(summary)) {
-      expect(k.warm ?? k.cold, `no ${kind} invocation in ${logGroup}`).not.toBeNull();
+    const seen = durationLine(uploads, uploadsStartMs, toMs);
+    for (const kind of ["s3-availability", "sync-exchange"] as const) {
+      const k = seen[kind];
+      expect(
+        k.warm ?? k.cold,
+        `no ${kind} invocation of the uploads in ${logGroup}`,
+      ).not.toBeNull();
     }
     // The uploads' S3 events reach the broker through its alias `notices`,
     // whose invoke config drops a throttled event (A171).
-    expect(s3Via.notices ?? 0, "no S3 invocation through the alias notices").toBeGreaterThan(0);
-  }, 240_000);
+    expect(
+      seen.s3Via.notices ?? 0,
+      "no upload's S3 invocation through the alias notices",
+    ).toBeGreaterThan(0);
+  }, 300_000);
 
   it("brings a file added on the computer to a listener as a rows notice and a bytes notice (SYNC-402, SYNC-404)", async () => {
     const payload = readNoticeTicketPayload(ticket.ticket)!;
@@ -398,10 +407,10 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
     const failed = await readLogMessages(
       logs,
       brokerLogGroup(),
-      stepsStartedAt,
+      journeyStartedAt,
       Date.now(),
       '"push-publish-failed"',
     );
-    console.log(`[tier3] push-publish-failed lines during the notice steps: ${failed.length}`);
+    console.log(`[tier3] push-publish-failed lines since the journey's start: ${failed.length}`);
   }, 60_000);
 }
