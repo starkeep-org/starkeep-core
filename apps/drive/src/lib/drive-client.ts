@@ -352,6 +352,25 @@ export async function getFileUrl(id: string): Promise<FileUrl> {
   return ldsGet<FileUrl>(`/data/records/${encodeURIComponent(id)}/file-url`);
 }
 
+/** The fields of one record that decide how Drive serves its bytes. */
+export interface RecordServeFacts {
+  id: string;
+  type: string;
+  mime_type: string | null;
+}
+
+/**
+ * Read one record through the data server's `GET /data/records/:id`, signed as
+ * Drive. The file route takes the type it serves the bytes under from here,
+ * never from its link, which any website can change.
+ */
+export async function getRecord(id: string): Promise<RecordServeFacts> {
+  const { record } = await ldsGet<{ record: RecordServeFacts }>(
+    `/data/records/${encodeURIComponent(id)}`,
+  );
+  return record;
+}
+
 /**
  * The cloud-data-server's record shape is a subset of the local one — notably
  * it omits `origin_app_id`, `kind` and the local file `path`. For a merge we

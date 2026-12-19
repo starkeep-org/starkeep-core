@@ -1,5 +1,6 @@
 import { contentDisposition } from "@starkeep/app-client/content-disposition";
-import { getFileUrl, DriveNotInstalledError } from "../lib/drive-client";
+import { fileResponseSecurityHeaders } from "@starkeep/protocol-primitives";
+import { getFileUrl, getRecord, DriveNotInstalledError } from "../lib/drive-client";
 import { httpContentType } from "../lib/file-link";
 
 /**
@@ -7,17 +8,20 @@ import { httpContentType } from "../lib/file-link";
  * inline under a content-type derived from the record's canonical type, so the
  * Name link opens the file as its native kind. Only records with bytes on this
  * device resolve here (local-only / synced); anything else surfaces the LDS
- * error. `type` is passed by the listing page, which already holds the
- * authoritative value — it only steers presentation of the user's own bytes.
- * `name` comes from the same listing row and names the file, so a type the
- * browser cannot render downloads under the record's filename.
+ * error.
+ *
+ * The type comes from the record, read from the data server, and never from
+ * the link: any website can link here with a type of its choosing (DRIVE-440).
+ * The link's `name` only names a download, so a type the browser cannot render
+ * downloads under the record's filename.
+ *
+ * Every answer carries the security headers of `fileResponseSecurityHeaders`,
+ * so no file's script runs on Drive's address (DRIVE-441).
  */
 export async function GET(req: Request, id: string) {
-  const params = new URL(req.url).searchParams;
-  const type = params.get("type") ?? undefined;
-  const name = params.get("name");
+  const name = new URL(req.url).searchParams.get("name");
   try {
-    const { url, mimeType } = await getFileUrl(id);
+    const [{ url, mimeType }, record] = await Promise.all([getFileUrl(id), getRecord(id)]);
     const upstream = await fetch(url, { cache: "no-store" });
     if (!upstream.ok || !upstream.body) {
       const body = await upstream.text().catch(() => "");
@@ -25,8 +29,10 @@ export async function GET(req: Request, id: string) {
         status: 502,
       });
     }
+    const contentType = httpContentType(record.type, record.mime_type ?? mimeType);
     const headers = new Headers({
-      "Content-Type": httpContentType(type, mimeType),
+      "Content-Type": contentType,
+      ...fileResponseSecurityHeaders(contentType),
       "Content-Disposition": name ? contentDisposition(name, { inline: true }) : "inline",
       "Cache-Control": "private, no-store",
     });

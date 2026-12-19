@@ -6,12 +6,12 @@
 - Ticket: STA-424, STA-181
 - Size: tiny (fast track: one combined document for steps 1 to 3)
 - Order: 1 (security; merges before STA-353)
-- Step: 4 in progress (implementation; `fast-track.md` steps 1 to 4 done)
-- Next: step 4 continues with `fast-track.md` step 5. The branch is not pushed yet; see the step-4 report. The shipper opens the PR at step 7 only once it is ready to merge and the local CI checks pass (F180)
+- Step: 4 in progress (implementation; `fast-track.md` steps 1 to 5 done)
+- Next: step 4 continues with `fast-track.md` step 6 on F181's recommendation. The branch is not pushed yet; see the step-4 report. The shipper opens the PR at step 7 only once it is ready to merge and the local CI checks pass (F180)
 - Blocked by: —
 - PR: —
 - IDs: 440…449, F180…189, A180…189, Q146…150
-- Updated: 2026-12-18 18:55
+- Updated: 2026-12-18 19:00
 
 ## Request
 

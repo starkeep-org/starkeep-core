@@ -151,6 +151,13 @@ export class FakeLds {
       return Response.json({ restored: true, ids: [record.id] });
     }
 
+    const one = path.match(/^\/data\/records\/([^/]+)$/);
+    if (one && method === "GET") {
+      const record = this.local.find((r) => r.id === decodeURIComponent(one[1]!));
+      if (!record) return Response.json({ error: "Record not found" }, { status: 404 });
+      return Response.json({ record });
+    }
+
     const fileUrl = path.match(/^\/data\/records\/([^/]+)\/file-url$/);
     if (fileUrl && method === "GET") {
       const id = decodeURIComponent(fileUrl[1]!);
