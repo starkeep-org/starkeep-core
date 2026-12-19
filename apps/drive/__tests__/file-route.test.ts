@@ -13,18 +13,19 @@ import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from "vite
 // Hoisted so the (also-hoisted) vi.mock factory can close over them. The route
 // distinguishes "not installed" with `instanceof`, so a hand-rolled stand-in
 // must be the *same* class the route imports — hence it lives in the mock.
-const { getFileUrl, DriveNotInstalledError } = vi.hoisted(() => {
+const { getFileUrl, getRecord, DriveNotInstalledError } = vi.hoisted(() => {
   class DriveNotInstalledError extends Error {
     constructor() {
       super("not installed");
       this.name = "DriveNotInstalledError";
     }
   }
-  return { getFileUrl: vi.fn(), DriveNotInstalledError };
+  return { getFileUrl: vi.fn(), getRecord: vi.fn(), DriveNotInstalledError };
 });
 
 vi.mock("../src/lib/drive-client", () => ({
   getFileUrl,
+  getRecord,
   DriveNotInstalledError,
 }));
 
@@ -53,8 +54,14 @@ const realFetch = globalThis.fetch;
 
 beforeEach(() => {
   getFileUrl.mockReset();
+  getRecord.mockReset();
   globalThis.fetch = vi.fn() as unknown as typeof fetch;
 });
+
+/** The record the data server answers for the opened id. */
+function mockRecord(type: string, mimeType: string | null = null) {
+  getRecord.mockResolvedValue({ id: "rec-1", type, mime_type: mimeType });
+}
 
 function mockUpstream(res: Response) {
   (globalThis.fetch as unknown as Mock).mockResolvedValue(res);
@@ -62,6 +69,7 @@ function mockUpstream(res: Response) {
 
 describe("GET file route — success path", () => {
   it("streams the bytes inline under a type derived from the record's type", async () => {
+    mockRecord("image/png");
     getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: null });
     mockUpstream(new Response("PNGDATA", { status: 200, headers: { "content-length": "7" } }));
 
@@ -76,6 +84,7 @@ describe("GET file route — success path", () => {
   });
 
   it("names the file from the listing's filename, so a download keeps its name", async () => {
+    mockRecord("archive/zip");
     getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: null });
     mockUpstream(new Response("PK", { status: 200 }));
 
@@ -86,19 +95,22 @@ describe("GET file route — success path", () => {
     );
   });
 
-  it("resolves the bytes for the requested record id", async () => {
+  it("resolves the bytes and the record for the requested record id", async () => {
+    mockRecord("image/png");
     getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: null });
     mockUpstream(new Response("x", { status: 200 }));
 
     await call("rec-42", "?type=image%2Fpng");
 
     expect(getFileUrl).toHaveBeenCalledWith("rec-42");
+    expect(getRecord).toHaveBeenCalledWith("rec-42");
     expect(globalThis.fetch).toHaveBeenCalledWith("http://lds/token", {
       cache: "no-store",
     });
   });
 
   it("omits Content-Length when the upstream doesn't supply one", async () => {
+    mockRecord("text/txt");
     getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: null });
     mockUpstream(new Response("hello", { status: 200 }));
 
@@ -108,13 +120,53 @@ describe("GET file route — success path", () => {
     expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
   });
 
-  it("falls back to the advisory mime when no type is supplied", async () => {
+  it("falls back to the record's declared media type when its Starkeep type names none", async () => {
+    mockRecord("other/other", "image/gif");
     getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: "image/gif" });
     mockUpstream(new Response("GIF", { status: 200 }));
 
     const res = await call("rec-1");
 
     expect(res.headers.get("Content-Type")).toBe("image/gif");
+  });
+});
+
+describe("GET file route — no script runs on Drive's address", () => {
+  it("serves a text file as text when the link's type names a web page (DRIVE-440)", async () => {
+    mockRecord("text/txt", "text/plain");
+    getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: "text/plain" });
+    mockUpstream(new Response("<script>alert(1)</script>", { status: 200 }));
+
+    const res = await call("rec-1", "?type=document%2Fhtml&name=notes.txt");
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
+  });
+
+  it("sends nosniff and a sandbox with a file its app declared a web page (DRIVE-441)", async () => {
+    mockRecord("other/other", "text/html");
+    getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: "text/html" });
+    mockUpstream(new Response("<script>alert(1)</script>", { status: 200 }));
+
+    const res = await call("rec-1", "?name=report.bin");
+
+    expect(res.headers.get("Content-Type")).toBe("text/html");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
+  });
+
+  it("sends nosniff and no sandbox with a video, so it plays in a tab", async () => {
+    mockRecord("video/mp4", "video/mp4");
+    getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: "video/mp4" });
+    mockUpstream(new Response("mp4", { status: 200 }));
+
+    const res = await call("rec-1", "?name=clip.mp4");
+
+    expect(res.headers.get("Content-Type")).toBe("video/mp4");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Content-Security-Policy")).toBeNull();
   });
 });
 
@@ -139,6 +191,7 @@ describe("GET file route — failure mapping", () => {
   });
 
   it("returns 502 with the upstream body when the byte fetch fails", async () => {
+    mockRecord("image/png");
     getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: null });
     mockUpstream(new Response("token expired", { status: 403 }));
 
@@ -159,6 +212,7 @@ describe("GET file route — what the member's browser does with the answer", ()
         ["document/html", "page.html"],
         ["image/svg", "drawing.svg"],
       ] as const) {
+        mockRecord(type);
         getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: null });
         mockUpstream(new Response("<svg onload=alert(1)>", { status: 200 }));
 
@@ -188,6 +242,7 @@ describe("GET file route — what the member's browser does with the answer", ()
       installDriveRegistry();
       writeCloudConfig();
       getFileUrl.mockImplementation(actual.getFileUrl);
+      getRecord.mockImplementation(actual.getRecord);
       (globalThis.fetch as unknown as Mock).mockImplementation(
         (input: string, init?: RequestInit) => lds.handle(input, init),
       );

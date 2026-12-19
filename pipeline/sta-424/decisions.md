@@ -79,3 +79,11 @@
 - Choice: one helper in `protocol-primitives`, because the two servers must apply the same bound, and two copies can drift. The cloud's `VARIANT_URL_TTL_SECONDS` and the helper's maximum stay equal at six hours. The local data server's `createFileToken` also calls the helper, so no local route mints a longer read token.
 - Cost to reverse: low; two call sites move back to local copies.
 - Tags: architecture, security
+
+### STA-424 · step 4 · 2026-12-18 — Drive's file link drops its type
+
+- Question: Does Drive's listing keep putting the record's type into each file link, once the file route ignores it?
+- Alternatives: keep the parameter, which the route no longer reads; drop it from `fileLinkHref`, so the link carries only the file's name.
+- Choice: drop it, because a parameter the route ignores suggests that the link steers the served type, which DRIVE-440 forbids. The route reads the record through `GET /data/records/:id` in parallel with `file-url`.
+- Cost to reverse: low; one helper and its tests.
+- Tags: drive, security

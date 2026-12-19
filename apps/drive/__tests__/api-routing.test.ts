@@ -116,9 +116,9 @@ describe("the dynamic segment", () => {
   });
 
   it("carries the query string through to the handler", async () => {
-    await call("GET", "/api/records/rec-1/file?type=image%2Fpng");
+    await call("GET", "/api/records/rec-1/file?name=holiday.png");
 
-    expect(seen[0].url).toContain("type=image%2Fpng");
+    expect(seen[0].url).toContain("name=holiday.png");
   });
 });
 

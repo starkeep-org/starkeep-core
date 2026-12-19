@@ -167,7 +167,7 @@ describe("the records table", () => {
 
     const link = await screen.findByRole("link", { name: "holiday.png" });
     expect(link.getAttribute("href")).toBe(
-      "/api/records/rec-1/file?type=image%2Fpng&name=holiday.png",
+      "/api/records/rec-1/file?name=holiday.png",
     );
   });
 
