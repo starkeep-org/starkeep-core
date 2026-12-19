@@ -102,6 +102,7 @@ import { defineSiteSteps } from "./site-steps.js";
 import { defineDelegationSteps } from "./delegation-steps.js";
 import { defineOAuthSteps } from "./oauth-steps.js";
 import { defineBackupSteps } from "./backup-steps.js";
+import { defineNoticeSteps } from "./push-steps.js";
 import { defineJobSteps, expectNoEnrollment, expectNoVault } from "./job-steps.js";
 import { appClientServes } from "./app-client-adoption.js";
 import { costReportSteps } from "./cost-report-steps.js";
@@ -2990,6 +2991,24 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
 
       // The cloud database's backups, with the sign-in's credentials (STA-309).
       defineBackupSteps({ config: () => config, session: () => session });
+
+      // Change notices (STA-353): the ticket, IoT Core's custom authorizer,
+      // the broker's publish and the computer's notice connection.
+      defineNoticeSteps({
+        config: () => config,
+        admin: () => admin,
+        appId: app.appId,
+        local: () => drive,
+        cloudWrite: async () => {
+          const result = await writeRecord(cloudApp(drive), {
+            type: "image/png",
+            contentType: "image/png",
+            bytes: solidPng([...randomBytes(3)] as [number, number, number], 12),
+          });
+          expectCreated(result, "the notice step's cloud write");
+          return result.body.record!.id;
+        },
+      });
 
       // A second account, end to end: a member created by the admin, a second
       // machine that signs in as the member, and two libraries kept apart.
