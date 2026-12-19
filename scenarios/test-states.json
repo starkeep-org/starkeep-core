@@ -3063,6 +3063,13 @@
     "commit": "3ea1bc37",
     "date": "2026-12-10"
   },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > offers change notices, and a ticket for the member's own channels only (ACCESS-411)": {
+    "status": "failing",
+    "tier": "aws",
+    "commit": "5af467b9",
+    "date": "2026-12-19",
+    "message": "AssertionError: {\"message\":\"Not Found\"}: expected 404 to be 200 // Object.is equality"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > refuses a 10 MB one-request upload as too large, with an error that names the cloud's limit (BYTES-038)": {
     "status": "failing",
     "expected": true,

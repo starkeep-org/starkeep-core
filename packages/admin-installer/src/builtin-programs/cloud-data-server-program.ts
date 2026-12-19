@@ -73,6 +73,7 @@ import {
   LADDER_TAG_COMPLETE,
   COMMON_DATA_KEY_PREFIX,
   TICKET_KEY_LABEL,
+  PUSH_TICKET_ROUTE,
 } from "@starkeep/protocol-primitives";
 
 // ---------------------------------------------------------------------------
@@ -1023,6 +1024,7 @@ export function buildCloudDataServerProgram(
     //   - ANY     /apps/{appId}/data/{proxy+}
     //   - ANY     /apps/{appId}/files/{proxy+}
     //   - ANY     /apps/{appId}/sync/{proxy+}
+    //   - POST    /apps/{appId}/push/ticket (only with notices, STA-353)
     //
     // These routes claim the reserved data-plane sub-namespaces on the shared
     // gateway. APIGW v2 picks the most-specific match, so an app's own
@@ -1457,6 +1459,17 @@ export function buildCloudDataServerProgram(
       routeKey: `GET /apps/{appId}${DEPLOYMENT_SETTINGS_ROUTE}`,
       target: pulumi.interpolate`integrations/${integration.id}`,
     });
+
+    // A device's notice ticket (STA-353). The handler admits the caller
+    // through its branch's own checks. Only a deployment with notices has
+    // the route; elsewhere the gateway answers 404 without invoking lambda.
+    if (ctx.push) {
+      new aws.apigatewayv2.Route("route-push-ticket", {
+        apiId: api.id,
+        routeKey: `POST /apps/{appId}${PUSH_TICKET_ROUTE}`,
+        target: pulumi.interpolate`integrations/${integration.id}`,
+      });
+    }
 
     // Reserved data-plane sub-namespaces. {appId} is a path variable purely
     // for APIGW route specificity — the handler parses appId from rawPath
