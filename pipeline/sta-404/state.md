@@ -6,12 +6,12 @@
 - Ticket: STA-404, STA-405
 - Size: tiny (fast track, two defects batched)
 - Order: 2
-- Step: 4 done (fast track, `fast-track.md`; runs in `tiers.md`)
-- Next: 5 First review
+- Step: 5 done (review in `review-1.md`; one comment fix 941361ca; the review changed no logic, so the fast track skips step 6)
+- Next: 7 Test tiers and PR
 - Blocked by: none (#294 and #295 merged; the branch rebased onto main c0fd93e2)
 - PR: —
 - IDs: 390…399, F150…159, A150…159, Q136…140
-- Updated: 2026-12-19 13:27
+- Updated: 2026-12-19 13:33
 
 ## Request
 
