@@ -103,3 +103,11 @@
 - Choice: apply option 1 now (commit 5fce66d6). F181 is Merge-safe, so the change may merge before the answer, and the step-4 brief said to build the recommendation. Waiting would leave Drive serving pages and drawings inline under the sandbox, which the recommendation calls the worse experience, and would hold the fast track open for a choice that costs one small commit to reverse. Review 1 (finding 4) found the departure from `fast-track.md` without an entry, so step 6 logged this entry and updated `fast-track.md` in sections "Requirements" (item 11), "Owner questions", "Design", "Test plan" and "Steps" (item 6).
 - Cost to reverse: low; on option 2, revert the download branch in `apps/drive/src/routes/record-file.ts` and `savesAsDownload`, and rewrite DRIVE-036 and its test.
 - Tags: drive, process
+
+### STA-424 · step 6 · 2026-12-18 — One agent ran reviews 2 and 3
+
+- Question: Who reviews Reviewer B's commits, when the step-6 brief gives both the design finding and the step-6 reviews to one agent and step agents cannot start subagents?
+- Alternatives: stop after review 2 and leave review 3 to a fresh agent; run review 3 in the same agent on Reviewer B's commits only.
+- Choice: the same agent ran review 3, because the brief named the step-6 reviews, Reviewer B's commits change only a test name, scenario marks and a guide paragraph, and review 3 still found and fixed one inaccuracy. The coordinator may order a fresh review of commits b2230299, 0ce6c38c and 742cc96f if it judges the arrangement too thin; none of the three changes product code.
+- Cost to reverse: low; a fresh review covers three small commits.
+- Tags: process, review
