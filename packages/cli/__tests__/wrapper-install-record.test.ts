@@ -176,6 +176,23 @@ describe("the wrapper on a checkout that changed since its last install", () => 
     expect(run.stdout).toContain("pending=true");
   });
 
+  it("neither warns nor installs under --no-install, whatever the record says (STA-404)", () => {
+    for (const commit of ["0".repeat(40), undefined]) {
+      for (const args of [["status"], ["update", "--all"]]) {
+        const c = standInCheckout();
+        if (commit) record(c.root, commit);
+        const run = runWrapper(c, ...args, "--no-install");
+        const label = `${commit ? "stale" : "no record"}, ${args.join(" ")}:\n${run.stderr}`;
+        expect(run.status, label).toBe(0);
+        expect(run.stderr, label).not.toContain(warning);
+        expect(run.stderr, label).not.toContain("since its last install");
+        expect(pnpmCalls(c), label).toBe("");
+        expect(run.stdout, label).toContain("installed=false");
+        expect(run.stdout, label).toContain("pending=false");
+      }
+    }
+  });
+
   it("leaves other commands alone on a checkout with no record", () => {
     const c = standInCheckout();
     const run = runWrapper(c, "status");

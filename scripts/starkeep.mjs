@@ -17,7 +17,8 @@
  *    --platform` and `update --all` get no warning: before the CLI starts,
  *    the wrapper installs a changed checkout, or one with no record of its
  *    last install, and leaves the restart-pending marker that the update
- *    acts on. The CLI then never starts on an old install.
+ *    acts on. The CLI then never starts on an old install. The wrapper's own
+ *    flag `--no-install` skips both the install and the warning.
  * 4. Runs the CLI under tsx, in the person's own folder.
  *
  * pnpm runs a root script from the checkout root and records the person's
@@ -202,8 +203,9 @@ function main() {
     recordInstall();
     return;
   }
-  // `--no-install` is the wrapper's own flag: skip the install `setup` runs,
-  // for a checkout the caller knows is installed, such as in tests.
+  // `--no-install` is the wrapper's own flag: for a checkout the caller knows
+  // is installed, such as in tests, skip both the install and the stale-build
+  // warning, so the run neither changes the checkout nor depends on its record.
   const skipInstall = process.argv.includes("--no-install");
   // `--install-first` is the wrapper's own flag too: always install first.
   // `starkeep update --platform` passes it when it reruns itself after
@@ -234,7 +236,7 @@ function main() {
       install();
       // The data server and Drive still run the code from before the pull.
       markRestartPending();
-    } else if (state === "stale" && !wantsJson) {
+    } else if (state === "stale" && !wantsJson && !skipInstall) {
       process.stderr.write(
         "Warning: the checkout changed since the last install, so the built packages may be stale.\n" +
           `Run \`pnpm install\` in ${ROOT} to install and rebuild.\n`,
