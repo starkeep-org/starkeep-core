@@ -2769,6 +2769,12 @@
     "commit": "f0ab2636",
     "date": "2026-12-10"
   },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > Part B: common-data file responses carry nosniff, and a sandbox on every type but video (SHARED-440, SHARED-441, SHARED-442)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "d41e3a84",
+    "date": "2026-12-18"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > a browser registers an offline-copy key for probe and syncs both channels with it (STA-95)": {
     "status": "passing",
     "tier": "aws",
