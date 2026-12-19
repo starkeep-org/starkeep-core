@@ -89,6 +89,28 @@ export function summarizeDurations(durations: readonly InvocationDuration[]): Du
   return { "s3-availability": of("s3-availability"), "sync-exchange": of("sync-exchange") };
 }
 
+/**
+ * The S3 invocations per alias that S3 invoked, from the `qualifier` of each
+ * `s3-availability` line: `notices` for a landed object on a deployment with
+ * notices, `unqualified` for an event that invoked the function itself.
+ */
+export function s3InvocationsByQualifier(messages: readonly string[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const message of messages) {
+    if (!PREFIXED_RE.test(message) || !message.includes('"event":"s3-availability"')) continue;
+    const body = message.slice(message.indexOf("{"));
+    let qualifier: unknown = null;
+    try {
+      qualifier = (JSON.parse(body) as { qualifier?: unknown }).qualifier ?? null;
+    } catch {
+      continue;
+    }
+    const key = typeof qualifier === "string" ? qualifier : "unqualified";
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
+}
+
 /** Every log message of `logGroup` between the two times that may pair a REPORT with a kind. */
 export function readInvocationMessages(
   client: CloudWatchLogsClient,
