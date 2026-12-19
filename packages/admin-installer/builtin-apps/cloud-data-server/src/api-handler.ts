@@ -99,6 +99,8 @@ import {
   COMMON_DATA_KEY_PREFIX,
   SYNC_VERSION_HEADER,
   isSyncClientRequest,
+  fileUrlLifetime,
+  FILE_URL_MAX_LIFETIME_SECONDS,
 } from "@starkeep/protocol-primitives";
 import type {
   Category,
@@ -2708,7 +2710,7 @@ async function signCandidatesForPage(
  * cache efficiency and saves a client re-listing records just to refresh links
  * while a user scrolls.
  */
-const VARIANT_URL_TTL_SECONDS = 6 * 60 * 60;
+const VARIANT_URL_TTL_SECONDS = FILE_URL_MAX_LIFETIME_SECONDS;
 
 /**
  * Run one common-plane query and return its page.
@@ -5991,10 +5993,9 @@ async function handleEvent(
       // key-pair signatures don't die with the STS session, so the historical
       // STS clamp doesn't apply. The (defensive) S3-presign fallback for any
       // non-common-data key still clamps, since those URLs do die with the session.
-      const requestedExpiresIn =
-        typeof body.expiresIn === "number" && Number.isFinite(body.expiresIn) && body.expiresIn > 0
-          ? body.expiresIn
-          : 3600;
+      // A file link works for anyone who holds it, so its lifetime is clamped
+      // to between a minute and six hours (SHARED-443).
+      const requestedExpiresIn = fileUrlLifetime(body.expiresIn);
       const result = await db.query({
         filters: [
           { field: "id", operator: "in", value: ids },
@@ -6294,10 +6295,7 @@ async function handleEvent(
         DEFAULT_AVAILABILITY;
       const refusal = archivedReadRefusal(availability);
       if (refusal) return ok(refusal.body, refusal.status);
-      const expiresIn = Math.min(
-        Math.max(parseInt(query["expiresIn"] ?? "3600", 10) || 3600, 60),
-        VARIANT_URL_TTL_SECONDS,
-      );
+      const expiresIn = fileUrlLifetime(query["expiresIn"]);
       const signed = await signCommonDataCloudFrontUrl(
         subject,
         served.objectStorageKey,
@@ -6334,7 +6332,8 @@ async function handleEvent(
         DEFAULT_AVAILABILITY;
       const refusal = archivedReadRefusal(readAvailability);
       if (refusal) return { statusCode: refusal.status, body: JSON.stringify(refusal.body) };
-      const expiresIn = parseInt(query["expiresIn"] ?? "3600", 10);
+      // Clamped to between a minute and six hours (SHARED-443).
+      const expiresIn = fileUrlLifetime(query["expiresIn"]);
       const key = record.objectStorageKey;
       // Common-data bytes → CloudFront signed URL (through the chokepoint); any
       // non-common-data key stays on S3 presign.
