@@ -102,6 +102,8 @@ const fnNamed = (name: string) =>
   ofType("lambda/function:Function").find((r) => r.inputs.name === name);
 const envOf = (fn: CreatedResource | undefined) =>
   (fn?.inputs.environment as { variables: Record<string, string> } | undefined)?.variables ?? {};
+/** The gateway's route keys. */
+const routeKeys = () => ofType("apigatewayv2/route:Route").map((r) => r.inputs.routeKey as string);
 /** The bucket notification's entries that deliver object creation, in order. */
 function createdObjectNotifications(): Array<{ prefix: unknown; suffix: unknown }> {
   const notifications = ofType("s3/bucketNotification:BucketNotification");
@@ -288,6 +290,13 @@ describe("the cloud data server program with the push capability", () => {
     }
   });
 
+  it("routes a device's ticket request through the gateway to the broker (ACCESS-411)", async () => {
+    // Without the route, the gateway answers 404 itself and no device ever
+    // connects (tier 3 on sktest95, 2026-12-19).
+    await build(true);
+    expect(routeKeys()).toContain("POST /apps/{appId}/push/ticket");
+  });
+
   it("forwards a shorter ticket life only when the installer process sets one", async () => {
     process.env.STARKEEP_PUSH_TICKET_SECONDS = "360";
     await build(true);
@@ -309,6 +318,7 @@ describe("the cloud data server program without the push capability (SYNC-408)",
     ).toEqual([]);
     expect(calls).not.toContain("aws:iot/getEndpoint:getEndpoint");
     expect(ofType("lambda/alias:Alias")).toEqual([]);
+    expect(routeKeys()).not.toContain("POST /apps/{appId}/push/ticket");
     const broker = envOf(fnNamed("starkeep-app-cloud-data-server-api"));
     expect(Object.keys(broker).filter((k) => k.startsWith("STARKEEP_PUSH_"))).toEqual([]);
     // Object creation reaches the broker only for the inventory report.
