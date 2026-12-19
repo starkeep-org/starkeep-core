@@ -503,8 +503,6 @@ Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a d
   # Intent: unclear Q26
   # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)"
   # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-181
-  # Fails with: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)": page.html: expected 'inline; filename="page.html"; filename*=UTF-8\'\'page.html' to match /^attachment;.*filename="page\.html"/; drawing.svg: the same with 'inline; filename="drawing.svg"…'
-  # Defect: STA-181. Drive serves both files with "Content-Disposition: inline" under their own types, so the browser opens them on Drive's address.
   Given the member's library holds "page.html" and "drawing.svg" on this computer
   When the member presses either name in Drive's Name column
   Then the browser saves the file under its own name instead of opening it

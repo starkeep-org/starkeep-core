@@ -53,6 +53,18 @@ export function httpContentType(type: string | undefined, advisoryMime: string |
     : "application/octet-stream";
 }
 
+/** The media types of a web page or a drawing, whose bytes can carry script. */
+const DOWNLOADED_CONTENT_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml"]);
+
+/**
+ * Whether Drive makes the browser save a file of this content type instead of
+ * opening it: a web page or a drawing, which would show without its script
+ * under the sandbox and often look broken (DRIVE-036, F181's recommendation).
+ */
+export function savesAsDownload(contentType: string): boolean {
+  return DOWNLOADED_CONTENT_TYPES.has(contentType.split(";")[0]!.trim().toLowerCase());
+}
+
 export type SyncStatus = "local-only" | "synced" | "modified-locally" | "cloud-only";
 
 /** The minimal slice of a Drive row the link helpers need. */
