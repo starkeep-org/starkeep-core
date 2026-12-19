@@ -95,3 +95,11 @@
 - Choice: the second, for a page, a drawing, a video and a photo, each created in the cloud through the cloud's own upload route. The step also shows whether S3 serves each file under the type its uploader sent, which the video's exemption relies on.
 - Cost to reverse: low; one journey step.
 - Tags: tests, cloud
+
+### STA-424 · step 4 · 2026-12-18 — Drive downloads before F181's answer
+
+- Question: Does `fast-track.md` step 6 wait for the owner's answer to F181, as the fast track said, or apply F181's recommendation (option 1, downloads) now?
+- Alternatives: leave DRIVE-036 failing under its `it.fails` marker until the owner answers; apply option 1 now and revert it on a different answer.
+- Choice: apply option 1 now (commit 5fce66d6). F181 is Merge-safe, so the change may merge before the answer, and the step-4 brief said to build the recommendation. Waiting would leave Drive serving pages and drawings inline under the sandbox, which the recommendation calls the worse experience, and would hold the fast track open for a choice that costs one small commit to reverse. Review 1 (finding 4) found the departure from `fast-track.md` without an entry, so step 6 logged this entry and updated `fast-track.md` in sections "Requirements" (item 11), "Owner questions", "Design", "Test plan" and "Steps" (item 6).
+- Cost to reverse: low; on option 2, revert the download branch in `apps/drive/src/routes/record-file.ts` and `savesAsDownload`, and rewrite DRIVE-036 and its test.
+- Tags: drive, process
