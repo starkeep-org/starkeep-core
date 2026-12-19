@@ -36,6 +36,7 @@ import {
   sitePathsFunctionCode,
 } from "../src/builtin-programs/edge-functions";
 import { SITE_HEADERS_FUNCTION_CODE } from "../src/builtin-programs/site-headers-function";
+import { COMMON_DATA_HEADERS_FUNCTION_CODE } from "../src/builtin-programs/common-data-headers-function";
 import { SITE_PATHS_FUNCTION_CODE } from "../src/builtin-programs/site-paths-function";
 import { awaitsInArguments } from "./helpers/cf-function";
 
@@ -370,6 +371,7 @@ describe("every CloudFront function", () => {
         "app-asset-host",
         "main-address-only",
         "common-data-file-path",
+        "common-data-headers",
         "site-paths",
         "site-headers",
       ]),
@@ -441,10 +443,11 @@ describe("common-data/* — Part B signed common-data bytes", () => {
     expect(params.cookiesConfig.cookieBehavior).toBe("none");
   });
 
-  it("runs the shard-inserting function on viewer request, and nothing else", () => {
+  it("runs the shard-inserting function on viewer request, and only the headers function after it", () => {
     // CloudFront checks the signature against the viewer's URI before a
     // viewer-request function runs, so the rewrite cannot widen what a
-    // signature reaches. Any other stage would need a new argument (STA-118).
+    // signature reaches. Any other request stage would need a new argument
+    // (STA-118). The viewer-response function only adds headers (SHARED-441).
     const behavior = behaviorFor("common-data/*") as CacheBehavior & {
       functionAssociations?: Array<{ eventType: string; functionArn: string }>;
     };
@@ -454,7 +457,26 @@ describe("common-data/* — Part B signed common-data bytes", () => {
     expect(fn?.inputs.code).toBe(commonDataFilePathFunctionCode({ ownAddressDomain: "" }));
     expect(behavior.functionAssociations).toEqual([
       { eventType: "viewer-request", functionArn: "arn:fake:common-data-file-path" },
+      { eventType: "viewer-response", functionArn: "arn:fake:common-data-headers" },
     ]);
+  });
+
+  it("sends nosniff and a sandbox on every file but video and audio, through the headers function (SHARED-441, SHARED-442)", () => {
+    const fn = created.find(
+      (r) => r.type.endsWith("cloudfront/function:Function") && r.name === "common-data-headers",
+    );
+    expect(fn?.inputs.name).toBe("starkeep-common-data-headers");
+    expect(fn?.inputs.runtime).toBe("cloudfront-js-2.0");
+    expect(fn?.inputs.code).toBe(COMMON_DATA_HEADERS_FUNCTION_CODE);
+    const others = [defaultBehavior, ...orderedBehaviors].filter(
+      (b) => b.pathPattern !== "common-data/*",
+    ) as Array<CacheBehavior & { functionAssociations?: Array<{ functionArn: string }> }>;
+    for (const b of others) {
+      expect(
+        (b.functionAssociations ?? []).map((a) => a.functionArn),
+        b.pathPattern ?? "default",
+      ).not.toContain("arn:fake:common-data-headers");
+    }
   });
 
   it("is the only behavior that runs the shard-inserting function", () => {

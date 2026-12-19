@@ -452,7 +452,7 @@ else
     echo "  DSQL cluster : $(describe_cluster "$STATE" "$CID" "$OWNER" "$PROTECTED")"
   done <<< "$CLUSTERS"
 fi
-echo "  CloudFront   : distribution $(list_or_none "$DIST_IDS"), with its OAC, cache policies, public key, key group, viewer-request functions, and the old own-address store of a stack whose last update predates STA-409"
+echo "  CloudFront   : distribution $(list_or_none "$DIST_IDS"), with its OAC, cache policies, public key, key group, viewer-request and viewer-response functions, and the old own-address store of a stack whose last update predates STA-409"
 echo "  Certificates : $(list_or_none "$CERT_ARNS") (us-east-1), and a Route53-zone domain's records, its wildcard record included"
 echo "  Signing key  : SSM /${STACK_PREFIX}/app-creds/_cloudfront-signing"
 echo "  Delegation   : SSM /${STACK_PREFIX}/app-creds/_delegation-signing"
@@ -648,7 +648,8 @@ fi
 # The platform CloudFront distribution and its URL-signing material: the
 # distribution itself, the S3-origin OAC, the common-data-files and public-shares
 # cache policies, the RSA public key + key group, the signed-out-redirect,
-# common-data-file-path, site-paths and site-headers functions, and a custom domain
+# common-data-file-path, common-data-headers, site-paths and site-headers
+# functions, and a custom domain
 # the stack owned. Deleting a distribution requires disable →
 # wait-until-Deployed → delete, which is slow (~5–15 min). A failure here does
 # not abort the wider teardown: it is recorded, the later steps still run, and
@@ -701,6 +702,8 @@ CACHE_NAMES = [
 REDIRECT_FN_NAME = f"{prefix}-signed-out-redirect"
 # MUST match the function name in cloud-data-server-program.ts.
 FILE_PATH_FN_NAME = f"{prefix}-common-data-file-path"
+# The viewer-response function on the same behavior (STA-424).
+FILE_HEADERS_FN_NAME = f"{prefix}-common-data-headers"
 OLD_FILE_PATH_FN_NAME = f"{prefix}-shared-file-path"
 # The functions on the /sites/* behavior.
 SITE_PATHS_FN_NAME = f"{prefix}-site-paths"
@@ -888,6 +891,7 @@ store_arns = set()
 for fn_name in (
     REDIRECT_FN_NAME,
     FILE_PATH_FN_NAME,
+    FILE_HEADERS_FN_NAME,
     OLD_FILE_PATH_FN_NAME,
     SITE_PATHS_FN_NAME,
     SITE_HEADERS_FN_NAME,

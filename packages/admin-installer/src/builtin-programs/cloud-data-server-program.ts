@@ -36,6 +36,7 @@ import {
   sitePathsFunctionCode,
 } from "./edge-functions";
 import { SITE_HEADERS_FUNCTION_CODE } from "./site-headers-function";
+import { COMMON_DATA_HEADERS_FUNCTION_CODE } from "./common-data-headers-function";
 import { buildAddressMap, nowInSeconds } from "../edge-address-map";
 import type { OwnAddressRow } from "../registry";
 import * as pulumi from "@pulumi/pulumi";
@@ -1467,6 +1468,17 @@ export function buildCloudDataServerProgram(
       publish: true,
       code: commonDataFilePathFunctionCode(edgeOpts),
     });
+    // Viewer-response headers for common-data file URLs: nosniff, and a
+    // sandbox on every type but video and audio, so no stored page or drawing
+    // runs script on the main address (STA-424). See
+    // common-data-headers-function.ts. Teardown deletes it by name.
+    const commonDataHeaders = new aws.cloudfront.Function("common-data-headers", {
+      name: `${ctx.stackPrefix}-common-data-headers`,
+      runtime: "cloudfront-js-2.0",
+      comment: "Keeps a common data file's script from running on the main address.",
+      publish: true,
+      code: COMMON_DATA_HEADERS_FUNCTION_CODE,
+    });
 
     // Public sites: maps /sites/<appId>/<path> to the site's object in the
     // app assets bucket, and refuses every own address (CLOUD-RUN-078). See
@@ -1806,6 +1818,7 @@ export function buildCloudDataServerProgram(
           compress: true,
           functionAssociations: [
             { eventType: "viewer-request", functionArn: commonDataFilePath.arn },
+            { eventType: "viewer-response", functionArn: commonDataHeaders.arn },
           ],
         },
         {
