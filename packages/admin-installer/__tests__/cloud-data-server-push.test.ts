@@ -243,6 +243,51 @@ describe("the cloud data server program with the push capability", () => {
     ]);
   });
 
+  it("drops a landed object's event that throttling holds, with no retry and after a minute at most", async () => {
+    // A lost bytes notice costs a delay, which the next catch-up heals (R12,
+    // owner question A171); a retried one competes with members' requests.
+    await build(true);
+    const aliases = ofType("lambda/alias:Alias");
+    expect(aliases).toHaveLength(1);
+    const alias = aliases[0]!;
+    expect(alias.inputs).toMatchObject({
+      name: "notices",
+      functionName: "starkeep-app-cloud-data-server-api",
+      functionVersion: "$LATEST",
+    });
+    const configs = ofType("lambda/functionEventInvokeConfig:FunctionEventInvokeConfig").filter(
+      (r) => r.inputs.functionName === "starkeep-app-cloud-data-server-api",
+    );
+    expect(configs.map((r) => r.inputs)).toEqual([
+      {
+        functionName: "starkeep-app-cloud-data-server-api",
+        qualifier: "notices",
+        maximumRetryAttempts: 0,
+        maximumEventAgeInSeconds: 60,
+      },
+    ]);
+    const s3Permissions = ofType("lambda/permission:Permission").filter(
+      (r) => r.inputs.principal === "s3.amazonaws.com",
+    );
+    expect(s3Permissions.map((r) => r.inputs.qualifier ?? null).sort()).toEqual(["notices", null]);
+    // Only the landed objects go through the alias. The availability events
+    // and the inventory report keep the function's default retries.
+    const notification = ofType("s3/bucketNotification:BucketNotification")[0]!;
+    const entries = notification.inputs.lambdaFunctions as Array<{
+      lambdaFunctionArn: string;
+      filterPrefix?: string;
+      events: string[];
+    }>;
+    for (const entry of entries) {
+      const landed =
+        entry.events.includes("s3:ObjectCreated:*") &&
+        (entry.filterPrefix === "common-data/" || entry.filterPrefix === "apps/");
+      expect(entry.lambdaFunctionArn, entry.filterPrefix).toBe(
+        landed ? "arn:fake:notices-alias" : "arn:fake:api",
+      );
+    }
+  });
+
   it("forwards a shorter ticket life only when the installer process sets one", async () => {
     process.env.STARKEEP_PUSH_TICKET_SECONDS = "360";
     await build(true);
@@ -263,6 +308,7 @@ describe("the cloud data server program without the push capability (SYNC-408)",
       ),
     ).toEqual([]);
     expect(calls).not.toContain("aws:iot/getEndpoint:getEndpoint");
+    expect(ofType("lambda/alias:Alias")).toEqual([]);
     const broker = envOf(fnNamed("starkeep-app-cloud-data-server-api"));
     expect(Object.keys(broker).filter((k) => k.startsWith("STARKEEP_PUSH_"))).toEqual([]);
     // Object creation reaches the broker only for the inventory report.

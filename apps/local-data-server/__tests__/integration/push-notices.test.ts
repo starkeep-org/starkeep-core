@@ -258,6 +258,31 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     expect(attempts()).toBe(settled);
   }, 60_000);
 
+  it("holds the drains of a burst of bytes notices, and fetches once the burst's gap ends (SYNC-423)", async () => {
+    await sleep(8_000);
+    cloud.clearExchangeLog();
+    await cloud.publishNotice("starkeep-drive", "bytes");
+    await eventually(() => expect(driveExchanges(cloud).length).toBeGreaterThanOrEqual(1), {
+      timeoutMs: 3_000,
+      intervalMs: 100,
+    });
+    await sleep(800);
+    const afterFirst = driveExchanges(cloud).length;
+    // Five more bytes notices a second apart, as the cloud's throttle sends
+    // them during an import: the computer drains none of them at once.
+    for (let i = 0; i < 5; i += 1) {
+      await sleep(1_000);
+      await cloud.publishNotice("starkeep-drive", "bytes");
+    }
+    await sleep(500);
+    expect(driveExchanges(cloud).length).toBe(afterFirst);
+    // The held drain comes ten seconds after the first one.
+    await eventually(() => expect(driveExchanges(cloud).length).toBeGreaterThan(afterFirst), {
+      timeoutMs: 8_000,
+      intervalMs: 250,
+    });
+  }, 40_000);
+
   it("resumes on its timer once an older cloud updates, without a notice (SYNC-076)", async () => {
     cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION - 1;
     try {

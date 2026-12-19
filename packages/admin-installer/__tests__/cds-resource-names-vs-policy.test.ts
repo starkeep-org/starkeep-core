@@ -233,6 +233,7 @@ describe("cloud-data-server resource names sit inside the policies that govern t
       "lambda/functionEventInvokeConfig:FunctionEventInvokeConfig":
         "lambda:PutFunctionEventInvokeConfig",
       "iot/authorizer:Authorizer": "iot:CreateAuthorizer",
+      "lambda/alias:Alias": "lambda:CreateAlias",
     };
     const policy = parse(buildTempInstallCloudDataServerPolicy(STACK_PREFIX, ACCOUNT_ID, REGION));
     // Patterns count: the policy grants some verbs as `cloudfront:*Function`.

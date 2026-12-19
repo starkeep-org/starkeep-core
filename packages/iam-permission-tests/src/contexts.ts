@@ -834,6 +834,24 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           resource: `arn:aws:logs:${region}:${accountId}:log-group:/aws/lambda/${stackPrefix}-app-cloud-data-server-pushauth`,
           why: "Creates the notice authorizer's log group.",
         },
+        // Landed objects' S3 events invoke the broker through its alias
+        // `notices`, whose invoke config drops a throttled event (A171).
+        ...[
+          "lambda:CreateAlias",
+          "lambda:GetAlias",
+          "lambda:UpdateAlias",
+          "lambda:DeleteAlias",
+          "lambda:PutFunctionEventInvokeConfig",
+          "lambda:UpdateFunctionEventInvokeConfig",
+          "lambda:GetFunctionEventInvokeConfig",
+          "lambda:DeleteFunctionEventInvokeConfig",
+          "lambda:AddPermission",
+          "lambda:GetPolicy",
+        ].map((action) => ({
+          action,
+          resource: `arn:aws:lambda:${region}:${accountId}:function:${stackPrefix}-app-cloud-data-server-api:notices`,
+          why: "Creates the broker's alias for landed objects, its invoke config and S3's permission to invoke it.",
+        })),
         {
           action: "lambda:PutFunctionConcurrency",
           resource: `arn:aws:lambda:${region}:${accountId}:function:${stackPrefix}-app-cloud-data-server-api`,
