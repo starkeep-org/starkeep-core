@@ -4067,7 +4067,7 @@ Scenario Outline: [CLOUD-SETUP-372] A cloud operator whose cloud test run fails 
   # Intent: confirmed
   # Test: e2e-aws/src/run-outcome.unit.test.ts › "the teardown decision of a cloud suite with a known failure > a run whose only failures are expected tears down as the teardown setting says (CLOUD-SETUP-372)"
   # Test: e2e-aws/src/run-outcome.unit.test.ts › "the teardown decision of a cloud suite with a known failure > every cloud suite that tears down judges its steps with trackRunOutcome (CLOUD-SETUP-372)"
-  # Result: passing since 2026-12-15 (unit, 7950dd1d)
+  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Coverage: partial. The tests check which teardown script the suites' shared decision picks, and that each suite that tears down uses it; no unit test runs a teardown script or reads a suite's printed advice.
   # Note: A step marked as a known failure is an `it.fails` step in Vitest. A green run of 48 minutes once kept its stack up because the suite counted two such steps as failures, and the cleanup took ten minutes by hand. This scenario keeps that case as a regression check of the suites' own teardown decision.
   Given STARKEEP_AWS_TEARDOWN is <setting>
@@ -4089,7 +4089,7 @@ Scenario Outline: [CLOUD-SETUP-372] A cloud operator whose cloud test run fails 
 Scenario: [CLOUD-SETUP-373] A cloud operator puts a test stack on release 1 for the upgrade suite without running release 1's whole journey
   # Intent: confirmed
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > puts a disposable stack on release 1 with release 1's own code and says it is ready (CLOUD-SETUP-373)"
-  # Result: passing since 2026-12-15 (unit, 8772b65b)
+  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Coverage: partial. The unit test drives the preparation with fakes for release 1's code and for AWS. Only a cloud run shows release 1's code on a real stack, and the upgrade suite's first step passing after it.
   # Note: The upgrade suite (`e2e-aws/src/common-data-upgrade.test.ts`) needs a stack that release 1's own code set up. Release 1's whole journey takes about half an hour, and a late failure in it leaves unclear whether the stack can still serve the upgrade. The upgrade suite already continues a stopped run on the same stack, so the preparation adds no second way to continue.
   Given STARKEEP_AWS_RELEASE_1_DIR names an installed and built checkout of release 1
@@ -4111,7 +4111,7 @@ Scenario: [CLOUD-SETUP-374] A cloud operator whose stack cannot serve the upgrad
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > names the condition that still fails after the installs, and leaves the stack up (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > installs nothing over a later bootstrap stack whose saved configuration was lost (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > hands a bootstrap stack whose create failed half way to release 1's bootstrap, which names its state and the teardown (CLOUD-SETUP-374)"
-  # Result: passing since 2026-12-15 (unit, 67c122e0)
+  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Coverage: partial. The unit tests drive the preparation with fakes for the cloud's answers. Only a cloud run on a stack that a later release upgraded shows the real reads.
   Given STARKEEP_AWS_RELEASE_1_DIR names an installed and built checkout of release 1
   And the disposable test stack holds a cloud that a later release has already upgraded

@@ -298,3 +298,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-16 | c4c7371a | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose -- --workers=2` | yes | 45/0/0 |
 | 2026-12-16 | c4c7371a | example-app-unit | `pnpm --dir example-app test` | yes | 230/0/0 |
 | 2026-12-16 | c4c7371a | example-app-e2e | `STARKEEP_CORE_DIR=<this checkout> pnpm --dir example-app run test:e2e` | yes | 30/0/11 |
+| 2026-12-19 | 7546ccda | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=all pnpm turbo run test:aws --continue` | yes | 233/0/30 |
