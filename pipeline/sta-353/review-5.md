@@ -29,8 +29,8 @@ Reviewer E reviewed the two product-code fixes that step 7's test tiers found: 3
 
 ## Reachability
 
-| Capability | Where it lives | Least-authenticated reachable caller |
-| --- | --- | --- |
+| Capability                                                                        | Where it lives                                                                                   | Least-authenticated reachable caller                                                                                                                                   |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Issues a notice ticket through the gateway route `POST /apps/{appId}/push/ticket` | `cloud-data-server-program.ts` (`route-push-ticket`), then the ticket branch of `api-handler.ts` | unchanged from `review-1.md`, section "Reachability": a holder of a member's device, mobile or browser credential; an anonymous caller reaches the Lambda and gets 403 |
 
 The route adds an entry to the gateway, not a new credential. Before 892b9816 the gateway answered 404 itself, so the earlier tables described the intended reach, which the route now makes real.
@@ -59,11 +59,11 @@ No concerns. Each commit fixes the failure its tier showed, at the layer that ow
 
 The scratch script measured the longest custom domain that fits, in region us-east-2:
 
-| Stack prefix | Longest single domain, main | Longest single domain, branch | Longest attached domain beside an 18-character new one, main | Same, branch |
-| --- | --- | --- | --- | --- |
-| 2 characters | 253 | 253 | 253 | 253 |
-| 8 characters (`starkeep`, the default) | 253 | 253 | 253 | 238 |
-| 16 characters (the maximum) | 245 | 188 | 221 | 164 |
+| Stack prefix                           | Longest single domain, main | Longest single domain, branch | Longest attached domain beside an 18-character new one, main | Same, branch |
+| -------------------------------------- | --------------------------- | ----------------------------- | ------------------------------------------------------------ | ------------ |
+| 2 characters                           | 253                         | 253                           | 253                                                          | 253          |
+| 8 characters (`starkeep`, the default) | 253                         | 253                           | 253                                                          | 238          |
+| 16 characters (the maximum)            | 245                         | 188                           | 221                                                          | 164          |
 
 On the branch, the longest single domain is 253 up to a 9-character prefix, then 244, 234, 225, 216, 206, 197 and 188 for prefixes of 10 to 16 characters. Region ap-southeast-2 lowers each figure by 5.
 
