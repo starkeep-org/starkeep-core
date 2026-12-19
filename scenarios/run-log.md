@@ -259,3 +259,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-18 | ee4a0849 | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose` | yes | 51/0/0 |
 | 2026-12-18 | ee4a0849 | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose -- tests/file-links.spec.ts` | yes | 5/0/0 |
 | 2026-12-18 | ee4a0849 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer -- --maxWorkers=1 -t 'retries a throttled role listing\|succeeds against an account that holds nothing\|CLOUD-SETUP-246\|CLOUD-SETUP-247' __tests__/teardown-bootstrap-script.test.ts` | yes | 5/0/32 |
+| 2026-12-18 | e4296675 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer -- --maxWorkers=2 __tests__/teardown-cloud-data-server-script.test.ts` | yes | 29/0/0 |
