@@ -7,6 +7,7 @@
  * shows up in the cloud's exchange log at once.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
 import {
   startFakeCloud,
   startFakeNoticeBroker,
@@ -52,6 +53,11 @@ async function recordIds(app: InstalledApp): Promise<string[]> {
 
 const driveExchanges = (cloud: FakeCloud) =>
   cloud.exchangeLog.filter((e) => e.appId === "starkeep-drive");
+
+async function updateRequired(app: InstalledApp): Promise<string | null> {
+  const res = await app.fetch("/sync/status");
+  return ((await res.json()) as { updateRequired: string | null }).updateRequired;
+}
 
 describe("two computers with change notices", () => {
   let cloud: FakeCloud;
@@ -195,6 +201,54 @@ describe("a computer and a notice of its own change (R3)", () => {
       timeoutMs: 5_000,
     });
   }, 30_000);
+});
+
+describe("a computer whose notice connection holds on fifteen-minute tickets", () => {
+  let cloud: FakeCloud;
+  let broker: FakeNoticeBroker;
+  let only: { server: LocalDataServer; app: InstalledApp };
+
+  beforeAll(async () => {
+    broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
+    cloud = await startFakeCloud();
+    // No renewal's catch-up lands in these tests, so only a notice or a
+    // channel's own timer starts an exchange.
+    cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 900 });
+    only = await computer(cloud, broker);
+    await eventually(() => expect(broker.connectedCount()).toBe(1), { timeoutMs: 30_000 });
+    await sleep(3_500);
+  }, 90_000);
+
+  afterAll(async () => {
+    await only?.server.stop();
+    await cloud?.close();
+    await broker?.close();
+  });
+
+  it("resumes on its timer once an older cloud updates, without a notice (SYNC-076)", async () => {
+    cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION - 1;
+    try {
+      await cloud.publishNotice("starkeep-drive", "rows", "another-node");
+      await eventually(async () => expect(await updateRequired(only.app)).toBe("cloud"), {
+        timeoutMs: 10_000,
+      });
+    } finally {
+      cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION;
+    }
+    cloud.clearExchangeLog();
+    // The closed gate asks the cloud's health once a minute; the channel's
+    // timer, not a notice or a renewal, brings the next exchange.
+    await eventually(() => expect(driveExchanges(cloud).length).toBeGreaterThanOrEqual(1), {
+      timeoutMs: 75_000,
+      intervalMs: 500,
+    });
+    expect(await updateRequired(only.app)).toBeNull();
+    // Open again, the covered channel waits for notices instead of its timer.
+    await sleep(1_500);
+    cloud.clearExchangeLog();
+    await sleep(3_000);
+    expect(driveExchanges(cloud)).toEqual([]);
+  }, 120_000);
 });
 
 describe.each([
