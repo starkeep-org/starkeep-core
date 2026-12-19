@@ -686,7 +686,7 @@ export function buildCloudDataServerProgram(
     // authorizer, which verifies them.
     const pushEnv: Record<string, pulumi.Input<string>> = {};
     if (ctx.push) {
-      const pushAuthName = `${ctx.stackPrefix}-app-cloud-data-server-push-auth`;
+      const pushAuthName = `${ctx.stackPrefix}-app-cloud-data-server-pushauth`;
       const authorizerName = `${ctx.stackPrefix}-push`;
       const ticketKey = pulumi.secret(
         delegationKey.privateKeyPem.apply((pem) =>

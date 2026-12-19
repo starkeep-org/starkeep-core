@@ -16,6 +16,7 @@ import * as pulumi from "@pulumi/pulumi";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildCloudDataServerProgram } from "../src/builtin-programs/cloud-data-server-program";
 import type { CloudDataServerProgramContext } from "../src/builtin-programs/cloud-data-server-program";
+import { buildTempInstallInfraPolicy } from "../src/temp-policies";
 import { unwrapSecrets } from "./pulumi-secrets";
 
 interface CreatedResource {
@@ -132,7 +133,7 @@ afterEach(() => {
 describe("the cloud data server program with the push capability", () => {
   it("builds the authorizer's function on the broker's role and bundle, with its log group", async () => {
     await build(true);
-    const fn = fnNamed("starkeep-app-cloud-data-server-push-auth");
+    const fn = fnNamed("starkeep-app-cloud-data-server-pushauth");
     expect(fn?.inputs).toMatchObject({
       role: "arn:aws:iam::111122223333:role/starkeep-app-cloud-data-server-role",
       handler: "push-authorizer.handler",
@@ -147,8 +148,40 @@ describe("the cloud data server program with the push capability", () => {
       STARKEEP_PUSH_TICKET_KEY: TICKET_KEY,
     });
     expect(ofType("cloudwatch/logGroup:LogGroup").map((r) => r.inputs.name)).toContain(
-      "/aws/lambda/starkeep-app-cloud-data-server-push-auth",
+      "/aws/lambda/starkeep-app-cloud-data-server-pushauth",
     );
+  });
+
+  it("names the authorizer's function outside every third-party app's function pattern", async () => {
+    // A third-party app's install policy reaches `<prefix>-app-<appId>-*`, so
+    // a hyphen after `cloud-data-server-` would put the function, ticket key
+    // included, inside app id `cloud-data-server-<word>`'s reach (review 1,
+    // finding 5; STA-428 guards the app ids).
+    await build(true);
+    const fn = ofType("lambda/function:Function").find(
+      (r) => r.inputs.handler === "push-authorizer.handler",
+    );
+    const name = fn?.inputs.name as string;
+    const suffix = name.slice("starkeep-app-cloud-data-server-".length);
+    expect(name.startsWith("starkeep-app-cloud-data-server-")).toBe(true);
+    const parts = suffix.split("-");
+    for (let n = 1; n <= parts.length; n += 1) {
+      const appId = `cloud-data-server-${parts.slice(0, n).join("-")}`;
+      const policy = JSON.parse(
+        buildTempInstallInfraPolicy("starkeep", appId, "111122223333", "us-east-2"),
+      ) as { Statement: Array<{ Resource: string | string[] }> };
+      const patterns = policy.Statement.flatMap((st) =>
+        Array.isArray(st.Resource) ? st.Resource : [st.Resource],
+      ).filter((r) => r.includes(":function:"));
+      expect(patterns.length, appId).toBeGreaterThan(0);
+      const arn = `arn:aws:lambda:us-east-2:111122223333:function:${name}`;
+      for (const pattern of patterns) {
+        const re = new RegExp(
+          `^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`,
+        );
+        expect(re.test(arn), `${appId} reaches ${name} through ${pattern}`).toBe(false);
+      }
+    }
   });
 
   it("builds the custom authorizer by its prefix, with token signing off and nothing account-wide", async () => {
@@ -175,7 +208,7 @@ describe("the cloud data server program with the push capability", () => {
     );
     expect(permission?.inputs).toMatchObject({
       action: "lambda:InvokeFunction",
-      function: "starkeep-app-cloud-data-server-push-auth",
+      function: "starkeep-app-cloud-data-server-pushauth",
       sourceArn: "arn:fake:starkeep-push",
     });
   });
@@ -192,7 +225,7 @@ describe("the cloud data server program with the push capability", () => {
     expect(broker.STARKEEP_PUSH_TICKET_SECONDS).toBeUndefined();
     for (const fn of ofType("lambda/function:Function")) {
       const name = fn.inputs.name as string;
-      if (name.endsWith("-api") || name.endsWith("-push-auth")) continue;
+      if (name.endsWith("-api") || name.endsWith("-pushauth")) continue;
       expect(
         Object.keys(envOf(fn)).filter((k) => k.startsWith("STARKEEP_PUSH_")),
         name,
@@ -223,7 +256,7 @@ describe("the cloud data server program without the push capability (SYNC-408)",
   it("builds no push resource and gives the broker no notice environment", async () => {
     await build(false);
     expect(created.filter((r) => r.type.startsWith("aws:iot/"))).toEqual([]);
-    expect(fnNamed("starkeep-app-cloud-data-server-push-auth")).toBeUndefined();
+    expect(fnNamed("starkeep-app-cloud-data-server-pushauth")).toBeUndefined();
     expect(
       ofType("lambda/permission:Permission").filter(
         (r) => r.inputs.principal === "iot.amazonaws.com",

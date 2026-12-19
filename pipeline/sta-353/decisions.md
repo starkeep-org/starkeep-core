@@ -180,7 +180,7 @@
 
 - Question: Does the authorizer get its own bundle and role?
 - Alternatives: a separate role, which the foundational boundary's IAM deny forbids the program to create; the broker's role and bundle with a second handler, as the job dispatcher does.
-- Choice: the broker's role and bundle, function `<prefix>-app-cloud-data-server-push-auth`, which the boundary's Lambda and log patterns already cover. The reachability table records that anonymous connects reach it.
+- Choice: the broker's role and bundle, function `<prefix>-app-cloud-data-server-push-auth` (renamed `-pushauth` at step 6, decision "The authorizer's function name has no hyphen after `cloud-data-server-`"), which the boundary's Lambda and log patterns already cover. The reachability table records that anonymous connects reach it.
 - Cost to reverse: medium, a bootstrap change for a new role.
 - Tags: iam, infrastructure
 
@@ -343,3 +343,11 @@
 - Choice: the second. The browser copy keeps its one-minute rounds after a 403 or a 404 and asks again after fifteen minutes or when a tab shows; the phone asks for a ticket only when the settings offer notices. Plan sections "D4. The ticket route", "D11. The browser offline copy (slice B)", "Slice B: browser offline copy" and "Slice C: Photos mobile in starkeep-apps (outline)" carry the change, and slice A's comments and test title no longer claim that an older cloud answers 404.
 - Cost to reverse: low, one branch of the browser copy's discovery in slice B.
 - Tags: sync, device, compatibility
+
+### STA-353 · step 6 · 2026-12-18 — The authorizer's function name has no hyphen after `cloud-data-server-`
+
+- Question: How does this change keep a third-party app out of the notice authorizer's function, when review 1 (finding 5) found that `<prefix>-app-cloud-data-server-push-auth` falls under the install policy's pattern `<prefix>-app-<appId>-*` for app id `cloud-data-server-push`?
+- Alternatives: an install guard that refuses third-party app ids starting with `cloud-data-server-`, which changes which app ids an install accepts and covers the three authorizers on main as well (STA-428); a function name with no hyphen after `cloud-data-server-`; a function outside the `-app-` names, which the foundational boundary's Lambda patterns do not cover.
+- Choice: the name `<prefix>-app-cloud-data-server-pushauth`, which closes this change's instance alone, keeps the boundary's patterns and leaves the guard to STA-428. The teardown script finds the function by its `cloud-data-server-` prefix, so its entry needs no change. The Pulumi logical names stay. `docs/data-roles-and-permissions.md` no longer claims that only the account owner reaches the ticket key: app ids `cloud` and `cloud-data` match every cloud-data-server function by the same pattern, broker included, and the doc names that path and STA-428.
+- Cost to reverse: low, one name in `cloud-data-server-program.ts`, its tests and the IAM contexts; a deployed test stack replaces the function at its next install.
+- Tags: security, naming

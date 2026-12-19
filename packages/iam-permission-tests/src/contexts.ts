@@ -826,12 +826,12 @@ const CONTEXTS: Record<string, ContextBuilder> = {
         },
         ...["lambda:CreateFunction", "lambda:AddPermission", "lambda:GetPolicy"].map((action) => ({
           action,
-          resource: `arn:aws:lambda:${region}:${accountId}:function:${stackPrefix}-app-cloud-data-server-push-auth`,
+          resource: `arn:aws:lambda:${region}:${accountId}:function:${stackPrefix}-app-cloud-data-server-pushauth`,
           why: "Creates the notice authorizer's function and lets IoT Core invoke it.",
         })),
         {
           action: "logs:CreateLogGroup",
-          resource: `arn:aws:logs:${region}:${accountId}:log-group:/aws/lambda/${stackPrefix}-app-cloud-data-server-push-auth`,
+          resource: `arn:aws:logs:${region}:${accountId}:log-group:/aws/lambda/${stackPrefix}-app-cloud-data-server-pushauth`,
           why: "Creates the notice authorizer's log group.",
         },
         {
