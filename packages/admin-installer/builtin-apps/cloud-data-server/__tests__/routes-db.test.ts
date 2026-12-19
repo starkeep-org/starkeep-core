@@ -1243,8 +1243,15 @@ describe("file link lifetimes (SHARED-443)", () => {
 
   /** The expiry, in Unix seconds, that a CloudFront canned-policy URL carries. */
   const expiresOf = (url: string) => Number(new URL(url).searchParams.get("Expires"));
-  const withinSixHours = (url: string) =>
-    expect(expiresOf(url)).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000) + SIX_HOURS);
+  /**
+   * The URL expires six hours after it was signed. The lower bound keeps a
+   * URL with no expiry, which reads as 0, from passing.
+   */
+  const withinSixHours = (url: string) => {
+    const now = Date.now() / 1000;
+    expect(expiresOf(url)).toBeLessThanOrEqual(Math.ceil(now) + SIX_HOURS);
+    expect(expiresOf(url)).toBeGreaterThan(now + SIX_HOURS - 60);
+  };
 
   it("clamps a single file URL asked for two days to six hours (SHARED-443)", async () => {
     setDbFactory(
