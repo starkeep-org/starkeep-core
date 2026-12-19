@@ -431,3 +431,19 @@
 - Choice: allow them. The owner chose option 1 in chat on 2026-12-19, verbatim: "Option 1 for 409 and 410 and this should be clarified in the development skills, file an issue". `requirements.md`, section "Slices", assigns SYNC-409 and SYNC-410 to slice B, and slice B's own merge gate requires their tests. The skills clarification is tracked in amkoller/skills#176.
 - Cost to reverse: low; the scenarios stay unchanged.
 - Tags: process, scenarios
+
+### STA-353 · step 7 · 2026-12-19 — The rebase onto STA-397 changed no patch but the run log's context
+
+- Question: Does the rebase of #302 from 82f66c25 onto c0fd93e2, where STA-397 (#295) merged, change any commit of the branch beyond a mechanical merge, so that the branch needs another review?
+- Alternatives: order a review of the rebased branch; rely on the stable patch IDs and the range-diff of the 63 commits, with the pre-rebase head dc4be1f2.
+- Choice: no review. The rebase replayed all 63 commits without a stop: `scenarios/run-log.md` merged by union, and the marks tool's merge driver merged `scenarios/test-states.json`. These are the only two files that both sides changed. `git patch-id --stable` matches for 60 of the 63 commits. `git range-diff origin/main dc4be1f2 HEAD` marks the other three as changed only in the context lines of `scenarios/run-log.md`, where STA-397's rows now precede the branch's rows: 3ef15c42 ("Issue notice tickets on the device, mobile and browser branches"), c07c4282 ("Record the unit marks of the notice ticket and authorizer tests") and 10fd6a96 ("Send a rows notice for each successful write through /data and /app-data"). No code, test or scenario line changed. `git diff --check origin/main` found no conflict marker, and `test-states.json` and the three changed `package.json` files hold no duplicate key.
+- Cost to reverse: low, one review of the branch.
+- Tags: rebase, review
+
+### STA-353 · step 7 · 2026-12-19 — STA-397's marks tool gets no further tier-3 run
+
+- Question: Does the rebase onto c0fd93e2, which brings STA-397's changes to how the marks tool runs and judges test runs, need another tier-3 run after the green extended run on 9f3577db?
+- Alternatives: rerun tier 3 standard or extended on sktest95 on the rebased head; rely on the green run on 9f3577db and a re-judgement of that run's saved report by the new marks tool.
+- Choice: no further run. STA-397 changes only `scripts/scenario-marks.mjs`, the three `scripts/vitest-marker*.mjs` and `vitest-markers-off*.mjs` helpers, `scenarios/README.md`, its own scenarios and tests, and the test-changes profile; no product package, harness test, installer, bootstrap or teardown script changes. The new reporter adds a status file and records setup errors and markers, and changes no test's behaviour. `node scripts/scenario-marks.mjs aws --reports e2e-aws/.scenario-reports/aws.json --dry-run` on the rebased head judged the saved report of the run on 9f3577db at 198 passed, 0 failed and 30 skipped, the counts of its run-log row, and changed no mark. The tool's only complaint named six test lines of APP-DEV-371 and APP-DEV-375, which STA-398 added after that run's base a346893d, so the run's commit lacked those tests. The previous decision "STA-398's harness changes get no further tier-3 run" already covers them.
+- Cost to reverse: low, one tier-3 run.
+- Tags: tests, tier-3, rebase
