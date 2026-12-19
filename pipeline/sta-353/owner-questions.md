@@ -4,6 +4,8 @@
 
 ## Proceeding on a recommendation
 
+## Answered
+
 ### F170. Does a deployment whose existing custom domain no longer fits beside the notice grants keep updating? — STA-353, Merge-safe
 
 Problem: A cloud operator whose deployment uses a long stack prefix and a long custom domain cannot update, change the domain, clear the domain or uninstall the cloud data server after this change. Every one of those installs names the existing domain, and the notice grants leave too little room for it in the role's inline-policy quota, so the install refuses with "Choose a shorter domain" before it changes anything. In us-east-2, the longest domain that fits alone drops from 245 to 188 characters at the 16-character maximum prefix, and the drop starts at a 10-character prefix (253 to 244). The default prefix `starkeep` keeps the full 253 characters. Decision "The custom domain cap drops to fit the IoT grants" judged new domains only. Evidence: `pipeline/sta-353/review-5.md`, section "Question 3: design and correctness".
@@ -14,9 +16,7 @@ Problem: A cloud operator whose deployment uses a long stack prefix and a long c
 - Recommendation: Option 1, because only a deployment whose domain exceeds the new cap for its prefix is affected (244 characters at a 10-character prefix, 188 at 16), the refusal names the cause before any change, and option 2 or 3 can ship later as one local change.
 - Scope: Merge-safe. Each other option is a change inside the installer's policy builder, with no stored record to migrate.
 
-Answer:
-
-## Answered
+Answer: Option 1 (owner, in chat on 2026-12-19, verbatim: "F170 option 1, and file a ticket to address this limit more generally, it does not need to specify a solution"). The lower cap and the refusal stay. STA-432 tracks the limit in general.
 
 ### A171. Should uploads reach the push broker through a queue? — STA-353, step 5, Provisional
 
