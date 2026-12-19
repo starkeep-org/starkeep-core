@@ -746,8 +746,8 @@
   "apps/admin-web/__tests__/custom-domain-route.test.ts › PUT > refuses a domain whose grants would overflow the role's policy quota": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "c70c5602",
+    "date": "2026-12-19"
   },
   "apps/admin-web/__tests__/custom-domain-route.test.ts › PUT > refuses a name the cloud could not answer on, and writes nothing": {
     "status": "passing",

@@ -2753,7 +2753,7 @@ Scenario: [CLOUD-SETUP-088] A cloud operator who enters a domain in mixed case w
 Scenario: [CLOUD-SETUP-089] A cloud operator who sets up a domain too long for the install's policy quota is told to choose a shorter one
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "PUT > refuses a domain whose grants would overflow the role's policy quota"
-  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Result: passing since 2026-12-19 (unit, c70c5602)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-route.test.ts` › "PUT refuses a domain whose grants would overflow the role's policy quota" (unit, local) checks the refusal that names the earlier domain, and that nothing is saved. No test checks the "is too long" message for a domain that overflows alone, or the message in the section.
   Given the cloud operator opened the Custom Domain section
   When the cloud operator sets up a domain whose install permissions would not fit IAM's inline-policy quota
