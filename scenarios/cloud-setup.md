@@ -3646,7 +3646,7 @@ Scenario: [CLOUD-SETUP-123] A cloud operator sees the teardown retry throttled A
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > retries a throttled call and finishes when the throttling stops"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > retries a throttled role listing and finishes"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > retries an S3 SlowDown while emptying a bucket and finishes"
-  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Result: passing since 2026-12-18 (unit, ee4a0849)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh retries a throttled cluster lookup and finishes" and "teardown-cloud-data-server.sh retries throttled CloudFront and S3 calls and finishes" (unit, against a stubbed AWS CLI); `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh retries a throttled call and finishes when the throttling stops", "teardown-bootstrap.sh retries a throttled role listing and finishes", and "teardown-bootstrap.sh retries an S3 SlowDown while emptying a bucket and finishes" (unit, against a stubbed AWS CLI).
   Given AWS throttles some of the teardown's calls
   When the cloud operator runs the teardown
@@ -3879,7 +3879,7 @@ Scenario: [CLOUD-SETUP-134] A cloud operator who tears down a deployment the acc
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > succeeds against an account that holds nothing of the target"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > reports a pool it cannot delete and exits 1, but treats a missing pool as deleted"
-  # Result: passing since 2026-12-03 (unit, f754629c)
+  # Result: passing since 2026-12-18 (unit, ee4a0849)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh succeeds against an account that holds nothing of the target" and "teardown-bootstrap.sh reports a pool it cannot delete and exits 1, but treats a missing pool as deleted" (unit, against a stubbed AWS CLI). The first test checks only the exit status. The second checks the "not found" line for one pool only.
   Given the account holds no resource of the target deployment
   When the cloud operator runs "scripts/teardown-bootstrap.sh" for it
@@ -3908,7 +3908,7 @@ Scenario: [CLOUD-SETUP-245] A cloud operator who tears down everything keeps the
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > removes the schedule, the backup role and its policy, and keeps the backups until they expire (CLOUD-SETUP-245)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as kept on a dry run, and deletes nothing (CLOUD-SETUP-245)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > keeps a backup that finishes during the run without the flag, and says so, instead of failing (CLOUD-SETUP-245)"
-  # Result: passing since 2026-12-09 (unit, ee063cf8)
+  # Result: passing since 2026-12-18 (unit, ee4a0849)
   # Note: The owner chose option 1 of F64 (2026-12-08): the teardown keeps the backups unless the cloud operator passes "--delete-backups".
   Given the deployment holds 30 backups, and the newest expires on 2027-01-07
   When the cloud operator runs "scripts/teardown-bootstrap.sh" without "--delete-backups" and confirms
@@ -3926,7 +3926,7 @@ Scenario: [CLOUD-SETUP-246] A cloud operator who tears down everything with --de
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > deletes every backup and the vault with --delete-backups, and no other deployment's (CLOUD-SETUP-246)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as deleted on a dry run with --delete-backups, and deletes nothing (CLOUD-SETUP-246)"
-  # Result: passing since 2026-12-09 (unit, ee063cf8)
+  # Result: passing since 2026-12-18 (unit, ee4a0849)
   # Note: The owner chose option 1 of F64 (2026-12-08): the teardown keeps the backups unless the cloud operator passes "--delete-backups".
   Given the deployment holds 30 backups
   When the cloud operator runs "scripts/teardown-bootstrap.sh --delete-backups" and confirms
@@ -3939,7 +3939,7 @@ Scenario: [CLOUD-SETUP-246] A cloud operator who tears down everything with --de
 Scenario: [CLOUD-SETUP-247] A cloud operator deletes kept backups by running the teardown again after the deployment is gone
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > deletes kept backups on a rerun after the deployment is gone (CLOUD-SETUP-247)"
-  # Result: passing since 2026-12-09 (unit, ee063cf8)
+  # Result: passing since 2026-12-18 (unit, ee4a0849)
   # Note: The owner chose option 1 of F64 (2026-12-08): the teardown keeps the backups unless the cloud operator passes "--delete-backups".
   Given an earlier teardown removed the deployment and kept its backups
   When the cloud operator runs "scripts/teardown-bootstrap.sh --delete-backups" with the same prefix and region

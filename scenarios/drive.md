@@ -502,7 +502,7 @@ Scenario: [DRIVE-035] A member learns why a "Cloud only" file cannot be opened f
 Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a download, so the file's script never runs inside Drive
   # Intent: unclear Q26
   # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-181
+  # Result: passing since 2026-12-18 (unit, ee4a0849)
   Given the member's library holds "page.html" and "drawing.svg" on this computer
   When the member presses either name in Drive's Name column
   Then the browser saves the file under its own name instead of opening it
@@ -515,7 +515,7 @@ Scenario: [DRIVE-440] A member who follows a Drive file link that another websit
   # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — no script runs on Drive's address > serves a text file as text when the link's type names a web page (DRIVE-440)"
   # Test: apps/drive/__tests__/file-link.test.ts › "fileLinkHref > points at the app's file route and leaves the type to the record (DRIVE-440)"
   # Test: e2e/tests/drive-smoke.spec.ts › "runs no file's script on Drive's address"
-  # Result: no test yet
+  # Result: passing since 2026-12-18 (e2e, ee4a0849)
   # Note: Drive takes the file's kind from the file's record, never from the link.
   Given the member's library holds "notes.txt" of type text/txt on this computer
   And another website links to "notes.txt" in Drive with the link's type changed to a web page
@@ -530,7 +530,7 @@ Scenario: [DRIVE-441] A member who opens a file that its app declared a web page
   # Intent: confirmed
   # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — no script runs on Drive's address > sends nosniff and a sandbox with a file its app declared a web page (DRIVE-441)"
   # Test: e2e/tests/drive-smoke.spec.ts › "runs no file's script on Drive's address"
-  # Result: no test yet
+  # Result: passing since 2026-12-18 (e2e, ee4a0849)
   Given the member's library holds "report.bin" on this computer, which holds a script
   And the app that added "report.bin" declared it a web page, under a type Drive does not know
   When the member presses "report.bin" in Drive's Name column

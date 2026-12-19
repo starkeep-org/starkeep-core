@@ -1537,7 +1537,7 @@ Scenario Outline: [SHARED-443] An app that asks for a file URL lasting longer th
   # Test: apps/local-data-server/__tests__/integration/file-url-lifetime.test.ts › "file-url lifetimes > clamps a batch of common records' file URLs asked for two days to six hours (SHARED-443)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "file link lifetimes (SHARED-443) > clamps a single file URL asked for two days to six hours (SHARED-443)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "file link lifetimes (SHARED-443) > clamps a batch of file URLs asked for two days to six hours (SHARED-443)"
-  # Result: no test yet
+  # Result: passing since 2026-12-18 (integration, ee4a0849)
   # Note: The computer rounds a link's expiry up to the next full hour, so a link from the local data server can work up to an hour longer than its stated lifetime.
   Given a member's library holds two photos that an app can read
   When the app asks for <request> with a lifetime of two days
@@ -1777,11 +1777,11 @@ Scenario Outline: [SHARED-440] A member who opens a photo's, PDF's or video's fi
   # Test: packages/protocol-primitives/__tests__/file-response-headers.test.ts › "fileResponseSecurityHeaders > leaves a single video or audio type unsandboxed, so it plays in a tab (SHARED-440)"
   # Test: apps/local-data-server/__tests__/integration/file-response-headers.test.ts › "GET /data/files/:token — security headers > sends nosniff and no sandbox with a video, so it plays in a tab (SHARED-440)"
   # Test: packages/admin-installer/__tests__/common-data-headers-function.test.ts › "common-data-headers function > sends nosniff and no sandbox with a single video or audio type, so it plays in a tab (SHARED-440)"
-  # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab > shows a photo (SHARED-440)"
-  # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab > shows a PDF in its viewer (SHARED-440)"
-  # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab > plays a video in its player (SHARED-440)"
+  # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab › shows a photo (SHARED-440)"
+  # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab › shows a PDF in its viewer (SHARED-440)"
+  # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab › plays a video in its player (SHARED-440)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data file responses carry nosniff, and a sandbox on every type but video (SHARED-440, SHARED-441, SHARED-442)"
-  # Result: no test yet
+  # Result: not run yet
   # Coverage: partial. No automated test opens a cloud file link in a browser; the tier-3 journey checks the cloud's headers per type. The PDF test checks that the tab opens the PDF without saving it, because the viewer draws into a frame the page cannot read.
   # Note: An app shows the member the link, or opens it in a new tab for the member.
   Given an app showed the member the file link of "<file>"
@@ -1804,10 +1804,10 @@ Scenario Outline: [SHARED-441] A member who opens the file link of a web page or
   # Test: apps/local-data-server/__tests__/integration/file-response-headers.test.ts › "GET /data/files/:token — security headers > sends nosniff and a sandbox with a file stored as image/svg+xml (SHARED-441)"
   # Test: packages/admin-installer/__tests__/common-data-headers-function.test.ts › "common-data-headers function > sends nosniff and a sandbox with a page, a drawing and every type but video or audio (SHARED-441)"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "common-data/* — Part B signed common-data bytes > sends nosniff and a sandbox on every file but video and audio, through the headers function (SHARED-441, SHARED-442)"
-  # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab > runs no script in a web page, and still shows its text (SHARED-441)"
-  # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab > runs no script in a drawing (SHARED-441)"
+  # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab › runs no script in a web page, and still shows its text (SHARED-441)"
+  # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab › runs no script in a drawing (SHARED-441)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data file responses carry nosniff, and a sandbox on every type but video (SHARED-440, SHARED-441, SHARED-442)"
-  # Result: no test yet
+  # Result: not run yet
   # Note: An app may store a file of any type, and a web page or a drawing can carry script. The browser still shows the file's content, without its script.
   Given an app stored "<file>", which holds a script
   And the app showed the member the file's link
@@ -1827,7 +1827,7 @@ Scenario: [SHARED-442] A member who opens a web page's file link that an app rec
   # Test: packages/admin-installer/__tests__/common-data-headers-function.test.ts › "common-data-headers function > sandboxes a page whatever the link's signing time (SHARED-442)"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "common-data/* — Part B signed common-data bytes > sends nosniff and a sandbox on every file but video and audio, through the headers function (SHARED-441, SHARED-442)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data file responses carry nosniff, and a sandbox on every type but video (SHARED-440, SHARED-441, SHARED-442)"
-  # Result: no test yet
+  # Result: not run yet
   # Coverage: partial. No test signs a link before a platform update; the tests check that the edge rule ignores the link and applies to cached copies.
   Given an app stored "page.html", which holds a script
   And the app received the file's link before the cloud operator updated the platform

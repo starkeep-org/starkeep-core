@@ -1217,12 +1217,29 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "apps/drive/__tests__/file-route.test.ts › GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)": {
-    "status": "failing",
-    "expected": true,
+  "apps/drive/__tests__/file-link.test.ts › fileLinkHref > points at the app's file route and leaves the type to the record (DRIVE-440)": {
+    "status": "passing",
     "tier": "unit",
-    "commit": "0e63bd4a",
-    "date": "2026-12-11"
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "apps/drive/__tests__/file-route.test.ts › GET file route — no script runs on Drive's address > sends nosniff and a sandbox with a file its app declared a web page (DRIVE-441)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "apps/drive/__tests__/file-route.test.ts › GET file route — no script runs on Drive's address > serves a text file as text when the link's type names a web page (DRIVE-440)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "apps/drive/__tests__/file-route.test.ts › GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "apps/drive/__tests__/file-route.test.ts › GET file route — what the member's browser does with the answer > says in plain words that the bytes are not on this computer and could not be fetched from the cloud (DRIVE-037)": {
     "status": "failing",
@@ -1564,6 +1581,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/integration/file-response-headers.test.ts › GET /data/files/:token — security headers > sends nosniff and a sandbox with a file stored as image/svg+xml (SHARED-441)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/file-response-headers.test.ts › GET /data/files/:token — security headers > sends nosniff and a sandbox with a file stored as text/html (SHARED-441)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/file-response-headers.test.ts › GET /data/files/:token — security headers > sends nosniff and no sandbox with a video, so it plays in a tab (SHARED-440)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
   "apps/local-data-server/__tests__/integration/file-stream-abort.test.ts › a client that hangs up mid-download > leaves the server serving": {
     "status": "passing",
     "tier": "integration",
@@ -1587,6 +1622,18 @@
     "tier": "integration",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "apps/local-data-server/__tests__/integration/file-url-lifetime.test.ts › file-url lifetimes > clamps a batch of common records' file URLs asked for two days to six hours (SHARED-443)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/file-url-lifetime.test.ts › file-url lifetimes > clamps a common record's file URL asked for two days to six hours (SHARED-443)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "apps/local-data-server/__tests__/integration/file-urls-batch.test.ts › POST /data/records/file-urls > 400s on a missing, empty, non-string, or oversized ids array": {
     "status": "passing",
@@ -2928,6 +2975,42 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "e2e/tests/drive-smoke.spec.ts › runs no file's script on Drive's address": {
+    "status": "passing",
+    "tier": "e2e",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "e2e/tests/file-links.spec.ts › a file link opened in a browser tab › plays a video in its player (SHARED-440)": {
+    "status": "passing",
+    "tier": "e2e",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "e2e/tests/file-links.spec.ts › a file link opened in a browser tab › runs no script in a drawing (SHARED-441)": {
+    "status": "passing",
+    "tier": "e2e",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "e2e/tests/file-links.spec.ts › a file link opened in a browser tab › runs no script in a web page, and still shows its text (SHARED-441)": {
+    "status": "passing",
+    "tier": "e2e",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "e2e/tests/file-links.spec.ts › a file link opened in a browser tab › shows a PDF in its viewer (SHARED-440)": {
+    "status": "passing",
+    "tier": "e2e",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "e2e/tests/file-links.spec.ts › a file link opened in a browser tab › shows a photo (SHARED-440)": {
+    "status": "passing",
+    "tier": "e2e",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
   "e2e/tests/install-script.spec.ts › installs Starkeep on a computer with one line (CLI-001)": {
     "status": "passing",
     "tier": "e2e",
@@ -3242,8 +3325,8 @@
   "packages/admin-installer/__tests__/cli-install-app-local.test.ts › cli:install-app-local > shows no cloud-only line for an app with a site, jobs and an offline copy, and publishes nothing": {
     "status": "passing",
     "tier": "unit",
-    "commit": "3a919e44",
-    "date": "2026-12-09"
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/__tests__/cloud-app-data.test.ts › deleteAppDataCloud > hands the files deletion an opener that assumes the recreated role once per hop on each call (APP-LIFE-318)": {
     "status": "passing",
@@ -3419,6 +3502,12 @@
     "commit": "c5a981ba",
     "date": "2026-12-11"
   },
+  "packages/admin-installer/__tests__/cloudfront-distribution.test.ts › common-data/* — Part B signed common-data bytes > sends nosniff and a sandbox on every file but video and audio, through the headers function (SHARED-441, SHARED-442)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
   "packages/admin-installer/__tests__/cloudfront-distribution.test.ts › the address map and the host rules (STA-95, STA-409) > declares no KeyValueStore, and names the distribution whose functions carry the map": {
     "status": "passing",
     "tier": "unit",
@@ -3436,6 +3525,24 @@
     "tier": "unit",
     "commit": "c8e5303e",
     "date": "2026-12-04"
+  },
+  "packages/admin-installer/__tests__/common-data-headers-function.test.ts › common-data-headers function > sandboxes a page whatever the link's signing time (SHARED-442)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/__tests__/common-data-headers-function.test.ts › common-data-headers function > sends nosniff and a sandbox with a page, a drawing and every type but video or audio (SHARED-441)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/__tests__/common-data-headers-function.test.ts › common-data-headers function > sends nosniff and no sandbox with a single video or audio type, so it plays in a tab (SHARED-440)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/__tests__/cost-report-switch.test.ts › resolveCostReport > drops an empty bucket that a refused report creation left (CLOUD-SETUP-205)": {
     "status": "passing",
@@ -5118,8 +5225,8 @@
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > retries a throttled role listing and finishes": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > retries an S3 SlowDown while emptying a bucket and finishes": {
     "status": "passing",
@@ -5142,20 +5249,20 @@
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > succeeds against an account that holds nothing of the target": {
     "status": "passing",
     "tier": "unit",
-    "commit": "f754629c",
-    "date": "2026-12-03"
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > deletes every backup and the vault with --delete-backups, and no other deployment's (CLOUD-SETUP-246)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ee063cf8",
-    "date": "2026-12-09"
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > deletes kept backups on a rerun after the deployment is gone (CLOUD-SETUP-247)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ee063cf8",
-    "date": "2026-12-09"
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > keeps a backup that finishes during the run without the flag, and says so, instead of failing (CLOUD-SETUP-245)": {
     "status": "passing",
@@ -5178,8 +5285,8 @@
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > the database's backups (STA-309) > removes the schedule, the backup role and its policy, and keeps the backups until they expire (CLOUD-SETUP-245)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ee063cf8",
-    "date": "2026-12-09"
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › teardown-bootstrap.sh > updates a user pool only to turn deletion protection off": {
     "status": "passing",
@@ -5235,6 +5342,12 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > deletes the common data headers function, whose name would block the next install (CLOUD-SETUP-119)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > deletes the target's resources and never changes the other deployment's": {
     "status": "passing",
     "tier": "unit",
@@ -5258,6 +5371,12 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > names the common data headers function among the functions on --dry-run, and deletes nothing (CLOUD-SETUP-118)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > reports a failed delete of the delegation signing key": {
     "status": "passing",
@@ -6274,6 +6393,18 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › file link lifetimes (SHARED-443) > clamps a batch of file URLs asked for two days to six hours (SHARED-443)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › file link lifetimes (SHARED-443) > clamps a single file URL asked for two days to six hours (SHARED-443)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › grants parity on records routes > GET /data/types short-circuits with no grants and counts by type otherwise": {
     "status": "passing",
@@ -10140,6 +10271,24 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/protocol-primitives/__tests__/file-response-headers.test.ts › fileResponseSecurityHeaders > leaves a single video or audio type unsandboxed, so it plays in a tab (SHARED-440)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "packages/protocol-primitives/__tests__/file-response-headers.test.ts › fileResponseSecurityHeaders > sandboxes a page, a drawing, a PDF, an image and a missing or unknown type (SHARED-441)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
+  },
+  "packages/protocol-primitives/__tests__/file-url-lifetime.test.ts › fileUrlLifetime > clamps a lifetime of two days to six hours (SHARED-443)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "ee4a0849",
+    "date": "2026-12-18"
   },
   "packages/protocol-primitives/__tests__/labels.test.ts › isValidLabelKey > caps key length at 64 characters": {
     "status": "passing",

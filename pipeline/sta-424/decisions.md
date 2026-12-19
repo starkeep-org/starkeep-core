@@ -87,3 +87,11 @@
 - Choice: drop it, because a parameter the route ignores suggests that the link steers the served type, which DRIVE-440 forbids. The route reads the record through `GET /data/records/:id` in parallel with `file-url`.
 - Cost to reverse: low; one helper and its tests.
 - Tags: drive, security
+
+### STA-424 · step 4 · 2026-12-18 — Cloud file headers assert on a cache hit in tier 3
+
+- Question: How does the tier-3 journey check that the edge rule covers cached copies and links minted before a fetch (SHARED-442, assumption C1)?
+- Alternatives: one fetch per file; a first fetch, a poll until CloudFront answers from its cache, and a second fetch, each checked against `fileResponseSecurityHeaders`.
+- Choice: the second, for a page, a drawing, a video and a photo, each created in the cloud through the cloud's own upload route. The step also shows whether S3 serves each file under the type its uploader sent, which the video's exemption relies on.
+- Cost to reverse: low; one journey step.
+- Tags: tests, cloud
