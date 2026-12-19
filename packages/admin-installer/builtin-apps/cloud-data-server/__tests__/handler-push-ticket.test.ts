@@ -175,6 +175,18 @@ describe("a computer's notice ticket (ACCESS-411)", () => {
     expect(channels).toEqual(installed.slice(0, MAX_TICKET_CHANNELS));
   });
 
+  it("checks at most 49 of the requested channels, however many the body names", async () => {
+    const asked = [DRIVE_CHANNEL_ID, ...Array.from({ length: 500 }, (_, i) => `ghost${i}`)];
+    const res = await ticketFor(asked);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((JSON.parse(res.body) as PushTicketResponse).channels).toEqual([DRIVE_CHANNEL_ID]);
+    const credentialReads = ssmMock
+      .commandCalls(GetParameterCommand)
+      .filter((call) => String(call.args[0].input.Name).startsWith("/teststack/app-creds/"));
+    // The gate's own check of the path's app, then one per checked channel.
+    expect(credentialReads.length).toBeLessThanOrEqual(1 + MAX_TICKET_CHANNELS);
+  });
+
   it("refuses a body without a channel list", async () => {
     const token = await deviceToken();
     for (const body of [undefined, "not json", "{}", '{"channels":"photos"}']) {

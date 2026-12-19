@@ -4273,9 +4273,10 @@ async function handleEvent(
               400,
             );
           }
+          // The first 49 requested channels by the computer's order, so a
+          // body that names thousands of ids costs at most 49 checks.
           channels = [];
-          for (const channel of requested) {
-            if (channels.length >= MAX_TICKET_CHANNELS) break;
+          for (const channel of requested.slice(0, MAX_TICKET_CHANNELS)) {
             if ((await deviceChannelRefusal(subject, channel)) === null) channels.push(channel);
           }
         }
