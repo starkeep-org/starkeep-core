@@ -61,6 +61,26 @@ describe("a channel's drains after bytes notices", () => {
     expect(env.starts).toEqual([0, 3_000 + NOTICE_TIMING.bytesTrailingDrainMs]);
   });
 
+  it("drains once more after a held drain during which a notice arrived", async () => {
+    const env = setup(3_000);
+    env.scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(4_000);
+    // A notice before the trailing drain holds the next drain until 10 s,
+    // more than the cloud's throttle window after this notice.
+    env.scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(env.starts).toEqual([0, NOTICE_TIMING.bytesBurstFirstGapMs]);
+    // A notice while the held drain runs: its held-back files may land after
+    // that drain read the cloud, so a trailing drain follows.
+    env.scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(env.starts).toEqual([
+      0,
+      NOTICE_TIMING.bytesBurstFirstGapMs,
+      NOTICE_TIMING.bytesBurstFirstGapMs + 3_000 + NOTICE_TIMING.bytesTrailingDrainMs,
+    ]);
+  });
+
   it("holds the drains of a burst, each twice as far apart up to the idle timer", async () => {
     const env = setup();
     // An import: the cloud's throttle sends a notice every five seconds for
