@@ -1355,6 +1355,12 @@
     "commit": "cbbee28c",
     "date": "2026-12-18"
   },
+  "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > starts no drain that can fetch nothing new, at notice paces from 5 to 40 seconds": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "3a8451d1",
+    "date": "2026-12-18"
+  },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > starts no second drain at once for a notice that arrives while the trailing drain runs": {
     "status": "passing",
     "tier": "unit",
