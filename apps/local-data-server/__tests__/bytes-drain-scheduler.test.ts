@@ -76,6 +76,37 @@ describe("a channel's drains after bytes notices", () => {
     expect(env.starts.length).toBeLessThanOrEqual(12);
   });
 
+  it("starts no second drain at once for a notice that arrives while the trailing drain runs", async () => {
+    const env = setup(3_000);
+    env.scheduler.onBytesNotice();
+    const trailingAt = 3_000 + NOTICE_TIMING.bytesTrailingDrainMs;
+    await vi.advanceTimersByTimeAsync(trailingAt);
+    expect(env.starts).toEqual([0, trailingAt]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    env.scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(env.starts).toEqual([0, trailingAt]);
+    // The notice's file may have landed after the trailing drain read the
+    // cloud, so a held drain follows, a burst's first gap after that drain.
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.bytesBurstFirstGapMs);
+    expect(env.starts).toEqual([0, trailingAt, trailingAt + NOTICE_TIMING.bytesBurstFirstGapMs]);
+  });
+
+  it("damps an import whose files land ten seconds apart, slower than the trailing drain", async () => {
+    const env = setup();
+    // A slow upload: the cloud sends a notice every ten seconds for five
+    // minutes, each after the trailing drain of the one before.
+    for (let t = 0; t < 300_000; t += 10_000) {
+      env.scheduler.onBytesNotice();
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    // Thirty notices, at most about two drains per idle period rather than
+    // two per notice.
+    expect(env.starts.length).toBeLessThanOrEqual(20);
+    const gaps = env.starts.slice(1).map((at, i) => at - env.starts[i]!);
+    for (const gap of gaps) expect(gap).toBeLessThanOrEqual(NOTICE_TIMING.bytesBurstGapCapMs);
+  });
+
   it("drains after the last notice of a burst, so no file waits for another notice", async () => {
     const env = setup();
     let last = 0;
