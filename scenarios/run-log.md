@@ -297,3 +297,4 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-18 | e8404180 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server -- --maxWorkers=2 __tests__/notices-bytes.test.ts` | yes | 7/0/0 |
 | 2026-12-18 | e8404180 | integration | `pnpm turbo run test:integration --continue --concurrency=2 --filter=@starkeep/local-data-server -- --maxWorkers=2 __tests__/integration/push-notices.test.ts` | yes | 14/0/0 |
 | 2026-12-18 | 3a8451d1 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/local-data-server -- --maxWorkers=2 __tests__/bytes-drain-scheduler.test.ts` | yes | 9/0/0 |
+| 2026-12-18 | 7e4fea5d | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/local-data-server -- --maxWorkers=2 __tests__/bytes-drain-scheduler.test.ts` | yes | 10/0/0 |
