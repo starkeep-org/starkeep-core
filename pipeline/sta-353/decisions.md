@@ -423,3 +423,11 @@
 - Choice: no further run. STA-398 changes only the e2e-aws and e2e-aws-custom-domain harnesses, their README, the feature folder and the marks; no product package, installer, bootstrap or teardown script changes. The rebase met two conflicts: `e2e-aws/package.json` and `pnpm-lock.yaml` both added `@aws-sdk/client-cloudwatch-logs`, and the branch now takes main's `^3.0.0` entry, which `pnpm install --frozen-lockfile` accepts; and `endJourney` in `e2e-aws/src/journey.ts`, where main's `runTeardownScript(script, paths)` replaces the branch's two calls and the branch's `expectNoNoticeAuthorizer` still runs after every teardown, as before. `pnpm --filter @starkeep/e2e-aws typecheck` passed on every commit from the first conflicted one. A harness regression that only a cloud run shows would surface at the next tier-3 run of any branch.
 - Cost to reverse: low, one tier-3 run.
 - Tags: tests, tier-3, rebase
+
+### STA-353 · step 8 · 2026-12-19 — Slice B's scenarios may carry "no test yet" in slice A's PR
+
+- Question: May PR #302 (slice A) be marked ready while SYNC-409 and SYNC-410 carry `# Result: no test yet`, when the merge gate's ready conditions allow that mark only on scenarios marked "Out of scope:" or "Check after merge:"?
+- Alternatives: allow scenarios that a later slice of the same ticket tests; remove the two scenarios from this branch and let slice B add them back; hold #302 until amkoller/skills#176 changes the rule.
+- Choice: allow them. The owner chose option 1 in chat on 2026-12-19, verbatim: "Option 1 for 409 and 410 and this should be clarified in the development skills, file an issue". `requirements.md`, section "Slices", assigns SYNC-409 and SYNC-410 to slice B, and slice B's own merge gate requires their tests. The skills clarification is tracked in amkoller/skills#176.
+- Cost to reverse: low; the scenarios stay unchanged.
+- Tags: process, scenarios
