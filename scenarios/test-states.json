@@ -1349,6 +1349,12 @@
     "commit": "cbbee28c",
     "date": "2026-12-18"
   },
+  "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > drains once more after a held drain during which a notice arrived": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "7e4fea5d",
+    "date": "2026-12-18"
+  },
   "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > holds the drains of a burst, each twice as far apart up to the idle timer": {
     "status": "passing",
     "tier": "unit",

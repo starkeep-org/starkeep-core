@@ -6,12 +6,12 @@
 - Ticket: STA-353
 - Size: large; slices A (core: cloud and computer), B (core: browser offline copy) and C (starkeep-apps: Photos mobile), set at step 1 in requirements.md, section "Slices"
 - Order: 1 (owner request of 2026-12-18; STA-351 stays paused)
-- Step: 6 done for slice A (review 3 in review-3.md: findings 1 and 2 fixed in a6b4d01b and b7c185c0; design finding 3 fixed by the implementer: a drain that starts more than the cloud's 5-second throttle window after the last bytes notice gets no trailing drain, recorded in decision "A burst of bytes notices drains 10, 20 and then 30 seconds apart")
-- Next: 6, a fourth review (Reviewer D) of the implementer's commit for design finding 3 of review-3.md alone, written to review-4.md; then 7 Test tiers and PR for slice A, where the next tier-3 run reads the `[tier3] lambda-durations` line, whose `s3-availability` kind now holds only the invocations through the alias `notices`
+- Step: 6 done for slice A (review 4 in review-4.md: the fourth review of 3a8451d1, the fix for design finding 3 of review-3.md, found two defects and fixed both in 6eb13cb0 and 7e4fea5d; no open findings)
+- Next: 7 Test tiers and PR for slice A, where the next tier-3 run reads the `[tier3] lambda-durations` line, whose `s3-availability` kind now holds only the invocations through the alias `notices`
 - Blocked by: —
 - PR: —
 - IDs: 400…429, apps 430…439, F170…179, A170…179, Q141…145, apps Q131…135
-- Updated: 2026-12-18 22:36
+- Updated: 2026-12-18 22:49
 
 ## Request
 
