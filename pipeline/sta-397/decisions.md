@@ -317,3 +317,17 @@
 - Choice: run tier 3 standard through the tool on `sktest`. The tool's verdict on a real cloud run has never run with STA-397's code, and a wrong verdict there would show only on the first tier-3 run after the merge, for another feature. The run also covers main's cloud code on the combined head. The `sktest` stack was torn down, so the run starts with a cold install; `STARKEEP_AWS_TEARDOWN=none` keeps the stack up afterwards.
 - Cost to reverse: none; the run only adds evidence.
 - Tags: test-tools, tier-3
+
+### STA-397 · step 8 · 2026-12-19 — Review exemptions after the rebase onto STA-398
+
+- Question: Does the rebase of 2026-12-19 onto 82f66c25 need a fresh review, given that it rewrote every reviewed commit?
+- Alternatives: order a review of the rebased branch; exempt the rebased review and the commits after it by section "Reviews: judgment over ritual" of the coordinator skill.
+- Choice: exempt them. The reviewed head 6daa0a238 became 3e521782 with the same stable patch ID (b482d9af72d2), and the range-diff changes only the context of `scenarios/run-log.md` (decision "rebase onto STA-398" above). 117f2f2d, 92746daa and 1bfba1e6 carry the same stable patch IDs as the exempted 7f4ea007, 0e7a8e1e and ceb3e9b4. 6f89c6c2 holds run records, result marks, test states, tiers.md, decision entries and state only.
+- Cost to reverse: low, one short review.
+- Tags: process, review
+
+- Review exemption: 83c0b56ce57f — review 3 rebased onto 82f66c25; the reviewed head's patch is unchanged (stable patch ID b482d9af72d2 before and after)
+- Review exemption: 117f2f2d42a7 — the rebased 7f4ea007, same stable patch ID 8ef17d11b339; exempted before the rebase as a small fix whose test failed first
+- Review exemption: 92746daa3698 — the rebased 0e7a8e1e, same stable patch ID; records only
+- Review exemption: 1bfba1e6c77c — the rebased ceb3e9b4, same stable patch ID; records only
+- Review exemption: 6f89c6c2f0b3 — run records, result marks, test states, tiers.md, decision entries and state only; no code, test or scenario text changed; first bullet
