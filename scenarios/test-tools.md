@@ -32,7 +32,7 @@ Scenario Outline: [TOOLS-360] A contributor whose run has an unexpected test res
 Scenario: [TOOLS-361] A contributor whose run holds only passing tests and expected failures sees the tool exit with status 0
   # Intent: confirmed
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks exit status > exits 0 when every test passes or fails under its marker and every line of the branch has a result (TOOLS-361)"
-  # Result: passing since 2026-12-15 (unit, 2ecd55a0)
+  # Result: passing since 2026-12-19 (unit, 9de3a412)
   Given a contributor runs a tier with `pnpm scenario-marks`
   And in that run every test passes, except tests marked as expected failures, which fail
   And every test line the contributor's branch added or changed has a result
@@ -71,7 +71,7 @@ Scenario Outline: [TOOLS-362] A contributor whose run ends without a full result
 Scenario: [TOOLS-363] A contributor whose new test line joins the test's groups with the wrong separator sees the runner's name for the test
   # Intent: confirmed
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks test lines > lists the branch's own line with the wrong separator, names the runner's name and exits 1 (TOOLS-363)"
-  # Result: passing since 2026-12-15 (unit, 2ecd55a0)
+  # Result: passing since 2026-12-19 (unit, 9de3a412)
   Given a contributor's branch adds a test line that joins a Vitest test's group names with "›" instead of ">"
   When the contributor runs only that test's file through `pnpm scenario-marks`
   And the test passes
@@ -84,7 +84,7 @@ Scenario: [TOOLS-363] A contributor whose new test line joins the test's groups 
 Scenario: [TOOLS-364] A contributor whose test line was wrong before the branch sees the line listed and keeps the run's status
   # Intent: confirmed
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks test lines > lists an inherited unmatched line apart and keeps exit 0 (TOOLS-364)"
-  # Result: passing since 2026-12-15 (unit, 2ecd55a0)
+  # Result: passing since 2026-12-19 (unit, 9de3a412)
   Given the main branch holds a test line whose name no test in its file reports
   And the contributor's branch leaves that line unchanged
   When the contributor runs the line's file through `pnpm scenario-marks`
@@ -155,7 +155,7 @@ Scenario Outline: [TOOLS-368] A contributor's run of known failures without thei
   # Intent: confirmed
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > writes no mark, no test state, no run record and no scenario file, and logs one markers-off row (TOOLS-368)"
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > leaves the working tree unchanged outside the run log when Ctrl-C stops the run (TOOLS-368)"
-  # Result: passing since 2026-12-15 (unit, b59e2568)
+  # Result: passing since 2026-12-19 (unit, 9de3a412)
   Given a contributor's working tree has no changes
   When the contributor runs a tier through `pnpm scenario-marks` with the expected-failure markers turned off
   And <end>
@@ -172,7 +172,7 @@ Scenario Outline: [TOOLS-368] A contributor's run of known failures without thei
 Scenario Outline: [TOOLS-369] A contributor who asks for a run without markers that cannot run every marked test plainly is refused before any test runs
   # Intent: confirmed
   # Test: packages/cli/__tests__/scenario-marks.test.ts › "scenario-marks markers off > refuses the aws tier, the example-app-e2e-cloud tier and a -t pattern before any test runs (TOOLS-369)"
-  # Result: passing since 2026-12-15 (unit, 2ecd55a0)
+  # Result: passing since 2026-12-19 (unit, 9de3a412)
   Given a contributor asks `pnpm scenario-marks` for a run with the expected-failure markers turned off
   And the request names <request>
   When the tool starts

@@ -301,3 +301,19 @@
 - Review exemption: 17e0688d5612 — starkeep-apps records only: run-log rows and the tool header comment that names core PR #295.
 - Review exemption: cc92ee4e117f — starkeep-apps small fix outside the review chain; its test failed first and the full unit tier passes.
 - Review exemption: 1797d2f83b89 — starkeep-apps records only: a run-log row.
+
+### STA-397 · step 7 · 2026-12-19 — rebase onto STA-398
+
+- Question: Core #295 waited for core #294 (STA-398), which merged at 82f66c25 after STA-424 (#301). Does the rebase onto 82f66c25 change any patch of the branch, and does the rebased branch need a new review?
+- Alternatives: order a review of the rebased branch; exempt the rebase on the range-diff evidence.
+- Choice: exempt the rebase. `git rebase origin/main` replayed all 35 commits from the pre-rebase head c241433f without a conflict; the scenario-marks merge driver and the union merge of `scenarios/run-log.md` merged the shared record files. `git range-diff origin/main c241433f HEAD` shows 33 commits unchanged and 2 changed: 13 (983f811c, "Mark the test-tool scenarios from the cli unit and integration runs") and 16 (a3e3de8e, "Log the cli tiers' runs, and record step 4 done"). In both, only the context lines of `scenarios/run-log.md` changed, because main's new rows now precede the branch's rows; no added or removed line changed. Stable patch IDs agree for the other 33 commits. The branch's added and removed lines in `scenarios/app-lifecycle.md`, `scenarios/test-states.json` and `scenarios/run-log.md` are identical before and after the rebase, and main's entries stay in place.
+- Cost to reverse: one review of the rebased branch.
+- Tags: rebase, review
+
+### STA-397 · step 7 · 2026-12-19 — tier 3 after the rebase
+
+- Question: The tier-3 trigger in `skill-profiles/test-changes.md` is a change to cloud code, and the branch changes none. Main's new cloud code passed tier 3 under STA-398. STA-397 changes the marks tool that runs tier 3, though: the Vitest status file, the judgement of a run that `--bail` stops, and the setup-error lines. Tier 3 is the only tier that runs with `bail: 1` and with steps of many minutes. Does tier 3 rerun on the rebased head?
+- Alternatives: skip tier 3, because the trigger does not match and the unit tier and the real-runner integration test TOOLS-360 cover the tool's `--bail` path; run tier 3 standard through `pnpm scenario-marks aws` on `sktest`.
+- Choice: run tier 3 standard through the tool on `sktest`. The tool's verdict on a real cloud run has never run with STA-397's code, and a wrong verdict there would show only on the first tier-3 run after the merge, for another feature. The run also covers main's cloud code on the combined head. The `sktest` stack was torn down, so the run starts with a cold install; `STARKEEP_AWS_TEARDOWN=none` keeps the stack up afterwards.
+- Cost to reverse: none; the run only adds evidence.
+- Tags: test-tools, tier-3
