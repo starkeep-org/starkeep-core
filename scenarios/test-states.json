@@ -3033,6 +3033,30 @@
     "commit": "88dacd6c",
     "date": "2026-12-07"
   },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > brings a cloud write to a listener as a four-field notice, and to the computer within ten seconds (ACCESS-418, SYNC-403)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "926b0f74",
+    "date": "2026-12-19"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > brings a file added on the computer to a listener as a rows notice and a bytes notice (SYNC-402, SYNC-404)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "926b0f74",
+    "date": "2026-12-19"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > closes a connection that subscribes to another library's or another prefix's channel (ACCESS-415)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "926b0f74",
+    "date": "2026-12-19"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > closes a device's publish and delivers nothing to the library's other connections (ACCESS-417)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "926b0f74",
+    "date": "2026-12-19"
+  },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract": {
     "status": "passing",
     "tier": "aws",
@@ -3044,6 +3068,12 @@
     "tier": "aws",
     "commit": "da07bc61",
     "date": "2026-12-09"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > holds the computer's notice connection, with no timed exchange between renewals (SYNC-401)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "926b0f74",
+    "date": "2026-12-19"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > installs Drive in the cloud (User-Data-Owner identity)": {
     "status": "passing",
@@ -3064,11 +3094,10 @@
     "date": "2026-12-10"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > offers change notices, and a ticket for the member's own channels only (ACCESS-411)": {
-    "status": "failing",
+    "status": "passing",
     "tier": "aws",
-    "commit": "5af467b9",
-    "date": "2026-12-19",
-    "message": "AssertionError: {\"message\":\"Not Found\"}: expected 404 to be 200 // Object.is equality"
+    "commit": "926b0f74",
+    "date": "2026-12-19"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > refuses a 10 MB one-request upload as too large, with an error that names the cloud's limit (BYTES-038)": {
     "status": "failing",
@@ -3076,6 +3105,12 @@
     "tier": "aws",
     "commit": "83205b52",
     "date": "2026-12-11"
+  },
+  "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > refuses a CONNECT with an altered ticket (ACCESS-416)": {
+    "status": "passing",
+    "tier": "aws",
+    "commit": "926b0f74",
+    "date": "2026-12-19"
   },
   "e2e-aws/src/journey.test.ts › tier-3 cloud journey: probe, on a real AWS account > removing the web app alone takes the site down, and an install brings it back": {
     "status": "passing",
@@ -3676,6 +3711,12 @@
     "tier": "unit",
     "commit": "55cf79ff",
     "date": "2026-12-18"
+  },
+  "packages/admin-installer/__tests__/cloud-data-server-push.test.ts › the cloud data server program with the push capability > routes a device's ticket request through the gateway to the broker (ACCESS-411)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "926b0f74",
+    "date": "2026-12-19"
   },
   "packages/admin-installer/__tests__/cloud-data-server-push.test.ts › the cloud data server program with the push capability > sends the broker each object that lands in the common or app-private namespace (SYNC-404)": {
     "status": "passing",

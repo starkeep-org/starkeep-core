@@ -399,3 +399,11 @@
 - Choice: the journey's start, through `durationLine` in `e2e-aws/src/lambda-durations.ts`. The step still waits on the uploads' own window until both kinds and an S3 invocation through `notices` appear (`uploadsReachedBroker`), and asserts on that window, then reads the window from the journey's start once and logs its summary. The line keeps the warm, cold and init durations of `s3-availability` and of `sync-exchange` apart and adds `fromMs` and `toMs`, so the model knows the span the figures cover. The journey's start is the time Vitest collects the notice steps, before the install runs. On a run that reuses a stack already up, the window holds the cold starts of the new instances that the journey's own requests start. The step's timeout rises from 240 to 300 seconds for the longer read.
 - Cost to reverse: low, one step and two functions.
 - Tags: tests, tier-3, cost
+
+### STA-353 · step 7 · 2026-12-19 — SYNC-409 and SYNC-410 merge with slice A as untested slice-B scenarios
+
+- Question: How does slice A merge while SYNC-409 and SYNC-410, the browser offline copy's notice scenarios, have no test, because slice B builds and tests that behaviour?
+- Alternatives: keep both with `# Result: no test yet`, whose stated reason is the plan's tests table and step B3; move both to slice B's branch, which loses the requirements' traceability on main and splits the scenario set of one feature; add a `# Check after merge:` line, which the standard reserves for behaviour that no test before a merge can show, and slice B's browser tests can show it.
+- Choice: keep both as they are. The `write-scenarios` rule admits `# Result: no test yet` with a reason stated in the plan, `pnpm check:scenarios` and `pnpm check:scenarios:strict` print 0 errors on the branch, and `plan.md` (section "Scenario tests", rows SYNC-409 and SYNC-410, and step B3) names slice B as the step that tests them.
+- Cost to reverse: low, two scenarios move between branches.
+- Tags: scenarios, slices

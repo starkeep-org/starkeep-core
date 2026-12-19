@@ -369,3 +369,11 @@ The probe ran the repository's own policy builders under `node --experimental-st
 
 - The foundational boundary measures 6,050 characters. With D8's changes it measures about 6,063: the IoT action and resources add 138 characters with `DescribeEndpoint`, `logs:*` saves 173, and the two denies add 48.
 - The cloud data server role's inline policies measure 8,709 characters at region `ap-southeast-2` with no custom domain, leaving 1,531. D8's grants add 396: the temporary authorizer statement 294, `DescribeEndpoint` 25, and `iot:Publish` with its resource 77.
+
+### P4. The landed-object path on AWS (2026-12-19, tier 3 on `sktest95`)
+
+The shipper read the deployed configuration during the tier-3 run on 5af467b9, after the cloud data server's install, in us-west-2:
+
+- `aws lambda list-function-event-invoke-configs --function-name sktest95-app-cloud-data-server-api` listed one config, on the alias `notices` (`$LATEST`), with `MaximumRetryAttempts` 0 and `MaximumEventAgeInSeconds` 60. The unqualified function holds no config, so it keeps Lambda's default retries.
+- `aws s3api get-bucket-notification-configuration --bucket sktest95-files-<account>-us-west-2` sent `s3:ObjectCreated:*` under `common-data/` and under `apps/` to the alias ARN `…:sktest95-app-cloud-data-server-api:notices`, and the restore, transition and inventory events to the unqualified function.
+- The rerun on 926b0f74 logged `"s3Via":{"notices":25}` on its `[tier3] lambda-durations` line: every landed object's S3 invocation in the window came through the alias.
