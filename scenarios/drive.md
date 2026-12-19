@@ -500,7 +500,7 @@ Scenario: [DRIVE-035] A member learns why a "Cloud only" file cannot be opened f
 ```gherkin
 @local
 Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a download, so the file's script never runs inside Drive
-  # Intent: unclear Q26
+  # Intent: confirmed
   # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — what the member's browser does with the answer > makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)"
   # Result: passing since 2026-12-18 (unit, ee4a0849)
   Given the member's library holds "page.html" and "drawing.svg" on this computer
