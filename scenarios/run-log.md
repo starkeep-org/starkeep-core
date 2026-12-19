@@ -320,3 +320,7 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-16 | 73515c11 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | no: markers off, no mark changed | 6772/40/0 |
 | 2026-12-16 | 73515c11 | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | no: markers off, no mark changed | 1169/14/0 |
 | 2026-12-16 | 7f4ea007 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/cli -- --maxWorkers=2` | yes | 577/0/0 |
+| 2026-12-19 | 9de3a412 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6942/0/0 |
+| 2026-12-19 | 9de3a412 | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | yes | 1196/0/0 |
+| 2026-12-19 | 9de3a412 | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose -- --workers=2` | yes | 51/0/0 |
+| 2026-12-19 | 9de3a412 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=none pnpm turbo run test:aws --continue` | yes | 231/0/32 |

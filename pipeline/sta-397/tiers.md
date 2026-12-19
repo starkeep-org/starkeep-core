@@ -60,3 +60,18 @@ The results come from the tool's output on the commits above.
 - PHOTOS-SHARE-017 fails with different text: the recorded line expects the page text `''`, and the actual page text reads "The cloud isn't answering.".
 - PHOTOS-SHARE-059 fails with a different value: the recorded URL path holds `/shared/`, and the actual one holds `/common-data/`.
 - 11 scenarios cite a known failure without a `# Fails with:` line: PHOTOS-LIB-002, 012, 013, 014, 017, 018, 019, 052, 053, 061 and 066.
+
+## Rebase onto 82f66c25 (2026-12-19)
+
+Shipper `ship-397r` rebased the branch from c241433f onto main 82f66c25, after STA-424 (#301) and STA-398 (#294) merged. The rebase replayed all 35 commits without a conflict. The decision entry "STA-397 · step 7 · 2026-12-19 — rebase onto STA-398" in `decisions.md` holds the range-diff evidence. Main's changes reach the unit, integration, tier-2 and tier-3 triggers: `packages/admin-installer`, `e2e-aws`, `apps/drive`, `apps/local-data-server`, `packages/protocol-primitives` and `e2e/tests`. Main touched no package with a `test:browser` script and neither the exchange-round protocol nor its specification.
+
+Every run went through `pnpm scenario-marks` on the rebased head 9de3a412, which logged it in `scenarios/run-log.md`.
+
+| Commit   | Command                                                                                                    | Exit | Result                                                               |
+| -------- | ---------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------- |
+| 9de3a412 | `pnpm scenario-marks unit --workers 2`                                                                     | 0    | 6942/0/0; 5 marks moved to the new commit                            |
+| 9de3a412 | `pnpm scenario-marks integration --workers 2`                                                              | 0    | 1196/0/0; 14 marks moved to the new commit                           |
+| 9de3a412 | `pnpm scenario-marks e2e --workers 2`                                                                      | 0    | 51/0/0                                                               |
+| 9de3a412 | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none STARKEEP_AWS_STACK_PREFIX=sktest pnpm scenario-marks aws` | 0    | 231/0/32 in 38 min, from a cold install; the `sktest` stack stays up |
+
+The static checks of the CI workflow passed on 9de3a412: `pnpm format:check`, `pnpm check:scenarios`, `pnpm check:icons`, `pnpm changeset status --since=origin/main`, the vendored-package check and `pnpm turbo run lint typecheck` (54 of 54 tasks). The decision entry "STA-397 · step 7 · 2026-12-19 — tier 3 after the rebase" gives the reason for the tier-3 run. The tier-3 log holds no 429 or 503 response.
