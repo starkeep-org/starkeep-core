@@ -216,17 +216,27 @@ describe("notice timing", () => {
     expect(startupDelayMs(() => 0.999999)).toBeLessThan(10_000);
   });
 
-  it("waits up to 30 s before the first reconnect, then doubles from 2 s up to 5 minutes", () => {
+  it("waits up to 30 s before the first reconnect, then doubles that window up to 5 minutes (R14)", () => {
     expect(reconnectDelayMs(0, () => 0.999999)).toBeLessThan(30_000);
     expect(reconnectDelayMs(0, () => 0.999999)).toBeGreaterThan(29_000);
-    expect(reconnectDelayMs(1, () => 0.999999)).toBeLessThan(4_000);
-    expect(reconnectDelayMs(1, () => 0.999999)).toBeGreaterThan(3_900);
-    expect(reconnectDelayMs(3, () => 0.5)).toBe(8_000);
-    for (const attempt of [8, 9, 20, 1000]) {
+    expect(reconnectDelayMs(1, () => 0.999999)).toBeLessThan(60_000);
+    expect(reconnectDelayMs(1, () => 0.999999)).toBeGreaterThan(59_000);
+    expect(reconnectDelayMs(2, () => 0.5)).toBe(60_000);
+    expect(reconnectDelayMs(3, () => 0.5)).toBe(120_000);
+    for (const attempt of [4, 5, 9, 20, 1000]) {
       expect(reconnectDelayMs(attempt, () => 0.999999)).toBeLessThan(NOTICE_TIMING.reconnectCapMs);
       expect(reconnectDelayMs(attempt, () => 0.999999)).toBeGreaterThan(299_000);
     }
     expect(reconnectDelayMs(5, () => 0)).toBe(0);
+  });
+
+  it("never narrows the reconnect window from one attempt to the next (R14)", () => {
+    let previous = 0;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const ceiling = reconnectDelayMs(attempt, () => 0.999999);
+      expect(ceiling).toBeGreaterThanOrEqual(previous);
+      previous = ceiling;
+    }
   });
 
   it("starts a renewal 60 to 180 s before the ticket ends", () => {
