@@ -383,3 +383,11 @@
 - Choice: the three cheap checks and the count. A file added on the journey's computer must reach a listening connection as a rows notice that names an origin, which only the exchange's notice does, and as a bytes notice, within 30 seconds; the step logs the seconds to each (SYNC-402, SYNC-404). A step logs the number of `push-publish-failed` lines in the broker's log group during the notice steps and fails on none, because a failed publish leaves its answer alone (R10). After the extended run's teardown, `aws iot describe-authorizer` must answer ResourceNotFoundException for `<prefix>-push` (CLOUD-SETUP-422); the teardown scripts already need the AWS CLI. The `# Coverage:` lines of SYNC-402, SYNC-404 and CLOUD-SETUP-422 name what remains.
 - Cost to reverse: low, steps in `e2e-aws/src/push-steps.ts` and one line in `journey.ts`.
 - Tags: tests, tier-3
+
+### STA-353 · step 6 · 2026-12-18 — A bytes notice within 30 seconds of the previous drain belongs to the burst
+
+- Question: When does a bytes notice belong to a burst, when review 2 (findings 1 and 2) found that decision "A burst of bytes notices drains 10, 20 and then 30 seconds apart" marked a burst only while the trailing drain waited, so an import whose files land ten seconds apart drained twice per file, and a notice during the trailing drain started a second drain right after it?
+- Alternatives: a notice belongs to the burst while the trailing drain waits or runs, or within 30 seconds of the previous drain's start, the trailing drain's included; the trailing drain moves to the burst's next slot, which gives one drain per 30 seconds but holds the final drain up to 30 seconds after the last notice; a longer trailing wait, which delays every lone file.
+- Choice: the first, in `apps/local-data-server/bytes-drain-scheduler.ts`. A lone notice after 30 quiet seconds still drains at once, the trailing drain still fetches the files whose notices the cloud held back, and any stream of notices costs each computer at most about two drains per 30 seconds. The gaps of 10, 20 and 30 seconds and the 30-second cap stay, so SYNC-423 holds.
+- Cost to reverse: low, one condition and one flag in one module.
+- Tags: sync, device, cost
