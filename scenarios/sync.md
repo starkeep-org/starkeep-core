@@ -284,6 +284,24 @@ Scenario: [SYNC-404] A member's document opens on the other computer soon after 
 
 ```gherkin
 @local @cloud
+Scenario: [SYNC-423] A member's other computer fetches an import's files at least every 30 seconds while the import runs
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > holds the drains of a burst, each twice as far apart up to the idle timer"
+  # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > drains after the last notice of a burst, so no file waits for another notice"
+  # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > starts no second drain for a notice that arrives while a drain runs"
+  # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > drains at once again on the first notice after a quiet spell"
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > holds the drains of a burst of bytes notices, and fetches once the burst's gap ends (SYNC-423)"
+  # Result: passing since 2026-12-18 (integration, cbbee28c)
+  # Coverage: partial. The tests cover the computer's drains on a burst of bytes notices, with fake timers and with the fake broker. No test imports many files into a real cloud.
+  # Note: During an import the cloud announces new files every few seconds. The computer fetches them in batches 10, 20 and then 30 seconds apart, as often as a computer without change notices asks, instead of every few seconds. Owner question A171 chose this damping.
+  Given a member's two computers are signed in, online, and hold notice connections
+  When the member imports a thousand photos on the first computer
+  Then the second computer fetches the photos that reached the cloud at least every 30 seconds while the import runs
+  And the second computer holds every photo within about a minute after the last one reaches the cloud
+```
+
+```gherkin
+@local @cloud
 Scenario Outline: [SYNC-405] A member's change whose notice the cloud could not send still saves, and reaches the member's computer within fifteen minutes
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › "the exchange's rows notice > answers the exchange as usual when the publish fails, and logs once (R10)"

@@ -113,6 +113,13 @@ const OAUTH_THROTTLED_ROUTE_KEYS = [
 ];
 
 /**
+ * How long a landed object's S3 event may wait in Lambda's async queue before
+ * Lambda drops it: the minimum Lambda accepts (decision "A landed object's
+ * event waits at most a minute, with no retry").
+ */
+export const LANDED_OBJECT_EVENT_MAX_AGE_SECONDS = 60;
+
+/**
  * How often the job dispatcher wakes. Due times live in DSQL, so the rule
  * never changes when a user enrolls or re-times a job.
  */
@@ -896,6 +903,41 @@ export function buildCloudDataServerProgram(
       sourceArn: bucket.arn,
     });
 
+    // With notices, each landed object reaches the broker through the alias
+    // `notices`, whose invoke config drops an event that throttling held
+    // past a minute and never retries one. A lost bytes notice costs only a
+    // delay, which the device's next catch-up heals (R12, owner question
+    // A171), while Lambda's default of retries for up to six hours would keep
+    // an import's events competing with members' requests long after it ends.
+    // The availability events above keep the function's default retries,
+    // because a lost one leaves a wrong availability row.
+    const noticeTarget = ctx.push
+      ? (() => {
+          const alias = new aws.lambda.Alias("notices-alias", {
+            name: "notices",
+            functionName: fn.name,
+            functionVersion: "$LATEST",
+          });
+          new aws.lambda.FunctionEventInvokeConfig("notices-invoke-config", {
+            functionName: fn.name,
+            qualifier: alias.name,
+            maximumRetryAttempts: 0,
+            maximumEventAgeInSeconds: LANDED_OBJECT_EVENT_MAX_AGE_SECONDS,
+          });
+          const permission = new aws.lambda.Permission(
+            `${ctx.stackPrefix}-files-notify-notices-invoke`,
+            {
+              action: "lambda:InvokeFunction",
+              function: fn.name,
+              qualifier: alias.name,
+              principal: "s3.amazonaws.com",
+              sourceArn: bucket.arn,
+            },
+          );
+          return { arn: alias.arn, permission };
+        })()
+      : null;
+
     new aws.s3.BucketNotification(
       `${ctx.stackPrefix}-files-notify`,
       {
@@ -937,15 +979,15 @@ export function buildCloudDataServerProgram(
           // the notices to one per library and channel every five seconds.
           // Without notices nothing needs the event, so a deployment without
           // the capability pays no invocation per upload.
-          ...(ctx.push
+          ...(noticeTarget
             ? [
                 {
-                  lambdaFunctionArn: fn.arn,
+                  lambdaFunctionArn: noticeTarget.arn,
                   events: ["s3:ObjectCreated:*"],
                   filterPrefix: COMMON_DATA_KEY_PREFIX,
                 },
                 {
-                  lambdaFunctionArn: fn.arn,
+                  lambdaFunctionArn: noticeTarget.arn,
                   events: ["s3:ObjectCreated:*"],
                   // `apps/<appId>/<userId>/syncable/...`, an app's own files.
                   filterPrefix: "apps/",
@@ -957,7 +999,11 @@ export function buildCloudDataServerProgram(
       // S3 validates that it may invoke the function while *creating* the
       // notification, so the permission must exist first or the apply fails
       // with an unhelpful "unable to validate the following destination".
-      { dependsOn: [s3InvokePermission] },
+      {
+        dependsOn: noticeTarget
+          ? [s3InvokePermission, noticeTarget.permission]
+          : [s3InvokePermission],
+      },
     );
 
     // NOTE: the daily S3 Inventory that backstops availability is created

@@ -18,12 +18,19 @@
  *   (SYNC-403). The step logs the seconds from the write's answer to the
  *   notice's arrival.
  *
+ * - A handful of cloud writes upload their files; the step reads the cloud
+ *   data server's log group and writes the warm and cold durations of the S3
+ *   path and of the computer's sync exchanges to the run's output, as one
+ *   `[tier3] lambda-durations` JSON line, for the concurrency model of owner
+ *   question A171. It measures; it holds no threshold.
+ *
  * The install sets `STARKEEP_PUSH_TICKET_SECONDS=360` (`installers.ts`), so
  * the computer renews every three to five minutes, and a two-minute window
  * holds at most one renewal.
  */
 
 import { randomBytes } from "node:crypto";
+import { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
 import { expect, it } from "vitest";
 import {
   DRIVE_CHANNEL_ID,
@@ -41,6 +48,12 @@ import {
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
 import type { LdsApp } from "@starkeep/e2e";
+import { REGION } from "./env.js";
+import {
+  invocationDurations,
+  readInvocationMessages,
+  summarizeDurations,
+} from "./lambda-durations.js";
 import { passwordSignIn } from "./password-sign-in.js";
 import type { TestStackConfig } from "./run-state.js";
 
@@ -269,4 +282,34 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
     }
     expect(listed, "the computer did not list the cloud's record within ten seconds").toBe(true);
   }, 60_000);
+
+  it("logs the warm and cold durations of the S3 path and of a sync exchange (A171)", async () => {
+    // Five uploads a few seconds apart: the first S3 invocation may start
+    // cold, and each upload's notices make the computer exchange.
+    const startMs = Date.now() - 1_000;
+    for (let i = 0; i < 5; i += 1) {
+      await n.cloudWrite();
+      await sleep(3_000);
+    }
+    const logGroup = `/aws/lambda/${n.config().stackPrefix}-app-cloud-data-server-api`;
+    const logs = new CloudWatchLogsClient({ region: REGION });
+    // CloudWatch takes a while to ingest, so read until both kinds appear.
+    const deadline = Date.now() + 120_000;
+    let summary = summarizeDurations([]);
+    let count = 0;
+    while (Date.now() < deadline) {
+      await sleep(10_000);
+      const durations = invocationDurations(
+        await readInvocationMessages(logs, logGroup, startMs, Date.now()),
+      );
+      count = durations.length;
+      summary = summarizeDurations(durations);
+      const kinds = Object.values(summary);
+      if (kinds.every((k) => k.warm !== null || k.cold !== null)) break;
+    }
+    console.log(`[tier3] lambda-durations ${JSON.stringify({ invocations: count, ...summary })}`);
+    for (const [kind, k] of Object.entries(summary)) {
+      expect(k.warm ?? k.cold, `no ${kind} invocation in ${logGroup}`).not.toBeNull();
+    }
+  }, 240_000);
 }

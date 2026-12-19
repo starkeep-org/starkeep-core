@@ -1,0 +1,122 @@
+/**
+ * When a channel drains after bytes notices (STA-353, owner question A171):
+ * a lone notice drains at once and once more after it, and a burst of
+ * notices, such as an import, drains at a slowing pace up to the computer's
+ * idle timer.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NOTICE_TIMING } from "@starkeep/protocol-primitives";
+import { BytesDrainScheduler } from "../bytes-drain-scheduler.js";
+
+const DRAIN_MS = 200;
+
+function setup(drainMs = DRAIN_MS) {
+  const starts: number[] = [];
+  let active = true;
+  const scheduler = new BytesDrainScheduler({
+    drain: async () => {
+      starts.push(Date.now());
+      await new Promise((r) => setTimeout(r, drainMs));
+    },
+    active: () => active,
+  });
+  return {
+    scheduler,
+    starts,
+    deactivate: () => {
+      active = false;
+    },
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("a channel's drains after bytes notices", () => {
+  it("drains at once on a lone notice, and once more a few seconds after that drain ends", async () => {
+    const env = setup();
+    env.scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(env.starts).toEqual([0]);
+    await vi.advanceTimersByTimeAsync(DRAIN_MS + NOTICE_TIMING.bytesTrailingDrainMs);
+    expect(env.starts).toEqual([0, DRAIN_MS + NOTICE_TIMING.bytesTrailingDrainMs]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(env.starts).toHaveLength(2);
+  });
+
+  it("starts no second drain for a notice that arrives while a drain runs", async () => {
+    const env = setup(3_000);
+    env.scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(1_000);
+    env.scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(env.starts).toEqual([0]);
+    // The trailing drain after the running one fetches the second notice's files.
+    await vi.advanceTimersByTimeAsync(1_000 + NOTICE_TIMING.bytesTrailingDrainMs);
+    expect(env.starts).toEqual([0, 3_000 + NOTICE_TIMING.bytesTrailingDrainMs]);
+  });
+
+  it("holds the drains of a burst, each twice as far apart up to the idle timer", async () => {
+    const env = setup();
+    // An import: the cloud's throttle sends a notice every five seconds for
+    // five minutes.
+    for (let t = 0; t < 300_000; t += 5_000) {
+      env.scheduler.onBytesNotice();
+      await vi.advanceTimersByTimeAsync(5_000);
+    }
+    const gaps = env.starts.slice(1).map((at, i) => at - env.starts[i]!);
+    expect(gaps.slice(0, 3)).toEqual([10_000, 20_000, 30_000]);
+    for (const gap of gaps) expect(gap).toBeLessThanOrEqual(NOTICE_TIMING.bytesBurstGapCapMs);
+    // Sixty notices, about a dozen drains.
+    expect(env.starts.length).toBeLessThanOrEqual(12);
+  });
+
+  it("drains after the last notice of a burst, so no file waits for another notice", async () => {
+    const env = setup();
+    let last = 0;
+    for (let t = 0; t < 120_000; t += 5_000) {
+      last = Date.now();
+      env.scheduler.onBytesNotice();
+      await vi.advanceTimersByTimeAsync(5_000);
+    }
+    await vi.advanceTimersByTimeAsync(120_000);
+    const final = env.starts.at(-1)!;
+    // The cloud holds back the notices of files that land within five seconds
+    // after a notice it sent; the final drain starts after those files landed.
+    expect(final).toBeGreaterThan(last + 5_000);
+    expect(final - last).toBeLessThanOrEqual(
+      NOTICE_TIMING.bytesBurstGapCapMs + DRAIN_MS + NOTICE_TIMING.bytesTrailingDrainMs,
+    );
+  });
+
+  it("drains at once again on the first notice after a quiet spell", async () => {
+    const env = setup();
+    for (let t = 0; t < 30_000; t += 5_000) {
+      env.scheduler.onBytesNotice();
+      await vi.advanceTimersByTimeAsync(5_000);
+    }
+    await vi.advanceTimersByTimeAsync(120_000);
+    const before = env.starts.length;
+    const at = Date.now();
+    env.scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(env.starts).toHaveLength(before + 1);
+    expect(env.starts.at(-1)).toBe(at);
+  });
+
+  it("drains nothing more once the channel stops", async () => {
+    const env = setup();
+    env.scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(1_000);
+    env.scheduler.onBytesNotice();
+    env.deactivate();
+    env.scheduler.stop();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(env.starts).toEqual([0]);
+  });
+});
