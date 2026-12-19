@@ -299,3 +299,9 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-16 | c4c7371a | example-app-unit | `pnpm --dir example-app test` | yes | 230/0/0 |
 | 2026-12-16 | c4c7371a | example-app-e2e | `STARKEEP_CORE_DIR=<this checkout> pnpm --dir example-app run test:e2e` | yes | 30/0/11 |
 | 2026-12-19 | 7546ccda | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=all pnpm turbo run test:aws --continue` | yes | 233/0/30 |
+| 2026-12-19 | 4b7b026c | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 6889/0/0 |
+| 2026-12-19 | 4b7b026c | integration | `pnpm turbo run test:integration --continue --concurrency=2 -- --maxWorkers=2` | yes | 1187/0/0 |
+| 2026-12-19 | 4b7b026c | browser | `pnpm turbo run build --filter=@starkeep/app-client --filter=@starkeep/storage-sqlite; STARKEEP_BROWSERS=chromium,firefox pnpm --filter @starkeep/app-client exec vitest run --config vitest.browser.config.ts --maxWorkers=2; STARKEEP_BROWSERS=chromium,firefox pnpm --filter @starkeep/app-client exec playwright test --config playwright.shell.config.ts --workers=2; STARKEEP_BROWSERS=chromium,firefox pnpm --filter @starkeep/storage-sqlite exec vitest run --config vitest.browser.config.ts --maxWorkers=2` | yes | 387/0/1 |
+| 2026-12-19 | 4b7b026c | e2e | `pnpm turbo run test:e2e --continue --env-mode=loose` | yes | 51/0/0 |
+| 2026-12-19 | 4b7b026c | example-app-unit | `pnpm --dir example-app run test` | yes | 230/0/0 |
+| 2026-12-19 | 4b7b026c | example-app-e2e | `pnpm --dir example-app run test:e2e` | yes | 30/0/11 |
