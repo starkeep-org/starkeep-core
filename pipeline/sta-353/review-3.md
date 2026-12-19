@@ -32,10 +32,10 @@ Reviewer C reviewed the four commits after 427f65f9: c6404547, e8404180, 70c3f48
 
 The pass follows `docs/reachability-review-requirement.md`. Review 2's table holds. The fix of finding 2 adds two rows that the code already had and the doc had not named.
 
-| Capability | Where it lives | Least-authenticated reachable caller |
-| --- | --- | --- |
-| Changes the broker's or the authorizer's configuration or resource policy | `buildTempInstallInfraPolicy`, `UpdateFunctionConfiguration` and `AddPermission` on `<prefix>-app-<appId>-*` | the install-infra role during the install of a third-party app with id `cloud` or `cloud-data` (STA-428) |
-| Reads the ticket key at uninstall | `buildTempUninstallInfraPolicy`, `GetFunctionConfiguration` on `<prefix>-app-<appId>-*` | the install-infra role during the uninstall of a third-party app with id `cloud` or `cloud-data` (STA-428) |
+| Capability                                                                | Where it lives                                                                                               | Least-authenticated reachable caller                                                                       |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Changes the broker's or the authorizer's configuration or resource policy | `buildTempInstallInfraPolicy`, `UpdateFunctionConfiguration` and `AddPermission` on `<prefix>-app-<appId>-*` | the install-infra role during the install of a third-party app with id `cloud` or `cloud-data` (STA-428)   |
+| Reads the ticket key at uninstall                                         | `buildTempUninstallInfraPolicy`, `GetFunctionConfiguration` on `<prefix>-app-<appId>-*`                      | the install-infra role during the uninstall of a third-party app with id `cloud` or `cloud-data` (STA-428) |
 
 ## Question 1: problems and framing
 
