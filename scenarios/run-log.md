@@ -300,3 +300,5 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-18 | 7e4fea5d | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/local-data-server -- --maxWorkers=2 __tests__/bytes-drain-scheduler.test.ts` | yes | 10/0/0 |
 | 2026-12-19 | c70c5602 | unit | `pnpm turbo run test --continue --concurrency=2 -- --maxWorkers=2` | yes | 7055/1/0 |
 | 2026-12-19 | c70c5602 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=admin-web -- --maxWorkers=2 __tests__/custom-domain-route.test.ts` | yes | 24/0/0 |
+| 2026-12-19 | 5af467b9 | aws | `STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 STARKEEP_AWS_E2E_REGION=us-west-2 STARKEEP_AWS_TEARDOWN=all pnpm turbo run test:aws --continue` | yes | 112/1/63 |
+| 2026-12-19 | 5af467b9 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer -- --maxWorkers=2` | yes | 1392/0/0 |
