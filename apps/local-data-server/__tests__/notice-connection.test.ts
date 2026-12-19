@@ -364,6 +364,36 @@ describe("a computer's notice connection", () => {
     await vi.advanceTimersByTimeAsync(NOTICE_OFFER_RECHECK_MS);
     expect(env.readPushSettings).toHaveBeenCalledTimes(1);
   });
+
+  it("closes the replaced connection when another renewal starts during the catch-up wait", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.connection.channelsChanged();
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.channelChangeRenewalMs);
+    expect(env.sockets).toHaveLength(2);
+    // A second channel change lands before the first renewal's catch-up.
+    env.connection.channelsChanged();
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.channelChangeRenewalMs);
+    expect(env.sockets).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.catchUpAfterSubackMs);
+    const [first, second, third] = env.sockets as [BrokerSocket, BrokerSocket, BrokerSocket];
+    expect(first.closed).toBe(true);
+    expect(second.closed).toBe(true);
+    expect(third.closed).toBe(false);
+    env.connection.stop();
+  });
+
+  it("closes the replaced connection too when it stops during a renewal's catch-up wait", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.connection.channelsChanged();
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.channelChangeRenewalMs);
+    expect(env.sockets).toHaveLength(2);
+    env.connection.stop();
+    expect(env.sockets.every((socket) => socket.closed)).toBe(true);
+  });
 });
 
 describe("the notice connection's cloud client", () => {
