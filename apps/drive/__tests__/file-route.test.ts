@@ -203,27 +203,35 @@ describe("GET file route — failure mapping", () => {
 });
 
 describe("GET file route — what the member's browser does with the answer", () => {
-  it.fails(
-    "makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)",
-    async () => {
-      // STA-181: Drive serves an HTML file as a web page and an SVG file as an
-      // image, inline on Drive's own address, so a script inside runs there.
-      for (const [type, name] of [
-        ["document/html", "page.html"],
-        ["image/svg", "drawing.svg"],
-      ] as const) {
-        mockRecord(type);
-        getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: null });
-        mockUpstream(new Response("<svg onload=alert(1)>", { status: 200 }));
+  // F181 (Merge-safe) recommends the download; a different answer rewrites
+  // DRIVE-036 and this test.
+  it("makes the browser save an HTML or SVG file under its own name instead of opening it (DRIVE-036)", async () => {
+    for (const [type, name] of [
+      ["document/html", "page.html"],
+      ["image/svg", "drawing.svg"],
+    ] as const) {
+      mockRecord(type);
+      getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: null });
+      mockUpstream(new Response("<svg onload=alert(1)>", { status: 200 }));
 
-        const res = await call("rec-1", `?${new URLSearchParams({ type, name }).toString()}`);
+      const res = await call("rec-1", `?${new URLSearchParams({ name }).toString()}`);
 
-        expect
-          .soft(res.headers.get("Content-Disposition"), name)
-          .toMatch(new RegExp(`^attachment;.*filename="${name.replace(".", "\\.")}"`));
-      }
-    },
-  );
+      expect
+        .soft(res.headers.get("Content-Disposition"), name)
+        .toMatch(new RegExp(`^attachment;.*filename="${name.replace(".", "\\.")}"`));
+      expect.soft(res.headers.get("Content-Security-Policy"), name).toBe("sandbox");
+    }
+  });
+
+  it("makes the browser save a web page that its app declared under an unknown type", async () => {
+    mockRecord("other/other", "text/html");
+    getFileUrl.mockResolvedValue({ url: "http://lds/token", mimeType: "text/html" });
+    mockUpstream(new Response("<script>alert(1)</script>", { status: 200 }));
+
+    const res = await call("rec-1", "?name=report.bin");
+
+    expect(res.headers.get("Content-Disposition")).toMatch(/^attachment;.*filename="report\.bin"/);
+  });
 
   it.fails(
     "says in plain words that the bytes are not on this computer and could not be fetched from the cloud (DRIVE-037)",

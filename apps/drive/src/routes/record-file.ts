@@ -1,7 +1,7 @@
 import { contentDisposition } from "@starkeep/app-client/content-disposition";
 import { fileResponseSecurityHeaders } from "@starkeep/protocol-primitives";
 import { getFileUrl, getRecord, DriveNotInstalledError } from "../lib/drive-client";
-import { httpContentType } from "../lib/file-link";
+import { httpContentType, savesAsDownload } from "../lib/file-link";
 
 /**
  * Resolve a record's bytes (signed as Drive, server-side) and stream them back
@@ -16,7 +16,8 @@ import { httpContentType } from "../lib/file-link";
  * downloads under the record's filename.
  *
  * Every answer carries the security headers of `fileResponseSecurityHeaders`,
- * so no file's script runs on Drive's address (DRIVE-441).
+ * so no file's script runs on Drive's address (DRIVE-441). A web page or a
+ * drawing downloads instead of opening (DRIVE-036).
  */
 export async function GET(req: Request, id: string) {
   const name = new URL(req.url).searchParams.get("name");
@@ -30,10 +31,15 @@ export async function GET(req: Request, id: string) {
       });
     }
     const contentType = httpContentType(record.type, record.mime_type ?? mimeType);
+    const inline = !savesAsDownload(contentType);
     const headers = new Headers({
       "Content-Type": contentType,
       ...fileResponseSecurityHeaders(contentType),
-      "Content-Disposition": name ? contentDisposition(name, { inline: true }) : "inline",
+      "Content-Disposition": name
+        ? contentDisposition(name, { inline })
+        : inline
+          ? "inline"
+          : "attachment",
       "Cache-Control": "private, no-store",
     });
     const len = upstream.headers.get("content-length");
