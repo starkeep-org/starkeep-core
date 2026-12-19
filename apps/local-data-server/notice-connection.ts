@@ -108,6 +108,11 @@ export class NoticeConnection {
   /** Set while an attempt runs, so a channel change during it renews once more after. */
   private renewAgain = false;
   private coverage: string[] = [];
+  /**
+   * Connections a renewal replaced, open until the new connection's catch-up
+   * runs. They route no notice, so a later renewal or a stop closes them too.
+   */
+  private readonly retiring = new Set<NoticeSubscriber>();
 
   constructor(private readonly options: NoticeConnectionOptions) {
     this.random = options.random ?? Math.random;
@@ -129,6 +134,8 @@ export class NoticeConnection {
     const live = this.live;
     this.live = null;
     live?.subscriber.close();
+    for (const subscriber of this.retiring) subscriber.close();
+    this.retiring.clear();
     this.setCoverage([]);
   }
 
@@ -213,15 +220,22 @@ export class NoticeConnection {
       }
       // The new connection holds: it takes over notices at once, and the
       // old one closes after the catch-up, so nothing falls between them.
-      const old = this.live;
+      const old = this.live?.subscriber ?? null;
+      if (old) this.retiring.add(old);
       this.live = next;
       next = null;
       this.failures = 0;
       this.setCoverage(channels);
       setTimeout(() => {
-        if (this.stopped || this.live?.subscriber !== subscriber) return;
-        this.options.onCatchUp([...channels]);
-        old?.subscriber.close();
+        if (!this.stopped && this.live?.subscriber === subscriber) {
+          this.options.onCatchUp([...channels]);
+        }
+        // The old connection goes even when a later renewal or a drop
+        // replaced this one meanwhile, so no replaced connection lingers.
+        if (old) {
+          this.retiring.delete(old);
+          old.close();
+        }
       }, NOTICE_TIMING.catchUpAfterSubackMs);
       // A ticket shorter than the renewal lead, as the tier-3 suite's are,
       // renews at half its life rather than at once and again.
