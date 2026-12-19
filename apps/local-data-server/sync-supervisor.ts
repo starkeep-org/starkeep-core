@@ -218,6 +218,8 @@ export interface SyncSupervisorStatus {
   /** First non-null per-app error, or null if all healthy. */
   readonly lastError: string | null;
   readonly backoffMs: number;
+  /** The channels a working change-notice connection covers; empty without one (STA-353). */
+  readonly noticeChannels: string[];
 }
 
 export interface SyncSupervisor {
@@ -1230,6 +1232,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         lastExchangeAt,
         lastError,
         backoffMs,
+        noticeChannels: [...noticeCovered],
       };
     },
 

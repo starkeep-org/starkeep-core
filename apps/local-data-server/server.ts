@@ -1781,6 +1781,7 @@ async function main() {
             lastError: null,
             lastExchangeAt: null,
             backoffMs: PULL_INTERVAL_MS,
+            noticeChannels: [],
           });
           return;
         }

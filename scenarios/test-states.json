@@ -2385,6 +2385,24 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
+  "apps/local-data-server/__tests__/notice-connection.test.ts › a computer's notice connection > connects once a cloud starts offering notices, without a restart (SYNC-407)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/notice-connection.test.ts › a computer's notice connection > returns the channels to their timers when the connection drops, and reconnects after a random delay": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/notice-connection.test.ts › many computers after the notice service drops every connection (SYNC-406) > spreads fifty computers' reconnects over the first-reconnect window": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
+  },
   "apps/local-data-server/__tests__/range-requests.test.ts › parsing a Range header > clamps an end that overruns the file": {
     "status": "passing",
     "tier": "unit",
@@ -3328,6 +3346,12 @@
     "commit": "c5a981ba",
     "date": "2026-12-11"
   },
+  "packages/admin-installer/__tests__/cds-resource-names-vs-policy.test.ts › cloud-data-server resource names sit inside the policies that govern them > teardown deletes the notice authorizer by the name the program gives it (CLOUD-SETUP-422)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
+  },
   "packages/admin-installer/__tests__/cli-install-app-local.test.ts › cli:install-app-local > shows no cloud-only line for an app with a site, jobs and an offline copy, and publishes nothing": {
     "status": "passing",
     "tier": "unit",
@@ -3405,6 +3429,24 @@
     "tier": "unit",
     "commit": "0ae9b8d8",
     "date": "2026-12-09"
+  },
+  "packages/admin-installer/__tests__/cloud-data-server-push.test.ts › the cloud data server program with the push capability > gives the broker, and no other function, the endpoint, the authorizer and the ticket key": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/__tests__/cloud-data-server-push.test.ts › the cloud data server program with the push capability > sends the broker each object that lands in the common or app-private namespace (SYNC-404)": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/__tests__/cloud-data-server-push.test.ts › the cloud data server program without the push capability (SYNC-408) > builds no push resource and gives the broker no notice environment": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › Route53 mode > makes the custom domain canonical and keeps exporting the cloudfront.net name": {
     "status": "passing",
@@ -4554,6 +4596,18 @@
     "commit": "07f49fa5",
     "date": "2026-12-16"
   },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the bootstrap's push capability (STA-353) > builds the notice resources when the bootstrap names push": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the bootstrap's push capability (STA-353) > deploys without notices and names the bootstrap update when the bootstrap does not name push": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
+  },
   "packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › installCloudDataServerOp and the cost report switch (STA-148) > checks the account before the deploy guard and the build, then installs with the request": {
     "status": "passing",
     "tier": "unit",
@@ -5432,6 +5486,12 @@
     "commit": "ee063cf8",
     "date": "2026-12-09"
   },
+  "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > the notice authorizer (STA-353, CLOUD-SETUP-422) > sets the target's authorizer inactive and deletes it, by its exact name": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
+  },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > the old own-address store (STA-409, CLOUD-SETUP-381) > deletes the store that the functions still read, after the functions": {
     "status": "passing",
     "tier": "unit",
@@ -6278,6 +6338,18 @@
     "tier": "unit",
     "commit": "f754629c",
     "date": "2026-12-03"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-bytes.test.ts › an object that lands in the files bucket (SYNC-404) > holds a second bytes notice for the same channel within five seconds": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
+  },
+  "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-bytes.test.ts › an object that lands in the files bucket (SYNC-404) > sends one bytes notice on Drive's channel for a common file": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "55cf79ff",
+    "date": "2026-12-18"
   },
   "packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › the exchange's rows notice > answers the exchange as usual when the publish fails, and logs once (R10)": {
     "status": "passing",

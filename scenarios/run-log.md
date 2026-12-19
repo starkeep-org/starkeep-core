@@ -274,3 +274,7 @@ One line per test run, newest last. A run that changed no mark still gets a line
 | 2026-12-18 | 0f0526d7 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server --filter=@starkeep/protocol-primitives --filter=@starkeep/iam-permission-tests -- --maxWorkers=2` | yes | 1559/0/0 |
 | 2026-12-18 | e52eb733 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server -- --maxWorkers=2` | yes | 907/0/0 |
 | 2026-12-18 | 6463f3f6 | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server -- --maxWorkers=2` | yes | 916/0/0 |
+| 2026-12-18 | 55cf79ff | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/builtin-cloud-data-server -- --maxWorkers=2` | yes | 922/0/0 |
+| 2026-12-18 | 55cf79ff | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/protocol-primitives -- --maxWorkers=2` | yes | 502/0/0 |
+| 2026-12-18 | 55cf79ff | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/local-data-server -- --maxWorkers=2` | yes | 87/0/0 |
+| 2026-12-18 | 55cf79ff | unit | `pnpm turbo run test --continue --concurrency=2 --filter=@starkeep/admin-installer -- --maxWorkers=2` | yes | 1389/0/0 |

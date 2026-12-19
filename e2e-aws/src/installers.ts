@@ -210,6 +210,10 @@ export async function runInstallCli(
       // pulumi program forwards it); shortens the HMAC secret cache so signed
       // calls right after an install/uninstall aren't served a stale secret.
       HMAC_CACHE_TTL_MS,
+      // Six-minute notice tickets (STA-353): the computer renews every three
+      // to five minutes, so the notice steps watch a renewal within the run.
+      // The program forwards it only when the installer's process sets it.
+      STARKEEP_PUSH_TICKET_SECONDS: "360",
     },
   });
 }

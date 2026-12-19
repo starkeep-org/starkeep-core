@@ -319,3 +319,11 @@
 - Choice: the later of the two. A fifteen-minute ticket still renews 60 to 180 seconds before its end, and a short ticket renews once per half life.
 - Cost to reverse: low, one expression in `notice-connection.ts`.
 - Tags: push, device, tests
+
+### STA-353 · step 4 · 2026-12-18 — The tier-3 notice steps watch one computer and a test connection
+
+- Question: Which tier-3 checks of plan section "Tests" does plan step A16 add, when the journey runs one computer, ends no member's access, and the cloud data server logs no line for a successful publish?
+- Alternatives: every listed check, which adds a second computer for SYNC-402, a dedicated member signed out everywhere for ACCESS-419, a 20 MB upload for SYNC-404, a seven-minute idle wait for SYNC-401 and a success log line per publishing request for the publish duration; the checks one computer and a connection the test opens itself can make, with the arrival time measured at that connection.
+- Choice: the second. The steps read a real ticket (ACCESS-411), connect with an altered ticket (ACCESS-416), subscribe outside the ticket (ACCESS-415), publish from a device (ACCESS-417), watch the journey's computer idle for two minutes on six-minute tickets through its sync status, which now names the channels a notice connection covers (SYNC-401), and time a cloud write's notice at a test connection and at the computer (ACCESS-418, SYNC-403). The step logs the seconds from the write's answer to the notice's arrival, which covers the broker's publish and IoT Core's delivery together, so the broker adds no log line per request. SYNC-402, SYNC-404, ACCESS-419 and CLOUD-SETUP-422 keep their integration, unit and script tests, and their `# Coverage:` lines name the missing tier-3 runs; the extended run's check that no `<prefix>-push` authorizer outlives the uninstall is not added either.
+- Cost to reverse: low, more steps in `e2e-aws/src/push-steps.ts`.
+- Tags: tests, tier-3

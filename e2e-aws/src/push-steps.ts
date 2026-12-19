@@ -1,0 +1,272 @@
+/**
+ * Change notices on real AWS (STA-353, plan section "Tests"): the ticket
+ * route, AWS IoT Core's custom authorizer, the broker's publish and the
+ * computer's notice connection, end to end.
+ *
+ * What the steps hold:
+ *
+ * - The settings offer notices, and a computer's ticket names Drive's channel
+ *   and the installed app's of the member's own library, and nothing it did
+ *   not ask for (ACCESS-411).
+ * - IoT Core refuses a CONNECT with an altered ticket (ACCESS-416), and
+ *   closes a connection that subscribes to another library's or another
+ *   prefix's channel (ACCESS-415) or that publishes (ACCESS-417).
+ * - The journey's computer holds its notice connection and makes no timed
+ *   exchange between renewals (SYNC-401).
+ * - A write in the cloud reaches a listening connection as a notice of four
+ *   fields (ACCESS-418), and reaches the computer within about ten seconds
+ *   (SYNC-403). The step logs the seconds from the write's answer to the
+ *   notice's arrival.
+ *
+ * The install sets `STARKEEP_PUSH_TICKET_SECONDS=360` (`installers.ts`), so
+ * the computer renews every three to five minutes, and a two-minute window
+ * holds at most one renewal.
+ */
+
+import { randomBytes } from "node:crypto";
+import { expect, it } from "vitest";
+import {
+  DRIVE_CHANNEL_ID,
+  NoticeSubscriber,
+  encodeConnect,
+  encodeRemainingLength,
+  noticeConnectUsername,
+  noticeTopic,
+  parseChangeNotice,
+  readNoticeTicketPayload,
+  utf8Decode,
+  utf8Encode,
+  type NoticeCloseReason,
+  type PushSettings,
+  type PushTicketResponse,
+} from "@starkeep/protocol-primitives";
+import type { LdsApp } from "@starkeep/e2e";
+import { passwordSignIn } from "./password-sign-in.js";
+import type { TestStackConfig } from "./run-state.js";
+
+export interface NoticeStepsContext {
+  readonly config: () => TestStackConfig;
+  readonly admin: () => { email: string; password: string };
+  /** The app installed in the cloud, whose channel the ticket names. */
+  readonly appId: string;
+  /** The journey's local data server, as Drive reaches it. */
+  readonly local: () => LdsApp;
+  /** Writes one common record in the cloud through the app's server, and answers its id. */
+  readonly cloudWrite: () => Promise<string>;
+}
+
+interface SyncStatus {
+  perApp: Array<{ appId: string; lastExchangeAt: string | null }>;
+  noticeChannels?: string[];
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A notice connection opened by the test itself, with its close reason. */
+async function connect(
+  ticket: PushTicketResponse,
+  options: { password?: string; onNotice?: (topic: string, body: Uint8Array) => void } = {},
+): Promise<{ subscriber: NoticeSubscriber; closed: Promise<NoticeCloseReason> }> {
+  let closedWith: (reason: NoticeCloseReason) => void = () => {};
+  const closed = new Promise<NoticeCloseReason>((resolve) => (closedWith = resolve));
+  const subscriber = new NoticeSubscriber({
+    url: `wss://${ticket.endpoint}/mqtt`,
+    clientId: `${ticket.clientIdPrefix}${randomBytes(8).toString("hex")}`,
+    username: noticeConnectUsername(ticket.authorizer),
+    password: options.password ?? ticket.ticket,
+    onNotice: options.onNotice ?? (() => {}),
+    onClose: closedWith,
+  });
+  await subscriber.connect();
+  return { subscriber, closed };
+}
+
+/** Resolves with the reason once `closed` settles, or with "open" after `ms`. */
+function within(closed: Promise<NoticeCloseReason>, ms: number): Promise<string> {
+  return Promise.race([closed, sleep(ms).then(() => "open")]);
+}
+
+export function defineNoticeSteps(n: NoticeStepsContext): void {
+  const gateway = () => n.config().apiGatewayUrl!.replace(/\/+$/, "");
+  let deviceToken = "";
+  let ticket: PushTicketResponse;
+  let settings: PushSettings;
+
+  async function requestTicket(channels: string[]): Promise<Response> {
+    return fetch(`${gateway()}/apps/${DRIVE_CHANNEL_ID}/push/ticket`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Starkeep-User-Token": deviceToken },
+      body: JSON.stringify({ channels }),
+    });
+  }
+
+  async function localStatus(): Promise<SyncStatus> {
+    const res = await n.local().fetch("/sync/status");
+    expect(res.status).toBe(200);
+    return (await res.json()) as SyncStatus;
+  }
+
+  it("offers change notices, and a ticket for the member's own channels only (ACCESS-411)", async () => {
+    const { idToken } = await passwordSignIn(
+      n.config(),
+      n.config().deviceUserPoolClientId,
+      n.admin(),
+    );
+    deviceToken = idToken;
+    const res = await fetch(`${gateway()}/apps/${DRIVE_CHANNEL_ID}/deployment/settings`, {
+      headers: { "X-Starkeep-User-Token": deviceToken },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { push?: PushSettings };
+    expect(body.push, "the cloud offers no notices; was the bootstrap updated?").toBeDefined();
+    settings = body.push!;
+    expect(settings.topicPrefix).toBe(`starkeep/${n.config().stackPrefix}`);
+
+    const answer = await requestTicket([DRIVE_CHANNEL_ID, n.appId, "tier3-not-installed"]);
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    ticket = (await answer.json()) as PushTicketResponse;
+    expect(ticket.channels).toEqual([DRIVE_CHANNEL_ID, n.appId]);
+    const payload = readNoticeTicketPayload(ticket.ticket)!;
+    const sub = JSON.parse(utf8Decode(Buffer.from(idToken.split(".")[1]!, "base64url"))) as {
+      sub: string;
+      exp: number;
+    };
+    expect(payload.lib).toBe(sub.sub);
+    expect(payload.p).toBe(n.config().stackPrefix);
+    expect(payload.exp).toBeLessThanOrEqual(sub.exp);
+  });
+
+  it("refuses a CONNECT with an altered ticket (ACCESS-416)", async () => {
+    const payload = readNoticeTicketPayload(ticket.ticket)!;
+    const altered = Buffer.from(JSON.stringify({ ...payload, lib: "someone-else" })).toString(
+      "base64url",
+    );
+    const forged = `${altered}.${ticket.ticket.split(".")[1]}`;
+    await expect(connect(ticket, { password: forged })).rejects.toThrow();
+  });
+
+  it("closes a connection that subscribes to another library's or another prefix's channel (ACCESS-415)", async () => {
+    const payload = readNoticeTicketPayload(ticket.ticket)!;
+    for (const topic of [
+      noticeTopic(payload.p, "00000000-0000-0000-0000-000000000000", DRIVE_CHANNEL_ID),
+      noticeTopic(`${payload.p}x`, payload.lib, DRIVE_CHANNEL_ID),
+    ]) {
+      const { subscriber, closed } = await connect(ticket);
+      void subscriber.subscribe([topic]).catch(() => undefined);
+      expect(await within(closed, 10_000), topic).not.toBe("open");
+    }
+  });
+
+  it("closes a device's publish and delivers nothing to the library's other connections (ACCESS-417)", async () => {
+    const payload = readNoticeTicketPayload(ticket.ticket)!;
+    const topic = noticeTopic(payload.p, payload.lib, DRIVE_CHANNEL_ID);
+    const received: string[] = [];
+    const listener = await connect(ticket, { onNotice: (t) => received.push(t) });
+    await listener.subscriber.subscribe([topic]);
+
+    // The shared subscriber has no publish, so the step speaks MQTT itself.
+    const socket = new WebSocket(`wss://${ticket.endpoint}/mqtt`, ["mqtt"]);
+    socket.binaryType = "arraybuffer";
+    const closed = new Promise<void>((resolve) =>
+      socket.addEventListener("close", () => resolve()),
+    );
+    let connacked = false;
+    socket.addEventListener("open", () =>
+      socket.send(
+        encodeConnect({
+          clientId: `${ticket.clientIdPrefix}${randomBytes(8).toString("hex")}`,
+          username: noticeConnectUsername(ticket.authorizer),
+          password: ticket.ticket,
+          keepaliveSeconds: 60,
+        }),
+      ),
+    );
+    socket.addEventListener("message", (ev) => {
+      const bytes = new Uint8Array(ev.data as ArrayBuffer);
+      if (bytes[0] !== 0x20 || connacked) return;
+      connacked = true;
+      const t = utf8Encode(topic);
+      const body = [t.length >> 8, t.length & 255, ...t, ...utf8Encode('{"v":1}')];
+      socket.send(Uint8Array.from([0x30, ...encodeRemainingLength(body.length), ...body]));
+    });
+    await Promise.race([closed, sleep(10_000)]);
+    expect(connacked, "the device's CONNECT was not accepted").toBe(true);
+    expect(socket.readyState, "the publish did not close the connection").toBe(WebSocket.CLOSED);
+    await sleep(3_000);
+    expect(received).toEqual([]);
+    listener.subscriber.close();
+  });
+
+  it("holds the computer's notice connection, with no timed exchange between renewals (SYNC-401)", async () => {
+    const deadline = Date.now() + 60_000;
+    let status = await localStatus();
+    while (!(status.noticeChannels ?? []).includes(DRIVE_CHANNEL_ID) && Date.now() < deadline) {
+      await sleep(2_000);
+      status = await localStatus();
+    }
+    expect(status.noticeChannels, "the computer opened no notice connection").toContain(
+      DRIVE_CHANNEL_ID,
+    );
+    // Past the connection's catch-up, then two minutes idle: a 30-second
+    // timer would move each channel's last exchange about four times, and a
+    // renewal, at most one in the window, moves it once.
+    await sleep(5_000);
+    const seen = new Map<string, Set<string | null>>();
+    for (let t = 0; t < 120_000; t += 5_000) {
+      for (const entry of (await localStatus()).perApp) {
+        if (!(status.noticeChannels ?? []).includes(entry.appId)) continue;
+        const values = seen.get(entry.appId) ?? new Set();
+        values.add(entry.lastExchangeAt);
+        seen.set(entry.appId, values);
+      }
+      await sleep(5_000);
+    }
+    for (const [appId, values] of seen) {
+      expect(
+        values.size,
+        `${appId} exchanged ${values.size - 1} times while idle`,
+      ).toBeLessThanOrEqual(2);
+    }
+  }, 240_000);
+
+  it("brings a cloud write to a listener as a four-field notice, and to the computer within ten seconds (ACCESS-418, SYNC-403)", async () => {
+    const payload = readNoticeTicketPayload(ticket.ticket)!;
+    const fresh = await requestTicket([DRIVE_CHANNEL_ID]);
+    expect(fresh.status).toBe(200);
+    const listenTicket = (await fresh.json()) as PushTicketResponse;
+    const notices: Array<{ at: number; body: Record<string, unknown> }> = [];
+    const listener = await connect(listenTicket, {
+      onNotice: (_t, body) =>
+        notices.push({
+          at: Date.now(),
+          body: JSON.parse(utf8Decode(body)) as Record<string, unknown>,
+        }),
+    });
+    await listener.subscriber.subscribe([noticeTopic(payload.p, payload.lib, DRIVE_CHANNEL_ID)]);
+    await sleep(3_000);
+
+    const id = await n.cloudWrite();
+    const answeredAt = Date.now();
+    const deadline = answeredAt + 10_000;
+    while (notices.length === 0 && Date.now() < deadline) await sleep(100);
+    expect(notices.length, "no notice arrived within ten seconds").toBeGreaterThan(0);
+    const first = notices[0]!;
+    console.log(
+      `[tier3] notice arrived ${((first.at - answeredAt) / 1000).toFixed(2)} s after the write's answer`,
+    );
+    expect(Object.keys(first.body).sort()).toEqual(["hlc", "kind", "origin", "v"]);
+    expect(parseChangeNotice(JSON.stringify(first.body))).toMatchObject({ v: 1, kind: "rows" });
+    listener.subscriber.close();
+
+    // The computer, idle on its notice connection, lists the record soon after.
+    const localDeadline = answeredAt + 10_000;
+    let listed = false;
+    while (!listed && Date.now() < localDeadline) {
+      const res = await n.local().fetch("/data/records?limit=1000");
+      const body = (await res.json()) as { records: Array<{ id: string }> };
+      listed = body.records.some((r) => r.id === id);
+      if (!listed) await sleep(500);
+    }
+    expect(listed, "the computer did not list the cloud's record within ten seconds").toBe(true);
+  }, 60_000);
+}

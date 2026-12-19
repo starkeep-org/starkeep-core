@@ -74,9 +74,13 @@ describe("two computers with change notices", () => {
     await broker?.close();
   });
 
-  it("asks for a ticket naming the channels each computer syncs", () => {
+  it("asks for a ticket naming the channels each computer syncs, and reports them covered", async () => {
     expect(cloud.ticketRequests.length).toBeGreaterThanOrEqual(2);
     for (const channels of cloud.ticketRequests) expect(channels).toContain("starkeep-drive");
+    const status = (await (await first.app.fetch("/sync/status")).json()) as {
+      noticeChannels: string[];
+    };
+    expect(status.noticeChannels.sort()).toEqual(["starkeep-drive", "testapp"]);
   });
 
   it("makes no timed exchange while the notice connection holds (SYNC-401)", async () => {
