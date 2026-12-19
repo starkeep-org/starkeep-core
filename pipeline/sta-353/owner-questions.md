@@ -4,6 +4,20 @@
 
 ## Proceeding on a recommendation
 
+### A171. Should uploads reach the push broker through a queue? — STA-353, step 5, Provisional
+
+Problem: Devices upload file bytes straight to S3, so the cloud learns that an upload finished only from an S3 event. With push on, every object that lands under `common-data/` or `apps/` invokes the cloud data server Lambda once. A 10,000-photo import with stand-ins adds about 30,000 invocations, and the old-layout move adds one per copied object. These invocations share the account's Lambda concurrency cap of 10 with the members' own requests, and one cloud app page load already uses about 14. Each bytes notice also makes every connected device sync at once and again 7 seconds later, so devices sync about every 5 seconds during an import instead of every 30.
+
+Throttling of the members' requests is a hypothesis: no run has measured it, and no probe confirmed how Lambda retries throttled S3 events. Review 1 records the finding (`pipeline/sta-353/review-1.md`, section "Findings", finding 1).
+
+- Option 1: Keep the direct S3 event and measure first. The tier-3 run imports about 1,000 files while a client calls a cloud app route, and counts 429 and 503 answers and the function's `Throttles` metric. Devices skip the second sync while one is pending and slow their bytes throttle during a burst. A queue follows only if the measurement shows throttling.
+- Option 2: Put an SQS queue between S3 and the broker now, with a batching window and at most 2 concurrent invocations. Uploads can never take more than 2 of the 10 slots, and one invocation sends the notices for a batch. SQS is a new kind of infrastructure for Starkeep, with its own teardown entry and permissions, and stays inside the free tier for a household.
+- Option 3: Send no notice for uploads. Devices learn about new bytes at their next sync, which with push on happens only after some other change or after the 30-second timer.
+- Recommendation: Option 1, because the risk is unmeasured, the device changes help in every option, and option 2 still remains a contained addition if the measurement shows throttling.
+- Scope: Provisional. The implementer builds option 1 now. Option 2 adds a queue, an event source mapping, teardown entries and one IAM grant, and changes no device code.
+
+Answer:
+
 ## Answered
 
 ### A170. May devices use a small in-house MQTT subscriber instead of the MQTT.js library? — STA-353, Provisional
