@@ -7,8 +7,10 @@
  * handler writes one structured line per sync exchange (`sync-exchange`) and
  * per S3 invocation (`s3-availability`), and Node's runtime prefixes every
  * such line with the request id, so the request id pairs a REPORT line with
- * the kind of work the invocation did. A later concurrency model reads the
- * summary that the tier-3 journey writes to the run's output. The summary
+ * the kind of work the invocation did. The `s3-availability` kind counts only
+ * the invocations through the alias `notices`, the landed objects' path. A
+ * later concurrency model reads the summary that the tier-3 journey writes
+ * to the run's output. The summary
  * covers the whole journey from its start, so it holds the cold starts that
  * follow the install, and not only those that the duration step's own
  * uploads happen to cause.
@@ -63,7 +65,12 @@ export function invocationDurations(messages: readonly string[]): InvocationDura
     }
     const prefixed = PREFIXED_RE.exec(message);
     const kind = KIND_RE.exec(message);
-    if (prefixed && kind) kinds.set(prefixed[1]!, kind[1] as InvocationKind);
+    if (!prefixed || !kind) continue;
+    // Only a landed object's event comes through the alias `notices`. An
+    // inventory report or an archive event invokes the function itself and
+    // takes far longer, so it would distort the S3 path's durations.
+    if (kind[1] === "s3-availability" && s3Qualifier(message) !== "notices") continue;
+    kinds.set(prefixed[1]!, kind[1] as InvocationKind);
   }
   return reports.flatMap((r) => {
     const kind = kinds.get(r.id);
@@ -101,17 +108,24 @@ export function s3InvocationsByQualifier(messages: readonly string[]): Record<st
   const counts: Record<string, number> = {};
   for (const message of messages) {
     if (!PREFIXED_RE.test(message) || !message.includes('"event":"s3-availability"')) continue;
-    const body = message.slice(message.indexOf("{"));
-    let qualifier: unknown = null;
-    try {
-      qualifier = (JSON.parse(body) as { qualifier?: unknown }).qualifier ?? null;
-    } catch {
-      continue;
-    }
-    const key = typeof qualifier === "string" ? qualifier : "unqualified";
+    const qualifier = s3Qualifier(message);
+    if (qualifier === undefined) continue;
+    const key = qualifier ?? "unqualified";
     counts[key] = (counts[key] ?? 0) + 1;
   }
   return counts;
+}
+
+/** The `qualifier` of an `s3-availability` line, null for none, or undefined for an unreadable line. */
+function s3Qualifier(message: string): string | null | undefined {
+  try {
+    const { qualifier } = JSON.parse(message.slice(message.indexOf("{"))) as {
+      qualifier?: unknown;
+    };
+    return typeof qualifier === "string" ? qualifier : null;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
