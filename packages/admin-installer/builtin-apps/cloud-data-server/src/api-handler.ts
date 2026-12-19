@@ -4244,8 +4244,8 @@ async function handleEvent(
     // - A browser copy's ticket names Drive's channel and the key's app
     //   (ACCESS-413).
     //
-    // A cloud that sends no notices answers 404, as a cloud from before
-    // notices does, so a device has one fallback: its timer.
+    // A cloud that sends no notices answers 404, so a device falls back to its
+    // timer.
     if (method === "POST" && subPath === PUSH_TICKET_ROUTE) {
       const push = pushConfig();
       if (!push) return clientErr("Not found", 404);
