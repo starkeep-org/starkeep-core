@@ -289,7 +289,7 @@ describe("a computer that loses an app's channel (ACCESS-421, computer)", () => 
 });
 
 describe("a cloud without notices", () => {
-  it("answers the ticket route with 404, as a cloud from before notices does", async () => {
+  it("answers the ticket route with 404", async () => {
     for (const name of Object.keys(PUSH_ENV)) delete process.env[name];
     const res = await ticketFor([DRIVE_CHANNEL_ID]);
     expect(res.statusCode).toBe(404);
