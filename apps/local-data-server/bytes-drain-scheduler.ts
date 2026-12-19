@@ -14,11 +14,15 @@
  * - A bytes notice that arrives while a bytes drain is still to come or still
  *   running starts nothing: that drain, or the trailing drain after it, fetches
  *   the notice's files too.
- * - A bytes notice that arrives before the trailing drain marks a burst. The
+ * - A bytes notice that arrives before the trailing drain ends, or less than
+ *   30 seconds after the previous drain started, marks a burst. A pending
  *   trailing drain gives way to a held drain, and each held drain of the burst
- *   starts twice as long after the previous drain's start, from 10 seconds up
- *   to 30 seconds, the computer's idle timer. An import therefore never
- *   reaches a computer later than it would without notices.
+ *   starts twice as long after the previous drain's start, the trailing
+ *   drain's included, from 10 seconds up to 30 seconds, the computer's idle
+ *   timer. An import therefore never reaches a computer later than it would
+ *   without notices, and a slow import, whose files land further apart than
+ *   the trailing drain's wait, drains about twice per idle period rather than
+ *   twice per file.
  *
  * No file goes unfetched: the cloud holds back only the notices of files that
  * land within five seconds after a notice it sent, and the drain or trailing
@@ -39,7 +43,8 @@ export class BytesDrainScheduler {
   private heldTimer: ReturnType<typeof setTimeout> | null = null;
   private trailingTimer: ReturnType<typeof setTimeout> | null = null;
   private draining = false;
-  private lastStartMs = 0;
+  private trailingDraining = false;
+  private lastStartMs = Number.NEGATIVE_INFINITY;
   /** The wait between drains of the current burst, or 0 outside a burst. */
   private gapMs = 0;
   private readonly now: () => number;
@@ -52,8 +57,12 @@ export class BytesDrainScheduler {
   onBytesNotice(): void {
     if (!this.options.active()) return;
     if (this.heldTimer !== null || this.draining) return;
-    if (this.trailingTimer !== null) {
-      clearTimeout(this.trailingTimer);
+    const inBurst =
+      this.trailingTimer !== null ||
+      this.trailingDraining ||
+      this.now() - this.lastStartMs < NOTICE_TIMING.bytesBurstGapCapMs;
+    if (inBurst) {
+      if (this.trailingTimer !== null) clearTimeout(this.trailingTimer);
       this.trailingTimer = null;
       this.gapMs =
         this.gapMs === 0
@@ -93,7 +102,15 @@ export class BytesDrainScheduler {
     if (!this.options.active() || this.heldTimer !== null) return;
     this.trailingTimer = setTimeout(() => {
       this.trailingTimer = null;
-      if (this.options.active()) void this.options.drain().catch(() => undefined);
+      if (!this.options.active()) return;
+      this.trailingDraining = true;
+      this.lastStartMs = this.now();
+      void this.options
+        .drain()
+        .catch(() => undefined)
+        .finally(() => {
+          this.trailingDraining = false;
+        });
     }, NOTICE_TIMING.bytesTrailingDrainMs);
   }
 }
