@@ -7,7 +7,7 @@
 - Size: tiny (fast track: one combined document for steps 1 to 3)
 - Order: 1 (security; merges before STA-353)
 - Step: 6 done
-- Next: 7 Test tiers and PR. The coordinator pushes the local commits after fc689d4e. Tier 3 needs a cloud lock and a deploy of this branch to `sktest`; the journey's Part B step logs whether a CloudFront 304 carries `content-type` (C3 of `fast-track.md`), and the shipper records the result in section "Assumptions". The shipper opens the PR only once it is ready to merge and the local CI checks pass (F180). F181 (Merge-safe) still waits for the owner
+- Next: 7 Test tiers and PR. The coordinator pushes the local commits after fc689d4e. Tier 3 needs a cloud lock and a deploy of this branch to `sktest`; the journey's Part B step logs whether a CloudFront 304 carries `content-type` (C3 of `fast-track.md`), and the shipper records the result in section "Assumptions". The shipper opens the PR only once it is ready to merge and the local CI checks pass (F180). The owner answered F181 with option 1 on 2026-12-18, which the branch already builds
 - Blocked by: —
 - PR: —
 - IDs: 440…449, F180…189, A180…189, Q146…150

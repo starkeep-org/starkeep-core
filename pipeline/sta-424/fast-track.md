@@ -30,30 +30,30 @@ This document covers steps 1 to 3 of STA-424 and STA-181: requirements, scenario
 8. Existing deployments get requirements 1 and 3 through `starkeep update --platform` of the release that carries the fix, with no data migration.
 9. Each teardown path removes every cloud resource the fix adds: Pulumi's destroy and `scripts/teardown-cloud-data-server.sh`, which deletes CloudFront functions by name (project profile, section "Design rules").
 10. Public direct links keep their inline view under their pinned type (SHARED-161, SHARED-164, SHARED-165).
-11. Drive saves HTML and SVG files as downloads instead of opening them, as F181 recommends. A different answer to F181 replaces this requirement.
+11. Drive saves HTML and SVG files as downloads instead of opening them, as the owner's answer to F181 settles.
 
 ## Requirement | Scenarios
 
-| Requirement | Scenarios                                |
-| ----------- | ---------------------------------------- |
-| 1           | SHARED-441, SHARED-442                   |
-| 2           | SHARED-440, SHARED-088, SHARED-214       |
-| 3           | SHARED-443                               |
-| 4           | SHARED-443                               |
-| 5           | SHARED-441, SHARED-440                   |
-| 6           | DRIVE-440, DRIVE-033                     |
-| 7           | DRIVE-441                                |
-| 8           | SHARED-442                               |
-| 9           | CLOUD-SETUP-118, CLOUD-SETUP-119         |
-| 10          | SHARED-161, SHARED-164, SHARED-165       |
-| 11          | DRIVE-036 (unclear Q26, carried by F181) |
+| Requirement | Scenarios                          |
+| ----------- | ---------------------------------- |
+| 1           | SHARED-441, SHARED-442             |
+| 2           | SHARED-440, SHARED-088, SHARED-214 |
+| 3           | SHARED-443                         |
+| 4           | SHARED-443                         |
+| 5           | SHARED-441, SHARED-440             |
+| 6           | DRIVE-440, DRIVE-033               |
+| 7           | DRIVE-441                          |
+| 8           | SHARED-442                         |
+| 9           | CLOUD-SETUP-118, CLOUD-SETUP-119   |
+| 10          | SHARED-161, SHARED-164, SHARED-165 |
+| 11          | DRIVE-036 (Q26, answered by F181)  |
 
 SHARED-440 describes a flow that the fix touches and that no scenario described: opening a photo, PDF or video link in a tab. The branch commits it first, as the flow works today. No requirement changes it. SHARED-443 narrows SHARED-088's "time-limited URL" to six hours; today's unbounded lifetime breaks SHARED-088's own design of a time-limited URL, so no confirmed scenario states the old behaviour (decision "Unbounded lifetime is a defect").
 
 ## Owner questions
 
-- F180 (Blocking for the first push and the PR) stays open: where the fix may be developed and reviewed.
-- F181 (Merge-safe): whether Drive shows or downloads an HTML or SVG file. Requirement 7 stops script either way, so the answer changes only what the member sees. Step 6 applies the recommendation before the answer, because the scope lets the change merge first (decision "Drive downloads before F181's answer"). A different answer reverts step 6 as one small change.
+- F180 (answered 2026-12-18, option 2): a public branch and PR with neutral wording, opened once the branch is ready to merge and the local CI checks pass.
+- F181 (answered 2026-12-18, option 1): Drive saves an HTML or SVG file as a download. Step 6 builds that answer, and Q26 in `scenarios/questions.md` records it.
 
 ## Owner action items
 
@@ -138,7 +138,7 @@ The reporter proposed pinning a response type in `signCommonDataCloudFrontUrl`. 
 - A module `packages/protocol-primitives/src/file-response/headers.ts` holds the rule: the header names and values, the exempt prefixes, and `fileResponseSecurityHeaders(contentType)`. The local data server and Drive call the function. The cloud function's code interpolates the same constants, as `site-headers-function.ts` interpolates its own. Alternative: three copies of the rule, rejected because they can drift. Alternative: a module in `@starkeep/app-client`, rejected because the local data server has the package only as a development dependency.
 - The local data server adds the headers in `GET /data/files/:token` and clamps the lifetime in a helper `fileUrlLifetime(requested)` that every file-url route calls. The helper also backs `createFileToken`, so a future route cannot mint a longer token.
 - Drive reads the record through the data server's `GET /data/records/:id` and passes the record's `type` to `httpContentType`. It drops the query's `type`. Alternative: add `type` to the `file-url` answer, rejected because it changes an app-facing contract for one caller. Drive keeps the query's `name`, which only names a download.
-- Drive then applies the rule to the type it serves. Step 6 adds `attachment` for `text/html`, `application/xhtml+xml` and `image/svg+xml`, on F181's recommendation.
+- Drive then applies the rule to the type it serves. Step 6 adds `attachment` for `text/html`, `application/xhtml+xml` and `image/svg+xml`, on F181's answer.
 
 ### Lifetime clamp in the cloud
 
@@ -189,7 +189,7 @@ A helper `fileUrlLifetime(requested)` in `api-handler.ts` returns `min(max(reque
 | DRIVE-440                        | `unit`: `apps/drive/__tests__/file-route.test.ts`, a `type=document/html` query on a `text/txt` record serves `text/plain`                                                                                                                                                                                 |
 | DRIVE-441                        | `unit`: the same file, an `other/other` record declared `text/html` gets `nosniff` and `sandbox`. `e2e`: `drive-smoke.spec.ts` gains the script check                                                                                                                                                      |
 | CLOUD-SETUP-118, CLOUD-SETUP-119 | `unit`: `teardown-cloud-data-server-script.test.ts` lists and deletes `<prefix>-common-data-headers`                                                                                                                                                                                                       |
-| DRIVE-036                        | `unit`: the existing test, whose `it.fails` marker step 6 removes on F181's recommendation                                                                                                                                                                                                                 |
+| DRIVE-036                        | `unit`: the existing test, whose `it.fails` marker step 6 removes on F181's answer                                                                                                                                                                                                                         |
 
 ### Further tests
 
@@ -212,7 +212,7 @@ Each step is one commit, with its tests and its scenarios' `# Test:` lines.
 3. Add the `common-data-headers` function module, its unit test, its association on `common-data/*`, the distribution test, and the teardown script entry with its test (requirements 1, 8 and 9; SHARED-441, SHARED-442, CLOUD-SETUP-118, CLOUD-SETUP-119).
 4. Clamp the cloud's `file-url` and `file-urls` through `fileUrlLifetime`, and move `content-url` onto the helper (requirement 3; SHARED-443 cloud).
 5. Take Drive's served type from the record and apply the rule (requirements 6 and 7; DRIVE-440, DRIVE-441).
-6. Serve HTML and SVG as downloads in Drive on F181's recommendation, and drop DRIVE-036's `it.fails` marker (requirement 11). On another answer to F181, revert this step and rewrite DRIVE-036 and its test.
+6. Serve HTML and SVG as downloads in Drive on F181's answer, and drop DRIVE-036's `it.fails` marker (requirement 11).
 7. Add the Playwright suite for SHARED-440 and SHARED-441 on the local data server, the Drive script check, and the tier-3 journey assertions; run the tiers through `pnpm scenario-marks`.
 
 ## Reachability

@@ -154,12 +154,6 @@ Scenarios: [DRIVE-035] in [drive.md](drive.md)
 
 Recommendation: The name opens the file from the cloud.
 
-### Q26. What should happen when a member opens an HTML or SVG file from Drive?
-
-Scenarios: [DRIVE-036] in [drive.md](drive.md)
-
-Recommendation: Download HTML and SVG files.
-
 ### Q27. What should a member read when a file's bytes cannot be fetched?
 
 Scenarios: [DRIVE-037] in [drive.md](drive.md)
@@ -359,6 +353,14 @@ Scenarios: [MIGRATE-035] in [data-upgrades.md](data-upgrades.md)
 Recommendation: The update says which name two tables would share, changes nothing, and the cloud keeps running the old release.
 
 ## Answered
+
+### Q26. What should happen when a member opens an HTML or SVG file from Drive?
+
+Scenarios: [DRIVE-036] in [drive.md](drive.md)
+
+Recommendation: Download HTML and SVG files.
+
+Answer: Option 1 (owner, 2026-12-18). Drive saves an HTML or SVG file as a download under its own name, as the branch builds.
 
 ### Q59. Should admin-web's cost report dialog say that the update also deploys this computer's newer cloud data server code?
 

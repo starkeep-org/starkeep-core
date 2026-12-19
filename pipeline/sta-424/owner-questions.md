@@ -4,6 +4,8 @@
 
 ## Proceeding on a recommendation
 
+## Answered
+
 ### F181. Should Drive show an HTML or SVG file without its script, or save it as a download? — STA-424, Merge-safe
 
 Problem: A member who presses the name of a web page or a drawing in Drive today gets the file opened on Drive's address, with its script running. The fix stops the script either way. The choice decides only what the member sees: the file's text or drawing in a tab, or a download.
@@ -24,9 +26,7 @@ Scenario: [DRIVE-036] A member who opens an HTML or SVG file from Drive gets a d
   Then the browser saves the file under its own name instead of opening it
 ```
 
-Answer:
-
-## Answered
+Answer: Option 1 (owner, chat, 2026-12-18, verbatim): "F181 Option 1".
 
 ### F180. Where may the fix for STA-424 be developed and reviewed, given that starkeep-core is public? — STA-424, Blocking
 
