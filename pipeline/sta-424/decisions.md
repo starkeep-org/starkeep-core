@@ -111,3 +111,11 @@
 - Choice: the same agent ran review 3, because the brief named the step-6 reviews, Reviewer B's commits change only a test name, scenario marks and a guide paragraph, and review 3 still found and fixed one inaccuracy. The coordinator may order a fresh review of commits b2230299, 0ce6c38c and 742cc96f if it judges the arrangement too thin; none of the three changes product code.
 - Cost to reverse: low; a fresh review covers three small commits.
 - Tags: process, review
+
+### STA-424 · step 6 · 2026-12-18 — The coordinator accepts reviews 2 and 3 without a fresh review
+
+- Question: Does the coordinator order a fresh review of commits b2230299, 0ce6c38c and 742cc96f, which one agent both wrote and reviewed?
+- Alternatives: start a fresh reviewer on the three commits; accept review 3 and go to step 7.
+- Choice: accept review 3. The three commits change a test name, scenario marks and two guide sentences, no product code, and tier 3 at step 7 reruns the tests they touch.
+- Cost to reverse: low; a fresh review of three small commits can still run before the PR.
+- Tags: process, review
