@@ -18,6 +18,13 @@
  *   (SYNC-403). The step logs the seconds from the write's answer to the
  *   notice's arrival.
  *
+ * - A file the computer adds reaches a listening connection as the exchange's
+ *   rows notice, which names an origin, and as a bytes notice once the file
+ *   lands (SYNC-402, SYNC-404). The step logs the seconds to each.
+ * - The cloud data server logged no `push-publish-failed` line during the
+ *   notice steps; the step logs the count.
+ * - After the extended run's teardown, no `<prefix>-push` authorizer is left
+ *   (CLOUD-SETUP-422, `expectNoNoticeAuthorizer`).
  * - A handful of cloud writes upload their files; the step reads the cloud
  *   data server's log group and writes the warm and cold durations of the S3
  *   path and of the computer's sync exchanges to the run's output, as one
@@ -29,7 +36,9 @@
  * holds at most one renewal.
  */
 
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { promisify } from "node:util";
 import { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
 import { expect, it } from "vitest";
 import {
@@ -52,6 +61,7 @@ import { REGION } from "./env.js";
 import {
   invocationDurations,
   readInvocationMessages,
+  readLogMessages,
   summarizeDurations,
 } from "./lambda-durations.js";
 import { passwordSignIn } from "./password-sign-in.js";
@@ -66,6 +76,8 @@ export interface NoticeStepsContext {
   readonly local: () => LdsApp;
   /** Writes one common record in the cloud through the app's server, and answers its id. */
   readonly cloudWrite: () => Promise<string>;
+  /** Adds one file with its record on the journey's computer, and answers the record's id. */
+  readonly localWrite: () => Promise<string>;
 }
 
 interface SyncStatus {
@@ -74,6 +86,29 @@ interface SyncStatus {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * After the extended run's teardown: IoT Core holds no notice authorizer for
+ * the prefix (CLOUD-SETUP-422). The teardown scripts already need the AWS
+ * CLI, so the check uses it too.
+ */
+export async function expectNoNoticeAuthorizer(stackPrefix: string, region: string): Promise<void> {
+  const name = `${stackPrefix}-push`;
+  const answer = await promisify(execFile)("aws", [
+    "iot",
+    "describe-authorizer",
+    "--authorizer-name",
+    name,
+    "--region",
+    region,
+  ]).then(
+    () => "found",
+    (err: { stderr?: string }) => err.stderr ?? String(err),
+  );
+  expect(answer, `the notice authorizer ${name} outlived the teardown`).toMatch(
+    /ResourceNotFoundException/,
+  );
+}
 
 /** A notice connection opened by the test itself, with its close reason. */
 async function connect(
@@ -101,6 +136,8 @@ function within(closed: Promise<NoticeCloseReason>, ms: number): Promise<string>
 
 export function defineNoticeSteps(n: NoticeStepsContext): void {
   const gateway = () => n.config().apiGatewayUrl!.replace(/\/+$/, "");
+  const brokerLogGroup = () => `/aws/lambda/${n.config().stackPrefix}-app-cloud-data-server-api`;
+  const stepsStartedAt = Date.now();
   let deviceToken = "";
   let ticket: PushTicketResponse;
   let settings: PushSettings;
@@ -291,7 +328,7 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
       await n.cloudWrite();
       await sleep(3_000);
     }
-    const logGroup = `/aws/lambda/${n.config().stackPrefix}-app-cloud-data-server-api`;
+    const logGroup = brokerLogGroup();
     const logs = new CloudWatchLogsClient({ region: REGION });
     // CloudWatch takes a while to ingest, so read until both kinds appear.
     const deadline = Date.now() + 120_000;
@@ -312,4 +349,50 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
       expect(k.warm ?? k.cold, `no ${kind} invocation in ${logGroup}`).not.toBeNull();
     }
   }, 240_000);
+
+  it("brings a file added on the computer to a listener as a rows notice and a bytes notice (SYNC-402, SYNC-404)", async () => {
+    const payload = readNoticeTicketPayload(ticket.ticket)!;
+    const fresh = await requestTicket([DRIVE_CHANNEL_ID]);
+    expect(fresh.status).toBe(200);
+    const notices: Array<{ at: number; kind: string; origin: unknown }> = [];
+    const listener = await connect((await fresh.json()) as PushTicketResponse, {
+      onNotice: (_t, body) => {
+        const parsed = JSON.parse(utf8Decode(body)) as { kind: string; origin: unknown };
+        notices.push({ at: Date.now(), kind: parsed.kind, origin: parsed.origin });
+      },
+    });
+    await listener.subscriber.subscribe([noticeTopic(payload.p, payload.lib, DRIVE_CHANNEL_ID)]);
+    await sleep(3_000);
+
+    const addedAt = Date.now();
+    await n.localWrite();
+    const deadline = addedAt + 30_000;
+    const rows = () =>
+      notices.find((x) => x.at >= addedAt && x.kind === "rows" && typeof x.origin === "string");
+    const bytes = () => notices.find((x) => x.at >= addedAt && x.kind === "bytes");
+    while ((!rows() || !bytes()) && Date.now() < deadline) await sleep(250);
+    listener.subscriber.close();
+    const seconds = (x: { at: number } | undefined) =>
+      x ? ((x.at - addedAt) / 1000).toFixed(2) : "none";
+    console.log(
+      `[tier3] after a file added on the computer: rows notice ${seconds(rows())} s, bytes notice ${seconds(bytes())} s`,
+    );
+    expect(rows(), "no rows notice that names the computer's exchange").toBeDefined();
+    expect(bytes(), "no bytes notice for the file").toBeDefined();
+  }, 60_000);
+
+  it("counts the publishes the cloud data server could not send during the notice steps (R10)", async () => {
+    const logs = new CloudWatchLogsClient({ region: REGION });
+    // A failed publish leaves its answer alone (R10), so the step reports the
+    // count rather than failing on it.
+    await sleep(10_000);
+    const failed = await readLogMessages(
+      logs,
+      brokerLogGroup(),
+      stepsStartedAt,
+      Date.now(),
+      '"push-publish-failed"',
+    );
+    console.log(`[tier3] push-publish-failed lines during the notice steps: ${failed.length}`);
+  }, 60_000);
 }

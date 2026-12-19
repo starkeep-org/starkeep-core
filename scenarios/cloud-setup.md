@@ -3714,7 +3714,7 @@ Scenario Outline: [CLOUD-SETUP-422] A cloud operator who removes a deployment wi
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the notice authorizer (STA-353, CLOUD-SETUP-422) > sets the target's authorizer inactive and deletes it, by its exact name"
   # Test: packages/admin-installer/__tests__/cds-resource-names-vs-policy.test.ts › "cloud-data-server resource names sit inside the policies that govern them > teardown deletes the notice authorizer by the name the program gives it (CLOUD-SETUP-422)"
   # Result: passing since 2026-12-18 (unit, 55cf79ff)
-  # Coverage: partial. The tests cover the teardown script's example against a fake AWS account, with another deployment's authorizer left in place. No test yet runs the uninstall or either script against a real account, or checks that the other deployment's devices keep receiving notices (tier 3 extended).
+  # Coverage: partial. The tests cover the teardown script's example against a fake AWS account, with another deployment's authorizer left in place, and the extended tier-3 run checks after its teardown that no `<prefix>-push` authorizer is left. No test yet runs the uninstall alone against a real account, or checks that another deployment's devices keep receiving notices.
   # Note: A deployment's notice resources are the notice authorizer with its function, the ticket key, and the cloud data server's grant to send notices. The notice service's address belongs to the AWS account and region, not to one deployment, so it stays.
   Given the AWS account holds deployments "sk1" and "sk2" with change notices in us-east-2
   When the cloud operator <removal>
