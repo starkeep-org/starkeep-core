@@ -6,12 +6,12 @@
 - Ticket: STA-404, STA-405
 - Size: tiny (fast track, two defects batched)
 - Order: 2
-- Step: 7 done (tiers in `tiers.md`, section "STA-404 step 7: test tiers on the final head"; PR opened, not draft)
-- Next: 8 Ready to merge (merge gate); waits for #302, which shares `scenarios/run-log.md`, and rebases once after #302 merges
-- Blocked by: #302 merges first, because both change `scenarios/run-log.md`; this branch then rebases once
+- Step: 7 done, rebased onto 1c09c818 after #302 merged (tiers in `tiers.md`, section "STA-404 step 7: rebase onto STA-353 slice A and the tiers on the rebased head"; PR not draft)
+- Next: 8 Ready to merge (merge gate) after the hosted CI run on the rebased head
+- Blocked by: none
 - PR: #303
 - IDs: 390…399, F150…159, A150…159, Q136…140
-- Updated: 2026-12-19 13:55
+- Updated: 2026-12-19 14:30
 
 ## Request
 
