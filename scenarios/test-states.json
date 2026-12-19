@@ -5372,10 +5372,10 @@
     "commit": "f754629c",
     "date": "2026-12-03"
   },
-  "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > names the common data headers function among the functions on --dry-run, and deletes nothing (CLOUD-SETUP-118)": {
+  "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > lists viewer-response functions among the resources on --dry-run, and deletes nothing (CLOUD-SETUP-118)": {
     "status": "passing",
     "tier": "unit",
-    "commit": "ee4a0849",
+    "commit": "1505dd96",
     "date": "2026-12-18"
   },
   "packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › teardown-cloud-data-server.sh > reports a failed delete of the delegation signing key": {

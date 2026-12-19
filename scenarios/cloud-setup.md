@@ -3560,8 +3560,8 @@ Scenario: [CLOUD-SETUP-117] A cloud operator who runs teardown-cloud-data-server
 Scenario: [CLOUD-SETUP-118] A cloud operator sees the resources the teardown would remove before it asks, and a dry run deletes nothing
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > lists the resolved resources on --dry-run, including the apps, and deletes nothing"
-  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > names the common data headers function among the functions on --dry-run, and deletes nothing (CLOUD-SETUP-118)"
-  # Result: passing since 2026-12-18 (unit, e4296675)
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > lists viewer-response functions among the resources on --dry-run, and deletes nothing (CLOUD-SETUP-118)"
+  # Result: passing since 2026-12-18 (unit, 1505dd96)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh lists the resolved resources on --dry-run, including the apps, and deletes nothing" (unit, against a stubbed AWS CLI) checks the listed resources and that nothing is deleted. No test checks the "DRY RUN" line, runs without "--yes", or answers the question.
   Given the deployment holds cloud apps and the cloud data server
   When the cloud operator runs the teardown with "--dry-run"

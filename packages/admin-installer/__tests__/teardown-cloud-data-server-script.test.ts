@@ -202,7 +202,7 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
     expect(after.cloudFrontFunctions.map((f) => f.Name)).toEqual(["live-common-data-headers"]);
   });
 
-  it("names the common data headers function among the functions on --dry-run, and deletes nothing (CLOUD-SETUP-118)", () => {
+  it("lists viewer-response functions among the resources on --dry-run, and deletes nothing (CLOUD-SETUP-118)", () => {
     const before = mergeAccounts(live, target);
     before.cloudFrontFunctions.push({ Name: "sktest-common-data-headers", keyValueStores: [] });
     const { status, output, account } = run(["--dry-run", "--force"], before);
