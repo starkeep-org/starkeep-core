@@ -1236,6 +1236,79 @@ describe("per-record routes honor read/write grants", () => {
   });
 });
 
+describe("file link lifetimes (SHARED-443)", () => {
+  const grants = [{ type_id: "image/jpeg", access: "read" as const }];
+  const SIX_HOURS = 6 * 60 * 60;
+  const TWO_DAYS = 2 * 24 * 60 * 60;
+
+  /** The expiry, in Unix seconds, that a CloudFront canned-policy URL carries. */
+  const expiresOf = (url: string) => Number(new URL(url).searchParams.get("Expires"));
+  const withinSixHours = (url: string) =>
+    expect(expiresOf(url)).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000) + SIX_HOURS);
+
+  it("clamps a single file URL asked for two days to six hours (SHARED-443)", async () => {
+    setDbFactory(
+      fakeDsqlWithGrants(grants).on(RECORDS_SELECT, [recordRow({ id: "l1", type: "image/jpeg" })]),
+    );
+    const res = await handler(
+      signedEvent({
+        appId: "lt1",
+        method: "GET",
+        subPath: "/data/records/l1/file-url",
+        query: { expiresIn: String(TWO_DAYS) },
+      }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    const body = bodyOf(res) as { url: string; expiresIn: number };
+    expect(body.expiresIn).toBe(SIX_HOURS);
+    withinSixHours(body.url);
+  });
+
+  it("clamps a batch of file URLs asked for two days to six hours (SHARED-443)", async () => {
+    setDbFactory(
+      fakeDsqlWithGrants(grants).on(RECORDS_SELECT, [
+        recordRow({ id: "l2", type: "image/jpeg" }),
+        recordRow({ id: "l3", type: "image/jpeg" }),
+      ]),
+    );
+    const res = await handler(
+      signedEvent({
+        appId: "lt2",
+        method: "POST",
+        subPath: "/data/records/file-urls",
+        body: { ids: ["l2", "l3"], expiresIn: TWO_DAYS },
+      }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    const body = bodyOf(res) as { urls: Record<string, { url: string }>; expiresIn: number };
+    expect(body.expiresIn).toBe(SIX_HOURS);
+    expect(Object.keys(body.urls).sort()).toEqual(["l2", "l3"]);
+    for (const { url } of Object.values(body.urls)) withinSixHours(url);
+  });
+
+  it("gives an hour to a single file URL that names no lifetime or no number", async () => {
+    for (const query of [undefined, { expiresIn: "abc" }]) {
+      setDbFactory(
+        fakeDsqlWithGrants(grants).on(RECORDS_SELECT, [
+          recordRow({ id: "l4", type: "image/jpeg" }),
+        ]),
+      );
+      const res = await handler(
+        signedEvent({
+          appId: "lt3",
+          method: "GET",
+          subPath: "/data/records/l4/file-url",
+          ...(query ? { query } : {}),
+        }),
+        context,
+      );
+      expect((bodyOf(res) as { expiresIn: number }).expiresIn, JSON.stringify(query)).toBe(3600);
+    }
+  });
+});
+
 describe("batch file-urls route", () => {
   const grants = [{ type_id: "image/jpeg", access: "read" as const }];
 
