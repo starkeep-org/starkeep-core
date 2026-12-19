@@ -375,3 +375,11 @@
 - Choice: the REPORT lines paired by request id, read with `FilterLogEvents` through `@aws-sdk/client-cloudwatch-logs`, which `admin-installer` already depends on, now also a dependency of the private `e2e-aws` package. The step makes five cloud writes, each of which uploads a file and makes the computer exchange, waits until the log group shows both kinds, and writes one `[tier3] lambda-durations` JSON line with count, minimum, median and maximum of the warm, cold and init durations per kind. The step fails only when the log group shows neither kind of invocation.
 - Cost to reverse: low, one step, one module and one log line.
 - Tags: tests, tier-3, cost
+
+### STA-353 · step 6 · 2026-12-18 — The tier-3 notice steps add the exchange's and the upload's notices, the publish failures and the authorizer's removal
+
+- Question: Which of the checks that decision "The tier-3 notice steps watch one computer and a test connection" left out does the tier-3 run add, when review 1 (finding 8) found three of them cheap with the journey's one computer and the test's own connection?
+- Alternatives: keep the earlier set; add the three cheap checks and a count of `push-publish-failed` lines; also add a second computer for SYNC-402.
+- Choice: the three cheap checks and the count. A file added on the journey's computer must reach a listening connection as a rows notice that names an origin, which only the exchange's notice does, and as a bytes notice, within 30 seconds; the step logs the seconds to each (SYNC-402, SYNC-404). A step logs the number of `push-publish-failed` lines in the broker's log group during the notice steps and fails on none, because a failed publish leaves its answer alone (R10). After the extended run's teardown, `aws iot describe-authorizer` must answer ResourceNotFoundException for `<prefix>-push` (CLOUD-SETUP-422); the teardown scripts already need the AWS CLI. The `# Coverage:` lines of SYNC-402, SYNC-404 and CLOUD-SETUP-422 name what remains.
+- Cost to reverse: low, steps in `e2e-aws/src/push-steps.ts` and one line in `journey.ts`.
+- Tags: tests, tier-3
