@@ -120,6 +120,8 @@ export interface FakeCloudFailures {
   exchanges: number;
   /** While true, every /sync/exchange call fails with a 500. */
   allExchanges: boolean;
+  /** Every /sync/exchange call on a channel this set names fails with a 500. */
+  exchangesOn: Set<string>;
   /** Fail this many upcoming blob-download presigns (GET path) with a 500. */
   blobGets: number;
   /** Fail this many upcoming blob-upload presigns (PUT path) with a 500. */
@@ -345,6 +347,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   const failures: FakeCloudFailures = {
     exchanges: 0,
     allExchanges: false,
+    exchangesOn: new Set(),
     blobGets: 0,
     blobPuts: 0,
     deploymentSettings: false,
@@ -736,7 +739,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     }
 
     if (rest === "/sync/exchange" && req.method === "POST") {
-      if (failures.allExchanges || failures.exchanges > 0) {
+      if (failures.allExchanges || failures.exchanges > 0 || failures.exchangesOn.has(appId)) {
         if (failures.exchanges > 0) failures.exchanges -= 1;
         sendJson(res, 500, { error: "injected exchange failure" });
         return;

@@ -225,6 +225,39 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     await broker?.close();
   });
 
+  it("backs off on its timer while one channel's exchanges fail, and waits for notices again once one succeeds (SYNC-027)", async () => {
+    const attempts = () =>
+      cloud.appRequestLog.filter((line) => line === "POST /apps/testapp/sync/exchange").length;
+    cloud.failures.exchangesOn.add("testapp");
+    let failed: number;
+    try {
+      const before = attempts();
+      cloud.clearExchangeLog();
+      await cloud.publishNotice("testapp", "rows", "another-node");
+      // One exchange on the notice, then the timer's retries after two and
+      // six seconds, with no further notice.
+      await eventually(() => expect(attempts() - before).toBeGreaterThanOrEqual(3), {
+        timeoutMs: 12_000,
+        intervalMs: 250,
+      });
+      failed = attempts();
+      // The other channel keeps waiting for its notices meanwhile.
+      expect(driveExchanges(cloud)).toEqual([]);
+    } finally {
+      cloud.failures.exchangesOn.delete("testapp");
+    }
+    // The next retry succeeds, and the channel leaves its timer.
+    await eventually(
+      () => expect(cloud.exchangeLog.some((e) => e.appId === "testapp")).toBe(true),
+      { timeoutMs: 20_000, intervalMs: 250 },
+    );
+    await sleep(1_000);
+    const settled = attempts();
+    expect(settled).toBeGreaterThan(failed);
+    await sleep(4_000);
+    expect(attempts()).toBe(settled);
+  }, 60_000);
+
   it("resumes on its timer once an older cloud updates, without a notice (SYNC-076)", async () => {
     cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION - 1;
     try {
