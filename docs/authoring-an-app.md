@@ -385,9 +385,10 @@ refresh) and `src/lib/data-server-client.ts` (the calls). The key endpoints:
   naming no type is server-scoped to the app's granted types**, so Photos gets
   every image type in one call without hardcoding a filter.
 - `GET /data/records/:id/file-url` — a download URL that works for anyone who
-  holds it, for `expiresIn` seconds: an hour by default and six hours at most.
-  The answer's `expiresIn` states the lifetime the URL got. A file opened from
-  its URL runs no script.
+  holds it. The URL expires after `expiresIn` seconds: an hour by default and
+  six hours at most. The answer's `expiresIn` states the lifetime the URL got,
+  and the local data server may round the expiry up by as much as an hour. A
+  file opened from its URL runs no script.
 - `POST /data/records/:id/metadata` — write into the common-data metadata table
   (requires `metadataWrite` in the manifest).
 
