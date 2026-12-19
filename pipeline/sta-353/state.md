@@ -6,12 +6,12 @@
 - Ticket: STA-353
 - Size: large; slices A (core: cloud and computer), B (core: browser offline copy) and C (starkeep-apps: Photos mobile), set at step 1 in requirements.md, section "Slices"
 - Order: 1 (owner request of 2026-12-18; STA-351 stays paused)
-- Step: 4 in progress, A1 to A15 done
-- Next: 4 Implementation, plan step A16
+- Step: 4 done (slice A)
+- Next: 5 First review of slice A
 - Blocked by: —
 - PR: —
 - IDs: 400…429, apps 430…439, F170…179, A170…179, Q141…145, apps Q131…135
-- Updated: 2026-12-18 19:15
+- Updated: 2026-12-18 19:25
 
 ## Request
 

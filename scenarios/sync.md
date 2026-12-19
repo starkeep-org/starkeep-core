@@ -214,8 +214,9 @@ A cloud that offers change notices tells each connected device, a moment after a
 Scenario: [SYNC-401] A cloud operator finds an idle computer with change notices asking the cloud for changes only once per channel every fifteen minutes
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > makes no timed exchange while the notice connection holds (SYNC-401)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > holds the computer's notice connection, with no timed exchange between renewals (SYNC-401)"
   # Result: not run yet
-  # Coverage: partial. The test runs against the fake cloud and the fake broker for four seconds. No test yet counts an idle computer's exchanges against a real cloud (tier 3, plan step A16).
+  # Coverage: partial. The integration test runs against the fake cloud and the fake broker for four seconds, and the tier-3 step watches the journey's computer idle for two minutes with six-minute tickets, not for an hour, through its sync status rather than the cloud's logs.
   # Note: The once-per-fifteen-minutes exchange is the catch-up at each renewal of the computer's notice connection. A local write still nudges the computer's sync half a second later, as SYNC-010's note says, so the computer stays idle only while nobody changes anything.
   Given a member's computer is signed in, online, and idle
   And the cloud and the computer both offer change notices
@@ -232,7 +233,7 @@ Scenario: [SYNC-402] A member's change on one computer shows on the member's oth
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › "the exchange's rows notice > publishes one notice for an app's channel for the app rows that changed (R6)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > shows a change from one computer on the other within a few seconds (SYNC-402)"
   # Result: not run yet
-  # Coverage: partial. The tests run two computers against the fake cloud and the fake broker. No test yet runs two computers against a real cloud (tier 3, plan step A16).
+  # Coverage: partial. The tests run two computers against the fake cloud and the fake broker. No test yet runs two computers against a real cloud at tier 3.
   # Note: A change usually arrives in two or three seconds. The ten-second bound leaves room for a cloud that starts cold. A large file adds its transfer time.
   Given a member's two computers are signed in, online, and idle
   And the cloud and both computers offer change notices
@@ -248,8 +249,9 @@ Scenario Outline: [SYNC-403] A member's change made in the cloud shows on the me
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › "a write through the cloud's routes (SYNC-403) > sends one rows notice on the app's own channel for an app row written in the cloud"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-delegation.test.ts › "the job channel > sends one rows notice on the app's channel for a row a readwrite run writes (SYNC-403)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > asks for a channel the moment the cloud announces a change there (SYNC-403)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a cloud write to a listener as a four-field notice, and to the computer within ten seconds (ACCESS-418, SYNC-403)"
   # Result: not run yet
-  # Coverage: partial. The tests cover the cloud's notice for each example and the computer's exchange on a notice. No test yet runs the examples against a real cloud (tier 3, plan step A16).
+  # Coverage: partial. The tests cover the cloud's notice for each example and the computer's exchange on a notice; the tier-3 step covers a record written in the cloud by an app's server. No tier-3 step yet writes an app's own row in the cloud or runs a job.
   Given a member's computer is signed in, online, and idle
   And the cloud and the computer both offer change notices
   When <change>
@@ -271,7 +273,7 @@ Scenario: [SYNC-404] A member's document opens on the other computer soon after 
   # Test: packages/admin-installer/__tests__/cloud-data-server-push.test.ts › "the cloud data server program with the push capability > sends the broker each object that lands in the common or app-private namespace (SYNC-404)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > drains once more a few seconds after a bytes notice's drain (SYNC-404)"
   # Result: not run yet
-  # Coverage: partial. The tests cover the cloud's bytes notice, its throttle, and the computer's exchange and trailing exchange on a notice. No test yet uploads a large file to a real cloud (tier 3, plan step A16).
+  # Coverage: partial. The tests cover the cloud's bytes notice, its throttle, and the computer's exchange and trailing exchange on a notice. No test yet uploads a large file to a real cloud at tier 3.
   # Note: The second computer lists the document as soon as its record arrives (SYNC-402), and learns from a second notice when the file's bytes reach the cloud. Which files a computer downloads belongs to residency-and-stand-ins.md.
   Given a member's two computers are signed in, online, and idle
   And the cloud and both computers offer change notices
@@ -326,7 +328,7 @@ Scenario: [SYNC-407] A member's computers get change notices after a cloud opera
   # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a computer's notice connection > connects once a cloud starts offering notices, without a restart (SYNC-407)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the bootstrap's push capability (STA-353) > builds the notice resources when the bootstrap names push"
   # Test: packages/admin-installer/__tests__/cloud-data-server-push.test.ts › "the cloud data server program with the push capability > gives the broker, and no other function, the endpoint, the authorizer and the ticket key"
-  # Result: not run yet
+  # Result: passing since 2026-12-18 (unit, 55cf79ff)
   # Coverage: partial. The tests cover the installer's notice resources after the bootstrap update and the computer's discovery of a newly offered cloud. Tier 3 has no cloud from before change notices to update, so no test runs the update itself.
   # Note: A cloud gains change notices through the bootstrap update and the platform update together (cloud-setup.md).
   Given a member's two computers run a version that offers change notices and sync with a cloud from before change notices

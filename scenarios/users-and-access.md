@@ -2191,8 +2191,8 @@ Scenario: [ACCESS-411] An app developer finds that a computer's sign-in listens 
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "a computer's notice ticket (ACCESS-411) > names Drive, an app with compute and a mobile-only app, of the member's own library"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "a computer's notice ticket (ACCESS-411) > names no channel the computer did not ask for"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > offers change notices, and a ticket for the member's own channels only (ACCESS-411)"
   # Result: passing since 2026-12-18 (unit, 0f0526d7)
-  # Coverage: partial. No test yet reads a real ticket from a cloud (tier 3, plan step A16).
   # Note: The ticket names the channels that the computer's sign-in may sync (ACCESS-082), mobile-only registrations included. The computer listens only to the channels it syncs.
   Given a member's computer is signed in
   And the cloud holds Photos with compute and Dice as a mobile-only registration
@@ -2267,8 +2267,8 @@ Scenario Outline: [ACCESS-415] An app developer cannot listen to another member'
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > grants Subscribe on each channel's exact topic and Receive on the library's channels (ACCESS-415)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > grants Connect on the ticket's client id prefix only (ACCESS-415)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > closes a connection that subscribes to another library's or another prefix's channel (ACCESS-415)"
   # Result: passing since 2026-12-18 (unit, e89f855a)
-  # Coverage: partial. The unit tests check the authorizer's grants; no test yet subscribes through AWS IoT Core and sees the connection close (tier 3, plan step A16).
   Given a member's device holds a notice connection opened with the member's own ticket
   When the device asks to listen to <topic>
   Then the cloud refuses to let the device listen
@@ -2289,8 +2289,8 @@ Scenario Outline: [ACCESS-416] An app developer cannot open a notice connection 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer refuses (ACCESS-416) > an expired ticket"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer refuses (ACCESS-416) > a ticket under a foreign key"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer refuses (ACCESS-416) > a ticket for another prefix"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > refuses a CONNECT with an altered ticket (ACCESS-416)"
   # Result: passing since 2026-12-18 (unit, e89f855a)
-  # Coverage: partial. The unit tests check the authorizer's refusals; no test yet connects to AWS IoT Core with an altered ticket (tier 3, plan step A16).
   Given an app developer holds <ticket>
   When the app opens a notice connection with the ticket
   Then the cloud refuses the connection
@@ -2309,8 +2309,9 @@ Scenario: [ACCESS-417] An app developer's device cannot send a change notice
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > never grants Publish, a wildcard action or a wildcard resource (ACCESS-417)"
   # Test: packages/protocol-primitives/__tests__/notices-mqtt.test.ts › "NoticeSubscriber > offers no way to publish"
   # Test: packages/iam-permission-tests/test/push-grants.test.ts › "app roles > an app's runtime role holds no IoT action"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > closes a device's publish and delivers nothing to the library's other connections (ACCESS-417)"
   # Result: passing since 2026-12-18 (unit, e89f855a)
-  # Coverage: partial. No test yet publishes from a device connection through AWS IoT Core and checks that a second connection receives nothing (tier 3, plan step A16).
+  # Coverage: partial. The tier-3 step publishes through a raw MQTT connection and checks a second connection of the same library; `packages/iam-permission-tests` checks the roles.
   Given a member's device holds a notice connection
   When the device tries to send a notice on a channel that its ticket names
   Then the cloud refuses the notice
@@ -2322,8 +2323,9 @@ Scenario: [ACCESS-417] An app developer's device cannot send a change notice
 Scenario: [ACCESS-418] An app developer finds in a change notice only the channel that changed, never what changed
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices.test.ts › "the notice body > holds v, kind, hlc and origin and nothing else (ACCESS-418)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a cloud write to a listener as a four-field notice, and to the computer within ten seconds (ACCESS-418, SYNC-403)"
   # Result: passing since 2026-12-18 (unit, e52eb733)
-  # Coverage: partial. No test yet reads a notice that AWS IoT Core delivered to a device after a labelled upload (tier 3, plan step A16).
+  # Coverage: partial. The tier-3 step reads a notice after a record written in the cloud, without a label; no test yet adds a labelled photo on another device.
   # Note: A notice holds its format version, whether rows or file bytes changed, the cloud's change mark after the change, and the device that made the change when a device made it.
   Given a member's device listens to Drive's channel of the member's library
   When the member adds a photo named "beach.jpg" with a label on another device
@@ -2343,7 +2345,7 @@ Scenario Outline: [ACCESS-419] An app developer's computer and phone app stop re
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > is refused once the member leaves the data group, as the exchange is (ACCESS-419)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > ends the connection at the ticket's end when less than fifteen minutes remain"
   # Result: passing since 2026-12-18 (unit, 0f0526d7)
-  # Coverage: partial. The unit tests model each action as the expired or narrowed token it leaves the devices with; no test yet ends a member's access in a cloud and watches an open connection end (tier 3, plan step A16).
+  # Coverage: partial. The unit tests model each action as the expired or narrowed token it leaves the devices with; no test yet ends a member's access in a cloud and watches an open connection end at tier 3.
   # Note: A ticket lasts at most fifteen minutes and never outlives the sign-in it came from. ACCESS-008, ACCESS-017 and ACCESS-022 state the same limit for sync. A browser copy follows ACCESS-420.
   Given a member's computer and phone app hold notice connections
   And a cloud operator <action>
