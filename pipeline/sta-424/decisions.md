@@ -127,3 +127,16 @@
 - Choice: every job but those two: changesets, format, scenarios, icons, the vendored-package check, lint and typecheck, unit, both integration jobs, browser (Chromium and Firefox), tier 2 and the example app's tier 2. The branch changes neither the exchange-round protocol nor its specification, and the copied-out example installs every core package from npm, so neither job reads the change. This machine also holds no `tla2tools.jar`. The hosted run at the merge gate runs both jobs.
 - Cost to reverse: low; either job can run locally before the merge.
 - Tags: process, ci
+
+### STA-424 · step 8 · 2026-12-19 — No review for four record commits after review 3
+
+- Question: Do 1e2150d0, 0d73e66d, 457fd97b and 08d4f018, which landed after review 3, need a fourth review?
+- Alternatives: order a short review of the four commits; exempt each by section "Reviews: judgment over ritual" of the coordinator skill.
+- Choice: exempt each. The four commits hold run records, scenario marks and intent, the owner's answer to F181, decision entries and state. None changes product code or a test.
+- Cost to reverse: low, one short review.
+- Tags: process, review
+
+- Review exemption: 1e2150d08679 — one run-log line only; no code or test changed; by the first bullet's judgment that non-logic changes need no review
+- Review exemption: 0d73e66d5148 — the owner's answer to F181, the matching intent mark of DRIVE-036 and its question entry, and state; no code or test changed; first bullet
+- Review exemption: 457fd97b9bf2 — run records, scenario marks and the fast-track document's record of the 304 probe; no code or test changed; first bullet
+- Review exemption: 08d4f018120d — run records, a decision entry and state only; no code or test changed; first bullet
