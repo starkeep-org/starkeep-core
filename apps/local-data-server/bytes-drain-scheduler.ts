@@ -27,10 +27,12 @@
  *   20 seconds apart therefore drains about once per idle period, and every
  *   drain but a burst's final one follows a notice since the previous drain.
  *
- * No file goes unfetched: the cloud holds back only the notices of files that
- * land less than five seconds after a notice it sent, and the drain or
- * trailing drain that follows each notice starts more than five seconds after
- * the last notice.
+ * No file whose notice the cloud held back waits for the next catch-up
+ * exchange: the cloud holds back only the notices of files whose events reach
+ * its throttle less than five seconds after a notice it sent, each such file
+ * landed before its event, and the drain or trailing drain that follows each
+ * notice starts more than five seconds after the last notice. A file whose
+ * event or notice the cloud drops waits for a later drain or that catch-up.
  */
 import { NOTICE_TIMING } from "@starkeep/protocol-primitives";
 
@@ -107,10 +109,11 @@ export class BytesDrainScheduler {
       this.draining = false;
     }
     if (!this.options.active() || this.heldTimer !== null) return;
-    // The cloud holds back the notices of files that land less than its
-    // throttle window after a notice it sent, and the computer receives that
-    // notice after the cloud sent it. A drain that started more than the
-    // window after the last notice has already fetched those files.
+    // The cloud holds back the notices of files whose events reach its
+    // throttle less than its window after a notice it sent, each such file
+    // landed before its event, and the computer receives that notice after the
+    // cloud sent it. A drain that started more than the window after the last
+    // notice has already fetched those files.
     if (startMs - this.lastNoticeMs > NOTICE_TIMING.bytesNoticeThrottleMs) return;
     this.trailingTimer = setTimeout(() => {
       this.trailingTimer = null;
