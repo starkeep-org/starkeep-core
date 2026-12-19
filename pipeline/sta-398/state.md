@@ -7,11 +7,11 @@
 - Size: normal
 - Order: 2
 - Step: 7 done
-- Next: 8 Ready to merge
+- Next: 8 Ready to merge, after the hosted CI run on the head rebased onto a346893d
 - Blocked by: —
-- PR: #294 (draft)
+- PR: #294
 - IDs: 370…379, F130…139, A130…139, Q126…130
-- Updated: 2026-12-16 00:40
+- Updated: 2026-12-19 10:55
 
 ## Request
 
