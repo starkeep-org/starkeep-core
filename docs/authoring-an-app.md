@@ -1506,6 +1506,21 @@ and key. With changes the cloud never received, it deletes nothing and answers
 `{ wiped: false, pending }`; ask the member, then call
 `signOut({ discardPending: true })` to delete anyway.
 
+**Change notices.** The copy syncs when it opens, when the network returns,
+two seconds after a local change, and every minute while a tab of the app is
+visible. When the cloud offers change notices, the copy instead holds a
+WebSocket connection to the cloud's notice endpoint while a tab is visible, and
+syncs a moment after another device's change reaches the cloud. The app needs
+no code for notices. A page that sets its own content security policy must
+allow the connection, on the shared address and on the app's own address:
+
+```
+connect-src 'self' wss://*.iot.<region>.amazonaws.com
+```
+
+`<region>` is the cloud's region. Without the allowance the browser refuses
+the connection, and the copy keeps its one-minute rounds.
+
 **Eviction.** A browser may delete the copy under storage pressure. The client
 asks the browser to keep it and reports the answer in `data.persisted`. Safari
 may delete a site's data after seven days without a visit, together with the
