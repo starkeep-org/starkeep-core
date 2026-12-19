@@ -105,6 +105,23 @@ describe("the token source", () => {
     expect(env.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it("refreshes a token with less left than a caller asks for, and serves it to the next request", async () => {
+    // A notice ticket ends with the token it came from, so the notice
+    // connection asks for a token with most of its life left (STA-353).
+    const env = setup();
+    await env.signIn();
+
+    const first = await env.tokens.current();
+    env.advance(4 * 60_000);
+    expect(await env.tokens.current({ minRemainingMs: 10 * 60_000 })).toBe(first);
+    env.advance(2 * 60_000);
+    const renewed = await env.tokens.current({ minRemainingMs: 10 * 60_000 });
+
+    expect(renewed).not.toBe(first);
+    expect(await env.tokens.current()).toBe(renewed);
+    expect(env.refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("shares one refresh between requests that arrive together", async () => {
     const env = setup();
     await env.signIn();
