@@ -6,12 +6,12 @@
 - Ticket: STA-424, STA-181
 - Size: tiny (fast track: one combined document for steps 1 to 3)
 - Order: 1 (security; merges before STA-353)
-- Step: 6 done
-- Next: 7 Test tiers and PR. The coordinator pushes the local commits after fc689d4e. Tier 3 needs a cloud lock and a deploy of this branch to `sktest`; the journey's Part B step logs whether a CloudFront 304 carries `content-type` (C3 of `fast-track.md`), and the shipper records the result in section "Assumptions". The shipper opens the PR only once it is ready to merge and the local CI checks pass (F180). The owner answered F181 with option 1 on 2026-12-18, which the branch already builds
+- Step: 7 done
+- Next: 8 Ready to merge. The coordinator runs the merge gate on the PR's head and watches the hosted CI run that opening the PR started. Tier 3 extended passed on `sktest` from a cold install through the teardown, which left the stack torn down, and every local CI check passed on 457fd97b. The owner merges (F180)
 - Blocked by: —
-- PR: —
+- PR: the open PR of `fix/sta-424-file-response-headers`, opened after this commit
 - IDs: 440…449, F180…189, A180…189, Q146…150
-- Updated: 2026-12-18 21:23
+- Updated: 2026-12-18 23:40
 
 ## Request
 
