@@ -98,29 +98,20 @@ describe("recordStepFailure", () => {
   });
 });
 
+// The task objects below hold the state an `afterEach` reads. A step marked
+// `it.fails` still reads "fail" there, because Vitest turns an expected failure
+// into a pass only after the hooks ran. `run-outcome.unit.test.ts` checks that
+// hook order in a real Vitest run, in a child process, so no test here carries
+// a marker that a run without markers would switch off (STA-405).
 describe("stepFailedRun", () => {
-  const seen: Record<string, boolean> = {};
-  afterEach((ctx) => {
-    seen[ctx.task.name] = stepFailedRun(ctx.task);
-  });
-
-  // STA-398: a fixture that fails on purpose, as a step marked as a known failure does.
-  it.fails("a step that fails as expected", () => {
-    expect(1).toBe(2);
-  });
-
-  it("a step that passes", () => {});
-
-  it("counts neither of them as a failure of the run", () => {
-    expect(seen).toEqual({
-      "a step that fails as expected": false,
-      "a step that passes": false,
-    });
-  });
-
   it("counts a plain failure, and an expected failure that passed", () => {
     expect(stepFailedRun({ result: { state: "fail" } })).toBe(true);
     expect(stepFailedRun({ fails: true, result: { state: "pass" } })).toBe(true);
+  });
+
+  it("counts neither an expected failure that failed, nor a passed or skipped step", () => {
+    expect(stepFailedRun({ fails: true, result: { state: "fail" } })).toBe(false);
+    expect(stepFailedRun({ result: { state: "pass" } })).toBe(false);
     expect(stepFailedRun({ result: { state: "skip" } })).toBe(false);
   });
 });

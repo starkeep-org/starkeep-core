@@ -15,3 +15,11 @@
 - Choice: plain task objects, because #294's child-process test already exercises the real hook order through `trackRunOutcome`, and removing the fixture also removes the unrecorded known failure that a run without markers reports (problem 4). A second child process duplicates that test; a mode-dependent expectation keeps the fixture as an unrecorded known failure; a scenario citation records a defect that does not exist. The child-process move stays as contingency 1.
 - Cost to reverse: low, one test file.
 - Tags: test-tools
+
+### STA-404 · step 4 · 2026-12-19
+
+- Question: Does the plan of `fast-track.md` still fit the code after #294 (STA-398) and #295 (STA-397) merged into main at c0fd93e2?
+- Alternatives: keep the four steps unchanged; adapt a step to the merged code; drop a step that the merged code made unnecessary.
+- Choice: keep the four steps unchanged. #294 merged `run-outcome.unit.test.ts` with its rows `{}` and `{ markedStepPasses: true }`, so contingency 1 does not apply. #295 merged `scripts/vitest-markers-off-setup.mjs` as the plan read it: the setup clears `task.fails` and records `meta.expectedFailure`, so contingency 3 does not apply. A run of `failure-record.unit.test.ts` with the markers-off reporter on the rebased branch failed "a step that fails as expected" and "counts neither of them as a failure of the run", as problem 3 states. Neither PR changed `scripts/starkeep.mjs`, `wrapper-install-record.test.ts`, `harness.ts`, `local-lifecycle.test.ts` or `local-scenarios.test.ts` (`git diff --stat 9388948f origin/main` on those paths prints nothing), so steps 2 and 3 apply as written. Step 1 keeps the plan's checks and splits the plain-object test into one test of the counted cases and one of the uncounted cases, so each test name states its judgement.
+- Cost to reverse: none; the entry records a check.
+- Tags: test-tools
