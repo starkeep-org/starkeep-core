@@ -1781,7 +1781,7 @@ Scenario Outline: [SHARED-440] A member who opens a photo's, PDF's or video's fi
   # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab › shows a PDF in its viewer (SHARED-440)"
   # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab › plays a video in its player (SHARED-440)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data file responses carry nosniff, and a sandbox on every type but video (SHARED-440, SHARED-441, SHARED-442)"
-  # Result: not run yet
+  # Result: passing since 2026-12-18 (aws, d41e3a84)
   # Coverage: partial. No automated test opens a cloud file link in a browser; the tier-3 journey checks the cloud's headers per type. The PDF test checks that the tab opens the PDF without saving it, because the viewer draws into a frame the page cannot read.
   # Note: An app shows the member the link, or opens it in a new tab for the member.
   Given an app showed the member the file link of "<file>"
@@ -1807,7 +1807,7 @@ Scenario Outline: [SHARED-441] A member who opens the file link of a web page or
   # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab › runs no script in a web page, and still shows its text (SHARED-441)"
   # Test: e2e/tests/file-links.spec.ts › "a file link opened in a browser tab › runs no script in a drawing (SHARED-441)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data file responses carry nosniff, and a sandbox on every type but video (SHARED-440, SHARED-441, SHARED-442)"
-  # Result: not run yet
+  # Result: passing since 2026-12-18 (aws, d41e3a84)
   # Note: An app may store a file of any type, and a web page or a drawing can carry script. The browser still shows the file's content, without its script.
   Given an app stored "<file>", which holds a script
   And the app showed the member the file's link
@@ -1827,7 +1827,7 @@ Scenario: [SHARED-442] A member who opens a web page's file link that an app rec
   # Test: packages/admin-installer/__tests__/common-data-headers-function.test.ts › "common-data-headers function > sandboxes a page whatever the link's signing time (SHARED-442)"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "common-data/* — Part B signed common-data bytes > sends nosniff and a sandbox on every file but video and audio, through the headers function (SHARED-441, SHARED-442)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > Part B: common-data file responses carry nosniff, and a sandbox on every type but video (SHARED-440, SHARED-441, SHARED-442)"
-  # Result: not run yet
+  # Result: passing since 2026-12-18 (aws, d41e3a84)
   # Coverage: partial. No test signs a link before a platform update; the tests check that the edge rule ignores the link and applies to cached copies.
   Given an app stored "page.html", which holds a script
   And the app received the file's link before the cloud operator updated the platform
