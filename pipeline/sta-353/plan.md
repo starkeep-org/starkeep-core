@@ -51,7 +51,7 @@ Each choice names its alternatives and the reason for the pick. The decision ent
 
 ### D4. The ticket route
 
-- `POST /apps/<appId>/push/ticket` answers on the device, mobile and browser branches after each branch's existing admission (R17). A cloud without notices answers 404, as a cloud from before this change does, so every client has one fallback path.
+- `POST /apps/<appId>/push/ticket` answers on the device, mobile and browser branches after each branch's existing admission (R17). A cloud without notices answers 404. A cloud from before this change answers 403 instead: its device and mobile branches refuse the route through `deviceMayCall`, and its browser branch refuses every route but the exchange. A computer and a phone read the deployment settings first and never ask such a cloud for a ticket; a browser copy, which cannot read the settings, treats a 403 from the ticket route like a 404 (D11; review 1, finding 6).
 - The device branch's per-channel check moves into one function, `deviceChannelRefusal(claims, appId)`, which the gate calls for the path's app and the ticket route calls for each channel the computer asks for. Today the function holds the installed-app check (`loadAppHmacSecret`). The computer sends the channels it syncs in the body, `{ channels: [...] }`, and the ticket names the requested channels that pass the check (R18, ACCESS-411). Asking instead of enumerating every installed app keeps the ticket to the channels the computer subscribes to, and a mobile-only registration passes the check because it holds an app-creds parameter (`orchestrator.ts`, step `put_app_creds_parameter`).
 - The mobile branch's ticket names Drive's channel and the attested app's channel (ACCESS-412, R25). The browser branch's ticket names Drive's channel and the key's app channel (ACCESS-413). `admitBrowserKey` admits `POST /push/ticket` beside `POST /sync/exchange`, and the signature already covers the sub-path, so a signed exchange cannot become a ticket request.
 - `deviceMayCall` gains `POST /push/ticket` (ACCESS-082).
@@ -106,6 +106,7 @@ STA-351's branch adds `refuseAppFor(sub, appId, …)` inline on the mobile, brow
 ### D11. The browser offline copy (slice B)
 
 - The leader tab of `packages/app-client/src/browser/client.ts` asks for a ticket through the browser branch, connects with the shared subscriber and starts a round on a notice, including the bytes trailing round (R16).
+- The copy discovers notices through the ticket route alone, because the browser branch admits no settings read. A 404 or a 403 from the route means no notices: the copy keeps its one-minute rounds and asks for a ticket again after fifteen minutes or when a tab shows, as a computer rereads the settings. A cloud from before this change answers the route with 403 on the browser branch, so a copy that backed off on a 403 would retry against an older cloud every few minutes (review 1, finding 6). Any other failure, such as a 429 or a 503, backs off as R14 states.
 - The copy closes its connection when it pauses for lack of a visible tab and reconnects when a tab shows, because a hidden copy runs no rounds and the catch-up on showing brings every change. Keeping the connection open while hidden costs connection minutes for nothing (decision "A hidden browser copy closes its notice connection").
 - A page that sets a content security policy allows `connect-src wss://<endpoint>` on the shared address and on an app's own address. Step B2 audits where a policy applies in core.
 
@@ -301,7 +302,7 @@ Each step is one commit, `STA-353: <summary>`, pushed at once. Each step runs ti
 
 ### Slice B: browser offline copy
 
-17. B1. Add the leader tab's notice connection to `packages/app-client/src/browser/client.ts`, with discovery through the ticket route, closing while hidden, rounds on notices and the bytes trailing round.
+17. B1. Add the leader tab's notice connection to `packages/app-client/src/browser/client.ts`, with discovery through the ticket route, a 403 or 404 from the route read as no notices (D11), closing while hidden, rounds on notices and the bytes trailing round.
 18. B2. Audit the content security policies that core sets or ships (`test-apps/probe`, `example-app` and the cloud data server's own pages) and allow `connect-src wss://<endpoint>` where a policy limits connections, on both addresses.
 19. B3. Add the browser tests for SYNC-409, SYNC-410 and SYNC-068 and the tier-3 step for SYNC-409, and the app-client changeset. The release stays the operator's action (`skill-profiles/development-process.md`, "Release a package").
 
@@ -318,7 +319,7 @@ Entry conditions:
 Steps:
 
 1. C1. Check the React Native client first: run the shared MQTT subscriber in Photos mobile's Expo build against the fake broker and against `sktest`, with the `mqtt` subprotocol, binary frames and the custom authorizer's username. A failure triggers contingency K6.
-2. C2. Connect in the foreground only, through the mobile branch's ticket route, and close on background.
+2. C2. Connect in the foreground only, through the mobile branch's ticket route, and close on background. The phone reads the deployment settings first, as the computer does, and asks for a ticket only when the settings offer notices, because a cloud from before this change answers the mobile branch's ticket route with 403 (review 1, finding 6). A 403 on a cloud that offers notices still falls back to the 30-second timer and rereads the settings fifteen minutes later.
 3. C3. Route notices to the foreground sync, keep the 30-second timer while disconnected, and keep the scheduled background work.
 4. C4. Test the seven apps scenarios at their cheapest tiers, with the device tier for the foreground behaviour.
 

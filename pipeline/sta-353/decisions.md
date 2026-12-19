@@ -335,3 +335,11 @@
 - Choice: the doubling of the first window, which changes decision "Connect, renewal and reconnect timing" for every attempt after the first. A wave of devices that a mass drop throttled spreads twice as wide on its next try, and a lone device's channels keep their 30-second timer meanwhile (R13), so the longer wait delays no change. `NOTICE_TIMING.reconnectBaseMs` goes, and plan section "D9. Devices: connect, renew, reconnect" states the new windows.
 - Cost to reverse: low, one constant and one function in `packages/protocol-primitives/src/notices/backoff.ts`.
 - Tags: sync, device
+
+### STA-353 · step 6 · 2026-12-18 — A browser copy reads a 403 from the ticket route as no notices
+
+- Question: How do a browser copy (slice B) and a phone (slice C) tell an older cloud from a cloud that offers notices, when review 1 (finding 6) found that a cloud from before this change answers the ticket route with 403 on every branch, not 404?
+- Alternatives: add the settings route to the browser branch, which changes what a browser key may call and still meets older clouds without it; read a 403 from the ticket route like a 404 on the browser copy, and have the phone read the deployment settings first, as the computer does; back off on every 403, which retries against an older cloud every few minutes for good.
+- Choice: the second. The browser copy keeps its one-minute rounds after a 403 or a 404 and asks again after fifteen minutes or when a tab shows; the phone asks for a ticket only when the settings offer notices. Plan sections "D4. The ticket route", "D11. The browser offline copy (slice B)", "Slice B: browser offline copy" and "Slice C: Photos mobile in starkeep-apps (outline)" carry the change, and slice A's comments and test title no longer claim that an older cloud answers 404.
+- Cost to reverse: low, one branch of the browser copy's discovery in slice B.
+- Tags: sync, device, compatibility

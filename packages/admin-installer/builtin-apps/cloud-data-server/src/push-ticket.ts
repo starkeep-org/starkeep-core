@@ -8,8 +8,8 @@
  * request the branch would refuse for an exchange gets the same refusal for
  * a ticket. The route reads no user data and assumes no app role.
  *
- * A cloud without notices answers the route with 404, as a cloud from before
- * this change does, so every device has one fallback: today's timer.
+ * A cloud without notices answers the route with 404, so a device falls back
+ * to today's timer.
  */
 import {
   MAX_TICKET_CHANNELS,
