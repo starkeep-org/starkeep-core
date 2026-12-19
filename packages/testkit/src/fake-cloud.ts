@@ -76,6 +76,19 @@ import {
 } from "@starkeep/sync-engine";
 import { installLocal, uninstallLocal, type InstallLocalResult } from "@starkeep/admin-installer";
 import { canonicalSignedPath, APP_SIG_MAX_SKEW_MS } from "@starkeep/app-client";
+import {
+  MAX_TICKET_CHANNELS,
+  PUSH_TICKET_ROUTE,
+  TICKET_LIFETIME_SECONDS,
+  buildChangeNotice,
+  encodeChangeNotice,
+  encodeNoticeTicket,
+  isNoticeChannelId,
+  noticeClientIdPrefix,
+  noticeTopic,
+  noticeTopicRoot,
+} from "@starkeep/protocol-primitives";
+import type { FakeNoticeBroker } from "./fake-notice-broker.js";
 import { getFreePort } from "./local-data-server.js";
 
 export interface FakeCloudExchangeLogEntry {
@@ -200,6 +213,17 @@ export interface FakeCloud {
    */
   setDeploymentSettings(settings: DeploymentSettings | null): void;
   /**
+   * Offer change notices through `broker` (STA-353): the settings answer a
+   * `push` block, the ticket route issues tickets the broker verifies, and an
+   * exchange that carried rows publishes one rows notice for its channel.
+   * `null` turns the offer off again, and the ticket route answers 404.
+   */
+  setPush(push: FakeCloudPush | null): void;
+  /** Publishes a notice on one of the user's channels, as a cloud write or a landed file does. */
+  publishNotice(channelId: string, kind: "rows" | "bytes"): Promise<void>;
+  /** Every ticket request, as the channel list it asked for. */
+  ticketRequests: string[][];
+  /**
    * The fake user pool behind the device client. It holds
    * {@link FAKE_CLOUD_ACCOUNT} from the start; add more with `pool.addUser`. A
    * local data server reaches it when started with `STARKEEP_COGNITO_ENDPOINT`
@@ -234,6 +258,21 @@ export interface FakeCloud {
   close(): Promise<void>;
 }
 
+/** How the fake cloud offers change notices; see {@link FakeCloud.setPush}. */
+export interface FakeCloudPush {
+  broker: FakeNoticeBroker;
+  /** The ticket key, the same the broker verifies with. */
+  key: string;
+  /** The deployment's prefix, the same the broker checks. */
+  prefix: string;
+  /** A ticket's life. Defaults to fifteen minutes. */
+  ticketSeconds?: number;
+  /** While true, exchanges publish no notice, as a notice service outage. */
+  dropNotices?: boolean;
+  /** While true, the settings offer notices but the ticket route answers 404. */
+  ticketNotFound?: boolean;
+}
+
 /** A public share as the owner routes answer it. */
 export interface FakePublicShare {
   id: string;
@@ -264,6 +303,20 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   // always knows the value: the document, or the defaults. See
   // `createLibrarySettings` in sync-engine.
   let deploymentSettings: DeploymentSettings | null = null;
+  let push: FakeCloudPush | null = null;
+  const ticketRequests: string[][] = [];
+
+  async function publishNotice(
+    channelId: string,
+    kind: "rows" | "bytes",
+    origin: string | null = null,
+  ): Promise<void> {
+    if (!push || push.dropNotices) return;
+    await push.broker.publish(
+      noticeTopic(push.prefix, FAKE_CLOUD_USER_ID, channelId),
+      encodeChangeNotice(buildChangeNotice(kind, null, origin)),
+    );
+  }
   const librarySettings = createLibrarySettings({
     read: async () => deploymentSettings,
     cloudConfigured: () => false,
@@ -636,7 +689,46 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         sendJson(res, 503, { error: "injected settings failure" });
         return;
       }
-      sendJson(res, 200, { settings: deploymentSettings });
+      sendJson(res, 200, {
+        settings: deploymentSettings,
+        ...(push
+          ? {
+              push: {
+                v: 1,
+                endpoint: push.broker.endpoint,
+                authorizer: push.broker.authorizer,
+                topicPrefix: noticeTopicRoot(push.prefix),
+              },
+            }
+          : {}),
+      });
+      return;
+    }
+
+    if (rest === PUSH_TICKET_ROUTE && req.method === "POST") {
+      if (!push || push.ticketNotFound) {
+        sendJson(res, 404, { error: "Not found" });
+        return;
+      }
+      const asked = (JSON.parse(rawBody.toString("utf8") || "{}") as { channels?: unknown })
+        .channels;
+      const channels = (Array.isArray(asked) ? asked : [])
+        .filter((c): c is string => typeof c === "string" && isNoticeChannelId(c))
+        .slice(0, MAX_TICKET_CHANNELS);
+      ticketRequests.push(channels);
+      const exp = Math.floor(Date.now() / 1000) + (push.ticketSeconds ?? TICKET_LIFETIME_SECONDS);
+      const cid = noticeClientIdPrefix(push.prefix, FAKE_CLOUD_USER_ID);
+      sendJson(res, 200, {
+        ticket: encodeNoticeTicket(
+          { v: 1, p: push.prefix, lib: FAKE_CLOUD_USER_ID, ch: channels, cid, exp },
+          push.key,
+        ),
+        exp,
+        channels,
+        endpoint: push.broker.endpoint,
+        authorizer: push.broker.authorizer,
+        clientIdPrefix: cid,
+      });
       return;
     }
 
@@ -666,6 +758,18 @@ export async function startFakeCloud(): Promise<FakeCloud> {
           outAppRows: response.appSyncableRows?.length ?? 0,
         });
         sendJson(res, 200, response);
+        // A rows notice after the answer, as the cloud data server sends one
+        // after the exchange's rows committed. The fake counts the rows the
+        // request carried; its origin is their one author.
+        const carried = [
+          ...(request.records ?? []).map((r) => r.updatedAt.nodeId),
+          ...(request.labels ?? []).map((l) => l.updatedAt.nodeId),
+          ...(request.appSyncableRows ?? []).map((r) => r.timestamp.nodeId),
+        ];
+        if (carried.length > 0) {
+          const origin = carried.every((n) => n === carried[0]) ? carried[0]! : null;
+          await publishNotice(appId, "rows", origin);
+        }
       } finally {
         inFlightExchanges.set(appId, (inFlightExchanges.get(appId) ?? 1) - 1);
       }
@@ -913,6 +1017,11 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     setDeploymentSettings: (settings) => {
       deploymentSettings = settings;
     },
+    setPush: (next) => {
+      push = next;
+    },
+    publishNotice: (channelId, kind) => publishNotice(channelId, kind),
+    ticketRequests,
     setAppSecret: (appId, hmacSecret) => {
       appSecrets.set(appId, hmacSecret);
     },
