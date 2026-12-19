@@ -28,6 +28,14 @@ export const NOTICE_TIMING = {
   channelChangeRenewalMs: 2_000,
   /** A drain that a bytes notice started gets one more drain this long later. */
   bytesTrailingDrainMs: 7_000,
+  /**
+   * In a burst of bytes notices, such as an import, the first held drain
+   * starts this long after the previous drain, and each later one twice as
+   * long, up to {@link NOTICE_TIMING.bytesBurstGapCapMs}.
+   */
+  bytesBurstFirstGapMs: 10_000,
+  /** The longest wait between two drains of a burst: the computer's idle timer. */
+  bytesBurstGapCapMs: 30_000,
   /** The cloud sends at most one bytes notice per library and channel this often. */
   bytesNoticeThrottleMs: 5_000,
   /** The MQTT keepalive: a PINGREQ this often. */

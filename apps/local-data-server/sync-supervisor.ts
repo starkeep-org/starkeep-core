@@ -1,7 +1,6 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import {
   DEPLOYMENT_SETTINGS_ROUTE,
-  NOTICE_TIMING,
   withUserToken,
   type AnyRecord,
   type CloudTokenSource,
@@ -35,6 +34,7 @@ import type { ReplicaProbe } from "../../packages/sync-engine/src/durability.js"
 import { createPerAppSyncStateStore } from "./per-app-sync-state-store.js";
 import { createEngineRunner, type EngineRunner } from "./engine-runner.js";
 import { LOCAL_WATCHER_APP_ID } from "../../packages/admin-installer/src/iam.js";
+import { BytesDrainScheduler } from "./bytes-drain-scheduler.js";
 import {
   NoticeConnection,
   TICKET_TOKEN_MIN_REMAINING_MS,
@@ -156,9 +156,6 @@ export interface SyncSupervisorOptions {
   >;
 }
 
-/** How long after a drain that a bytes notice started the channel drains once more (plan section "D10"). */
-const BYTES_TRAILING_DRAIN_MS = NOTICE_TIMING.bytesTrailingDrainMs;
-
 interface EngineEntry {
   readonly appId: string;
   readonly engine: SyncEngine;
@@ -168,8 +165,8 @@ interface EngineEntry {
   tickTimer: NodeJS.Timeout | null;
   /** Local-write nudge timer — debounces local-change-recorded into one exchange. */
   nudgeTimer: NodeJS.Timeout | null;
-  /** The one more drain after a bytes notice's drain, which fetches what the cloud's throttle held back. */
-  trailingTimer: NodeJS.Timeout | null;
+  /** When the channel drains after bytes notices: at once, held in a burst, and once more after. */
+  bytesDrains: BytesDrainScheduler;
   /** Detaches the engine→SDK change-event forwarding on engine teardown. */
   unsubscribeForwarding: () => void;
   lastExchangeAt: string | null;
@@ -481,7 +478,14 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       syncState,
       tickTimer: null,
       nudgeTimer: null,
-      trailingTimer: null,
+      bytesDrains: new BytesDrainScheduler({
+        drain: async () => {
+          await exchangeNow(entry);
+          // A drain this one folded into may still run; wait for it.
+          await drained(entry);
+        },
+        active: () => !paused && !entry.stopped,
+      }),
       unsubscribeForwarding,
       lastExchangeAt: null,
       lastError: null,
@@ -604,7 +608,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     entry.engine.uploader.stop();
     if (entry.tickTimer) clearTimeout(entry.tickTimer);
     if (entry.nudgeTimer) clearTimeout(entry.nudgeTimer);
-    if (entry.trailingTimer) clearTimeout(entry.trailingTimer);
+    entry.bytesDrains.stop();
     entry.unsubscribeForwarding();
     engines.delete(appId);
     console.log(`[sync] stopped loop for app=${appId}`);
@@ -786,19 +790,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       void exchangeNow(entry);
       return;
     }
-    // A bytes notice: drain now, and once more a few seconds later for the
-    // files whose notices the cloud's five-second throttle held back. A later
-    // bytes notice moves that drain back.
-    if (entry.trailingTimer) clearTimeout(entry.trailingTimer);
-    entry.trailingTimer = null;
-    void exchangeNow(entry).then(() => {
-      if (entry.stopped || paused) return;
-      if (entry.trailingTimer) clearTimeout(entry.trailingTimer);
-      entry.trailingTimer = setTimeout(() => {
-        entry.trailingTimer = null;
-        void exchangeNow(entry);
-      }, BYTES_TRAILING_DRAIN_MS);
-    });
+    // A bytes notice: drain now and once more a few seconds later, or, in a
+    // burst such as an import, at a slowing pace (bytes-drain-scheduler.ts).
+    entry.bytesDrains.onBytesNotice();
   }
 
   function onCoverage(channelIds: string[]): void {
@@ -1042,10 +1036,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       paused = true;
       notices?.stop();
       for (const entry of engines.values()) {
-        if (entry.trailingTimer) {
-          clearTimeout(entry.trailingTimer);
-          entry.trailingTimer = null;
-        }
+        entry.bytesDrains.stop();
         entry.engine.uploader.stop();
         if (entry.tickTimer) {
           clearTimeout(entry.tickTimer);

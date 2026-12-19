@@ -724,9 +724,15 @@ export function buildTempInstallCloudDataServerPolicy(
           // reserved concurrency — per-app installs don't, so the install-infra
           // temp policy deliberately carries only the reads.
           "lambda:PutFunctionConcurrency",
-          // The job dispatcher's invoke config, which turns retries off: its
-          // Put, Update and Delete verbs.
-          "lambda:*FunctionEventInvokeConfig",
+          // The invoke configs that turn retries off, the job dispatcher's and
+          // the landed objects' (STA-353): Put, Update and
+          // DeleteFunctionEventInvokeConfig. The short pattern also names the
+          // event source mapping verbs, which a grant on function ARNs never
+          // authorizes: their resource is the mapping, or `*` for Create.
+          "lambda:*Event*",
+          // The broker's alias `notices`, which landed objects' S3 events
+          // invoke: CreateAlias, UpdateAlias and DeleteAlias.
+          "lambda:*Alias",
           // Every read Pulumi makes on a refresh: GetFunction,
           // GetFunctionConfiguration, GetPolicy, GetFunctionConcurrency,
           // GetFunctionCodeSigningConfig, GetFunctionUrlConfig,

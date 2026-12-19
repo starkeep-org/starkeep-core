@@ -3695,6 +3695,15 @@ async function handleEvent(
         makeStorage(creds),
         { batch: notices, throttle: bytesNoticeThrottle, nowMs: Date.now },
       );
+      // One structured line per S3 invocation, as per exchange: the tier-3
+      // journey pairs it with Lambda's REPORT line by request id to read the
+      // S3 path's warm and cold durations (owner question A171).
+      console.log(
+        JSON.stringify({
+          event: "s3-availability",
+          records: (event as unknown as S3EventEnvelope).Records?.length ?? 0,
+        }),
+      );
       // Returned in the HTTP shape even though nothing reads it: an
       // S3-triggered invocation's return value is discarded, and keeping one
       // return type keeps every caller and test from having to narrow a union

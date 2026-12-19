@@ -1331,6 +1331,30 @@
     "commit": "aa081ddf",
     "date": "2026-12-10"
   },
+  "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > drains after the last notice of a burst, so no file waits for another notice": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "cbbee28c",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > drains at once again on the first notice after a quiet spell": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "cbbee28c",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > holds the drains of a burst, each twice as far apart up to the idle timer": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "cbbee28c",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › a channel's drains after bytes notices > starts no second drain for a notice that arrives while a drain runs": {
+    "status": "passing",
+    "tier": "unit",
+    "commit": "cbbee28c",
+    "date": "2026-12-18"
+  },
   "apps/local-data-server/__tests__/integration/access-control.test.ts › all-access identities > starkeep-drive reads and writes every type with no grant rows": {
     "status": "passing",
     "tier": "integration",
@@ -1927,6 +1951,12 @@
     "status": "passing",
     "tier": "integration",
     "commit": "d8586b83",
+    "date": "2026-12-18"
+  },
+  "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer whose notice connection holds on fifteen-minute tickets > holds the drains of a burst of bytes notices, and fetches once the burst's gap ends (SYNC-423)": {
+    "status": "passing",
+    "tier": "integration",
+    "commit": "cbbee28c",
     "date": "2026-12-18"
   },
   "apps/local-data-server/__tests__/integration/push-notices.test.ts › a computer whose notice connection holds on fifteen-minute tickets > resumes on its timer once an older cloud updates, without a notice (SYNC-076)": {
