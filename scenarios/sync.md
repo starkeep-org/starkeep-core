@@ -291,6 +291,7 @@ Scenario: [SYNC-423] A member's other computer fetches an import's files at leas
   # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > holds the drains of a burst, each twice as far apart up to the idle timer"
   # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > drains after the last notice of a burst, so no file waits for another notice"
   # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > starts no drain that can fetch nothing new, at notice paces from 5 to 40 seconds"
+  # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > drains once more after a held drain during which a notice arrived"
   # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > starts no second drain for a notice that arrives while a drain runs"
   # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > drains at once again on the first notice after a quiet spell"
   # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > starts no second drain at once for a notice that arrives while the trailing drain runs"
