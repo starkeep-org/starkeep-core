@@ -514,6 +514,7 @@ Scenario: [DRIVE-440] A member who follows a Drive file link that another websit
   # Intent: confirmed
   # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — no script runs on Drive's address > serves a text file as text when the link's type names a web page (DRIVE-440)"
   # Test: apps/drive/__tests__/file-link.test.ts › "fileLinkHref > points at the app's file route and leaves the type to the record (DRIVE-440)"
+  # Test: e2e/tests/drive-smoke.spec.ts › "runs no file's script on Drive's address"
   # Result: no test yet
   # Note: Drive takes the file's kind from the file's record, never from the link.
   Given the member's library holds "notes.txt" of type text/txt on this computer
@@ -528,6 +529,7 @@ Scenario: [DRIVE-440] A member who follows a Drive file link that another websit
 Scenario: [DRIVE-441] A member who opens a file that its app declared a web page sees no script in the file run
   # Intent: confirmed
   # Test: apps/drive/__tests__/file-route.test.ts › "GET file route — no script runs on Drive's address > sends nosniff and a sandbox with a file its app declared a web page (DRIVE-441)"
+  # Test: e2e/tests/drive-smoke.spec.ts › "runs no file's script on Drive's address"
   # Result: no test yet
   Given the member's library holds "report.bin" on this computer, which holds a script
   And the app that added "report.bin" declared it a web page, under a type Drive does not know

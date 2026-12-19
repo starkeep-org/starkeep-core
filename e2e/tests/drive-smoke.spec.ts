@@ -122,3 +122,48 @@ test("refuses a POST from another site, and still opens from another site's link
     403,
   );
 });
+
+/**
+ * No file's script runs on Drive's address. A file that its app declared a
+ * web page downloads instead of opening (DRIVE-036, DRIVE-441), and a link
+ * that another website changed still shows a text file as text (DRIVE-440).
+ */
+test("runs no file's script on Drive's address", async ({ page }) => {
+  const drive = await driveCreds(ldsUrl());
+  const script = '<script>document.title = "ran";</script>';
+  await createRecordWithBytes(drive, {
+    bytes: Buffer.from(`<!doctype html><title>report</title>${script}`),
+    type: "other/other",
+    contentType: "text/html",
+    fileName: "report.bin",
+  });
+  const { record: notes } = await createRecordWithBytes(drive, {
+    bytes: Buffer.from(`notes ${script}`),
+    type: "text/txt",
+    contentType: "text/plain",
+    fileName: "notes.txt",
+  });
+
+  // DRIVE-441: pressing the name saves the file and opens nothing.
+  await page.goto(driveUrl());
+  const name = page.getByRole("link", { name: "report.bin" });
+  await expect(name).toBeVisible();
+  const href = await name.getAttribute("href");
+  const answer = await page.request.get(new URL(href!, driveUrl()).toString());
+  expect(answer.headers()["content-disposition"]).toMatch(/^attachment;.*filename="report\.bin"/);
+  expect(answer.headers()["x-content-type-options"]).toBe("nosniff");
+  expect(answer.headers()["content-security-policy"]).toBe("sandbox");
+  const download = page.waitForEvent("download");
+  await page.goto(new URL(href!, driveUrl()).toString()).catch(() => undefined);
+  expect((await download).suggestedFilename()).toBe("report.bin");
+
+  // DRIVE-440: a link whose type another website changed to a web page.
+  const changed = new URL(
+    `/api/records/${encodeURIComponent(notes.id)}/file?type=document%2Fhtml&name=notes.txt`,
+    driveUrl(),
+  );
+  const shown = await page.goto(changed.toString());
+  expect(shown?.headers()["content-type"]).toBe("text/plain; charset=utf-8");
+  await expect(page.locator("body")).toContainText("notes <script>");
+  expect(await page.title()).not.toBe("ran");
+});

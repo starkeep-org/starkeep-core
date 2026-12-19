@@ -56,6 +56,7 @@ import {
   compareHLC,
   deserializeHLC,
   typeCategory,
+  fileResponseSecurityHeaders,
   type HLCTimestamp,
   SYNC_PROTOCOL_VERSION,
   SYNC_VERSION_HEADER,
@@ -2603,6 +2604,64 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // And whatever it answers, it is not the object: no app-private bytes are
         // reachable through the distribution.
         expect(appsProbe.status).not.toBe(200);
+      });
+
+      // STA-424: the common-data-headers function adds nosniff to every file
+      // response, and a sandbox to every type but video and audio, so a stored
+      // page or drawing runs no script on the main address. Each file is
+      // fetched until the edge answers from its cache, and the cached answer
+      // carries the same headers. The link is minted before the fetches, as a
+      // link an app received earlier would be.
+      it("Part B: common-data file responses carry nosniff, and a sandbox on every type but video (SHARED-440, SHARED-441, SHARED-442)", async () => {
+        const marker = randomBytes(8).toString("hex");
+        const files = [
+          {
+            type: "document/html",
+            contentType: "text/html",
+            bytes: Buffer.from(`<!doctype html><title>${marker}</title><script>1</script>`),
+          },
+          {
+            type: "image/svg",
+            contentType: "image/svg+xml",
+            bytes: Buffer.from(
+              `<svg xmlns="http://www.w3.org/2000/svg"><desc>${marker}</desc><script>1</script></svg>`,
+            ),
+          },
+          { type: "video/mp4", contentType: "video/mp4", bytes: randomBytes(256) },
+          { type: "image/png", contentType: "image/png", bytes: solidPng([1, 2, 3], 9) },
+        ];
+        for (const file of files) {
+          const created = await writeRecord(cloudApp(drive), file);
+          expect(created.status, JSON.stringify(created.body)).toBeLessThan(300);
+          const id = created.body.record!.id;
+          const urlRes = await cloudApp(drive).fetch(`/data/records/${id}/file-url`);
+          expect(urlRes.status, file.contentType).toBe(200);
+          const { url } = (await urlRes.json()) as { url: string };
+
+          const expected = fileResponseSecurityHeaders(file.contentType);
+          const check = (res: Response, when: string) => {
+            expect(res.status, `${file.contentType} ${when}`).toBe(200);
+            expect(res.headers.get("content-type"), `${file.contentType} ${when}`).toBe(
+              file.contentType,
+            );
+            expect(res.headers.get("x-content-type-options"), `${file.contentType} ${when}`).toBe(
+              expected["X-Content-Type-Options"],
+            );
+            expect(res.headers.get("content-security-policy"), `${file.contentType} ${when}`).toBe(
+              expected["Content-Security-Policy"] ?? null,
+            );
+          };
+          const first = await fetchWhenReady(url);
+          await first.arrayBuffer();
+          check(first, "first fetch");
+          const xCache = await pollForEdgeHit(url);
+          expect(xCache, `${file.contentType} never answered from the edge cache`).toMatch(
+            /Hit from cloudfront/i,
+          );
+          const cached = await fetch(url);
+          await cached.arrayBuffer();
+          check(cached, "cached fetch");
+        }
       });
 
       // Stand-ins and archiving, live. The platform tags an original's object
