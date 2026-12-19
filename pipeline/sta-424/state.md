@@ -11,7 +11,7 @@
 - Blocked by: —
 - PR: the open PR of `fix/sta-424-file-response-headers`, opened after this commit
 - IDs: 440…449, F180…189, A180…189, Q146…150
-- Updated: 2026-12-18 23:40
+- Updated: 2026-12-19 08:40
 
 ## Request
 
