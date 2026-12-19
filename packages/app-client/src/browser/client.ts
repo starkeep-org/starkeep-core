@@ -25,7 +25,21 @@
  * ## Rounds
  *
  * The leader runs a round on open, when the network comes back, two seconds
- * after a write, and every 60 seconds while a tab is visible.
+ * after a write, and every 60 seconds while a tab is visible and the copy
+ * gets no change notices.
+ *
+ * ## Change notices
+ *
+ * While a tab of the app is visible, the leader's worker holds the copy's
+ * notice connection (STA-353, plan section "D11", and `serve.ts`). The worker
+ * asks the leader for a round on each notice, on each catch-up after a
+ * connect or a renewal, and on the trailing round after a bytes notice. While
+ * the connection covers both channels, the leader runs no timed round. A
+ * notice that arrives during a round gets one more round after it, so no
+ * change waits for the next notice. With no visible tab for a round and five
+ * seconds, the leader closes the connection, as it stops its rounds, and
+ * opens it again when a tab shows; the new connection's catch-up brings what
+ * changed meanwhile.
  *
  * ## Common records
  *
@@ -114,6 +128,13 @@ export interface OpenOfflineDataOptions {
   accessRefreshMs?: number;
   /** Test seam: how often the leader runs a round while a tab is visible. */
   roundEveryMs?: number;
+  /**
+   * Test seam: the notice broker's address, with `{endpoint}` for the
+   * endpoint the ticket names. Defaults to `wss://{endpoint}/mqtt`.
+   */
+  noticeBrokerUrl?: string;
+  /** Test seam: a fixed draw in [0, 1) for the notice connection's random delays. */
+  noticeRandom?: number;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -140,6 +161,11 @@ export interface OfflineData {
 }
 
 const ROUND_EVERY_MS = 60_000;
+/**
+ * Drive's channel, as `DRIVE_CHANNEL_ID` in protocol-primitives names it. The
+ * page entry imports no other package (`browser-entry-deps.test.ts`).
+ */
+const DRIVE_CHANNEL = "starkeep-drive";
 const ROUND_AFTER_WRITE_MS = 2_000;
 const RELAY_TIMEOUT_MS = 5_000;
 /** How long a tab waits for the leader to acknowledge a relayed sign-out. */
@@ -491,6 +517,14 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   let lastVisible = Date.now();
   let roundTimer: ReturnType<typeof setTimeout> | null = null;
   let tick: ReturnType<typeof setInterval> | null = null;
+  /** Whether this leader asked its worker for the notice connection. */
+  let noticesOn = false;
+  /** Whether the notice connection covers both channels, so no timed round runs. */
+  let covered = false;
+  /** Rounds under way, and whether a notice during one asked for another after it. */
+  let roundsRunning = 0;
+  let roundAgain = false;
+  let againWaiters: Array<() => void> = [];
 
   const setStatus = (next: OfflineStatus) => {
     if (next !== status) {
@@ -521,6 +555,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   function dropWorker(error: string): void {
     worker?.terminate();
     worker = null;
+    // The worker held the notice connection, which ends with it.
+    noticesOn = false;
+    covered = false;
     for (const resolve of waiting.values()) resolve({ type: "failed", error });
     waiting.clear();
   }
@@ -541,14 +578,51 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   async function round(): Promise<SyncOutcome | "not-leader"> {
     if (!leader || !worker) return "not-leader";
-    await refreshAccess();
-    const event = await ask({ type: "sync", id: nextId++ });
-    const outcome = event.type === "synced" ? event.outcome : "failed";
-    if (outcome === "complete" || outcome === "partial") setStatus("offline-ready");
-    else if (outcome === "signed-out" || outcome === "refused" || outcome === "update-required") {
-      setStatus(outcome);
+    roundsRunning++;
+    try {
+      await refreshAccess();
+      const event = await ask({ type: "sync", id: nextId++ });
+      const outcome = event.type === "synced" ? event.outcome : "failed";
+      if (outcome === "complete" || outcome === "partial") setStatus("offline-ready");
+      else if (outcome === "signed-out" || outcome === "refused" || outcome === "update-required") {
+        setStatus(outcome);
+      }
+      return outcome;
+    } finally {
+      roundsRunning--;
+      if (roundsRunning === 0 && roundAgain) {
+        // A notice arrived during the round, which may have missed its change.
+        roundAgain = false;
+        const waiters = againWaiters;
+        againWaiters = [];
+        void round().finally(() => waiters.forEach((resolve) => resolve()));
+      }
     }
-    return outcome;
+  }
+
+  /**
+   * A round a notice asked for. The worker answers a sync request during a
+   * round with that round, which may have missed the notice's change, so a
+   * notice during a round runs one more after it. Resolves when the notice's
+   * round ended.
+   */
+  function noticeRound(): Promise<void> {
+    if (roundsRunning === 0) return round().then(() => undefined);
+    roundAgain = true;
+    return new Promise((resolve) => againWaiters.push(resolve));
+  }
+
+  /** Whether a tab of the app showed within a round and five seconds. */
+  function copyShown(): boolean {
+    return Date.now() - lastVisible <= roundEveryMs + 5_000;
+  }
+
+  /** Ask the leader's worker to hold the notice connection, or to close it. */
+  function wantNotices(on: boolean): void {
+    if (!leader || !worker || on === noticesOn) return;
+    noticesOn = on;
+    if (!on) covered = false;
+    worker.postMessage({ type: "notices", on } satisfies WorkerCommand);
   }
 
   function soon(): void {
@@ -573,7 +647,15 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       worker!.onmessage = (event: MessageEvent<WorkerEvent>) => {
         const data = event.data;
         if (data.type === "opened" || data.type === "failed") resolve(data);
-        else if (data.type === "pending") {
+        else if (data.type === "round-wanted") {
+          const id = data.id;
+          void noticeRound().finally(() =>
+            worker?.postMessage({ type: "round-done", id } satisfies WorkerCommand),
+          );
+        } else if (data.type === "notice-coverage") {
+          covered =
+            noticesOn && data.channels.includes(appId) && data.channels.includes(DRIVE_CHANNEL);
+        } else if (data.type === "pending") {
           setPending(data.pending);
           channel.postMessage({ kind: "pending", pending: data.pending } satisfies Relay);
         } else if ("id" in data) {
@@ -590,6 +672,16 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       access,
       upstream,
       ...(options.memory ? { memory: true } : {}),
+      ...(options.noticeBrokerUrl !== undefined || options.noticeRandom !== undefined
+        ? {
+            notices: {
+              ...(options.noticeBrokerUrl !== undefined
+                ? { brokerUrl: options.noticeBrokerUrl }
+                : {}),
+              ...(options.noticeRandom !== undefined ? { random: options.noticeRandom } : {}),
+            },
+          }
+        : {}),
     } satisfies WorkerCommand);
     const result = await opened;
     abandonOpen = null;
@@ -608,9 +700,13 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     leader = true;
     setStatus("offline-ready");
     void round();
+    wantNotices(copyShown());
     tick = setInterval(() => {
       if (visible()) lastVisible = Date.now();
-      if (Date.now() - lastVisible <= roundEveryMs + 5_000) void round();
+      // A copy with no visible tab makes no exchange and holds no connection.
+      const shown = copyShown();
+      wantNotices(shown);
+      if (shown && !covered) void round();
     }, roundEveryMs);
   }
 
@@ -660,6 +756,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       setStatus("online-only");
     } else if (msg.kind === "visible") {
       lastVisible = Date.now();
+      wantNotices(true);
     } else if (msg.kind === "hello" && leader) {
       channel.postMessage({ kind: "pending", pending } satisfies Relay);
       channel.postMessage({ kind: "status", status } satisfies Relay);
@@ -717,6 +814,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   const onVisibility = () => {
     if (visible()) {
       lastVisible = Date.now();
+      wantNotices(true);
       channel.postMessage({ kind: "visible" } satisfies Relay);
     }
   };

@@ -1,9 +1,12 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import {
+  BytesDrainScheduler,
   DEPLOYMENT_SETTINGS_ROUTE,
+  NoticeConnection,
   withUserToken,
   type AnyRecord,
   type CloudTokenSource,
+  type NoticeConnectionOptions,
   type ReceivedChangeNotice,
 } from "@starkeep/protocol-primitives";
 import {
@@ -34,13 +37,7 @@ import type { ReplicaProbe } from "../../packages/sync-engine/src/durability.js"
 import { createPerAppSyncStateStore } from "./per-app-sync-state-store.js";
 import { createEngineRunner, type EngineRunner } from "./engine-runner.js";
 import { LOCAL_WATCHER_APP_ID } from "../../packages/admin-installer/src/iam.js";
-import { BytesDrainScheduler } from "./bytes-drain-scheduler.js";
-import {
-  NoticeConnection,
-  TICKET_TOKEN_MIN_REMAINING_MS,
-  noticeCloudClient,
-  type NoticeConnectionOptions,
-} from "./notice-connection.js";
+import { TICKET_TOKEN_MIN_REMAINING_MS, noticeCloudClient } from "./notice-connection.js";
 
 // In Node 24, allowing redirects clones the request and tees a streamed
 // body. The unused branch retains every uploaded chunk. A presigned PUT
@@ -791,7 +788,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       return;
     }
     // A bytes notice: drain now and once more a few seconds later, or, in a
-    // burst such as an import, at a slowing pace (bytes-drain-scheduler.ts).
+    // burst such as an import, at a slowing pace (`BytesDrainScheduler` in
+    // protocol-primitives).
     entry.bytesDrains.onBytesNotice();
   }
 

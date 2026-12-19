@@ -4,11 +4,17 @@
  * catch-up after SUBACK, the overlapping renewal, the backoff after a
  * failure and the fallback to the timers. The socket is a fake that answers
  * as IoT Core does; the integration tests run the real broker.
+ *
+ * The connection itself lives in protocol-primitives, because a browser
+ * copy's worker runs it too, without a settings reader (plan section "D11").
+ * The last describe block covers that use.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MqttPacketReader,
+  NOTICE_OFFER_RECHECK_MS,
   NOTICE_TIMING,
+  NoticeConnection,
   encodeNoticeTicket,
   encodeRemainingLength,
   noticeClientIdPrefix,
@@ -21,11 +27,7 @@ import {
   type ReceivedChangeNotice,
   type WebSocketLike,
 } from "@starkeep/protocol-primitives";
-import {
-  NOTICE_OFFER_RECHECK_MS,
-  NoticeConnection,
-  noticeCloudClient,
-} from "../notice-connection.js";
+import { noticeCloudClient } from "../notice-connection.js";
 
 const T0 = Date.UTC(2026, 11, 18, 12, 0, 0);
 const LIB = "6b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8";
@@ -131,6 +133,8 @@ function setup(
     settings?: () => Promise<PushSettings | null>;
     ticket?: (channels: string[]) => Promise<PushTicketResponse | null>;
     refuse?: () => boolean;
+    /** Leave the settings reader out, as a browser copy does. */
+    noSettings?: true;
   } = {},
 ) {
   const sockets: BrokerSocket[] = [];
@@ -141,7 +145,7 @@ function setup(
   const readPushSettings = vi.fn(over.settings ?? (async () => SETTINGS));
   const requestTicket = vi.fn(over.ticket ?? (async (asked: string[]) => ticketFor(asked)));
   const connection = new NoticeConnection({
-    readPushSettings,
+    ...(over.noSettings ? {} : { readPushSettings }),
     requestTicket,
     channels: () => channels,
     onNotice: (channel, notice) => notices.push({ channel, notice }),
@@ -502,5 +506,47 @@ describe("many computers after the notice service drops every connection (SYNC-4
     expect(Math.max(...perSecond.values())).toBeLessThanOrEqual(6);
     expect(perSecond.size).toBeGreaterThanOrEqual(20);
     for (const c of connections) c.stop();
+  });
+});
+
+describe("a notice connection without a settings reader, as a browser copy's (D11)", () => {
+  it("asks the ticket route alone, then connects and subscribes to the ticket's channels", async () => {
+    const env = setup({ noSettings: true });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(env.readPushSettings).not.toHaveBeenCalled();
+    expect(env.requestTicket).toHaveBeenCalledWith(["starkeep-drive", "notes"]);
+    expect(env.sockets[0]!.filters).toEqual([topicOf("starkeep-drive"), topicOf("notes")]);
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"]]);
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.catchUpAfterSubackMs);
+    expect(env.catchUps).toEqual([["starkeep-drive", "notes"]]);
+    env.connection.stop();
+  });
+
+  it("asks the ticket route again only after fifteen minutes when it offers no notices", async () => {
+    const env = setup({ noSettings: true, ticket: async () => null });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(env.requestTicket).toHaveBeenCalledTimes(1);
+    expect(env.sockets).toEqual([]);
+    await vi.advanceTimersByTimeAsync(NOTICE_OFFER_RECHECK_MS - 1);
+    expect(env.requestTicket).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(env.requestTicket).toHaveBeenCalledTimes(2);
+    expect(env.coverage).toEqual([]);
+    env.connection.stop();
+  });
+
+  it("connects again after a stop, as a copy whose tab shows again", async () => {
+    const env = setup({ noSettings: true });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.connection.stop();
+    expect(env.sockets[0]!.closed).toBe(true);
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(env.sockets).toHaveLength(2);
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"], [], ["starkeep-drive", "notes"]]);
+    env.connection.stop();
   });
 });

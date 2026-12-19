@@ -10,6 +10,19 @@
  * The pool's directory is named for the app and the member, so another
  * member's copy on the same browser never opens beside this one (option 6A),
  * and a sign-out deletes this member's copy alone.
+ *
+ * ## Change notices
+ *
+ * While the leader tab asks for them, the worker holds the copy's notice
+ * connection (STA-353, plan section "D11"): it asks the ticket route through
+ * the browser branch, signed with the copy's key, subscribes to Drive's
+ * channel and the app's own, and asks the leader tab for a round on each
+ * notice and each catch-up. The leader runs the round, so each round still
+ * refreshes the app's access and reports the copy's status. A ticket route
+ * that answers 404, as a cloud without notices does, or 403, as a cloud from
+ * before notices does on this branch, means no notices; the connection asks
+ * again after fifteen minutes. The worker skips a notice of this copy's own
+ * exchange, and damps bytes notices as a computer does (`BytesDrainScheduler`).
  */
 import {
   createWasmSqliteDriver,
@@ -28,7 +41,14 @@ import {
   saveKeyId,
   type StoredBrowserKey,
 } from "./key.js";
-import { parseAppAccess } from "@starkeep/protocol-primitives";
+import {
+  BytesDrainScheduler,
+  DRIVE_CHANNEL_ID,
+  NoticeConnection,
+  PUSH_TICKET_ROUTE,
+  parseAppAccess,
+  type PushTicketResponse,
+} from "@starkeep/protocol-primitives";
 import { markWiped, type SyncUpstream } from "./store.js";
 import { createBrowserNode, type BrowserNode } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
@@ -50,12 +70,18 @@ export type WorkerCommand =
       upstream: SyncUpstream;
       /** Test seam: keep the replica in memory. */
       memory?: boolean;
+      /** Test seams of the notice connection; see `OpenOfflineDataOptions`. */
+      notices?: { brokerUrl?: string; random?: number };
     }
   | { type: "request"; id: number; request: OfflineRequest }
   | { type: "sync"; id: number }
   /** A newer probe answer: later writes are checked against its access. */
   | { type: "access"; access: unknown }
-  | { type: "wipe"; id: number; discardPending: boolean };
+  | { type: "wipe"; id: number; discardPending: boolean }
+  /** Hold the notice connection, or close it, as the copy's tabs show or hide. */
+  | { type: "notices"; on: boolean }
+  /** The round a `round-wanted` asked for ended. */
+  | { type: "round-done"; id: number };
 
 /** What the worker answers. */
 export type WorkerEvent =
@@ -81,7 +107,11 @@ export type WorkerEvent =
       /** How the last round before the answer ended, when one ran. */
       outcome?: SyncOutcome;
     }
-  | { type: "pending"; pending: number };
+  | { type: "pending"; pending: number }
+  /** A notice or a catch-up asks the leader for a round; the leader answers `round-done`. */
+  | { type: "round-wanted"; id: number }
+  /** The channels the notice connection covers now; empty when it covers none. */
+  | { type: "notice-coverage"; channels: string[] };
 
 /**
  * How a round ended. `signed-out`: the cloud no longer knows the member's
@@ -107,7 +137,10 @@ interface Open {
   userId: string;
   key: StoredBrowserKey;
   sessionBase: string;
+  /** The origin the copy syncs with, which also answers the ticket route. */
+  origin: string;
   remove: (() => Promise<void>) | null;
+  notices: Extract<WorkerCommand, { type: "open" }>["notices"];
 }
 
 /** Opens the member's pool in the origin-private file system. */
@@ -224,7 +257,9 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     userId: cmd.userId,
     key,
     sessionBase: cmd.upstream.sessionBase,
+    origin: cmd.upstream.origin,
     remove,
+    notices: cmd.notices,
   };
   post({ type: "opened", storage });
   post({ type: "pending", pending: pending(node) });
@@ -302,6 +337,101 @@ async function syncOnce(): Promise<SyncOutcome> {
   return syncing;
 }
 
+/**
+ * A notice ticket through the browser branch, signed as an exchange is, for
+ * the path `/push/ticket`. Null when the cloud offers no notices: a 404 from a
+ * cloud without them, or a 403 from a cloud from before them, whose browser
+ * branch admits the exchange alone (plan section "D11"). Throws on any other
+ * failure, so the connection backs off.
+ */
+async function requestTicket(
+  current: Open,
+  channels: string[],
+): Promise<PushTicketResponse | null> {
+  if (!current.key.keyId) {
+    const registered = await register(current);
+    if (registered !== "registered")
+      throw new Error(`the copy's key is not registered: ${registered}`);
+  }
+  const body = JSON.stringify({ channels });
+  const headers = await exchangeHeaders({
+    key: current.key,
+    channel: current.appId,
+    appId: current.appId,
+    path: PUSH_TICKET_ROUTE,
+    body,
+  });
+  const res = await fetch(`${current.origin}/apps/${current.appId}${PUSH_TICKET_ROUTE}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body,
+    signal: AbortSignal.timeout(exchangeTimeoutMs),
+  });
+  if (res.status === 403 || res.status === 404) return null;
+  if (!res.ok) throw new Error(`the ticket route answered ${res.status}`);
+  return (await res.json()) as PushTicketResponse;
+}
+
+let notices: NoticeConnection | null = null;
+let bytesRounds: BytesDrainScheduler | null = null;
+let noticesOn = false;
+let nextRound = 1;
+/** The rounds this worker asked the leader for, until the leader answers. */
+const roundsWanted = new Map<number, () => void>();
+
+/** Ask the leader for a round; resolves when that round ended. */
+function wantRound(): Promise<void> {
+  const id = nextRound++;
+  return new Promise((resolve) => {
+    roundsWanted.set(id, resolve);
+    post({ type: "round-wanted", id });
+  });
+}
+
+/** Open or close the notice connection of the open copy. */
+function setNotices(on: boolean): void {
+  noticesOn = on && open !== null;
+  if (!noticesOn) {
+    notices?.stop();
+    bytesRounds?.stop();
+    for (const resolve of roundsWanted.values()) resolve();
+    roundsWanted.clear();
+    return;
+  }
+  const current = open!;
+  if (!notices) {
+    const seams = current.notices ?? {};
+    bytesRounds = new BytesDrainScheduler({
+      drain: wantRound,
+      active: () => noticesOn && open === current,
+    });
+    notices = new NoticeConnection({
+      requestTicket: (channels) => requestTicket(current, channels),
+      channels: () => [DRIVE_CHANNEL_ID, current.appId],
+      onNotice: (_channel, notice) => {
+        // This copy's own exchange made the change, so the copy holds it.
+        if (notice.origin !== null && notice.origin === current.node.nodeId) return;
+        if (notice.kind === "bytes") bytesRounds?.onBytesNotice();
+        else void wantRound();
+      },
+      onCatchUp: () => void wantRound(),
+      onCoverage: (channels) => post({ type: "notice-coverage", channels }),
+      ...(seams.brokerUrl !== undefined
+        ? { brokerUrl: (endpoint: string) => seams.brokerUrl!.replace("{endpoint}", endpoint) }
+        : {}),
+      ...(seams.random !== undefined ? { random: () => seams.random! } : {}),
+    });
+  }
+  notices.start();
+}
+
+/** Close the notice connection for good, as before the copy closes. */
+function dropNotices(): void {
+  setNotices(false);
+  notices = null;
+  bytesRounds = null;
+}
+
 type WipeResult = Omit<Extract<WorkerEvent, { type: "wiped" }>, "type" | "id">;
 
 async function wipe(discardPending: boolean): Promise<WipeResult> {
@@ -326,6 +456,7 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
     if (left > 0 && !discardPending) {
       return { wiped: false, pending: left, ...(last ? { outcome: last } : {}) };
     }
+    dropNotices();
     open = null;
     await current.node.close();
     if (current.remove) await current.remove();
@@ -334,6 +465,7 @@ async function wipe(discardPending: boolean): Promise<WipeResult> {
     return { wiped: true, pending: left };
   } catch (err) {
     // Answer, or the page's sign-out never returns.
+    dropNotices();
     open = null;
     return {
       wiped: false,
@@ -378,6 +510,13 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         if (open && access) open.node.setAccess(access);
         return;
       }
+      case "notices":
+        setNotices(cmd.on);
+        return;
+      case "round-done":
+        roundsWanted.get(cmd.id)?.();
+        roundsWanted.delete(cmd.id);
+        return;
       case "wipe": {
         // Two tabs' sign-outs never delete the copy twice; the second finds it gone.
         const run = wipes.then(() => wipe(cmd.discardPending));

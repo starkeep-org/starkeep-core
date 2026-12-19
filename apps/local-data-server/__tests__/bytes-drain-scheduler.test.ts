@@ -5,8 +5,7 @@
  * idle timer.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NOTICE_TIMING } from "@starkeep/protocol-primitives";
-import { BytesDrainScheduler } from "../bytes-drain-scheduler.js";
+import { BytesDrainScheduler, NOTICE_TIMING } from "@starkeep/protocol-primitives";
 
 const DRAIN_MS = 200;
 
