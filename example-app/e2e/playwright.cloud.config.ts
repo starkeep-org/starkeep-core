@@ -11,13 +11,7 @@ import local from "./playwright.config";
 export default defineConfig({
   ...local,
   globalSetup: "./cloud-setup.ts",
-  // `pnpm scenario-marks` names its report file in PLAYWRIGHT_JSON_OUTPUT_FILE
-  // and passes no --reporter, which would replace this list and drop the finish step.
-  reporter: [
-    ["list"],
-    ["./cloud-finish-reporter.ts"],
-    ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["json"] as const] : []),
-  ],
+  reporter: [["list"], ["./cloud-finish-reporter.ts"]],
   timeout: 600_000,
   expect: { timeout: 60_000 },
   use: { ...local.use, actionTimeout: 60_000 },
