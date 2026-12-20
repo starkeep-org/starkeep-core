@@ -8,25 +8,24 @@ This README has two parts. The project part lists this project's files, actors, 
 
 ## Files
 
-| File                                                     | ID prefixes   | Covers                                                                                                                                      |
-| -------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| [cloud-setup.md](cloud-setup.md)                         | `CLOUD-SETUP` | Bootstrapping a deployment in AWS, the cloud setup wizard, the first cloud operator account, custom domains, and teardown                   |
-| [app-lifecycle.md](app-lifecycle.md)                     | `APP-LIFE`    | Finding, installing, starting, stopping, upgrading, and uninstalling apps, locally and in the cloud                                         |
-| [users-and-access.md](users-and-access.md)               | `ACCESS`      | Roles, invitations, sign-in on every surface, device pairing, user-sharing, delegated access, and OAuth clients                             |
-| [local-data-server.md](local-data-server.md)             | `LDS`         | The local data server on a computer: starting, stopping, watched folders, and running several instances                                     |
-| [common-data.md](common-data.md)                         | `SHARED`      | Common records, types, labels, deletion and trash, and public links                                                                         |
-| [residency-and-stand-ins.md](residency-and-stand-ins.md) | `RESIDENCY`   | Which file bytes each device keeps, stand-ins, and freeing up space                                                                         |
-| [app-data.md](app-data.md)                               | `APP-DATA`    | App tables, rows, queries and joins, snapshots, scheduled jobs, and the credential vault                                                    |
-| [sync.md](sync.md)                                       | `SYNC`        | Keeping records and rows the same across a member's devices and the cloud                                                                   |
-| [uploads-and-file-bytes.md](uploads-and-file-bytes.md)   | `BYTES`       | Moving file bytes between devices and the cloud: upload order, large files, and files awaiting upload                                       |
-| [cloud-runtime.md](cloud-runtime.md)                     | `CLOUD-RUN`   | What a cloud operator sees of the running cloud: app hosting, load, errors, and cost                                                        |
-| [public-sites.md](public-sites.md)                       | `SITES`       | Public websites that cloud apps publish for anyone to read without signing in                                                               |
-| [drive.md](drive.md)                                     | `DRIVE`       | The Drive app                                                                                                                               |
-| [app-development.md](app-development.md)                 | `APP-DEV`     | Building a Starkeep app: the app client, the SDK, the test kit, and the example app                                                         |
-| [command-line.md](command-line.md)                       | `CLI`         | Getting the `starkeep` command, setting up a computer with it, and the conventions every command shares                                     |
-| [backups.md](backups.md)                                 | `BACKUP`      | Backups of the cloud database: the schedule, backups on demand, the backup list, warnings, alerts, and restoring                            |
-| [data-upgrades.md](data-upgrades.md)                     | `MIGRATE`     | Upgrades of each store's data on a computer, a phone and in the cloud, version refusals, and the common data move                           |
-| [test-tools.md](test-tools.md)                           | `TOOLS`       | The repository's own test tools: the marks tool's exit status, its check of test lines, and the run of known failures without their markers |
+| File                                                     | ID prefixes   | Covers                                                                                                                    |
+| -------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [cloud-setup.md](cloud-setup.md)                         | `CLOUD-SETUP` | Bootstrapping a deployment in AWS, the cloud setup wizard, the first cloud operator account, custom domains, and teardown |
+| [app-lifecycle.md](app-lifecycle.md)                     | `APP-LIFE`    | Finding, installing, starting, stopping, upgrading, and uninstalling apps, locally and in the cloud                       |
+| [users-and-access.md](users-and-access.md)               | `ACCESS`      | Roles, invitations, sign-in on every surface, device pairing, user-sharing, delegated access, and OAuth clients           |
+| [local-data-server.md](local-data-server.md)             | `LDS`         | The local data server on a computer: starting, stopping, watched folders, and running several instances                   |
+| [common-data.md](common-data.md)                         | `SHARED`      | Common records, types, labels, deletion and trash, and public links                                                       |
+| [residency-and-stand-ins.md](residency-and-stand-ins.md) | `RESIDENCY`   | Which file bytes each device keeps, stand-ins, and freeing up space                                                       |
+| [app-data.md](app-data.md)                               | `APP-DATA`    | App tables, rows, queries and joins, snapshots, scheduled jobs, and the credential vault                                  |
+| [sync.md](sync.md)                                       | `SYNC`        | Keeping records and rows the same across a member's devices and the cloud                                                 |
+| [uploads-and-file-bytes.md](uploads-and-file-bytes.md)   | `BYTES`       | Moving file bytes between devices and the cloud: upload order, large files, and files awaiting upload                     |
+| [cloud-runtime.md](cloud-runtime.md)                     | `CLOUD-RUN`   | What a cloud operator sees of the running cloud: app hosting, load, errors, and cost                                      |
+| [public-sites.md](public-sites.md)                       | `SITES`       | Public websites that cloud apps publish for anyone to read without signing in                                             |
+| [drive.md](drive.md)                                     | `DRIVE`       | The Drive app                                                                                                             |
+| [app-development.md](app-development.md)                 | `APP-DEV`     | Building a Starkeep app: the app client, the SDK, the test kit, and the example app                                       |
+| [command-line.md](command-line.md)                       | `CLI`         | Getting the `starkeep` command, setting up a computer with it, and the conventions every command shares                   |
+| [backups.md](backups.md)                                 | `BACKUP`      | Backups of the cloud database: the schedule, backups on demand, the backup list, warnings, alerts, and restoring          |
+| [data-upgrades.md](data-upgrades.md)                     | `MIGRATE`     | Upgrades of each store's data on a computer, a phone and in the cloud, version refusals, and the common data move         |
 
 IDs carry three digits, such as `SYNC-014`.
 

@@ -242,7 +242,7 @@ release 1, because release 1's own code writes the data that the upgrade meets.
    ```bash
    STARKEEP_AWS_TESTS=1 STARKEEP_AWS_TEARDOWN=none \
    STARKEEP_AWS_STACK_PREFIX=<prefix> STARKEEP_AWS_RELEASE_1_DIR=<dir> \
-     pnpm scenario-marks aws -- src/common-data-upgrade.test.ts
+     pnpm --filter @starkeep/e2e-aws test:aws src/common-data-upgrade.test.ts
    ```
 
 A run changes the stack for good. Before another run, tear the stack down and
@@ -280,7 +280,7 @@ with `STARKEEP_AWS_TEARDOWN=none`. Then run this suite from the newer checkout:
 ```bash
 STARKEEP_AWS_TESTS=1 STARKEEP_AWS_FULL_DATABASE=1 STARKEEP_AWS_TEARDOWN=none \
 STARKEEP_AWS_STACK_PREFIX=<prefix> \
-  pnpm scenario-marks aws -- src/full-database.test.ts
+  pnpm --filter @starkeep/e2e-aws test:aws src/full-database.test.ts
 ```
 
 The suite refuses every stack that is not a disposable test stack: the prefix
