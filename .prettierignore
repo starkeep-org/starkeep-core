@@ -21,10 +21,6 @@ test-apps/probe/.write-assets.mjs
 # with it `pnpm release:publish`.
 example-app/e2e/.cloud-run/
 
-# scripts/scenario-marks.mjs appends a table row per test run; aligning the
-# table would rewrite every row on each run.
-scenarios/run-log.md
-
 # A copy of the write-scenarios checker. A change to the standard replaces the
 # copy whole, so formatting it here would only make the next copy a diff.
 scripts/check-scenarios.mjs
