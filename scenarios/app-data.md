@@ -78,7 +78,6 @@ In the cloud, every app's own tables live in one place in the cloud's database, 
 Scenario: [APP-DATA-161] A cloud operator installs more apps than one deployment held before, and each app keeps its own rows
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "a cloud with more apps than its database holds schemas > installs eleven apps, and each reads its own rows alone (APP-DATA-161)"
-  # Result: passing since 2026-12-12 (integration, 968e7c08)
   # Coverage: partial. The test installs the apps' tables and roles alone, with no app code.
   # Note: Before the move, the cloud's database held at most ten schemas, which capped a deployment at about six apps with their kept data (STA-296).
   Given a deployment that holds ten apps in the cloud, each keeping rows in its own tables
@@ -96,7 +95,6 @@ Scenario: [APP-DATA-162] Another app, even Drive, cannot read an app's own rows 
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every app's rows are in the one place, and each table answers its own app alone (MIGRATE-025, APP-DATA-162)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an app's role, signed in through its IAM role, writes its own table and is refused another app's (APP-DATA-162)"
   # Test: e2e-aws/src/full-database.test.ts › "the move of the apps' tables on a database with no schema left, on a real AWS account > gives Drive's role its own table and no other app's (APP-DATA-162)"
-  # Result: passing since 2026-12-12 (aws, 2f202d21)
   # Coverage: partial. The tests connect as the app's database role, the cloud ones through its IAM role, and no test signs a request to the cloud data server.
   # Note: [APP-DATA-005](app-data.md) states the same on a computer.
   Given an app developer's app keeps notes in its own table in the cloud
@@ -111,7 +109,6 @@ Scenario: [APP-DATA-163] A cloud operator whose cloud database has no room for a
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install that the cloud database cannot hold (R54) > names the room that is left and what the app needs (APP-DATA-163)"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > changes nothing when the cloud database has too little room for the app's tables (APP-DATA-163)"
-  # Result: passing since 2026-12-12 (unit, 968e7c08)
   # Note: The cloud's database holds at most 1,000 tables. Each app takes its own tables plus two or three that the platform keeps for it.
   Given the cloud's database has room for 5 more tables
   When the cloud operator runs "starkeep install <app> --cloud" for an app that needs 10 tables
@@ -125,7 +122,6 @@ Scenario: [APP-DATA-163] A cloud operator whose cloud database has no room for a
 Scenario Outline: [APP-DATA-164] A cloud operator whose app has a table that the cloud cannot name is refused before any change
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install that the cloud database cannot hold (R54) > names a table that the cloud cannot name (APP-DATA-164)"
-  # Result: passing since 2026-12-12 (unit, 968e7c08)
   # Note: The cloud names a table `<app>__<table>`, with each hyphen of the app's ID as an underscore, and a name holds at most 63 characters (R54).
   Given an app developer's app "planner" declares the table "<table>"
   And <state of the cloud>
@@ -145,7 +141,6 @@ Scenario Outline: [APP-DATA-164] A cloud operator whose app has a table that the
 Scenario: [APP-DATA-165] A cloud operator whose app has an ID that is too long for the cloud is refused before any change
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install that the cloud database cannot hold (R54) > names the app's ID when no table of the app can fit (APP-DATA-165)"
-  # Result: passing since 2026-12-12 (unit, fd8ac735)
   # Note: The platform keeps tables of its own for every app, under the app's ID. The longest of their names leaves 36 characters for the ID.
   Given an app developer's app has an ID of 37 characters
   When the cloud operator runs "starkeep install <app> --cloud"
@@ -1533,9 +1528,6 @@ Scenario: [APP-DATA-160] A run that Planner reports as temporarily failed runs a
 Scenario: [APP-DATA-157] A member sees a successful run's message beside the run on the connections page
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the connections list > shows a successful run's message beside the run (APP-DATA-157)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-153
-  # Fails with: connect-routes.test.ts › "the connections list > shows a successful run's message beside the run (APP-DATA-157)": expected 'Succeeded on Thu, 10 Dec 2026 06:00:0…' to contain '3 new workouts'
-  # Defect: STA-153. The row's last run reads "Succeeded on <time>" with nothing beside it.
   Given a member's "fetch-workouts" job last ran and Planner answered with success and the message "3 new workouts"
   When the member opens the connections page
   Then the row's last run reads "Succeeded on <time>" with "3 new workouts" beside it

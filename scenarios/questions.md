@@ -1,6 +1,6 @@
 # Questions
 
-Questions about intended behaviour that the developer-operator has not yet decided, then decided questions. Scenarios that depend on an open question carry `# Intent: unclear <ID>`. The owner review document holds each open question's context, options and the full text of its scenarios.
+Questions about intended behaviour that the developer-operator has not yet decided, then decided questions. Scenarios that depend on an open question carry `# Intent: unclear`, and the question names them on its `Scenarios:` line. The owner review document holds each open question's context, options and the full text of its scenarios.
 
 ## Open
 

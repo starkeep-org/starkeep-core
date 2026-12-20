@@ -432,7 +432,6 @@ The `starkeep user` commands do what the Cloud Users section does, as the cloud 
 Scenario: [ACCESS-217] A cloud operator lists the deployment's accounts from the terminal, with each one's groups and state
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > lists every account with its groups and state"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user lists every account with its groups and state" (unit, Cognito stubbed).
   Given the deployment has an account with cloud operator rights, a member, and an account whose invitation is still unused
   When the cloud operator runs "starkeep user list"
@@ -445,7 +444,6 @@ Scenario: [ACCESS-217] A cloud operator lists the deployment's accounts from the
 Scenario: [ACCESS-218] A cloud operator invites a person from the terminal into the groups named
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > invites a person into the groups named, and says Cognito emailed the password"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user invites a person into the groups named, and says Cognito emailed the password" (unit, Cognito stubbed).
   # Note: "--admin" adds cloud operator rights. ACCESS-180 states what the invited person receives.
   When the cloud operator runs "starkeep user add lee@example.com --data"
@@ -458,7 +456,6 @@ Scenario: [ACCESS-218] A cloud operator invites a person from the terminal into 
 Scenario: [ACCESS-219] A cloud operator who invites an address that is not an email is told to enter one
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > refuses an address that is not an email with exit status 2"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user refuses an address that is not an email with exit status 2" (unit, Cognito stubbed).
   When the cloud operator runs "starkeep user add lee"
   Then the output says "Enter the person's email address."
@@ -470,7 +467,6 @@ Scenario: [ACCESS-219] A cloud operator who invites an address that is not an em
 Scenario: [ACCESS-232] A cloud operator who invites an email that already has an account is told so, and nothing changes
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > refuses an email that already has an account, and changes nothing"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user refuses an email that already has an account, and changes nothing" (unit, Cognito stubbed).
   # Note: "starkeep user grant" adds a group to an account that exists.
   Given the deployment has an account for sam@example.com
@@ -484,7 +480,6 @@ Scenario: [ACCESS-232] A cloud operator who invites an email that already has an
 Scenario: [ACCESS-233] A cloud operator who invites a person into no group is told to name one, and no account is made
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > refuses an account in no group, before it creates anything"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user refuses an account in no group, before it creates anything" (unit, Cognito stubbed).
   # Note: An account in no group can neither sync a library (ACCESS-006) nor manage the cloud (ACCESS-007).
   When the cloud operator runs "starkeep user add lee@example.com" with neither "--admin" nor "--data"
@@ -497,7 +492,6 @@ Scenario: [ACCESS-233] A cloud operator who invites a person into no group is to
 Scenario: [ACCESS-234] A cloud operator whose invitation's group step fails learns that the account exists without the group
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > says the account exists when its group step fails, and names the grant"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user says the account exists when its group step fails, and names the grant" (unit, Cognito stubbed).
   Given Cognito refuses to add a new account to the admins group
   When the cloud operator runs "starkeep user add lee@example.com --admin"
@@ -511,7 +505,6 @@ Scenario: [ACCESS-234] A cloud operator whose invitation's group step fails lear
 Scenario: [ACCESS-220] A cloud operator gives an account cloud operator rights or a synced library from the terminal, and takes them away
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > grants and revokes a group by email"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user grants and revokes a group by email" (unit, Cognito stubbed).
   # Note: A grant or revoke without "--admin" or "--data" names both flags and exits with status 2.
   When the cloud operator runs "starkeep user grant sam@example.com --admin"
@@ -526,7 +519,6 @@ Scenario: [ACCESS-220] A cloud operator gives an account cloud operator rights o
 Scenario: [ACCESS-221] The last enabled cloud operator cannot take away their own cloud operator rights from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > refuses to take the last enabled admin's rights away, and changes nothing"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user refuses to take the last enabled admin's rights away, and changes nothing" (unit, Cognito stubbed).
   Given the cloud operator holds the only enabled account with cloud operator rights
   When the cloud operator runs "starkeep user revoke <own email> --admin"
@@ -540,7 +532,6 @@ Scenario: [ACCESS-221] The last enabled cloud operator cannot take away their ow
 Scenario: [ACCESS-222] A cloud operator cannot disable their own account from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > refuses to disable the signed-in admin's own account"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user refuses to disable the signed-in admin's own account" (unit, Cognito stubbed).
   # Note: Disabling the last enabled account with cloud operator rights is refused with the last-admin message, as in ACCESS-020.
   When the cloud operator runs "starkeep user disable <own email>"
@@ -554,7 +545,6 @@ Scenario: [ACCESS-222] A cloud operator cannot disable their own account from th
 Scenario: [ACCESS-223] A cloud operator disables a member from the terminal, which signs the member out of every device
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > disables a member and signs them out of every device"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user disables a member and signs them out of every device" (unit, Cognito stubbed).
   # Note: ACCESS-017 states what the member sees. "starkeep user enable" lets the account sign in again and says "Enabled <email>. They sign in again on each device."
   When the cloud operator runs "starkeep user disable sam@example.com"
@@ -567,7 +557,6 @@ Scenario: [ACCESS-223] A cloud operator disables a member from the terminal, whi
 Scenario: [ACCESS-224] A cloud operator signs a member out of every device from the terminal, and the account stays
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > signs a member out of every device and keeps the account"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user signs a member out of every device and keeps the account" (unit, Cognito stubbed).
   When the cloud operator runs "starkeep user sign-out sam@example.com"
   Then the output says "Signed sam@example.com out of every device. Each one stops syncing within 15 minutes and asks them to sign in again."
@@ -579,7 +568,6 @@ Scenario: [ACCESS-224] A cloud operator signs a member out of every device from 
 Scenario: [ACCESS-225] A cloud operator resets a password from the terminal and sees the temporary password once
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > shows a reset's temporary password once, and sets it as temporary"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user shows a reset's temporary password once, and sets it as temporary" (unit, Cognito stubbed).
   # Note: ACCESS-024 and ACCESS-025 state what the member sees after a reset.
   When the cloud operator runs "starkeep user reset-password sam@example.com"
@@ -593,7 +581,6 @@ Scenario: [ACCESS-225] A cloud operator resets a password from the terminal and 
 Scenario: [ACCESS-226] A cloud operator who names an email no account has is told so
   # Intent: confirmed
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > says no account has an email it does not know, with exit status 1 and no usage text (ACCESS-226)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user says no account has an email it does not know, with exit status 1 and no usage text (ACCESS-226)" (unit, Cognito stubbed).
   # Note: The terminal has no command that deletes an account. ACCESS-027's deletion also deletes the member's cloud library, which the terminal cannot do yet.
   When the cloud operator runs "starkeep user disable nobody@example.com"
@@ -780,7 +767,6 @@ Scenario Outline: [ACCESS-256] A member signed in to one cloud app signs in to a
   # Intent: confirmed
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > signs in to the app on a second host without the password while the managed login page remembers the member (ACCESS-256, shared address)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > signs in to the app on its own address without the password while the managed login page remembers the member (ACCESS-256, own address)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. The suite installs one app with pages, so the probe app on a second host stands in for the second app: the browser holds no session of the app there, and every app signs in through the same cloud-apps client.
   # Note: ACCESS-044 still holds: "dice" shows its sign-in page first. A sign-out through the platform ends the managed login page's session, so the next sign-in asks for the password (ACCESS-045).
   Given a member signed in to Photos in a browser with the email and password, and holds no session for "dice"
@@ -897,7 +883,6 @@ Scenario: [ACCESS-235] A member who opens an app with its own address at the clo
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > forwards a navigation to an own-address app there, path and query kept (ACCESS-235)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > forwards a navigation on the main address to the app's own address (ACCESS-235)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: Bookmarks and links that name the main address keep working.
   Given the cloud answers on "cloud.example.com", and "dice" has its own address
   When a member opens "https://cloud.example.com/apps/dice/scores?week=3"
@@ -910,7 +895,6 @@ Scenario: [ACCESS-246] A member who opens an app with its own address at the clo
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > forwards a navigation on the cloudfront.net name as well (ACCESS-246)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > forwards a navigation on the cloudfront.net name to the app's own address (ACCESS-246)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: CLOUD-SETUP-104, CLOUD-SETUP-107 and CLOUD-SETUP-145 in cloud-setup.md cover apps on the shared address.
   Given the cloud answers on the custom domain "cloud.example.com" and on its cloudfront.net address, and "dice" has its own address
   When a member opens the cloud's cloudfront.net address followed by "/apps/dice/scores?week=3"
@@ -926,7 +910,6 @@ Scenario: [ACCESS-236] A member signs in to an app on its own address and return
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > signs out through the main host and comes back to the app's host"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > signs in, refreshes and signs out on the own address, in a real browser (ACCESS-236)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > signs out on the own address through the managed login page's logout, and the next sign-in asks for the password (ACCESS-236, ACCESS-045)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   Given "dice" has its own address, and a member holds no session for "dice"
   When the member opens a "dice" page, chooses Sign in, and enters the account's email and password on the managed login page
   Then the browser returns to the page the member asked for on "dice"'s own address
@@ -939,7 +922,6 @@ Scenario Outline: [ACCESS-249] A member who follows a sign-in link that this bro
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses a code from another browser's sign-in, and spends it (ACCESS-249)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses a code on another app's host (ACCESS-249)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "refuses a code from another browser's sign-in, and spends it (ACCESS-249)" and "refuses a code on another app's host (ACCESS-249)" (unit, cloud, with stand-ins for the edge's own-address marking and the hand-off table). No test drives the refusal through the edge or a real browser.
   # Note: The member's own sign-in link stays tied to the browser that started it, so a person who sends a member a hand-off link cannot sign the member in as that person.
   Given "dice" and "notes" each have their own address, and a member holds no session for either
@@ -959,7 +941,6 @@ Scenario Outline: [ACCESS-250] A member whose sign-in on an app's own address to
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses an expired state (ACCESS-250)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses a code after its 60 seconds (ACCESS-250)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts` › "on an app's own address" › "refuses an expired state (ACCESS-250)" and "refuses a code after its 60 seconds (ACCESS-250)" (unit, cloud, with stand-ins for the clock, the edge's own-address marking and the hand-off table). No test drives the refusal through the edge or a real browser.
   Given "dice" has its own address, and a member started signing in to "dice" there
   When <delay>
@@ -978,7 +959,6 @@ Scenario: [ACCESS-237] An app developer's page script gets nothing from another 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "a request from another site's page (ACCESS-237) > is refused when a sibling app's page sends it with the member's cookie"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "a request from another site's page (ACCESS-237) > passes as a followed link, which writes nothing and whose answer the page cannot read"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > refuses the member's cookie on a request from a sibling app's page (ACCESS-237)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test drives a real browser page.
   # Note: A link or a form that takes the member to "dice"'s own address still opens "dice" signed in, because the member then navigates there.
   Given "dice" and an app developer's app each have their own address, and a member is signed in to both
@@ -994,7 +974,6 @@ Scenario: [ACCESS-248] An app developer's page script on the cloud's shared addr
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > removes the cookies from an own-address app's requests there, so a shared-address page cannot use them (ACCESS-248)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on the cloud's main address > sends a sign-in for an own-address app to its own address, query kept (ACCESS-248)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > refuses the member's main-address cookie on a request from a shared-address page (ACCESS-248)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test drives a real browser page.
   # Note: Phones, devices and MCP clients send a bearer token rather than cookies, so they keep reaching "dice" on the cloud's main address.
   Given "dice" has its own address, and an app developer's app runs on the cloud's shared address
@@ -1009,7 +988,6 @@ Scenario: [ACCESS-248] An app developer's page script on the cloud's shared addr
 @cloud
 Scenario: [ACCESS-238] An app developer's pages cannot read another app's offline copy or browser storage
   # Intent: confirmed
-  # Result: no test yet
   Given "dice" has its own address and keeps an offline copy in a member's browser
   And an app developer's app runs on its own address or on the cloud's shared address
   When the app developer's pages read the browser's storage
@@ -1024,7 +1002,6 @@ Scenario: [ACCESS-239] A member's session on an app's own address ignores a cook
   # Test: packages/app-client/__tests__/auth-session.test.ts › "an app on its own address > acts as the member, not the planter, when both a planted and a real cookie arrive"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "on an app's own address (STA-95) > refuses a plain sk_token, which another app's page could plant on the parent domain"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. The browser's refusal of a planted `__Host-` cookie comes from the spike, not from a test.
   Given "dice" and another app each have their own address, and a member is signed in to "dice"
   And the other app's pages set a cookie for the whole "cloud.example.com" domain under the name of a session cookie
@@ -1040,7 +1017,6 @@ Scenario: [ACCESS-247] An app developer's page cannot show another app's pages i
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the frame header (ACCESS-247) > tells browsers to show a page only inside a frame from its own address, and keeps a stricter header the origin sends"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the frame header (ACCESS-247) > sets it on every behavior that can answer a page, and not on the signed file bytes"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > tells the browser to show the app's pages in no frame from another address (ACCESS-247)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test frames a page in a real browser.
   # Note: A page may still frame pages from its own address. An app that sends its own frame header keeps it.
   Given "dice" has its own address, and a member is signed in to "dice"
@@ -1167,7 +1143,6 @@ A cloud operator signs in once on a computer, on the managed login page in the b
 Scenario: [ACCESS-195] A cloud operator who signs in from the terminal is signed in to admin-web too, without typing a password into Starkeep
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-195)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/login.test.ts` › "signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-195)" (unit, local, fake pool). The test plays the browser, so no test checks the page's closing text in a real browser.
   # Note: The terminal never reads a password. The sign-in page asks for a new password at an account's first sign-in.
   Given this computer's cloud setup is done through the stack outputs step
@@ -1183,7 +1158,6 @@ Scenario: [ACCESS-195] A cloud operator who signs in from the terminal is signed
 @local @cloud
 Scenario: [ACCESS-196] A cloud operator who signs in in admin-web can run cloud commands in the terminal without signing in again
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test runs an installer script after an admin-web sign-in.
   Given the cloud operator signed in on admin-web's sign-in page
   When the cloud operator runs "starkeep install dice --cloud" or an installer script on the same computer
@@ -1196,7 +1170,6 @@ Scenario: [ACCESS-196] A cloud operator who signs in in admin-web can run cloud 
 Scenario: [ACCESS-197] A cloud operator sees in the status who is signed in as the admin and until when
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > shows the admin session and when it ends in the status (ACCESS-197)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/login.test.ts` › "shows the admin session and when it ends in the status (ACCESS-197)" (unit, local, fake pool).
   # Note: The time is twelve hours after the last cloud action, and never later than a day after the sign-in (ACCESS-198). A computer whose admin session ended shows "ADMIN signed out". A computer that joined no cloud shows no ADMIN line.
   Given the cloud operator signed in as the admin on this computer
@@ -1212,7 +1185,6 @@ Scenario: [ACCESS-198] A cloud operator who leaves the computer's admin session 
   # Test: packages/operator/__tests__/admin-session.test.ts › "the admin session > stays alive while it is used within the idle window"
   # Test: packages/operator/__tests__/admin-session.test.ts › "the admin session > ends a day after its sign-in however often it is used, as the pool's one-day refresh token does"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the admin client's tokens > issues one-day refresh tokens, revocable one at a time"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/operator/__tests__/admin-session.test.ts` › "ends after twelve idle hours, revoking the token", "stays alive while it is used within the idle window" and "ends a day after its sign-in however often it is used, as the pool's one-day refresh token does" (unit, fake pool).
   # Note: The pool limits the admin sign-in to one day as well, so a copy of the session taken from this computer stops working within a day, whatever happens here. A session a day old ends with "The admin session ended a day after its sign-in. Sign in again." The limit reaches a deployment with its next bootstrap update.
   Given the cloud operator signed in as the admin on this computer
@@ -1229,7 +1201,6 @@ Scenario: [ACCESS-199] A cloud operator who signs out in the terminal is signed 
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > signs out at the pool and on disk"
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > signs in on the page, asking for the password, and keeps the session admin-web shares (ACCESS-195)"
   # Test: apps/admin-web/__tests__/auth-routes.test.ts › "GET /auth/start > sends the browser to the managed login page for the admin client, with PKCE"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `apps/admin-web/__tests__/auth-routes.test.ts` › "sends the browser to the managed login page for the admin client, with PKCE" (unit, local, fake pool). No test checks that the real managed login page honors the password prompt.
   # Note: When no admin session is open, the output says "No admin session was open here." When the pool cannot be reached, the session still ends on this computer, and the output says "Signed out as the admin on this computer. The pool did not confirm that it revoked the sign-in." The sync sign-in keeps the page's remembered account.
   Given the cloud operator is signed in as the admin on this computer
@@ -1245,7 +1216,6 @@ Scenario: [ACCESS-199] A cloud operator who signs out in the terminal is signed 
 Scenario: [ACCESS-200] A local operator whose account lacks cloud operator rights cannot sign in as the admin from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > refuses an account without admin rights, and opens no session (ACCESS-200)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/login.test.ts` › "refuses an account without admin rights, and opens no session (ACCESS-200)" (unit, local, fake pool).
   Given the local operator holds an account that can use apps but has no cloud operator rights
   When the local operator runs "starkeep login --admin" and signs in on the page with that account
@@ -1258,7 +1228,6 @@ Scenario: [ACCESS-200] A local operator whose account lacks cloud operator right
 Scenario: [ACCESS-201] A cloud operator whose admin rights were removed must sign in with an account that still has them
   # Intent: confirmed
   # Test: packages/operator/__tests__/admin-session.test.ts › "the admin session > ends the session when the account lost its admin rights, and mints nothing (ACCESS-201)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/operator/__tests__/admin-session.test.ts` › "ends the session when the account lost its admin rights, and mints nothing (ACCESS-201)" (unit, fake pool).
   Given the cloud operator signed in as the admin on this computer
   And another cloud operator then removed the account's cloud operator rights
@@ -1272,7 +1241,6 @@ Scenario: [ACCESS-201] A cloud operator whose admin rights were removed must sig
 Scenario: [ACCESS-202] A cloud operator whose account was signed out of all devices must sign in again on the computer
   # Intent: confirmed
   # Test: packages/operator/__tests__/admin-session.test.ts › "the admin session > asks for a sign-in when the pool ended the session"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/operator/__tests__/admin-session.test.ts` › "asks for a sign-in when the pool ended the session" (unit, fake pool).
   Given the cloud operator signed in as the admin on this computer
   And another cloud operator signed the account out of all devices
@@ -1286,7 +1254,6 @@ Scenario: [ACCESS-202] A cloud operator whose account was signed out of all devi
 Scenario: [ACCESS-203] A cloud operator keeps the computer's admin session out of reach of the computer's other accounts
   # Intent: confirmed
   # Test: packages/operator/__tests__/admin-session.test.ts › "the admin session > is written by a sign-in, readable by its owner only"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator signed in as the admin on a computer
   When the cloud operator looks for the admin session from another account on the same computer
   Then the other account cannot read the admin session file
@@ -1299,7 +1266,6 @@ Scenario: [ACCESS-203] A cloud operator keeps the computer's admin session out o
 Scenario: [ACCESS-205] A cloud operator who does not finish the sign-in within five minutes is told the time ran out
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > says the time ran out when no sign-in arrives (ACCESS-205)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/login.test.ts` › "says the time ran out when no sign-in arrives (ACCESS-205)" (unit, local), with a shortened wait.
   When the cloud operator runs "starkeep login --admin" and does not finish the sign-in within five minutes
   Then the terminal says "No sign-in arrived before the time ran out."
@@ -1311,7 +1277,6 @@ Scenario: [ACCESS-205] A cloud operator who does not finish the sign-in within f
 Scenario: [ACCESS-206] A cloud operator whose sign-in port is taken is told to stop the program that holds it
   # Intent: confirmed
   # Test: packages/operator/__tests__/admin-session.test.ts › "waitForCallback > names a port another program holds"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test runs "starkeep login --admin" on a held port.
   Given another program on the computer listens on port 47615
   When the cloud operator runs "starkeep login --admin"
@@ -1324,7 +1289,6 @@ Scenario: [ACCESS-206] A cloud operator whose sign-in port is taken is told to s
 Scenario: [ACCESS-207] A cloud operator whose sign-in page reports an error sees it in the terminal
   # Intent: confirmed
   # Test: packages/operator/__tests__/admin-session.test.ts › "waitForCallback > rejects with the page's error"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test runs the command with an error from the page.
   When the cloud operator runs "starkeep login --admin" and the sign-in page returns an error, such as a cancelled sign-in
   Then the terminal says "The sign-in page answered: <error>"
@@ -1336,7 +1300,6 @@ Scenario: [ACCESS-207] A cloud operator whose sign-in page reports an error sees
 Scenario: [ACCESS-208] A cloud operator whose admin-web runs on another port is told to sign in from the terminal
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/auth-routes.test.ts › "GET /auth/start > refuses on a port Cognito does not return to, and says to use the CLI"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: The sign-in page returns only to addresses the bootstrap stack lists, which name port 3000.
   Given admin-web runs on a port other than 3000
   When the cloud operator opens a sign-in in admin-web
@@ -1349,7 +1312,6 @@ Scenario: [ACCESS-208] A cloud operator whose admin-web runs on another port is 
 Scenario: [ACCESS-209] A cloud operator whose sign-in in admin-web fails sees why after the browser returns
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "signing in on the wizard > shows why a sign-in did not finish, such as an account outside starkeep-admins"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test reloads the page.
   When the cloud operator signs in from admin-web and the sign-in fails, such as with an account that lacks cloud operator rights
   Then the browser returns to admin-web, which shows "Sign-in did not finish: <reason>" with a "Dismiss" button
@@ -1361,7 +1323,6 @@ Scenario: [ACCESS-209] A cloud operator whose sign-in in admin-web fails sees wh
 Scenario: [ACCESS-210] A cloud operator who signs in from the terminal before the stack outputs are recorded is told to finish that step
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > asks for the stack outputs when the configuration names no sign-in page (ACCESS-210)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given this computer's configuration holds no CognitoDomain stack output
   When the cloud operator runs "starkeep login --admin"
   Then the terminal says "The admin sign-in needs the CognitoDomain output, which admin-web's Stack outputs step saves. A bootstrap stack from before the managed sign-in page has no such output: update it first with `starkeep update --platform --bootstrap`."
@@ -1374,7 +1335,6 @@ Scenario: [ACCESS-227] A cloud operator whose bootstrap stack predates the brows
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > names the old bootstrap stack when the page refuses the sign-in, before anyone waits"
   # Test: apps/admin-web/__tests__/auth-routes.test.ts › "GET /auth/start > names the old bootstrap stack when the login page refuses the sign-in"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/login.test.ts` › "names the old bootstrap stack when the page refuses the sign-in, before anyone waits" and `apps/admin-web/__tests__/auth-routes.test.ts` › "names the old bootstrap stack when the login page refuses the sign-in" (unit, local, fake login page). No test runs against an old stack.
   # Note: The command asks the managed login page about the sign-in before it opens the browser. A page that cannot be reached skips the check, and the browser shows what happened.
   Given the deployment's bootstrap stack was created before the browser sign-in, so its sign-in clients list no callback address
@@ -1389,7 +1349,6 @@ Scenario: [ACCESS-227] A cloud operator whose bootstrap stack predates the brows
 Scenario: [ACCESS-228] A cloud operator who signs in as the admin with another account is told whose session the sign-in replaced
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > says whose session a sign-in with another admin account replaces"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/login.test.ts` › "says whose session a sign-in with another admin account replaces" (unit, local, fake pool).
   Given "ana@example.com" holds the admin session on this computer
   When the cloud operator runs "starkeep login --admin" and signs in as "ben@example.com"
@@ -1408,7 +1367,6 @@ A local operator signs a computer in through admin-web's This Machine section or
 Scenario: [ACCESS-062] A local operator signs a joined computer in on the sign-in page
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/this-machine-section.test.tsx › "a signed-out machine > sends the person to the managed login page to sign in, and asks for no password"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test signs in on a real page.
   Given the local operator's computer has joined the deployment by its address
   When the local operator clicks "Sign in to sync" in admin-web's This Machine section
@@ -1433,7 +1391,6 @@ Scenario: [ACCESS-063] A local operator must join a cloud before signing a compu
 @local
 Scenario: [ACCESS-064] A local operator who enters a wrong password stays on the sign-in page, and the computer stays signed out
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: The wrong-password answer belongs to the managed login page, which no test drives.
   Given the local operator's computer has joined a cloud
   When the local operator clicks "Sign in to sync" and enters a wrong password on the sign-in page
@@ -1445,7 +1402,6 @@ Scenario: [ACCESS-064] A local operator who enters a wrong password stays on the
 @local
 Scenario: [ACCESS-065] A local operator who signs in with a temporary password chooses a new password on the sign-in page
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: The new-password page belongs to the managed login page, which no test drives.
   Given a cloud operator created an account, and the local operator holds the emailed temporary password
   When the local operator clicks "Sign in to sync" and signs in on the sign-in page with the temporary password
@@ -1529,7 +1485,6 @@ Scenario: [ACCESS-072] A local operator signs a computer in given only the cloud
 Scenario: [ACCESS-211] A local operator signs a joined computer in to sync from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --sync > signs the computer in through the data server (ACCESS-211)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/login.test.ts` › "signs the computer in through the data server (ACCESS-211)" (unit, local), against a stand-in data server. No test checks admin-web's This Machine section.
   Given the local operator's computer has joined the deployment by its address
   When the local operator runs "starkeep login --sync" and signs in on the sign-in page that opens
@@ -1542,7 +1497,6 @@ Scenario: [ACCESS-211] A local operator signs a joined computer in to sync from 
 Scenario: [ACCESS-212] A local operator signs a computer out of sync from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep logout --sync > signs a syncing computer out (ACCESS-212)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/login.test.ts` › "signs a syncing computer out (ACCESS-212)" (unit, local), against a stand-in data server.
   Given the local operator's computer is signed in and syncing
   When the local operator runs "starkeep logout --sync"
@@ -1555,7 +1509,6 @@ Scenario: [ACCESS-212] A local operator signs a computer out of sync from the te
 Scenario: [ACCESS-213] A local operator whose computer joined no cloud is told to join one before a terminal sign-in
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --sync > says to join a cloud first, and opens no browser (ACCESS-213)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the local operator's computer has not joined any cloud
   When the local operator runs "starkeep login --sync"
   Then the terminal says "This computer has joined no cloud. Join one with `starkeep setup --join <address>` or in admin-web."
@@ -1567,7 +1520,6 @@ Scenario: [ACCESS-213] A local operator whose computer joined no cloud is told t
 Scenario: [ACCESS-229] A local operator whose data server is stopped is told so before a terminal sign-in opens the browser
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --sync > refuses before the browser opens when the data server is stopped"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the local operator's computer has joined a cloud, and its local data server is stopped
   When the local operator runs "starkeep login --sync"
   Then the terminal says "The local data server is not answering. Run `starkeep start data-server` first."
@@ -1579,7 +1531,6 @@ Scenario: [ACCESS-229] A local operator whose data server is stopped is told so 
 Scenario: [ACCESS-230] A local operator who signs in to sync with an account other than the library's owner is told the computer does not sync
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --sync > says when the library belongs to another account"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/login.test.ts` › "says when the library belongs to another account" (unit, local), against a stand-in data server.
   Given the computer's library belongs to "ana@example.com"
   When the local operator runs "starkeep login --sync" and signs in as "ben@example.com"
@@ -1593,7 +1544,6 @@ Scenario: [ACCESS-230] A local operator who signs in to sync with an account oth
 Scenario: [ACCESS-231] A local operator who signs a computer out of sync that does not sync is told so
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep logout --sync > says a computer that does not sync was not signed in"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the local operator's computer is not signed in to sync
   When the local operator runs "starkeep logout --sync"
   Then the terminal says "This computer was not signed in to sync."
@@ -1605,7 +1555,6 @@ Scenario: [ACCESS-231] A local operator who signs a computer out of sync that do
 Scenario: [ACCESS-214] A local operator who names neither sign-in is told to pick one
   # Intent: confirmed
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > needs one of --admin and --sync (ACCESS-214)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   When the local operator runs "starkeep login" without "--admin" or "--sync"
   Then the terminal says "Name what to sign in to: --admin or --sync."
   And the command exits with status 2
@@ -1616,7 +1565,6 @@ Scenario: [ACCESS-214] A local operator who names neither sign-in is told to pic
 Scenario: [ACCESS-215] A local operator finds that a program holding an account's password cannot sign the computer in with it
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/device-sign-in.test.ts › "signing this machine in > takes no password"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the local operator's computer has joined a cloud
   And a program on the computer holds an account's email and password
   When the program sends them to the computer's local data server to sign it in
@@ -1741,7 +1689,6 @@ Scenario: [ACCESS-082] A member can use a computer's sign-in only for sync, sett
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "deviceMayCall > asks for a notice ticket, and nothing else under that path (ACCESS-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "deviceMayCall > refuses every route beyond sync, notices, uploads, settings, reads and public links (ACCESS-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "a device token > is refused on a route outside the sync routes"
-  # Result: passing since 2026-12-19 (unit, 50d8e976)
   Given a member's computer is signed in
   When the member uses the computer's sign-in for anything beyond syncing, receiving change notices, uploading, reading the deployment's settings, reading the cloud's record listing, and managing the member's public links
   Then the member's request is refused
@@ -2000,7 +1947,6 @@ Scenario: [ACCESS-241] An app developer registers a browser's key for the signed
   # Test: packages/app-client/__tests__/browser-key-signature.test.ts › "the browser key's exchange headers > sign the app's own channel as the cloud verifies it, with no channel header"
   # Test: packages/app-client/__tests__/browser-key-signature.test.ts › "the browser key's exchange headers > sign Drive's channel as the cloud verifies it, and name the channel"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a browser registers an offline-copy key for probe and syncs both channels with it (STA-95)"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. The tier-3 journey registers a key in a real browser and runs one exchange on each channel. No test syncs a browser's copy of the member's rows yet.
   Given a member is signed in to an app developer's offline-ready app in a browser
   When the app's client makes a key in the browser and registers it through the app's server half
@@ -2017,7 +1963,6 @@ Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > forbids the member's key under another app's mount (ACCESS-242)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > refuses a stale timestamp and a body the key did not sign"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > forbids a channel header that names any app but Drive (ACCESS-242)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts` › "a browser's signed exchange" (unit, cloud): "refuses without a live session cookie", "refuses another member's session with this key", "forbids the member's key under another app's mount (ACCESS-242)", "refuses a stale timestamp and a body the key did not sign" and "forbids a channel header that names any app but Drive (ACCESS-242)". The refusals come before the exchange runs, and no test checks the browser's side.
   # Note: An app's server that holds a member's session for that app cannot sync another app's data, because the other app's key lives only in the other app's browser storage.
   Given an app developer's offline-ready app holds a registered browser key for a member
@@ -2041,7 +1986,6 @@ Scenario: [ACCESS-258] An app developer whose installed app does not ask for an 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > refuses a key for an app whose installed manifest asks for no offline copy (ACCESS-258)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > reads the flag from the registry at each registration (ACCESS-258)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > refuses a key for an app the registry does not list (ACCESS-258)"
-  # Result: passing since 2026-12-09 (unit, 3a919e44)
   # Coverage: partial. No test runs the refusal against a deployed cloud; the tier-3 journey registers a key for Probe, which asks for an offline copy.
   # Note: The cloud reads the manifest that the cloud operator approved at install, not the one the app's page bundles.
   Given an app developer's installed manifest does not ask for an offline copy
@@ -2063,7 +2007,6 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers a follower's sign-out at the leader's deadline, and keeps the copy (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers two followers' sign-outs at once with one deletion (ACCESS-243)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > signs out of the remembered member's copy with no tab leading it, from a signed-out page (ACCESS-243)"
-  # Result: passing since 2026-12-19 (browser, 50d8e976)
   # Coverage: partial. No test shows the app's confirmation prompt, which the app owns; the tests drive the client's answer.
   Given a member uses an offline-ready app in a browser
   When the member signs out of the app
@@ -2077,7 +2020,6 @@ Scenario: [ACCESS-243] A member who signs out of an offline-ready app leaves no 
 Scenario: [ACCESS-257] A second member who signs in to an offline-ready app in the same browser sees none of the first member's data, and the first member's waiting changes stay for the first member
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps one copy per member, so a second member in the same browser sees none of the first member's waiting changes (ACCESS-257)"
-  # Result: passing since 2026-12-19 (browser, 50d8e976)
   # Coverage: partial. The fake cloud keeps one data set for every member, so the test checks only rows that never reached the cloud; no test checks that the cloud sends the second member none of the first member's rows.
   # Note: The browser keeps one copy per app and member (option 6A). Another member's copy never opens beside this one, and a sign-out deletes the signed-out member's copy alone.
   Given a member signed out of an offline-ready app in a browser with no network, and kept the changes the cloud had not received
@@ -2090,8 +2032,7 @@ Scenario: [ACCESS-257] A second member who signs in to an offline-ready app in t
 ```gherkin
 @cloud
 Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operator disables the member or signs the member out of all devices
-  # Intent: unclear Q54
-  # Result: no test yet
+  # Intent: unclear
   # Note: Data already in the browser's copy stays readable there, as ACCESS-017's note says for every device.
   Given a member uses an offline-ready app in a browser
   And a cloud operator chose "Disable" or "Sign out all devices" for the member
@@ -2105,7 +2046,6 @@ Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operat
 Scenario: [ACCESS-245] A member back in an offline-ready app after two months syncs again after signing in, with no other step
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > registers its key again when the cloud no longer knows it, and syncs with no other step (ACCESS-245)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The fake cloud stands in for the 30-day idle expiry.
   # Note: A browser key unused for 30 days stops working, and the app's client registers a new one.
   Given a member last opened an offline-ready app in a browser two months ago
@@ -2120,7 +2060,6 @@ Scenario: [ACCESS-240] A member whose session ended lands on the sign-in page on
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)"
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "takes a signed-out member with a cached page to the sign-in page, and ships the waiting change after sign-in (ACCESS-240)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The tests read the changes in the cloud, not on another device.
   # Note: An app page that the browser stored for offline use opens before the app learns that the session ended. A session that ended does not delete the copy. Only a sign-out does (ACCESS-243).
   Given a member's session for an offline-ready app ended
@@ -2137,7 +2076,6 @@ Scenario: [ACCESS-251] An app developer's offline-ready app refuses a common-rec
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > checks a write against the install's access, not the manifest the app bundles (ACCESS-251)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/labels.test.ts › "GET /data/access > answers the calling app's installed grants and declared label keys (STA-95)"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "GET /api/session?include=access > adds the app's installed grants and label keys, read under the member's token"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. No test runs the path against a deployed cloud.
   Given an app developer's update to an offline-ready app declares a label key that the app's install has not granted yet
   And a member uses the updated app in a browser
@@ -2154,7 +2092,6 @@ Scenario: [ACCESS-252] A member's offline-ready app answers common records from 
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > sends common-record calls to the data proxy until it knows the install's access (ACCESS-252)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > keeps the access it learned for an open whose probe answers none (ACCESS-252)"
   # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > keeps the last access it learned in the replica, for an open that learns none"
-  # Result: passing since 2026-12-19 (browser, 50d8e976)
   # Coverage: partial. A new client in the same page stands in for a reload, and the tests run against the testkit's fake cloud.
   Given a member opens an offline-ready app in a browser
   And the cloud has not yet told the browser's copy which records and label keys the app may use
@@ -2172,7 +2109,6 @@ Scenario: [ACCESS-253] A member's offline-ready app refuses further changes that
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > refuses later writes the narrowed access forbids, and keeps the queued ones (ACCESS-253)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
   # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > checks writes against the access it was last given, not an earlier one"
-  # Result: passing since 2026-12-19 (browser, 50d8e976)
   # Coverage: partial. The test refreshes the access at once, not within fifteen minutes.
   Given a member labelled a photo in an offline-ready app's browser copy, and the label has not reached the cloud yet
   And a cloud operator then narrowed the app's access, so that the app may no longer write that label
@@ -2193,7 +2129,6 @@ Scenario: [ACCESS-411] An app developer finds that a computer's sign-in listens 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "a computer's notice ticket (ACCESS-411) > names no channel the computer did not ask for"
   # Test: packages/admin-installer/__tests__/cloud-data-server-push.test.ts › "the cloud data server program with the push capability > routes a device's ticket request through the gateway to the broker (ACCESS-411)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > offers change notices, and a ticket for the member's own channels only (ACCESS-411)"
-  # Result: passing since 2026-12-19 (unit, 926b0f74)
   # Note: The ticket names the channels that the computer's sign-in may sync (ACCESS-082), mobile-only registrations included. The computer listens only to the channels it syncs.
   Given a member's computer is signed in
   And the cloud holds Photos with compute and Dice as a mobile-only registration
@@ -2208,7 +2143,6 @@ Scenario Outline: [ACCESS-412] An app developer finds that a phone app listens o
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > names Drive's channel and the app's own channel of the member's library, for an app with compute (ACCESS-412)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > names Drive's channel and the app's own channel of the member's library, for an app as a mobile-only registration (ACCESS-412)"
-  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Note: The phone app asks with its registered key's signature beside its phone token, as for a sync (ACCESS-093).
   Given an app developer's phone app holds a registered key on a member's phone
   And the cloud holds the app <registration>
@@ -2227,7 +2161,6 @@ Scenario Outline: [ACCESS-412] An app developer finds that a phone app listens o
 Scenario: [ACCESS-413] An app developer finds that a browser's offline copy listens only to Drive's channel and the app's own channel
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > names Drive's channel and the app's own channel of the member's library (ACCESS-413)"
-  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Note: The copy asks with its browser key's signature beside the member's session, through the cloud's own address, as for a sync (ACCESS-241).
   Given a member signed in to an app developer's offline-ready app in a browser, and the app registered the browser's key
   When the copy asks the cloud for a notice ticket
@@ -2246,7 +2179,6 @@ Scenario Outline: [ACCESS-414] An app developer gets no notice ticket for a requ
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused for no member session, as the exchange is (ACCESS-414)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused for a key that another app registered, as the exchange is (ACCESS-414)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused for a request that skipped the cloud's own address, as the exchange is (ACCESS-414)"
-  # Result: passing since 2026-12-19 (unit, 50d8e976)
   Given <request>
   When the request asks the cloud for a notice ticket
   Then the cloud refuses the request with the answer that a sync exchange with the same sign-in gets
@@ -2269,7 +2201,6 @@ Scenario Outline: [ACCESS-415] An app developer cannot listen to another member'
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > grants Subscribe on each channel's exact topic and Receive on the library's channels (ACCESS-415)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > grants Connect on the ticket's client id prefix only (ACCESS-415)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > closes a connection that subscribes to another library's or another prefix's channel (ACCESS-415)"
-  # Result: passing since 2026-12-18 (unit, e89f855a)
   Given a member's device holds a notice connection opened with the member's own ticket
   When the device asks to listen to <topic>
   Then the cloud refuses to let the device listen
@@ -2291,7 +2222,6 @@ Scenario Outline: [ACCESS-416] An app developer cannot open a notice connection 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer refuses (ACCESS-416) > a ticket under a foreign key"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer refuses (ACCESS-416) > a ticket for another prefix"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > refuses a CONNECT with an altered ticket (ACCESS-416)"
-  # Result: passing since 2026-12-18 (unit, e89f855a)
   Given an app developer holds <ticket>
   When the app opens a notice connection with the ticket
   Then the cloud refuses the connection
@@ -2311,7 +2241,6 @@ Scenario: [ACCESS-417] An app developer's device cannot send a change notice
   # Test: packages/protocol-primitives/__tests__/notices-mqtt.test.ts › "NoticeSubscriber > offers no way to publish"
   # Test: packages/iam-permission-tests/test/push-grants.test.ts › "app roles > an app's runtime role holds no IoT action"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > closes a device's publish and delivers nothing to the library's other connections (ACCESS-417)"
-  # Result: passing since 2026-12-18 (unit, e89f855a)
   # Coverage: partial. The tier-3 step publishes through a raw MQTT connection and checks a second connection of the same library; `packages/iam-permission-tests` checks the roles.
   Given a member's device holds a notice connection
   When the device tries to send a notice on a channel that its ticket names
@@ -2325,7 +2254,6 @@ Scenario: [ACCESS-418] An app developer finds in a change notice only the channe
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices.test.ts › "the notice body > holds v, kind, hlc and origin and nothing else (ACCESS-418)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a cloud write to a listener as a four-field notice, and to the computer within ten seconds (ACCESS-418, SYNC-403)"
-  # Result: passing since 2026-12-18 (unit, e52eb733)
   # Coverage: partial. The tier-3 step reads a notice after a record written in the cloud, without a label; no test yet adds a labelled photo on another device.
   # Note: A notice holds its format version, whether rows or file bytes changed, the cloud's change mark after the change, and the device that made the change when a device made it.
   Given a member's device listens to Drive's channel of the member's library
@@ -2345,7 +2273,6 @@ Scenario Outline: [ACCESS-419] An app developer's computer and phone app stop re
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > never outlives the phone's token (ACCESS-419)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > is refused once the member leaves the data group, as the exchange is (ACCESS-419)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > ends the connection at the ticket's end when less than fifteen minutes remain"
-  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Coverage: partial. The unit tests model each action as the expired or narrowed token it leaves the devices with; no test yet ends a member's access in a cloud and watches an open connection end at tier 3.
   # Note: A ticket lasts at most fifteen minutes and never outlives the sign-in it came from. ACCESS-008, ACCESS-017 and ACCESS-022 state the same limit for sync. A browser copy follows ACCESS-420.
   Given a member's computer and phone app hold notice connections
@@ -2367,7 +2294,6 @@ Scenario: [ACCESS-420] An app developer's browser copy stops receiving change no
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > never outlives the session it came from (ACCESS-420)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused once the session ends, as the exchange is (ACCESS-420)"
-  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Coverage: partial. No test yet holds a browser copy's open connection past the end of its session (tier 3).
   # Note: ACCESS-244 states when a browser copy stops syncing after a cloud operator ends the member's access. A notice ticket never outlives the session it came from.
   Given a member's offline-ready app in a browser holds a notice connection
@@ -2383,7 +2309,6 @@ Scenario Outline: [ACCESS-421] An app developer's device stops receiving notices
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "a computer that loses an app's channel (ACCESS-421, computer) > gets its next ticket without the app a cloud operator uninstalled"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > no longer names the app's channel once the cloud no longer holds the app (ACCESS-421)"
-  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Coverage: partial. The phone row's test removes the app's credential parameter, as removing an app's last surface does; no test removes only the mobile surface of an app that keeps its cloud compute.
   Given a member's <device> holds a notice connection that names an app's channel
   And <event>
@@ -3209,7 +3134,6 @@ Scenario: [ACCESS-173] A local operator who opens another site's page keeps the 
 Scenario: [ACCESS-216] A cloud operator who opens another site's page while signed in finds admin-web refusing to act as the cloud operator for it
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/same-origin.test.ts › "the cross-site guard > refuses another site's POST to a route that mints the admin's credentials"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: A page from another site that sends the browser to admin-web's sign-in start gets "Start the sign-in from admin-web's own page.", so it cannot sign the computer's sync or the admin session in through the sign-in page's remembered session.
   Given the cloud operator is signed in as the admin on this computer
   When the cloud operator opens a page from another site that sends admin-web a cloud request, such as one that invites a user

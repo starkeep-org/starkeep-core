@@ -133,9 +133,6 @@ Scenario: [APP-DEV-009] An app developer finds the local server reachable only f
 Scenario: [APP-DEV-010] An app developer who copies the example app gets the platform's local server, with every local check
   # Intent: confirmed
   # Test: example-app/web/__tests__/local-server.test.ts › "the local server a copy of the example starts > refuses a write from an opaque origin that carries no Sec-Fetch-Site (APP-DEV-010)"
-  # Result: failing since 2026-12-11 (example-app-unit, 0e63bd4a): fails as expected, STA-154
-  # Fails with: local-server.test.ts › "the local server a copy of the example starts > refuses a write from an opaque origin that carries no Sec-Fetch-Site (APP-DEV-010)": expected 200 to be 403 // Object.is equality
-  # Defect: STA-154. The copy's local server answers the write with a 200 from the app's route, because its own guard checks only the Host and Sec-Fetch-Site headers.
   Given an app developer copies the example app and starts the copy from admin-web
   When the app developer sends the copy's local server a write that carries `Origin: null` and no `Sec-Fetch-Site` header, as a browser without fetch metadata does for an opaque origin
   Then the write fails with a 403 and "This app refuses requests from other sites."
@@ -403,7 +400,6 @@ Scenario Outline: [APP-DEV-371] An app developer whose cloud run names a stack t
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > the app cloud run's refusal of a stack that is not disposable (APP-DEV-371)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > finish --failed on a stack that is not disposable refuses and gives back no lock (APP-DEV-371)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > app-cloud-run.ts exits with a failure status when it refuses a stack (APP-DEV-371)"
-  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Note: A disposable test stack has a prefix that starts with `sktest`, and no Starkeep configuration on the computer names the prefix (CLOUD-SETUP-370). The rule protects a live deployment from the run's installs and from its teardown.
   Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names <target>
   When the app developer runs `app-cloud-run.ts <command>`
@@ -426,7 +422,6 @@ Scenario: [APP-DEV-375] An app developer installs an app on a test stack for che
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's install for checks by hand > install brings the stack up to date and installs the app, without a user, a browser or a teardown (APP-DEV-375)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's install for checks by hand > install refuses while another run holds the prefix (APP-DEV-375)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's install for checks by hand > install without STARKEEP_AWS_TESTS=1 makes no AWS call and says the cloud run is skipped (APP-DEV-375)"
-  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Note: The journey uninstalls the app near its end, so a check by hand after a journey once needed two more installs and a self-written install script. `prepare` also creates a run user, signs that user in through a browser and creates delegation tokens, and any of those steps can fail for reasons that a check by hand does not care about.
   Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names a disposable test stack, kept up or not yet created
   When the app developer runs `app-cloud-run.ts install --app-dir <app>`
@@ -448,7 +443,6 @@ Scenario Outline: [APP-DEV-376] An app developer whose cloud journey uninstalls 
   # Test: e2e-aws/src/app-logs.unit.test.ts › "the app's error lines before the uninstall > lists each error line since the run began with its function's name, and keeps them in the run state (APP-DEV-376)"
   # Test: e2e-aws/src/app-logs.unit.test.ts › "the app's error lines before the uninstall > says that the app's functions logged no error (APP-DEV-376)"
   # Test: e2e-aws/src/app-logs.unit.test.ts › "the app's error lines before the uninstall > says why the logs could not be read, and never throws (APP-DEV-376)"
-  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Coverage: partial. The unit tests drive the log read and its report with a fake CloudWatch Logs. Only the tier-3 journey shows the report before a real uninstall, and Probe may log no error, so a live run covers the second row alone.
   # Note: An uninstall removes the app's cloud functions together with their logs. A journey once removed the log of the app under test before anyone could read it, so no check could say whether the app had logged errors during the run.
   Given an app developer runs the tier-3 journey against their app
@@ -474,7 +468,6 @@ Scenario: [APP-DEV-132] An app developer reads and writes rows through the offli
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers the row API from the copy, counts the write, and ships it to the cloud"
   # Test: packages/app-client/__tests__/browser-handler.test.ts › "the row API from the replica > writes, patches, reads and deletes rows with the data servers' answers"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. No test compares one call online and offline against a deployed data proxy; the browser test runs against the testkit's fake cloud.
   Given an app developer's manifest asks for an offline copy and declares tables that sync
   And the app's page opens the offline data client in a member's browser
@@ -488,7 +481,6 @@ Scenario: [APP-DEV-132] An app developer reads and writes rows through the offli
 Scenario: [APP-DEV-133] An app developer reads records and labels offline, and gets an "available online only" answer for a file's bytes
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > reads a common record offline, labels it, and ships the label to the cloud"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. No test asks for a file's bytes offline.
   # Note: The copy holds the records of the types the app may use, never another app's private rows. App routes beyond the row API and the common-record API, such as MCP routes, stay online-only.
   Given an app developer's offline-ready app may read images
@@ -503,7 +495,6 @@ Scenario: [APP-DEV-133] An app developer reads records and labels offline, and g
 Scenario: [APP-DEV-134] An app developer learns that a browser refuses offline storage, and the client keeps working online
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Note: The test worker refuses `navigator.storage.getDirectory()`, as Firefox's private windows do.
   Given a member's browser refuses offline storage, as some private windows do
   When the app's page opens the offline data client
@@ -516,7 +507,6 @@ Scenario: [APP-DEV-134] An app developer learns that a browser refuses offline s
 Scenario: [APP-DEV-135] An app developer learns whether the browser agreed to keep the copy
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > reports whether the browser agreed to keep the copy (APP-DEV-135)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The test stands in for the browser's answer to `navigator.storage.persist()`, because a headless browser decides without a person.
   # Note: Safari on an iPhone keeps a home-screen app's data but may delete a tab's data after seven days without a visit. The authoring guide advises adding an offline-ready app to the home screen.
   Given an app developer's offline-ready app opens the offline data client
@@ -529,7 +519,6 @@ Scenario: [APP-DEV-135] An app developer learns whether the browser agreed to ke
 Scenario: [APP-DEV-136] An app developer shows the member how many changes have not reached the cloud yet
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers the row API from the copy, counts the write, and ships it to the cloud"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The test counts one offline write, not three.
   Given a member made three row changes in an app developer's offline-ready app with no network
   When the app reads the client's count of waiting changes
@@ -542,7 +531,6 @@ Scenario: [APP-DEV-136] An app developer shows the member how many changes have 
 Scenario: [APP-DEV-137] An app developer's pages load with no network once the shell service worker has run, and a new build shows on the second online visit
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "loads the cached build with no network, and a new build on the second visit after a deploy (APP-DEV-137)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Note: The worker serves the stored page first and refreshes it in the background, so the first online visit after a new build still shows the earlier build.
   Given an app developer's app registers the platform's shell service worker
   And the app developer opened the app online once in a browser
@@ -557,7 +545,6 @@ Scenario: [APP-DEV-137] An app developer's pages load with no network once the s
 Scenario: [APP-DEV-138] An app developer whose manifest does not ask for an offline copy gets an error that names the manifest field
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > refuses a manifest that does not ask for an offline copy, before it touches any storage (APP-DEV-138)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   Given an app developer's manifest does not ask for an offline copy
   When the app's page opens the offline data client
   Then the client fails with an error that names the manifest's offline field
@@ -569,7 +556,6 @@ Scenario: [APP-DEV-138] An app developer whose manifest does not ask for an offl
 Scenario: [APP-DEV-139] An app developer's offline data client on a member's computer answers from the browser's copy while the computer's data server is stopped
   # Intent: confirmed
   # Out of scope: 2026-12-07. STA-146 builds the member's-computer path.
-  # Result: no test yet
   # Note: On a member's computer, the copy syncs with the computer's data server. STA-146 builds this path.
   Given an app developer's offline-ready app runs on a member's computer, and the member opened it once while the computer's data server ran
   And the computer's data server is stopped
@@ -583,7 +569,6 @@ Scenario: [APP-DEV-139] An app developer's offline data client on a member's com
 Scenario: [APP-DEV-140] An app developer learns that the member whose copy the browser holds must sign in again
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > reports signed-out when the session ended and the browser holds the member's copy, sends calls online, and keeps the copy (APP-DEV-140)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Note: The app sends the member to its sign-in page on this status (ACCESS-240). A browser that holds no copy reports "online-only".
   Given a member's session for an app developer's offline-ready app ended, and the browser holds the member's copy
   When the app's page opens the offline data client with the network up
@@ -643,9 +628,6 @@ Scenario: [APP-DEV-033] An app developer whose bundle is broken sees the smoke c
 Scenario: [APP-DEV-034] An app developer finds a working call for every app-facing route in the example app, on both surfaces
   # Intent: confirmed
   # Test: example-app/web/__tests__/api-routes.test.ts › "the example's calls to the platform's routes > has a call for every app-facing data route a plaintext file can reach (APP-DEV-034)"
-  # Result: failing since 2026-12-11 (example-app-unit, 0e63bd4a): fails as expected, STA-155
-  # Fails with: api-routes.test.ts › "the example's calls to the platform's routes > has a call for every app-facing data route a plaintext file can reach (APP-DEV-034)": expected [ …(4) ] to deeply equal [] (content-url, re-upload, the local events stream and thaw-archive)
-  # Defect: STA-155. The example has no call for the content-url route, the re-upload route, the local events stream, or the cloud's thaw route for an archived file.
   # Coverage: partial. The test searches the example's code for the four routes the review named, not for every app-facing route, and checks neither the signing proxy nor the example's end-to-end suite on a computer and in the cloud.
   Given an app developer reads the example app to learn how an app calls the platform
   When the app developer looks for the example's call to an app-facing data route that a plaintext file can reach
@@ -749,11 +731,8 @@ Scenario: [APP-DEV-041] A member refreshes the example's session and stays signe
 ```gherkin
 @cloud
 Scenario: [APP-DEV-128] A member whose session refresh fails sees the failure in the status line
-  # Intent: unclear Q1
+  # Intent: unclear
   # Test: example-app/web/__tests__/page-session.test.ts › "Refresh session in the cloud > reports a refused refresh in the status line, and shows the member signed out (APP-DEV-128)"
-  # Result: failing since 2026-12-11 (example-app-unit, 0e63bd4a): fails as expected, STA-156
-  # Fails with: page-session.test.ts › "Refresh session in the cloud > reports a refused refresh in the status line, and shows the member signed out (APP-DEV-128)": expected 'Refresh session: done.' to match /^Refresh session failed: \S/
-  # Defect: STA-156. The status line reads "Refresh session: done." after the refresh is refused.
   Given a member has the example app open in the cloud
   And the member's session has ended, so a refresh is refused
   When the member clicks "Refresh session"
@@ -806,7 +785,7 @@ Scenario: [APP-DEV-044] A member who loads the sample data again gets nothing ne
 ```gherkin
 @local @cloud
 Scenario: [APP-DEV-045] A member who deleted a sample collection does not get it back from a later load
-  # Intent: unclear Q2
+  # Intent: unclear
   # Note: The load writes each sample collection only when no row with its id exists or ever existed, so a deleted one stays deleted.
   Given a member loaded the sample data, deleted the "Recipes" collection, and then deleted every sample file
   When the member clicks "Load sample data"
@@ -1244,11 +1223,8 @@ Scenario: [APP-DEV-079] A member sees notes per day in the member's own time zon
 ```gherkin
 @local @cloud
 Scenario: [APP-DEV-129] A member sees a note from before a daylight-saving change counted on the day the member saw
-  # Intent: unclear Q3
+  # Intent: unclear
   # Test: example-app/web/__tests__/analysis.test.ts › "Notes per day on the page > counts a note from before a daylight-saving change on the day the member saved it (APP-DEV-129)"
-  # Result: failing since 2026-12-11 (example-app-unit, 0e63bd4a): fails as expected, STA-157
-  # Fails with: analysis.test.ts › "Notes per day on the page > counts a note from before a daylight-saving change on the day the member saved it (APP-DEV-129)": expected [ [ '2026-03-07', 1 ] ] to deeply equal [ [ '2026-03-06', 1 ] ]
-  # Defect: STA-157. The Notes per day table lists a note saved at 23:30 before the change under the next day.
   Given a member's browser runs in a zone that moved its clocks forward one hour last week
   And the member saved a note at 23:30 local time on a day before the change
   When the member clicks "Refresh analysis"
@@ -1386,7 +1362,7 @@ Scenario: [APP-DEV-089] A member who clicks Run now sees the run's outcome once 
 ```gherkin
 @cloud
 Scenario: [APP-DEV-090] A member who clicks Run now on a job that is off reads why it failed
-  # Intent: unclear Q4
+  # Intent: unclear
   # Note: The platform's refusal is APP-DATA-122.
   Given a member's digest job is off
   When the member clicks "Run digest now"
@@ -1530,7 +1506,7 @@ Scenario: [APP-DEV-100] A member with no provider token stored sees the digest r
 ```gherkin
 @cloud
 Scenario: [APP-DEV-101] A member who runs the digest job twice in one day gets a second digest file under the same name
-  # Intent: unclear Q5
+  # Intent: unclear
   # Note: Each file's text carries its run's id, so the second file never matches the first one's content.
   Given a member's digest job already wrote `digest-<date>.skexample` today
   When the member runs the digest job again on the same UTC day
@@ -1641,11 +1617,8 @@ Scenario: [APP-DEV-109] A member whose file the cloud fails to fetch sees the fi
 ```gherkin
 @cloud
 Scenario: [APP-DEV-110] A member whose file's bytes will never reach the cloud sees the file skipped without keywords, and newer files still read
-  # Intent: unclear Q6
+  # Intent: unclear
   # Test: example-app/web/__tests__/jobs.test.ts › "a keywords run > flags a file whose bytes never reached the cloud and no device is uploading, with no keywords (APP-DEV-110)"
-  # Result: failing since 2026-12-11 (example-app-unit, 0e63bd4a): fails as expected, STA-158
-  # Fails with: jobs.test.ts › "a keywords run > flags a file whose bytes never reached the cloud and no device is uploading, with no keywords (APP-DEV-110)": expected 'Read 1 file; 1 could not be read; non…' to contain '1 has no bytes to read'
-  # Defect: STA-158. The Last run reads "Read 1 file; 1 could not be read; none left" on every run, and the file stays unflagged, because the cloud names the file as still uploading.
   Given a member turned the keywords job on
   And one example file's bytes never reached the cloud and no device is uploading them, as after the only computer that held them was lost
   When the member runs the keywords job

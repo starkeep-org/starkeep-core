@@ -128,7 +128,6 @@ Scenario Outline: [SYNC-010] A member's change on one computer shows on the memb
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a cloud that offers no notices > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a cloud whose ticket route answers 404 > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a notice service that refuses the connection > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
-  # Result: passing since 2026-12-19 (integration, 50d8e976)
   # Coverage: partial. The tests show the computer's timer still running, at a one-second interval, against a cloud without notices, a cloud whose ticket route answers 404, and a notice service that refuses the connection. No test adds a document on one computer and reads it on the other in these situations, and the row of a computer from before change notices runs the timer-only code no test here changes.
   # Note: A local write nudges the computer's sync half a second later. A computer without change notices asks the cloud for changes every 30 seconds. A local operator can change both intervals with `pushDebounceMs` and `pullIntervalMs` in the computer's `config.json`. A large file adds its transfer time. SYNC-402 states how soon a change arrives with change notices.
   Given a member's two computers are signed in, online, and idle
@@ -150,7 +149,6 @@ Scenario Outline: [SYNC-400] A cloud operator finds an idle signed-in computer w
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a cloud that offers no notices > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a cloud whose ticket route answers 404 > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a notice service that refuses the connection > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
-  # Result: passing since 2026-12-19 (integration, 50d8e976)
   # Coverage: partial. The tests run a one-second interval for a few seconds in each situation, not 30 seconds for ten minutes, and count the Drive channel's exchanges at the fake cloud.
   # Note: A computer's channels are Drive's and the channel of each app installed both on the computer and in the cloud. SYNC-063 states the log line of one exchange. SYNC-401 states the idle computer with change notices.
   Given a member's computer is signed in, online, and idle
@@ -215,7 +213,6 @@ Scenario: [SYNC-401] A cloud operator finds an idle computer with change notices
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > makes no timed exchange while the notice connection holds (SYNC-401)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > holds the computer's notice connection, with no timed exchange between renewals (SYNC-401)"
-  # Result: passing since 2026-12-19 (aws, 926b0f74)
   # Coverage: partial. The integration test runs against the fake cloud and the fake broker for four seconds, and the tier-3 step watches the journey's computer idle for two minutes with six-minute tickets, not for an hour, through its sync status rather than the cloud's logs.
   # Note: The once-per-fifteen-minutes exchange is the catch-up at each renewal of the computer's notice connection. A local write still nudges the computer's sync half a second later, as SYNC-010's note says, so the computer stays idle only while nobody changes anything.
   Given a member's computer is signed in, online, and idle
@@ -233,7 +230,6 @@ Scenario: [SYNC-402] A member's change on one computer shows on the member's oth
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › "the exchange's rows notice > publishes one notice for an app's channel for the app rows that changed (R6)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > shows a change from one computer on the other within a few seconds (SYNC-402)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a file added on the computer to a listener as a rows notice and a bytes notice (SYNC-402, SYNC-404)"
-  # Result: passing since 2026-12-18 (integration, 798e63c6)
   # Coverage: partial. The tests run two computers against the fake cloud and the fake broker. The tier-3 step shows a file added on the journey's computer reach a listening connection on a real cloud as the exchange's rows notice. No test yet runs two computers against a real cloud.
   # Note: A change usually arrives in two or three seconds. The ten-second bound leaves room for a cloud that starts cold. A large file adds its transfer time.
   Given a member's two computers are signed in, online, and idle
@@ -251,7 +247,6 @@ Scenario Outline: [SYNC-403] A member's change made in the cloud shows on the me
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-delegation.test.ts › "the job channel > sends one rows notice on the app's channel for a row a readwrite run writes (SYNC-403)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > asks for a channel the moment the cloud announces a change there (SYNC-403)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a cloud write to a listener as a four-field notice, and to the computer within ten seconds (ACCESS-418, SYNC-403)"
-  # Result: passing since 2026-12-19 (aws, 926b0f74)
   # Coverage: partial. The tests cover the cloud's notice for each example and the computer's exchange on a notice; the tier-3 step covers a record written in the cloud by an app's server. No tier-3 step yet writes an app's own row in the cloud or runs a job.
   Given a member's computer is signed in, online, and idle
   And the cloud and the computer both offer change notices
@@ -274,7 +269,6 @@ Scenario: [SYNC-404] A member's document opens on the other computer soon after 
   # Test: packages/admin-installer/__tests__/cloud-data-server-push.test.ts › "the cloud data server program with the push capability > sends the broker each object that lands in the common or app-private namespace (SYNC-404)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > drains once more a few seconds after a bytes notice's drain (SYNC-404)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a file added on the computer to a listener as a rows notice and a bytes notice (SYNC-402, SYNC-404)"
-  # Result: passing since 2026-12-18 (integration, 798e63c6)
   # Coverage: partial. The tests cover the cloud's bytes notice, its throttle, and the computer's exchange and trailing exchange on a notice. The tier-3 step shows a small file's bytes notice reach a listening connection on a real cloud. No test yet uploads a large file at tier 3 or times the second computer's download.
   # Note: The second computer lists the document as soon as its record arrives (SYNC-402), and learns from a second notice when the file's bytes reach the cloud. Which files a computer downloads belongs to residency-and-stand-ins.md.
   Given a member's two computers are signed in, online, and idle
@@ -297,7 +291,6 @@ Scenario: [SYNC-423] A member's other computer fetches an import's files at leas
   # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > starts no second drain at once for a notice that arrives while the trailing drain runs"
   # Test: apps/local-data-server/__tests__/bytes-drain-scheduler.test.ts › "a channel's drains after bytes notices > damps an import whose files land ten seconds apart, slower than the trailing drain"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > holds the drains of a burst of bytes notices, and fetches once the burst's gap ends (SYNC-423)"
-  # Result: passing since 2026-12-18 (integration, cbbee28c)
   # Coverage: partial. The tests cover the computer's drains on a burst of bytes notices, with fake timers and with the fake broker. No test imports many files into a real cloud.
   # Note: During an import the cloud announces new files every few seconds. The computer fetches them in batches 10, 20 and then 30 seconds apart, as often as a computer without change notices asks, instead of every few seconds. Owner question A171 chose this damping.
   Given a member's two computers are signed in, online, and hold notice connections
@@ -313,7 +306,6 @@ Scenario Outline: [SYNC-405] A member's change whose notice the cloud could not 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-exchange.test.ts › "the exchange's rows notice > answers the exchange as usual when the publish fails, and logs once (R10)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/notices-hook.test.ts › "a write through the cloud's routes (SYNC-403) > answers a cloud write as usual when its notice cannot be sent (SYNC-405)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > brings a change whose notice was lost at the next renewal (SYNC-405)"
-  # Result: passing since 2026-12-18 (integration, 798e63c6)
   # Coverage: partial. The tests cover each example's save and the computer's catch-up at its next renewal, with the fake broker. No test can take AWS IoT Core down.
   # Note: The catch-up exchange at the computer's next renewal brings the change.
   Given a member's computer is signed in, online, and idle, and holds a notice connection
@@ -335,7 +327,6 @@ Scenario: [SYNC-406] A member's devices receive changes again after the notice s
   # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "many computers after the notice service drops every connection (SYNC-406) > spreads fifty computers' reconnects over the first-reconnect window"
   # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a computer's notice connection > returns the channels to their timers when the connection drops, and reconnects after a random delay"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "two computers with change notices > returns to the timer when the notice service drops every connection (SYNC-406)"
-  # Result: passing since 2026-12-18 (integration, 798e63c6)
   # Coverage: partial. The tests cover the computer's reconnect timing, its fallback to the timer and its reconnect after a drop. No test yet covers the phone and the offline-ready app (slices B and C) or many real devices at once.
   # Note: Each device waits a random, growing delay before it reconnects, so the devices of a deployment do not all reconnect at the same moment. Planned tests spread the reconnects of many simulated devices; no planned test drives many real devices at once. A device without its connection asks for changes on its usual timer meanwhile.
   Given a member's computer, phone and open offline-ready app all hold notice connections
@@ -352,7 +343,6 @@ Scenario: [SYNC-407] A member's computers get change notices after a cloud opera
   # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a computer's notice connection > connects once a cloud starts offering notices, without a restart (SYNC-407)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the bootstrap's push capability (STA-353) > builds the notice resources when the bootstrap names push"
   # Test: packages/admin-installer/__tests__/cloud-data-server-push.test.ts › "the cloud data server program with the push capability > gives the broker, and no other function, the endpoint, the authorizer and the ticket key"
-  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Coverage: partial. The tests cover the installer's notice resources after the bootstrap update and the computer's discovery of a newly offered cloud. Tier 3 has no cloud from before change notices to update, so no test runs the update itself.
   # Note: A cloud gains change notices through the bootstrap update and the platform update together (cloud-setup.md).
   Given a member's two computers run a version that offers change notices and sync with a cloud from before change notices
@@ -368,7 +358,6 @@ Scenario: [SYNC-408] A member's computers keep syncing within about half a minut
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the bootstrap's push capability (STA-353) > deploys without notices and names the bootstrap update when the bootstrap does not name push"
   # Test: packages/admin-installer/__tests__/cloud-data-server-push.test.ts › "the cloud data server program without the push capability (SYNC-408) > builds no push resource and gives the broker no notice environment"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer with a cloud that offers no notices > keeps asking on its timer (SYNC-010, SYNC-400, SYNC-408)"
-  # Result: passing since 2026-12-18 (integration, 798e63c6)
   # Coverage: partial. The tests cover the installer, the program and a computer against a cloud without notices. No test yet updates a real cloud's platform without its bootstrap.
   # Note: The cloud cannot send notices without the bootstrap update, so it offers none, and the computers keep their 30-second timer (SYNC-010).
   Given a member's two computers run a version that offers change notices and sync with a cloud from before change notices
@@ -381,7 +370,6 @@ Scenario: [SYNC-408] A member's computers keep syncing within about half a minut
 @cloud
 Scenario: [SYNC-409] A member sees a change from another device in an open offline-ready app within a few seconds with change notices, without a reload
   # Intent: confirmed
-  # Result: no test yet
   # Note: The app may run on the cloud's shared address or on its own address. A copy with no visible tab still pauses, as SYNC-068's note says, and catches up when a tab shows again.
   Given a member has an offline-ready app open in a visible browser tab
   And the cloud and the app both offer change notices
@@ -393,7 +381,6 @@ Scenario: [SYNC-409] A member sees a change from another device in an open offli
 @cloud
 Scenario: [SYNC-410] A cloud operator finds an idle open offline-ready app with change notices asking for changes only once per channel every fifteen minutes
   # Intent: confirmed
-  # Result: no test yet
   # Note: A browser copy's channels are the app's own and Drive's, narrowed to the app's types.
   Given a member has an offline-ready app open and idle in a visible browser tab
   And the cloud and the app both offer change notices
@@ -543,7 +530,6 @@ Scenario: [SYNC-064] A member opens an offline-ready app with no network after o
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > opens the last member's copy when the page loads with no network (SYNC-064)"
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "loads the app's pages with no network after one online visit, with the copy's rows (SYNC-064)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. No test covers a page on a member's computer.
   # Note: An app may keep its copy on its own address or on the cloud's shared address. Both work offline, and users-and-access.md states what an own address adds (ACCESS-235 to ACCESS-239).
   Given a member opened an offline-ready app online once in a browser
@@ -557,7 +543,6 @@ Scenario: [SYNC-064] A member opens an offline-ready app with no network after o
 Scenario: [SYNC-065] A member's edits in an offline-ready app made with no network reach the member's other devices after the network returns
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > reads a common record offline, labels it, and ships the label to the cloud"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. No test reads the change on a computer.
   Given a member uses an offline-ready app in a browser and on a computer
   And the browser has no network connection
@@ -571,7 +556,6 @@ Scenario: [SYNC-065] A member's edits in an offline-ready app made with no netwo
 Scenario: [SYNC-066] A member's offline edits survive closing the browser before the network returns
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps offline changes across a close, and sends them at the next open with the network back (SYNC-066)"
-  # Result: passing since 2026-12-19 (browser, 50d8e976)
   # Coverage: partial. A new client in the same page stands in for a browser that closed and opened again, and the test reads the change back from the cloud rather than on another device.
   Given a member changed rows in an offline-ready app with no network
   And the member closed the browser before the network returned
@@ -584,7 +568,6 @@ Scenario: [SYNC-066] A member's offline edits survive closing the browser before
 Scenario: [SYNC-067] A member's row changed offline in a browser and on a computer settles on the later change everywhere
   # Intent: confirmed
   # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "two browser nodes of one member > write offline, sync, and converge on one merged result"
-  # Result: passing since 2026-12-09 (unit, 3a919e44)
   # Coverage: partial. No test runs a computer beside the browser; the integration test runs two browser nodes in Node against the testkit's fake cloud.
   # Note: A browser's change carries the time the member made it, not the time it reached the cloud. SYNC-015 states the same rule between two computers.
   Given a member uses an offline-ready app in a browser and on a computer, whose clocks agree
@@ -600,7 +583,6 @@ Scenario Outline: [SYNC-068] A member sees a change from another device in an op
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The test shortens the minute between rounds to half a second, and a common record that the fake cloud receives stands in for a row changed on a computer.
   # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible and the copy gets no change notices. A copy with no visible tab pauses. SYNC-409 states how soon a change arrives with change notices.
   Given a member has an offline-ready app open in a visible browser tab
@@ -620,7 +602,6 @@ Scenario: [SYNC-069] A member edits in two tabs of an offline-ready app with no 
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > relays a second tab's calls through the leader, and hands the copy over when the leader closes"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > answers a tab opened with no network from the open copy (SYNC-069)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The test runs both tabs as two clients in one page.
   Given a member has an offline-ready app open in two tabs of one browser
   And the browser has no network connection
@@ -634,7 +615,6 @@ Scenario: [SYNC-069] A member edits in two tabs of an offline-ready app with no 
 Scenario: [SYNC-070] A member keeps working in the remaining tab after closing the tab that opened an offline-ready app first
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > relays a second tab's calls through the leader, and hands the copy over when the leader closes"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The test runs both tabs as two clients in one page.
   Given a member has an offline-ready app open in two tabs of one browser
   When the member closes the tab that opened first
@@ -648,7 +628,6 @@ Scenario: [SYNC-070] A member keeps working in the remaining tab after closing t
 Scenario: [SYNC-071] A member whose browser cleared an offline-ready app's copy gets the data back on the next online visit
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > gets the rows back from the cloud after the browser clears the copy (SYNC-071)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The test deletes the copy's file system directory and IndexedDB database itself, in place of the browser's own eviction, and checks rows, not common records.
   # Note: A browser may delete an app's stored data to free space, or after a long time without a visit. A change that never reached the cloud before such a deletion is lost, so the app shows how many changes still wait (APP-DEV-136), and the platform asks the browser to keep the copy.
   Given every change the member made in an offline-ready app reached the cloud
@@ -663,7 +642,6 @@ Scenario: [SYNC-072] A member in a private window uses an offline-ready app onli
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)"
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "registers no worker in a window that refuses storage, so the app does not load with no network (SYNC-072)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The first test refuses `navigator.storage.getDirectory()` in the copy's worker, and the second refuses it on the page; no test refuses both, as Firefox's private windows do.
   Given a member's browser refuses offline storage, as some private windows do
   When the member opens an offline-ready app online
@@ -695,7 +673,6 @@ Scenario: [SYNC-026] A member's changes made while the computer was offline reac
 Scenario: [SYNC-027] A member's computer resumes syncing within five minutes after the cloud comes back, without a restart
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > backs off on its timer while one channel's exchanges fail, and waits for notices again once one succeeds (SYNC-027)"
-  # Result: passing since 2026-12-19 (integration, 50d8e976)
   # Note: While sync fails, the computer retries with a delay that doubles up to five minutes, and the first success returns it to the usual 30-second rhythm.
   Given a member's computer kept running through an hour in which the cloud did not answer
   And the cloud now answers again
@@ -740,7 +717,6 @@ Scenario: [SYNC-030] A member still receives every other file when one file fail
 Scenario: [SYNC-073] A member's new computer gets every document even when its first sync fails once to work out which files to download
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/rows-only-sync.test.ts › "a round whose file scan fails > leaves a new node's files owed"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud holds ten documents that a member added on another computer
   And the member's new computer listed the documents in its first sync, and failed once to work out which files to download
   When the member opens the documents in Drive on the new computer after a later sync, with no network connection
@@ -855,7 +831,7 @@ Scenario: [SYNC-038] A local operator who updates a computer before the cloud se
 ```gherkin
 @local @cloud
 Scenario: [SYNC-040] An app's changes on a computer that runs a newer version wait for the cloud's update, while other devices' changes still arrive
-  # Intent: unclear Q37
+  # Intent: unclear
   # Note: The producing path is the update dialog with "Update Example App in the cloud" unchecked (APP-LIFE-080). Rows the app wrote on the computer before the first row of the new table still reach the cloud.
   Given a member's computer runs a newer version of the example app than the cloud, and the new version adds a table
   When the member uses the new version's feature that fills the new table, and then edits a note on the computer
@@ -919,7 +895,6 @@ Scenario: [SYNC-075] A local operator whose computer runs a newer sync version t
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > holds every caller until the first answer, with one question to the cloud (SYNC-075)"
   # Test: apps/local-data-server/__tests__/integration/supervisor-lifecycle.test.ts › "a cloud that has never answered its health check > gets no round, and the failed check shows as the sync error until the cloud answers"
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud from before sync versions > gets nothing from a newer computer, not even at its start, until the cloud updates (SYNC-075, SYNC-076)"
-  # Result: passing since 2026-12-11 (integration, b85b64cc)
   # Coverage: partial. The tests run a computer against a cloud from before sync versions, and derive the card's sentence; the page's rendering waits for the owner's visual review.
   Given the cloud runs sync version 1
   And the local operator updated a member's computer to a build with sync version 2
@@ -937,7 +912,6 @@ Scenario: [SYNC-076] A member's changes made on a computer while sync waited for
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > asks the cloud once a minute while closed, and opens without a restart once the versions match (SYNC-076)"
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud from before sync versions > gets nothing from a newer computer, not even at its start, until the cloud updates (SYNC-075, SYNC-076)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > resumes on its timer once an older cloud updates, without a notice (SYNC-076)"
-  # Result: passing since 2026-12-18 (integration, 1b8ee04c)
   # Coverage: partial. The tests show the computer's change reach the cloud without a restart; the member's other devices wait for tier 3.
   Given a member's computer stopped syncing because the cloud runs an older sync version
   And the member added documents on the computer since
@@ -952,7 +926,6 @@ Scenario: [SYNC-077] A local operator whose computer runs an older sync version 
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud on a newer sync version > holds the computer's changes, names this computer, and resumes once the versions match (SYNC-077, SYNC-076)"
   # Test: apps/admin-web/__tests__/data-server-card.test.ts › "the Data Server card > names this computer when the cloud runs the newer sync version (SYNC-077)"
-  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   # Coverage: partial. The tests read /sync/status, health and the cloud's records, and derive the card's sentence; the page's rendering waits for the owner's visual review.
   Given the cloud runs sync version 2
   And a member's computer runs a build with sync version 1
@@ -966,7 +939,6 @@ Scenario: [SYNC-077] A local operator whose computer runs an older sync version 
 Scenario: [SYNC-078] A member whose phone runs a newer sync version than the cloud sees "Update required" in Photos, naming the cloud
   # Intent: confirmed
   # Out of scope: 2026-12-09. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.
-  # Result: no test yet
   Given the cloud runs sync version 1
   And the member updated Photos on the phone to a version with sync version 2
   When the member opens Photos
@@ -979,7 +951,6 @@ Scenario: [SYNC-078] A member whose phone runs a newer sync version than the clo
 Scenario: [SYNC-079] A member whose phone runs an older sync version than the cloud sees "Update required" in Photos, naming Photos
   # Intent: confirmed
   # Out of scope: 2026-12-09. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.
-  # Result: no test yet
   Given the cloud runs sync version 2
   And the member's phone runs a version of Photos with sync version 1
   When the member opens Photos
@@ -992,7 +963,6 @@ Scenario: [SYNC-079] A member whose phone runs an older sync version than the cl
 Scenario: [SYNC-080] A member's photos taken while the phone waited for an update reach the member's computer once the versions match
   # Intent: confirmed
   # Out of scope: 2026-12-09. The test lands with PR A-apps in starkeep-apps, after core's release 1, because committed app code uses published core.
-  # Result: no test yet
   Given Photos on the member's phone shows "Update required"
   And the member took photos with Photos since
   When the side the banner named updates
@@ -1006,7 +976,6 @@ Scenario: [SYNC-081] An app developer reads the sync version from either data se
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "health > reports the sync version beside the protocol version (SYNC-081)"
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a first start > creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)"
-  # Result: passing since 2026-12-09 (unit, a5af4d8c)
   # Coverage: partial. The tests read both data servers' health; an app's own request waits for tier 3.
   # Note: The sync version differs from the protocol version an app depends on (SYNC-043). Apps never send the sync version; the platform's sync clients do.
   Given an app developer's app talks to a member's local data server and to the cloud data server
@@ -1022,7 +991,6 @@ Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > answers a device on sync version 1 against a cloud at 2 with 426 and the side to update (SYNC-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > answers a device on sync version 3 against a cloud at 2 with 426 and the side to update (SYNC-082)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > refuses an exchange on another version before the signature check or any read"
-  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   # Coverage: partial. The tests show the refusal comes before the signature check and any read or write; the member's library is not read back.
   # Note: A phone app that hosts the phone's library, as Photos does, sends the version in the "Starkeep-Sync-Version" header on sync exchanges and file requests, the only routes the cloud checks. A device at version 1 may leave the header out, because a missing header counts as version 1.
   Given the cloud runs sync version 2
@@ -1041,7 +1009,6 @@ Scenario Outline: [SYNC-082] An app developer whose phone app sends another sync
 Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing with a cloud that runs sync version 1
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the sync version gate > counts a sync request without the header as version 1 (SYNC-083)"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The test asks the cloud's gate as a cloud on version 1. This build's cloud runs version 2, so no tier of this build syncs such a computer end to end.
   # Note: Such a computer sends no sync version. The first build with sync versions changes nothing that devices and the cloud exchange.
   Given the cloud operator updated the cloud to the first build with sync versions
@@ -1055,7 +1022,6 @@ Scenario: [SYNC-083] A member's computer from before sync versions keeps syncing
 Scenario: [SYNC-084] A member's computer updated to sync version 1 keeps syncing with a cloud from before sync versions
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > lets rounds run against a cloud from before sync versions (SYNC-084)"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The test opens the gate of a computer on version 1. This build's computer runs version 2, so no tier of this build syncs with such a cloud.
   # Note: Such a cloud reports no sync version on its health.
   Given the local operator updated a member's computer to the first build with sync versions
@@ -1070,7 +1036,6 @@ Scenario: [SYNC-084] A member's computer updated to sync version 1 keeps syncing
 Scenario: [SYNC-085] A member whose open offline-ready app meets a cloud with a newer sync version reloads the app, and the offline changes the upgrade carries reach the cloud
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > says an update is required while the cloud runs a newer sync version, keeps the changes, and sends them after the reload (SYNC-085)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The test reads the copy's status and stands in for the reload with a reopen against a cloud back at the copy's version; the app's "Update required" and "Reload" are each app's own UI, which STA-345 adds to the offline-ready browser apps.
   # Note: The browser's copy upgrades its stored data on the first load of the app's new version, as a phone does. The upgrade never discards changes not yet synced on its own: each upgrade that changes stored data states which of them it carries, and the member learns of any it drops.
   Given a member has an offline-ready app open in a browser, with changes made offline
@@ -1085,7 +1050,6 @@ Scenario: [SYNC-085] A member whose open offline-ready app meets a cloud with a 
 Scenario: [SYNC-086] A member's computer and phone keep working while the cloud upgrades, and catch up afterwards without a restart
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud that is upgrading > keeps the computer's changes without an update required, and they reach the cloud afterwards (SYNC-086)"
-  # Result: passing since 2026-12-10 (integration, a95ee2dd)
   # Coverage: partial. The phone's half lands with PR A-apps.
   # Note: During the upgrade, the cloud answers every request except its health check with "upgrading". Devices wait and try again, as for any busy cloud. [CLOUD-SETUP-214](cloud-setup.md) states what the cloud operator sees.
   Given the cloud operator's update set the cloud to upgrading for an upgrade that keeps the sync version
@@ -1100,7 +1064,6 @@ Scenario: [SYNC-086] A member's computer and phone keep working while the cloud 
 Scenario: [SYNC-087] A member's video uploading while the cloud moves to the common data layout reaches the cloud after the move
   # Intent: confirmed
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the computer that held release 1's store updates, and its waiting photos reach the cloud (MIGRATE-023, SYNC-087, SYNC-088)"
-  # Result: passing since 2026-12-11 (aws, 84d65a83)
   # Coverage: partial. A photo whose upload stopped after one part stands in for the video, and a computer plays the phone.
   # Note: The update cancels uploads in progress before it moves stored files. The phone sends the video again once the phone runs the cloud's sync version.
   Given a member's phone was uploading a long video when the cloud operator's update started the move to the common data layout
@@ -1113,7 +1076,6 @@ Scenario: [SYNC-087] A member's video uploading while the cloud moves to the com
 Scenario: [SYNC-088] A member's photos taken on a phone that updates long after the move to the common data layout reach the member's computer
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-upgrades.test.ts › "a device that updates after the cloud moved > sends the photos it took under the old layout, and another computer opens them (SYNC-088)"
-  # Result: passing since 2026-12-11 (integration, b85b64cc)
   # Coverage: partial. A computer's data server plays the phone, and no test opens Photos on a phone.
   Given the cloud moved to the common data layout
   And the member's phone kept an older Photos for weeks, showing "Update required", while the member took photos
@@ -1130,7 +1092,6 @@ Scenario: [SYNC-089] A member's photo whose upload finished while the cloud move
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the computer that held release 1's store updates, and its waiting photos reach the cloud (MIGRATE-023, SYNC-087, SYNC-088)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the cleanup deletes the originals, after a copy of a file that arrived since (CLOUD-SETUP-224, SYNC-089)"
-  # Result: passing since 2026-12-11 (aws, 0302c7e0)
   # Coverage: partial. The suite finishes a real upload after the copy, and Drive in the cloud opens the photo; no second computer syncs it.
   # Note: A device may finish an upload it started before the move. The update copies such files once more before the cloud serves again, and the cleanup copies any later one before it deletes the originals.
   Given a member's phone finished uploading a photo's file after the cloud operator's update had copied the stored files
@@ -1144,7 +1105,6 @@ Scenario Outline: [SYNC-100] A local operator whose computer's sync waits for an
   # Intent: confirmed
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "doctor > warns that sync waits for an update, and names the side and the fix (SYNC-100)"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "doctor > reads the side sync waits on from the data server's health"
-  # Result: passing since 2026-12-13 (unit, 59916c23)
   # Coverage: partial. A stand-in data server answers the health, so no test syncs, and the test reads the sync line, not the doctor's closing line.
   Given this computer runs a build with sync version <computer>, and the cloud runs sync version <cloud>
   When the computer next syncs, and the local operator runs "starkeep doctor"
@@ -1162,7 +1122,6 @@ Scenario Outline: [SYNC-100] A local operator whose computer's sync waits for an
 Scenario: [SYNC-101] A local operator whose computer's sync waits for an update sees it in "starkeep status"
   # Intent: confirmed
   # Test: packages/cli/__tests__/status-stale.test.ts › "starkeep status on a computer whose services run older code > says the sync waits for an update of this computer, or of the cloud (SYNC-101)"
-  # Result: passing since 2026-12-13 (unit, 59916c23)
   # Coverage: partial. A stand-in data server answers the health and the sign-in, so no test syncs.
   Given the local operator signed this computer in to the cloud
   And this computer runs a build with sync version 1, and the cloud runs sync version 2
@@ -1231,7 +1190,6 @@ Scenario: [SYNC-049] A local operator who checked again after the next sync sees
 Scenario: [SYNC-074] A local operator whose computer fails once to work out which files a repair must download still gets the repaired document's file
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/rows-only-sync.test.ts › "a round whose file scan fails > leaves a repair's files owed"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given a local operator's check reported "1 missing here" for Drive's channel, because the computer lost a document and its file
   And the sync that brought the document's record back failed once to work out which files to download
   When the local operator opens the document in Drive after a later sync, with no network connection
@@ -1263,7 +1221,7 @@ Scenario: [SYNC-051] A local operator sees how many files are still to upload ev
 ```gherkin
 @local @cloud
 Scenario: [SYNC-052] A local operator whose cloud lost 30 records from one day sees "1 the cloud is missing"
-  # Intent: unclear Q38
+  # Intent: unclear
   # Review: The step "the cloud lost 30 records" names no cause for the loss. Name the cause, such as the direct database edit by a cloud operator that SYNC-046's note names, or remove the scenario.
   # Note: The check compares counts per device and per span of about three days, and the number in "the cloud is missing" and "missing here" counts the spans that disagree.
   Given the cloud lost 30 records that a local operator's computer had synced, all written on the same day
@@ -1285,7 +1243,7 @@ Scenario: [SYNC-053] A local operator whose cloud cannot answer the check is tol
 ```gherkin
 @local @cloud
 Scenario: [SYNC-054] A local operator whose app differs in version between this computer and the cloud sees the check skipped for that app
-  # Intent: unclear Q39
+  # Intent: unclear
   # Note: The producing path is the update dialog with "Update Example App in the cloud" unchecked (APP-LIFE-080).
   Given the example app on a local operator's computer declares a table that the cloud's version of the app does not
   When the local operator clicks "Check now" in "Check sync integrity"
@@ -1317,7 +1275,7 @@ Scenario: [SYNC-056] A local operator on a signed-out computer learns that no sy
 ```gherkin
 @local
 Scenario: [SYNC-057] A local operator on a computer with no cloud sees "sync not configured"
-  # Intent: unclear Q40
+  # Intent: unclear
   Given a local operator's computer has no cloud
   When the local operator clicks "Check now" in "Check sync integrity"
   Then the section says "sync not configured" in red
@@ -1326,7 +1284,7 @@ Scenario: [SYNC-057] A local operator on a computer with no cloud sees "sync not
 ```gherkin
 @local @cloud
 Scenario: [SYNC-058] A local operator sees one channel's error while the other channels still report
-  # Intent: unclear Q41
+  # Intent: unclear
   Given a local operator installed the example app on the computer but not in the cloud
   When the local operator clicks "Check now" in "Check sync integrity"
   Then the example app's line shows, in red, the cloud's refusal, starting "/sync/exchange failed: 401"
