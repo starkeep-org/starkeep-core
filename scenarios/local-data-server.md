@@ -172,9 +172,6 @@ Scenario: [LDS-014] A local operator who presses Start while another program hol
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start when another program holds the port > names the program that holds the data server's port (LDS-014)"
   # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows which program holds the data server's port, and stops the spinner (LDS-014)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-172
-  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows which program holds the data server's port, and stops the spinner (LDS-014)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain 'Port 9820 is already in use by pid 4242 (python3 -m http.server 9820), which does not look like a Starkeep daemon. Stop that process, then start \'local-data-server\' again.'
-  # Defect: STA-172. The start route names the program, but the card ignores the answer: the button spins for 90 seconds, and the card then shows "Offline" with no message.
   Given a program that is not a Starkeep daemon listens on the data server's port
   When the local operator presses "Start Data Server"
   Then the Data Server card says "Port 9820 is already in use by pid <pid> (<command>), which does not look like a Starkeep daemon. Stop that process, then start 'local-data-server' again."
@@ -189,9 +186,6 @@ Scenario: [LDS-015] The local operator sees the data server's last log lines on 
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start when the process exits during startup > says the data server exited, with its last log lines and its log file (LDS-015)"
   # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows the data server's last log lines and names the log file when it exits during startup (LDS-015)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-172
-  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > shows the data server's last log lines and names the log file when it exits during startup (LDS-015)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain '\'local-data-server\' exited during startup.'
-  # Defect: STA-172. The card ignores the start's answer: the button spins for 90 seconds, and the card then shows "Offline" with no log lines.
   # Coverage: partial. A stand-in process exits in place of the data server in the route test, and the card test answers Start with the route's message.
   Given the data server exits during startup, for example because its configuration cannot be read
   When the local operator presses "Start Data Server"
@@ -205,9 +199,6 @@ Scenario: [LDS-015] The local operator sees the data server's last log lines on 
 Scenario: [LDS-016] The local operator learns the missing packages and the install command when the checkout's dependencies are missing
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > names the missing packages and the install command when the checkout's dependencies are missing (LDS-016)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-172
-  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > names the missing packages and the install command when the checkout's dependencies are missing (LDS-016)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain '\'local-data-server\' cannot start: 2 dependencies are not installed (hono, tsx). Run `pnpm install` in /home/op/starkeep-core. Then try again.'
-  # Defect: STA-172. The card ignores the start's answer: the button spins for 90 seconds, and the card then shows "Offline" with no message.
   # Coverage: partial. The card test answers Start with the route's message; no test removes the checkout's dependencies to make the route answer it, and no test checks that no data server process runs.
   Given the checkout's dependencies are not installed
   When the local operator presses "Start Data Server"
@@ -221,9 +212,6 @@ Scenario: [LDS-017] The local operator learns that the environment is at fault w
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/integration/workspace-daemon-start.test.ts › "Start for the data server, when Node cannot start processes > says the environment is at fault, and names a Snap sandbox (LDS-017)"
   # Test: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > says the environment is at fault, and names the sandbox, when Node cannot start processes (LDS-017)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-172
-  # Fails with: apps/admin-web/__tests__/pages.test.tsx › "a start that fails on the Local cards > says the environment is at fault, and names the sandbox, when Node cannot start processes (LDS-017)": expected 'Data ServerThe local data server must be running for local features to work.Built-inOfflineStart Data Server' to contain 'Environment check failed: this Node runtime could not spawn a child process that reads /home/op/starkeep-core and writes under /home/op/.starkeep/pids (spawnSync /usr/bin/node EACCES). No daemon can start until this is fixed.'
-  # Defect: STA-172. The start route says the environment is at fault and names a Snap sandbox, but the card ignores the answer: the button spins for 90 seconds, and the card then shows "Offline" with no message.
   # Coverage: partial. The route test fakes a confined Node through a mocked child_process, and covers Snap but not Flatpak.
   Given admin-web runs on a Node that cannot start a child process, such as one confined by a sandbox
   When the local operator presses "Start Data Server"
@@ -240,7 +228,6 @@ The `starkeep` command and admin-web share one record of what runs, so a service
 Scenario: [LDS-105] A local operator who runs start with no names gets the data server, Drive, and every app marked to run
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > stops everything in reverse order and brings the same set back (LDS-107, LDS-105, APP-LIFE-227)"
-  # Result: passing since 2026-12-19 (integration, 9de3a412)
   # Coverage: partial. No test checks admin-web's Data Server card.
   Given the local operator started "dice" earlier, which marked it to run
   And nothing runs on the computer now
@@ -254,7 +241,6 @@ Scenario: [LDS-105] A local operator who runs start with no names gets the data 
 Scenario: [LDS-106] A local operator who starts from the terminal a data server that admin-web started is told it already runs
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > says an app already runs when it does (LDS-106)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. The data server in the test started from the terminal, not from admin-web.
   Given the local operator started the data server from admin-web's Data Server card
   When the local operator runs "starkeep start data-server"
@@ -267,7 +253,6 @@ Scenario: [LDS-106] A local operator who starts from the terminal a data server 
 Scenario: [LDS-107] A local operator who stops everything from the terminal gets the same set back at the next start
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > stops everything in reverse order and brings the same set back (LDS-107, LDS-105, APP-LIFE-227)"
-  # Result: passing since 2026-12-19 (integration, 9de3a412)
   # Coverage: partial. Admin-web does not run in the test.
   # Note: Stopping everything keeps each app's mark to run. Stopping one named app clears its mark (APP-LIFE-227).
   Given the data server, Drive, and "dice" run, and admin-web runs from "starkeep admin"
@@ -282,7 +267,6 @@ Scenario: [LDS-107] A local operator who stops everything from the terminal gets
 Scenario: [LDS-108] A local operator who stops a service that is not running is told so, and the command succeeds
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > says a stopped service was not running, and succeeds (LDS-108)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given Drive is not running
   When the local operator runs "starkeep stop drive"
   Then the output says "drive was not running."
@@ -294,7 +278,6 @@ Scenario: [LDS-108] A local operator who stops a service that is not running is 
 Scenario: [LDS-109] A local operator restarts the data server from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > restarts the data server (LDS-109)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. No test checks admin-web's Data Server card.
   Given the data server runs
   When the local operator runs "starkeep restart data-server"
@@ -307,7 +290,6 @@ Scenario: [LDS-109] A local operator restarts the data server from the terminal
 Scenario: [LDS-124] A local operator who restarts with no names restarts the data server, Drive, and every app marked to run
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > restarts the platform and the marked apps with no names, and leaves admin-web alone"
-  # Result: passing since 2026-12-19 (integration, 9de3a412)
   # Coverage: partial. Admin-web does not run in the test.
   Given the data server, Drive, and "dice" run, "dice" is marked to run, and admin-web runs
   When the local operator runs "starkeep restart"
@@ -320,7 +302,6 @@ Scenario: [LDS-124] A local operator who restarts with no names restarts the dat
 Scenario: [LDS-130] A local operator restarts from the terminal the services that admin-web started
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "services admin-web started > restarts from the terminal the data server and Drive that admin-web started (LDS-130)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: The test presses the buttons and reads the cards through admin-web's own route handlers, and checks that each service runs as a new process.
   Given the local operator started the data server and Drive with admin-web's Start buttons
   When the local operator runs "starkeep restart data-server drive"
@@ -334,7 +315,6 @@ Scenario: [LDS-130] A local operator restarts from the terminal the services tha
 Scenario: [LDS-131] A local operator sees in the terminal the apps that admin-web started, with their addresses
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "services admin-web started > lists an app admin-web started, at the port admin-web's Open link uses (LDS-131)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: admin-web's Open link takes its port from the status route the test reads.
   Given the local operator started "dice" with admin-web's Start button
   When the local operator runs "starkeep status"
@@ -347,7 +327,6 @@ Scenario: [LDS-131] A local operator sees in the terminal the apps that admin-we
 Scenario: [LDS-110] A local operator whose service does not start sees why, how many failed, and a failing exit status
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > says which service did not start, how many failed, and fails (LDS-110)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given another program holds Drive's port
   When the local operator runs "starkeep start"
   Then the output says "Could not start drive:" with the reason
@@ -361,7 +340,6 @@ Scenario: [LDS-111] A local operator sees what runs on the computer, at which ad
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > shows the services, a marked app that is stopped, the cloud and sync (LDS-111)"
   # Test: packages/cli/__tests__/status.test.ts › "the CLOUD line of starkeep status > shows a joined computer the address it joined by, and its sync sign-in (LDS-111)"
-  # Result: passing since 2026-12-16 (integration, f3b1e0e9)
   # Coverage: partial. `packages/cli/__tests__/integration/local-scenarios.test.ts` › "shows the services, a marked app that is stopped, the cloud and sync (LDS-111)" (integration, local), on a computer that is signed out and joined to no cloud. `packages/cli/__tests__/status.test.ts` › "shows a joined computer the address it joined by, and its sync sign-in (LDS-111)" (unit, local, with a stand-in data server).
   # Note: A computer that does not sync shows "SYNC signed out". On the computer that deployed the cloud, CLOUD-SETUP-174 in cloud-setup.md owns the address.
   Given the data server and Drive run, "dice" is marked to run but stopped, and the computer is signed in to sync
@@ -376,7 +354,6 @@ Scenario: [LDS-111] A local operator sees what runs on the computer, at which ad
 @local @cloud
 Scenario Outline: [LDS-125] A local operator sees from the terminal when sync is still connecting or the library belongs to another account
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test puts the sync state into "connecting" or "bound elsewhere".
   Given the computer's sync state is <state>
   When the local operator runs "starkeep status"
@@ -393,7 +370,6 @@ Scenario Outline: [LDS-125] A local operator sees from the terminal when sync is
 Scenario: [LDS-112] A local operator whose data server is stopped sees the sync state as unknown
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "with the data server stopped > shows the data server stopped and the sync state unknown (LDS-112)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the data server is stopped
   When the local operator runs "starkeep status"
   Then the output shows data-server as stopped
@@ -405,7 +381,6 @@ Scenario: [LDS-112] A local operator whose data server is stopped sees the sync 
 Scenario: [LDS-113] A local operator follows the data server's log from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > prints the last lines of a log, as many as -n asks (LDS-113)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. No test follows the log with -f.
   Given the data server was started on this computer
   When the local operator runs "starkeep logs data-server -f"
@@ -418,7 +393,6 @@ Scenario: [LDS-113] A local operator follows the data server's log from the term
 Scenario: [LDS-114] A local operator who asks for the log of something never started here is told there is none
   # Intent: confirmed
   # Test: packages/cli/__tests__/main.test.ts › "logs > says when a name has no log here (LDS-114)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given "dice" was never started on this computer
   When the local operator runs "starkeep logs dice"
   Then the output says "No log for dice at <path>. It has not been started here."
@@ -429,7 +403,6 @@ Scenario: [LDS-114] A local operator who asks for the log of something never sta
 @local
 Scenario: [LDS-115] A local operator opens admin-web from the terminal
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test starts admin-web from the CLI.
   # Note: On a computer where no browser opens, such as one reached over SSH, the output adds "Open http://localhost:3000 in your browser."
   Given admin-web is not running
@@ -445,7 +418,6 @@ Scenario: [LDS-122] A local operator whose platform update pulled new code finds
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > restarts the data server and Drive that were running, once the checkout moved"
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > leaves the cloud alone under --local"
-  # Result: passing since 2026-12-13 (unit, cee2a818)
   # Coverage: partial. The services are stand-ins, so no test checks the output or the code the services run.
   # Note: Admin-web may run under the local operator's own watcher, so the update leaves it running and says "admin-web keeps the old code until it restarts." "starkeep update --platform" does the same and also updates the cloud data server and Drive (CLOUD-SETUP-159).
   Given the data server and Drive run, and the platform checkout's upstream holds new commits
@@ -459,7 +431,6 @@ Scenario: [LDS-122] A local operator whose platform update pulled new code finds
 @local
 Scenario: [LDS-127] A local operator who updates everything gets the platform first, then every app
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test pulls the platform checkout, which in a test run is the checkout the test runs from.
   # Note: The platform goes first, because an app may need a newer platform, but a platform never needs a newer app.
   Given the platform checkout's upstream and "dice"'s repository both hold new commits
@@ -475,7 +446,6 @@ Scenario: [LDS-128] A local operator whose platform checkout holds uncommitted c
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-continues.test.ts › "an update that continues in a new process > refuses a checkout with uncommitted changes, and names the update of the apps alone (LDS-128)"
   # Test: packages/cli/__tests__/update-continues.test.ts › "an update that continues in a new process > keeps the place the person named in the update of the apps alone (LDS-128)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: git is a stand-in.
   # Note: A developer's checkout often holds changes. "starkeep update --apps" and "starkeep update dice" update apps and leave the platform alone. The suggested command keeps "--local" or "--cloud" when the person named one, so "starkeep update --all --local" suggests "starkeep update --apps --local".
   Given the platform checkout holds uncommitted changes to tracked files
@@ -491,7 +461,6 @@ Scenario: [LDS-128] A local operator whose platform checkout holds uncommitted c
 Scenario: [LDS-129] A local operator whose platform update stopped before the restart finds the services restarted by the next update
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > restarts the services after a pull whose continued process stopped before the restart"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test stops a continued update.
   Given "starkeep update --platform" pulled the platform checkout, and the continued update stopped before it restarted the data server and Drive
   When the local operator runs "starkeep update --platform" again
@@ -505,7 +474,6 @@ Scenario Outline: [LDS-132] A local operator who pulled the platform checkout by
   # Intent: confirmed
   # Test: packages/cli/__tests__/wrapper-install-record.test.ts › "the wrapper on a checkout that changed since its last install > installs before update --platform and update --all start, with the restart pending (LDS-132)"
   # Test: packages/cli/__tests__/wrapper-install-record.test.ts › "the wrapper on a checkout that changed since its last install > neither installs nor marks a restart when the install matches the checkout"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/wrapper-install-record.test.ts` › "installs before update --platform and update --all start, with the restart pending (LDS-132)" and "neither installs nor marks a restart when the install matches the checkout" (unit, a stand-in checkout and CLI). The restart is LDS-129's, through the same marker. No test runs the whole update.
   # Note: The wrapper compares the checkout's commit and lockfile with what the last install built (CLI-009). A changed lockfile alone counts too. The wrapper installs before the CLI starts, so the update never runs on the old install's packages.
   Given the data server and Drive run
@@ -530,7 +498,6 @@ Scenario Outline: [LDS-132] A local operator who pulled the platform checkout by
 Scenario: [LDS-133] A local operator whose platform checkout predates the install record gets the install and the restart from the next platform update
   # Intent: confirmed
   # Test: packages/cli/__tests__/wrapper-install-record.test.ts › "the wrapper on a checkout that changed since its last install > does the same for a checkout with no record of its last install (LDS-133)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/wrapper-install-record.test.ts` › "does the same for a checkout with no record of its last install (LDS-133)" (unit, a stand-in checkout and CLI). No test installs a real checkout from before the record.
   # Note: Other commands on such a checkout show no warning, because the wrapper cannot tell whether the install is current. `starkeep doctor` reports the missing record.
   Given the data server and Drive run
@@ -552,7 +519,6 @@ A service runs older code than the platform checkout when it started before the 
 Scenario: [LDS-170] A local operator who pulled and installed the platform checkout by hand gets the restart from the next platform update
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: services on older code (STA-392) > restarts the data server and Drive when one runs older code than the checkout, though nothing was pulled (LDS-170)"
-  # Result: passing since 2026-12-13 (unit, 59916c23)
   # Coverage: partial. The services, the pull and the judge of the services' code are stand-ins, so no test checks the pull's output or the code the restarted services run.
   # Note: The 2026-12-13 report: the data server kept code from three days before, and every cloud sync failed with 426.
   Given the data server and Drive run
@@ -568,7 +534,6 @@ Scenario: [LDS-170] A local operator who pulled and installed the platform check
 Scenario: [LDS-171] A local operator whose data server and Drive already run the checkout's code keeps them running through a platform update
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: services on older code (STA-392) > restarts nothing when the services run the checkout's code and nothing was pulled (LDS-171)"
-  # Result: passing since 2026-12-13 (unit, 59916c23)
   # Coverage: partial. The judge of the services' code is a stand-in.
   Given the data server and Drive started after the platform checkout last moved
   And the platform checkout has nothing to pull
@@ -584,7 +549,6 @@ Scenario Outline: [LDS-172] A local operator sees "Restart needed" in admin-web 
   # Test: apps/admin-web/__tests__/local-drive-section.test.tsx › "the Drive section > shows Restart needed and the fix while Drive runs older code than the checkout (LDS-172)"
   # Test: apps/admin-web/__tests__/local-drive-section.test.tsx › "the Drive section > shows Running while Drive runs the checkout's code (LDS-172)"
   # Test: apps/admin-web/__tests__/exec-daemon-status-route.test.ts › "GET /api/exec/daemon/status (STA-392) > carries stale for a data server and a Drive on older code (LDS-172)"
-  # Result: passing since 2026-12-13 (unit, 160983d8)
   # Coverage: partial. The judge of the services' code is a stand-in, no test restarts a service, and the Data Server card's rendering waits for the owner's visual review.
   # Note: An admin-web that started before the pull shows the badge only after its own restart. `starkeep doctor` names such an admin-web (CLI-080).
   Given the <service> started before the local operator pulled new commits into the platform checkout
@@ -721,7 +685,6 @@ Scenario: [LDS-028] A local operator who presses Join Existing Cloud sees the jo
 Scenario: [LDS-119] A local operator joins an existing cloud from the terminal and signs the computer in to sync
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-join.test.ts › "setup --join > records the address, waits for the restart, then signs in to sync (LDS-119)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. The sync sign-in is a stand-in, so no test checks the closing line or the This Machine section.
   # Note: A data server that is not running starts first. The sync sign-in itself belongs to users-and-access.md (ACCESS-211).
   Given the computer has neither deployed nor joined a cloud
@@ -738,7 +701,6 @@ Scenario: [LDS-119] A local operator joins an existing cloud from the terminal a
 Scenario: [LDS-120] A local operator who gives a join address that is not https is told the form it takes
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-join.test.ts › "setup --join > refuses an address that is not https with status 2, and joins nothing (LDS-120)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   When the local operator runs "starkeep setup --join http://d123.cloudfront.net"
   Then the output says "--join takes the cloud's https address, such as https://d123.cloudfront.net."
   And the command exits with status 2, and the computer joins no cloud
@@ -749,7 +711,6 @@ Scenario: [LDS-120] A local operator who gives a join address that is not https 
 Scenario: [LDS-121] A local operator whose data server does not come back after the join is told where to look
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-join.test.ts › "setup --join > says where to look when the data server does not come back (LDS-121)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the data server fails to start again after it records the cloud's address
   When the local operator runs "starkeep setup --join https://d123.cloudfront.net"
   Then the output says "The data server did not come back after the restart. Run `starkeep logs data-server`."
@@ -761,7 +722,6 @@ Scenario: [LDS-121] A local operator whose data server does not come back after 
 Scenario: [LDS-123] A local operator whose computer already belongs to a cloud cannot join another one from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-join.test.ts › "setup --join > refuses another cloud on a computer that already has one, and changes nothing (LDS-123)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test opens the This Machine section.
   # Note: Admin-web offers Join only to a computer with no cloud (LDS-022). A rerun with the same address resumes the join. A computer whose own deploy has started belongs to that cloud already.
   Given the computer already syncs with the cloud at https://d123.cloudfront.net
@@ -1099,9 +1059,6 @@ Scenario: [LDS-056] A local operator who puts a removed file back sees its item 
 Scenario: [LDS-058] A local operator who deletes one of two identical watched files still opens both items
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "identical files under two names > keep both items open on a computer with no cloud, and the departed one is neither possibly lost nor kept in the cloud (LDS-058)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-186
-  # Fails with: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "identical files under two names > keep both items open on a computer with no cloud, and the departed one is neither possibly lost nor kept in the cloud (LDS-058)": expected [ '/var/folders/…/wtrack-watch-9MQpLi/a.jpg' ] to not include '/var/folders/…/wtrack-watch-9MQpLi/a.jpg'
-  # Defect: STA-186. Both items still open, but the watch lists `a.jpg` as evicted, so the Local folders dialog says it left the folder and is "kept in the cloud" on a computer with no cloud.
   # Coverage: partial. The test reads the watch status that the Local folders dialog shows, not the rendered dialog.
   Given the local operator watches a folder that holds `a.jpg` and `copy-of-a.jpg` with the same bytes
   And no cloud holds a copy of either file
@@ -1296,7 +1253,6 @@ Scenario: [LDS-073] A local operator sees files kept in the cloud explained rath
 Scenario: [LDS-134] A local operator who adds a folder from the terminal finds its files in the library
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/folder-scenarios.test.ts › "watched folders from the terminal > adds a folder, and its files join the library (LDS-134)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: The test reads the library's records, and the watch list the dialog shows.
   # Note: The path may start with `~` or be relative to the folder the command runs in. The output and the dialog show the full path, as LDS-036 states for the dialog.
   Given the data server runs and the local operator watches no folder
@@ -1313,7 +1269,6 @@ Scenario Outline: [LDS-135] A local operator who adds a folder that cannot be wa
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/folder-scenarios.test.ts › "watched folders from the terminal > refuses a path with no folder, a file, and a watched folder (LDS-135)"
   # Test: packages/cli/__tests__/integration/folder-scenarios.test.ts › "watched folders from the terminal > refuses a folder it cannot read, and keeps the list as it was (LDS-135)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: The reasons are the ones the Local folders dialog shows (LDS-037).
   Given the data server runs
   When the local operator runs "starkeep folder add" with a path where <situation>
@@ -1334,7 +1289,6 @@ Scenario: [LDS-136] A local operator whose folder takes long to add gets the ter
   # Intent: confirmed
   # Test: packages/cli/__tests__/folders.test.ts › "folder add > returns while the data server still adds a large folder (LDS-136)"
   # Test: packages/cli/__tests__/integration/folder-scenarios.test.ts › "watched folders from the terminal > keeps adding a folder's files after the command returns (LDS-136)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/folders.test.ts` › "returns while the data server still adds a large folder (LDS-136)" (unit, local, with a stand-in data server) checks the message and the status. `packages/cli/__tests__/integration/folder-scenarios.test.ts` › "keeps adding a folder's files after the command returns (LDS-136)" (integration, local) checks the rest, with a shorter wait.
   Given the data server runs
   When the local operator runs "starkeep folder add" with the path of a folder whose files take longer than ten seconds to add
@@ -1349,7 +1303,6 @@ Scenario: [LDS-137] A local operator lists the watched folders from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/folder-scenarios.test.ts › "watched folders from the terminal > lists the folders with their state and counts (LDS-137)"
   # Test: packages/cli/__tests__/integration/folder-scenarios.test.ts › "watched folders from the terminal > says no folder is watched (LDS-137)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the local operator watches two folders whose files are all in the library
   When the local operator runs "starkeep folder list"
   Then the output lists each folder's full path, its state, and its synced and total counts, such as "12/12"
@@ -1361,7 +1314,6 @@ Scenario: [LDS-137] A local operator lists the watched folders from the terminal
 Scenario: [LDS-138] A local operator sees in the terminal the files a watched folder does not hold as it promises
   # Intent: confirmed
   # Test: packages/cli/__tests__/folders.test.ts › "folder list > names the files a folder does not hold as it promises (LDS-138)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/folders.test.ts` › "names the files a folder does not hold as it promises (LDS-138)" (unit, local, with a stand-in data server).
   # Note: The Local folders dialog explains the same files (LDS-071, LDS-072, LDS-073) and offers Add back.
   Given a watched folder has two files that may be lost, one file left out on purpose, and one file kept in the cloud
@@ -1377,7 +1329,6 @@ Scenario: [LDS-139] A local operator who removes a folder from the terminal keep
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/folder-scenarios.test.ts › "watched folders from the terminal > removes a folder and keeps its files in the library (LDS-139)"
   # Test: packages/cli/__tests__/integration/folder-scenarios.test.ts › "watched folders from the terminal > removes a folder that no longer exists on disk (LDS-139)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: A folder that no longer exists on disk can be removed too. Removing the folder's files from the library as well belongs to the Local folders dialog (LDS-101).
   Given the local operator watches a folder whose files are in the library
   When the local operator runs "starkeep folder remove" with the folder's path
@@ -1392,7 +1343,6 @@ Scenario: [LDS-139] A local operator who removes a folder from the terminal keep
 Scenario: [LDS-140] A local operator who removes a folder that is not watched from the terminal is told so
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/folder-scenarios.test.ts › "watched folders from the terminal > refuses to remove a folder that is not watched, such as one inside a watched folder (LDS-140)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: A folder inside a watched folder is not a watched folder itself.
   Given the data server runs
   When the local operator runs "starkeep folder remove" with the path of a folder the local operator does not watch
@@ -1405,7 +1355,6 @@ Scenario: [LDS-140] A local operator who removes a folder that is not watched fr
 Scenario: [LDS-141] A local operator who runs a folder command while the data server is stopped is told how to start it
   # Intent: confirmed
   # Test: packages/cli/__tests__/folders.test.ts › "bad usage and a stopped data server > says how to start a data server that is stopped (LDS-141)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the data server is stopped
   When the local operator runs "starkeep folder add <dir>", "starkeep folder list" or "starkeep folder remove <dir>"
   Then the output says "The local data server at <address> is not answering. Run `starkeep start data-server`, then try again."
@@ -1419,9 +1368,6 @@ Scenario: [LDS-141] A local operator who runs a folder command while the data se
 Scenario: [LDS-074] A local operator who runs `data-server-ctl watch add` sees the new watch's id, and the folder's files join the library
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > add prints the new watch's id, its full path and recursive: true, and the folder's files join the library (LDS-074)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-187
-  # Fails with: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > add prints the new watch's id, its full path and recursive: true, and the folder's files join the library (LDS-074)": expected 'Watch added:\n  id:        ?\n  path:      /private/var/folders/…/ctl-photos-rvO8kM\n  recursive: true\n' to contain 'ba5500718a4d482b04fb20c0ba64d1ad'
-  # Defect: STA-187. The command adds the watch but prints "?" for its id.
   Given the data server runs
   When the local operator runs `data-server-ctl watch add ~/Photos`
   Then the output says "Watch added:" with the new watch's id, its full path, and "recursive: true"
@@ -1433,9 +1379,6 @@ Scenario: [LDS-074] A local operator who runs `data-server-ctl watch add` sees t
 Scenario: [LDS-075] A local operator who runs `data-server-ctl watch list` sees the watched folders with their counts
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > list prints "Watches (2):" with each id, path, state and "<synced>/<total> files", and "No watches configured." with none (LDS-075)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-187
-  # Fails with: apps/local-data-server/__tests__/integration/data-server-ctl.test.ts › "data-server-ctl watch > list prints "Watches (2):" with each id, path, state and "<synced>/<total> files", and "No watches configured." with none (LDS-075)": expected 'Watches (undefined):\n' to contain 'Watches (2):'; stderr 'TypeError: watches is not iterable', exit code 1; with no watch, expected 'Watches (undefined):\n' to contain 'No watches configured.'
-  # Defect: STA-187. The command prints "Watches (undefined):" and then fails with "TypeError: watches is not iterable", with folders watched or none.
   Given the local operator watches two folders
   When the local operator runs `data-server-ctl watch list`
   Then the output says "Watches (2):" and lists each watch's id, path, state, and "<synced>/<total> files"
@@ -1698,9 +1641,6 @@ Scenario: [LDS-095] A local operator who runs the reset script is asked to confi
 Scenario: [LDS-096] A local operator cannot run the reset script while the data server runs
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > refuses while the data server runs, says to stop it first, and leaves the library unchanged (LDS-096)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-188
-  # Fails with: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > refuses while the data server runs, says to stop it first, and leaves the library unchanged (LDS-096)": exit code 0, expected 'This will permanently delete: … Deleted …/objects … Deleted …/data.db … Deleted …/watches.json Done. Start the data server to reinitialize.' to match /stop the data server/i; data.db, objects and watches.json were gone, and after a restart expected [] to include 'a.jpg'
-  # Defect: STA-188. The script does not check, deletes the database, the stored files and the watch list from under the running data server, and the library is empty after the next start.
   Given the data server runs
   When the local operator runs `scripts/reset-local-data.sh --yes`
   Then the local operator sees the script refuse, with a message to stop the data server first
@@ -1712,7 +1652,6 @@ Scenario: [LDS-096] A local operator cannot run the reset script while the data 
 Scenario: [LDS-116] A local operator previews from the terminal what a reset of local data deletes, and nothing changes
   # Intent: confirmed
   # Test: packages/cli/__tests__/main.test.ts › "reset-local > lists what it would delete without --apply, and deletes nothing (LDS-116)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the computer holds a library and watched folders
   When the local operator runs "starkeep reset-local"
   Then the output says "Would delete:" and lists the object files folder, the database files, and the watched-folder list
@@ -1725,7 +1664,6 @@ Scenario: [LDS-116] A local operator previews from the terminal what a reset of 
 Scenario: [LDS-117] A local operator who resets local data from the terminal while the data server runs finds it running again on an empty library
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "reset-local --apply > stops the data server, deletes the library, and starts it again (LDS-117)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. No test checks the Data Server card or the watched folders' files.
   Given the data server runs
   When the local operator runs "starkeep reset-local --apply"
@@ -1740,7 +1678,6 @@ Scenario: [LDS-117] A local operator who resets local data from the terminal whi
 Scenario: [LDS-118] A local operator with no local data to reset is told there is nothing to delete
   # Intent: confirmed
   # Test: packages/cli/__tests__/main.test.ts › "reset-local > says there is nothing to delete in an empty folder (LDS-118)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the computer holds no library, database, or watched-folder list
   When the local operator runs "starkeep reset-local"
   Then the output says "Nothing to delete in <folder>."
@@ -1751,7 +1688,6 @@ Scenario: [LDS-118] A local operator with no local data to reset is told there i
 Scenario: [LDS-126] A local operator whose config.json does not parse is told which file, and nothing overwrites it
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "config.json > names a file that does not parse, and leaves it alone"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "~/.starkeep/config.json" holds text that is not a JSON object
   When the local operator runs a starkeep command that changes the configuration, such as "starkeep source add ~/starkeep-apps"
   Then the output says "<home>/.starkeep/config.json does not hold a JSON object, so Starkeep left it alone. Fix the file, or move it away to start over, then run the command again."

@@ -43,7 +43,7 @@ Scenario: [CLOUD-RUN-002] A cloud operator sees "Offline" and the reason when th
 ```gherkin
 @cloud
 Scenario: [CLOUD-RUN-070] A cloud operator sees "Offline" while the cloud is only too busy to answer the dashboard's check
-  # Intent: unclear Q7
+  # Intent: unclear
   Given a cloud operator deployed the cloud from this computer
   And the deployment is at its concurrency limit, so the cloud answers the dashboard's check with "503 Service Unavailable"
   When the cloud operator opens the admin-web dashboard
@@ -54,7 +54,7 @@ Scenario: [CLOUD-RUN-070] A cloud operator sees "Offline" while the cloud is onl
 ```gherkin
 @cloud
 Scenario: [CLOUD-RUN-003] A cloud operator sees "Running" even while the cloud's database cannot be reached
-  # Intent: unclear Q8
+  # Intent: unclear
   Given a cloud operator deployed the cloud from this computer
   And the cloud's functions answer, but its database refuses every connection
   When the cloud operator opens the admin-web dashboard
@@ -94,7 +94,6 @@ Behaviors owned elsewhere:
 @local @cloud
 Scenario: [CLOUD-RUN-071] A cloud operator sees the bootstrap stack, the cloud data server, Drive, and each cloud app against this checkout
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test runs "starkeep cloud status".
   # Note: The bootstrap check makes a change set and deletes it, so the stack itself never changes.
   Given the cloud operator is signed in as the admin on the computer that deployed the cloud
@@ -110,7 +109,6 @@ Scenario: [CLOUD-RUN-071] A cloud operator sees the bootstrap stack, the cloud d
 @local @cloud
 Scenario: [CLOUD-RUN-072] A cloud operator whose terminal holds no AWS credentials for the account still sees what the cloud runs
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test runs "starkeep cloud status" without the account's AWS credentials.
   Given the cloud operator is signed in as the admin
   And the terminal holds no AWS credentials, or credentials for another account
@@ -127,7 +125,6 @@ Scenario: [CLOUD-RUN-073] A cloud operator is told what to do about a cloud that
   # Test: packages/operator/__tests__/deployment-state.test.ts › "comparePlatform > is ahead when the cloud runs a branch's commits, and diverged when both sides moved"
   # Test: packages/operator/__tests__/deployment-state.test.ts › "comparePlatform > names uncommitted changes when the commits match but the code differs"
   # Test: packages/operator/__tests__/deployment-state.test.ts › "comparePlatform > says to fetch a recorded commit the repository lacks"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/operator/__tests__/deployment-state.test.ts` › "comparePlatform is behind when the checkout has platform commits the cloud lacks", "is ahead when the cloud runs a branch's commits, and diverged when both sides moved", "names uncommitted changes when the commits match but the code differs", and "says to fetch a recorded commit the repository lacks" (unit) cover the comparison. No test runs the command.
   Given the cloud operator is signed in as the admin
   When the cloud data server is behind this checkout and the cloud operator runs "starkeep cloud status"
@@ -140,7 +137,6 @@ Scenario: [CLOUD-RUN-073] A cloud operator is told what to do about a cloud that
 @local @cloud
 Scenario: [CLOUD-RUN-074] A cloud operator's "starkeep status" reads only this computer, so it never keeps the admin session going
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test checks that `starkeep status` leaves the admin session's last use alone.
   # Note: "starkeep cloud status" shows the cloud's drift (CLOUD-RUN-071). A status bar that polls "starkeep status" would otherwise keep the admin session alive past the twelve idle hours of ACCESS-198.
   Given the cloud operator is signed in as the admin on this computer
@@ -163,7 +159,6 @@ Scenario Outline: [CLOUD-RUN-005] A cloud operator sees each service's month-to-
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > asks on Show costs, and shows the table with As of and the time of the request"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack with a delivered report > totals the report by service, under the names the dashboard shows"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off > asks on ask: true, and serves the same answer after a restart within six hours"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: The table lists services from the largest month-to-date cost down. A table from Cost Explorer also shows "As of" with the answer's time (CLOUD-RUN-091).
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
@@ -187,7 +182,6 @@ Scenario Outline: [CLOUD-RUN-006] A cloud operator sees Aurora DSQL's cost under
   # Test: packages/operator/__tests__/costs.test.ts › "the cost report's rows > shows the report's AuroraDSQL as Aurora DSQL"
   # Test: packages/operator/__tests__/costs.test.ts › "the cost report's rows > shows the report's AmazonAuroraDSQL as Aurora DSQL"
   # Test: packages/operator/__tests__/costs.test.ts › "labelServiceCosts > labels Cost Explorer's names for Lambda, S3 and Aurora DSQL, and keeps every other name"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
   And <source> holds $2.02 for the deployment's database this month
@@ -203,10 +197,9 @@ Scenario Outline: [CLOUD-RUN-006] A cloud operator sees Aurora DSQL's cost under
 ```gherkin
 @cloud
 Scenario Outline: [CLOUD-RUN-007] A cloud operator sees Lambda, S3, and Aurora DSQL listed even when one costs nothing yet
-  # Intent: unclear Q9
+  # Intent: unclear
   # Test: packages/operator/__tests__/costs.test.ts › "labelServiceCosts > lists Lambda, S3 and Aurora DSQL at $0.00 when they cost nothing"
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report on > shows each service from the largest cost down, with the projection and the totals"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
   And this month's database use so far stays inside AWS's free tier
@@ -226,7 +219,6 @@ Scenario: [CLOUD-RUN-008] A cloud operator sees another service's cost from Cost
   # Intent: confirmed
   # Test: packages/operator/__tests__/costs.test.ts › "labelServiceCosts > labels Cost Explorer's names for Lambda, S3 and Aurora DSQL, and keeps every other name"
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > shows a Cost Explorer service under the name the AWS console shows"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: The owner's answer to F32 (2026-12-07), option 1: the table shows Cost Explorer's display name, such as "Amazon DynamoDB", the name the AWS console's Cost Explorer page shows. With the cost report on, CLOUD-RUN-093 holds.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is off
@@ -239,9 +231,8 @@ Scenario: [CLOUD-RUN-008] A cloud operator sees another service's cost from Cost
 ```gherkin
 @cloud
 Scenario Outline: [CLOUD-RUN-009] A cloud operator sees no row for another service whose cost rounds to $0.00
-  # Intent: unclear Q10
+  # Intent: unclear
   # Test: packages/operator/__tests__/costs.test.ts › "labelServiceCosts > leaves out another service whose cost rounds to $0.00"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
   And the AWS account's DynamoDB table outside Starkeep cost $0.00000075 this month
@@ -261,7 +252,6 @@ Scenario Outline: [CLOUD-RUN-010] A cloud operator's costs leave out tax, credit
   # Test: packages/operator/__tests__/costs.test.ts › "the cost report's rows > leaves out tax, credits, refunds, reserved-instance and Savings Plan recurring fees"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack with a delivered report > leaves tax and credits out, which are not what the stack costs to run"
   # Test: packages/operator/__tests__/cost-explorer.test.ts › "fetchCostExplorerCosts > asks for the month's unblended cost by service, without tax, credits, refunds and fees"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: Reserved-instance fees and recurring Savings Plan fees stay out too. The section shows what the services cost to run, not the bill after tax and credits. Other charges, such as a domain registration, stay in.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
@@ -284,7 +274,6 @@ Scenario Outline: [CLOUD-RUN-011] A cloud operator sees the month projected from
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report on > reads the report, with the projection, and never asks Cost Explorer"
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report off > asks on request, then serves the same answer from the cache, projected from the day of the request"
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report on > shows each service from the largest cost down, with the projection and the totals"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And today is the 10th of a 30-day month, by the cloud operator's computer's clock
   And the cloud's cost report is <report>
@@ -307,7 +296,6 @@ Scenario Outline: [CLOUD-RUN-012] A cloud operator reads that this month's cost 
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > says No cost data yet when Cost Explorer holds nothing this month"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack with no report yet > answers not-arrived when the prefix is empty"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off > answers no-data when Cost Explorer names no service this month"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: The report row's line also shows on the first day of a month until AWS delivers the month's first report. With the report on, the section never asks Cost Explorer meanwhile.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is <report>
@@ -369,7 +357,6 @@ Scenario: [CLOUD-RUN-090] A cloud operator whose cost report is off sees no cost
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report off > shows Show costs and the AWS console link, no table, and asks nothing on open"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off > answers needs-ask on open, without a Cost Explorer request"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: AWS charges $0.01 for each Cost Explorer request, so the section asks only on a click. A new deployment starts with the report off (CLOUD-SETUP-200).
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is off
@@ -388,7 +375,6 @@ Scenario: [CLOUD-RUN-091] A cloud operator who asked for costs in the last six h
   # Test: packages/operator/__tests__/cost-cache.test.ts › "cachedCostExplorerCosts > serves a second read within six hours without a request, with the first request's time"
   # Test: packages/operator/__tests__/cost-cache.test.ts › "cachedCostExplorerCosts > asks again once the entry is six hours old"
   # Test: packages/operator/__tests__/cost-cache.test.ts › "cachedCostExplorerCosts > makes one request for two callers at the same moment"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: One computer makes at most one Cost Explorer request per month shown in any six hours. "starkeep cloud cost" shares the same answers (CLOUD-RUN-094). Each other computer keeps its own.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is off
@@ -413,7 +399,6 @@ Scenario Outline: [CLOUD-RUN-092] A cloud operator whose AWS account cannot answ
   # Test: packages/operator/__tests__/cost-explorer.test.ts › "Cost Explorer's errors > asks to open Cost Explorer once when the account has not enabled it"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off > answers the bootstrap error kind with its message"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack whose cost report is off > answers the not-enabled error kind with its message"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: AWS offers no API that turns Cost Explorer on. Accounts made with "aws signup" appear to come with Cost Explorer on; the STA-149 live check confirms it.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is off
@@ -435,7 +420,6 @@ Scenario: [CLOUD-RUN-093] A cloud operator whose cost report is on sees another 
   # Test: packages/operator/__tests__/costs.test.ts › "the cost report's rows > shows another service under its product code"
   # Test: apps/admin-web/__tests__/costs.test.ts › "a stack with a delivered report > reports a service it has no label for rather than dropping it"
   # Test: apps/admin-web/__tests__/costs-section.test.tsx › "with the cost report on > shows another service under its product code"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: The report names services by product code. CLOUD-RUN-008 states the name under Cost Explorer.
   Given a cloud operator is signed in to admin-web on the computer that deployed the cloud
   And the cloud's cost report is on
@@ -456,7 +440,6 @@ Scenario Outline: [CLOUD-RUN-075] A cloud operator reads this month's cost by se
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > lists each service from the largest cost down, with the projection and the totals"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > always asks, and shows the table with the projection, the totals and As of"
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report on > reads the report, with the projection, and never asks Cost Explorer"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. No test runs the command against a delivered report or a real Cost Explorer answer; the CLI tests stub `readCosts`, whose own tests read stubbed AWS clients.
   # Note: The terminal and the Costs section show the same projection, which `@starkeep/operator/costs` computes. A table from Cost Explorer also shows "As of" with the answer's time (CLOUD-RUN-094).
   Given the cloud's cost report is <report>
@@ -479,7 +462,6 @@ Scenario: [CLOUD-RUN-076] A cloud operator whose cost report is on reads a past 
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > reads the month --month names, and refuses a malformed one with exit status 2"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > leaves the projection out for a past month"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > says a past month has no report, rather than that one is on its way"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: With the report off, CLOUD-RUN-095 holds.
   Given the cloud's cost report is on
   When the cloud operator runs "starkeep cloud cost --month 2026-10"
@@ -496,7 +478,6 @@ Scenario Outline: [CLOUD-RUN-077] A cloud operator reads from the terminal that 
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost > says the report has not arrived yet"
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report on > says the report has not arrived when none covers the month"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > says this month has no cost data yet, and names a past month with none"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   Given the cloud's cost report is <report>
   And <situation>
   When the cloud operator runs "starkeep cloud cost"
@@ -516,7 +497,6 @@ Scenario: [CLOUD-RUN-094] A cloud operator whose cost report is off reads costs 
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report off > asks on request, then serves the same answer from the cache, projected from the day of the request"
   # Test: packages/operator/__tests__/cost-cache.test.ts › "cachedCostExplorerCosts > serves a second read within six hours without a request, with the first request's time"
   # Test: packages/operator/__tests__/cost-cache.test.ts › "cachedCostExplorerCosts > asks again once the entry is six hours old"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. No test runs admin-web and the CLI against one cache file. Both call `readCosts`, whose tests cover the shared cache.
   # Note: The terminal and admin-web on one computer share each answer (CLOUD-RUN-091).
   Given the cloud's cost report is off
@@ -538,7 +518,6 @@ Scenario: [CLOUD-RUN-095] A cloud operator whose cost report is off reads any of
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report off > shows a past month without a projection"
   # Test: packages/operator/__tests__/read-costs.test.ts › "readCosts with the report off > answers no data for a month further back than 13 months, without a request"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > says this month has no cost data yet, and names a past month with none"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: Cost Explorer holds the current month and the 13 months before it, including months before the cloud was deployed. With the report on, CLOUD-RUN-076 holds.
   Given the cloud's cost report is off
   When the cloud operator runs "starkeep cloud cost --month <month>" for a month up to 13 months before this one
@@ -554,7 +533,6 @@ Scenario Outline: [CLOUD-RUN-096] A cloud operator whose AWS account cannot answ
   # Review: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > prints the bootstrap error's message and exits with status 1"
   # Test: packages/cli/__tests__/cost-and-doctor.test.ts › "cloud cost from Cost Explorer > prints the not-enabled error's message and exits with status 1"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: CLOUD-RUN-092 states the same messages in the Costs section.
   Given the cloud's cost report is off
   And <situation>
@@ -596,7 +574,7 @@ Scenario: [CLOUD-RUN-018] A cloud operator finds the anonymous sign-in routes fo
 ```gherkin
 @cloud
 Scenario: [CLOUD-RUN-019] A cloud operator finds no cap on how many data server copies run at once
-  # Intent: unclear Q11
+  # Intent: unclear
   # Note: The gateway's rate limit (CLOUD-RUN-017) is then the only ceiling on what a flood can cost.
   Given a cloud operator deployed the cloud into an AWS account whose concurrency limit is 10
   When the cloud operator opens the cloud data server's function in the AWS Lambda console
@@ -639,9 +617,6 @@ Scenario: [CLOUD-RUN-021] A member's app code still loads while the cloud's func
 Scenario: [CLOUD-RUN-022] An app gets the answer to a server-side platform call even when the cloud throttles the first attempt
   # Intent: confirmed
   # Test: packages/app-client/__tests__/jobs.test.ts › "listJobs and runJobNow > list the user's jobs after a short wait when the cloud throttles the first attempt (CLOUD-RUN-022)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-109
-  # Fails with: jobs.test.ts › "listJobs and runJobNow > list the user's jobs after a short wait when the cloud throttles the first attempt (CLOUD-RUN-022)": promise rejected "Error: Listing probe's jobs answered 503" instead of resolving
-  # Defect: STA-109. `listJobs` throws "Listing <app>'s jobs answered 503" on the throttled first attempt and sends no second one.
   # Note: The same holds for every server-side call through the app client, such as a data call during a job run.
   Given an app developer's app lists a member's jobs from its server half with `listJobs`
   And the deployment is at its concurrency limit, so the cloud answers the first attempt with a 503
@@ -664,7 +639,7 @@ Scenario: [CLOUD-RUN-023] An app's two simultaneous writes to one photo's detail
 ```gherkin
 @cloud
 Scenario: [CLOUD-RUN-024] An app's first data request right after its cloud install succeeds after a short wait
-  # Intent: unclear Q12
+  # Intent: unclear
   # Note: The data server retries a refused connection up to six times, waiting 0.5, 1, 2, 4, and 4 seconds, which stays under the gateway's 30-second limit. A delay longer than that fails the request.
   Given a cloud operator just installed an app developer's app in the cloud
   And the database has not yet accepted the app's new database identity
@@ -692,7 +667,6 @@ Scenario: [CLOUD-RUN-100] An app's data request succeeds right after a reinstall
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > signs the request's storage calls with the new session (CLOUD-RUN-100)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > signs a data route's storage calls with the new session, though its adapter was built before the renewal (CLOUD-RUN-100)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > waits and assumes the role again when STS denies the renewal while the recreated role's trust propagates (CLOUD-RUN-100)"
-  # Result: passing since 2026-12-08 (unit, 74fc234b)
   # Coverage: partial. The unit tests refuse the old session in a stand-in database, on the health route and on a record registration. Only the tier-3 journey step "cli-delete-app-data deletes probe's kept data, and only after an uninstall" drives a real reinstall.
   # Note: A warm cloud data server function keeps each app's session for up to 14 minutes. An uninstall deletes the app's role, and the reinstall creates it again with a new identity, so the database refuses the old session as "The security token included in the request is invalid." The data server then assumes the app's role again once and connects with the new session. When the security service refuses that assume because the new identity has not reached it yet, the data server waits and tries again, for about 12 seconds in all.
   Given an app developer's app answered data requests in the cloud
@@ -720,11 +694,8 @@ Scenario: [CLOUD-RUN-026] An app receives a generic server error that reveals no
 ```gherkin
 @cloud
 Scenario: [CLOUD-RUN-027] An app's row request that fails inside the cloud gets a server error, not a bad-request answer
-  # Intent: unclear Q13
+  # Intent: unclear
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "/app-data routes > answers a server error, not a 400, when the database fails the query (CLOUD-RUN-027)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-166
-  # Fails with: routes-db.test.ts › "/app-data routes > answers a server error, not a 400, when the database fails the query (CLOUD-RUN-027)": expected 400 not to be 400 // Object.is equality
-  # Defect: STA-166. The app receives a 400 whose body carries the database's raw message, such as {"error":"Connection terminated unexpectedly"}.
   # Note: A row request that is itself wrong, such as one naming a table the app never declared, still gets a 400 with the reason.
   Given an app developer's app is installed in the cloud
   And the cloud's database fails the app's query with a transient error
@@ -770,7 +741,7 @@ Scenario: [CLOUD-RUN-030] A cloud operator finds the cause of a server error in 
 ```gherkin
 @cloud
 Scenario: [CLOUD-RUN-069] A cloud operator finds which request failed from the data server's error line
-  # Intent: unclear Q14
+  # Intent: unclear
   Given an app received a 500 "Internal server error" answer from the cloud
   When the cloud operator opens the data server's log in the AWS console
   Then the "Handler error:" line names the request's method, its path, and the calling app
@@ -1189,7 +1160,6 @@ Scenario Outline: [CLOUD-RUN-078] A member finds nothing on an app's own address
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 on a name that no app owns, and on deeper names"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the public sites > answer 404 on an own address, since a site's page must not run in an app's origin"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > finds nothing on the own address but the app's own pages (CLOUD-RUN-078, CLOUD-RUN-079)"
-  # Result: passing since 2026-12-10 (unit, ff102ca6)
   # Note: An own address serves the app's pages, its build files, its data paths, and the sign-in routes. Public links and public sites open on the cloud's main address only, because a site's page must not run script in an app's origin. CLOUD-RUN-080 covers a signed file link on an own address.
   Given the cloud answers on "cloud.example.com", "dice" has its own address, and no app "chess" is installed
   When a member opens "<address>"
@@ -1209,7 +1179,6 @@ Scenario: [CLOUD-RUN-080] A member who opens a signed file link on an app's own 
   # Intent: confirmed
   # Suboptimal: Every other unknown path on an own address shows "not found" (CLOUD-RUN-078). CloudFront checks a signed link's signature before the edge's own rules run, so this path answers "access denied" instead. Revisit if the different wording confuses members.
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > refuses a signed file link on the own address with access denied (CLOUD-RUN-080)"
-  # Result: passing since 2026-12-12 (aws-custom-domain, 11f02027)
   Given the cloud answers on "cloud.example.com", and "dice" has its own address
   And a member holds a signed link to a photo on "https://cloud.example.com/common-data/<link>"
   When the member opens the same link on "https://dice.cloud.example.com/common-data/<link>"
@@ -1223,7 +1192,6 @@ Scenario: [CLOUD-RUN-079] An app developer gets a hashed build file from the edg
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the build-file behaviors (CLOUD-RUN-079) > serve an own-address app's files on its own address"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the build-file behaviors (CLOUD-RUN-079) > answer 404 for another app's files on an own address"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test checks the edge cache's `x-cache` header on an own address.
   Given a cloud operator installed an app developer's app on its own address, and its page names a script under "_immutable/"
   And the script was loaded once through the app's own address
@@ -1268,7 +1236,7 @@ Scenario: [CLOUD-RUN-064] A cloud operator finds the signing key's parameter rew
 ```gherkin
 @cloud
 Scenario: [CLOUD-RUN-065] A cloud operator whose signing parameter is damaged finds file links failing and the reason in the log
-  # Intent: unclear Q15
+  # Intent: unclear
   # Note: Every other use of the parameter fails the same way: OAuth discovery for outside clients and every job run, which records "The dispatcher failed: CloudFront signing parameter is malformed". A redeploy writes the parameter again (CLOUD-RUN-064). A deleted parameter fails with AWS's own not-found error instead.
   Given a cloud operator hand-edited "/<prefix>/app-creds/_cloudfront-signing" so that its value lacks the private key
   And members report that Photos in the cloud shows no images

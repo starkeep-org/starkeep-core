@@ -124,7 +124,7 @@ Scenario: [RESIDENCY-009] A member views a photo whose pixel size no app has rep
 ```gherkin
 @local @mobile
 Scenario: [RESIDENCY-142] A member views a photo that still awaits the library's quality threshold only with a network connection
-  # Intent: unclear Q31
+  # Intent: unclear
   Given a member's library holds a 3 MB photo of 2000 pixels that no device has yet judged against the library's quality threshold
   And the member's device keeps photo stand-ins up to 2560 pixels
   And the member's device finished syncing
@@ -147,7 +147,7 @@ Scenario: [RESIDENCY-010] A member sees a photo listed with its previews on a de
 ```gherkin
 @local @mobile
 Scenario: [RESIDENCY-011] A member keeps a photo marked to stay out of the cloud on the computer that holds it
-  # Intent: unclear Q32
+  # Intent: unclear
   # Note: The cloud's refusal of the bytes belongs to uploads-and-file-bytes.md. No app and no page can set the platform's mark today, because only the platform writes into its own label namespace.
   Given a photo on a member's computer carries the platform's mark that keeps its bytes out of the cloud
   And the member's computer finished syncing
@@ -202,11 +202,8 @@ Scenario: [RESIDENCY-144] A local operator finds an original that a member opene
 ```gherkin
 @local
 Scenario: [RESIDENCY-145] A local operator finds a video's original left out of the originals here once an app made its canonical stand-in from it
-  # Intent: unclear Q66
+  # Intent: unclear
   # Test: apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › "a desktop at its default ceilings > leaves a video's original out of the originals here once an app made its canonical stand-in from it (RESIDENCY-145)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-206
-  # Fails with: apps/local-data-server/__tests__/integration/stand-ins-residency.test.ts › "a desktop at its default ceilings > leaves a video's original out of the originals here once an app made its canonical stand-in from it (RESIDENCY-145)": bytes of video originals here: expected 2097152 to be +0 // Object.is equality
-  # Defect: STA-206. The app's read keeps the original on the computer, so the Storage page counts it among the originals here until the local operator frees the space.
   # Coverage: partial. The test reads the number behind the Storage page, not the page.
   Given the computer listed a video whose original sat only in the cloud
   And nobody changed the computer's ceilings, and "Keep originals here" is off
@@ -449,9 +446,6 @@ Scenario: [RESIDENCY-036] A local operator keeps an original that has no canonic
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/stand-in-residency.test.ts › "a residency manager > freeUpSpace > keeps a 6000-pixel original with no canonical stand-in although the cloud holds a verified copy, and names that reason (RESIDENCY-036)"
   # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > counts an original with no canonical stand-in among the files kept, without saying the cloud could not be shown to hold it (RESIDENCY-036)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-189
-  # Fails with: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > counts an original with no canonical stand-in among the files kept, without saying the cloud could not be shown to hold it (RESIDENCY-036)": expected 'Freed 0 B from 0 file(s) of 8 MiB eligible. Kept 1 that the cloud could not yet be shown to hold.' not to match /cloud could not/i
-  # Defect: STA-189. The original stays on the computer, and the data server names the missing canonical stand-in as the reason, but the report says "Kept 1 that the cloud could not yet be shown to hold." although the cloud holds a verified copy.
   # Coverage: partial. The page test answers "Free up space" with the refusal that the residency test shows, not with a running data server.
   Given the computer holds a 6000-pixel original that no app has made a canonical stand-in for
   And the cloud holds a verified copy of the original

@@ -1,10 +1,10 @@
 # Behaviour scenarios
 
-Standard version: 3
+Standard version: 4
 
 The files in this folder specify Starkeep's intended behaviour as Gherkin scenarios, written from the user's point of view. Code and tests implement the scenarios. Other Starkeep repositories that keep a `scenarios/` folder link here instead of restating the rules.
 
-This README has two parts. The project part lists this project's files, actors, tags, test tiers, review kinds, project lines and tooling. Section "The standard" holds the common rules of the `write-scenarios` standard. Edit only the project part. A new version of the standard replaces section "The standard" whole and changes the version line above.
+This README has two parts. The project part lists this project's files, actors, tags, test tiers, project lines, defect record and tooling. Section "The standard" holds the common rules of the `write-scenarios` standard. Edit only the project part. A new version of the standard replaces section "The standard" whole and changes the version line above.
 
 ## Files
 
@@ -79,14 +79,6 @@ Rules for Starkeep's actors:
 | `aws-custom-domain`     | `pnpm test:aws:custom-domain`, the live custom-domain suite                      |
 | `browser`               | `pnpm turbo run test:browser`, the suites that run in real browsers              |
 
-## Review kinds
-
-| Kind    | Meaning                                                                           |
-| ------- | --------------------------------------------------------------------------------- |
-| `owner` | The developer-operator confirmed that the scenario states the intended behaviour. |
-
-The developer-operator is the person who directs the agents that write scenarios and code, and who owns Starkeep's intended behaviour.
-
 ## Project lines
 
 | Line | Meaning |
@@ -96,35 +88,19 @@ Starkeep adds no project lines.
 
 ## Defects
 
-STA issues in the project's issue tracker, with IDs such as `STA-143`.
+Issues in the project's Linear ticket tracker, with IDs of the form `STA-<n>`, such as `STA-143`.
 
 ## Tooling
 
 - Check: `pnpm check:scenarios` runs `scripts/check-scenarios.mjs`, a copy of the `write-scenarios` checker, with `--questions --feature-questions pipeline`, so a branch may cite an open question that still lives in `pipeline/<feature>/owner-questions.md`. `pnpm check:scenarios:strict` drops `--feature-questions`; CI runs it on main, and the merge gate runs it before a PR is marked ready. The copy's second line names the amkoller/skills commit that the copy came from. A change to the standard replaces the copy.
-- Marks: `pnpm scenario-marks <tier>` runs the tier with JSON reports and rewrites the result lines. `--filter <package>` runs one package's tests, `--workers <n>` limits Vitest's workers (default `VITEST_MAX_WORKERS`), and arguments after `--` go to the test runner, such as `-t "<pattern>"` or test files. The tool keeps every cited test's latest state in `test-states.json` and logs each run in `run-log.md`, with the command that ran; a cloud tier's row starts with the stack prefix, the region and the teardown mode. A failing mark names the failing tests by their position among the scenario's `# Test:` lines.
-- `pnpm scenario-marks <tier> --reports <file>... --command "<command>"` reads saved reports instead, and logs the command that wrote them. The tool's own reports need no `--command`, because the tool records the commit and the command when its run starts. The tool refuses a `HEAD` newer than the reports unless `--commit <sha>` names the commit that ran.
-- A rebase gives a branch's commits new IDs, so a mark or a stored test state that the branch wrote before its rebase names a commit the branch no longer holds. A run rewrites such a mark to the run's date, tier and commit, even when the state did not change, but only when three conditions hold: the mark differs from the branch's merge base with `main`, its commit is not an ancestor of the run's commit, and the run reported every test the scenario cites. A stored test state follows the same rule for the test the run reported. Marks inherited from `main` keep their commit, even one that a rebase merge copied, and so do marks that need another tier's tests. The tool takes the merge base with the local `main` and with every remote's `main`, and uses the newest, the one that descends from all others. A remote's `main` that shares no history with the branch, or that names no commit, adds no merge base. When no merge base resolves, as in a shallow clone, or when two merge bases diverge, the run rewrites no mark.
-- A cited test that carries the expected-failure marker (`it.fails` in Vitest, `test.fail()` in Playwright) and fails gets the mark `failing since <date> (<tier>, <commit>): fails as expected, <defect ID>`. The defect comes from the scenario's first `# Defect:` line; without one, the mark says that the scenario names no defect. Vitest reports such a test as passed with no flag, so the tool adds `scripts/vitest-marker-reporter.mjs` to its runs, which writes the marker into the report. For the report of a hand run, the tool reads the marker from the test file's source, at the reported location or else from a `.fails(` call that takes the test's title as a string literal. It cannot see a marker in another file that defines the test, such as `e2e-aws/src/journey.ts`, so run such a tier through the tool. An expected failure that passes fails the run, and its scenario gets a plain failing mark, so a fixed defect shows. A failure that no marker expects outranks an expected failure in the scenario's mark.
-- The marks tool lists every `# Test:` line whose file ran but whose test reported no result. Such a line names a renamed or removed test; correct it in the same change. The lines that the branch added or changed since its merge base with `main` come first, under their own heading, and fail the run with status 1. Each gets the runner's name for a test in the same file whose name differs only in the separator between group names, such as `›` for `>`. Lines inherited from `main` follow under a second heading and leave the status alone. The tool finds the merge base as it does for rebased marks; when none resolves, it says so and counts every line as inherited. Under a test-name pattern, such as `-t` or `--grep`, a line of the branch counts only when the pattern matches its names joined with spaces.
-- The tool's exit status and its last line give the run's verdict. Status 0 follows a conclusive run with only expected results. Status 1 follows a conclusive run with a failing test, a marked test that passed, a runner exit of 1 with no failing test, a test file that failed to load or failed after its tests ran, or a test line of the branch without a result. Status 2 means the tool stopped before any test ran, because it refused its arguments or the browser tier's build failed. Status 3 follows an inconclusive run. Status 130 or 143 means SIGINT or SIGTERM stopped the tool. `--dry-run` keeps the status, and `--inconclusive` exits 0.
-- A run is inconclusive when the run or one of its parts writes no report or a report the tool cannot read, when its command exits above 1, when a signal stops a test worker or a part, or when a Vitest run stops before its end. pnpm turns a runner's death by a signal into exit 1, so `scripts/vitest-marker-reporter.mjs` writes a status file beside each Vitest report, with the run's end and every signal that stopped a worker. Playwright marks an interrupted test, and names the signal when a worker dies. A Vitest run that `--bail` ends after a failing test is conclusive. The tool logs an inconclusive run with its cause and changes no mark, not even for the parts that reported.
-- Ctrl-C or SIGTERM stops the tool's runner. The tool passes the signal to every process it started, kills the ones left after 10 seconds, logs the run as stopped, and changes no mark.
-- A cited test file that fails before any of its tests runs, such as a file that imports a missing module, gets one line with its error. The tool lists none of the file's test lines as lines without a result, and its scenarios keep their marks.
-- `pnpm scenario-marks <tier> --markers-off [--filter <package>] [-- <test files>]` runs the tier with the expected-failure markers turned off and compares each known failure with the `# Fails with:` lines of the scenarios that cite it. A known failure is a test that carries a marker, or a cited test whose stored state is an expected failure. Each known failure gets one outcome per citing scenario: `same`, `different` with both failures, `timed out`, `failing in setup` with the setup step's failure, `passing`, or `not recorded` with a ready `# Fails with:` line. A timeout or a setup failure never reads as `same`. A failing test without a marker reads as an unexpected failure. The run exits 0 only when every known failure reads `same` and no other test fails.
-- The run without markers matches a recorded failure after it removes ANSI codes and stack frames and collapses white space. Each `…` in the recorded failure, and a trailing `...`, stands for any text, and the recorded parts must occur in order anywhere in the actual failure.
-- For Vitest, the run without markers adds `scripts/vitest-markers-off-reporter.mjs`, which appends `scripts/vitest-markers-off-setup.mjs` to every project's setup files, so no file changes. Playwright keeps `test.fail()` on, because its report keeps the real error and the attempt's status. The run writes its reports as `<tier>-markers-off.json`, writes no run record, no mark, no test state and no scenario file, and logs one row `no: markers off, no mark changed`. It refuses a cloud tier, saved reports, `--inconclusive` and a test-name pattern such as `-t` or `--grep`, before any test runs.
-- After a run that a person judges inconclusive, discard the tool's changes and log the run with `pnpm scenario-marks <tier> --inconclusive "<reason>"`. The row names the commit and the command of the tool's last run of the tier; after a run by hand, add `--command` and `--commit`.
-- The tool passes Playwright no `--reporter` option, because the option replaces the config's reporters, such as the example app's cloud finish step. The tool names the report file in `PLAYWRIGHT_JSON_OUTPUT_FILE` instead, and every Playwright config adds the `json` reporter while that variable is set. A run whose config lacks the reporter writes no report, and the run is inconclusive.
-- The `browser` tier runs each Vitest and Playwright part of every `test:browser` script, and its row names `STARKEEP_BROWSERS` whenever the variable is set. After `--`, `-t "<pattern>"` reaches Playwright parts as `--grep`. Other options reach a part only when the tool lists them for the part's runner, such as `--project`, and the tool refuses the rest. The browser suites rerun unit tests under the same names, and `test-states.json` keeps one state per test, so the `browser` and `unit` tiers overwrite each other's state for those tests. STA-330 tracks keeping browser-only failures.
-- Merges: `.gitattributes` merges `run-log.md` by union and sends `test-states.json` and the area files through the marks tool's merge driver. The driver resolves conflicts in test states and `# Result:` lines, keeping the failing state whenever the two sides' states differ, and leaves every other conflict to a person. A merge can therefore leave a failing mark while every cited test passes in the merged `test-states.json`, until the next run of the tier rewrites the mark. `pnpm scenario-marks install-merge-driver` registers the driver once per clone.
 
 ## Development rule
 
-A behaviour change starts here.
+A behaviour change starts here. The developer-operator is the person who directs the agents that write scenarios and code, and who owns Starkeep's intended behaviour.
 
 1. Write or update the scenarios that own the behaviour before writing code.
 2. The author, typically an AI agent, judges each scenario's intent by section "Intent rubric". The developer-operator decides every unclear scenario before any code gets written, so no `# Intent: unclear` line remains on the scenarios the change implements.
-3. The implementing pull request adds tests for every added or changed scenario, cites them on `# Test:` lines, and runs the marks tool for each tier the tests belong to. A scenario whose tests leave a `Then` clause, an environment or a step unasserted carries a `# Coverage: partial.` line.
+3. The implementing pull request adds tests for every added or changed scenario, cites them on `# Test:` lines, and runs each tier the tests belong to. A scenario whose tests leave a `Then` clause, an environment or a step unasserted carries a `# Coverage: partial.` line.
 
 ## Links and notes
 
@@ -137,7 +113,7 @@ A behaviour change starts here.
 
 1. Intended behaviour otherwise lives only in code, tests and design notes, and nobody sees where those sources disagree.
 2. Readers cannot tell which behaviours are settled, which wait for a decision, and which are accepted for now but meant to change.
-3. Readers cannot tell which tests decide a scenario and what those tests showed on their latest run.
+3. Readers cannot tell which tests decide a scenario and whether those tests are expected to pass today.
 4. Agents and people write the same facts in different syntaxes, so tools and reviewers miss them.
 
 ### Scenario shape
@@ -148,11 +124,8 @@ Area files hold the scenarios in fenced `gherkin` blocks under `##` or `###` hea
 @cloud @mobile
 Scenario: [SYNC-14] An album renamed offline shows the new name on the laptop after the phone reconnects
   # Intent: confirmed
-  # Reviewed: owner, 2026-11-20
   # Suboptimal: The laptop waits a full sync cycle; a push would show the change at once.
   # Test: packages/sync/__tests__/offline.test.ts › "a rename made offline reaches the other device"
-  # Result: passing since 2026-11-18 (unit, a1b2c3d)
-  # Defect: D12. Cover photos stay on the old album name until the next restart.
   # Coverage: partial. No end-to-end test drives the phone-to-laptop path.
   # Note: Free-form context.
   Given a member has Photos open on a laptop and on a phone
@@ -176,56 +149,42 @@ Tags mark categories without values, such as environments. The project part's ta
 
 Metadata lines are comment lines between the `Scenario:` line and the first step. They appear in the order of this table. Each line is optional unless the table marks it required. Lines marked repeatable may appear several times.
 
-| Line                                                                                    | Meaning                                                                                                                                                                               |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `# Intent: confirmed` or `# Intent: unclear <question IDs>`                             | Required. Whether the intended behaviour is settled. An unclear line names one or more open questions, separated by commas.                                                           |
-| `# Reviewed: <kind>, <date>`                                                            | Repeatable. A review the scenario passed. The project part's review kinds table lists the kinds. Only with `confirmed`.                                                               |
-| `# Suboptimal: <what to revisit>`                                                       | Behaviour accepted for now and meant to change. Only with `confirmed`.                                                                                                                |
-| `# Review: <what to review>`                                                            | Repeatable, one item per line. Someone wants to look at the behaviour, code or tests again, with no recorded defect and no doubt about intent, such as a suspicion from code reading. |
-| `# Out of scope: <date>. <reason>`                                                      | The owner left the behaviour out of scope. The tests stay. Gates ignore the scenario.                                                                                                 |
-| `# Test: <repository path> › "<full test name>"`                                        | Repeatable. A test that decides the scenario. Several tests decide the scenario together.                                                                                             |
-| `# Result: <mark>`                                                                      | Required once the scenario has a test line. Also states `no test yet`.                                                                                                                |
-| `# Fails with: <test>: <failure>`                                                       | Repeatable. The failure that the unmarked run of known failures recorded.                                                                                                             |
-| `# Defect: <defect ID>` or `# Defect: <defect ID>. <what the actor gets today instead>` | Repeatable. A defect that a test or a recorded run showed keeps the product from the scenario's outcome, in all rows or in the rows the text names.                                   |
-| `# Coverage: partial. <what no test asserts>`                                           | The tests leave some `Then` clause, environment or step unasserted. An absent coverage line means the tests assert every `Then` clause.                                               |
-| `# Note: <context>`                                                                     | Repeatable. Anything else.                                                                                                                                                            |
-| Project lines                                                                           | Lines the project part defines. Project lines come last.                                                                                                                              |
+| Line                                             | Meaning                                                                                                                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `# Intent: confirmed` or `# Intent: unclear`     | Required. Whether the intended behaviour is settled. An unclear scenario's open question names the scenario.                                                                          |
+| `# Suboptimal: <what to revisit>`                | Behaviour accepted for now and meant to change. Only with `confirmed`.                                                                                                                |
+| `# Review: <what to review>`                     | Repeatable, one item per line. Someone wants to look at the behaviour, code or tests again, with no recorded defect and no doubt about intent, such as a suspicion from code reading. |
+| `# Out of scope: <date>. <reason>`               | The owner left the behaviour out of scope. The tests stay. Gates ignore the scenario.                                                                                                 |
+| `# Test: <repository path> › "<full test name>"` | Repeatable. A test that decides the scenario. Several tests decide the scenario together.                                                                                             |
+| `# Coverage: partial. <what no test asserts>`    | The tests leave some `Then` clause, environment or step unasserted. An absent coverage line means the tests assert every `Then` clause.                                               |
+| `# Note: <context>`                              | Repeatable. Anything else.                                                                                                                                                            |
+| Project lines                                    | Lines the project part defines. Project lines come last.                                                                                                                              |
 
 Rules for metadata lines:
 
 - A date has the form `YYYY-MM-DD`.
 - A test line cites a path from the repository root and the full test name, including the names of enclosing groups, joined as the test runner reports them: with `›`, as Jest does, or with `>`, as Vitest does.
-- A cited test has a fixed name. No listing or marks tool can match a test line to a name that the runner fills in from parameters, as in a table-driven test. A table of cases runs inside one test that loops over the cases. A shared suite that runs once per subject, such as once per storage backend, takes a literal title from each caller.
-- An edit to a scenario's title or steps removes the scenario's `# Reviewed:` lines, because each review covered the old wording. An edit to metadata lines keeps them.
-- An unclear question ID resolves in `questions.md`. While a change is still unmerged, an ID may resolve in a question list outside the repository, such as a feature pipeline's owner review. A merged scenario cites only questions in `questions.md`.
-- A `# Defect:` line names one defect. A defect enters `defects.md` or the ticket tracker only after an observed failure, from a test or a recorded run, and every scenario the defect affects then names the defect. A suspicion from code reading goes on a `# Review:` line until a test or a run shows the failure. A `fails as expected, <defect ID>` mark needs a `# Defect:` line that names the same defect.
-- When a fix removes a defect from `defects.md`, the same change removes the defect's `# Defect:` lines.
+- A cited test has a fixed name. No tool can match a test line to a name that the runner fills in from parameters, as in a table-driven test. A table of cases runs inside one test that loops over the cases. A shared suite that runs once per subject, such as once per storage backend, takes a literal title from each caller.
+- A metadata line names no question ID and no defect ID. A metadata line may name a scenario ID, a ticket ID, or an ID of the project's system constraints document.
+- An owner's confirmation of a scenario's wording lives in the answered question that names the scenario, or in the feature's review file. The scenario keeps `# Intent: confirmed`.
+- A defect enters the defect record only after an observed failure, from a test or a recorded run. A suspicion from code reading goes on a `# Review:` line until a test or a run shows the failure.
 - Metadata lines never appear above the `Scenario:` line or between steps.
 
-### Result marks
+### Tests and known failures
 
-| Mark                                                                      | Meaning                                                                             |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `passing since <date> (<tier>, <commit>)`                                 | Every cited test passed in its latest conclusive run.                               |
-| `failing since <date> (<tier>, <commit>): fails as expected, <defect ID>` | A cited test fails because of a known defect, and runs as an expected failure.      |
-| `failing since <date> (<tier>, <commit>): <reason>`                       | A cited test fails, and no known defect explains the failure.                       |
-| `not run yet`                                                             | The scenario has tests, and no conclusive run covered them since they last changed. |
-| `no test yet`                                                             | No test decides the scenario yet. The scenario has no test lines.                   |
+The cited tests and their expected-failure markers state whether the code delivers a scenario's behaviour:
 
-The date and commit name the run that first showed the current state. The tier names the tier of that run, from the project part's test tiers table. A defect ID is `D<n>` from `defects.md`, or a ticket ID when the project part names a tracker.
+- A cited test without the project's expected-failure marker, such as `test.failing` of Jest, `test.fails` of Vitest or `test.fail()` of Playwright, is expected to pass on the main branch.
+- A cited test under the marker is expected to fail today. A comment directly above the marker, or on its line, states the defect in plain words or names the bug's ticket ID, never a defect ID of the defect record. The checker's `--known-reds` option reports a marker that no comment explains, and `--fails-today` lists each scenario that cites a test under the marker, with the comment. Both options read the markers of JavaScript and TypeScript files only. A test in another language, such as one under Python's `unittest.expectedFailure`, states its expectation in its own file, and the checker reports nothing about it.
+- A scenario without a `# Test:` line has no test. No line says so.
 
-Rules for marks:
+A fix that turns a known failure's test green removes the marker in the same change, and the scenario leaves the list of `--fails-today`. A test run changes no scenario file. Every run, conclusive or not, gets an entry in the project's run log.
 
-- A run writes a new mark only when the scenario's state changes. A run that shows the same state leaves the mark, with its date and commit, as it stands.
-- An inconclusive run changes no mark. A run is inconclusive when a test times out under load, the environment fails, or the run stops early.
-- An edit that changes a test line, or changes what a cited test asserts, resets the mark to `not run yet`.
-- A test that fails because of a known defect runs as an expected failure, and a comment in the test names the defect. A separate run with the expected-failure markers turned off writes each actual failure on a `# Fails with:` line, so readers see whether the failure still matches the defect.
-- The project's marks tool writes the marks after every run, when the project part names a tool. Without a tool, whoever runs the tests writes the marks by these rules. Authors write `not run yet` and `no test yet` by hand.
-- Every run, conclusive or not, gets an entry at the end of `run-log.md`, when the project records marks. Nobody edits, reorders or deletes an earlier entry, because git merges the file with the `union` driver.
+A live check that only a run after the merge can show is a row of the feature's test plan that names the scenario and the issue that tracks the check. Whoever runs the check writes the outcome on the issue, and a failed check files a defect.
 
 ### Scenario outlines
 
-A `Scenario Outline` carries one ID, one intent line and one result mark for all its rows. A failing mark names the failing rows in its reason.
+A `Scenario Outline` carries one ID and one intent line for all its rows.
 
 ### Removed scenarios
 
@@ -246,7 +205,7 @@ A scenario whose behaviour no longer applies, or has no outcome for any actor, g
 
 ### Intended behaviour
 
-Scenarios are normative. Every scenario states what the product should do, never what the code does. Intent and implementation are separate concerns: the intent line records whether the intended behaviour is settled, and the result line records whether the code delivers it.
+Scenarios are normative. Every scenario states what the product should do, never what the code does. Intent and implementation are separate concerns: the intent line records whether the intended behaviour is settled, and the cited tests and their expected-failure markers record whether the code delivers it.
 
 - When code, tests and design notes agree, the scenario states that behaviour.
 - When the code contradicts clear intent, the scenario states the intended behaviour. The gap becomes a failing test and a defect.
@@ -270,15 +229,21 @@ An implementation gap, a bug, a missing test or a failing test never makes a sce
 
 ### Files in the scenario folder
 
-| File           | Content                                                                                                                                                                                                                                |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `README.md`    | This README: the project part and the standard                                                                                                                                                                                         |
-| `<area>.md`    | The scenarios of one area                                                                                                                                                                                                              |
-| `questions.md` | Open questions with their scenario IDs and the recommended answer, then answered questions with the answer and its date. The owner review document, outside the repository, holds each question's context, options and full scenarios. |
-| `defects.md`   | Current defects with their scenarios, unless the project part names a ticket tracker. The scenarios name their defects on `# Defect:` lines.                                                                                           |
-| `run-log.md`   | Every test run, conclusive or not, when the project records marks                                                                                                                                                                      |
+| File        | Content                                        |
+| ----------- | ---------------------------------------------- |
+| `README.md` | This README: the project part and the standard |
+| `<area>.md` | The scenarios of one area                      |
 
-Each question in `questions.md` has a heading `### <ID>. <question>` under `## Open` or `## Answered`. Each defect in `defects.md` has a heading `### <ID>. <title>`, a `Scenarios:` line, and an `Observed:` line that names the failing test or the recorded run that showed the failure. With `--defects`, the checker reports a defect entry without an `Observed:` line, and a reviewer checks that the line names a real failing test or recorded run.
+A repository with a companion pointer line keeps its question record, its defect record and its run log in its folder of the companion repository. A repository without a pointer line keeps them in the scenario folder:
+
+| File                  | Content                                                                                                                                                                                                                                |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `questions.md`        | Open questions with their scenario IDs and the recommended answer, then answered questions with the answer and its date. The owner review document, outside the repository, holds each question's context, options and full scenarios. |
+| `defects.md`          | Current defects with their scenarios, unless the project part names a ticket tracker                                                                                                                                                   |
+| `run-log/<branch>.md` | Every test run of one branch, conclusive or not. `run-log/README.md` holds the format.                                                                                                                                                 |
+| `run-log.md`          | The run log of a project without `run-log/`, or the archive from before the folder                                                                                                                                                     |
+
+Each question in `questions.md` has a heading `### <ID>. <question>` under `## Open` or `## Answered`, and names each of its scenarios on a `Scenarios:` line. A new or answered question goes directly after the section's last question about the same area file, the file of the first scenario it names, or to the end of the section when the area has none. Each defect in `defects.md` has a heading `### <ID>. <title>`, a `Scenarios:` line, and an `Observed:` line that names the failing test or the recorded run that showed the failure. A reviewer checks that the `Observed:` line names a real failing test or recorded run.
 
 ### Checker
 
@@ -286,10 +251,10 @@ The `write-scenarios` skill's checker validates every area file in the folder:
 
 - the README's version line and its tables
 - ID form, uniqueness across the folder, and each prefix's owning file
-- the required lines, the line order, and the syntax of every line and mark
-- tags, tiers, review kinds and project lines against the project part
+- the required lines, the line order, and the syntax of every line
+- that no line of an older version of the standard remains, with the place of its fact in the message
+- tags and project lines against the project part
 - that every cited test file exists, and that a JavaScript or TypeScript test file holds every part of the cited test name
+- that no fence with an info string opens inside an open Gherkin block
 
-- that every `fails as expected` mark names a defect that a `# Defect:` line of the scenario names
-
-With `--questions`, the checker also requires every unclear scenario to cite an open question in `questions.md`. With `--defects`, the checker also requires every `# Defect:` line to name a defect in `defects.md`, and every defect entry to hold an `Observed:` line. With `--fixed-names`, the checker also reports a cited name that matches only a title that parameters fill in.
+With `--questions [<file>]`, the checker also requires every unclear scenario to have an open question that names it, and every open question to name only scenarios that the folder holds. With `--defects [<file>]`, the checker also requires every defect entry to hold an `Observed:` line and to name only scenarios that the folder holds. Each option reads the file that it names, or by default the file of that name in the scenario folder. With `--known-reds`, the checker reports an expected-failure marker that no comment explains, and with `--fails-today`, the checker lists the scenarios whose cited tests carry the marker. With `--fixed-names`, the checker also reports a cited name that matches only a title that parameters fill in.

@@ -141,7 +141,6 @@ Scenario: [APP-LIFE-010] A local operator who empties the folder list sees no ap
 Scenario: [APP-LIFE-213] A local operator who adds a discovery folder from the terminal sees the apps it contributed and why any folder in it was skipped
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "discovery folders > adds a folder and shows its apps and the skipped subfolder (APP-LIFE-213)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. No test checks admin-web's cards.
   # Note: The skip reasons match the ones Discover apps shows (APP-LIFE-004).
   Given "~/starkeep-apps" holds the apps "dice" and "notes" and a subfolder whose manifest fails validation
@@ -157,7 +156,6 @@ Scenario: [APP-LIFE-214] A local operator lists and removes discovery folders fr
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "discovery folders > lists the folders with their apps (APP-LIFE-214)"
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "with the data server stopped > removes a discovery folder (APP-LIFE-214)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. No test checks Discover apps in admin-web.
   Given "~/starkeep-apps" is a discovery folder
   When the local operator runs "starkeep source list"
@@ -172,7 +170,6 @@ Scenario: [APP-LIFE-214] A local operator lists and removes discovery folders fr
 Scenario Outline: [APP-LIFE-215] A local operator who names a folder that discovery cannot use is told why
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "discovery folders > refuses a path that is not a folder, or a folder it does not list (APP-LIFE-215)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   When the local operator runs "starkeep source <verb> <folder>"
   Then the output says "<message>"
   And the discovery folders stay as they were
@@ -188,7 +185,6 @@ Scenario Outline: [APP-LIFE-215] A local operator who names a folder that discov
 Scenario: [APP-LIFE-216] A local operator with no discovery folders is told how to add one
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "discovery folders > says how to add a folder when there is none, and the list says there are no apps (APP-LIFE-216, APP-LIFE-229)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the configuration lists no discovery folders
   When the local operator runs "starkeep source list"
   Then the output says "No discovery folders. Add one with `starkeep source add <dir>`."
@@ -254,10 +250,6 @@ Scenario Outline: [APP-LIFE-015] A local operator sees each file category an app
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/pinned-app-card.test.tsx › "the consent dialog at a local Install > lists each category with its files and metadata access, and its formats in the manifest's order (APP-LIFE-015)"
   # Test: apps/local-data-server/__tests__/integration/access-control.test.ts › "metadata writes > a readwrite grant writes metadata in its category without asking for metadataWrite (APP-LIFE-015)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-159
-  # Fails with: apps/admin-web/__tests__/pinned-app-card.test.tsx › "the consent dialog at a local Install > lists each category with its files and metadata access, and its formats in the manifest's order (APP-LIFE-015)": expected [ 'image/png image/jpeg image/avif readwrite: Images [files: read + write, metadata: read] formats in order', …, 'example/note readwrite: Example files [files: read + write, metadata: read] formats in order' ] to deeply equal [ '… [files: read + write, metadata: read + write] …', …, '… [files: read + write, metadata: read + write] …' ]
-  # Fails with: apps/local-data-server/__tests__/integration/access-control.test.ts › "metadata writes > a readwrite grant writes metadata in its category without asking for metadataWrite (APP-LIFE-015)": expected '{"error":"AccessDenied","detail":"app \"readwrite-no-metadata-flag\" has no metadataWrite grant on category \"image\""}' not to contain 'AccessDenied'
-  # Defect: STA-159. For a readwrite category whose manifest leaves out metadataWrite, the consent dialog shows "metadata: read", and the local data server refuses the app's metadata writes with "AccessDenied: app … has no metadataWrite grant on category".
   # Note: Readwrite access includes metadata write in every environment. A manifest asks for metadata write separately only with read access.
   Given an app's manifest grants <types> with <access> access<metadata>
   When the local operator clicks Install on the app's card
@@ -304,7 +296,6 @@ Scenario Outline: [APP-LIFE-297] A cloud operator sees that an offline-ready app
   # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words > for an offline copy on the own address"
   # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words > for an offline copy on the shared address"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "the offline copy's consent (APP-LIFE-297, APP-LIFE-311) > prints them for a local and cloud install, which asks once for both"
-  # Result: passing since 2026-12-10 (integration, a141aa05)
   # Note: "starkeep install <app> --cloud" prints the same lines under "Offline copy:" (APP-LIFE-122). A local install shows no offline lines until a page on a member's computer keeps a copy (APP-DEV-139). The shared-address sentence stays cloud-only, because each app on a member's computer has its own origin.
   Given an app's manifest asks for an offline copy
   And <address>
@@ -388,7 +379,6 @@ Scenario Outline: [APP-LIFE-189] A cloud operator sees which content an app's pu
 Scenario: [APP-LIFE-019] A local operator's consent dialog leaves out an app's background jobs, because only a cloud install runs them
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the local install's dialog > shows no public website, background jobs or offline copy"
-  # Result: passing since 2026-12-09 (unit, 3a919e44)
   # Note: What a job does belongs to app-data.md. The cloud install asks about the jobs (APP-LIFE-190, APP-LIFE-311).
   Given an app's manifest declares a read job "digest" and a read-and-write job "tidy"
   When the local operator opens its consent dialog for a local install
@@ -827,7 +817,6 @@ Scenario Outline: [APP-LIFE-045] A local operator cannot install from the termin
 Scenario: [APP-LIFE-217] A local operator who installs from the terminal is offered to start the app, or starts it with --start
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > shows the consent words, asks to start the app, and starts it (APP-LIFE-217)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. No test runs "--start".
   Given the local data server is running and "dice" is not running
   When the local operator runs "starkeep install dice --local" in a terminal and approves the consent
@@ -842,7 +831,6 @@ Scenario: [APP-LIFE-217] A local operator who installs from the terminal is offe
 Scenario: [APP-LIFE-218] A local operator who installs an app folder by its path can name the app by its id afterward
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > installs by path, adds the folder to discovery, and starts by id afterward (APP-LIFE-218)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. No test checks admin-web's card.
   Given "~/code/dice" holds an app that no discovery folder reaches
   When the local operator runs "starkeep install ~/code/dice --local --yes"
@@ -856,7 +844,6 @@ Scenario: [APP-LIFE-218] A local operator who installs an app folder by its path
 Scenario: [APP-LIFE-219] A local operator who names an app that discovery does not find is told how to make it findable
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > names how to make an unknown app findable (APP-LIFE-219)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given no discovery folder holds an app with the id "dice"
   When the local operator runs "starkeep install dice --local"
   Then the command says 'No app "dice" in the discovery folders. Add its folder with `starkeep source add <dir>`, or install it by path.'
@@ -868,7 +855,6 @@ Scenario: [APP-LIFE-219] A local operator who names an app that discovery does n
 Scenario: [APP-LIFE-220] A local operator who installs a running app again from the terminal finds it running the new manifest
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > reinstalls a running app and starts it on the new folder (APP-LIFE-220)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" is installed and running on this computer
   And the folder's manifest changed since the install
   When the local operator runs "starkeep install dice --local --yes"
@@ -881,7 +867,6 @@ Scenario: [APP-LIFE-220] A local operator who installs a running app again from 
 Scenario: [APP-LIFE-221] A local operator installs several apps with one command
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > installs several apps, each after its consent words (APP-LIFE-221)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. No test checks admin-web's dashboard.
   Given the discovery folders hold "dice" and "notes"
   When the local operator runs "starkeep install dice notes --local --yes"
@@ -894,7 +879,6 @@ Scenario: [APP-LIFE-221] A local operator installs several apps with one command
 Scenario: [APP-LIFE-268] A local operator whose install of several apps stops at one learns which apps installed
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > names what installed and what did not when a later app fails"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the discovery folders hold "dice", and "notes" cannot install
   When the local operator runs "starkeep install dice notes --local --yes"
   Then the output says why "notes" did not install
@@ -908,7 +892,6 @@ Scenario: [APP-LIFE-268] A local operator whose install of several apps stops at
 Scenario: [APP-LIFE-222] A local operator whose dependency install fails finds the app not installed and the log that says why
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > leaves an app whose dependency install fails uninstalled, and names the log (APP-LIFE-222)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. The test reads the CLI's list, not admin-web's dashboard.
   Given "dice" is not installed on this computer, and its dependency install exits with an error
   When the local operator runs "starkeep install dice --local --yes"
@@ -922,7 +905,6 @@ Scenario: [APP-LIFE-222] A local operator whose dependency install fails finds t
 Scenario: [APP-LIFE-286] A local operator installs an app whose dependency install is refused, and runs that command by hand
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > installs an app whose dependency install is refused, and leaves the command to the person (APP-LIFE-286)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Admin's dialog installs such an app the same way (APP-LIFE-035). With "--start", the install still succeeds, and the start fails while a dependency is missing.
   Given the app "handmade" names the install command "make install", which is off the approved list
   When the local operator runs "starkeep install <folder> --local" and approves
@@ -940,7 +922,6 @@ Scenario: [APP-LIFE-286] A local operator installs an app whose dependency insta
 Scenario: [APP-LIFE-287] A local operator updates a running app whose dependency install is refused, and finds it running again
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "install > updates a running app whose dependency install is refused (APP-LIFE-287)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the app "handmade" runs, its dependencies are installed, and it names the install command "make install"
   When the local operator runs "starkeep update handmade --local"
   Then the output warns that Install did not run `make install`, with the reason and the folder
@@ -952,7 +933,6 @@ Scenario: [APP-LIFE-287] A local operator updates a running app whose dependency
 Scenario: [APP-LIFE-223] A local operator who starts a second operation on an app while one runs is told to wait for it
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "the app lock > refuses a second operation while a live process holds the app (APP-LIFE-223)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. The holder is a stand-in process, not a running install.
   # Note: Admin-web's local install and uninstall take the same lock (APP-LIFE-267).
   Given the local operator's "starkeep install dice --local" is still running in one terminal
@@ -966,7 +946,6 @@ Scenario: [APP-LIFE-223] A local operator who starts a second operation on an ap
 Scenario: [APP-LIFE-267] A local operator who installs or uninstalls in admin-web while a terminal operation runs on the app is told to wait for it
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/app-lock.test.ts › "the app lock in admin-web > answers 409 and names the terminal command that holds the app, on uninstall"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the dashboard's message.
   Given the local operator's "starkeep update dice" is still running in a terminal
   When the local operator uninstalls "dice" from its card in admin-web
@@ -980,7 +959,6 @@ Scenario: [APP-LIFE-267] A local operator who installs or uninstalls in admin-we
 Scenario: [APP-LIFE-224] A local operator whose earlier command died mid-operation is not blocked by it
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "the app lock > takes over a lock whose holder died (APP-LIFE-224)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given a "starkeep install dice --local" run ended without finishing, such as when its terminal was killed
   When the local operator runs "starkeep install dice --local" again
   Then the install runs, with no message about another operation
@@ -992,7 +970,6 @@ Scenario: [APP-LIFE-244] A local operator who names no target for an install or 
   # Intent: confirmed
   # Test: packages/cli/__tests__/main.test.ts › "bad usage exits 2 > install without a target flag (APP-LIFE-244)"
   # Test: packages/cli/__tests__/main.test.ts › "bad usage exits 2 > uninstall without a target flag (APP-LIFE-244)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: "starkeep uninstall dice" says the same with "uninstall".
   When the local operator runs "starkeep install dice" with no target flag
   Then the command says "Name where to install: --local (this computer), --cloud (the cloud, every surface), --web or --mobile. Flags combine."
@@ -1100,7 +1077,6 @@ Scenario: [APP-LIFE-053] A local operator sees an error when the app list fails 
 Scenario: [APP-LIFE-225] A local operator lists from the terminal every app discovery finds and each app's state on this computer
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "list and info > shows each app's id, folder and local state (APP-LIFE-225)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. The stand-in apps keep no data, so no test shows "kept data".
   Given discovery finds "dice", "notes", and "todo"
   And "dice" runs, "notes" is installed and stopped, and "todo" is not installed
@@ -1114,7 +1090,6 @@ Scenario: [APP-LIFE-225] A local operator lists from the terminal every app disc
 Scenario: [APP-LIFE-226] A local operator sees in the list which installed apps' folders changed since their install was approved
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "list and info > marks an installed app whose folder changed since the install (APP-LIFE-226)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. The "(folder missing)" and "(folder invalid)" notes have no test.
   # Note: A folder that lost its manifest shows "(folder missing)", and one whose manifest fails validation shows "(folder invalid)".
   Given "dice" is installed on this computer
@@ -1128,7 +1103,6 @@ Scenario: [APP-LIFE-226] A local operator sees in the list which installed apps'
 Scenario: [APP-LIFE-228] A local operator sees each app's local state as unknown in the list while the data server is stopped
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "with the data server stopped > shows each app's local state as unknown (APP-LIFE-228)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the local data server is stopped
   When the local operator runs "starkeep list"
   Then each app's row shows "unknown" in the LOCAL column
@@ -1139,7 +1113,6 @@ Scenario: [APP-LIFE-228] A local operator sees each app's local state as unknown
 Scenario: [APP-LIFE-229] A local operator with no apps is told how to add a discovery folder
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "discovery folders > says how to add a folder when there is none, and the list says there are no apps (APP-LIFE-216, APP-LIFE-229)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given discovery finds no apps and none is installed
   When the local operator runs "starkeep list"
   Then the output says "No apps. Add a folder with `starkeep source add <dir>`."
@@ -1150,7 +1123,6 @@ Scenario: [APP-LIFE-229] A local operator with no apps is told how to add a disc
 Scenario: [APP-LIFE-230] A local operator reads one app's description, source, state, and consent words from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "list and info > shows one app's description, source, state and consent words (APP-LIFE-230)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" is installed and running on this computer
   When the local operator runs "starkeep info dice"
   Then the output shows the app's name, id, version, and description
@@ -1232,9 +1204,6 @@ Scenario: [APP-LIFE-059] A local operator cannot start a second copy of an app t
 Scenario: [APP-LIFE-060] A local operator cannot start an app whose folder is gone, and learns how to recover
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/integration/daemon-pinned.test.ts › "Start for an installed app > refuses an app whose pinned folder is gone, naming the folder, and says uninstalling keeps its data (APP-LIFE-060)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-160
-  # Fails with: apps/admin-web/__tests__/integration/daemon-pinned.test.ts › "Start for an installed app > refuses an app whose pinned folder is gone, naming the folder, and says uninstalling keeps its data (APP-LIFE-060)": expected '\'gone-app\' cannot start: its source folder <folder>/gone no longer holds a starkeep.manifest.json. Restore the folder to start it. Uninstalling and installing from a new folder deletes the app\'s data on this machine.' not to match /deletes the app's data/
-  # Defect: STA-160. The refusal names the folder and says to restore it, then says "Uninstalling and installing from a new folder deletes the app's data on this machine."
   # Coverage: partial. The test reads the start route's answer; no test drives Start from a stale tab on the dashboard.
   Given the app "dice" is installed
   And the folder it was installed from no longer holds a manifest, and a tab whose status is stale still offers Start
@@ -1260,7 +1229,6 @@ Scenario: [APP-LIFE-227] A local operator who starts an app from the terminal ge
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > stops everything in reverse order and brings the same set back (LDS-107, LDS-105, APP-LIFE-227)"
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > clears the mark when an app stops by name (APP-LIFE-227)"
-  # Result: passing since 2026-12-19 (integration, 9de3a412)
   # Note: Starting several names starts the data server first, then Drive, then the apps by id.
   Given "dice" is installed on this computer
   When the local operator runs "starkeep start dice"
@@ -1276,7 +1244,6 @@ Scenario: [APP-LIFE-227] A local operator who starts an app from the terminal ge
 Scenario: [APP-LIFE-265] A local operator who starts an app that is not installed on this computer is told to install it first
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > refuses to start an app this computer has not installed (APP-LIFE-265)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given discovery finds "dice", and "dice" is not installed on this computer
   When the local operator runs "starkeep start dice"
   Then the output says "dice is not installed on this computer. Run `starkeep install dice --local`."
@@ -1300,13 +1267,9 @@ Scenario: [APP-LIFE-062] A local operator finds an app on the same port, with it
 ```gherkin
 @local
 Scenario: [APP-LIFE-063] A local operator who reinstalls an app finds it on its old port, with its browser storage
-  # Intent: unclear Q65
+  # Intent: unclear
   # Test: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app pinned to its folder the port it had before (APP-LIFE-063)"
   # Test: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app found through the scan the port it had before (APP-LIFE-063)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-161
-  # Fails with: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app pinned to its folder the port it had before (APP-LIFE-063)": expected 20594 to be 20947 // Object.is equality
-  # Fails with: apps/admin-web/__tests__/integration/daemon.test.ts › "a reinstall that the registry reports > gives a reinstalled app found through the scan the port it had before (APP-LIFE-063)": expected 20595 to be 20594 // Object.is equality
-  # Defect: STA-161. A reinstall retires the app's old port for good and starts the app on a new port, so the app's browser storage stays behind at the old origin.
   # Note: Best effort: each app's first port comes from its app id, and the app moves to the next free port when another program or app holds that one.
   Given "dice" ran on a port, and the local operator uninstalled and installed it again
   And no other program or app took that port in the meantime
@@ -1670,7 +1633,6 @@ Scenario: [APP-LIFE-089] A cloud operator sees a pending cloud update only when 
   # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > cannot tell the code for a folder without a fingerprint"
   # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > cannot tell anything when no folder holds a valid manifest for the app"
   # Test: apps/admin-web/__tests__/cloud-apps-list.test.ts › "whether a row is behind its app's folder > reads a dirty folder as current after its deploy, and after the commit that follows"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. The tests check the comparison, and no test opens the dashboard's cloud tile.
   Given "dice" is installed in the cloud
   When the cloud operator opens the dashboard
@@ -1748,7 +1710,6 @@ Scenario: [APP-LIFE-094] A local operator cannot upgrade an app that two folders
 Scenario: [APP-LIFE-277] A local operator who runs update without naming what to update is shown the choices, and nothing changes
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > asks for usage, and changes nothing, when the update names nothing (APP-LIFE-277)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   When the local operator runs "starkeep update"
   Then the output says "Name what to update:" and lists app names, "--apps", "--platform", "--all", and "--bootstrap", each with what it updates
   And no repository moves, and no app or service restarts
@@ -1760,7 +1721,6 @@ Scenario: [APP-LIFE-277] A local operator who runs update without naming what to
 Scenario: [APP-LIFE-235] A local operator who updates from the terminal pulls each installed app's repository and applies the new code
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > pulls, applies, and restarts a running app on the new code (APP-LIFE-235, APP-LIFE-241)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: "--apps" updates every installed app the same way. "--all" starts with the platform, then updates every installed app (LDS-127).
   Given "dice" is installed on this computer from a git repository whose branch is behind its upstream
   When the local operator runs "starkeep update dice"
@@ -1775,7 +1735,6 @@ Scenario: [APP-LIFE-235] A local operator who updates from the terminal pulls ea
 Scenario: [APP-LIFE-236] A local operator whose apps are current is told each is up to date
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > says each repository and app is up to date, and restarts nothing (APP-LIFE-236)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" and "notes" are installed, each repository matches its upstream, and each manifest matches its install
   When the local operator runs "starkeep update dice notes"
   Then the output says "<repository> is up to date with <upstream>." for each repository
@@ -1788,7 +1747,6 @@ Scenario: [APP-LIFE-236] A local operator whose apps are current is told each is
 Scenario: [APP-LIFE-237] A local operator whose app repository holds uncommitted changes keeps them, and no repository changes
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > keeps a repository with uncommitted changes, and moves no repository (APP-LIFE-237)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Untracked files do not refuse the update. Git itself refuses a pull that would overwrite one.
   Given "dice" and "notes" are installed from two repositories, and the "notes" repository holds uncommitted changes to tracked files
   When the local operator runs "starkeep update --apps"
@@ -1802,7 +1760,6 @@ Scenario: [APP-LIFE-237] A local operator whose app repository holds uncommitted
 Scenario: [APP-LIFE-238] A local operator whose branch has diverged from its upstream is told to rebase or merge by hand
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > refuses a branch that diverged from its upstream (APP-LIFE-238)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given the "dice" repository holds a local commit, and its upstream holds a new commit
   When the local operator runs "starkeep update dice"
   Then the output says "<repository> has diverged from <upstream>: 1 local commit(s) and 1 new upstream commit(s). Rebase or merge by hand, then run the update again."
@@ -1814,7 +1771,6 @@ Scenario: [APP-LIFE-238] A local operator whose branch has diverged from its ups
 Scenario: [APP-LIFE-239] A local operator whose app folder is outside git updates the app from the folder as it is
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > updates an app outside git from its folder as it is (APP-LIFE-239)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: "starkeep install dice --local" applies a folder as it is, without a pull, whether or not the folder is in git.
   Given "dice" is installed from a folder outside any git repository
   And the folder's manifest changed since the install, and asks for no different access
@@ -1828,7 +1784,6 @@ Scenario: [APP-LIFE-239] A local operator whose app folder is outside git update
 Scenario: [APP-LIFE-269] A local operator whose app repository has no upstream updates the app from the folder as it is
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > applies a repository with no upstream from the folder as it is (APP-LIFE-269)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" is installed from a git repository whose branch tracks no upstream
   When the local operator runs "starkeep update dice"
   Then the output says "<repository>: the branch has no upstream, so there is nothing to fetch."
@@ -1840,7 +1795,6 @@ Scenario: [APP-LIFE-269] A local operator whose app repository has no upstream u
 Scenario: [APP-LIFE-270] A local operator whose installed app's folder lost its manifest or holds another app is told the update skipped it
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > skips an app whose folder lost its manifest, and updates the rest (APP-LIFE-270)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. A folder that holds another app has no test.
   Given "dice" is installed, and its folder now holds no manifest, or holds the manifest of the app "notes"
   When the local operator runs "starkeep update --apps"
@@ -1854,7 +1808,6 @@ Scenario: [APP-LIFE-270] A local operator whose installed app's folder lost its 
 Scenario: [APP-LIFE-271] A local operator who names a built-in service in an update is told it updates with the platform
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > says a built-in service updates with the platform"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   When the local operator runs "starkeep update drive"
   Then the output says "drive is built in and updates with the platform."
   And the command exits with status 1
@@ -1865,7 +1818,6 @@ Scenario: [APP-LIFE-271] A local operator who names a built-in service in an upd
 Scenario: [APP-LIFE-272] A local operator who declines one app's new access keeps every app that shares its repository on the old version
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > keeps every app in a repository on the old version when one declines (APP-LIFE-272)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: A pull moves the whole repository, so a declined app holds back every app beside it.
   Given "dice" and "notes" are installed from one repository, and its upstream gives "dice" a manifest that asks for different access
   When the local operator runs "starkeep update --apps" and answers no for "dice"
@@ -1878,7 +1830,6 @@ Scenario: [APP-LIFE-272] A local operator who declines one app's new access keep
 Scenario: [APP-LIFE-240] A local operator is asked before an update pulls different access, and a no leaves the app as it was
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > asks before it pulls new access, and a no leaves the folder, the grant and the app (APP-LIFE-240)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: "--yes" approves the new access without asking. A run with no terminal and no "--yes" stops with status 3 before any pull (CLI-024). The command reads the new manifest from the fetched upstream, so the question comes before any change. `starkeep update dice --to <older commit>` asks the same question when the older version asks for different access.
   Given the "dice" repository's upstream holds a manifest that asks for different access
   When the local operator runs "starkeep update dice" in a terminal
@@ -1895,7 +1846,6 @@ Scenario: [APP-LIFE-240] A local operator is asked before an update pulls differ
 Scenario: [APP-LIFE-241] A local operator whose app runs during an update finds it running again on the new code
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > pulls, applies, and restarts a running app on the new code (APP-LIFE-235, APP-LIFE-241)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" runs on this computer, and its repository is behind its upstream
   When the local operator runs "starkeep update dice"
   Then the output says "Stopping dice…", then shows the approved dependency install, then says "Started dice on http://localhost:<port>."
@@ -1911,7 +1861,6 @@ Scenario: [APP-LIFE-242] A cloud operator returns an app to an older commit, her
   # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > passes a move back along the branch when the held commits carry the cloud's patches (APP-LIFE-242, CLOUD-SETUP-168)"
   # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > still refuses commits from elsewhere after a move, whatever the branch held (APP-LIFE-262)"
   # Test: packages/cli/__tests__/update-fetch.test.ts › "--to > moves back to an older commit, and the branch keeps its upstream (APP-LIFE-242)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "returns an app to an older commit in the cloud without --force, naming the commits the guard may drop (APP-LIFE-242)" (integration, local, with a stand-in for the cloud run).
   # Note: The update moves the branch with `git reset --keep`, so the branch keeps its upstream. The named commit may also sit between the current commit and the upstream, which updates only part of the way. An older manifest that asks for different access gets the same question as an upgrade (APP-LIFE-258), and uncommitted changes refuse the move as they refuse a pull (APP-LIFE-237). The backward-deploy guard compares the cloud's commits with the commit before the move and with the upstream, so dropping this branch's own commits needs no "--force". A cloud install that runs commits from elsewhere still needs "--force" (APP-LIFE-262). An update that stops partway, because git refused a later repository's pull, names "starkeep update <app> --to <old commit>" for each repository it already pulled.
   Given "dice" is installed on this computer and in the cloud
@@ -1929,7 +1878,6 @@ Scenario: [APP-LIFE-243] A local operator who names a commit off the branch's li
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > refuses a commit off the branch's line, and moves nothing (APP-LIFE-243)"
   # Test: packages/cli/__tests__/update-fetch.test.ts › "--to > refuses a commit on neither the branch nor its upstream, and moves nothing (APP-LIFE-243)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: A commit on another branch would move this branch to code that its upstream lacks, so the update refuses instead.
   Given the "dice" repository's branch and its upstream both lack the commit <commit>
   When the local operator runs "starkeep update dice --to <commit>"
@@ -1943,7 +1891,6 @@ Scenario: [APP-LIFE-243] A local operator who names a commit off the branch's li
 Scenario: [APP-LIFE-280] A local operator whose move back would drop commits no remote holds is refused, unless they pass --drop-unpushed
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-fetch.test.ts › "--to > refuses a move that drops commits no remote holds, and --drop-unpushed moves anyway (APP-LIFE-280)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: The same rule applies to "starkeep update --platform --to <commit>". A commit that a remote holds stays recoverable from that remote, so only commits no remote holds count.
   Given the "dice" repository's branch holds commits after <commit> that no remote holds
   When the local operator runs "starkeep update dice --to <commit>"
@@ -1960,7 +1907,6 @@ Scenario: [APP-LIFE-280] A local operator whose move back would drop commits no 
 Scenario: [APP-LIFE-279] A local operator who names a commit for more than one repository is told --to takes one repository
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > refuses --to across more than one repository, and moves nothing (APP-LIFE-279)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   When the local operator runs "starkeep update --apps --to <commit>", "starkeep update --all --to <commit>", or names apps from two repositories with "--to"
   Then the output says "--to names a commit in one repository. Name --platform, or apps that share one repository."
   And no repository moves
@@ -1972,7 +1918,6 @@ Scenario: [APP-LIFE-279] A local operator who names a commit for more than one r
 Scenario: [APP-LIFE-256] A cloud operator whose app runs in both places updates the cloud first, then this computer
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > updates the cloud first, then this computer (APP-LIFE-256)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "updates the cloud first, then this computer (APP-LIFE-256)" (integration, local, with a stand-in for the cloud run).
   # Note: A member's device that runs a newer version than the cloud can stall its uploads until the cloud catches up, so the cloud goes first.
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
@@ -1986,7 +1931,6 @@ Scenario: [APP-LIFE-256] A cloud operator whose app runs in both places updates 
 Scenario: [APP-LIFE-278] A local operator whose local-only update leaves an app's cloud install behind is told how to update the cloud
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > warns after a local-only update that the cloud runs older code, through an open session only (APP-LIFE-278)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "warns after a local-only update that the cloud runs older code, through an open session only (APP-LIFE-278)" (integration, local, with a stand-in for the cloud read).
   # Note: A local operator can pass "--local" in the belief that the cloud already runs the new code. The warning catches that mistake. The warning reads the cloud only through a session that is already open, so a local-only update never signs in.
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
@@ -2002,7 +1946,6 @@ Scenario: [APP-LIFE-278] A local operator whose local-only update leaves an app'
 Scenario: [APP-LIFE-281] A local operator whose local-only return leaves an app's cloud install on other code is told how to return the cloud too
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > warns after a local-only return that the cloud runs other code, and names the cloud's own return (APP-LIFE-281)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "warns after a local-only return that the cloud runs other code, and names the cloud's own return (APP-LIFE-281)" (integration, local, with a stand-in for the cloud read).
   # Note: After a return, the cloud may run newer code than this computer, which re-sends rows without stopping uploads (findings-app-table-version-skew-2026-11-13). The warning of APP-LIFE-278 would name the wrong risk, and its `starkeep update dice --cloud` would pull the folder forward again.
   Given "dice" is installed on this computer and in the cloud, and both run the newest commit
@@ -2018,7 +1961,6 @@ Scenario: [APP-LIFE-281] A local operator whose local-only return leaves an app'
 Scenario: [APP-LIFE-257] A cloud operator whose cloud install already runs the folder's code is spared a redeploy
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > spares a cloud install that already runs the folder (APP-LIFE-257)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "spares a cloud install that already runs the folder (APP-LIFE-257)" (integration, local, with a stand-in for the cloud run).
   Given the "dice" repository matches its upstream, and the cloud's install of "dice" holds the folder's manifest and web code
   When the cloud operator runs "starkeep update dice --cloud"
@@ -2031,7 +1973,6 @@ Scenario: [APP-LIFE-257] A cloud operator whose cloud install already runs the f
 Scenario: [APP-LIFE-282] A cloud operator redeploys a cloud app that already runs the folder's code
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update --redeploy-apps > redeploys a cloud install that already runs the folder (APP-LIFE-282)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "redeploys a cloud install that already runs the folder (APP-LIFE-282)" (integration, local, with a stand-in for the cloud run). The cloud run's own tests and tier 3 cover the pages loading after a cloud app deploy.
   # Note: A platform change can require every cloud app to redeploy, such as the move of each web app's `/_immutable/` and `/_static/` files to the app assets bucket. The flag is the way to redeploy apps whose code did not change.
   Given the "dice" repository matches its upstream, and the cloud's install of "dice" holds the folder's manifest and web code
@@ -2046,7 +1987,6 @@ Scenario: [APP-LIFE-282] A cloud operator redeploys a cloud app that already run
 Scenario: [APP-LIFE-283] A local operator restarts a running app that already runs the folder's code
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update --redeploy-apps > restarts a running app whose folder did not change (APP-LIFE-283)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" runs on this computer, and its folder matches its upstream
   When the local operator runs "starkeep update dice --local --redeploy-apps"
   Then the output says dice stopped and started again
@@ -2058,7 +1998,6 @@ Scenario: [APP-LIFE-283] A local operator restarts a running app that already ru
 Scenario: [APP-LIFE-284] A cloud operator who updates everything with --redeploy-apps deploys each app once, after the platform
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update --redeploy-apps > deploys each app once, after the platform, and restarts both here (APP-LIFE-284)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "deploys each app once, after the platform, and restarts both here (APP-LIFE-284)" (integration, local, with stand-ins for the cloud run and the platform's steps). The test's second app is "todo".
   Given "dice" and "notes" run in the cloud and on this computer
   And the upstream of dice's repository holds a newer commit, and notes' folder matches its upstream
@@ -2074,7 +2013,6 @@ Scenario: [APP-LIFE-284] A cloud operator who updates everything with --redeploy
 Scenario: [APP-LIFE-285] A local operator who redeploys apps never adds a place an app lacks
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update --redeploy-apps > never installs an app in a place it lacks (APP-LIFE-285)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: The test's app is "todo".
   Given "dice" is installed on this computer only
   When the local operator runs "starkeep update dice --redeploy-apps"
@@ -2087,7 +2025,6 @@ Scenario: [APP-LIFE-285] A local operator who redeploys apps never adds a place 
 Scenario: [APP-LIFE-258] A cloud operator who declines an update's new access leaves the folder and both places on the old version
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > asks before the pull when the cloud gets new access, and a no leaves both places and the folder (APP-LIFE-258)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "asks before the pull when the cloud gets new access, and a no leaves both places and the folder (APP-LIFE-258)" (integration, local, with a stand-in for the cloud run).
   Given "dice" is installed on this computer and in the cloud
   And the upstream of its repository holds a "dice" manifest that asks for different access
@@ -2104,7 +2041,6 @@ Scenario: [APP-LIFE-258] A cloud operator who declines an update's new access le
 Scenario: [APP-LIFE-259] A cloud operator's update redeploys only the surfaces an app already has in the cloud
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > redeploys only the surfaces the app has in the cloud (APP-LIFE-259)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "redeploys only the surfaces the app has in the cloud (APP-LIFE-259)" (integration, local, with a stand-in for the cloud run). No test checks the dashboard's mobile tile.
   Given "dice" has a web app in the cloud and no mobile app, and its manifest offers both
   When the cloud operator runs "starkeep update dice --cloud"
@@ -2117,7 +2053,6 @@ Scenario: [APP-LIFE-259] A cloud operator's update redeploys only the surfaces a
 Scenario: [APP-LIFE-260] A cloud operator who updates a cloud app that no discovery folder holds is told to add its folder
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > names the folder a cloud-only app needs (APP-LIFE-260)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "names the folder a cloud-only app needs (APP-LIFE-260)" (integration, local, with a stand-in for the cloud run).
   Given "dice" is installed in the cloud, and no discovery folder on this computer holds it
   When the cloud operator runs "starkeep update dice --cloud"
@@ -2130,7 +2065,6 @@ Scenario: [APP-LIFE-260] A cloud operator who updates a cloud app that no discov
 Scenario: [APP-LIFE-261] A cloud operator updates only the cloud, or only this computer
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > updates only the cloud with --cloud, and only this computer with --local (APP-LIFE-261)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "updates only the cloud with --cloud, and only this computer with --local (APP-LIFE-261)" (integration, local, with a stand-in for the cloud run). The test checks which runs start, and no test checks the code the cloud then runs.
   Given "dice" is installed on this computer and in the cloud, and its folder holds new code
   When the cloud operator runs "starkeep update dice --cloud"
@@ -2144,7 +2078,6 @@ Scenario: [APP-LIFE-262] A cloud operator cannot deploy an app folder that lacks
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > the backward-deploy guard > reports DEPLOY_BACKWARD before it builds when the cloud runs a commit the folder lacks"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > the backward-deploy guard > deploys a folder that holds the recorded commit"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test runs the command against a live cloud.
   # Note: The check compares patches, so a folder whose branch holds the commits under new ids after a rebase-merge passes. A rebase that resolved a conflict inside a commit changed that commit's patch, so the check counts the commit as missing, and the deploy needs "--force". CLOUD-SETUP-164 states the same check for the cloud data server.
   Given "dice" was last installed in the cloud from a feature branch
@@ -2161,7 +2094,6 @@ Scenario: [APP-LIFE-262] A cloud operator cannot deploy an app folder that lacks
 Scenario: [APP-LIFE-263] A cloud operator who passes --force deploys the folder anyway and is warned
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > the backward-deploy guard > deploys anyway with allowBackward, and says so"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: "starkeep update --cloud --force" passes the same flag to each cloud app it redeploys.
   Given "dice" in the cloud runs commits its folder on this computer lacks
   When the cloud operator runs "starkeep install dice --cloud --force"
@@ -2175,7 +2107,6 @@ Scenario: [APP-LIFE-264] A cloud operator reads from the terminal which commit a
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "an app that ships a mobile build > records the commit of the folder the install builds from, and whether it had changes"
   # Test: packages/admin-installer/__tests__/integration/registry-pglite.test.ts › "the recorded source commit > records each install's commit and whether it had changes, and reads it back"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. `packages/admin-installer/__tests__/orchestrator.test.ts` › "records the commit of the folder the install builds from, and whether it had changes" (unit) and `packages/admin-installer/__tests__/integration/registry-pglite.test.ts` › "the recorded source commit records each install's commit and whether it had changes, and reads it back" (integration) cover the record. No test runs "starkeep info" against a cloud.
   # Note: Every cloud install records its folder's commit, whatever its surfaces. A folder outside git records none, and the line says "no recorded commit".
   Given the cloud operator is signed in as the admin on this computer
@@ -2191,7 +2122,6 @@ Scenario: [APP-LIFE-276] A cloud operator whose repository holds several apps le
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > marks the missing commits that change the app's folder, in a repository that holds several apps (APP-LIFE-276)"
   # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > says when none of the missing commits change the app's folder"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test runs the command against a live cloud.
   # Note: The check still counts every commit of the repository, because nothing maps an app to the packages its build uses, and a check that missed a shared package would remove deployed work silently. The marks let the cloud operator judge "--force" quickly.
   Given one repository holds the platform and the app "example-app"
@@ -2208,7 +2138,6 @@ Scenario: [APP-LIFE-274] A cloud operator whose cloud update fails learns that t
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > keeps this computer on the old version when the cloud deploy fails, and says so (APP-LIFE-274)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "update with a cloud install > names the return when the failed cloud update follows a pull (APP-LIFE-274)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "keeps this computer on the old version when the cloud deploy fails, and says so (APP-LIFE-274)" and "names the return when the failed cloud update follows a pull (APP-LIFE-274)" (integration, local, with a stand-in for the cloud run).
   # Note: A run whose repository already matched its upstream pulls nothing, so its output leaves out the return line.
   Given "dice" is installed on this computer and in the cloud, and its repository is behind its upstream
@@ -2251,7 +2180,6 @@ Scenario: [APP-LIFE-096] A cloud operator who starts a first cloud install of an
 Scenario: [APP-LIFE-097] A cloud operator who installs in the cloud an app installed on this computer, which asks for nothing cloud-only, deploys its approved manifest without being asked
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "consent before a cloud install > skips the dialog for an app installed locally, whose approved manifest the cloud deploys"
-  # Result: passing since 2026-12-09 (unit, 3a919e44)
   # Note: APP-LIFE-311 states the case of an app that asks for a permission only the cloud install creates.
   Given "dice" is installed on this computer, and its folder matches the approved manifest
   And "dice"'s manifest asks for no public website, no background job and no offline copy
@@ -2268,7 +2196,6 @@ Scenario Outline: [APP-LIFE-311] A cloud operator who installs in the cloud an a
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for a public website, with the file grants marked approved, and deploys only after approval"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for a background job, with the file grants marked approved, and deploys only after approval"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for an offline copy, with the file grants marked approved, and deploys only after approval"
-  # Result: passing since 2026-12-09 (unit, 3a919e44)
   # Note: APP-LIFE-097 states the rule for an app that asks for nothing cloud-only. Consent lines for cloud compute and outside-client routes belong to STA-145.
   Given "dice" is installed on this computer, and its folder matches the approved manifest
   And "dice"'s manifest asks for <permission>
@@ -2409,9 +2336,6 @@ Scenario: [APP-LIFE-108] A cloud operator keeps the tiles of a cloud-installed a
 Scenario: [APP-LIFE-109] A cloud operator sees a cloud app's status as unknown, with a way to sign in, while the cloud registry is unread
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a cloud registry that cannot be read > says the web tile's cloud status is unknown, and offers a sign-in that shows it (APP-LIFE-109)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-162
-  # Fails with: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a cloud registry that cannot be read > says the web tile's cloud status is unknown, and offers a sign-in that shows it (APP-LIFE-109)": expected [ 'not unknown, Not installed, no sign-in', 'not unknown, Not installed, no sign-in' ] to deeply equal [ 'unknown, no Not installed, sign-in', 'unknown, no Not installed, sign-in' ]
-  # Defect: STA-162. While the registry cannot be read, signed out or without cloud operator rights, the web tile reads "Not installed" and offers no sign-in.
   Given "dice" is installed in the cloud
   And the cloud registry cannot be read, for example because no account with cloud operator rights is signed in
   When the cloud operator opens the dashboard
@@ -2450,7 +2374,6 @@ Scenario Outline: [APP-LIFE-112] A cloud operator who installs from the terminal
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > asks once and installs the surfaces --cloud names (APP-LIFE-112)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > asks once and installs the surfaces --web names (APP-LIFE-112)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > asks once and installs the surfaces --mobile names (APP-LIFE-112)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "asks once and installs the surfaces %s names (APP-LIFE-112)" (integration, local, with a stand-in for the cloud run). The test checks the surfaces the run receives. No test runs `starkeep install --cloud` against AWS, and tier 3 still drives the operation through the `cli-*` scripts.
   Given an app's manifest offers a web app and an Android build
   When the cloud operator runs "starkeep install dice <flags>"
@@ -2467,7 +2390,6 @@ Scenario Outline: [APP-LIFE-112] A cloud operator who installs from the terminal
 @cloud
 Scenario: [APP-LIFE-113] A cloud operator sees the deployment and folder before a terminal cloud install acts, and the app's address when done
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test checks the cloud install's summary or its closing address through `starkeep install`.
   When the cloud operator runs "starkeep install dice --cloud"
   Then before any step the output shows the region, the stack prefix, the account, the app folder, and the surfaces it adds
@@ -2480,9 +2402,6 @@ Scenario: [APP-LIFE-113] A cloud operator sees the deployment and folder before 
 Scenario: [APP-LIFE-114] A cloud operator sees every manifest error and warning, and the terminal cloud install refuses
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud install of an app whose manifest is not valid > lists every error and the warning, and deploys nothing (APP-LIFE-114)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-163
-  # Fails with: cloud-commands.test.ts › "a cloud install of an app whose manifest is not valid > lists every error and the warning, and deploys nothing (APP-LIFE-114)": broken: expected '\nNo app "broken" in the discovery fo…' to contain 'type "other/other" is in the Drive-on…'
-  # Defect: STA-163. "starkeep install dice --cloud" says only "No app "dice" in the discovery folders. Add its folder with `starkeep source add <dir>`, or install it by path." An install by the folder's path stops at the first error, as "The manifest in <folder> failed validation: <first error>", without the other errors or the warning.
   # Coverage: partial. The test checks each error, the warning, the exit code and that nothing deploys, not the words that say the manifest is not valid.
   # Note: Coverage before the migration: No test checks the list of errors and warnings, which the command does not print yet (see Notes).
   Given the app's manifest holds several errors and one warning
@@ -2556,7 +2475,6 @@ Scenario: [APP-LIFE-120] A cloud operator cannot install a surface the manifest 
 Scenario: [APP-LIFE-121] A cloud operator without the cloud data server's settings is told to set up the cloud first
   # Intent: confirmed
   # Test: packages/cli/__tests__/main.test.ts › "a cloud target before cloud setup > fails and names the setup command, before any consent or sign-in (APP-LIFE-121)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given this computer's configuration lacks the cloud data server's settings
   When the cloud operator runs "starkeep install dice --cloud"
   Then the command says "This computer has no cloud with a data server yet. Run `starkeep setup --cloud` first."
@@ -2602,7 +2520,6 @@ Scenario: [APP-LIFE-124] A member keeps using a cloud app at the same address, w
 Scenario: [APP-LIFE-245] A cloud operator installs an app on this computer and in the cloud with one command and one consent
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > installs in the cloud first, then on this computer, with one consent (APP-LIFE-245)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "installs in the cloud first, then on this computer, with one consent (APP-LIFE-245)" (integration, local, with a stand-in for the cloud run). No test checks admin-web's dashboard.
   Given the local data server is running and the cloud is set up
   When the cloud operator runs "starkeep install dice --local --cloud" in a terminal
@@ -2617,7 +2534,6 @@ Scenario: [APP-LIFE-245] A cloud operator installs an app on this computer and i
 Scenario: [APP-LIFE-273] A cloud operator whose combined install fails in the cloud finds this computer unchanged
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "install with a cloud target > leaves this computer as it was when the cloud step fails"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "leaves this computer as it was when the cloud step fails" (integration, local, with a stand-in for the cloud run).
   # Note: The cloud goes first for the reason APP-LIFE-256 gives.
   Given the local data server is running and the cloud is set up
@@ -2632,7 +2548,6 @@ Scenario: [APP-LIFE-273] A cloud operator whose combined install fails in the cl
 Scenario: [APP-LIFE-246] A cloud operator without an admin session who installs in the cloud from a terminal signs in on the way
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-sign-in.test.ts › "adminCredentialsOrSignIn at a terminal > signs in on the way, saying only that it does (APP-LIFE-246)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test runs the install on through a sign-in.
   Given no admin session is open on this computer
   When the cloud operator runs "starkeep install dice --cloud" in a terminal and approves the consent
@@ -2646,7 +2561,6 @@ Scenario: [APP-LIFE-246] A cloud operator without an admin session who installs 
 Scenario: [APP-LIFE-247] A cloud operator's script without an admin session is told to sign in first, with exit status 3
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-sign-in.test.ts › "adminCredentialsOrSignIn without a terminal > names the sign-in once when no session exists (APP-LIFE-247)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test runs the install command without a session.
   Given no admin session is open on this computer
   And the cloud operator's script runs with no terminal attached
@@ -2660,7 +2574,6 @@ Scenario: [APP-LIFE-247] A cloud operator's script without an admin session is t
 Scenario: [APP-LIFE-248] A cloud operator whose terminal closes during a cloud install finds the install going on, and the next run follows it
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the lock free > says it followed a run that was already going (APP-LIFE-248)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test closes a terminal mid-run.
   Given "starkeep install dice --cloud" is deploying
   When the cloud operator closes the terminal and runs "starkeep install dice --cloud" again before the deploy ends
@@ -2674,7 +2587,6 @@ Scenario: [APP-LIFE-248] A cloud operator whose terminal closes during a cloud i
 Scenario: [APP-LIFE-249] A cloud operator who starts a second cloud app operation while one runs is told to wait or follow the first in admin-web
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the lock free > refuses while another cloud operation runs, and names it (APP-LIFE-249)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks that the first install finishes.
   Given a cloud install of "notes" is running, started from admin-web or another terminal
   When the cloud operator runs "starkeep install dice --cloud" and approves the consent
@@ -2687,7 +2599,6 @@ Scenario: [APP-LIFE-249] A cloud operator who starts a second cloud app operatio
 Scenario: [APP-LIFE-266] A cloud operator who starts the same cloud install in a second open terminal follows the first one's progress
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the app's lock held elsewhere > follows another terminal's run of the same operation to its end (APP-LIFE-266)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. The test stands in for the run's log, so no test watches two processes.
   Given "starkeep install dice --cloud" is deploying in one terminal, and that terminal stays open
   When the cloud operator runs "starkeep install dice --cloud" in a second terminal
@@ -2701,7 +2612,6 @@ Scenario: [APP-LIFE-266] A cloud operator who starts the same cloud install in a
 Scenario: [APP-LIFE-250] A cloud operator whose terminal cloud install fails sees the reason and the log that holds the whole run
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the lock free > shows the refusal and the whole log, with status 1 (APP-LIFE-250)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks "--verbose" for a cloud run.
   Given AWS refuses a step of a cloud install of "dice"
   When the cloud operator runs "starkeep install dice --cloud --yes"
@@ -2715,7 +2625,6 @@ Scenario: [APP-LIFE-250] A cloud operator whose terminal cloud install fails see
 Scenario: [APP-LIFE-251] A cloud operator whose sign-in expires during a terminal cloud install is told to sign in and run the command again
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the lock free > says to sign in and run the command again when the sign-in expired (APP-LIFE-251)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Admin-web shows the same failure as APP-LIFE-104.
   Given the cloud operator's sign-in expires during "starkeep install dice --cloud"
   When the cloud operator waits for the install to end
@@ -2728,7 +2637,6 @@ Scenario: [APP-LIFE-251] A cloud operator whose sign-in expires during a termina
 Scenario: [APP-LIFE-252] A cloud operator sees each app's cloud surfaces in the list, and which cloud installs are behind the folder
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "the list's cloud column > shows each app's surfaces and which are behind, with a row for a cloud-only app (APP-LIFE-252)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "shows each app's surfaces and which are behind, with a row for a cloud-only app (APP-LIFE-252)" (integration, local, with a stand-in for the cloud run). `apps/admin-web/__tests__/cloud-apps-list.test.ts` covers the comparison behind "(behind)".
   Given the cloud operator is signed in as the admin on this computer
   And "dice" runs in the cloud with a web app and a mobile app, and its folder holds newer web code
@@ -2743,7 +2651,6 @@ Scenario: [APP-LIFE-252] A cloud operator sees each app's cloud surfaces in the 
 Scenario: [APP-LIFE-253] A local operator without an admin session sees the cloud column as unknown, and no sign-in starts
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "the list without an admin session > shows ? in the cloud column and warns, with no sign-in (APP-LIFE-253)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "shows ? in the cloud column and warns, with no sign-in (APP-LIFE-253)" (integration, local, with a stand-in for the cloud run). The stand-in replaces the cloud read, so no test checks that no browser opens.
   Given the computer's cloud is set up, and no admin session is open on this computer
   When the local operator runs "starkeep list"
@@ -2757,7 +2664,6 @@ Scenario: [APP-LIFE-253] A local operator without an admin session sees the clou
 Scenario: [APP-LIFE-254] A cloud operator who uninstalls an app the cloud does not hold is told so
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > says an app the cloud does not hold is not installed there (APP-LIFE-254)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "says an app the cloud does not hold is not installed there (APP-LIFE-254)" (integration, local, with a stand-in for the cloud run).
   Given "dice" is not installed in the cloud
   When the cloud operator runs "starkeep uninstall dice --cloud"
@@ -2770,7 +2676,6 @@ Scenario: [APP-LIFE-254] A cloud operator who uninstalls an app the cloud does n
 Scenario: [APP-LIFE-255] A cloud operator cannot delete a cloud app's data while removing only one surface
   # Intent: confirmed
   # Test: packages/cli/__tests__/main.test.ts › "bad usage exits 2 > --delete-data with a single cloud surface, which keeps the data side (APP-LIFE-255)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   When the cloud operator runs "starkeep uninstall dice --web --delete-data"
   Then the command says "--delete-data in the cloud needs --cloud: --web and --mobile keep the data side."
   And the command exits with status 2, and "dice" keeps working in the cloud
@@ -2781,7 +2686,6 @@ Scenario: [APP-LIFE-255] A cloud operator cannot delete a cloud app's data while
 Scenario: [APP-LIFE-275] A cloud operator who deletes an app's data in both places types its id once, and a mismatch removes nothing
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > asks for the id before any change, and a mismatch removes nothing"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "asks for the id before any change, and a mismatch removes nothing" (integration, local, with a stand-in for the cloud run).
   Given "dice" is installed on this computer and in the cloud
   When the cloud operator runs "starkeep uninstall dice --local --cloud --delete-data" in a terminal
@@ -2949,7 +2853,6 @@ Scenario: [APP-LIFE-288] A cloud operator on a deployment with a custom domain i
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows the own address turned on in the install dialog, and installs on the default (APP-LIFE-288)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > puts a first install on its own address by default on a custom domain (APP-LIFE-288)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)" (tier-3 AWS, cloud) covers the default through a move, not a first install.
   Given the cloud answers on the custom domain "cloud.example.com"
   When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
@@ -2963,9 +2866,6 @@ Scenario: [APP-LIFE-289] A cloud operator on a deployment with only a cloudfront
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > puts a first install on the shared address by default without a custom domain (APP-LIFE-289)"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows the own address turned off on a cloud without a custom domain, and installs on the shared address (APP-LIFE-289)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-95
-  # Fails with: cloud-apps-section.test.tsx › "an app's own address (STA-95) > shows the own address turned off on a cloud without a custom domain, and installs on the shared address (APP-LIFE-289)": expected null not to be null
-  # Defect: STA-95. The install dialog shows no "Own address" setting on a cloud without a custom domain.
   # Coverage: partial. The dialog test matches only the first sentence of the setting's line.
   Given the cloud answers only on its cloudfront.net address
   When the cloud operator approves the cloud install of "dice" without changing the dialog's "Own address" setting
@@ -2979,10 +2879,6 @@ Scenario: [APP-LIFE-290] A cloud operator on a deployment with only a cloudfront
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > installs on an own address when the operator turns it on, on a cloud without a custom domain (APP-LIFE-290)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-95
-  # Fails with: cloud-apps-section.test.tsx › "an app's own address (STA-95) > installs on an own address when the operator turns it on, on a cloud without a custom domain (APP-LIFE-290)": expected null not to be null
-  # Fails with: install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)": OperationError: Own addresses need a custom domain whose certificate covers its wildcard name. Set up a custom domain, or update the cloud once its new certificate is issued.
-  # Defect: STA-95. The install dialog has no "Own address" setting, and an install that asks for an own address stops with "Own addresses need a custom domain whose certificate covers its wildcard name. Set up a custom domain, or update the cloud once its new certificate is issued."
   # Coverage: partial. No test checks the install panel's progress for the own address, the web tile's Open action, or that the shared address forwards "/apps/dice/" to the own address. The forwarding needs the aws tier.
   Given the cloud answers only on its cloudfront.net address
   When the cloud operator turns on "Own address" in the install dialog for "dice" and approves the install
@@ -2998,9 +2894,6 @@ Scenario Outline: [APP-LIFE-291] A cloud operator who installs from the terminal
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > keeps the app on the shared address when the operator asks (APP-LIFE-291)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's address (APP-LIFE-291, APP-LIFE-292) > passes the address flag, or none, to the cloud install (APP-LIFE-291)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-95
-  # Fails with: install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > gives the app a cloudfront.net name of its own when the operator asks, without a custom domain (APP-LIFE-290, APP-LIFE-291)": OperationError: Own addresses need a custom domain whose certificate covers its wildcard name. Set up a custom domain, or update the cloud once its new certificate is issued.
-  # Defect: STA-95. In the fourth row the install stops with "Own addresses need a custom domain whose certificate covers its wildcard name. Set up a custom domain, or update the cloud once its new certificate is issued."
   # Coverage: partial. The command's test checks only the flag that `starkeep install` passes to the cloud install. The operation's tests check the address each row ends on, and no test reads the closing address in the command's output.
   Given the cloud <domain>
   When the cloud operator runs "starkeep install dice --cloud <flag>"
@@ -3022,7 +2915,6 @@ Scenario: [APP-LIFE-292] A cloud operator moves an installed app to its own addr
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > forwards a navigation to a shared-address app's pages on its name to the main address (APP-LIFE-292)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts` (unit, cloud), `packages/cli/__tests__/integration/cloud-commands.test.ts` › "moves a named app after its update" (integration, cloud), `apps/admin-web/__tests__/cloud-apps-section.test.tsx` › "opens an app on its own address, and moves it back to the shared address (APP-LIFE-292)" (unit, cloud), and `packages/admin-installer/__tests__/edge-router.test.ts` › "forwards a navigation to a shared-address app's pages on its name to the main address (APP-LIFE-292)" (unit, cloud). `e2e-aws-custom-domain/src/custom-domain.test.ts` › "returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)" (tier-3 AWS, cloud).
   # Note: Moving an app back with "--shared-address" works the same way in the other direction (APP-LIFE-310). Settings that an app keeps in the browser itself, outside its offline copy, stay on the old address.
   Given "dice" is installed in the cloud on the shared address, and the cloud operator holds a bookmark of a "dice" page
@@ -3039,7 +2931,6 @@ Scenario: [APP-LIFE-310] A member who opens a bookmark of an app's old own addre
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 on a shared-address app's name for anything but a navigation to its pages"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > answers 404 to a script's request with the cookies the member kept from the app's own address (APP-LIFE-292)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: APP-LIFE-292 covers the move to an own address. APP-LIFE-293 covers a browser whose offline changes still wait on the old address.
   Given "dice" moved from its own address back to the shared address on "cloud.example.com"
   And a member who keeps no offline copy of "dice" holds a bookmark of "https://dice.cloud.example.com/apps/dice/scores?week=3"
@@ -3061,7 +2952,6 @@ Scenario: [APP-LIFE-312] A cloud operator who moves an offline-ready app to the 
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a move to the shared address of an app that keeps offline copies (APP-LIFE-312) > asks nothing when the person declines the update that adds the flag"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > asks when the cloud runs the offline flag that the folder drops (APP-LIFE-312)"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app's own address (STA-95) > moves at once when only the folder adds the offline flag (APP-LIFE-312)"
-  # Result: passing since 2026-12-10 (integration, a141aa05)
   # Note: A dashboard move deploys nothing, so the app keeps the manifest the cloud runs. A command that updates the app and moves it keeps the manifest the update deploys.
   Given "dice" has its own address
   And "dice" asks for an offline copy once the move is done
@@ -3076,7 +2966,6 @@ Scenario: [APP-LIFE-302] A cloud operator returns an app to the deployment's def
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "a cloud app's return to the default address (APP-LIFE-302) > returns a named app to the deployment's default after its update"
   # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > returns an app to the default, which is its own address on a custom domain"
-  # Result: passing since 2026-12-04 (integration, c8e5303e)
   # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "a cloud app's return to the default address (APP-LIFE-302)" (integration, cloud) checks the run the flag starts; No tier-3 test drives the flag.
   # Note: The flag takes the same checks as "--own-address" when the default is an own address, so a Route53 record that hides the address refuses the move (APP-LIFE-300). Admin's cloud app menu offers no return to the default yet. "--own-address", "--shared-address" and "--default-address" exclude each other.
   Given the cloud operator chose the shared address for "dice" on a cloud whose default is an own address
@@ -3092,7 +2981,6 @@ Scenario: [APP-LIFE-300] A cloud operator cannot put an app on its own address w
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > refuses an own address that a Route53 record at <appId>.<domain> hides, before anything deploys"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > refuses a default own address that a Route53 record hides"
   # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses a move to an own address that a Route53 record at <appId>.<domain> hides"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No tier-3 test writes such a record.
   # Note: A record at the app's own name outranks the domain's wildcard record, so the shared address's redirect would send members to whatever the record names. An install on the shared address goes ahead. Before the bootstrap update that lets the admin read the zone's records, the install skips the lookup. A domain hosted elsewhere is checked by whether the name points at the cloud instead (CLOUD-SETUP-176). A platform update that would move the app to its own address checks the same record, as APP-LIFE-301 states.
   Given the custom domain "cloud.example.com" lives in the account's Route53 zone, and the zone holds a CNAME at "dice.cloud.example.com" that the cloud did not create
@@ -3108,7 +2996,6 @@ Scenario: [APP-LIFE-301] A cloud operator whose platform update would move an ap
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > keeps an app off an own address that a Route53 record hides, moves the others, and fails naming the app (APP-LIFE-301)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps without the lookup when the admin's role cannot read the zone's records"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > keeps an app off an own address that a record hides, and names it, while the others move (APP-LIFE-301)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test drives the second update after the record is gone, and no tier-3 test writes such a record.
   # Note: Decided on 2026-12-03 (decision log, "STA-141 (#256) · fix-256 · own-address sync and hidden records"). The update fails because it leaves the move it owes undone, and the cloud data server stays installed. An app already on its own address keeps it, and the update does not look its name up. An app on an own address under a domain the update removed moves to the shared address. Before the bootstrap update that lets the admin read the zone's records, the update skips the lookup.
   Given the custom domain "cloud.example.com" lives in the account's Route53 zone, and the zone holds a CNAME at "dice.cloud.example.com" that the cloud did not create
@@ -3132,7 +3019,6 @@ Scenario: [APP-LIFE-293] A member's offline changes made on an app's old address
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > serves the moving page on a navigation once the edge answers (APP-LIFE-293)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > keeps the cookies of the drain's two requests on a main address inside the window"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the drain on an old own address inside the window, with the own address's cookies"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The browser test moves the fixture between two local origins whose server answers the address route itself; the edge's rules have unit tests of their own. A run on a real custom domain waits for PR 10's tier-3 test.
   # Note: After 30 days the changes still waiting there are lost (APP-LIFE-317).
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
@@ -3148,7 +3034,6 @@ Scenario: [APP-LIFE-313] A member who opens a moved app's old address with no ne
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "keeps the old address's pages and copy working with no network after the move (APP-LIFE-313)"
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > serves the cached shell on a navigation with no network, so the old copy keeps working (APP-LIFE-313)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Note: The changes move at the member's next visit to the old address with the network up, within 30 days of the move (APP-LIFE-293).
   Given a member used an offline-ready app on its old address before the cloud operator moved the app
   When the member opens the old address with no network
@@ -3162,7 +3047,6 @@ Scenario: [APP-LIFE-314] A member whose changes cannot leave a moved app's old a
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "keeps the waiting changes on the old address when the cloud refuses them, and moves them on Try again (APP-LIFE-314)"
   # Test: packages/app-client/__tests__/shell-moving.test.ts › "drainForMove > offers Try again and keeps the changes after a failed round inside the window (APP-LIFE-314)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The browser test has the cloud refuse the changes; a cloud that does not answer ends at the sign-out's 30-second deadline, which ACCESS-243's tests cover.
   Given a member made changes in an offline-ready app's copy on its old address that had not reached the cloud
   And the cloud operator moved the app within the last 30 days
@@ -3180,7 +3064,6 @@ Scenario: [APP-LIFE-315] A member whose session on a moved app's old address end
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > answers the sign-in page with the moving page once the check the last navigation started has recorded the move (APP-LIFE-315)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > lets a drain's sign-in stay on a main address inside the window, and forwards any other"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the sign-in routes on an old own address inside the window, with host mode own"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The browser test signs in through the fixture's stand-in for the broker's sign-in and checks that the changes reach the cloud and the browser lands on the new address; it does not check the heading during the move, and APP-LIFE-293's test checks that the app shows the changes there. The test also accepts a landing on the app's sign-in page at the new address, which is what the member gets when the app's signed-out path left for its sign-in page before the worker recorded the move.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
   And the member's session for the app on the old address ended
@@ -3202,7 +3085,6 @@ Scenario: [APP-LIFE-316] A member whose browser kept a moved app's pages for off
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > tells the app's other tabs of the move too, once the navigation's new page exists (STA-294)"
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > tells the open pages after ten seconds when the navigation's new page never runs, as after the member stopped it (STA-294)"
   # Test: packages/app-client/__tests__/browser-shell-register.test.ts › "registerShellWorker > reloads once when the worker's answer to the page and its message to every page both arrive (STA-294)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The browser test checks that origin A keeps no worker and no cache of the app; it does not inspect the origin's file system for the copy.
   # Note: Without this, the browser would keep showing the old address's stored pages after the move.
   Given a member opened an offline-ready app online before the cloud operator moved the app, and every change reached the cloud
@@ -3217,7 +3099,6 @@ Scenario: [APP-LIFE-317] A member who opens a moved app's old address more than 
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "deletes the changes still waiting on the old address more than 30 days after the move, and lands on the new one (APP-LIFE-317)"
   # Test: packages/app-client/__tests__/shell-moving.test.ts › "drainForMove > discards only after a drain that keeps the changes fails past the window (APP-LIFE-317)"
-  # Result: passing since 2026-12-11 (browser, 0e63bd4a)
   # Coverage: partial. The browser test has the stand-in cloud refuse the changes, as the edge refuses the drain after the window; the edge's rule has unit tests of its own.
   # Note: The owner's answer to F4 (option 1, 2026-12-05) keeps waiting changes for 30 days after a move (APP-LIFE-293); after that they are lost.
   # Note: The browser deletes the changes only after one more try to move them fails, so a browser whose clock runs ahead of the cloud's loses nothing the cloud still takes (APP-LIFE-293).
@@ -3236,7 +3117,6 @@ Scenario: [APP-LIFE-383] A member whose app moved shortly before the platform up
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries each open drain window from the old edge into the map, drops the store, and leaves every app's address (APP-LIFE-383)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > keeps the open drain windows through a first install that stops before the registry's upgrade, and records them at the second (APP-LIFE-383)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > passes the drain on an old own address inside the window, with the own address's cookies"
-  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Coverage: partial. The F142 rehearsal on 2026-12-16 (run log, manual row on c962a513) checked by hand that the edge kept the moved app's drain window, 30 days from the move, on all three hosts after the update. No test moves a browser's waiting changes across the update.
   # Note: The 30 days count from the move, not from the update (APP-LIFE-317). CLOUD-SETUP-380 covers the update itself.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud
@@ -3253,7 +3133,6 @@ Scenario: [APP-LIFE-384] A cloud operator whose cloud still holds the old own-ad
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > refuses a web app on a cloud that still holds the old own-address store, before anything deploys"
   # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses on a cloud that still holds the old own-address store, before any change"
-  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Note: The old store is the CloudFront key value store of CLOUD-SETUP-380. A newer starkeep keeps the address map in the edge's code, which the platform update brings, so an install before the update would record an address that the edge never learns.
   Given the cloud's AWS account holds the key value store "sk1-own-addresses", because the cloud's last platform update predates the change of own addresses
   And the cloud operator's starkeep includes the change
@@ -3270,7 +3149,6 @@ Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for a
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an edge whose address map has no room (F141, APP-LIFE-385) > refuses an app that follows the default or asks for the shared address, before anything deploys"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the edge's room for the web apps > refuses the deploy before it changes anything when the web apps leave no room for their moves"
   # Test: packages/admin-installer/__tests__/edge-address-map.test.ts › "the room for web apps (F141, APP-LIFE-385) > keeps room for every map the apps can reach: on either address, each moved now"
-  # Result: passing since 2026-12-16 (unit, f1ee0bef)
   # Note: The edge keeps the address map inside its functions, which CloudFront caps at 10 KB (STA-409). Every web app takes room on either address, and keeps room for a move, so a later move or platform update never runs out. The room holds at least 23 apps when every id has 63 characters, and about 110 with 8-character ids.
   Given the cloud answers on "cloud.example.com", and its edge holds no room for another web app
   When the cloud operator installs "dice", with or without choosing an address
@@ -3284,7 +3162,6 @@ Scenario: [APP-LIFE-385] A cloud operator whose cloud's edge holds no room for a
 Scenario: [APP-LIFE-386] A cloud operator who moves an app while a platform update runs finds the app on its new address after both finish
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > publishes the registry's map after the deploy, so an address recorded while Pulumi ran stays on the edge"
-  # Result: passing since 2026-12-16 (unit, de21dcd4)
   # Coverage: partial. The test stands in for Pulumi's deploy and the edge.
   # Note: The edge's address map lives in two CloudFront functions that the platform update rebuilds from the addresses it read before its deploy (STA-409).
   Given the cloud answers on "cloud.example.com", and "dice" answers on the shared address
@@ -3299,7 +3176,6 @@ Scenario: [APP-LIFE-386] A cloud operator who moves an app while a platform upda
 Scenario: [APP-LIFE-294] A cloud operator on a deployment with a custom domain finds apps installed earlier on their own addresses after the next platform update
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default onto own addresses once the domain is active, and names them"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts` › "moves apps that follow the default onto own addresses once the domain is active, and names them" (unit, cloud).
   # Note: Each member signs in to "dice" once more on the new address, as APP-LIFE-292 states for a move.
   Given the cloud answers on "cloud.example.com"
@@ -3323,8 +3199,6 @@ Scenario: [APP-LIFE-295] A cloud operator who sets up or removes a custom domain
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > moves apps that follow the default to the shared address after a domain removal, and keeps chosen ones (APP-LIFE-295)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-95
-  # Defect: STA-95. After a removal, "notes" moves to the shared address with "dice".
   Given "dice" uses the deployment's default address, and the cloud operator chose an own address for "notes" and the shared address for "chess"
   And this computer holds the folders of "dice" and "notes" at the commits the cloud runs, built on @starkeep/app-client 0.16.0 or later
   When the cloud operator sets up a custom domain, or removes it, and the update finishes
@@ -3338,7 +3212,6 @@ Scenario: [APP-LIFE-340] A cloud operator who installs an app built on an app cl
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > installs it on the shared address, keeps the choice, and says why (APP-LIFE-340)"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > apps whose code cannot sign members in on an own address (STA-392) > keeps an app on an old app client on the shared address, whether it follows the default or chose its own (APP-LIFE-340)"
-  # Result: passing since 2026-12-13 (unit, 063b120a)
   # Coverage: partial. The deploy is a stand-in, so no test opens the web tile or signs a member in.
   # Note: The app client reads an own address's sign-in cookies from version 0.16.0. On an own address, an older app client sends members back to its Sign In page after every sign-in (the 2026-12-13 report).
   Given the cloud answers on the custom domain "cloud.example.com"
@@ -3355,7 +3228,6 @@ Scenario: [APP-LIFE-341] A cloud operator cannot give an own address to an app b
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > refuses an own address before anything deploys, and exits with the reason (APP-LIFE-341)"
   # Test: packages/admin-installer/__tests__/operations/set-cloud-app-address.test.ts › "setCloudAppAddressOp > refuses an own address for an app on an app client from before own addresses, and changes nothing (APP-LIFE-341)"
-  # Result: passing since 2026-12-13 (unit, 063b120a)
   # Coverage: partial. The tests call the operations, not the command or admin-web's setting.
   Given the cloud answers on the custom domain "cloud.example.com"
   And "photos" is built on @starkeep/app-client 0.12.0, and this computer holds its folder at the commit the cloud runs
@@ -3374,7 +3246,6 @@ Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on it
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: an app on an own address its code cannot serve (STA-392) > asks whether to move the app to the shared address, and moves it on yes (APP-LIFE-342)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app on an own address its app client cannot serve (STA-392) > asks after the app's update whether to move it, and moves it on a yes (APP-LIFE-342)"
   # Test: packages/cli/__tests__/own-address-offer.test.ts › "offerSharedAddress > asks once per app in one run, though the platform's sync and the app's install both report it"
-  # Result: passing since 2026-12-13 (integration, 063b120a)
   # Coverage: partial. The cloud runs are stand-ins, so no test opens the old address or signs a member in.
   # Note: The owner's answer to F101 on 2026-12-13: a move changes the address for every member, so the update asks first, and No is the default (APP-LIFE-344). An update that deploys nothing asks nothing; "starkeep update photos --cloud --redeploy-apps" deploys the folder again and asks. A run asks at most once about an app.
   Given "photos" answers on "photos.cloud.example.com", and the cloud operator never chose its address
@@ -3389,10 +3260,9 @@ Scenario: [APP-LIFE-342] A cloud operator whose app cannot sign members in on it
 ```gherkin
 @cloud
 Scenario: [APP-LIFE-344] A cloud operator who does not answer yes keeps an app on its own address, though its app client cannot sign members in there
-  # Intent: unclear Q111
+  # Intent: unclear
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: an app on an own address its code cannot serve (STA-392) > leaves the app where it is when the operator presses Enter, or no terminal can answer (APP-LIFE-344)"
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app on an own address its app client cannot serve (STA-392) > leaves the app where it is on Enter, and without a terminal (APP-LIFE-344)"
-  # Result: passing since 2026-12-13 (integration, 063b120a)
   # Coverage: partial. The cloud runs are stand-ins, so no test opens the app's address.
   # Note: "--yes" and "--json" leave the app where it is too, since nobody answered the question.
   Given "photos" answers on "photos.cloud.example.com" and is built on @starkeep/app-client 0.12.0
@@ -3407,7 +3277,6 @@ Scenario: [APP-LIFE-344] A cloud operator who does not answer yes keeps an app o
 Scenario: [APP-LIFE-345] A cloud operator who updates an app onto a current app client keeps it on its own address, with no warning
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > an app built on an app client from before own addresses (STA-392) > judges the app client that the dependency install brings, not the one installed before"
-  # Result: passing since 2026-12-13 (unit, cee2a818)
   # Coverage: partial. The dependency install and the deploy are stand-ins, and the test reads the operation's report, not the command's question.
   # Note: The update installs the folder's dependencies before it builds, so the app client that the install brings is the one the cloud runs.
   Given "photos" answers on "photos.cloud.example.com" on @starkeep/app-client 0.12.0
@@ -3423,7 +3292,6 @@ Scenario: [APP-LIFE-343] A cloud operator whose platform update cannot check an 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > keeps an app whose code this computer cannot check on the shared address, and says how to move it (APP-LIFE-343)"
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the platform's sync (APP-LIFE-294, APP-LIFE-295) > apps whose code cannot sign members in on an own address (STA-392) > keeps an app it cannot check on the shared address, and names the command that checks it (APP-LIFE-343)"
-  # Result: passing since 2026-12-13 (unit, 063b120a)
   # Coverage: partial. The folder lookup is a stand-in in these tests; `packages/admin-installer/__tests__/own-address-readiness.test.ts` covers it.
   Given the cloud answers on the custom domain "cloud.example.com"
   And "dice" answers on the shared address, and the cloud operator never chose its address
@@ -3442,7 +3310,6 @@ Scenario: [APP-LIFE-343] A cloud operator whose platform update cannot check an 
 Scenario: [APP-LIFE-138] A local operator learns from the uninstall dialog that the app's data stays, and how to delete it
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/kept-app-data.test.tsx › "the uninstall dialog > says the app's own data stays, the files it added to Drive stay, and how to delete the data"
-  # Result: passing since 2026-12-10 (unit, aa081ddf)
   # Coverage: partial. The test renders the dialog alone; no test opens it from a stopped app's card.
   Given "dice" is installed on this computer and stopped
   When the local operator chooses Uninstall on its card
@@ -3539,7 +3406,6 @@ Scenario: [APP-LIFE-145] A local operator keeps a card with Delete data for kept
 Scenario: [APP-LIFE-231] A local operator who uninstalls from the terminal keeps the app's data on this computer
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > keeps the data, shows it as kept, and drops the mark to run (APP-LIFE-231)"
-  # Result: passing since 2026-12-19 (integration, 9de3a412)
   # Coverage: partial. The stand-in keeps no data, so no test shows "kept data".
   # Note: A reinstall brings the kept rows back (APP-LIFE-142).
   Given "dice" is installed on this computer
@@ -3554,7 +3420,6 @@ Scenario: [APP-LIFE-231] A local operator who uninstalls from the terminal keeps
 Scenario: [APP-LIFE-232] A local operator who uninstalls an app that is not installed here is told so
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > says an app is not installed here (APP-LIFE-232)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   Given "dice" is not installed on this computer
   When the local operator runs "starkeep uninstall dice --local"
   Then the output says "dice is not installed on this computer."
@@ -3643,7 +3508,6 @@ Scenario: [APP-LIFE-152] A local operator whose deletion fails part-way keeps th
 Scenario: [APP-LIFE-233] A local operator deletes an app's data from the terminal only after typing its id
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > asks for the id before it changes anything, then uninstalls and deletes the data (APP-LIFE-233)"
-  # Result: passing since 2026-12-19 (integration, 9de3a412)
   # Coverage: partial. The stand-in keeps no data, so the test sees the "kept no data" line.
   # Note: "--yes" deletes without the question. The same flag deletes the data an earlier uninstall kept. An app that kept no data gets "dice kept no data on this computer." instead of the deletion line.
   Given "dice" is installed on this computer
@@ -3659,7 +3523,6 @@ Scenario: [APP-LIFE-233] A local operator deletes an app's data from the termina
 Scenario: [APP-LIFE-234] A local operator who types a different id changes nothing
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "uninstall > changes nothing when the typed id does not match (APP-LIFE-234)"
-  # Result: passing since 2026-12-19 (integration, 9de3a412)
   Given "starkeep uninstall dice --local --delete-data" asks for the app id
   When the local operator types anything other than "dice"
   Then the output says "Nothing changed: the typed id did not match, so dice stays installed with its data."
@@ -3674,7 +3537,6 @@ Scenario: [APP-LIFE-234] A local operator who types a different id changes nothi
 Scenario: [APP-LIFE-153] A cloud operator who uninstalls from the terminal removes the app, keeps its data, and learns how to delete it
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > removes the app from the cloud and keeps its data (APP-LIFE-153)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. `packages/cli/__tests__/integration/cloud-commands.test.ts` › "removes the app from the cloud and keeps its data (APP-LIFE-153)" (integration, local, with a stand-in for the cloud run). The test checks the run, and no test checks the operation's closing line through the command.
   Given "dice" is installed in the cloud
   When the cloud operator runs "starkeep uninstall dice --cloud"
@@ -3697,7 +3559,6 @@ Scenario: [APP-LIFE-154] A member cannot reach a cloud app after its uninstall, 
 @cloud
 Scenario: [APP-LIFE-296] A cloud operator uninstalls an app with its own cloudfront.net address and finds the address gone
   # Intent: confirmed
-  # Result: no test yet
   Given "dice" has its own cloudfront.net address on a deployment with only a cloudfront.net address
   When the cloud operator runs "starkeep uninstall dice --cloud" and waits for it to finish
   Then the output shows the own address's removal while it runs
@@ -3763,7 +3624,6 @@ Scenario Outline: [APP-LIFE-159] A cloud operator who uninstalls a reinstalled a
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes everything again after a reinstall"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes everything again after a failed uninstall and a reinstall"
-  # Result: passing since 2026-12-07 (unit, c8bd3383)
   # Coverage: partial. The tests assert the uninstall's teardown steps, not the app's address or the dashboard's tiles.
   Given the cloud operator's uninstall of "dice" from the cloud <ended>
   And the cloud operator installed "dice" in the cloud again
@@ -3785,7 +3645,6 @@ Scenario: [APP-LIFE-319] A cloud operator's uninstall finishes when one database
   # Test: packages/admin-installer/__tests__/dsql-pool.test.ts › "createDsqlPool timeouts (STA-308) > fails a statement the server never answers within the query timeout, as a retryable error (APP-LIFE-319)"
   # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "the connection probe > waits no longer for its answer than a connect may take (APP-LIFE-319)"
   # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "the connection probe > still opens a new connection when a statement after the connect drops (APP-LIFE-319)"
-  # Result: passing since 2026-12-08 (unit, 74fc234b)
   # Coverage: partial. The tests stop a stand-in server from answering and check that the error is one the installer's retries take. No test runs an uninstall over a connection that stops answering.
   # Note: A connect gives up after 30 seconds and a statement after 6 minutes, longer than the database lets any transaction run. The same limits apply to every database connection the installer and the operator commands open. When the database stops answering every connection, the uninstall fails: after about 3 minutes if the database stopped before the uninstall began, and within about 25 minutes if it stopped during the schema step.
   Given "dice" is installed in the cloud
@@ -3804,7 +3663,6 @@ Scenario: [APP-LIFE-160] A cloud operator deletes a cloud app's kept data only a
   # Test: packages/admin-installer/__tests__/operations/delete-app-data.test.ts › "deletionSummary > lists the kept data, and says the deletion covers every account while the files the app added to Drive stay"
   # Test: packages/admin-installer/__tests__/operations/delete-app-data.test.ts › "deleteAppDataOp > deletes when the input types the app id back"
   # Test: packages/admin-installer/__tests__/operations/delete-app-data.test.ts › "deleteAppDataOp > reports NOT_CONFIRMED without the id typed back, and for a wrong id before touching AWS"
-  # Result: passing since 2026-12-10 (unit, aa081ddf)
   # Coverage: partial. The tests drive the operation with a stand-in deletion; no test runs the command in a terminal against a cloud.
   # Note: When "dice" is still installed, the same command uninstalls it first and then shows what the deletion removes.
   Given the cloud keeps the data of an uninstalled "dice"
@@ -3824,7 +3682,6 @@ Scenario Outline: [APP-LIFE-318] A cloud operator can <act on> a cloud app right
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "a session S3 keeps refusing after the app's role was recreated (STA-307) > writes the keep file on a new session when S3 keeps refusing the first one (APP-LIFE-318)"
   # Test: packages/admin-installer/__tests__/cloud-app-data.test.ts › "deleteAppDataCloud > hands the files deletion an opener that assumes the recreated role once per hop on each call (APP-LIFE-318)"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > hands the keep-file write an opener that assumes the app's role once per hop on each call (APP-LIFE-318)"
-  # Result: passing since 2026-12-08 (unit, 74fc234b)
   # Coverage: partial. The unit tests refuse one session in a stand-in for S3. Only the tier-3 journey step "cli-delete-app-data deletes probe's kept data, and only after an uninstall" drives a real deletion right after an uninstall.
   # Note: Both commands create the app's cloud identity again under the name the uninstall deleted. A session of that identity taken too soon can stay refused, so the command takes a new session after each refusal.
   Given the cloud operator uninstalled "dice" from the cloud a moment ago
@@ -3854,7 +3711,6 @@ Scenario: [APP-LIFE-161] A cloud operator who types a non-matching answer cancel
 Scenario: [APP-LIFE-162] A cloud operator can delete without a question only with --yes
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > deletes cloud data without a terminal only with --yes (APP-LIFE-162)"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/integration/cloud-commands.test.ts` › "deletes cloud data without a terminal only with --yes (APP-LIFE-162)" (integration, local, with a stand-in for the cloud run).
   Given an admin session is open on this computer
   And the cloud operator's script runs with no terminal attached
@@ -3947,9 +3803,6 @@ Scenario: [APP-LIFE-169] A cloud operator sees each teardown failure listed at t
 Scenario: [APP-LIFE-170] A cloud operator who removes every cloud app sees each one uninstalled with its data kept
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > scripts/teardown-cloud-apps.sh leaves probe uninstalled with its data kept, as an uninstall does (APP-LIFE-170)"
-  # Result: failing since 2026-12-11 (aws, 83205b52): fails as expected, STA-164
-  # Fails with: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > scripts/teardown-cloud-apps.sh leaves probe uninstalled with its data kept, as an uninstall does (APP-LIFE-170)": the cloud registry still lists the removed app as installed: expected [ 'starkeep-drive', 'probe' ] to not include 'probe'
-  # Defect: STA-164. The cloud registry still lists each removed app as installed after the script.
   # Coverage: partial. The test reads the two registry lists behind the dashboard, not the dashboard, and runs only when the run tears the stack down.
   # Note: The full cloud teardown belongs to cloud-setup.md (CLOUD-SETUP-119).
   Given members hold rows in cloud apps
@@ -4088,7 +3941,6 @@ Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-local-app.test.ts › "installLocalAppOp > reports MANIFEST_INVALID naming the id for an id that cannot be an address"
   # Test: packages/admin-installer/__tests__/operations/install-local-app.test.ts › "installLocalAppOp > reports MANIFEST_INVALID naming the offline flag for an offline copy with no table to hold"
-  # Result: passing since 2026-12-09 (unit, 3a919e44)
   Given an app's manifest <problem>
   When the local operator installs the app on this computer
   Then the install is refused with an error naming <field>
@@ -4124,7 +3976,6 @@ Scenario Outline: [APP-LIFE-299] A cloud operator cannot install in the cloud an
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts 9lives"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp > reports MANIFEST_INVALID naming the offline flag for an offline copy with no table to hold"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the offline copy > refuses replica: true without a table, naming the flag"
-  # Result: passing since 2026-12-09 (unit, 3a919e44)
   # Note: An app id becomes the first label of the app's own address, so an id must be a DNS label: lowercase letters, digits, and hyphens, at most 63 characters, starting and ending with a letter or digit. The rule also refuses the "@starkeep/" ids that APP-LIFE-175 and APP-LIFE-203 name.
   Given an app's manifest <problem>
   When the cloud operator installs the app in the cloud

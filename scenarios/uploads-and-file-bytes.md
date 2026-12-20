@@ -47,7 +47,7 @@ Scenario: [BYTES-003] A member sees the newest photos' previews arrive first in 
 ```gherkin
 @local @mobile
 Scenario: [BYTES-004] A member's originals reach the cloud oldest first
-  # Intent: unclear Q42
+  # Intent: unclear
   Given a member's computer holds the originals of 300 photos that have not reached the cloud yet, and their previews have all uploaded
   When the member opens the photos at full size in Photos in the cloud while the computer uploads
   Then the member finds the originals of the oldest photos available first
@@ -126,11 +126,8 @@ Scenario: [BYTES-010] A member's file that was missing from the computer when it
 ```gherkin
 @mobile
 Scenario: [BYTES-011] A member whose phone lost a photo's original before uploading it learns that the original is gone
-  # Intent: unclear Q43
+  # Intent: unclear
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "an original lost on the device that took it, before it uploaded > the other computer says the original is not available anywhere, not that it is in the cloud (BYTES-011)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-190
-  # Fails with: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "an original lost on the device that took it, before it uploaded > the other computer says the original is not available anywhere, not that it is in the cloud (BYTES-011)": expected [ 'here', 'cloud' ] to not include 'cloud'
-  # Defect: STA-190. The computer's data server answers that the original sits in the cloud, as it does for every original it does not hold, although no device holds it.
   # Coverage: partial. A second data server plays the phone, and the test reads the data server's answer that Photos on the computer shows, not Photos itself; the phone's upload queue is the starkeep-apps half.
   Given a member took a photo with the phone, and Photos on the phone listed it
   And the member deleted the photo from the phone's camera roll before its original uploaded
@@ -153,12 +150,9 @@ Scenario: [BYTES-012] A member's queued uploads finish after the computer restar
 ```gherkin
 @local @cloud
 Scenario: [BYTES-013] A member whose cloud lost a file's bytes gets them put back from the device that holds them
-  # Intent: unclear Q44
+  # Intent: unclear
   # Review: The step "the cloud's storage later lost the original's bytes" names no cause for the loss. Name the cause, or remove the scenario.
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "verification and repair across the wire > puts a photo's original back in the cloud from the computer that holds it, after the cloud lost its bytes (BYTES-013)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-191
-  # Fails with: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "verification and repair across the wire > puts a photo's original back in the cloud from the computer that holds it, after the cloud lost its bytes (BYTES-013)": the original's bytes in the cloud: expected false to be true // Object.is equality
-  # Defect: STA-191. The computer goes on syncing for 20 seconds and never puts the original back, so the cloud's storage stays without the bytes.
   # Coverage: partial. The test checks the bytes in the fake cloud's storage, not the photo opening in Photos in the cloud.
   Given a member's photo had uploaded from the computer, and the computer still holds the photo's original
   And the cloud's storage later lost the original's bytes
@@ -209,7 +203,6 @@ Scenario: [BYTES-350] A member finds watched files as large as 3 GiB in Drive on
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watcher.test.ts › "initial scan > registers a watch and ingests the eligible files only"
   # Test: apps/local-data-server/__tests__/integration/watcher.test.ts › "live filesystem events > ingests a 160 MiB APK added after the scan"
-  # Result: passing since 2026-12-14 (integration, 5039480a)
   Given a member's computer is signed in and online
   And a watched folder contains a 3 GiB video when the computer starts
   When the member adds a 160 MiB APK to the folder
@@ -221,7 +214,6 @@ Scenario: [BYTES-350] A member finds watched files as large as 3 GiB in Drive on
 Scenario: [BYTES-351] A member's watched file above 3 GiB stays outside the library
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watcher.test.ts › "initial scan > registers a watch and ingests the eligible files only"
-  # Result: passing since 2026-12-14 (integration, 5039480a)
   Given a member has a file one byte larger than 3 GiB in a watched folder
   When the computer finishes scanning the folder
   Then the member sees no entry for the file in Drive on the computer
@@ -231,12 +223,9 @@ Scenario: [BYTES-351] A member's watched file above 3 GiB stays outside the libr
 ```gherkin
 @local
 Scenario: [BYTES-017] A member's video larger than 5 GB uploads from the computer
-  # Intent: unclear Q45
+  # Intent: unclear
   # Review: The computer sends every file as one PUT, so a file over 5 GB that got past the watcher would still meet S3's single-PUT limit, and an interrupted upload over 64 MiB would start over (STA-192). The watcher stops this 6 GB file before upload.
   # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a 6 GB video added to a watched folder reaches the cloud (BYTES-017)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-192
-  # Fails with: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a 6 GB video added to a watched folder reaches the cloud (BYTES-017)": the video's record on the other computer, through the cloud: expected [ 'notes.xyz' ] to include 'holiday.mp4'; the first computer's log reads "Skipping large file (6144MB): …/holiday.mp4"
-  # Defect: STA-192. The computer's watcher skips the 6 GB video, logging "Skipping large file (6144MB)", so the video never joins the library or reaches the cloud.
   # Coverage: partial. The test checks that the video's record reaches the other computer through the cloud, not the video's bytes in the cloud, because the fake cloud holds each upload in memory.
   Given a member's computer is signed in and online
   When the member adds a 6 GB video to a watched folder on the computer
@@ -282,11 +271,8 @@ Scenario: [BYTES-021] A local operator frees space from a video that a phone upl
 ```gherkin
 @local
 Scenario: [BYTES-022] A local operator keeps a video whose cloud copy does not match the computer's copy, and learns that the cloud's copy looks damaged
-  # Intent: unclear Q46
+  # Intent: unclear
   # Test: packages/sync-engine/__tests__/stand-in-residency.test.ts › "a residency manager > freeUpSpace > keeps a video whose cloud copy, uploaded in parts, differs from this computer's, and tells that apart from an unfinished upload (BYTES-022)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-189
-  # Fails with: packages/sync-engine/__tests__/stand-in-residency.test.ts › "a residency manager > freeUpSpace > keeps a video whose cloud copy, uploaded in parts, differs from this computer's, and tells that apart from an unfinished upload (BYTES-022)": expected [ { reason: 'not-durable', detail: 'no complete cloud copy of ZCHZ25ZVP6M6VNMVHDVNCC6R23 is confirmed' } ] to not deeply equal [ { reason: 'not-durable', detail: 'no complete cloud copy of ZCHZ25ZVP6M6VNMVHDVNCC6R23 is confirmed' } ]
-  # Defect: STA-189. The video stays on the computer, but the data server gives the damaged copy the refusal it gives an unfinished upload, so the Storage page says only "Kept 1 that the cloud could not yet be shown to hold."; only the data server's log names the mismatch.
   # Coverage: partial. The test uses an 8 MB video in one part rather than 400 MB, and no test renders the Storage page's words, because the report carries nothing that tells a damaged copy apart.
   Given the local operator's computer holds the original of a 400 MB video that a member's phone uploaded in parts
   And the cloud's copy of the original differs from the computer's copy
@@ -332,7 +318,7 @@ Scenario: [BYTES-026] An app gets a working link for a file as soon as the file 
 ```gherkin
 @cloud
 Scenario: [BYTES-027] An app that asks about more than 512 files awaiting upload at once gets unchecked links for the rest
-  # Intent: unclear Q47
+  # Intent: unclear
   # Note: The cloud checks at most 512 files per request, so a page of photos stays fast. Past that number the cloud hands out links as it did before it checked at all.
   Given a member's phone has sent the records of 200 photos, each with four stand-ins, and the cloud has not yet seen most of their files arrive
   When an app lists the 200 photos in one request and asks for stand-in links
@@ -459,7 +445,7 @@ Scenario Outline: [BYTES-036] An app's one-request upload without a type, with a
 ```gherkin
 @local
 Scenario: [BYTES-037] An app's one-request upload larger than 20 MB is refused
-  # Intent: unclear Q48
+  # Intent: unclear
   # Note: A larger file goes through a presigned link, BYTES-028. The computer's limit stands or falls with the cloud's limit in BYTES-038.
   Given an app on a member's computer holds a readwrite grant on video/mp4
   When the app sends 25 MB of bytes in one request, naming the type video/mp4
@@ -469,11 +455,8 @@ Scenario: [BYTES-037] An app's one-request upload larger than 20 MB is refused
 ```gherkin
 @cloud
 Scenario: [BYTES-038] An app's one-request upload too large for the cloud is refused with a message that names the limit
-  # Intent: unclear Q49
+  # Intent: unclear
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > refuses a 10 MB one-request upload as too large, with an error that names the cloud's limit (BYTES-038)"
-  # Result: failing since 2026-12-11 (aws, 83205b52): fails as expected, STA-193
-  # Fails with: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > refuses a 10 MB one-request upload as too large, with an error that names the cloud's limit (BYTES-038)": the error names no limit in MB; the cloud answered 413: {"message":"Request Entity Too Large"}: expected null not to be null
-  # Defect: STA-193. The hosting platform refuses the body with its own 413, "Request Entity Too Large", which names no limit.
   Given a cloud app holds a readwrite grant on image/jpeg
   When the app sends 10 MB of bytes in one request, naming the type image/jpeg
   Then the app's request fails as too large with an error that names the cloud's limit for one-request uploads
@@ -503,11 +486,8 @@ Scenario: [BYTES-040] An app's cloud presign for a private file without a conten
 ```gherkin
 @local
 Scenario: [BYTES-041] An app's local private file whose bytes do not match the content hash is refused
-  # Intent: unclear Q50
+  # Intent: unclear
   # Test: apps/local-data-server/__tests__/integration/app-data.test.ts › "per-app file namespace > refuses as a bad request bytes that do not match the content hash the upload link was asked with (BYTES-041)"
-  # Result: failing since 2026-12-11 (integration, 0e63bd4a): fails as expected, STA-194
-  # Fails with: apps/local-data-server/__tests__/integration/app-data.test.ts › "per-app file namespace > refuses as a bad request bytes that do not match the content hash the upload link was asked with (BYTES-041)": expected 204 to be 400 // Object.is equality
-  # Defect: STA-194. The upload succeeds with 204, and the computer keeps the mismatched bytes under the file's key.
   Given an app on a member's computer declares private files in its manifest
   And the app asked for an upload link for the sub-key "exports/notes-1.json" with a content hash
   When the app sends bytes that do not match the content hash
@@ -647,7 +627,7 @@ The platform's `starkeep/no-cloud` mark keeps a record's bytes off the cloud's s
 ```gherkin
 @local @mobile @cloud
 Scenario: [BYTES-052] A cloud operator never finds in the cloud's storage the file of a photo marked to stay out of the cloud
-  # Intent: unclear Q51
+  # Intent: unclear
   # Note: An app that tries to upload such a photo's bytes anyway gets a forbidden answer with the error "This record is marked starkeep/no-cloud; its bytes may not be written to cloud storage." No app and no page can set the mark today. residency-and-stand-ins.md RESIDENCY-011 owns the member keeping such a photo on the device.
   Given a member's computer holds a photo that carries the platform's mark that keeps its bytes out of the cloud
   When the cloud operator looks for the photo's file in the cloud's storage after the computer's next sync

@@ -20,7 +20,6 @@ Related files:
 Scenario: [CLOUD-SETUP-001] A cloud operator on a computer with no cloud sees Deploy Starkeep Cloud and Join Existing Cloud
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/pages.test.tsx › "the dashboard > offers two ways in with no cloud: deploy one, or join one that exists"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: The join form that opens beneath the buttons belongs to local-data-server.md (LDS-022 and LDS-023).
   Given the cloud operator runs admin-web on a computer that has neither deployed nor joined a cloud
   When the cloud operator opens the dashboard
@@ -34,7 +33,6 @@ Scenario: [CLOUD-SETUP-001] A cloud operator on a computer with no cloud sees De
 @local
 Scenario: [CLOUD-SETUP-002] A cloud operator who deployed the cloud reopens the wizard from the Data Server card's Manage deployment… menu
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test renders the dashboard with a deployed cloud.
   Given the cloud operator deployed the cloud from this computer
   When the cloud operator opens the dashboard
@@ -48,7 +46,6 @@ Scenario: [CLOUD-SETUP-003] A cloud operator sees and copies the cloud address t
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-address.test.tsx › "the cloud address > names the cloud's address"
   # Test: apps/admin-web/__tests__/cloud-address.test.tsx › "the cloud address > copies the address"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks that the dashboard prefers the public address over the gateway address.
   Given the cloud operator deployed the cloud from this computer
   When the cloud operator opens the dashboard
@@ -63,7 +60,6 @@ Scenario: [CLOUD-SETUP-174] A cloud operator sees in the terminal the cloud addr
   # Test: packages/cli/__tests__/status.test.ts › "the CLOUD line of starkeep status > shows the address other devices sign in with, not the gateway's (CLOUD-SETUP-174)"
   # Test: packages/cli/__tests__/status.test.ts › "the CLOUD line of starkeep status > shows the custom domain once one is attached (CLOUD-SETUP-174)"
   # Test: packages/cli/__tests__/status.test.ts › "the CLOUD line of starkeep status > shows the address while the data server is stopped (CLOUD-SETUP-174)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/status.test.ts` › "shows the address other devices sign in with, not the gateway's (CLOUD-SETUP-174)", "shows the custom domain once one is attached (CLOUD-SETUP-174)" and "shows the address while the data server is stopped (CLOUD-SETUP-174)" (unit, local, with a stand-in data server).
   # Note: The address is the one admin-web's Cloud address line shows (CLOUD-SETUP-003). A computer that joined a cloud shows the address it joined by (LDS-111).
   Given the cloud operator deployed the cloud from this computer
@@ -76,7 +72,6 @@ Scenario: [CLOUD-SETUP-174] A cloud operator sees in the terminal the cloud addr
 @local
 Scenario: [CLOUD-SETUP-004] A local operator on a computer that joined a cloud sees only that computer's link and no cloud sections
   # Intent: confirmed
-  # Result: no test yet
   Given the local operator joined this computer to an existing cloud by its address
   And the computer's configuration holds no user pool
   When the local operator opens the dashboard on that computer
@@ -94,7 +89,6 @@ Scenario: [CLOUD-SETUP-005] A cloud operator cannot go on from step 1 until givi
   # Intent: confirmed
   # Review: The migration could not match apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "Sign in to existing admin account" to one test; add the test line or correct the coverage.
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deployment name on step 1 > holds both ways forward until the name is filled in, and collapses extra spaces"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deployment name on step 1 holds both ways forward until the name is filled in, and collapses extra spaces" (unit, local) checks only "Sign in to existing admin account", and only for a missing name. No test holds the buttons on a missing region or checks "Stack is deployed — Continue".
   Given the cloud operator opened the cloud setup wizard on a computer with no cloud
   When the cloud operator leaves the region unchosen and the deployment name empty or invalid
@@ -110,7 +104,6 @@ Scenario Outline: [CLOUD-SETUP-006] A cloud operator can download the template o
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the deployment name > accepts 1 to 32 letters, digits, single spaces, hyphens and underscores"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the deployment name > refuses punctuation, markup, braces and letters outside ASCII"
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deployment name on step 1 > holds the download until the name uses only the allowed characters"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: The input field stops typing at 32 characters, so a longer name never reaches validation: the field keeps the first 32 characters.
   Given the cloud operator opened step 1 of the cloud setup wizard for a new deployment
   When the cloud operator enters "<name>" as the deployment name
@@ -131,7 +124,6 @@ Scenario: [CLOUD-SETUP-007] A cloud operator finds the deployment name saved wit
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deployment name on step 1 > holds both ways forward until the name is filled in, and collapses extra spaces"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the deployment name > normalizes away the spaces at either end and between words"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator opened step 1 of the cloud setup wizard
   When the cloud operator enters "  Home    Library " as the deployment name and continues
   Then step 1 shows the deployment name "Home Library" when the cloud operator next opens it
@@ -141,7 +133,6 @@ Scenario: [CLOUD-SETUP-007] A cloud operator finds the deployment name saved wit
 @local
 Scenario: [CLOUD-SETUP-008] A cloud operator picks the region from the supported regions, with none chosen at first
   # Intent: confirmed
-  # Result: no test yet
   Given the cloud operator runs admin-web on a computer with no cloud
   When the cloud operator opens step 1 of the cloud setup wizard
   Then the AWS Region field shows "Select a region"
@@ -152,7 +143,6 @@ Scenario: [CLOUD-SETUP-008] A cloud operator picks the region from the supported
 @local
 Scenario: [CLOUD-SETUP-009] A cloud operator finds the stack prefix set to starkeep, typed in lowercase, and capped at 16 characters
   # Intent: confirmed
-  # Result: no test yet
   # Note: CLOUD-SETUP-140 covers a prefix with characters the stack refuses.
   Given the cloud operator runs admin-web on a computer with no cloud
   When the cloud operator opens step 1 of the cloud setup wizard
@@ -168,7 +158,6 @@ Scenario: [CLOUD-SETUP-010] A cloud operator who changes the stack prefix confir
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "changing the stack prefix on step 1 > asks first, then saves the new prefix and the name and clears the outputs"
   # Test: apps/admin-web/__tests__/config.test.ts › "PATCH wizard-state persistence > a null value deletes the field (wizard back-navigation invalidation)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "changing the stack prefix on step 1 asks first, then saves the new prefix and the name and clears the outputs" (unit, local) checks that the wizard asks once and saves the cleared configuration, but not the question's text or the step list's marks. `apps/admin-web/__tests__/config.test.ts` › "PATCH wizard-state persistence a null value deletes the field (wizard back-navigation invalidation)" (unit, local) checks that a cleared value leaves the saved configuration.
   Given the cloud operator completed the stack outputs step for the stack prefix "starkeep"
   When the cloud operator changes the stack prefix to "other" on step 1 and continues
@@ -183,7 +172,6 @@ Scenario: [CLOUD-SETUP-010] A cloud operator who changes the stack prefix confir
 Scenario: [CLOUD-SETUP-011] A cloud operator who cancels a stack prefix change keeps the old prefix and its stack outputs
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "changing the stack prefix on step 1 > saves nothing when the operator cancels"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator completed the stack outputs step for the stack prefix "starkeep"
   When the cloud operator changes the stack prefix on step 1, continues, and cancels the question
   Then the wizard stays on step 1
@@ -195,9 +183,6 @@ Scenario: [CLOUD-SETUP-011] A cloud operator who cancels a stack prefix change k
 Scenario: [CLOUD-SETUP-140] A cloud operator who enters a stack prefix the stack would refuse sees it marked invalid and cannot go on
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the stack prefix's check on step 1 > marks a prefix the stack would refuse as invalid, and holds every way forward (CLOUD-SETUP-140)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-167
-  # Fails with: cloud-setup-navigation.test.tsx › "the stack prefix's check on step 1 > marks a prefix the stack would refuse as invalid, and holds every way forward (CLOUD-SETUP-140)": my_cloud: expected null to be 'true' // Object.is equality
-  # Defect: STA-167. The Stack prefix field shows no invalid mark for "my_cloud", "my.cloud", "1cloud" or "-cloud", and the three ways forward stay enabled.
   Given the cloud operator opened step 1 of the cloud setup wizard for a new deployment
   When the cloud operator enters a stack prefix that holds a character other than a lowercase letter, a digit, or a hyphen, or that starts with a digit or a hyphen
   Then the Stack prefix field marks the value as invalid
@@ -212,7 +197,6 @@ Scenario: [CLOUD-SETUP-012] A cloud operator cannot download a new deployment's 
   # Intent: confirmed
   # Review: The migration could not match apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the admin email on step 1 requires a valid email before a new deployment's download, then carries it to sign-in" to one test; add the test line or correct the coverage.
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the first admin > bakes in the email the wizard asked for on a new deployment"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the admin email on step 1 requires a valid email before a new deployment's download, then carries it to sign-in" (unit, local).
   Given the cloud operator opened step 1 of the cloud setup wizard on a computer with no cloud
   And the cloud operator entered a deployment name and chose a region
@@ -228,7 +212,6 @@ Scenario: [CLOUD-SETUP-012] A cloud operator cannot download a new deployment's 
 Scenario: [CLOUD-SETUP-013] A cloud operator on a computer that already holds a deployment gets no email field and a template that names no account
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the admin email on step 1 > asks for no email when the config already holds a deployment, and bakes none in"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator's computer already holds the deployment's user pool in its configuration
   When the cloud operator opens step 1 of the cloud setup wizard
   Then step 1 shows no email field
@@ -254,7 +237,6 @@ Scenario: [CLOUD-SETUP-014] A cloud operator downloads the bootstrap template an
 Scenario: [CLOUD-SETUP-015] A cloud operator opens the CloudFormation create-stack page with the stack name filled in
   # Intent: confirmed
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "console URL helpers > builds the create-stack URL with an optional stack name"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/aws-bootstrap/__tests__/bootstrap-template.test.ts` › "console URL helpers builds the create-stack URL with an optional stack name" (unit) checks the address only. No test clicks the button.
   Given the cloud operator chose the region "us-west-2" and kept the stack prefix "starkeep"
   When the cloud operator clicks "Open CloudFormation console ↗"
@@ -266,7 +248,6 @@ Scenario: [CLOUD-SETUP-015] A cloud operator opens the CloudFormation create-sta
 @local
 Scenario: [CLOUD-SETUP-016] A cloud operator reads console instructions that name the stack and the email to look for
   # Intent: confirmed
-  # Result: no test yet
   Given the cloud operator opened step 1 of the cloud setup wizard
   When the cloud operator clicks "Show full instructions"
   Then the step lists the console steps from uploading the template to submitting the stack
@@ -280,7 +261,6 @@ Scenario: [CLOUD-SETUP-017] A cloud operator starting a new deployment is told t
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the join notice on step 1 > points a new deployment to the dashboard's join box"
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the join notice on step 1 > leaves the notice off for a config that already holds a deployment"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator's computer holds no deployment
   When the cloud operator opens step 1 of the cloud setup wizard
   Then the step says that a second deployment keeps separate data
@@ -292,7 +272,6 @@ Scenario: [CLOUD-SETUP-017] A cloud operator starting a new deployment is told t
 Scenario: [CLOUD-SETUP-018] A cloud operator who picks up an existing deployment skips the download and moves to the stack outputs
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "an operator with an existing deployment and no local config > signs in to the existing admin account instead of deploying again"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: The button reads "Sign in to existing admin account" today. CLOUD-SETUP-141 states what its label and note say.
   Given a deployment already exists in the AWS account
   And this computer's configuration holds no cloud
@@ -306,9 +285,6 @@ Scenario: [CLOUD-SETUP-018] A cloud operator who picks up an existing deployment
 Scenario: [CLOUD-SETUP-141] A cloud operator sees that picking up an existing deployment is for the computer that deployed it
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "an operator with an existing deployment and no local config > says the pick-up button serves the computer that deployed the cloud, and points another computer to join (CLOUD-SETUP-141)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-168
-  # Fails with: cloud-setup-navigation.test.tsx › "an operator with an existing deployment and no local config > says the pick-up button serves the computer that deployed the cloud, and points another computer to join (CLOUD-SETUP-141)": expected 'Sign in to existing admin account ' to match /\bdeployed\b/i
-  # Defect: STA-168. The button reads "Sign in to existing admin account" and carries no note.
   Given this computer's configuration holds no cloud
   When the cloud operator opens step 1 of the cloud setup wizard
   Then the button that picks up an existing deployment says it serves the computer that deployed the cloud and lost its configuration
@@ -323,7 +299,6 @@ Scenario: [CLOUD-SETUP-019] A cloud operator who creates the stack with an email
   # Intent: confirmed
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the first admin > creates the account only when the stack is given an email"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the first admin > puts the account in both groups"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/aws-bootstrap/__tests__/bootstrap-template.test.ts` › "the first admin creates the account only when the stack is given an email" and "the first admin puts the account in both groups" (unit) check the template only. The tier-3 suite creates its cloud operator's account through the API with the email left blank, so no automated test creates the cloud operator's account from a real stack.
   Given the cloud operator downloaded a template for a new deployment with the cloud operator's own email as the account's email
   When the cloud operator creates the bootstrap stack from the template
@@ -338,7 +313,6 @@ Scenario: [CLOUD-SETUP-020] A cloud operator finds the deployment name and a sep
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the invitation email > is titled the way the wizard tells the operator to look for it"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the invitation email > names the deployment and the username"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the invitation email > puts the temporary password alone in its own paragraph"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/aws-bootstrap/__tests__/bootstrap-template.test.ts` › "the invitation email is titled the way the wizard tells the operator to look for it", "the invitation email names the deployment and the username", and "the invitation email puts the temporary password alone in its own paragraph" (unit) check the template. No test receives a real email.
   Given the bootstrap stack for the deployment "Home Library" named the cloud operator's email
   When the cloud operator opens the invitation email
@@ -353,7 +327,6 @@ Scenario: [CLOUD-SETUP-021] A cloud operator who creates the stack with no accou
   # Intent: confirmed
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the first admin > creates the account only when the stack is given an email"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the first admin > takes the email from a parameter that defaults to empty"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. The tier-3 suite creates its stack with no email, but it asserts nothing about the empty pool.
   Given the cloud operator edited a template so its account email is empty
   When the cloud operator creates the bootstrap stack from the template
@@ -367,7 +340,6 @@ Scenario: [CLOUD-SETUP-022] A cloud operator who updates the bootstrap stack fin
   # Intent: confirmed
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the first admin > retains the account and both memberships when removed or replaced"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the first admin > pins the account's properties, since any change replaces it in every deployment"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/aws-bootstrap/__tests__/bootstrap-template.test.ts` › "the first admin retains the account and both memberships when removed or replaced" and "the first admin pins the account's properties, since any change replaces it in every deployment" (unit) check the template. No test updates a real stack.
   # Note: CLOUD-SETUP-143 states what the cloud operator sees at the next sign-in.
   Given the cloud operator signed in after the bootstrap stack created the cloud operator's account
@@ -393,7 +365,6 @@ Scenario: [CLOUD-SETUP-023] A cloud operator finds every value the wizard and th
   # Intent: confirmed
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "stack outputs > exposes every output the wizard and installer consume"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > bootstrap stack: create if missing, verify outputs"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "bootstrap stack: create if missing, verify outputs" (tier-3 AWS, cloud) passes but checks only the user pool ID.
   Given the cloud operator created the bootstrap stack
   When the cloud operator opens the stack's Outputs tab
@@ -419,7 +390,6 @@ Scenario: [CLOUD-SETUP-024] A cloud operator deploys the bootstrap stack with th
 Scenario: [CLOUD-SETUP-025] A cloud operator on the stack outputs step gets a link to the Outputs tab and enters four values
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "resuming onto the last step > asks for the four outputs sign-in uses"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the Outputs tab link.
   # Note: The sign-in step needs CognitoDomain, because the sign-in happens on the managed login page at that domain.
   Given the cloud operator completed step 1 with the region "us-west-2" and the stack prefix "starkeep"
@@ -432,7 +402,6 @@ Scenario: [CLOUD-SETUP-025] A cloud operator on the stack outputs step gets a li
 @local
 Scenario Outline: [CLOUD-SETUP-026] A cloud operator who enters a malformed stack output sees its expected format and cannot continue
   # Intent: confirmed
-  # Result: no test yet
   Given the cloud operator opened the stack outputs step
   When the cloud operator enters "<value>" as <field> and leaves the field
   Then the field shows "<hint>"
@@ -452,7 +421,6 @@ Scenario: [CLOUD-SETUP-027] A cloud operator who changes the user pool after a d
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "changing the user pool after a deploy > asks first, then clears the deploy outputs and the session"
   # Test: apps/admin-web/__tests__/config.test.ts › "PATCH wizard-state persistence > a null value deletes the field (wizard back-navigation invalidation)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "changing the user pool after a deploy asks first, then clears the deploy outputs and the session" (unit, local) checks that the wizard asks once, opens the sign-in form, and locks the deploy step, but not the question's text. `apps/admin-web/__tests__/config.test.ts` › "PATCH wizard-state persistence a null value deletes the field (wizard back-navigation invalidation)" (unit, local) checks that a cleared output leaves the saved configuration.
   Given the cloud operator deployed the cloud from this computer
   When the cloud operator enters a different UserPoolId on the stack outputs step and continues
@@ -467,7 +435,6 @@ Scenario: [CLOUD-SETUP-027] A cloud operator who changes the user pool after a d
 Scenario: [CLOUD-SETUP-028] A cloud operator who cancels a user pool change keeps the deployment and stays signed in
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "changing the user pool after a deploy > changes nothing when the operator cancels"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator deployed the cloud from this computer
   When the cloud operator enters a different UserPoolId, continues, and cancels the question
   Then the wizard stays on the stack outputs step
@@ -479,7 +446,6 @@ Scenario: [CLOUD-SETUP-028] A cloud operator who cancels a user pool change keep
 Scenario: [CLOUD-SETUP-029] A cloud operator who revisits the stack outputs without a change stays signed in
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the session across steps > skips sign-in after the operator revisits the stack outputs"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator is signed in on the wizard's deploy step
   When the cloud operator opens the stack outputs step and clicks Continue without changing a value
   Then the wizard opens the deploy step again without asking for a sign-in
@@ -490,7 +456,6 @@ Scenario: [CLOUD-SETUP-029] A cloud operator who revisits the stack outputs with
 Scenario: [CLOUD-SETUP-030] A cloud operator who changes the app client or the identity pool must sign in again
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the session across steps > asks for sign-in again when the app client changes"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test changes the identity pool alone.
   Given the cloud operator is signed in on the wizard's deploy step
   When the cloud operator changes the UserPoolClientId or the IdentityPoolId on the stack outputs step and continues
@@ -505,7 +470,6 @@ Refusing an account without cloud operator rights at this step belongs to [users
 @cloud
 Scenario: [CLOUD-SETUP-031] The cloud operator signs in on the sign-in page with the emailed temporary password and sets a permanent one
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: The temporary password and the new-password page belong to the managed login page, which no test drives.
   # Note: The sign-in page is Cognito's managed login page in Starkeep's style. Its own checks, such as a new password that does not match its confirmation, belong to that page.
   Given the cloud operator received a temporary password in the invitation email
@@ -524,7 +488,6 @@ Scenario: [CLOUD-SETUP-031] The cloud operator signs in on the sign-in page with
 Scenario: [CLOUD-SETUP-035] A signed-in cloud operator sees the account's email and can switch accounts
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the session across steps > shows the signed-in admin on the sign-in step and lets the admin switch accounts"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the session across steps shows the signed-in admin on the sign-in step and lets the admin switch accounts" (unit, local) checks the account's email and the sign-out, but not the sentences or the sign-in page opening.
   Given the cloud operator is signed in on the wizard
   When the cloud operator opens the sign-in step
@@ -543,7 +506,6 @@ Scenario: [CLOUD-SETUP-036] A cloud operator who entered only the four stack out
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the outputs the wizard looks up > holds a first deploy until the lookup succeeds, then deploys"
   # Test: apps/admin-web/__tests__/cognito-outputs.test.ts › "POST /api/cognito-outputs > answers the device client and the managed login host"
   # Test: apps/admin-web/__tests__/cognito-outputs.test.ts › "POST /api/cognito-outputs > pages through the pool's clients"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "signing in on the wizard saves the outputs it looks up after the sign-in" and "the outputs the wizard looks up holds a first deploy until the lookup succeeds, then deploys" (unit, local); Cognito is stubbed in every test.
   Given the cloud operator entered only the four stack outputs on step 2
   When the cloud operator signs in on the wizard with an account that has cloud operator rights
@@ -559,7 +521,6 @@ Scenario: [CLOUD-SETUP-037] A cloud operator whose bootstrap stack predates the 
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "cloud bootstrap-update > for a caller that records the stack's outputs > saves them when the stack already matches, as after an update by another command"
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > says nothing of a preview when --bootstrap applies the change"
   # Test: apps/admin-web/__tests__/cognito-outputs.test.ts › "POST /api/cognito-outputs > says to update the stack when the pool has no device client"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/bootstrap-update.test.ts` › "saves an output that config.json lacks after applying, such as CognitoDomain" and "saves them when the stack already matches, as after an update by another command" (unit, CloudFormation is a stand-in); No test drives the sign-in step's message in the wizard, and no test signs in after the update.
   Given the bootstrap stack predates the managed sign-in domain, so the stack has no CognitoDomain output
   When the cloud operator opens the sign-in step, or runs "starkeep login --admin"
@@ -580,7 +541,6 @@ Scenario: [CLOUD-SETUP-037] A cloud operator whose bootstrap stack predates the 
 Scenario: [CLOUD-SETUP-038] A cloud operator sees that the looked-up values could not be saved and can retry
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the outputs the wizard looks up > says so when saving the looked-up outputs fails, then retries"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the stack has the device client and the sign-in domain
   And admin-web cannot save to this computer's configuration
   When the cloud operator signs in on the wizard with an account that has cloud operator rights
@@ -598,7 +558,6 @@ Scenario: [CLOUD-SETUP-039] A cloud operator cannot deploy until the wizard fini
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the outputs the wizard looks up > shows a running lookup as a wait in place of the last error"
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the outputs the wizard looks up > holds a first deploy until the lookup succeeds, then deploys"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator signed in on the wizard with an account that has cloud operator rights
   And the lookup of the device client and the sign-in domain is still running
   When the cloud operator opens the deploy step
@@ -614,7 +573,6 @@ Scenario: [CLOUD-SETUP-040] A cloud operator who deploys watches the cloud data 
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deploy, end to end > shows the installer's own log lines while it runs"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs Drive in the cloud (User-Data-Owner identity)"
-  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deploy, end to end runs both passes, restarts the daemon once, then offers Continue" and "the deploy, end to end shows the installer's own log lines while it runs" (unit, local) stub the installer. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" and "installs Drive in the cloud (User-Data-Owner identity)" (tier-3 AWS, cloud) passes but run the real installers from the command line, not from the wizard.
   # Note: Drive's own behavior once installed belongs to drive.md.
   Given the cloud operator signed in on the wizard with an account that has cloud operator rights, and the lookup succeeded
@@ -631,7 +589,6 @@ Scenario: [CLOUD-SETUP-041] A cloud operator finds this computer syncing with th
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deploy, end to end > runs both passes, restarts the daemon once, then offers Continue"
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deploy, end to end > shows the installer's own log lines while it runs"
   # Test: apps/admin-web/__tests__/integration/daemon-orphan.test.ts › "workspace daemon that replaced itself (stale pid file, successor on the port) > a config-change restart still finds it running"
-  # Result: passing since 2026-12-03 (integration, f754629c)
   # Coverage: partial. No test checks that files sync with the new cloud afterward.
   Given the local data server runs on this computer
   When the cloud operator deploys from the wizard and waits for both passes to finish
@@ -643,7 +600,6 @@ Scenario: [CLOUD-SETUP-041] A cloud operator finds this computer syncing with th
 @local
 Scenario: [CLOUD-SETUP-042] A cloud operator is warned when the local data server cannot restart, and the deploy still succeeds
   # Intent: confirmed
-  # Result: no test yet
   Given the local data server on this computer cannot be restarted
   When the cloud operator deploys from the wizard and waits for both passes to finish
   Then the log shows "[Warning: could not restart local-data-server: …]" with the reason
@@ -655,7 +611,6 @@ Scenario: [CLOUD-SETUP-042] A cloud operator is warned when the local data serve
 Scenario: [CLOUD-SETUP-043] A cloud operator returns to the dashboard with Continue after a deploy
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "what Continue does > sends the operator to the dashboard"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given a deploy from the wizard succeeded
   When the cloud operator clicks "Continue →"
   Then admin-web opens the dashboard
@@ -666,7 +621,6 @@ Scenario: [CLOUD-SETUP-043] A cloud operator returns to the dashboard with Conti
 Scenario: [CLOUD-SETUP-044] A cloud operator whose deploy fails sees the error and can retry
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "a deploy that fails > offers a retry and navigates nowhere"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "a deploy that fails offers a retry and navigates nowhere" (unit, local) checks "Retry install" and that the wizard stays, but not the log's "Error:" line.
   Given the cloud operator is signed in on the deploy step
   And AWS refuses a step of a deploy pass for a reason other than an expired session
@@ -680,7 +634,6 @@ Scenario: [CLOUD-SETUP-044] A cloud operator whose deploy fails sees the error a
 @local
 Scenario: [CLOUD-SETUP-045] A cloud operator whose sign-in expires mid-deploy signs in again and keeps the progress
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test runs a deploy whose sign-in expires.
   Given the cloud operator is signed in on the deploy step
   And the cloud operator's sign-in will expire before the deploy finishes
@@ -698,7 +651,6 @@ Scenario: [CLOUD-SETUP-046] A cloud operator who reloads mid-deploy follows the 
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "a run that outlives admin-web > is followed by a restarted admin-web, which starts no second installer"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "reattaching to a run in progress > does not spawn a second installer when a POST arrives mid-run"
   # Test: apps/admin-web/__tests__/install-stream-client.test.ts › "runInstallStream > reconnects with reattach after the stream drops, and finishes on the reconnected stream"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test reloads the wizard mid-deploy.
   Given the cloud operator started a deploy from the wizard, and the deploy is still running
   When the cloud operator reloads the cloud setup page, or restarts admin-web
@@ -712,7 +664,6 @@ Scenario: [CLOUD-SETUP-046] A cloud operator who reloads mid-deploy follows the 
 Scenario: [CLOUD-SETUP-047] A cloud operator sees the deployed cloud's summary with its reachability, its address, and Redeploy
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "resuming onto the last step > lands on the deploy step when the config and the session are both complete"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "resuming onto the last step lands on the deploy step when the config and the session are both complete" (unit, local) reaches the card's Redeploy button. No test checks the badge, the address, or the offline reason.
   # Note: The dashboard's own online badge belongs to cloud-runtime.md.
   Given the cloud operator deployed the cloud from this computer
@@ -729,7 +680,6 @@ Scenario: [CLOUD-SETUP-048] A cloud operator who redeploys updates the existing 
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deploy, end to end > runs both passes, restarts the daemon once, then offers Continue"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
-  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. `apps/admin-web/__tests__/cloud-setup-navigation.test.tsx` › "the deploy, end to end runs both passes, restarts the daemon once, then offers Continue" (unit, local) drives Redeploy with a stubbed installer. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) passes and checks that the live function runs the freshly built bundle, but runs the installer from the command line.
   Given the cloud operator deployed the cloud from this computer and pulled newer Starkeep code
   When the cloud operator clicks "Redeploy" on the deploy step
@@ -743,9 +693,6 @@ Scenario: [CLOUD-SETUP-048] A cloud operator who redeploys updates the existing 
 Scenario: [CLOUD-SETUP-050] A cloud operator who deploys from a second computer keeps the deployment's name
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "a deploy from a second computer (CLOUD-SETUP-050) > keeps the deployment's name on the sign-in page, whatever name the second computer holds (CLOUD-SETUP-050)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-169
-  # Fails with: install-cloud-data-server.test.ts › "a deploy from a second computer (CLOUD-SETUP-050) > keeps the deployment's name on the sign-in page, whatever name the second computer holds (CLOUD-SETUP-050)": expected 'Other Name' to be 'Koller Family' // Object.is equality
-  # Defect: STA-169. The deploy writes the name typed on the second computer to the sign-in page.
   # Coverage: partial. The test stands in for the deploy and checks only the name it writes to the sign-in page. No test checks the cloud's address, the single cloud in the AWS account, or the version the cloud runs after the deploy.
   Given the cloud was deployed from a first computer
   And a second computer reached the deploy step by picking up the existing deployment
@@ -761,9 +708,6 @@ Scenario: [CLOUD-SETUP-050] A cloud operator who deploys from a second computer 
 Scenario: [CLOUD-SETUP-142] A cloud operator who deploys an older version than the cloud runs confirms the rollback first
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "a deploy that would roll the cloud back > says the deploy would roll the cloud back to an older version, and asks before deploying (CLOUD-SETUP-142)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-170
-  # Fails with: cloud-setup-navigation.test.tsx › "a deploy that would roll the cloud back > says the deploy would roll the cloud back to an older version, and asks before deploying (CLOUD-SETUP-142)": expected 'Starkeep AdminWebDiscover apps← Dashb…' to match /\b(?:older version|roll(?:s|ing)? (?…/i
-  # Defect: STA-170. The deploy starts at once. The installer's backward-deploy guard refuses it, and the wizard shows "Error: The cloud data server runs <n> commit(s) that this checkout lacks: … or deploy anyway with `starkeep update --platform --force`." with "Retry install" and no way to confirm.
   # Coverage: partial. The test stands in for the deploy route with the refusal the installer's guard gives today. No test checks that the deploy runs once the cloud operator confirms.
   Given the cloud runs a newer version of Starkeep than this computer holds
   When the cloud operator clicks "Deploy Starkeep cloud"
@@ -779,7 +723,6 @@ Scenario Outline: [CLOUD-SETUP-200] A cloud operator deploys a new cloud, in an 
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > starts a new deployment with the report off and no bucket (CLOUD-SETUP-200)"
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "the orphan cleaner's billing candidates > leaves the report and the billing bucket alone while the switch is off"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > starts a cold install without a cost report or billing bucket, and keeps a warm stack's switch (CLOUD-SETUP-200, CLOUD-SETUP-201)"
-  # Result: passing since 2026-12-07 (aws, 1a10a057)
   # Coverage: partial. The unit tests assert the deploy program and the switch, with Pulumi and AWS stood in for. No test deploys into an account made with "aws signup" (the STA-149 live check), or asserts the sign-in page after a cold deploy.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the legacy cost and usage report and Data Exports on both plans (STA-147, row D12). The account's project region is the one AWS assigned at sign-up. The STA-149 live check confirms the deploy there.
   # Note: The Costs section then asks Cost Explorer on a click (CLOUD-RUN-090). Where the account allows the report, the cloud operator may turn it on later (CLOUD-SETUP-202).
@@ -804,7 +747,6 @@ Scenario: [CLOUD-SETUP-051] A cloud operator who reopens the wizard lands on the
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "resuming onto the last step > lands on the deploy step when the config and the session are both complete"
   # Test: apps/admin-web/__tests__/pages.test.tsx › "the cloud-setup page > starts at step 1 for a machine with no cloud configured"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test resumes onto step 2 or step 3.
   Given the cloud operator finished some of the wizard's steps earlier
   When the cloud operator opens the cloud setup page again
@@ -830,7 +772,6 @@ Scenario: [CLOUD-SETUP-053] A cloud operator whose saved deployment name is miss
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deployment name on step 1 > reopens step 1 for a stored name that fails validation"
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the deployment name on step 1 > reopens step 1 for a deployment saved before the name existed"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given this computer's configuration holds no deployment name, or one that fails validation
   When the cloud operator opens the cloud setup page
   Then the wizard opens step 1 so the cloud operator can name the deployment
@@ -858,7 +799,6 @@ Scenario: [CLOUD-SETUP-054] A cloud operator who reaches the deploy step without
 Scenario: [CLOUD-SETUP-146] A cloud operator deploys a new cloud and syncs this computer with it in one command
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > runs every phase in order on a bare account"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. The test checks the phases with stand-ins for AWS, and no test checks the output or runs the setup against AWS.
   # Note: The second sign-in, for sync, usually needs no password, because the sign-in page remembers the first one.
   Given the cloud operator's terminal holds AWS credentials for an account with no Starkeep deployment
@@ -877,7 +817,6 @@ Scenario: [CLOUD-SETUP-146] A cloud operator deploys a new cloud and syncs this 
 Scenario: [CLOUD-SETUP-147] A cloud operator sees the AWS account and is asked before the bootstrap stack is created
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > stops at the stack's creation without a terminal or --yes"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the question's words or a declined answer.
   # Note: "--yes" answers the question. A run with no terminal and no "--yes" stops with status 3 (CLI-024).
   Given the cloud operator's terminal holds AWS credentials
@@ -894,7 +833,6 @@ Scenario: [CLOUD-SETUP-147] A cloud operator sees the AWS account and is asked b
 Scenario: [CLOUD-SETUP-148] A cloud operator who uses the account's root user is warned to use a safer identity
   # Intent: confirmed
   # Test: packages/operator/__tests__/bootstrap.test.ts › "callerIdentity > names the account and the caller, and spots the root user"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the warning's words in the setup's output.
   Given the cloud operator's terminal holds the AWS account's root user credentials
   When the cloud operator runs "starkeep setup --cloud" with a region, a name, and an email
@@ -907,7 +845,6 @@ Scenario: [CLOUD-SETUP-148] A cloud operator who uses the account's root user is
 Scenario: [CLOUD-SETUP-149] A cloud operator whose terminal credentials belong to another account than this computer's cloud is refused
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > refuses credentials for another account than config.json names"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given this computer's configuration names one AWS account
   And the cloud operator's terminal holds credentials for another account
   When the cloud operator runs "starkeep setup --cloud --region us-east-2"
@@ -921,7 +858,6 @@ Scenario Outline: [CLOUD-SETUP-150] A cloud operator who leaves out a value a ne
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > asks for the region, the name and the admin's email before touching AWS"
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > refuses a prefix the template would refuse"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the messages, the name's rule, or "--cloud" with "--join".
   Given this computer has no cloud setup
   When the cloud operator runs "starkeep setup --cloud <flags>"
@@ -943,7 +879,6 @@ Scenario Outline: [CLOUD-SETUP-150] A cloud operator who leaves out a value a ne
 Scenario: [CLOUD-SETUP-151] A cloud operator whose account already holds the bootstrap stack sets up on it without creating another
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > uses an existing stack with the prefix instead of creating one"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the message.
   Given the AWS account holds a usable "starkeep-bootstrap" stack
   And this computer's configuration holds none of its outputs
@@ -956,7 +891,6 @@ Scenario: [CLOUD-SETUP-151] A cloud operator whose account already holds the boo
 @local
 Scenario: [CLOUD-SETUP-152] A cloud operator whose bootstrap stack is in a failed state is told to tear it down first
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No test runs the setup against a failed stack.
   Given the AWS account holds a "starkeep-bootstrap" stack that failed to create
   When the cloud operator runs "starkeep setup --cloud --region us-east-2"
@@ -973,7 +907,6 @@ Scenario: [CLOUD-SETUP-153] A cloud operator who runs setup again after a failur
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > resumes at install-cloud-data-server after it failed"
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > resumes at install-drive after it failed"
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > resumes at login-sync after it failed"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the messages.
   # Note: A run whose admin session is still open skips the sign-in. A computer that already syncs says "This computer already syncs." A data server that started before the cloud existed restarts, even when the run installs nothing, such as after a terminal that closed once the Drive install had finished on its own.
   Given a "starkeep setup --cloud" run created the stack, signed the cloud operator in, and installed the cloud data server, and then the Drive install failed
@@ -988,7 +921,6 @@ Scenario: [CLOUD-SETUP-153] A cloud operator who runs setup again after a failur
 Scenario: [CLOUD-SETUP-154] A cloud operator whose terminal closes during the cloud data server install finds the install going on, and the next run follows it
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud with the lock free > says it followed a run that was already going (APP-LIFE-248)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/cloud-run.test.ts` › "says it followed a run that was already going (APP-LIFE-248)" (unit, local) covers the follow that the setup shares. No test follows the cloud data server install through the setup.
   Given a "starkeep setup --cloud" run is installing the cloud data server
   When the cloud operator closes the terminal and runs "starkeep setup --cloud" again before the install ends
@@ -1002,7 +934,6 @@ Scenario: [CLOUD-SETUP-155] A cloud operator sets up the cloud with a custom dom
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > saves --domain in the form the install compares against (CLOUD-SETUP-155)"
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > refuses a --domain that `starkeep cloud domain set` refuses, before any phase (CLOUD-SETUP-155)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/cli/__tests__/setup-cloud.test.ts` › "saves --domain in the form the install compares against (CLOUD-SETUP-155)" and "refuses a --domain that `starkeep cloud domain set` refuses, before any phase (CLOUD-SETUP-155)" (unit, local) check the last clause. No test reads the install's summary.
   # Note: A later run with "--domain" installs the cloud data server again with the new domain, and an empty "--domain" removes it. "starkeep cloud domain" covers every later step, as CLOUD-SETUP-179 to CLOUD-SETUP-187 state. The domain's own steps belong to "Custom domain".
   When the cloud operator runs "starkeep setup --cloud" with a region, a name, an email, and "--domain photos.example.com"
@@ -1016,7 +947,6 @@ Scenario: [CLOUD-SETUP-155] A cloud operator sets up the cloud with a custom dom
 Scenario: [CLOUD-SETUP-156] A cloud operator installs apps in the new cloud as part of the setup
   # Intent: confirmed
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > runs every phase in order on a bare account"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/setup-cloud.test.ts` › "runs every phase in order on a bare account" (unit, local) checks that the apps install after Drive. No test checks the consent questions or the apps' addresses.
   When the cloud operator runs "starkeep setup --cloud" with a region, a name, an email, and "--apps dice,notes"
   Then after Drive, the output shows the consent words for "dice" and asks "Approve and install? [y/N]", then the same for "notes"
@@ -1032,9 +962,6 @@ Scenario: [CLOUD-SETUP-156] A cloud operator installs apps in the new cloud as p
 Scenario: [CLOUD-SETUP-055] A cloud operator who runs the install command without a sign-in is told to sign in first, and the command asks for no password
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "the install command without a sign-in (CLOUD-SETUP-055) > tells the operator to sign in first, once, and asks for nothing (CLOUD-SETUP-055)"
-  # Result: failing since 2026-12-11 (unit, 0e63bd4a): fails as expected, STA-171
-  # Fails with: install-cloud-data-server.test.ts › "the install command without a sign-in (CLOUD-SETUP-055) > tells the operator to sign in first, once, and asks for nothing (CLOUD-SETUP-055)": expected [ Array(1) ] to deeply equal [ Array(1) ]: the line reads "Error: Sign in as the Starkeep admin first: run `starkeep login --admin`, or sign in in admin-web. Run `starkeep login --admin` first."
-  # Defect: STA-171. The message reads "Error: Sign in as the Starkeep admin first: run `starkeep login --admin`, or sign in in admin-web. Run `starkeep login --admin` first."
   # Coverage: partial. No test runs the command again after "starkeep login --admin".
   # Note: Coverage before the migration: No test runs an installer script without a session.
   Given this computer's cloud setup is done through the stack outputs step
@@ -1067,7 +994,6 @@ Scenario Outline: [CLOUD-SETUP-056] A cloud operator who runs the install comman
 @local
 Scenario: [CLOUD-SETUP-057] A cloud operator who runs a non-interactive install without credentials in the environment is refused
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: The tier-3 suite passes credentials, so only the passing path runs.
   Given the shell holds no AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, or AWS_SESSION_TOKEN
   When the cloud operator runs the install command with "--non-interactive"
@@ -1080,7 +1006,6 @@ Scenario: [CLOUD-SETUP-057] A cloud operator who runs a non-interactive install 
 Scenario: [CLOUD-SETUP-058] A cloud operator sees the cloud's address, file bucket, and database, and any custom-domain step left to do, when the install finishes
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
-  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) checks that the configuration gains the gateway address and the database endpoint, and that the cloud answers its health check. No test reads the printed summary or a custom-domain hint.
   Given the cloud operator finished steps 1 to 3 of the cloud setup wizard on this computer
   When the cloud operator, signed in with an account that has cloud operator rights, runs the install command and waits for it to finish
@@ -1096,7 +1021,6 @@ Scenario: [CLOUD-SETUP-240] A cloud operator finds a new cloud backed up daily, 
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: backups (STA-309) > sets up daily backups kept 30 days on a new cloud, and names them in the summary (CLOUD-SETUP-240)"
   # Test: packages/admin-installer/__tests__/backups.test.ts › "ensureBackups > creates the vault, then the plan with daily backups kept 30 days, then its selection (CLOUD-SETUP-240)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the install set up daily backups, each kept 30 days (CLOUD-SETUP-240)"
-  # Result: passing since 2026-12-09 (unit, a2335bbc)
   # Coverage: partial. No unit test waits a day for the first scheduled backup; the tier-3 journey checks the settings on real AWS.
   # Note: The same holds for a first deploy from the wizard's Deploy step and from "starkeep cloud setup".
   Given the AWS account holds no Starkeep cloud data server for this deployment
@@ -1110,7 +1034,6 @@ Scenario: [CLOUD-SETUP-240] A cloud operator finds a new cloud backed up daily, 
 @cloud
 Scenario: [CLOUD-SETUP-059] A cloud operator whose install fails sees the error and a non-zero exit status
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: The tier-3 harness and admin-web rely on the exit status, but no test makes an install fail.
   Given AWS refuses a step of the install
   When the cloud operator runs the install command
@@ -1126,7 +1049,6 @@ Scenario: [CLOUD-SETUP-060] A cloud operator finds a real install's database pro
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "real installs (ephemeral=false) are hardened > enables versioning on the files bucket"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "ephemeral e2e installs (ephemeral=true) skip hardening > leaves the DSQL cluster unprotected so teardown can drop it"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "isEphemeralInstall is fail-safe — a real install can't be marked ephemeral by accident > is true only when the explicit flag is present"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts` › "real installs (ephemeral=false) are hardened protects the DSQL cluster from deletion", "enables versioning on the files bucket", "ephemeral e2e installs (ephemeral=true) skip hardening leaves the DSQL cluster unprotected so teardown can drop it", and "isEphemeralInstall is fail-safe — a real install can't be marked ephemeral by accident is true only when the explicit flag is present" (unit) check the install program. The tier-3 suite installs with `--ephemeral` only, so no real install is checked in AWS.
   Given the cloud operator finished steps 1 to 3 of the cloud setup wizard
   When the cloud operator installs the cloud data server without "--ephemeral"
@@ -1140,7 +1062,6 @@ Scenario: [CLOUD-SETUP-060] A cloud operator finds a real install's database pro
 @cloud
 Scenario: [CLOUD-SETUP-061] A cloud operator who installs again keeps the stored state passphrase and updates the deployment in place
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: No single test run installs twice.
   # Note: CLOUD-SETUP-048 covers the same update through the wizard's Redeploy.
   Given the cloud operator installed the cloud data server earlier
@@ -1156,7 +1077,6 @@ Scenario: [CLOUD-SETUP-062] A cloud operator who installs with an AWS profile se
   # Test: packages/admin-installer/__tests__/aws-env.test.ts › "withoutAwsVariables > removes every AWS_ variable and keeps the rest"
   # Test: packages/admin-installer/__tests__/aws-env.test.ts › "installerEnv > hands the child only the wizard's credentials and region"
   # Test: packages/admin-installer/__tests__/aws-env.test.ts › "useOnlyAwsCredentials > replaces this process's AWS environment"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test runs an install with a profile set.
   # Note: An app's build step during an install finds no AWS variables in its own environment, but the same design notes (section "What removing the variables does") record that a build script can still read the installer's environment. That limit belongs to the app-credential question in users-and-access.md.
   Given the cloud operator's shell sets AWS_PROFILE or holds another AWS key pair
@@ -1171,7 +1091,6 @@ Scenario: [CLOUD-SETUP-063] A cloud operator sees an install finish through AWS'
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
   # Test: packages/admin-installer/__tests__/s3-retry.test.ts › "putAppKeepFile > retries the keep-file PutObject through the fresh-role InvalidAccessKeyId window"
-  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "installs cloud-data-server via the real CLI" (tier-3 AWS, cloud) finishes an install against fresh grants, but does not force a delay. `packages/admin-installer/__tests__/s3-retry.test.ts` › "putAppKeepFile retries the keep-file PutObject through the fresh-role InvalidAccessKeyId window" (unit) covers the same wait for an app's role only.
   Given AWS refuses the install's fresh temporary permissions for up to a few minutes after the install grants them
   When the cloud operator installs the cloud data server
@@ -1185,7 +1104,6 @@ Scenario: [CLOUD-SETUP-064] A cloud operator whose bootstrap stack is out of dat
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/bootstrap-hint.test.ts › "withBootstrapHint > names the update that applies the bootstrap stack when the boundary refused a call"
   # Test: packages/admin-installer/__tests__/bootstrap-hint.test.ts › "withBootstrapHint > leaves any other failure alone"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test runs an install against an outdated stack.
   Given the bootstrap stack predates a permission that the current cloud data server needs
   When the cloud operator installs the cloud data server
@@ -1200,7 +1118,6 @@ Scenario: [CLOUD-SETUP-382] A cloud operator who installs a new cloud with apps 
   # Test: packages/admin-installer/__tests__/no-key-value-store.test.ts › "no KeyValueStore (STA-409) > no source file uses the store's client, reads a store at the edge, or declares one"
   # Test: packages/admin-installer/__tests__/no-key-value-store.test.ts › "no KeyValueStore (STA-409) > no boundary or temp policy grants a store action, except the cloud data server's describe and delete"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > keeps the address map in the edge functions, which read no key value store (CLOUD-SETUP-382)"
-  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Coverage: partial. The static checks show that no code path creates or calls a store, and the tier-3 custom-domain run checks that the deployed functions read none, both without a billed call. No test reads the account's list of stores, because that list call bills.
   # Note: A CloudFront key value store bills every API call and has no free tier (STA-409). Own addresses work without one.
   Given the AWS account holds no deployment with the prefix "sk1"
@@ -1218,7 +1135,6 @@ Scenario: [CLOUD-SETUP-065] A cloud operator sees what the uninstall destroys, a
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "the uninstall warning (CLOUD-SETUP-065) > names the billing bucket where the account holds one"
   # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "the uninstall warning (CLOUD-SETUP-065) > leaves the billing bucket out where the account holds none"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. The tests assert the warning's words; no test drives the question or the "Aborted." path.
   # Note: `--non-interactive` skips the question.
   # Note: The warning names the billing bucket only where the account holds one: with the cost report on, or after turning it off kept the bucket (CLOUD-SETUP-204).
@@ -1233,7 +1149,6 @@ Scenario: [CLOUD-SETUP-065] A cloud operator sees what the uninstall destroys, a
 @cloud
 Scenario: [CLOUD-SETUP-066] A cloud operator who uninstalls removes Drive first, then the cloud data server, and this computer forgets the custom domain
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/custom-domain.test.ts` › "deleteUnusedCertificates deletes every certificate after an uninstall, and none of another deployment's" (unit) covers only the certificate sweep.
   Given the cloud operator deployed the cloud with Drive
   When the cloud operator confirms the uninstall
@@ -1247,7 +1162,6 @@ Scenario: [CLOUD-SETUP-066] A cloud operator who uninstalls removes Drive first,
 @cloud
 Scenario: [CLOUD-SETUP-067] A cloud operator whose Drive uninstall fails is warned, and the cloud data server uninstall continues
   # Intent: confirmed
-  # Result: no test yet
   Given AWS refuses the removal of Drive
   When the cloud operator confirms the uninstall
   Then the command warns "Starkeep Drive uninstall failed:" with the reason and says manual cleanup of the role may be needed
@@ -1260,7 +1174,6 @@ Scenario: [CLOUD-SETUP-243] A cloud operator who uninstalls the cloud data serve
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "uninstallCloudDataServerOp: the database's backups (STA-309, CLOUD-SETUP-243) > warns that the backups are kept until they expire"
   # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "uninstallCloudDataServerOp: the database's backups (STA-309, CLOUD-SETUP-243) > says how many backups it kept and when the last expires, and deletes none"
-  # Result: passing since 2026-12-09 (unit, ee063cf8)
   # Coverage: partial. No test reinstalls after the uninstall, or watches for a backup failure about the removed database.
   Given the deployment holds 30 backups, and the newest expires on 2027-01-07
   When the cloud operator runs the uninstall command
@@ -1280,7 +1193,6 @@ Scenario: [CLOUD-SETUP-243] A cloud operator who uninstalls the cloud data serve
 Scenario: [CLOUD-SETUP-159] A cloud operator updates the platform in one command, the bootstrap stack and then the cloud data server
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > redeploys a cloud data server behind the checkout, and leaves a current Drive alone"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/cli/__tests__/update-platform.test.ts` › "applyPlatform redeploys a cloud data server behind the checkout, and leaves a current Drive alone" (unit) stubs the bootstrap step and the cloud run. No test pulls and continues in a new process.
   Given this computer deployed the cloud, and the checkout's upstream holds new platform commits
   And the cloud operator's terminal holds AWS credentials for the deployment's account
@@ -1299,7 +1211,6 @@ Scenario: [CLOUD-SETUP-160] A cloud operator whose cloud data server and Drive a
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > redeploys neither when both run this checkout's code"
   # Test: packages/operator/__tests__/deployment-state.test.ts › "comparePlatform > is current when the checkout's platform code matches the record"
   # Test: packages/operator/__tests__/deployment-state.test.ts › "comparePlatform > stays current after a commit outside the deployed packages"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: A change only in the CLI, the operator package, the test kit, the permission tests, or outside `packages/` leaves the cloud data server current.
   Given the cloud data server and Drive were last deployed from this checkout's code
   When the cloud operator runs "starkeep update --platform"
@@ -1312,7 +1223,6 @@ Scenario: [CLOUD-SETUP-160] A cloud operator whose cloud data server and Drive a
 Scenario: [CLOUD-SETUP-161] A cloud operator whose Drive alone differs from the checkout redeploys Drive alone
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > redeploys Drive alone when only its manifest changed"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud data server runs this checkout's code
   And the checkout's Drive manifest differs from the one the cloud's Drive was installed with
   When the cloud operator runs "starkeep update --platform"
@@ -1325,7 +1235,6 @@ Scenario: [CLOUD-SETUP-161] A cloud operator whose Drive alone differs from the 
 Scenario: [CLOUD-SETUP-162] A cloud operator whose terminal holds no AWS credentials updates the platform without the bootstrap step and is told the command to run
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > goes on without the bootstrap step when the terminal has no AWS credentials, and says how to run it"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator's terminal holds no AWS credentials
   When the cloud operator runs "starkeep update --platform"
   Then the output says "Skipped the bootstrap stack:" with the reason
@@ -1338,7 +1247,6 @@ Scenario: [CLOUD-SETUP-162] A cloud operator whose terminal holds no AWS credent
 Scenario: [CLOUD-SETUP-171] A cloud operator who asks for the bootstrap update without AWS credentials stops before the cloud data server
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > stops before the cloud data server when --bootstrap meets a terminal without AWS credentials (CLOUD-SETUP-171)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: The bootstrap step is a stand-in.
   # Note: The cloud operator asked for the bootstrap update by name, so the update stops instead of going on without it.
   Given the cloud operator's terminal holds no AWS credentials
@@ -1353,7 +1261,6 @@ Scenario: [CLOUD-SETUP-171] A cloud operator who asks for the bootstrap update w
 Scenario: [CLOUD-SETUP-163] A cloud operator who declines the bootstrap update stops the platform update before the cloud data server
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > stops before the cloud data server when the bootstrap update is declined"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the bootstrap stack differs from the checkout's template
   When the cloud operator runs "starkeep update --platform --bootstrap" and answers no to "Apply this change set to <prefix>-bootstrap?"
   Then the output says "The bootstrap update was declined, so the update stopped before the cloud data server."
@@ -1366,7 +1273,6 @@ Scenario: [CLOUD-SETUP-163] A cloud operator who declines the bootstrap update s
 Scenario: [CLOUD-SETUP-169] A cloud operator whose bootstrap update would replace a resource stops the platform update and is told the command that applies it
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > names a command that exists when the bootstrap update would replace a resource"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the checkout's template replaces or removes a resource of the live bootstrap stack
   When the cloud operator runs "starkeep update --platform --bootstrap"
   Then the output says "Error: the change set removes or replaces <count> resource(s). Nothing was applied."
@@ -1387,7 +1293,6 @@ Scenario: [CLOUD-SETUP-170] A cloud operator whose update leaves out --bootstrap
   # Test: packages/cli/__tests__/update-continues.test.ts › "an update that continues in a new process > a bootstrap stack change left pending (CLOUD-SETUP-170) > exits 1 from an update of the platform alone, and mentions no apps"
   # Test: packages/cli/__tests__/update-continues.test.ts › "an update that continues in a new process > a bootstrap stack change left pending (CLOUD-SETUP-170) > keeps the named apps and the place in the command it names"
   # Test: packages/cli/__tests__/update-continues.test.ts › "an update that continues in a new process > a bootstrap stack change left pending (CLOUD-SETUP-170) > goes on to the apps when the bootstrap stack has no change"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. The bootstrap step is a stand-in, and no test runs the whole command.
   # Note: A change to the bootstrap stack can change IAM, so only an update that names "--bootstrap", after its question, applies one. "--yes" answers that question but never adds the bootstrap stack. "--all" leaves the bootstrap stack out for the same reason. The stack's change may grant what the new cloud data server needs, so the redeploys wait. A stack with no change lets the update go on to the cloud data server and Drive. The named command is the person's own update with "--bootstrap", so "starkeep update --platform" names "starkeep update --platform --bootstrap". An app's cloud redeploy may need what the change grants, such as the sign-in's callback address, and an app's local update waits for its cloud one. The update leaves undone some of what it was asked to do, so it exits with status 1, and "starkeep update --platform" does the same. "--local" previews no bootstrap change, so the apps update here.
   Given the bootstrap stack differs from the checkout's template
@@ -1406,7 +1311,6 @@ Scenario: [CLOUD-SETUP-170] A cloud operator whose update leaves out --bootstrap
 Scenario: [CLOUD-SETUP-172] A cloud operator updates the bootstrap stack alone
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "update --bootstrap > updates the bootstrap stack alone, and leaves the checkout and the cloud data server (CLOUD-SETUP-172)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: The bootstrap step is a stand-in.
   # Note: The bootstrap stack exists only in the cloud, so "--bootstrap" updates it without "--cloud".
   Given the bootstrap stack differs from this checkout's template
@@ -1423,7 +1327,6 @@ Scenario: [CLOUD-SETUP-164] A cloud operator cannot redeploy a cloud data server
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp's deployed record and backward-deploy guard > reports DEPLOY_BACKWARD before it builds when the cloud runs a commit the checkout lacks"
   # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > refuses a checkout that lacks a commit the cloud runs, and names it"
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > refuses a cloud data server that runs commits this checkout lacks before announcing the redeploy"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test redeploys from admin-web's wizard, which shows the install's error message.
   # Note: The check compares patches, so a checkout whose branch holds the feature's commits under new ids, as a rebase-merge leaves them, passes. A rebase that resolved a conflict inside a commit changed that commit's patch, so the check counts the commit as missing, and the redeploy needs "--force". A cloud last deployed from uncommitted changes gets a warning that no check can compare them.
   Given the cloud data server was last deployed from a feature branch
@@ -1440,7 +1343,6 @@ Scenario: [CLOUD-SETUP-165] A cloud operator who passes --force redeploys anyway
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp's deployed record and backward-deploy guard > deploys anyway with allowBackward, says so, and records the new commit"
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform > passes --force on as allowBackward"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test runs "starkeep cloud status" afterward.
   Given the cloud data server runs commits this checkout lacks
   When the cloud operator runs "starkeep update --platform --force"
@@ -1454,7 +1356,6 @@ Scenario: [CLOUD-SETUP-166] A cloud operator whose cloud runs a commit no remote
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > fetches a commit it lacks once, then compares"
   # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > refuses a commit no remote holds, and names it"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud data server was last deployed from a commit this checkout's remotes do not hold
   When the cloud operator redeploys the cloud data server
   Then the deploy stops with "The cloud data server runs commit <commit>, which no remote of this checkout holds"
@@ -1467,7 +1368,6 @@ Scenario: [CLOUD-SETUP-167] A cloud operator finds each cloud data server deploy
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp's deployed record and backward-deploy guard > records the checkout's commit and platform fingerprint after a successful install"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp's deployed record and backward-deploy guard > writes no record when the install fails"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test reads the record from a second computer.
   # Note: A deploy that succeeds but cannot write the record warns "Warning: could not record the deployed commit:" and still succeeds.
   Given the cloud operator redeployed the cloud data server from this checkout
@@ -1486,7 +1386,6 @@ Scenario: [CLOUD-SETUP-168] A cloud operator returns the platform to an older co
   # Test: packages/cli/__tests__/update-continues.test.ts › "an update that continues in a new process > hands the commit before a --to move to the new process (CLOUD-SETUP-168)"
   # Test: packages/cli/__tests__/update-continues.test.ts › "an update that continues in a new process > counts that commit and the upstream as the checkout's own in the new process"
   # Test: packages/admin-installer/__tests__/operations/deploy-guard.test.ts › "compareWithDeployed > passes a move back along the branch when the held commits carry the cloud's patches (APP-LIFE-242, CLOUD-SETUP-168)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. The cloud runs and git are stand-ins, and no test moves the platform checkout and continues in a new process.
   # Note: The backward-deploy guard compares the cloud's commits with the checkout's commit before the move and with its upstream. A cloud data server that runs commits from elsewhere still needs "--force" (CLOUD-SETUP-164). With "--bootstrap", the update previews the older template's change set and asks before it applies it (CLOUD-SETUP-159).
   Given the last "starkeep update --platform" pulled the platform checkout from an older commit and redeployed the cloud data server and Drive
@@ -1503,7 +1402,6 @@ Scenario: [CLOUD-SETUP-168] A cloud operator returns the platform to an older co
 Scenario: [CLOUD-SETUP-173] A cloud operator cannot return the platform with --to to a commit that predates --to, and nothing moves
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-fetch.test.ts › "--to > refuses a platform commit whose CLI predates --to, and moves nothing (CLOUD-SETUP-173)"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: After the checkout moves, the update continues on the checkout's own CLI. A CLI from before "--to" reads the options under the old scheme, where a plain platform update also applied the bootstrap stack.
   Given the named commit is older than the platform commit that introduced "--to"
   When the cloud operator runs "starkeep update --platform --to <commit>"
@@ -1521,7 +1419,6 @@ Scenario: [CLOUD-SETUP-201] A cloud operator updates a cloud whose earlier deplo
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and the cost report switch (STA-148) > runs no check and passes no request when the input names none, so the install keeps the state's switch"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says whether the report is on and changes nothing (CLOUD-SETUP-201)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > starts a cold install without a cost report or billing bucket, and keeps a warm stack's switch (CLOUD-SETUP-200, CLOUD-SETUP-201)"
-  # Result: passing since 2026-12-07 (aws, 1a10a057)
   # Coverage: partial. No unit test asserts that the update keeps the cloud's address, data and accounts.
   # Note: The owner's answer to F31 (2026-12-07): a deployment with a working report keeps the report on by default, so an update sheds nothing. The same holds for Redeploy in admin-web, for an install from the terminal, and for an update from a second computer that picked up the deployment. Turning the report off is CLOUD-SETUP-204.
   Given the cloud operator deployed the cloud with an earlier Starkeep version, whose deploy set up an AWS cost and usage report
@@ -1539,7 +1436,6 @@ Scenario: [CLOUD-SETUP-241] A cloud operator whose cloud predates backups finds 
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "applyPlatform: the database's backups (STA-309) > sets backups up after the cloud data server and Drive, and says so once (CLOUD-SETUP-241)"
   # Test: packages/admin-installer/__tests__/operations/backups.test.ts › "ensure-backups > sets up daily backups kept 30 days once, and says so (CLOUD-SETUP-241)"
-  # Result: passing since 2026-12-09 (unit, ee063cf8)
   # Note: When backups need a part of the update that the run left out, such as the bootstrap stack, "starkeep cloud backup" names the command that sets them up (BACKUP-004).
   Given the cloud runs a commit from before database backups existed
   When the cloud operator runs "starkeep update --platform" and the update finishes
@@ -1555,7 +1451,6 @@ Scenario: [CLOUD-SETUP-242] A cloud operator finds the backup settings as saved 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: backups (STA-309) > keeps the saved settings on a redeploy, off included (CLOUD-SETUP-242)"
   # Test: packages/admin-installer/__tests__/backups.test.ts › "ensureBackups > leaves an existing plan untouched, and an existing plan without a selection off (CLOUD-SETUP-242)"
-  # Result: passing since 2026-12-09 (unit, ee063cf8)
   Given the cloud operator ran "starkeep cloud backup set --frequency weekly --keep 90"
   When the cloud operator redeploys from admin-web, runs "starkeep update --platform", or uninstalls and installs the cloud data server again
   Then "starkeep cloud backup" shows "Backups: weekly, kept 90 days."
@@ -1573,7 +1468,6 @@ Scenario: [CLOUD-SETUP-250] A cloud operator's update backs up the cloud databas
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when an earlier update stopped > is not taken again"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none from before the cloud was held, after which members wrote"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none of another cluster, another upgrade or another kind"
-  # Result: passing since 2026-12-12 (aws, 2f202d21)
   # Coverage: partial. No test lists the backup after a real upgrade.
   # Note: The backup runs while the cloud answers no requests, so the backup holds the exact state before the upgrade. An update that resumes a stopped one takes a new backup unless one exists from the time the cloud has been held.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -1589,7 +1483,6 @@ Scenario: [CLOUD-SETUP-251] A cloud operator whose pre-upgrade backup fails find
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > returns the cloud to service after a failed backup (CLOUD-SETUP-251), and exits 1"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an update whose backup AWS refuses returns the cloud to service and changes no stored data (CLOUD-SETUP-251)"
-  # Result: passing since 2026-12-11 (aws, 0302c7e0)
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   And the code that the cloud runs serves members without the upgrade
   And AWS refuses or fails the backup
@@ -1614,7 +1507,6 @@ Scenario: [CLOUD-SETUP-233] A cloud operator whose pre-upgrade backup fails afte
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers nothing while another backup runs, which a later update can follow (CLOUD-SETUP-233)"
   # Test: packages/cli/__tests__/cloud-database.test.ts › "the upgrade that the cloud's code needs > is the one its health names"
   # Test: packages/cli/__tests__/cloud-database.test.ts › "the upgrade that the cloud's code needs > is the baseline for release 1, whose health names a sync version alone"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud, with the cloud's own rule for members' requests; no test runs two updates against a real cloud from before release 1.
   # Note: The new code answers no member until the database holds the upgrade, so the update never says that such a cloud is back. The update takes the new code first on a cloud from before upgrades were recorded (CLOUD-SETUP-228). An update that resumes a stopped one also keeps the cloud held, because the stopped one may have moved the apps to the new layout. At a terminal, the update first asks whether to continue without a backup ([CLOUD-SETUP-235]), and this scenario holds after a no.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -1636,7 +1528,6 @@ Scenario: [CLOUD-SETUP-252] A cloud operator whose scheduled backups are off is 
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > asks when scheduled backups are off, and y decides (CLOUD-SETUP-252)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > asks when scheduled backups are off, and n decides (CLOUD-SETUP-252)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > takes the backup without asking under --yes when scheduled backups are off (CLOUD-SETUP-252)"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   # Note: The owner's answer to F63 (2026-12-08): the update asks, with Yes as the default, because turning backups off and then declining are two deliberate choices that the update should not override.
   Given the cloud operator turned scheduled backups off
@@ -1657,7 +1548,6 @@ Scenario: [CLOUD-SETUP-252] A cloud operator whose scheduled backups are off is 
 Scenario: [CLOUD-SETUP-229] A cloud operator whose pre-upgrade backup cannot start while another backup runs finds the cloud back in service, and is told to run the update again
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > returns the cloud to service after another backup that runs (CLOUD-SETUP-229), and exits 1"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   # Note: STA-309 review 3 item C1. The update tells this refusal apart from a failed backup (CLOUD-SETUP-251), because the same update succeeds once the other backup ends.
   Given a backup on demand of the cloud database is running
@@ -1675,7 +1565,6 @@ Scenario: [CLOUD-SETUP-229] A cloud operator whose pre-upgrade backup cannot sta
 Scenario: [CLOUD-SETUP-231] A cloud operator whose cloud never set up backups gets them before the upgrade's backup
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > sets backups up first on a cloud that never had them (CLOUD-SETUP-231)"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   # Note: A cloud that last updated with an older bootstrap stack has no backup vault yet.
   Given the cloud's backups were never set up
@@ -1693,7 +1582,6 @@ Scenario: [CLOUD-SETUP-380] A cloud operator whose cloud predates the change of 
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > stops before the deploy when the edge does not answer, and keeps the store in the config"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > the update of a cloud that holds the old own-address store (CLOUD-SETUP-380) > carries nothing and deploys when the edge predates the address route (review 2, finding 1)"
   # Test: packages/admin-installer/__tests__/cloudfront-distribution.test.ts › "the address map and the host rules (STA-95, STA-409) > declares no KeyValueStore, and names the distribution whose functions carry the map"
-  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Coverage: partial. The tests cover the carry, the config and a program without the store, with stand-ins for Pulumi and the edge. The F142 rehearsal on 2026-12-16 (run log, manual row on c962a513) updated a real cloud that held the store: Pulumi deleted the store, both functions lost the store association and every app kept its address. No test checks a member who opens an app during the update.
   # Note: The old store is the CloudFront key value store that own addresses used before STA-409, named after the deployment's prefix. The cloud operator sees it in the AWS console's list of CloudFront key value stores.
   Given the cloud answers on "cloud.example.com", and its AWS account holds the key value store "sk1-own-addresses"
@@ -1715,7 +1603,6 @@ Scenario: [CLOUD-SETUP-211] A cloud operator whose update brings a database upgr
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > runs an additive upgrade without a question and without holding the cloud (CLOUD-SETUP-211)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: the cloud database's migrations (STA-295) > shows the migrations' lines as progress (CLOUD-SETUP-211)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: the cloud database's migrations (STA-295) > announces the redeploy after the cloud database's line (CLOUD-SETUP-211)"
-  # Result: passing since 2026-12-10 (unit, 13fb75f8)
   # Coverage: partial. The tests cover the command's flow and the install's line order with stand-ins for the cloud; members' apps answering during the upgrade wait for tier 3.
   Given the checkout holds an upgrade that adds a table, and the cloud's database lacks it
   When the cloud operator runs "starkeep update --platform"
@@ -1728,7 +1615,6 @@ Scenario: [CLOUD-SETUP-211] A cloud operator whose update brings a database upgr
 Scenario: [CLOUD-SETUP-212] A cloud operator whose cloud database already holds every upgrade of the checkout is told so
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > says the cloud database is current when it holds every upgrade, and redeploys nothing (CLOUD-SETUP-212)"
-  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   Given the cloud's database holds every upgrade the checkout holds
   When the cloud operator runs "starkeep update --platform"
   Then the output says "Cloud database: current, <newest upgrade>."
@@ -1741,7 +1627,6 @@ Scenario: [CLOUD-SETUP-213] A cloud operator is asked before an upgrade that ren
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks before an upgrade that changes stored data, holds the cloud through it, and serves again before Drive (CLOUD-SETUP-213, CLOUD-SETUP-214)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks at a terminal, and a no changes nothing and exits 1 (CLOUD-SETUP-215)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > runs a breaking upgrade in one install when the cloud's code already reads the flag (CLOUD-SETUP-213)"
-  # Result: passing since 2026-12-10 (unit, aa081ddf)
   # Note: "--yes" answers the question.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   When the cloud operator runs "starkeep update --platform"
@@ -1756,7 +1641,6 @@ Scenario: [CLOUD-SETUP-214] A cloud operator's update sets the cloud to upgradin
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-platform-state.test.ts › "the maintenance flag > answers every route but health with 503 upgrading and Retry-After 30 (CLOUD-SETUP-214)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks before an upgrade that changes stored data, holds the cloud through it, and serves again before Drive (CLOUD-SETUP-213, CLOUD-SETUP-214)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
-  # Result: passing since 2026-12-12 (aws, 2f202d21)
   Given the checkout holds an upgrade that renames or moves stored data
   When the cloud operator runs "starkeep update --platform" and answers yes
   Then the output says "The cloud is upgrading." before the upgrade starts
@@ -1769,7 +1653,6 @@ Scenario: [CLOUD-SETUP-214] A cloud operator's update sets the cloud to upgradin
 Scenario: [CLOUD-SETUP-215] A cloud operator who declines an upgrade that changes stored data finds the cloud as it was
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > asks at a terminal, and a no changes nothing and exits 1 (CLOUD-SETUP-215)"
-  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   # Coverage: partial. The test runs the command against a stand-in cloud; the cloud answering members afterwards waits for tier 3.
   Given the checkout holds an upgrade that renames or moves stored data
   When the cloud operator runs "starkeep update --platform" and answers no to "Continue?"
@@ -1792,7 +1675,6 @@ Scenario: [CLOUD-SETUP-216] A cloud operator whose update stopped during an upgr
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
   # Test: e2e-aws/src/full-database.test.ts › "the move of the apps' tables on a database with no schema left, on a real AWS account > keeps the cloud upgrading when the update dies while tables move (CLOUD-SETUP-216)"
   # Test: e2e-aws/src/full-database.test.ts › "the move of the apps' tables on a database with no schema left, on a real AWS account > finishes the upgrade with the next update, which takes the hold over (CLOUD-SETUP-216, CLOUD-SETUP-239)"
-  # Result: passing since 2026-12-12 (aws, 2f202d21)
   # Coverage: partial. The tests rerun the runner after a stopped migration and the command against a stand-in flag; the cloud suites stop a real upgrade once it holds the cloud and once while tables move, and count the rows afterwards. No test lists Drive's files after a resumed upgrade.
   # Note: Every upgrade step can run again safely, so the next update finishes from where the last one stopped.
   Given the cloud operator's terminal closed while "starkeep update --platform" ran an upgrade that changes stored data
@@ -1810,7 +1692,6 @@ Scenario: [CLOUD-SETUP-238] A cloud operator whose upgrade stops on an error rea
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the refresh of the apps' roles stops (CLOUD-SETUP-238)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the redeploy stops (CLOUD-SETUP-238)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says that the cloud stays upgrading when the second copy stops (CLOUD-SETUP-238)"
-  # Result: passing since 2026-12-12 (unit, 9d056f8b)
   # Coverage: partial. The tests stand in for the cloud.
   # Note: The next update finishes the upgrade ([CLOUD-SETUP-216]). A backup that fails has its own outcomes ([CLOUD-SETUP-251], [CLOUD-SETUP-233]).
   Given "starkeep update --platform" said "The cloud is upgrading."
@@ -1832,7 +1713,6 @@ Scenario: [CLOUD-SETUP-239] A cloud operator's update never returns the cloud to
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "the maintenance flag > belongs to one update at a time, whichever set it or took it over last (CLOUD-SETUP-239)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
   # Test: e2e-aws/src/full-database.test.ts › "the move of the apps' tables on a database with no schema left, on a real AWS account > finishes the upgrade with the next update, which takes the hold over (CLOUD-SETUP-216, CLOUD-SETUP-239)"
-  # Result: passing since 2026-12-12 (aws, 2f202d21)
   # Coverage: partial. The tests run both updates against one stand-in cloud, and the hold's statements on PGlite; the cloud suites take the hold of a stopped update over, and no test runs two updates at once against a real cloud.
   # Note: An update cannot tell a stopped update from one that still runs on another computer, so it takes the hold over ([CLOUD-SETUP-216]). The first update then leaves the hold alone.
   Given a cloud operator's update took the cloud out of service and waits for its backup
@@ -1849,7 +1729,6 @@ Scenario: [CLOUD-SETUP-270] A cloud operator whose connection drops while the up
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the connection that drops while the update takes a serving cloud out of service > says that the cloud stays upgrading when the cloud is out of service, and the next update finishes (CLOUD-SETUP-270)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the connection that drops while the update takes a serving cloud out of service > names the error alone when the cloud still serves (CLOUD-SETUP-270)"
-  # Result: passing since 2026-12-12 (unit, 5ead61da)
   # Coverage: partial. The tests stand in for the cloud.
   # Note: The update asks the cloud's database again. When the database gives no answer, the update prints the error alone.
   Given the cloud operator approved an upgrade that renames or moves stored data
@@ -1867,7 +1746,6 @@ Scenario: [CLOUD-SETUP-217] A cloud operator whose bootstrap stack is older than
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > stops before the cloud when the bootstrap stack is older than the checkout needs (CLOUD-SETUP-217)"
   # Test: packages/admin-installer/__tests__/bootstrap-version.test.ts › "the version this checkout needs > is the first one whose boundaries allow common-data/"
-  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   # Note: Each bootstrap template carries a version number. The update reads the stack's number whether or not the terminal holds AWS credentials. A stack from before version numbers counts as version 0.
   Given the checkout's code needs bootstrap version 1, and the bootstrap stack is from before version numbers
   When the cloud operator runs "starkeep update --platform"
@@ -1882,7 +1760,6 @@ Scenario: [CLOUD-SETUP-232] A cloud operator whose bootstrap stack another admin
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > goes on when another admin updated the stack, whatever this computer recorded (CLOUD-SETUP-232)"
   # Test: packages/admin-installer/__tests__/bootstrap-version.test.ts › "the stack's version > comes from the parameter the stack owns"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud's parameter store.
   Given another admin updated the bootstrap stack from another computer to the version this checkout needs
   When the cloud operator runs "starkeep update --platform" on this computer
@@ -1897,7 +1774,6 @@ Scenario: [CLOUD-SETUP-218] A cloud operator who redeploys from admin-web with a
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp: the cloud database's migrations (STA-295) > refuses a pending breaking migration with the update command, and records no outputs (CLOUD-SETUP-218)"
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a pending upgrade that changes stored data > is refused before any change unless the caller allows it (CLOUD-SETUP-218)"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > sends a redeploy with an upgrade that changes stored data pending to the command (CLOUD-SETUP-218)"
-  # Result: passing since 2026-12-10 (integration, 0680f1f1)
   # Coverage: partial. The tests cover the install operation, the runner and admin-web's stream with a stand-in run.
   # Note: Only the command asks first and keeps the cloud upgrading for the upgrade's duration.
   Given this computer's checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -1911,7 +1787,6 @@ Scenario: [CLOUD-SETUP-218] A cloud operator who redeploys from admin-web with a
 Scenario: [CLOUD-SETUP-219] A cloud operator cannot return the cloud to code from before an upgrade that changed stored data
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-continues.test.ts › "a --to move of the platform past the cloud database's upgrades (STA-295) > refuses a commit from before an upgrade that changed stored data, and moves nothing (CLOUD-SETUP-219)"
-  # Result: passing since 2026-12-10 (unit, 88f30e0b)
   Given the cloud's database holds an upgrade that renamed or moved stored data
   When the cloud operator runs "starkeep update --platform --to <commit from before that upgrade>"
   Then the output says "The cloud database holds upgrade <upgrade>, which <commit> does not know. Pick a later commit."
@@ -1928,7 +1803,6 @@ Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release tha
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > deploys a cloud from before the ledger first, then holds it through the upgrade that changes stored data (CLOUD-SETUP-228)"
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a cluster from before the ledger > is stamped, and stops before the upgrade that changes stored data, when told to, then finishes in a second run (CLOUD-SETUP-228)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp and apps' addresses (APP-LIFE-294, APP-LIFE-295) > leaves the addresses to the install after the upgrade, which finds the registry under its new name (CLOUD-SETUP-228)"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests run the runner with a test upgrade that changes stored data and the command against a stand-in ledger with the same upgrade; no test runs both installs against a real cloud from before release 1.
   # Note: The owner's question on F49 (2026-12-08): an operator who skipped releases updates once, not once per release missed. A release whose code needs a newer bootstrap stack takes "--bootstrap" in the same command (CLOUD-SETUP-217).
   Given a deployment installed before the cloud's database recorded upgrades
@@ -1944,7 +1818,6 @@ Scenario: [CLOUD-SETUP-230] A cloud operator whose first update stopped before t
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > deploys first again when an earlier first install stopped before its deploy, so the cloud is held (CLOUD-SETUP-230)"
   # Test: packages/cli/__tests__/cloud-database.test.ts › "whether the cloud's code reads the maintenance flag > says no for code from before the flag, whose health reports no sync version"
-  # Result: passing since 2026-12-10 (unit, aa081ddf)
   # Coverage: partial. The tests run the command against a stand-in cloud and the health check against a stand-in answer; no test fails the deploy of a real cloud.
   # Note: The update deploys this checkout's code before such an upgrade whenever the cloud's code does not report a sync version, so a deploy that failed after the database was recorded is repeated.
   Given a deployment installed before the cloud's database recorded upgrades
@@ -1965,7 +1838,6 @@ Scenario: [CLOUD-SETUP-220] A cloud operator sees what the move to the common da
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > says what it copies before its question, and a no changes nothing (CLOUD-SETUP-220)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > an update that stops once it took the cloud out of service leaves the cloud upgrading (CLOUD-SETUP-216, CLOUD-SETUP-220)"
-  # Result: passing since 2026-12-12 (aws, 2f202d21)
   # Coverage: partial. The real upgrade runs with its answer given beforehand, so the question has a test with a stand-in cloud only.
   Given the cloud holds members' files under "shared/", none of them archived
   And the bootstrap stack allows both "shared/" and "common-data/"
@@ -1980,7 +1852,6 @@ Scenario: [CLOUD-SETUP-221] A cloud operator whose cloud holds archived files is
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the move to the common data layout > refuses archived files with their keys, before its question and any change (CLOUD-SETUP-221)"
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "survey-old-layout > answers what shared/ holds, as the cloud data server's role, and leaves no grant"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The tests stand in for the cloud; tier 3 covers a real upgrade.
   Given some files under "shared/" sit in an archive storage class that needs a restore before a copy
   When the cloud operator runs "starkeep update --platform"
@@ -1998,7 +1869,6 @@ Scenario: [CLOUD-SETUP-222] A cloud operator finds every file copied to the comm
   # Test: packages/admin-installer/__tests__/old-layout-objects.test.ts › "copyToCommonData > gives a restored archive file a copy that stays readable"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)"
-  # Result: passing since 2026-12-12 (aws, 2f202d21)
   # Coverage: partial. No real upgrade copies a file that an archive class held.
   # Note: A file that the cloud operator restored from an archive class gets its copy in the class of a new upload, so the copy opens without another restore.
   Given the cloud operator answered yes to the move to the common data layout
@@ -2015,7 +1885,6 @@ Scenario: [CLOUD-SETUP-223] A cloud operator sees the move cancel uploads in pro
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "move-objects > cancels the uploads in progress, copies the files, and says both (CLOUD-SETUP-223)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the next update takes the hold over, backs up the cloud, copies every file and returns the cloud to service (CLOUD-SETUP-216, CLOUD-SETUP-222, CLOUD-SETUP-223, CLOUD-SETUP-239, CLOUD-SETUP-250)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > every file has its copy beside the original, with its size, class and tags (CLOUD-SETUP-222, SYNC-089)"
-  # Result: passing since 2026-12-12 (aws, 2f202d21)
   # Note: [SYNC-087](sync.md) states what the member sees.
   Given a member's phone was uploading a long video when the cloud operator answered yes to the move
   When the update sets the cloud to upgrading
@@ -2030,7 +1899,6 @@ Scenario: [CLOUD-SETUP-224] A cloud operator deletes the originals of the old la
   # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > says what it deletes, deletes after a yes, and names the bootstrap update (CLOUD-SETUP-224)"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the archive lifecycle rule (media plan item 18) > removes deleted files of the old layout after 30 days, and no other version (F52)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the cleanup deletes the originals, after a copy of a file that arrived since (CLOUD-SETUP-224, SYNC-089)"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Coverage: partial. The real cleanup runs with its answer given beforehand. A test stack keeps no deleted versions, so the recovery has no test.
   Given the update moved the cloud to the common data layout, and members' devices work
   When the cloud operator runs "starkeep update --cleanup" and answers yes to "Delete them? They can be recovered for 30 days. [y/N]"
@@ -2047,7 +1915,6 @@ Scenario: [CLOUD-SETUP-225] A cloud operator cannot run the cleanup before the m
   # Test: packages/admin-installer/__tests__/operations/old-layout.test.ts › "clean-up-old-layout > refuses while the update has not finished, and deletes nothing (CLOUD-SETUP-225)"
   # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > refuses while the upgrade has not run (CLOUD-SETUP-225)"
   # Test: packages/cli/__tests__/cloud-cleanup.test.ts › "starkeep update --cleanup > refuses while an update has not finished (CLOUD-SETUP-225)"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   Given the cloud has not finished the move to the common data layout
   When the cloud operator runs "starkeep update --cleanup"
   Then the output says "Nothing to clean up yet: the cloud has not finished the move to the common data layout."
@@ -2061,7 +1928,6 @@ Scenario: [CLOUD-SETUP-226] A cloud operator's bootstrap update keeps the old pr
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > stays until the cleanup ran, and the update says so (CLOUD-SETUP-226)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > a bootstrap update before the cleanup keeps shared/ in the boundaries (CLOUD-SETUP-226)"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   Given the cloud moved to the common data layout, and the cloud operator has not run the cleanup
   When the cloud operator runs "starkeep update --bootstrap"
   Then the output says "The permission boundaries keep shared/ until `starkeep update --cleanup` runs."
@@ -2074,7 +1940,6 @@ Scenario: [CLOUD-SETUP-234] A cloud operator whose bootstrap update cannot read 
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > stays when the cloud's state cannot be read, and the update says so"
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > says nothing of an unread state once the stack dropped shared/"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   # Note: The bootstrap update uses the terminal's AWS credentials and reads the cloud's state with the admin's sign-in, which may have ended.
   Given the cloud operator ran "starkeep update --cleanup", and the admin's sign-in on this computer ended
   When the cloud operator runs "starkeep update --bootstrap"
@@ -2091,7 +1956,6 @@ Scenario: [CLOUD-SETUP-235] A cloud operator whose held cloud cannot be backed u
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers the same when the cloud's backups cannot be set up either (CLOUD-SETUP-235)"
   # Test: packages/cli/__tests__/cloud-backup.test.ts › "the backup that a resumed upgrade accepts > is none when AWS refuses the list, so the update tries a backup and its failure says why"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > offers nothing when the return to service gets no answer, because the cloud may serve again (CLOUD-SETUP-235)"
-  # Result: passing since 2026-12-12 (unit, 9d056f8b)
   # Coverage: partial. The tests stand in for the cloud; no real upgrade runs without a backup.
   # Note: The update asks only when the cloud cannot return to service. When the cloud can, the update returns it and asks nothing ([CLOUD-SETUP-251]), even when the return gets no answer. A backup that waits for another one asks nothing either, because a later update can take it.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
@@ -2113,7 +1977,6 @@ Scenario: [CLOUD-SETUP-236] A cloud operator's update with "--yes" or without a 
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it with --yes at a terminal, and says what to do (CLOUD-SETUP-236)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it with --yes and no terminal, and says what to do (CLOUD-SETUP-236)"
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > never continues without it without a terminal, and says what to do (CLOUD-SETUP-236)"
-  # Result: passing since 2026-12-11 (unit, f36d4442)
   # Coverage: partial. The tests stand in for the cloud.
   Given the checkout holds an upgrade that renames or moves stored data, and the cloud's database lacks it
   And the cloud answers no requests, because an earlier update stopped during that upgrade
@@ -2131,7 +1994,6 @@ Scenario: [CLOUD-SETUP-236] A cloud operator's update with "--yes" or without a 
 Scenario: [CLOUD-SETUP-237] A cloud operator who declined to continue without a backup gets one from a later update, and the upgrade finishes
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-platform.test.ts › "the cloud database's upgrade (STA-295) > the backup before it > when it fails and the cloud cannot serve without the upgrade > takes the backup in a later update after a no, and finishes (CLOUD-SETUP-237)"
-  # Result: passing since 2026-12-11 (unit, f36d4442)
   # Coverage: partial. The tests stand in for the cloud.
   Given a cloud operator's update could not back up the held cloud, and the cloud operator answered no to "Continue without a backup? [y/N]"
   And AWS takes backups of the cloud database again
@@ -2147,7 +2009,6 @@ Scenario: [CLOUD-SETUP-227] A cloud operator's bootstrap update after the cleanu
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the old prefix in the permission boundaries (STA-295) > goes once the cleanup ran (CLOUD-SETUP-227)"
   # Test: e2e-aws/src/common-data-upgrade.test.ts › "the upgrade from release 1 to the common data layout, on a real AWS account > the bootstrap update after the cleanup removes shared/, and apps still open and save files (CLOUD-SETUP-227)"
-  # Result: passing since 2026-12-11 (unit, c5a981ba)
   Given the cloud operator ran "starkeep update --cleanup"
   When the cloud operator runs "starkeep update --bootstrap" and answers yes to "Apply this change set to <prefix>-bootstrap?"
   Then the change set removes "shared/" from the permission boundaries
@@ -2163,7 +2024,6 @@ The cloud operator runs `starkeep cloud bootstrap-update` from a terminal with A
 Scenario: [CLOUD-SETUP-068] A cloud operator previews the bootstrap change set with the command, which applies nothing without --apply
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "cloud bootstrap-update > previews the stack, the account, the region and the change table, and applies nothing without --apply"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/bootstrap-update.test.ts` › "cloud bootstrap-update previews the stack, the account, the region and the change table, and applies nothing without --apply" (unit, CloudFormation stubbed).
   Given the cloud operator pulled a checkout whose bootstrap template differs from the live stack
   When the cloud operator runs "starkeep cloud bootstrap-update"
@@ -2178,7 +2038,6 @@ Scenario: [CLOUD-SETUP-068] A cloud operator previews the bootstrap change set w
 Scenario: [CLOUD-SETUP-069] A cloud operator whose stack already matches the checkout's template is told there is nothing to do
   # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > scripts/update-bootstrap.sh finds nothing to change on the stack just verified"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   Given the live bootstrap stack matches the template this checkout renders
   When the cloud operator runs "scripts/update-bootstrap.sh"
   Then the script prints "The stack already matches this template. Nothing to do."
@@ -2191,7 +2050,6 @@ Scenario: [CLOUD-SETUP-070] A cloud operator cannot apply a change set that repl
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "cloud bootstrap-update > refuses a change set that replaces a resource, even with --apply, unless --allow-replacement"
   # Test: packages/operator/__tests__/bootstrap-update.test.ts › "previewBootstrapUpdate > counts a removal, a replacement and a conditional replacement as risky"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/bootstrap-update.test.ts` › "cloud bootstrap-update refuses a change set that replaces a resource, even with --apply, unless --allow-replacement" (unit, CloudFormation stubbed).
   Given the checkout's template replaces or removes a resource of the live stack
   When the cloud operator runs "starkeep cloud bootstrap-update" without "--allow-replacement"
@@ -2206,7 +2064,6 @@ Scenario: [CLOUD-SETUP-071] A cloud operator confirms an --apply update unless p
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "cloud bootstrap-update > asks before it applies, and any answer but y deletes the change set"
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "cloud bootstrap-update > applies after y, or with --yes, and says the stack reached UPDATE_COMPLETE"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/bootstrap-update.test.ts` › "cloud bootstrap-update asks before it applies, and any answer but y deletes the change set" and "applies after y, or with --yes, and says the stack reached UPDATE_COMPLETE" (unit, CloudFormation stubbed).
   Given the preview shows a change that the command allows
   When the cloud operator runs "starkeep cloud bootstrap-update --apply"
@@ -2220,7 +2077,6 @@ Scenario: [CLOUD-SETUP-071] A cloud operator confirms an --apply update unless p
 Scenario: [CLOUD-SETUP-072] A cloud operator whose shell credentials belong to another account than the configuration names is refused
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "cloud bootstrap-update > refuses credentials for another account than config.json names, before any change set"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/cli/__tests__/bootstrap-update.test.ts` › "cloud bootstrap-update refuses credentials for another account than config.json names, before any change set" (unit, STS stubbed).
   Given this computer's configuration names the deployment's account and stack prefix
   And the shell's AWS credentials belong to another account
@@ -2236,7 +2092,6 @@ Scenario: [CLOUD-SETUP-073] A cloud operator who supplies no stack prefix, regio
   # Intent: confirmed
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "cloud bootstrap-update > names the flags to pass when config.json lacks a value"
   # Test: packages/cli/__tests__/bootstrap-update.test.ts › "cloud bootstrap-update > takes the stack prefix, the deployment name and the user pool's region from config.json"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: The flags default to the configuration, and the region defaults to the region in the configuration's user pool ID.
   Given this computer's configuration does not supply the stack prefix, the region, and the deployment name
   When the cloud operator runs "starkeep cloud bootstrap-update" without the missing flags
@@ -2249,7 +2104,6 @@ Scenario: [CLOUD-SETUP-073] A cloud operator who supplies no stack prefix, regio
 Scenario: [CLOUD-SETUP-074] A cloud operator who applies a bootstrap update keeps every parameter value and the cloud operator's account
   # Intent: confirmed
   # Test: packages/operator/__tests__/bootstrap-update.test.ts › "previewBootstrapUpdate > keeps every existing parameter's previous value and sends the template without comments"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/operator/__tests__/bootstrap-update.test.ts` › "previewBootstrapUpdate keeps every existing parameter's previous value and sends the template without comments" (unit) checks the parameters the change set sends. No test checks the account after an applied update.
   # Note: CLOUD-SETUP-143 states what the cloud operator sees at the next sign-in.
   Given the bootstrap stack was created with the cloud operator's email
@@ -2262,7 +2116,6 @@ Scenario: [CLOUD-SETUP-074] A cloud operator who applies a bootstrap update keep
 @cloud
 Scenario: [CLOUD-SETUP-075] A cloud operator who renames the deployment sees a user pool change in the preview
   # Intent: confirmed
-  # Result: no test yet
   Given the bootstrap stack was created with the deployment name "Home Library"
   When the cloud operator runs "starkeep cloud bootstrap-update --deployment-name 'Family Library'"
   Then the preview lists a change to the UserPool resource
@@ -2276,7 +2129,6 @@ Scenario: [CLOUD-SETUP-076] A cloud operator sees each changed property's old an
   # Intent: confirmed
   # Test: packages/operator/__tests__/bootstrap-update.test.ts › "previewBootstrapUpdate > with verbose, shows each changed property's diff and the template diff"
   # Test: packages/operator/__tests__/bootstrap-update.test.ts › "verboseDetails > says a value CloudFormation resolves during the update has no before or after"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test runs it against a live change set.
   Given the preview has changes
   When the cloud operator runs "starkeep cloud bootstrap-update --verbose"
@@ -2290,7 +2142,6 @@ Scenario: [CLOUD-SETUP-076] A cloud operator sees each changed property's old an
 Scenario: [CLOUD-SETUP-077] A cloud operator whose bootstrap update fails is told about the rollback and the command that lists the stack's events
   # Intent: confirmed
   # Test: packages/operator/__tests__/bootstrap-update.test.ts › "applyChangeSet > names the final status, the rollback and the events command when the update fails"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/operator/__tests__/bootstrap-update.test.ts` › "applyChangeSet names the final status, the rollback and the events command when the update fails" (unit) checks the message. No test checks the exit status.
   Given the checkout's template holds a change that CloudFormation fails to apply
   When the cloud operator applies the update with "starkeep cloud bootstrap-update --apply"
@@ -2326,7 +2177,6 @@ Scenario: [CLOUD-SETUP-157] A cloud operator who runs update-bootstrap.sh gets t
 @local
 Scenario: [CLOUD-SETUP-158] A cloud operator whose bootstrap template build is older than its source is told to rebuild, and no change set is made
   # Intent: confirmed
-  # Result: no test yet
   Given the cloud operator edited the bootstrap template in this checkout without rebuilding it
   When the cloud operator runs "starkeep cloud bootstrap-update"
   Then the output says "The built @starkeep/aws-bootstrap is older than its source, so the preview would use an old template."
@@ -2349,7 +2199,6 @@ Scenario Outline: [CLOUD-SETUP-202] A cloud operator turns the cost report on, a
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > asks before turning the report on, and Turn on runs the install with on (CLOUD-SETUP-202)"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > hands the cost report switch's on to the operation (CLOUD-SETUP-202, CLOUD-SETUP-204)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)"
-  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. No test asserts the Costs section after AWS's first delivery, or that the update keeps the cloud's address, data and accounts. The admin-web row's unit test stubs the install, and the tier-3 extended run turns the report on through the installer CLI.
   # Note: The report costs nothing to read. AWS delivers it about once a day, so CLOUD-RUN-012 shows until the first delivery.
   # Note: Turning the report on again after CLOUD-SETUP-204 is CLOUD-SETUP-206.
@@ -2374,7 +2223,6 @@ Scenario Outline: [CLOUD-SETUP-203] A cloud operator cannot turn the cost report
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > refuses to turn the report on in an account that does not allow it, runs no update and exits 1 (CLOUD-SETUP-203)"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > refuses turning the report on in an account that does not allow it, and allows off (CLOUD-SETUP-203)"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the account does not allow the report, returns to off, and opens no dialog (CLOUD-SETUP-203)"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. The account's refusal is stood in for; the STA-149 live check confirms the real one.
   # Note: AWS's fixed policies for an account made with "aws signup" deny the report on both plans (STA-147, row D12). The check runs before any update, so no deploy fails halfway. The STA-149 live check confirms the refusal.
   Given the cloud runs in an AWS account made with "aws signup"
@@ -2402,7 +2250,6 @@ Scenario Outline: [CLOUD-SETUP-204] A cloud operator turns the cost report off, 
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > asks before turning the report off, and Turn off runs the install with off (CLOUD-SETUP-204)"
   # Test: apps/admin-web/__tests__/install-stream.test.ts › "the cloud-data-server pass > hands the cost report switch's off to the operation (CLOUD-SETUP-202, CLOUD-SETUP-204)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)"
-  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. Only the tier-3 extended run reads the bucket's files after the update, through the installer CLI's `--cost-report off`. The admin-web row's unit test stubs the install.
   # Note: The owner's answer to F31 (2026-12-07), option 5 on this path only: the update deletes the report definition and leaves the billing bucket, its policy and its files in place. The deploy keeps the bucket and its policy as they are, so turning the report on again writes into the same bucket (CLOUD-SETUP-206). Uninstall and the teardown script remove the kept bucket with the rest of the deployment (CLOUD-SETUP-119).
   # Note: The Costs section then asks Cost Explorer, which needs the bootstrap stack's Cost Explorer read (CLOUD-RUN-092).
@@ -2429,7 +2276,6 @@ Scenario Outline: [CLOUD-SETUP-205] A cloud operator whose AWS account refuses o
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > drops an empty bucket that a refused report creation left (CLOUD-SETUP-205)"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares no report, no billing bucket and no bucket policy when the report is off and no bucket is kept"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the account does not allow the report when the update's creation is refused, and stays off (CLOUD-SETUP-205)"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. No test asserts that the cloud keeps serving after the refusal.
   # Note: Such an account passes the check of CLOUD-SETUP-203 but refuses the report itself, for example under an organization policy that denies only the creation.
   Given the cloud's cost report is off
@@ -2454,7 +2300,6 @@ Scenario: [CLOUD-SETUP-206] A cloud operator turns the cost report on again, and
   # Test: packages/admin-installer/__tests__/cost-report-switch.test.ts › "resolveCostReport > turns the report on when the operator asks, whatever the state holds (CLOUD-SETUP-202)"
   # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "the cost report switch (STA-148) > declares the report, the billing bucket and its policy with today's inputs when the report is on"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > turns the cost report on, off and on again, and keeps the bucket's files at each turn (CLOUD-SETUP-202, CLOUD-SETUP-204, CLOUD-SETUP-206)"
-  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Coverage: partial. The tier-3 extended run turns the report on through the installer CLI's `--cost-report on`, not through "starkeep cloud cost report on", which only the unit tests run.
   # Note: Turning the report off is CLOUD-SETUP-204.
   Given the cloud operator turned the cost report off, and the billing bucket kept the report files already written
@@ -2472,7 +2317,6 @@ Scenario Outline: [CLOUD-SETUP-207] A cloud operator whose bootstrap stack preda
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > names the bootstrap update on a bootstrap that predates the read, and exits 1"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > refuses either change on a bootstrap that predates the read, with the bootstrap hint"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > names the bootstrap update on a bootstrap that predates the read, with no dialog"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. The bootstrap's refusal is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
   # Note: The same hint appears in the Costs section when Cost Explorer refuses the read (CLOUD-RUN-092), and for installs in CLOUD-SETUP-064.
   Given the deployment's bootstrap stack predates the cost report read
@@ -2495,7 +2339,6 @@ Scenario Outline: [CLOUD-SETUP-208] A cloud operator whose cost report check fai
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says it could not check the report when the check fails, and returns the switch"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report on, CLOUD-SETUP-208)"
   # Test: packages/cli/__tests__/cost-report.test.ts › "starkeep cloud cost report > says it could not check the report when the check fails, runs no update and exits 1 (report off, CLOUD-SETUP-208)"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Note: The check reads the account's report definitions before any update, so a failed or timed-out read starts nothing (CLOUD-SETUP-203). The command's reason is AWS's error, or "AWS did not answer in time." when AWS does not answer.
   Given AWS does not answer the cost report check, or answers it with an error
   When the cloud operator <changes the switch>
@@ -2523,7 +2366,6 @@ Scenario Outline: [CLOUD-SETUP-209] A cloud operator cannot change the cost repo
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud for a run that must not follow another > refuses another terminal's run of the same operation instead of following it"
   # Test: packages/cli/__tests__/cloud-run.test.ts › "runCloud for a run that must not follow another > refuses a run that admin-web started after the command's own check"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says another cloud install is running when the install route refuses the change, and returns the switch (CLOUD-SETUP-209)"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. The running update is stood in for, and no test reads "starkeep cloud cost report" after the refusal.
   # Note: Every update of the cloud data server counts: the setup wizard, Redeploy, the custom domain, "starkeep update --platform", "starkeep cloud domain", and a cost report change on the other surface. Such an update carries no cost report change, so following it would report a change that never happened. The cloud operator changes the switch again once the update ends.
   # Note: While another terminal's update holds the platform lock and still signs in, the command says "Another operation holds platform (pid …: …). Try again once it ends." instead, with the same outcome.
@@ -2548,7 +2390,6 @@ Scenario Outline: [CLOUD-SETUP-210] A cloud operator whose computer's code may d
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > says the code may differ when the cloud's code cannot be read, and still answers the check"
   # Test: apps/admin-web/__tests__/cost-report-route.test.ts › "POST /api/costs/report > says the code may differ when the comparison does not answer within 20 seconds"
   # Test: apps/admin-web/__tests__/cost-report-switch.test.tsx › "the Cost report switch > says the update also deploys this computer's code when that code differs from the cloud's (F34, CLOUD-SETUP-210)"
-  # Result: passing since 2026-12-09 (unit, 0ae9b8d8)
   # Coverage: partial. The comparison of this computer's code with the cloud's is stood in for.
   # Note: The owner chose this answer to Q59 on 2026-12-08. "starkeep cloud cost report on" prints its own note in the same case, as "starkeep cloud domain" does (CLOUD-SETUP-185). The dialog leaves the sentence out when this computer runs the cloud's code. A failed read of the cloud's code counts as a comparison that does not answer.
   Given the cloud's cost report is off
@@ -2572,7 +2413,6 @@ Scenario: [CLOUD-SETUP-080] A cloud operator who uses the sign-in's AWS credenti
   # Intent: confirmed
   # Test: packages/aws-bootstrap/__tests__/policies.test.ts › "admin-app policy > can assume Manager but holds no IAM mutation power of its own"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "trust policies (who can assume which role) > ManagerRole is assumable only by AdminAppRole"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/aws-bootstrap/__tests__/policies.test.ts` › "admin-app policy can assume Manager but holds no IAM mutation power of its own" (unit) checks the policy document. No test simulates a refused read of common-data files with the credentials of a sign-in with cloud operator rights.
   Given the cloud operator signed in to admin-web or to an install command with an account that has cloud operator rights
   When the cloud operator uses that sign-in's AWS credentials directly, outside an install
@@ -2595,7 +2435,6 @@ Scenario: [CLOUD-SETUP-081] A cloud operator with a current bootstrap stack neve
   # Test: packages/iam-permission-tests/test/expected-calls.test.ts › "modeled calls are within policy ∩ boundary > install-cloud-data-server"
   # Test: packages/iam-permission-tests/test/expected-calls.test.ts › "modeled calls are within policy ∩ boundary > install-cloud-data-server-custom-domain"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > installs cloud-data-server via the real CLI"
-  # Result: passing since 2026-12-10 (aws, 3ea1bc37)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/temp-policy-symmetry.test.ts` › "temp/runtime policies are subsumed by their boundaries temp-install-ddl ⊆ install-ddl boundary", "temp-install-infra ⊆ install-infra boundary", "temp-uninstall-infra ⊆ install-infra boundary", "temp-install-cloud-data-server ⊆ foundational boundary", "temp-install-cloud-data-server with a custom domain", and "per-app runtime policy ⊆ per-app boundary" (unit); `packages/admin-installer/__tests__/policy-subsumption.test.ts` (unit, 8 tests on the action comparison).
   # Note: The boundaries' contents per app and per user are not scenarios here. CLOUD-SETUP-064 covers the message an outdated bootstrap's refusal produces.
   Given the bootstrap stack matches the checkout's template
@@ -2614,7 +2453,6 @@ Scenario: [CLOUD-SETUP-082] A cloud operator who installs a custom domain finds 
   # Test: packages/iam-permission-tests/test/custom-domain-records.test.ts › "install-cloud-data-server-custom-domain > refuses a batch mixing the domain with another name"
   # Test: packages/iam-permission-tests/test/custom-domain-records.test.ts › "install-cloud-data-server, naming no domain > holds no record grant at all"
   # Test: packages/iam-permission-tests/test/expected-calls.test.ts › "modeled calls are within policy ∩ boundary > install-cloud-data-server-custom-domain"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/iam-permission-tests/test/expected-calls.test.ts` › "modeled calls are within policy ∩ boundary install-cloud-data-server-custom-domain" (unit, policy simulation) allows the domain's own records.
   Given the account's Route53 zone "example.com" holds records the cloud operator owns
   When the cloud operator installs the cloud with the custom domain "photos.example.com"
@@ -2631,7 +2469,6 @@ Scenario: [CLOUD-SETUP-083] A cloud operator's installs and uninstalls delete on
   # Test: packages/iam-permission-tests/test/temp-install-cloud-data-server.test.ts › "install-cloud-data-server-custom-domain: acm:DeleteCertificate > refuses a certificate tagged with another prefix"
   # Test: packages/iam-permission-tests/test/temp-install-cloud-data-server.test.ts › "install-cloud-data-server-custom-domain: acm:DeleteCertificate > refuses a certificate with no prefix tag"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "deleteUnusedCertificates > deletes every certificate after an uninstall, and none of another deployment's"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the account holds certificates tagged with this deployment's stack prefix, with another deployment's prefix, and with no prefix
   When the cloud operator runs an install or uninstall of this deployment that cleans up certificates
   Then the cloud operator finds only the certificates tagged with this deployment's stack prefix deleted
@@ -2647,7 +2484,6 @@ Scenario: [CLOUD-SETUP-084] A cloud operator can read certificates with the sign
   # Test: packages/iam-permission-tests/test/admin-app-certificates.test.ts › "admin-app: ACM reads > allows acm:ListCertificates in us-east-1"
   # Test: packages/iam-permission-tests/test/admin-app-certificates.test.ts › "admin-app: ACM reads > refuses acm:DescribeCertificate outside us-east-1"
   # Test: packages/iam-permission-tests/test/admin-app-certificates.test.ts › "admin-app: ACM reads > refuses acm:ListCertificates outside us-east-1"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator signed in to admin-web with an account that has cloud operator rights
   When the cloud operator reads certificates with that sign-in's AWS credentials, as the Custom Domain section's checks do
   Then the reads in us-east-1 succeed
@@ -2660,7 +2496,6 @@ Scenario: [CLOUD-SETUP-085] A cloud operator signs in with cloud operator rights
   # Intent: confirmed
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "trust policies (who can assume which role) > ManagerRole is assumable only by AdminAppRole"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "trust policies (who can assume which role) > AdminAppRole is assumable only via Cognito federation, gated on the identity pool"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/aws-bootstrap/__tests__/bootstrap-template.test.ts` › "trust policies (who can assume which role) ManagerRole is assumable only by AdminAppRole" and "AdminAppRole is assumable only via Cognito federation, gated on the identity pool" (unit) check the trust policies. No test runs a maintenance script.
   # Note: `scripts/update-bootstrap.sh` and the teardown scripts are different: they use the shell's AWS CLI credentials, by design (`README.md` › "Upgrade Starkeep" and "Removing Starkeep Cloud").
   Given no one signed in as a cloud operator on this computer
@@ -2680,7 +2515,6 @@ Scenario: [CLOUD-SETUP-253] A cloud operator who uses the sign-in's AWS credenti
   # Test: packages/aws-bootstrap/__tests__/policies.test.ts › "backup grants (STA-309, CLOUD-SETUP-253) > lets the backup role back up only clusters tagged with the deployment's prefix"
   # Test: packages/iam-permission-tests/test/admin-app-backups.test.ts › "backup role: the deployment's own cluster only > backs up a cluster tagged with the deployment's prefix"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the sign-in cannot restore, delete or copy a backup (CLOUD-SETUP-253)"
-  # Result: passing since 2026-12-09 (unit, a2335bbc)
   # Coverage: partial. The unit tests read the policies and the IAM simulator; the tier-3 journey's refusals on real AWS are not cited here.
   Given the cloud operator signed in with an account that has cloud operator rights
   When the cloud operator uses that sign-in's AWS credentials directly
@@ -2699,7 +2533,6 @@ The cloud operator gives the cloud a domain such as `photos.example.com` in admi
 @local
 Scenario: [CLOUD-SETUP-086] A cloud operator sees the Custom Domain section only on the deploying computer while signed in with cloud operator rights
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: The section's tests render the section on its own.
   Given the cloud operator deployed the cloud from this computer
   When the cloud operator signs in on the dashboard with an account that has cloud operator rights
@@ -2720,7 +2553,6 @@ Scenario Outline: [CLOUD-SETUP-087] A cloud operator cannot set up a domain name
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "validateCustomDomain > refuses a space"
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /zone > refuses an invalid name before it reads Route53"
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "PUT > refuses a name the cloud could not answer on, and writes nothing"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the message in the section.
   Given the cloud operator opened the Custom Domain section
   When the cloud operator enters "<domain>" and clicks "Set up"
@@ -2742,7 +2574,6 @@ Scenario: [CLOUD-SETUP-088] A cloud operator who enters a domain in mixed case w
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "validateCustomDomain > lowercases and drops a trailing dot"
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "PUT > writes the domain in the form the install compares against"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator opened the Custom Domain section
   When the cloud operator enters "Photos.Example.com." and approves the Set up dialog
   Then the Custom Domain section names the saved domain "photos.example.com"
@@ -2753,7 +2584,6 @@ Scenario: [CLOUD-SETUP-088] A cloud operator who enters a domain in mixed case w
 Scenario: [CLOUD-SETUP-089] A cloud operator who sets up a domain too long for the install's policy quota is told to choose a shorter one
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "PUT > refuses a domain whose grants would overflow the role's policy quota"
-  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-route.test.ts` › "PUT refuses a domain whose grants would overflow the role's policy quota" (unit, local) checks the refusal that names the earlier domain, and that nothing is saved. No test checks the "is too long" message for a domain that overflows alone, or the message in the section.
   Given the cloud operator opened the Custom Domain section
   When the cloud operator sets up a domain whose install permissions would not fit IAM's inline-policy quota
@@ -2769,7 +2599,6 @@ Scenario: [CLOUD-SETUP-090] A cloud operator setting up a domain in the account'
   # Review: The migration could not match apps/admin-web/__tests__/custom-domain-section.test.tsx › "Set up asks for the domain's zone with the operator's credentials" to one test; add the test line or correct the coverage.
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Set up > names a Route53 domain's records and saves nothing until the operator approves"
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /zone > names the account's zone for the domain, found with the operator's credentials"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Set up names a Route53 domain's records and saves nothing until the operator approves" and "Set up asks for the domain's zone with the operator's credentials" (unit, local); No test checks the dialog's sentence that the update changes no other record and stops on an existing record.
   # Note: CLOUD-SETUP-096 covers the stop on an existing record.
   Given the deployment's AWS account holds the public Route53 zone "example.com"
@@ -2786,7 +2615,6 @@ Scenario: [CLOUD-SETUP-091] A cloud operator setting up a domain hosted elsewher
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Set up > lists the steps for a domain hosted elsewhere, and saves nothing until approved"
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /zone > reports no zone for a domain hosted elsewhere"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Set up lists the steps for a domain hosted elsewhere, and saves nothing until approved" (unit, local) checks the first and last steps and that nothing is saved; No test checks the two middle steps or the sentence that the cloudfront.net address keeps working.
   Given the deployment's AWS account holds no Route53 zone for "photos.example.org"
   When the cloud operator enters "photos.example.org" and clicks "Set up"
@@ -2801,7 +2629,6 @@ Scenario: [CLOUD-SETUP-091] A cloud operator setting up a domain hosted elsewher
 Scenario: [CLOUD-SETUP-092] A cloud operator who cancels the Set up dialog saves nothing and runs no update
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Set up > Cancel saves nothing and runs no install"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator opened the Set up dialog for a domain
   When the cloud operator clicks "Cancel"
   Then the dialog closes
@@ -2815,7 +2642,6 @@ Scenario: [CLOUD-SETUP-093] A cloud operator whose Route53 zone public DNS does 
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "findHostedZone > refuses a zone that public DNS does not delegate to"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "findHostedZone > refuses a zone whose name does not resolve at all"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "findHostedZone > a name between the zone and the domain > refuses the zone when public DNS delegates that name to other servers"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test drives the dialog with an undelegated zone.
   Given the deployment's AWS account holds a Route53 zone "example.com"
   And public DNS delegates "example.com", or a name between it and the domain, to other name servers
@@ -2828,7 +2654,6 @@ Scenario: [CLOUD-SETUP-093] A cloud operator whose Route53 zone public DNS does 
 @local
 Scenario: [CLOUD-SETUP-094] A cloud operator follows a custom-domain update's output, even across a page reload
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: `apps/admin-web/__tests__/custom-domain-section.test.tsx` checks only that an approved change starts the install.
   Given the cloud operator opened the dialog for a custom-domain change
   When the cloud operator approves the change
@@ -2850,7 +2675,6 @@ Scenario: [CLOUD-SETUP-095] A cloud operator sees a domain in the account's Rout
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "planCustomDomain > takes Route53 mode for a zone in the account, canonical in the same run"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Route53 mode > shows no records to add"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > attaches the first name: certificate issued, one A alias, canonical"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "attaches the first name: certificate issued, one A alias, canonical" (tier-3 AWS, cloud) asserts each clause in real AWS, but nobody has run the suite to confirm it passes.
   # Note: The 2026-11-06 custom domain plan named A and AAAA alias records. The later developer-operator design notes (custom domain review fixes, 2026-11-06), section "Decisions", drop the AAAA record.
   Given the deployment's AWS account holds the Route53 zone for "photos.example.com"
@@ -2873,7 +2697,6 @@ Scenario: [CLOUD-SETUP-096] A cloud operator cannot set up a domain that already
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "assertNoForeignRecords > passes an alias to this deployment's own distribution, A or AAAA"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "assertNoForeignRecords > makes no ACM call, so a refusal requests no certificate"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > refuses a domain that already holds a record the stack did not write"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "refuses a domain that already holds a record the stack did not write" (tier-3 AWS, cloud) drives the install, but nobody has run the suite to confirm it passes.
   Given the zone already holds an A, AAAA, or CNAME record, or an alias to another distribution, at "photos.example.com" or "*.photos.example.com"
   When the cloud operator sets up the domain and waits for the update
@@ -2891,7 +2714,6 @@ Scenario: [CLOUD-SETUP-097] A cloud operator setting up a domain hosted elsewher
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "ensureExternalCertificate > requests a tagged certificate in us-east-1 and returns its validation record"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "planCustomDomain > attaches nothing while the external certificate awaits validation"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, certificate pending > shows the validation record and the CNAME together"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "external mode, certificate pending shows the validation record and the CNAME together" (unit, local) checks the three records, the wildcard CNAME among them. No test checks the section's instruction or the copy buttons.
   Given the DNS of "photos.example.org" lives at another provider
   When the cloud operator approves "photos.example.org" in the Set up dialog and waits for the first update to finish
@@ -2908,7 +2730,6 @@ Scenario: [CLOUD-SETUP-098] A cloud operator checks whether the certificate is i
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /check > finds a CNAME to the distribution"
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /check > says so when no install has acted on a domain"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, awaiting DNS > says the CNAME is missing and shows it"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the certificate sentences.
   Given the cloud operator sees the records for a domain hosted elsewhere in the Custom Domain section
   When the cloud operator clicks "Check now"
@@ -2926,7 +2747,6 @@ Scenario: [CLOUD-SETUP-099] A cloud operator can finish a domain hosted elsewher
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, certificate pending > keeps Finish off while only the CNAME resolves"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, certificate pending > turns Finish on when both pass, and Finish runs the install"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "planCustomDomain > makes an issued external domain canonical once DNS points at the distribution"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator sees the records for a domain whose certificate awaits validation
   And the certificate is not issued yet, or the domain does not point at the cloud yet
   When the cloud operator clicks "Check now"
@@ -2944,7 +2764,6 @@ Scenario: [CLOUD-SETUP-100] A cloud operator whose attached domain is not yet po
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "external mode before DNS points at the distribution > keeps the cloudfront.net name canonical, so links resolve"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, awaiting DNS > says the CNAME is missing and shows it"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "external mode, awaiting DNS > turns Finish on once the CNAME resolves"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the certificate for a domain hosted elsewhere is issued
   And the domain's CNAME does not point at the cloud yet
   When the cloud operator runs a cloud update, which attaches the certificate
@@ -2964,7 +2783,6 @@ Scenario: [CLOUD-SETUP-101] A cloud operator with a flattened DNS record sees th
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "domainPointsAt > refuses a CNAME to a different distribution, though its edges are CloudFront's"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "domainPointsAt > refuses a name that does not resolve"
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /check > accepts a flattened record whose addresses are CloudFront edges"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the DNS provider serves the domain as a flattened record with addresses instead of a CNAME
   When the cloud operator clicks "Check now"
   Then the section says the domain points at the cloud only when every address has a CloudFront reverse name
@@ -2977,7 +2795,6 @@ Scenario: [CLOUD-SETUP-102] A cloud operator who reruns the update while the cer
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "ensureExternalCertificate > makes no new request on a rerun while this deployment's certificate is pending"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "ensureExternalCertificate > reuses this deployment's certificate for the domain and reports it issued"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: A certificate whose validation timed out is replaced ("ensureExternalCertificate replaces a certificate whose validation timed out").
   Given a domain hosted elsewhere has a certificate that awaits validation
   When the cloud operator runs another update before the validation record appears
@@ -2992,7 +2809,6 @@ Scenario: [CLOUD-SETUP-103] A cloud operator sees an active external domain's CN
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove, for an attached external domain > asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > lists the provider's records for an external domain, and breaks no link before it is active"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > names the Route53 records it deletes and the one it keeps, and removes only once approved"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove, for an attached external domain asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record" (unit, local) opens the section on an active external domain and finds "Remove". No test checks the section's sentences, the CNAME record, or "Check now".
   Given a domain hosted elsewhere is the cloud's address
   When the cloud operator opens the Custom Domain section
@@ -3014,7 +2830,6 @@ Scenario: [CLOUD-SETUP-104] A member signs in, stays signed in, and signs out of
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "signingHosts > keeps an attached domain that is not canonical yet, so sign-in works on it"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the custom domain"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the cloudfront.net name"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: Sessions stay per host: a member who moves from one host to the other signs in once more. Generic cloud-app sign-in belongs to users-and-access.md. CLOUD-SETUP-144 states the refusal of a refresh from another site. ACCESS-246 in users-and-access.md covers an app on its own address, whose pages the cloudfront.net address forwards there.
   Given the member's deployment answers on the custom domain "photos.example.com" and on its cloudfront.net address
   And a cloud app answers on the shared address
@@ -3043,7 +2858,6 @@ Scenario: [CLOUD-SETUP-105] An app developer sees OAuth discovery on each host n
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-metadata.test.ts › "protected resource metadata > names the resource on the viewer's host and the issuer"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > serves discovery: a bare 401, then both metadata documents"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > serves OAuth discovery on the custom domain, naming that host"
-  # Result: passing since 2026-12-07 (aws, 88dacd6c)
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "serves discovery: a bare 401, then both metadata documents" (tier-3 AWS, cloud) on the cloudfront.net address only. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "serves OAuth discovery on the custom domain, naming that host" (tier-3 AWS, cloud) covers the custom domain, but nobody has run the suite to confirm it passes.
   # Note: The rest of the delegation flow belongs to users-and-access.md.
   Given the app developer's app declares a delegated route, and the cloud answers on "photos.example.com"
@@ -3059,7 +2873,6 @@ Scenario: [CLOUD-SETUP-106] An app developer gets signed file links on the custo
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "signingHosts > lists the canonical custom domain first, then the cloudfront.net name"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > mints signed URLs on the custom host, and the edge enforces them"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "mints signed URLs on the custom host, and the edge enforces them" (tier-3 AWS, cloud) asserts each clause, but nobody has run the suite to confirm it passes.
   # Note: Signed links on the cloudfront.net address belong to common-data.md (SHARED-088, SHARED-100).
   Given the app developer's cloud app runs on a cloud that answers on "photos.example.com"
@@ -3077,7 +2890,6 @@ Scenario: [CLOUD-SETUP-107] A cloud operator sets up, changes, or removes a cust
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "Route53 mode > makes the custom domain canonical and keeps exporting the cloudfront.net name"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "signingHosts > lists the cloudfront.net name once when no domain is attached"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > sessions on both hosts, in a real browser > signs in, refreshes and signs out on the cloudfront.net name"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "signs in, refreshes and signs out on the cloudfront.net name" (tier-3 AWS, cloud) covers one point in time, not the whole change.
   # Note: CLOUD-SETUP-145 states what a member sees. An app that moves to its own address with the change gets forwarded from the cloudfront.net address instead (APP-LIFE-295, ACCESS-246).
   Given links and sign-in sessions for an app that stays on the shared address exist on the cloud's cloudfront.net address
@@ -3103,7 +2915,6 @@ Scenario: [CLOUD-SETUP-175] A cloud operator whose Route53 domain went live befo
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "Route53 mode > requests the certificate in us-east-1, the only region CloudFront takes"
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "Route53 mode > points A alias records for the domain and its wildcard name at the distribution, and writes no AAAA"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > attaches the first name: certificate issued, one A alias, canonical"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. The tier-3 suite checks the wildcard record and the certificate on a fresh attach. No test drives an update of a deployment that predates own addresses.
   Given "photos.example.com" became the cloud's address through the account's Route53 zone before apps could have own addresses
   When the cloud operator updates the platform
@@ -3123,7 +2934,6 @@ Scenario: [CLOUD-SETUP-177] A cloud operator whose Route53 zone already holds a 
   # Test: packages/admin-installer/__tests__/own-address-sync.test.ts › "the effective address > names the record that keeps the wildcard name out (CLOUD-SETUP-177)"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177) > names the record and says apps use the shared address until it goes"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Route53 mode while someone else's record holds the wildcard name (CLOUD-SETUP-177) > offers Update cloud, which runs the install that picks up the record's removal"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test runs the update against a real zone.
   # Note: A new domain setup still stops at such a record (CLOUD-SETUP-096).
   Given "photos.example.com" became the cloud's address through the account's Route53 zone before apps could have own addresses
@@ -3145,7 +2955,6 @@ Scenario: [CLOUD-SETUP-176] A cloud operator with a domain hosted elsewhere find
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /check > checks the wildcard name through a name under the domain that no app owns"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > refuses an external domain until the wildcard name points at the cloud (CLOUD-SETUP-176)"
   # Test: packages/admin-installer/__tests__/operations/install-cloud-app.test.ts › "installCloudAppOp with an own address (STA-95) > installs on an external domain once the wildcard name points at the cloud"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test follows a real external domain.
   # Note: The certificate's one validation record covers the domain and its wildcard name, so the cloud operator adds no second validation record.
   Given a domain hosted elsewhere, "photos.example.org", is the cloud's address
@@ -3167,7 +2976,6 @@ Scenario: [CLOUD-SETUP-108] A cloud operator who changes to a second domain find
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "deleteUnusedCertificates > deletes this deployment's certificates of both modes except those kept"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "planCustomDomain with a certificate already on the distribution > swaps the held certificate out when a new domain attaches"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > changes to the second name and deletes everything of the first"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "changes to the second name and deletes everything of the first" (tier-3 AWS, cloud) asserts each clause, but nobody has run the suite to confirm it passes.
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
   When the cloud operator sets up "pics.example.com" and waits for the update to finish
@@ -3181,7 +2989,6 @@ Scenario: [CLOUD-SETUP-109] A cloud operator removing an active domain is warned
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > names the Route53 records it deletes and the one it keeps, and removes only once approved"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > lists the provider's records for an external domain, and breaks no link before it is active"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove names the Route53 records it deletes and the one it keeps, and removes only once approved" (unit, local) checks the broken-links warning and that nothing changes until "Remove"; "Remove lists the provider's records for an external domain, and breaks no link before it is active" (unit, local) checks that "Keep it" closes the dialog. No test checks the sentence that cloudfront.net links keep working.
   Given "photos.example.com" is the cloud's address
   When the cloud operator clicks "Remove"
@@ -3199,7 +3006,6 @@ Scenario: [CLOUD-SETUP-110] A cloud operator who removes a Route53 domain finds 
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "a kept certificate after a removal > keeps the Route53-mode certificate and its validation record, so ACM keeps renewing it"
   # Test: packages/admin-installer/__tests__/cloudfront-custom-domain.test.ts › "a kept certificate after a removal > writes no A record, and keeps the cloudfront.net name canonical"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > removes the domain and returns to the cloudfront.net name"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a3c4ad07)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "removes the domain and returns to the cloudfront.net name" (tier-3 AWS, cloud) asserts the AWS side, but nobody has run the suite to confirm it passes.
   # Note: The 2026-11-06 design notes planned to delete the certificate on removal. The 2026-11-07 notes reversed that, because ACM holds a certificate for up to an hour after CloudFront releases it.
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
@@ -3214,7 +3020,6 @@ Scenario: [CLOUD-SETUP-110] A cloud operator who removes a Route53 domain finds 
 Scenario: [CLOUD-SETUP-111] A cloud operator removing an external domain is told which provider record to delete and which validation record to keep
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove, for an attached external domain > asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `apps/admin-web/__tests__/custom-domain-section.test.tsx` › "Remove, for an attached external domain asks to delete the domain's CNAME and its wildcard CNAME, and keep the validation record" (unit, local) checks both records. No test checks the sentence that the update changes no DNS records.
   Given a domain hosted elsewhere is the cloud's address
   When the cloud operator clicks "Remove"
@@ -3229,7 +3034,6 @@ Scenario: [CLOUD-SETUP-112] A cloud operator who cancels a domain that never wen
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "Remove > lists the provider's records for an external domain, and breaks no link before it is active"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "deleteUnusedCertificates > deletes this deployment's certificates of both modes except those kept"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test deletes a real certificate.
   Given a domain hosted elsewhere awaits certificate validation
   When the cloud operator clicks "Cancel" and confirms "Remove"
@@ -3244,7 +3048,6 @@ Scenario: [CLOUD-SETUP-113] A cloud operator who sets up a removed domain again 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/custom-domain-config.test.ts › "customDomainInstallInput > holds the kept certificate after a removal, and keeps its domain in play"
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "ensureExternalCertificate > reuses this deployment's certificate for the domain and reports it issued"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/admin-installer/__tests__/custom-domain.test.ts` › "ensureExternalCertificate reuses this deployment's certificate for the domain and reports it issued" (unit) for a domain hosted elsewhere. No test sets a removed Route53 domain up again.
   Given the cloud operator removed "photos.example.com", and the cloud kept its certificate
   When the cloud operator sets up "photos.example.com" again
@@ -3260,7 +3063,6 @@ Scenario: [CLOUD-SETUP-114] A cloud operator whose domain removal has not run ye
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "a cleared domain whose removal has not run yet > describes a pending-validation domain truthfully"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "a cleared domain whose removal has not run yet > describes a awaiting-dns domain truthfully"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "a cleared domain whose removal has not run yet > describes a active domain truthfully"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator cleared the domain, and the update that removes it did not finish
   When the cloud operator opens the Custom Domain section
   Then the section says the cloud never served the domain, still accepts it with no link using it, or still answers on it, whichever applies
@@ -3272,7 +3074,6 @@ Scenario: [CLOUD-SETUP-114] A cloud operator whose domain removal has not run ye
 Scenario: [CLOUD-SETUP-115] A cloud operator removes a saved domain that no update applied, without running an update
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "a saved domain no install has applied > offers Remove, which clears the domain without running the install"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   Given the cloud operator saved a domain, and no update has acted on it
   When the cloud operator opens the Custom Domain section
   Then the section says the cloud has not set up the domain yet and to press "Set up" to run the update
@@ -3288,7 +3089,6 @@ Scenario: [CLOUD-SETUP-116] A cloud operator cannot set up a different domain un
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "PUT > after a failed attempt at another domain > allows a retry of the same domain, and clearing it"
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /zone > refuses a new domain while a failed attempt waits, before it reads Route53"
   # Test: packages/admin-installer/__tests__/custom-domain-config.test.ts › "nextCustomDomainConfig > refuses to start on another domain while a failed attempt waits"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the message in the section.
   Given an update for "photos.example.com" failed and may have left records behind
   When the cloud operator sets up "pics.example.com"
@@ -3310,7 +3110,6 @@ Scenario: [CLOUD-SETUP-178] A cloud operator whose domain awaits only an update 
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "an active domain whose apps wait only on an update (CLOUD-SETUP-178) > says the certificate for the wildcard name is not issued yet, and offers no update"
   # Test: apps/admin-web/__tests__/custom-domain-route.test.ts › "POST /check > reads the state of the certificate that adds the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)"
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "checkCustomDomain > reports the best state among certificates that add the wildcard name to a domain from before own addresses (CLOUD-SETUP-178)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. No test runs the update against a real domain from before own addresses.
   Given "photos.example.com" is the cloud's address
   And either the account's Route53 zone held someone else's record at "*.photos.example.com" at the last update, or the domain is hosted elsewhere and its certificate for "*.photos.example.com" was not issued at the last update
@@ -3334,7 +3133,6 @@ Scenario: [CLOUD-SETUP-179] A cloud operator sees the custom domain's state, the
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain (CLOUD-SETUP-179) > names the record that keeps apps on the shared address (CLOUD-SETUP-177)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain (CLOUD-SETUP-179) > refuses a word it does not know"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Note: Coverage before the migration: `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain (CLOUD-SETUP-179)" (unit, local) checks each state, the records, the check and the next command; `e2e-aws-custom-domain/src/custom-domain.test.ts` › "shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)" (tier-3 AWS, cloud) runs the command against a real Route53 domain.
   # Note: With no custom domain, the output names the cloud's cloudfront.net address and "starkeep cloud domain set <domain>". With `--json`, the result holds the same facts.
   Given the cloud operator signed in as the admin on the deploying computer
@@ -3354,7 +3152,6 @@ Scenario: [CLOUD-SETUP-180] A cloud operator sets up a domain from the terminal 
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > lists the terminal's steps for a domain hosted elsewhere, and exits 0 with the records once the first update is done (CLOUD-SETUP-181)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "setUpWords > names the three records a Route53 setup adds, and what stops it (CLOUD-SETUP-090)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "setUpWords > lists the steps at the DNS provider, naming each surface's own controls (CLOUD-SETUP-091, CLOUD-SETUP-180)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. The tests stand in for the install, so no test checks that the update's output reaches the terminal.
   # Note: The terminal's steps for a domain hosted elsewhere name "starkeep cloud domain" for the records and the check, and "starkeep cloud domain apply" for the second update, where Admin's steps name its buttons.
   When the cloud operator runs "starkeep cloud domain set photos.example.com"
@@ -3370,7 +3167,6 @@ Scenario: [CLOUD-SETUP-180] A cloud operator sets up a domain from the terminal 
 Scenario: [CLOUD-SETUP-181] A cloud operator's script that sets up a domain hosted elsewhere learns that the domain awaits records at the DNS provider
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > lists the terminal's steps for a domain hosted elsewhere, and exits 0 with the records once the first update is done (CLOUD-SETUP-181)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: Option 1, decided by the maintainer on 2026-12-02. The result's `nextCommand` names the next command for a script.
   Given the DNS of "photos.example.org" lives at another provider
   When the cloud operator runs "starkeep cloud domain set photos.example.org --yes --json" and the first update finishes
@@ -3390,7 +3186,6 @@ Scenario Outline: [CLOUD-SETUP-182] A cloud operator cannot set up from the term
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "customDomainSetRefusal (CLOUD-SETUP-182) > names the domains the next install must still clean up when they push the grants over"
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "customDomainSetRefusal (CLOUD-SETUP-182) > skips the quota without a stack prefix or a region"
   # Test: packages/cli/__tests__/setup-cloud.test.ts › "setup --cloud > refuses a --domain that `starkeep cloud domain set` refuses, before any phase (CLOUD-SETUP-155)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain set refusals (CLOUD-SETUP-182)" (unit, local) drives the wildcard and failed-attempt rows; `packages/admin-installer/__tests__/custom-domain-check.test.ts` › "customDomainSetRefusal (CLOUD-SETUP-182)" (unit) checks the quota row's words; No test drives the quota row through the command.
   # Note: "starkeep setup --cloud --domain" refuses the same domains with the same messages.
   Given <situation>
@@ -3424,7 +3219,6 @@ Scenario: [CLOUD-SETUP-183] A cloud operator finishes a domain from the terminal
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > applies once the certificate for the wildcard name is issued, or to request one (CLOUD-SETUP-178)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > waits for someone else's wildcard record to go, and applies once it has or cannot be read (CLOUD-SETUP-177)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > waits for the wildcard name of an external domain, then moves apps that await their own addresses (CLOUD-SETUP-176)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: With a domain that awaits nothing, "apply" says that nothing is left to apply and exits with status 0. After a removal that did not finish, "apply" runs the update without a check. After the cloud operator removes someone else's record at the wildcard name, "apply" first checks that the record is gone, when the admin's sign-in can read the zone's records.
   Given a domain hosted elsewhere awaits certificate validation or DNS, or the cloud's certificate for its wildcard name awaits validation
   When the cloud operator runs "starkeep cloud domain apply" before the check passes
@@ -3446,7 +3240,6 @@ Scenario: [CLOUD-SETUP-184] A cloud operator removes the domain from the termina
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "removeWords > names one A record while someone else's record holds the wildcard name (CLOUD-SETUP-177)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "removeWords > lists the provider records to delete and the validation record to keep for an external domain (CLOUD-SETUP-111)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "removeWords > breaks no link and deletes the certificate for a domain that never went live (CLOUD-SETUP-112)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: A saved domain that no update applied is cleared without an update, as CLOUD-SETUP-115 states, unless an earlier domain is still attached.
   Given "photos.example.com" is the cloud's address
   When the cloud operator runs "starkeep cloud domain remove"
@@ -3462,7 +3255,6 @@ Scenario: [CLOUD-SETUP-185] A cloud operator whose checkout differs from the clo
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > says the update deploys this checkout too, and refuses a cloud that runs commits the checkout lacks (CLOUD-SETUP-185)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > refuses a cloud that runs commits this checkout lacks, before anything is saved (CLOUD-SETUP-185)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: Option 1, decided by the maintainer on 2026-12-02. Drive keeps its version until the next "starkeep update --platform".
   Given this checkout holds commits the cloud's cloud data server does not run
   When the cloud operator runs "starkeep cloud domain set", "apply", or "remove"
@@ -3482,7 +3274,6 @@ Scenario: [CLOUD-SETUP-186] A cloud operator who sets up a domain that already h
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "setUpBlockers (CLOUD-SETUP-186) > answers null when the admin's role cannot read the zone's records yet"
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "setUpBlockers (CLOUD-SETUP-186) > throws any other failure"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > refuses through the CLI a domain that holds a record the stack did not write, before saving it (CLOUD-SETUP-186)"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. No test checks the message in the section.
   # Note: Option 1, decided by the maintainer on 2026-12-02: the admin-app role reads the zone's records. Before the bootstrap update that grants the read, the commands skip the check and say so. The update itself still refuses such a record before it requests a certificate (CLOUD-SETUP-096).
   Given the account's Route53 zone holds a CNAME at "photos.example.com" or "*.photos.example.com" that the cloud did not create
@@ -3496,7 +3287,6 @@ Scenario: [CLOUD-SETUP-186] A cloud operator who sets up a domain that already h
 Scenario: [CLOUD-SETUP-187] A cloud operator sees the custom domain among what the cloud runs
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud status (CLOUD-SETUP-187) > names the domain and the step it awaits"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Coverage: partial. `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud status (CLOUD-SETUP-187) names the domain and the step it awaits" (unit, local) checks the line's words. No test runs `starkeep cloud status` with a domain.
   Given the cloud has a custom domain
   When the cloud operator runs "starkeep cloud status"
@@ -3509,7 +3299,6 @@ Scenario: [CLOUD-SETUP-188] A cloud operator whose domain update finished but wh
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain apply (CLOUD-SETUP-183) > prints the state without the check and exits 0 when the check after the update cannot read ACM (CLOUD-SETUP-188)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: Decided by the coordinator on 2026-12-03, from the owner's rule that a skipped check the operator did not ask for keeps exit status 0. With `--json`, the result's `check` is null and `checkError` holds the reason. Before an update, "apply" still exits with status 1 when the check fails, because the check decides whether the update runs.
   Given the cloud operator ran "starkeep cloud domain set photos.example.com" or "starkeep cloud domain apply", and the update finished
   When the check that follows the update cannot read the certificate
@@ -3523,7 +3312,6 @@ Scenario: [CLOUD-SETUP-188] A cloud operator whose domain update finished but wh
 Scenario: [CLOUD-SETUP-189] A cloud operator whose domain update fails keeps the saved domain and is told to apply it
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > keeps the saved domain when the update fails, and `cloud domain` then names apply (CLOUD-SETUP-189)"
-  # Result: passing since 2026-12-04 (unit, c8e5303e)
   # Note: No step rolls back. The next "apply" reruns the update from the saved domain. Until an update succeeds, "set" refuses another domain, as CLOUD-SETUP-182 states.
   Given the cloud operator ran "starkeep cloud domain set photos.example.com" and approved
   When the update fails
@@ -3544,7 +3332,6 @@ The cloud operator runs the teardown scripts from a terminal with the AWS CLI, s
 @cloud
 Scenario: [CLOUD-SETUP-117] A cloud operator who runs teardown-cloud-data-server.sh without --prefix or --region is asked in a terminal and refused unattended
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: Every test of the script passes both flags.
   Given this computer's configuration describes a deployment
   When the cloud operator runs "scripts/teardown-cloud-data-server.sh" without "--prefix" in an interactive shell
@@ -3561,7 +3348,6 @@ Scenario: [CLOUD-SETUP-118] A cloud operator sees the resources the teardown wou
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > lists the resolved resources on --dry-run, including the apps, and deletes nothing"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > lists viewer-response functions among the resources on --dry-run, and deletes nothing (CLOUD-SETUP-118)"
-  # Result: passing since 2026-12-18 (unit, 1505dd96)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh lists the resolved resources on --dry-run, including the apps, and deletes nothing" (unit, against a stubbed AWS CLI) checks the listed resources and that nothing is deleted. No test checks the "DRY RUN" line, runs without "--yes", or answers the question.
   Given the deployment holds cloud apps and the cloud data server
   When the cloud operator runs the teardown with "--dry-run"
@@ -3581,7 +3367,6 @@ Scenario: [CLOUD-SETUP-119] A cloud operator who tears down a cloud data server 
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes a billing bucket that turning the report off kept, with its files (CLOUD-SETUP-119)"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > skips the cost report without a failure where a control policy denies the report read (CLOUD-SETUP-119)"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > deletes the common data headers function, whose name would block the next install (CLOUD-SETUP-119)"
-  # Result: passing since 2026-12-18 (unit, e4296675)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh deletes the target's resources and never changes the other deployment's" and "teardown-cloud-data-server.sh deletes every signing SecureString the install writes" (unit, against a stubbed AWS CLI) check that the target's resources are gone and the other deployment's are unchanged. No test checks that the cloud apps go first, or that the role goes.
   # Note: A database with no deployment tag stays when it is deletion-protected, and the script prints the command that tags it. The script deletes an untagged database without protection as a disposable test database.
   # Note: The billing bucket and the cost report go where the deployment holds them, including a bucket that turning the report off kept (CLOUD-SETUP-204); a deployment that never had the report has neither.
@@ -3596,7 +3381,6 @@ Scenario: [CLOUD-SETUP-119] A cloud operator who tears down a cloud data server 
 Scenario: [CLOUD-SETUP-120] A cloud operator keeps a deletion-protected database unless passing --force or answering y, and the teardown still succeeds
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > keeps a protected cluster without --force, and that is not a failure"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh keeps a protected cluster without --force, and that is not a failure" (unit, against a stubbed AWS CLI). No test answers the prompt or passes `--force` on a protected database.
   Given the deployment's database has deletion protection, as every real install leaves it
   When the cloud operator runs the teardown without "--force"
@@ -3612,7 +3396,6 @@ Scenario: [CLOUD-SETUP-120] A cloud operator keeps a deletion-protected database
 Scenario: [CLOUD-SETUP-121] A cloud operator who reruns a partial teardown sees missing resources reported as not found, and the teardown succeeds
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > treats resources that are already gone as deleted"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh treats resources that are already gone as deleted" (unit, against a stubbed AWS CLI) checks that the teardown succeeds, but not the "not found" lines.
   Given an earlier teardown removed part of the deployment
   When the cloud operator runs the teardown again
@@ -3628,7 +3411,6 @@ Scenario: [CLOUD-SETUP-122] A cloud operator whose teardown meets a failed delet
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > reports a failed delete, still deletes the rest, and exits 1"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > fails when a lookup fails, rather than reporting nothing to delete"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > reports a failed delete of the delegation signing key"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh reports a failed delete, still deletes the rest, and exits 1", "teardown-cloud-data-server.sh fails when a lookup fails, rather than reporting nothing to delete", "teardown-cloud-data-server.sh reports a failed lookup of the redirect function rather than skipping it", and "teardown-cloud-data-server.sh reports a failed delete of the delegation signing key" (unit, against a stubbed AWS CLI).
   Given AWS refuses to delete one of the deployment's resources, or a lookup fails
   When the cloud operator runs the teardown
@@ -3646,7 +3428,6 @@ Scenario: [CLOUD-SETUP-123] A cloud operator sees the teardown retry throttled A
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > retries a throttled call and finishes when the throttling stops"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > retries a throttled role listing and finishes"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > retries an S3 SlowDown while emptying a bucket and finishes"
-  # Result: passing since 2026-12-18 (unit, ee4a0849)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh retries a throttled cluster lookup and finishes" and "teardown-cloud-data-server.sh retries throttled CloudFront and S3 calls and finishes" (unit, against a stubbed AWS CLI); `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh retries a throttled call and finishes when the throttling stops", "teardown-bootstrap.sh retries a throttled role listing and finishes", and "teardown-bootstrap.sh retries an S3 SlowDown while emptying a bucket and finishes" (unit, against a stubbed AWS CLI).
   Given AWS throttles some of the teardown's calls
   When the cloud operator runs the teardown
@@ -3659,7 +3440,6 @@ Scenario: [CLOUD-SETUP-123] A cloud operator sees the teardown retry throttled A
 Scenario: [CLOUD-SETUP-124] A cloud operator finds the cloud's outputs cleared from this computer's configuration only after tearing down the deployment it describes
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > strips every authorizer id the install writes into config.json"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts` › "teardown-cloud-data-server.sh strips every authorizer id the install writes into config.json" (unit) compares the script's list of keys to clear with the keys the install writes, without running the script. No test runs the teardown and reads the configuration, checks the untouched case, or checks the dashboard.
   Given this computer's configuration describes the deployment being torn down
   When the cloud operator runs the cloud data server teardown for that deployment and waits for it to finish
@@ -3675,7 +3455,6 @@ Scenario: [CLOUD-SETUP-244] A cloud operator who tears down the cloud data serve
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the database's backups (STA-309, CLOUD-SETUP-244) > keeps the backups and the schedule, and says how many it kept and until when"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the database's backups (STA-309, CLOUD-SETUP-244) > lists the backups as kept on a dry run, and deletes nothing"
-  # Result: passing since 2026-12-09 (unit, ee063cf8)
   # Coverage: partial. No test watches for a backup failure about the removed database.
   Given the deployment holds 30 backups, and the newest expires on 2027-01-07
   When the cloud operator runs "scripts/teardown-cloud-data-server.sh --dry-run"
@@ -3693,7 +3472,6 @@ Scenario Outline: [CLOUD-SETUP-381] A cloud operator who removes a cloud data se
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the old own-address store (STA-409, CLOUD-SETUP-381) > deletes the store that the functions still read, after the functions"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the old own-address store (STA-409, CLOUD-SETUP-381) > finds the store through the Pulumi state on a rerun after the functions went"
   # Test: packages/admin-installer/__tests__/operations/uninstall-cloud-data-server.test.ts › "uninstallCloudDataServerOp > uninstalls Drive, then the cloud data server, and clears the domain and edge fields"
-  # Result: passing since 2026-12-16 (unit, 07f49fa5)
   # Coverage: partial. The teardown script runs against a stubbed AWS CLI. The uninstall's `pulumi destroy` deletes the store from the stack's state, which only a live run shows.
   # Note: A cloud data server holds the store when its last update predates STA-409 (CLOUD-SETUP-380).
   Given the AWS account holds the key value store "sk1-own-addresses" of the cloud data server with the prefix "sk1"
@@ -3713,7 +3491,6 @@ Scenario Outline: [CLOUD-SETUP-422] A cloud operator who removes a deployment wi
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the notice authorizer (STA-353, CLOUD-SETUP-422) > sets the target's authorizer inactive and deletes it, by its exact name"
   # Test: packages/admin-installer/__tests__/cds-resource-names-vs-policy.test.ts › "cloud-data-server resource names sit inside the policies that govern them > teardown deletes the notice authorizer by the name the program gives it (CLOUD-SETUP-422)"
-  # Result: passing since 2026-12-19 (unit, 50d8e976)
   # Coverage: partial. The tests cover the teardown script's example against a fake AWS account, with another deployment's authorizer left in place, and the extended tier-3 run checks after its teardown that no `<prefix>-push` authorizer is left. No test yet runs the uninstall alone against a real account, or checks that another deployment's devices keep receiving notices.
   # Note: A deployment's notice resources are the notice authorizer with its function, the ticket key, and the cloud data server's grant to send notices. The notice service's address belongs to the AWS account and region, not to one deployment, so it stays.
   Given the AWS account holds deployments "sk1" and "sk2" with change notices in us-east-2
@@ -3734,7 +3511,6 @@ Scenario Outline: [CLOUD-SETUP-422] A cloud operator who removes a deployment wi
 @cloud
 Scenario: [CLOUD-SETUP-125] A cloud operator must give teardown-bootstrap.sh --prefix and --region, which it never takes from the configuration
   # Intent: confirmed
-  # Result: no test yet
   Given this computer's configuration describes a deployment
   When the cloud operator runs "scripts/teardown-bootstrap.sh" without "--prefix" or "--region"
   Then the script names the configuration's values only for reference and asks for the missing value in an interactive shell
@@ -3746,7 +3522,6 @@ Scenario: [CLOUD-SETUP-125] A cloud operator must give teardown-bootstrap.sh --p
 Scenario: [CLOUD-SETUP-126] A cloud operator sees every layer's resources in a bootstrap teardown dry run, and nothing is deleted
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > lists every layer's resources on --dry-run and deletes nothing"
-  # Result: passing since 2026-12-08 (unit, 4efd62c9)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh lists every layer's resources on --dry-run and deletes nothing" (unit, against a stubbed AWS CLI) checks the pools, the certificates, the stored parameters, the present marks, the lower layers' resources, and that nothing is deleted. No test checks the line about the local configuration.
   # Note: The tier-3 suites print this list before every run's teardown (`e2e-aws/src/journey.ts`), but they assert nothing about it.
   Given the deployment holds cloud apps, the cloud data server, and the bootstrap layer
@@ -3763,7 +3538,6 @@ Scenario: [CLOUD-SETUP-190] A cloud operator previewing the teardown of a partly
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > marks every bootstrap resource absent on --dry-run and says the layer holds nothing to delete"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > marks each bootstrap resource present or absent on --dry-run of a partial teardown"
-  # Result: passing since 2026-12-08 (unit, 4efd62c9)
   # Coverage: partial. Both tests run against a stubbed AWS CLI (unit). No test runs the dry run against AWS.
   # Note: The closing line covers the bootstrap layer only, because the cloud data server's and the cloud apps' dry runs list their resources without marks.
   Given an earlier teardown removed part or all of the deployment's bootstrap layer
@@ -3779,7 +3553,6 @@ Scenario: [CLOUD-SETUP-191] A cloud operator whose bootstrap teardown dry run ca
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > marks a bootstrap resource unknown, never absent, when its read or lookup fails on --dry-run"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > does not say the bootstrap layer holds nothing to delete when a lookup fails on --dry-run"
-  # Result: passing since 2026-12-08 (unit, ed2861e3)
   # Coverage: partial. Both tests run against a stubbed AWS CLI (unit). No test runs the dry run against AWS.
   Given AWS refuses a read or a lookup of the bootstrap layer for a reason other than a missing resource, such as denied access, throttling or expired credentials
   When the cloud operator runs "scripts/teardown-bootstrap.sh --dry-run"
@@ -3794,7 +3567,6 @@ Scenario: [CLOUD-SETUP-191] A cloud operator whose bootstrap teardown dry run ca
 Scenario: [CLOUD-SETUP-127] A cloud operator whose cloud data server teardown fails keeps the bootstrap layer
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > stops before the bootstrap layer when the cloud-data-server teardown fails"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh stops before the bootstrap layer when the cloud-data-server teardown fails" (unit, against a stubbed AWS CLI).
   Given AWS refuses part of the target's cloud data server teardown
   When the cloud operator runs "scripts/teardown-bootstrap.sh" for the target, which tears down the cloud data server first
@@ -3809,7 +3581,6 @@ Scenario: [CLOUD-SETUP-128] A cloud operator who confirms the bootstrap teardown
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > deletes the target deployment and never changes the config's deployment"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > finds pools by prefix name and tag once the stack is gone"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > updates a user pool only to turn deletion protection off"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh deletes the target deployment and never changes the config's deployment", "teardown-bootstrap.sh finds pools by prefix name and tag once the stack is gone", and "teardown-bootstrap.sh updates a user pool only to turn deletion protection off" (unit, against a stubbed AWS CLI).
   Given the target deployment's bootstrap stack and its resources outside CloudFormation exist
   When the cloud operator confirms "scripts/teardown-bootstrap.sh"
@@ -3824,7 +3595,6 @@ Scenario: [CLOUD-SETUP-129] A cloud operator cannot tear down a pool that anothe
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > stops before deleting anything when a found pool is one the other deployment's config names"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > with STARKEEP_DIR set to the target's own config, as the e2e harness sets it > stops before deleting anything when a found pool is one the home config names"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh stops before deleting anything when a found pool is one the other deployment's config names" and "teardown-bootstrap.sh with STARKEEP_DIR set to the target's own config, as the e2e harness sets it stops before deleting anything when a found pool is one the home config names" (unit, against a stubbed AWS CLI).
   Given this computer's configuration, or the home configuration, describes another deployment
   And a pool that the target's teardown would delete is one that configuration names
@@ -3839,7 +3609,6 @@ Scenario: [CLOUD-SETUP-130] A cloud operator sees the teardown fail when another
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > fails when a config pool that existed at the start is gone at the end"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > does not blame the teardown for a config pool that was already gone"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > with STARKEEP_DIR set to the target's own config, as the e2e harness sets it > fails when a home-config pool that existed at the start is gone at the end"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh fails when a config pool that existed at the start is gone at the end", "teardown-bootstrap.sh does not blame the teardown for a config pool that was already gone", and "teardown-bootstrap.sh with STARKEEP_DIR set to the target's own config, as the e2e harness sets it fails when a home-config pool that existed at the start is gone at the end" (unit, against a stubbed AWS CLI).
   Given a configuration names another deployment's pool
   When the cloud operator runs "scripts/teardown-bootstrap.sh" while that pool exists at the start and is gone at the end
@@ -3854,7 +3623,6 @@ Scenario: [CLOUD-SETUP-131] A cloud operator is warned when another deployment l
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > warns when another deployment's config names a pool in the target's region"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > does not warn when no other deployment's pool is in the target's region"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh warns when another deployment's config names a pool in the target's region" and "teardown-bootstrap.sh does not warn when no other deployment's pool is in the target's region" (unit, against a stubbed AWS CLI).
   Given a configuration names a deployment whose user pool sits in the target's region
   When the cloud operator runs "scripts/teardown-bootstrap.sh"
@@ -3870,7 +3638,6 @@ Scenario: [CLOUD-SETUP-132] A cloud operator who tears down the deployment this 
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > deletes the config's own deployment when the config describes the target"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > deletes the target deployment and never changes the config's deployment"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > with STARKEEP_DIR set to the target's own config, as the e2e harness sets it > deletes the target, clears the run's config and leaves the home config's pools"
-  # Result: passing since 2026-12-07 (unit, 8a5be05c)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh deletes the config's own deployment when the config describes the target", "teardown-bootstrap.sh deletes the target deployment and never changes the config's deployment", and "teardown-bootstrap.sh with STARKEEP_DIR set to the target's own config, as the e2e harness sets it deletes the target, clears the run's config and leaves the home config's pools" (unit, against a stubbed AWS CLI) check the "Cloud config cleared" line. No test reads the configuration afterward, so neither the kept app folders nor the untouched configuration of another deployment is checked.
   Given this computer's configuration names a stack prefix and a region
   When the cloud operator tears down the deployment with that prefix and region
@@ -3884,7 +3651,6 @@ Scenario: [CLOUD-SETUP-132] A cloud operator who tears down the deployment this 
 @cloud
 Scenario: [CLOUD-SETUP-133] A cloud operator removes a protected database in the bootstrap teardown only with --force, and is never asked about it
   # Intent: confirmed
-  # Result: no test yet
   # Note: Coverage before the migration: `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` runs no protected database through the bootstrap teardown.
   Given the deployment's database has deletion protection
   When the cloud operator runs "scripts/teardown-bootstrap.sh" without "--force"
@@ -3900,7 +3666,6 @@ Scenario: [CLOUD-SETUP-134] A cloud operator who tears down a deployment the acc
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > succeeds against an account that holds nothing of the target"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > reports a pool it cannot delete and exits 1, but treats a missing pool as deleted"
-  # Result: passing since 2026-12-18 (unit, ee4a0849)
   # Coverage: partial. `packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts` › "teardown-bootstrap.sh succeeds against an account that holds nothing of the target" and "teardown-bootstrap.sh reports a pool it cannot delete and exits 1, but treats a missing pool as deleted" (unit, against a stubbed AWS CLI). The first test checks only the exit status. The second checks the "not found" line for one pool only.
   Given the account holds no resource of the target deployment
   When the cloud operator runs "scripts/teardown-bootstrap.sh" for it
@@ -3914,7 +3679,6 @@ Scenario: [CLOUD-SETUP-135] A cloud operator who tears down a deployment with a 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "deleteUnusedCertificates > deletes every certificate after an uninstall, and none of another deployment's"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a3c4ad07)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "tears the stack down with a domain attached and leaves nothing of it" (tier-3 AWS, cloud) asserts both clauses, but nobody has run the suite to confirm it passes.
   Given a custom domain is the cloud's address, or a removed domain's certificate is kept
   When the cloud operator tears the deployment down
@@ -3929,7 +3693,6 @@ Scenario: [CLOUD-SETUP-245] A cloud operator who tears down everything keeps the
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > removes the schedule, the backup role and its policy, and keeps the backups until they expire (CLOUD-SETUP-245)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as kept on a dry run, and deletes nothing (CLOUD-SETUP-245)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > keeps a backup that finishes during the run without the flag, and says so, instead of failing (CLOUD-SETUP-245)"
-  # Result: passing since 2026-12-18 (unit, ee4a0849)
   # Note: The owner chose option 1 of F64 (2026-12-08): the teardown keeps the backups unless the cloud operator passes "--delete-backups".
   Given the deployment holds 30 backups, and the newest expires on 2027-01-07
   When the cloud operator runs "scripts/teardown-bootstrap.sh" without "--delete-backups" and confirms
@@ -3947,7 +3710,6 @@ Scenario: [CLOUD-SETUP-246] A cloud operator who tears down everything with --de
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > deletes every backup and the vault with --delete-backups, and no other deployment's (CLOUD-SETUP-246)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > lists the backups as deleted on a dry run with --delete-backups, and deletes nothing (CLOUD-SETUP-246)"
-  # Result: passing since 2026-12-18 (unit, ee4a0849)
   # Note: The owner chose option 1 of F64 (2026-12-08): the teardown keeps the backups unless the cloud operator passes "--delete-backups".
   Given the deployment holds 30 backups
   When the cloud operator runs "scripts/teardown-bootstrap.sh --delete-backups" and confirms
@@ -3960,7 +3722,6 @@ Scenario: [CLOUD-SETUP-246] A cloud operator who tears down everything with --de
 Scenario: [CLOUD-SETUP-247] A cloud operator deletes kept backups by running the teardown again after the deployment is gone
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > the database's backups (STA-309) > deletes kept backups on a rerun after the deployment is gone (CLOUD-SETUP-247)"
-  # Result: passing since 2026-12-18 (unit, ee4a0849)
   # Note: The owner chose option 1 of F64 (2026-12-08): the teardown keeps the backups unless the cloud operator passes "--delete-backups".
   Given an earlier teardown removed the deployment and kept its backups
   When the cloud operator runs "scripts/teardown-bootstrap.sh --delete-backups" with the same prefix and region
@@ -3975,13 +3736,12 @@ The cloud operator who runs the cloud test suites against the same AWS account a
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-136] A cloud operator cannot start a cloud test suite without a region, and is told one that no live deployment uses
-  # Intent: unclear Q16
+  # Intent: unclear
   # Test: e2e-aws/src/region.unit.test.ts › "testRegion > refuses an unset region and names the live region and a command that sets another"
   # Test: e2e-aws/src/region.unit.test.ts › "testRegion > suggests a region that no live deployment uses"
   # Test: e2e-aws/src/region.unit.test.ts › "testRegion > refuses an unset region when no live deployment is configured"
   # Test: e2e-aws/src/region.unit.test.ts › "liveDeployments > reads the region from the user pool ID of the home config and STARKEEP_DIR's config"
   # Test: e2e-aws/src/region.unit.test.ts › "liveDeployments > skips a missing config, a config with no cloud deployment and an unreadable one"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. No test checks the message's "none was found" sentence.
   # Note: Maintainer design notes (live Cognito teardown postmortem, 2026-11-15) name the shared account and region as a root cause, but record no decision on this guard.
   Given STARKEEP_AWS_E2E_REGION is not set
@@ -3994,10 +3754,9 @@ Scenario: [CLOUD-SETUP-136] A cloud operator cannot start a cloud test suite wit
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-137] A cloud operator who points a test suite at a live deployment's region gets a warning that names the deployment and the fix
-  # Intent: unclear Q17
+  # Intent: unclear
   # Test: e2e-aws/src/region.unit.test.ts › "testRegion > returns the live region with a warning that names the deployment and the fix"
   # Test: e2e-aws/src/region.unit.test.ts › "testRegion > returns a region that no live deployment uses, with no warning"
-  # Result: passing since 2026-12-03 (unit, f754629c)
   # Coverage: partial. `e2e-aws/src/region.unit.test.ts` › "testRegion returns the live region with a warning that names the deployment and the fix" and "testRegion returns a region that no live deployment uses, with no warning" (unit) check the named deployment, the suggested region, and the run going on. No test checks the warning's explanation of the risk or its advice to tear down the test stack.
   Given STARKEEP_AWS_E2E_REGION names the region of a live deployment
   When the cloud operator starts a cloud test suite
@@ -4011,7 +3770,7 @@ Scenario: [CLOUD-SETUP-137] A cloud operator who points a test suite at a live d
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-138] A cloud operator can run the custom-domain suite only in a dedicated, delegated test zone, and a run writes no name outside its own
-  # Intent: unclear Q18
+  # Intent: unclear
   # Review: e2e-aws-custom-domain/src/zone.unit.test.ts › "TestZoneWriter" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: e2e-aws-custom-domain/src/zone.unit.test.ts › "TestZoneWriter > refuses the test zone's apex before any request"
   # Test: e2e-aws-custom-domain/src/zone.unit.test.ts › "TestZoneWriter > refuses another name in the test zone before any request"
@@ -4021,7 +3780,6 @@ Scenario: [CLOUD-SETUP-138] A cloud operator can run the custom-domain suite onl
   # Test: e2e-aws-custom-domain/src/zone.unit.test.ts › "foreignToSuite > accepts the apex NS and SOA records and any run's records"
   # Test: e2e-aws-custom-domain/src/zone.unit.test.ts › "foreignToSuite > names everything else, so a live zone is refused"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > refuses to start anywhere but a dedicated, delegated test zone"
-  # Result: passing since 2026-12-04 (aws-custom-domain, a775f2a0)
   # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "refuses to start anywhere but a dedicated, delegated test zone" (tier-3 AWS, cloud) checks the preconditions, but nobody has run the suite to confirm it passes.
   Given the cloud operator set STARKEEP_AWS_CUSTOM_DOMAIN_ZONE to a zone that does not exist, that public DNS does not delegate, or that holds records the suite did not write, or a live configuration uses the test prefix
   When the cloud operator starts the custom-domain suite
@@ -4032,8 +3790,7 @@ Scenario: [CLOUD-SETUP-138] A cloud operator can run the custom-domain suite onl
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-139] A cloud operator cannot create a test zone for a name delegated elsewhere, or delete one that still holds records
-  # Intent: unclear Q19
-  # Result: no test yet
+  # Intent: unclear
   Given the cloud operator wants a test zone for the custom-domain suite
   When the cloud operator runs "scripts/setup-e2e-dns-zone.sh example.com" for a name public DNS already delegates
   Then the script says public DNS already delegates the name to other name servers and suggests a new subdomain such as "e2e.example.com"
@@ -4046,7 +3803,6 @@ Scenario: [CLOUD-SETUP-139] A cloud operator cannot create a test zone for a nam
 @cloud
 Scenario: [CLOUD-SETUP-248] A cloud operator whose cloud test suite tears down its deployment finds no backup of it left
   # Intent: confirmed
-  # Result: no test yet
   Given a cloud test suite deployed a test deployment, which took at least one backup
   When the suite tears the test deployment down
   Then the cloud operator finds no backup and no backup vault of the test deployment in the account
@@ -4060,7 +3816,6 @@ Scenario Outline: [CLOUD-SETUP-370] A cloud operator who points a cloud test sui
   # Test: e2e-aws/src/cloud-suite-refusal.unit.test.ts › "the refusal of a stack that is not disposable, in each cloud suite > a cloud suite pointed at a stack that is not disposable stops before it changes anything (CLOUD-SETUP-370)"
   # Test: e2e-aws/src/cloud-suite-refusal.unit.test.ts › "the refusal of a stack that is not disposable, in each cloud suite > a cloud suite pointed at a disposable test stack goes on to its first step (CLOUD-SETUP-370)"
   # Test: e2e-aws-custom-domain/src/custom-domain-refusal.unit.test.ts › "the custom-domain suite's refusal of a stack that is not disposable > the custom-domain suite stops before it changes anything on a stack that is not disposable, and goes on for a disposable one (CLOUD-SETUP-370)"
-  # Result: passing since 2026-12-19 (unit, 4b7b026c)
   # Note: A disposable test stack has a prefix that starts with `sktest`, and no Starkeep configuration on the computer names the prefix: the default `~/.starkeep/config.json`, and the configuration in the folder that `STARKEEP_DIR` names. The rule comes from the project's test profile (`skill-profiles/test-changes.md`), which counts every other stack as live. CLOUD-SETUP-138 keeps the custom-domain suite's own checks of the test zone. APP-DEV-371 states the same rule for an app's cloud run.
   Given STARKEEP_AWS_STACK_PREFIX names <target>
   When the cloud operator starts <suite> with STARKEEP_AWS_TESTS=1
@@ -4088,7 +3843,6 @@ Scenario Outline: [CLOUD-SETUP-372] A cloud operator whose cloud test run fails 
   # Intent: confirmed
   # Test: e2e-aws/src/run-outcome.unit.test.ts › "the teardown decision of a cloud suite with a known failure > a run whose only failures are expected tears down as the teardown setting says (CLOUD-SETUP-372)"
   # Test: e2e-aws/src/run-outcome.unit.test.ts › "the teardown decision of a cloud suite with a known failure > every cloud suite that tears down judges its steps with trackRunOutcome (CLOUD-SETUP-372)"
-  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Coverage: partial. The tests check which teardown script the suites' shared decision picks, and that each suite that tears down uses it; no unit test runs a teardown script or reads a suite's printed advice.
   # Note: A step marked as a known failure is an `it.fails` step in Vitest. A green run of 48 minutes once kept its stack up because the suite counted two such steps as failures, and the cleanup took ten minutes by hand. This scenario keeps that case as a regression check of the suites' own teardown decision.
   Given STARKEEP_AWS_TEARDOWN is <setting>
@@ -4110,7 +3864,6 @@ Scenario Outline: [CLOUD-SETUP-372] A cloud operator whose cloud test run fails 
 Scenario: [CLOUD-SETUP-373] A cloud operator puts a test stack on release 1 for the upgrade suite without running release 1's whole journey
   # Intent: confirmed
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > puts a disposable stack on release 1 with release 1's own code and says it is ready (CLOUD-SETUP-373)"
-  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Coverage: partial. The unit test drives the preparation with fakes for release 1's code and for AWS. Only a cloud run shows release 1's code on a real stack, and the upgrade suite's first step passing after it.
   # Note: The upgrade suite (`e2e-aws/src/common-data-upgrade.test.ts`) needs a stack that release 1's own code set up. Release 1's whole journey takes about half an hour, and a late failure in it leaves unclear whether the stack can still serve the upgrade. The upgrade suite already continues a stopped run on the same stack, so the preparation adds no second way to continue.
   Given STARKEEP_AWS_RELEASE_1_DIR names an installed and built checkout of release 1
@@ -4132,7 +3885,6 @@ Scenario: [CLOUD-SETUP-374] A cloud operator whose stack cannot serve the upgrad
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > names the condition that still fails after the installs, and leaves the stack up (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > installs nothing over a later bootstrap stack whose saved configuration was lost (CLOUD-SETUP-374)"
   # Test: e2e-aws/src/release-1-stack.unit.test.ts › "the preparation of a stack on release 1 > hands a bootstrap stack whose create failed half way to release 1's bootstrap, which names its state and the teardown (CLOUD-SETUP-374)"
-  # Result: passing since 2026-12-19 (aws, 7546ccda)
   # Coverage: partial. The unit tests drive the preparation with fakes for the cloud's answers. Only a cloud run on a stack that a later release upgraded shows the real reads.
   Given STARKEEP_AWS_RELEASE_1_DIR names an installed and built checkout of release 1
   And the disposable test stack holds a cloud that a later release has already upgraded
