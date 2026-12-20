@@ -91,7 +91,7 @@ Issues in the project's Linear ticket tracker, with IDs of the form `STA-<n>`, s
 
 ## Tooling
 
-- Check: `pnpm check:scenarios` runs `scripts/check-scenarios.mjs`, a copy of the `write-scenarios` checker, with `--questions --feature-questions pipeline`, so a branch may cite an open question that still lives in `pipeline/<feature>/owner-questions.md`. `pnpm check:scenarios:strict` drops `--feature-questions`; CI runs it on main, and the merge gate runs it before a PR is marked ready. The copy's second line names the amkoller/skills commit that the copy came from. A change to the standard replaces the copy.
+- Check: `pnpm check:scenarios` runs `scripts/check-scenarios.mjs`, a copy of the `write-scenarios` checker, with `--known-reds --diff origin/main`, the flags of a pull request. `pnpm check:scenarios:main` drops `--diff`; CI runs it on main. The copy's second line names the amkoller/skills commit that the copy came from. A change to the standard replaces the copy.
 
 ## Development rule
 
