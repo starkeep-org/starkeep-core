@@ -274,22 +274,26 @@ describe("an offline copy with change notices", () => {
 });
 
 describe("an offline copy without change notices (SYNC-068)", () => {
-  it.each([
-    { cloud: "a cloud that offers none answers 404", push: false, ticketStatus: undefined },
-    { cloud: "a cloud from before notices answers 403", push: true, ticketStatus: 403 },
-  ])(
-    "keeps its rounds when $cloud on the ticket route, and asks again only later",
-    async (example) => {
-      await push(example.push, example.ticketStatus ? { ticketStatus: example.ticketStatus } : {});
-      const since = Date.now();
-      const c = await client(500);
-      await until(() => c.status === "offline-ready");
-      expect(await c.sync()).toBe("complete");
-      const recordId = await seeded();
-      await until(shows(c, recordId), 5_000);
-      await sleep(2_000);
-      expect((await counts(since)).tickets).toBe(1);
-      expect((await brokerState()).connected).toBe(0);
-    },
-  );
+  /** Opens a copy against the cloud `push` set up, and expects its rounds and one ticket request. */
+  async function expectRoundsWithoutNotices(): Promise<void> {
+    const since = Date.now();
+    const c = await client(500);
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    const recordId = await seeded();
+    await until(shows(c, recordId), 5_000);
+    await sleep(2_000);
+    expect((await counts(since)).tickets).toBe(1);
+    expect((await brokerState()).connected).toBe(0);
+  }
+
+  it("keeps its rounds when a cloud that offers none answers 404 on the ticket route, and asks again only later", async () => {
+    await push(false);
+    await expectRoundsWithoutNotices();
+  });
+
+  it("keeps its rounds when a cloud from before notices answers 403 on the ticket route, and asks again only later", async () => {
+    await push(true, { ticketStatus: 403 });
+    await expectRoundsWithoutNotices();
+  });
 });
