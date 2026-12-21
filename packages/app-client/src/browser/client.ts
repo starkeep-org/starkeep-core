@@ -612,8 +612,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     return new Promise((resolve) => againWaiters.push(resolve));
   }
 
-  /** Whether a tab of the app showed within a round and five seconds. */
+  /** Whether a tab of the app, this one included, showed within a round and five seconds. */
   function copyShown(): boolean {
+    if (visible()) lastVisible = Date.now();
     return Date.now() - lastVisible <= roundEveryMs + 5_000;
   }
 
@@ -702,7 +703,6 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     void round();
     wantNotices(copyShown());
     tick = setInterval(() => {
-      if (visible()) lastVisible = Date.now();
       // A copy with no visible tab makes no exchange and holds no connection.
       const shown = copyShown();
       wantNotices(shown);
