@@ -26,6 +26,7 @@ import { HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { PGlite } from "@electric-sql/pglite";
 import { signRequest } from "@starkeep/app-client";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
+import { genuinePhone, type PhoneProof } from "../../src/genuine-phone.js";
 import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
 import { SYNC_HEADERS } from "../sync-headers.js";
 import {
@@ -78,11 +79,14 @@ type HandlerModule = typeof import("../../src/api-handler.js");
 let handler: HandlerModule["handler"];
 let setDbFactory: HandlerModule["__setDatabaseClientFactoryForTests"];
 let takeOverlapRefusals: HandlerModule["__takeOverlapRefusalsForTests"];
-let setAttestation: HandlerModule["__setAttestationForTests"];
+let setRevoked: HandlerModule["__setRevokedSerialsForTests"];
 /** Each user's token from the mobile-apps client, as Photos Mobile holds it. */
 const mobileTokens: Record<string, string> = {};
 const MOBILE_CLIENT_ID = "test-mobile-client";
 const authority = testAuthority();
+/** The proofs the handler trusts, in place of `phone-proofs.ts`: the test root's. */
+const proofs = vi.hoisted((): PhoneProof[] => []);
+vi.mock("../../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
 /** SSM parameters the broker wrote: the mobile keys. */
 let ssmWrites: Map<string, string>;
 const tokens: Record<string, string> = {};
@@ -103,8 +107,9 @@ beforeAll(async () => {
   handler = mod.handler;
   setDbFactory = mod.__setDatabaseClientFactoryForTests;
   takeOverlapRefusals = mod.__takeOverlapRefusalsForTests;
-  setAttestation = mod.__setAttestationForTests;
-  setAttestation([authority.rootPem], new Set());
+  setRevoked = mod.__setRevokedSerialsForTests;
+  proofs.splice(0, proofs.length, genuinePhone([authority.rootPem]));
+  setRevoked(new Set());
   await installUserTokenFixture();
   tokens[A] = await mintTestUserToken({ sub: A });
   tokens[B] = await mintTestUserToken({ sub: B });

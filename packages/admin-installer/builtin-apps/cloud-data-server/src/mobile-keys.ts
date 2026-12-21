@@ -15,6 +15,10 @@
  * it. That binds the key to a live sign-in without any challenge state on the
  * server: a captured attestation is useless with another token, and a token
  * expires in fifteen minutes.
+ *
+ * The proofs of hardware come from `phone-proofs.ts` alone. Each proof keeps
+ * its keys in a folder of its own, so a key that one proof accepted counts
+ * only in a build that trusts that proof.
  */
 import { createHash, verify } from "node:crypto";
 import {
@@ -31,7 +35,7 @@ import {
   verifyAttestation,
   type MobileIdentity,
 } from "./mobile-attestation.js";
-import { GOOGLE_ATTESTATION_ROOTS } from "./attestation-roots.js";
+import { PHONE_PROOFS } from "./phone-proofs.js";
 
 /** What the broker keeps for one attested key. */
 export interface MobileKeyRecord {
@@ -45,8 +49,16 @@ export interface MobileKeyRecord {
 
 const KEY_ID_PATTERN = /^[0-9a-f]{64}$/;
 
-export function mobileKeyParameterName(stackPrefix: string, keyId: string): string {
-  return `/${stackPrefix}/platform/mobile-keys/${keyId}`;
+/**
+ * Where a key's record lives. `folder` is the folder of the proof that
+ * accepted the key ({@link PhoneProof.keyFolder}), or null for a genuine phone.
+ */
+export function mobileKeyParameterName(
+  stackPrefix: string,
+  keyId: string,
+  folder: string | null = null,
+): string {
+  return `/${stackPrefix}/platform/mobile-keys/${folder ? `${folder}/` : ""}${keyId}`;
 }
 
 function parseRecord(raw: string | undefined): MobileKeyRecord | null {
@@ -111,8 +123,6 @@ export interface RegistrationDeps {
   readonly stackPrefix: string;
   /** Every app with a registered Android build. */
   loadIdentities(): Promise<MobileIdentity[]>;
-  /** Pinned roots; Google's unless a test supplies its own. */
-  readonly roots?: readonly string[];
   /** Revoked serials, lowercase hex. */
   revoked(): Promise<Set<string>>;
 }
@@ -147,7 +157,7 @@ export async function registerMobileKey(
   const result = verifyAttestation(
     (chainField as string[]).map((c) => Buffer.from(c, "base64")),
     challenge,
-    { roots: deps.roots ?? GOOGLE_ATTESTATION_ROOTS, isRevoked: (s) => revoked.has(s) },
+    { proofs: PHONE_PROOFS, isRevoked: (s) => revoked.has(s) },
   );
   if (!result.ok) return { ok: false, status: 403, message: result.reason };
 
@@ -167,7 +177,7 @@ export async function registerMobileKey(
     publicKey: result.key.publicKey,
     registeredAt: new Date().toISOString(),
   };
-  const name = mobileKeyParameterName(deps.stackPrefix, record.keyId);
+  const name = mobileKeyParameterName(deps.stackPrefix, record.keyId, result.proof.keyFolder);
   try {
     await deps.ssm.send(
       new PutParameterCommand({
@@ -200,7 +210,11 @@ export async function registerMobileKey(
 const KEY_CACHE_TTL_MS = 5 * 60_000;
 const keyCache = new Map<string, { record: MobileKeyRecord; fetchedAt: number }>();
 
-/** A registered key by id, or null. Cached briefly per warm container. */
+/**
+ * A registered key by id, or null. Cached briefly per warm container. Looks
+ * in the folder of each proof this build trusts, and nowhere else, so an
+ * ordinary cloud makes one request and never reads another proof's keys.
+ */
 export async function loadMobileKey(
   keyId: string,
   deps: Pick<RegistrationDeps, "ssm" | "stackPrefix">,
@@ -208,15 +222,19 @@ export async function loadMobileKey(
   if (!KEY_ID_PATTERN.test(keyId)) return null;
   const cached = keyCache.get(keyId);
   if (cached && Date.now() - cached.fetchedAt < KEY_CACHE_TTL_MS) return cached.record;
-  let record: MobileKeyRecord | null;
-  try {
-    const out = await deps.ssm.send(
-      new GetParameterCommand({ Name: mobileKeyParameterName(deps.stackPrefix, keyId) }),
-    );
-    record = parseRecord(out.Parameter?.Value);
-  } catch (err) {
-    if (!(err instanceof ParameterNotFound)) throw err;
-    record = null;
+  let record: MobileKeyRecord | null = null;
+  for (const proof of PHONE_PROOFS) {
+    try {
+      const out = await deps.ssm.send(
+        new GetParameterCommand({
+          Name: mobileKeyParameterName(deps.stackPrefix, keyId, proof.keyFolder),
+        }),
+      );
+      record = parseRecord(out.Parameter?.Value);
+    } catch (err) {
+      if (!(err instanceof ParameterNotFound)) throw err;
+    }
+    if (record) break;
   }
   // Absence is not cached: a phone registers its key right after signing
   // in, possibly on another container, and must not be refused for minutes.
