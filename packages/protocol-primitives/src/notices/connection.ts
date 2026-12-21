@@ -82,6 +82,11 @@ interface Live {
   channels: string[];
 }
 
+/** One connect or renewal in progress, with its subscriber once it connects. */
+interface Attempt {
+  subscriber: NoticeSubscriber | null;
+}
+
 /**
  * The 16 random hexadecimal characters that end every connection's client
  * id. IoT Core closes a connection when another connects with its client id,
@@ -99,7 +104,8 @@ export class NoticeConnection {
   private live: Live | null = null;
   private attemptTimer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
-  private attempting = false;
+  /** The attempt in progress. A stop clears it, and an attempt that is not this one is void. */
+  private current: Attempt | null = null;
   /** Set while an attempt runs, so a channel change during it renews once more after. */
   private renewAgain = false;
   private coverage: string[] = [];
@@ -122,10 +128,17 @@ export class NoticeConnection {
     this.schedule(startupDelayMs(this.random));
   }
 
-  /** Closes the connection and cancels every timer; the channels return to their timers. */
+  /**
+   * Closes the connection and cancels every timer; the channels return to
+   * their timers. An attempt in progress becomes void: its socket closes, and
+   * a ticket it still waits for opens nothing, even after the next start.
+   */
   stop(): void {
     this.stopped = true;
     this.clearAttempt();
+    const current = this.current;
+    this.current = null;
+    current?.subscriber?.close();
     const live = this.live;
     this.live = null;
     live?.subscriber.close();
@@ -137,7 +150,7 @@ export class NoticeConnection {
   /** The computer's channel set changed: renew soon, so a new channel waits at most a few seconds. */
   channelsChanged(): void {
     if (this.stopped) return;
-    if (this.attempting) {
+    if (this.current !== null) {
       this.renewAgain = true;
       return;
     }
@@ -175,18 +188,20 @@ export class NoticeConnection {
 
   /** One connect or renewal. Never throws. */
   private async attempt(): Promise<void> {
-    if (this.stopped || this.attempting) return;
-    this.attempting = true;
+    if (this.stopped || this.current !== null) return;
+    const attempt: Attempt = { subscriber: null };
+    this.current = attempt;
+    const voided = () => this.current !== attempt;
     this.renewAgain = false;
     let next: Live | null = null;
     try {
       const settings = this.options.readPushSettings
         ? await this.options.readPushSettings()
         : undefined;
-      if (this.stopped) return;
+      if (voided()) return;
       const ticket =
         settings === null ? null : await this.options.requestTicket(this.options.channels());
-      if (this.stopped) return;
+      if (voided()) return;
       if (ticket === null) {
         // No offer: the timers carry every channel, and the computer asks again later.
         this.dropLive();
@@ -206,16 +221,14 @@ export class NoticeConnection {
         onClose: (reason) => this.closed(subscriber, reason),
         ...(this.options.createSocket ? { createSocket: this.options.createSocket } : {}),
       });
+      attempt.subscriber = subscriber;
       next = { subscriber, prefix: payload.p, libraryId: payload.lib, channels };
       await subscriber.connect();
       const granted = await subscriber.subscribe(
         channels.map((c) => noticeTopic(payload.p, payload.lib, c)),
       );
+      if (voided()) return;
       if (granted.some((code) => code >= 0x80)) throw new Error("the broker refused a channel");
-      if (this.stopped) {
-        subscriber.close();
-        return;
-      }
       // The new connection holds: it takes over notices at once, and the
       // old one closes after the catch-up, so nothing falls between them.
       const old = this.live?.subscriber ?? null;
@@ -242,7 +255,7 @@ export class NoticeConnection {
       this.schedule(Math.max(lifeMs / 2, lifeMs - renewalLeadMs(this.random)));
     } catch (err) {
       next?.subscriber.close();
-      if (this.stopped) return;
+      if (voided()) return;
       this.log(`[notices] the notice connection could not open: ${(err as Error).message}`);
       // An open connection keeps serving until its own end; without one the
       // timers carry the channels until the next attempt.
@@ -250,8 +263,10 @@ export class NoticeConnection {
       this.schedule(reconnectDelayMs(this.failures, this.random));
       this.failures += 1;
     } finally {
-      this.attempting = false;
-      if (this.renewAgain && !this.stopped) this.channelsChanged();
+      if (!voided()) {
+        this.current = null;
+        if (this.renewAgain) this.channelsChanged();
+      }
     }
   }
 
@@ -280,7 +295,7 @@ export class NoticeConnection {
     this.log(`[notices] the notice connection closed (${reason}); the timers resume`);
     this.live = null;
     this.setCoverage([]);
-    if (this.attempting) return;
+    if (this.current !== null) return;
     this.schedule(reconnectDelayMs(this.failures, this.random));
     this.failures += 1;
   }

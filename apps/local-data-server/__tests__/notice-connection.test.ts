@@ -50,6 +50,8 @@ class BrokerSocket implements WebSocketLike {
   password = "";
   filters: string[] = [];
   refuse = false;
+  /** Leaves CONNECT without an answer, as a broker that has not answered yet. */
+  mute = false;
   onopen: ((ev: unknown) => void) | null = null;
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onclose: ((ev: unknown) => void) | null = null;
@@ -67,6 +69,7 @@ class BrokerSocket implements WebSocketLike {
         const fields = readStrings(p.body.slice(10));
         this.clientId = fields[0] ?? "";
         this.password = fields[2] ?? "";
+        if (this.mute) continue;
         if (this.refuse) return void queueMicrotask(() => this.close());
         queueMicrotask(() => this.deliver([0x20, 2, 0, 0]));
       } else if (p.type === 12) {
@@ -136,6 +139,7 @@ function setup(
     settings?: () => Promise<PushSettings | null>;
     ticket?: (channels: string[]) => Promise<PushTicketResponse | null>;
     refuse?: () => boolean;
+    mute?: () => boolean;
     /** Leave the settings reader out, as a browser copy does. */
     noSettings?: true;
   } = {},
@@ -144,6 +148,7 @@ function setup(
   let channels = ["starkeep-drive", "notes"];
   const coverage: string[][] = [];
   const catchUps: string[][] = [];
+  const logs: string[] = [];
   const notices: Array<{ channel: string; notice: ReceivedChangeNotice }> = [];
   const readPushSettings = vi.fn(over.settings ?? (async () => SETTINGS));
   const requestTicket = vi.fn(over.ticket ?? (async (asked: string[]) => ticketFor(asked)));
@@ -157,17 +162,19 @@ function setup(
     createSocket: (url) => {
       const socket = new BrokerSocket(url);
       socket.refuse = over.refuse?.() ?? false;
+      socket.mute = over.mute?.() ?? false;
       sockets.push(socket);
       return socket;
     },
     random: () => RANDOM,
-    log: () => {},
+    log: (line) => logs.push(line),
   });
   return {
     connection,
     sockets,
     coverage,
     catchUps,
+    logs,
     notices,
     readPushSettings,
     requestTicket,
@@ -471,6 +478,120 @@ describe("a computer's notice connection", () => {
     expect(env.sockets).toHaveLength(2);
     env.connection.stop();
     expect(env.sockets.every((socket) => socket.closed)).toBe(true);
+  });
+});
+
+describe("a stop while the notice connection opens (ACCESS-425)", () => {
+  /** A ticket route that answers each request only when the test says so. */
+  function heldTickets() {
+    const held: Array<{ answer: () => void; fail: () => void }> = [];
+    const ticket = (asked: string[]) =>
+      new Promise<PushTicketResponse>((resolve, reject) => {
+        // The ticket belongs to the moment the device asked for it.
+        const issued = ticketFor(asked);
+        held.push({
+          answer: () => resolve(issued),
+          fail: () => reject(new Error("the ticket route answered 503")),
+        });
+      });
+    return { held, ticket };
+  }
+
+  /** Long enough for a start-up delay, a connect, a catch-up and a first reconnect. */
+  const SETTLE_MS = 60_000;
+
+  it("asks for no ticket when it stops while the settings load", async () => {
+    let answer: (settings: PushSettings) => void = () => {};
+    const env = setup({ settings: () => new Promise((resolve) => (answer = resolve)) });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.connection.stop();
+    answer(SETTINGS);
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(env.readPushSettings).toHaveBeenCalledTimes(1);
+    expect(env.requestTicket).not.toHaveBeenCalled();
+  });
+
+  it("opens no connection when it stops while it waits for a ticket", async () => {
+    const { held, ticket } = heldTickets();
+    const env = setup({ ticket });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.connection.stop();
+    held[0]!.answer();
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(env.sockets).toEqual([]);
+    expect([env.coverage, env.catchUps, env.logs]).toEqual([[], [], []]);
+  });
+
+  it("closes the connecting socket at once when it stops before the broker answers", async () => {
+    const env = setup({ mute: () => true });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(env.sockets).toHaveLength(1);
+    env.connection.stop();
+    expect(env.sockets[0]!.closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(env.sockets).toHaveLength(1);
+    expect([env.coverage, env.catchUps, env.logs]).toEqual([[], [], []]);
+  });
+
+  it("connects with a ticket asked after the restart when it stops and starts while it waits for one", async () => {
+    const { held, ticket } = heldTickets();
+    const env = setup({ ticket });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.connection.stop();
+    env.connection.start();
+    // The first request stays unanswered and does not hold the second back.
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(held).toHaveLength(2);
+    held[0]!.answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(env.sockets).toEqual([]);
+    const second = ticketFor(["starkeep-drive", "notes"]);
+    held[1]!.answer();
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(env.sockets).toHaveLength(1);
+    expect(env.sockets[0]!.password).toBe(second.ticket);
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"]]);
+    expect(env.catchUps).toHaveLength(1);
+    env.connection.stop();
+  });
+
+  it("keeps the restarted connection when the stopped attempt's ticket request fails late", async () => {
+    const { held, ticket } = heldTickets();
+    const env = setup({ ticket });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.connection.stop();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(held).toHaveLength(2);
+    held[1]!.answer();
+    await vi.advanceTimersByTimeAsync(0);
+    held[0]!.fail();
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(held).toHaveLength(2);
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"]]);
+    expect(env.logs).toEqual([]);
+    env.connection.stop();
+  });
+
+  it("connects again after the start-up delay when it stops and starts before the broker answers", async () => {
+    let connects = 0;
+    const env = setup({ mute: () => (connects += 1) === 1 });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.connection.stop();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    expect(env.sockets.map((socket) => socket.closed)).toEqual([true, false]);
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(env.sockets).toHaveLength(2);
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"]]);
+    expect(env.logs).toEqual([]);
+    env.connection.stop();
   });
 });
 
