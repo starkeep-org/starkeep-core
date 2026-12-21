@@ -21,6 +21,13 @@
  * - A file the computer adds reaches a listening connection as the exchange's
  *   rows notice, which names an origin, and as a bytes notice once the file
  *   lands (SYNC-402, SYNC-404). The step logs the seconds to each.
+ * - A signed-in browser tab of the app asks the ticket route through the
+ *   browser branch with an offline-copy key, as the copy's worker does. The
+ *   ticket names Drive's channel and the app's, and a file added on the
+ *   computer reaches the tab's own WebSocket connection to IoT Core as a
+ *   notice (SYNC-409). The step logs the seconds from the write.
+ *   The copy's rounds on a notice run in the browser tier against a fake
+ *   broker (`notices.browser.test.ts`), because Probe's pages open no copy.
  * - The cloud data server logged no `push-publish-failed` line during the
  *   notice steps; the step logs the count.
  * - After the extended run's teardown, no `<prefix>-push` authorizer is left
@@ -50,6 +57,7 @@ import {
   NoticeSubscriber,
   encodeConnect,
   encodeRemainingLength,
+  encodeSubscribe,
   noticeConnectUsername,
   noticeTopic,
   parseChangeNotice,
@@ -61,6 +69,7 @@ import {
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
 import type { LdsApp } from "@starkeep/e2e";
+import { chromium, signInWithBrowser, watchPageProblems } from "./browser.js";
 import { REGION } from "./env.js";
 import {
   durationLine,
@@ -82,6 +91,8 @@ export interface NoticeStepsContext {
   readonly cloudWrite: () => Promise<string>;
   /** Adds one file with its record on the journey's computer, and answers the record's id. */
   readonly localWrite: () => Promise<string>;
+  /** How a browser signs in to the app; absent, the browser step skips. */
+  readonly browser?: { readonly appUrl: () => string; readonly signedInControl: string };
 }
 
 interface SyncStatus {
@@ -398,6 +409,156 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
     expect(rows(), "no rows notice that names the computer's exchange").toBeDefined();
     expect(bytes(), "no bytes notice for the file").toBeDefined();
   }, 60_000);
+
+  it("brings a change from the computer to a browser tab's notice connection (SYNC-409)", async (ctx) => {
+    if (!n.browser) {
+      ctx.skip("the app has no browser surface");
+      return;
+    }
+    const browser = await chromium.launch();
+    let problemReport: () => string = () => "";
+    try {
+      const page = await browser.newPage();
+      problemReport = watchPageProblems(page);
+      await signInWithBrowser({
+        page,
+        appUrl: n.browser.appUrl(),
+        email: n.admin().email,
+        password: n.admin().password,
+        signedInControl: n.browser.signedInControl,
+        problemReport,
+      });
+      // The copy's worker registers its key, then signs the ticket request as
+      // it signs an exchange, over the path `/push/ticket`.
+      const answer = await page.evaluate(
+        async ({ appId }) => {
+          const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+          const pair = await crypto.subtle.generateKey(
+            { name: "ECDSA", namedCurve: "P-256" },
+            false,
+            ["sign", "verify"],
+          );
+          const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+          const reg = await fetch(`/apps/${appId}/api/session/browser-key`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ publicKey: b64(spki) }),
+          });
+          if (!reg.ok) return { status: reg.status, text: `key: ${await reg.text()}` };
+          const { keyId } = (await reg.json()) as { keyId: string };
+          const body = JSON.stringify({ channels: ["starkeep-drive", appId] });
+          const ts = Date.now();
+          const message = new TextEncoder().encode(`${appId}:POST:/push/ticket:${ts}:${body}`);
+          const sig = new Uint8Array(
+            await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, message),
+          );
+          const res = await fetch(`/apps/${appId}/push/ticket`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Starkeep-Browser-Key-Id": keyId,
+              "X-Starkeep-Key-Sig": b64(sig),
+              "X-Starkeep-App-Ts": String(ts),
+            },
+            body,
+          });
+          return { status: res.status, text: await res.text() };
+        },
+        { appId: n.appId },
+      );
+      const report = `${JSON.stringify(answer)}${problemReport()}`;
+      expect(answer.status, report).toBe(200);
+      const browserTicket = JSON.parse(answer.text) as PushTicketResponse;
+      expect(browserTicket.channels, report).toEqual([DRIVE_CHANNEL_ID, n.appId]);
+      const payload = readNoticeTicketPayload(browserTicket.ticket)!;
+
+      // The tab's own WebSocket to IoT Core, with the packets the shared
+      // subscriber sends: CONNECT with the ticket, then SUBSCRIBE at QoS 1.
+      const connectPacket = encodeConnect({
+        clientId: `${browserTicket.clientIdPrefix}${randomBytes(8).toString("hex")}`,
+        username: noticeConnectUsername(browserTicket.authorizer),
+        password: browserTicket.ticket,
+        keepaliveSeconds: 60,
+      });
+      const subscribePacket = encodeSubscribe(
+        1,
+        browserTicket.channels.map((c) => noticeTopic(payload.p, payload.lib, c)),
+      );
+      const subscribed = await page.evaluate(
+        async ({ url, connect, subscribe }) => {
+          const w = window as unknown as {
+            __notices: Array<{ at: number; topic: string }>;
+            __noticeSocket: WebSocket;
+          };
+          w.__notices = [];
+          const socket = new WebSocket(url, ["mqtt"]);
+          socket.binaryType = "arraybuffer";
+          w.__noticeSocket = socket;
+          return await new Promise<string>((resolve) => {
+            const timer = setTimeout(() => resolve("no SUBACK within 15 s"), 15_000);
+            socket.onclose = () => resolve("closed before SUBACK");
+            socket.onopen = () => socket.send(new Uint8Array(connect));
+            socket.onmessage = (ev) => {
+              // The broker sends each packet in a frame of its own.
+              const bytes = new Uint8Array(ev.data as ArrayBuffer);
+              const type = bytes[0]! >> 4;
+              if (type === 2) {
+                if (bytes[3] !== 0) resolve(`CONNACK refused: ${bytes[3]}`);
+                else socket.send(new Uint8Array(subscribe));
+              } else if (type === 9) {
+                clearTimeout(timer);
+                resolve("subscribed");
+              } else if (type === 3) {
+                // The remaining length, then the topic, then the packet id at QoS 1.
+                let i = 1;
+                while (bytes[i]! & 0x80) i++;
+                i++;
+                const topicLength = (bytes[i]! << 8) | bytes[i + 1]!;
+                const topic = new TextDecoder().decode(bytes.slice(i + 2, i + 2 + topicLength));
+                w.__notices.push({ at: Date.now(), topic });
+                if ((bytes[0]! & 0x06) === 0x02) {
+                  const id = bytes.slice(i + 2 + topicLength, i + 4 + topicLength);
+                  socket.send(new Uint8Array([0x40, 2, id[0]!, id[1]!]));
+                }
+              }
+            };
+          });
+        },
+        {
+          url: `wss://${browserTicket.endpoint}/mqtt`,
+          connect: [...connectPacket],
+          subscribe: [...subscribePacket],
+        },
+      );
+      expect(subscribed, problemReport()).toBe("subscribed");
+      await sleep(3_000);
+
+      const addedAt = Date.now();
+      await n.localWrite();
+      const driveTopic = noticeTopic(payload.p, payload.lib, DRIVE_CHANNEL_ID);
+      let arrivedAt: number | null = null;
+      const deadline = addedAt + 30_000;
+      while (arrivedAt === null && Date.now() < deadline) {
+        const notices = await page.evaluate(
+          () =>
+            (window as unknown as { __notices: Array<{ at: number; topic: string }> }).__notices,
+        );
+        arrivedAt = notices.find((x) => x.at >= addedAt && x.topic === driveTopic)?.at ?? null;
+        if (arrivedAt === null) await sleep(250);
+      }
+      await page.evaluate(() =>
+        (window as unknown as { __noticeSocket: WebSocket }).__noticeSocket.close(),
+      );
+      // The write answers before the computer's sync sends it, so the time
+      // includes that sync's wait, as in the SYNC-402 step.
+      console.log(
+        `[tier3] browser tab's notice ${arrivedAt === null ? "none" : ((arrivedAt - addedAt) / 1000).toFixed(2)} s after the computer's write`,
+      );
+      expect(arrivedAt, `no notice reached the browser tab${problemReport()}`).not.toBeNull();
+    } finally {
+      await browser.close();
+    }
+  }, 240_000);
 
   it("counts the publishes the cloud data server could not send during the notice steps (R10)", async () => {
     const logs = new CloudWatchLogsClient({ region: REGION });

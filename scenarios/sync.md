@@ -370,6 +370,10 @@ Scenario: [SYNC-408] A member's computers keep syncing within about half a minut
 @cloud
 Scenario: [SYNC-409] A member sees a change from another device in an open offline-ready app within a few seconds with change notices, without a reload
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy with change notices > shows a record another device added within seconds of its notice, with no round on the timer (SYNC-409)"
+  # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy with change notices > closes its notice connection while no tab shows, and opens it again when one shows"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a change from the computer to a browser tab's notice connection (SYNC-409)"
+  # Coverage: partial. The browser test runs the copy against a fake broker on the shared address, and a common record that the fake cloud receives stands in for a row changed on a computer. The tier-3 step runs the copy's ticket request and its own WebSocket connection from a signed-in tab of Probe on the cloud's shared address, without the copy itself, because Probe's pages open no copy. No test runs an app on its own address.
   # Note: The app may run on the cloud's shared address or on its own address. A copy with no visible tab still pauses, as SYNC-068's note says, and catches up when a tab shows again.
   Given a member has an offline-ready app open in a visible browser tab
   And the cloud and the app both offer change notices
@@ -381,6 +385,8 @@ Scenario: [SYNC-409] A member sees a change from another device in an open offli
 @cloud
 Scenario: [SYNC-410] A cloud operator finds an idle open offline-ready app with change notices asking for changes only once per channel every fifteen minutes
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy with change notices > asks for changes only once per channel per ticket renewal while idle (SYNC-410)"
+  # Coverage: partial. The test renews eight-second tickets for ten seconds and counts the exchanges on each channel at the fake cloud, not the cloud data server's logs for an hour.
   # Note: A browser copy's channels are the app's own and Drive's, narrowed to the app's types.
   Given a member has an offline-ready app open and idle in a visible browser tab
   And the cloud and the app both offer change notices
@@ -583,7 +589,9 @@ Scenario Outline: [SYNC-068] A member sees a change from another device in an op
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > has a visible follower tell the leader so every round, so a hidden leader keeps syncing (SYNC-068)"
-  # Coverage: partial. The test shortens the minute between rounds to half a second, and a common record that the fake cloud receives stands in for a row changed on a computer.
+  # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy without change notices (SYNC-068) > keeps its rounds when a cloud that offers none answers 404 on the ticket route, and asks again only later"
+  # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy without change notices (SYNC-068) > keeps its rounds when a cloud from before notices answers 403 on the ticket route, and asks again only later"
+  # Coverage: partial. The tests shorten the minute between rounds to half a second, and a common record that the fake cloud receives stands in for a row changed on a computer. No test runs an app client from before change notices; the tests against a cloud that offers none stand in for it.
   # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible and the copy gets no change notices. A copy with no visible tab pauses. SYNC-409 states how soon a change arrives with change notices.
   Given a member has an offline-ready app open in a visible browser tab
   And <situation>
