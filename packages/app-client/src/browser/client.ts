@@ -34,7 +34,8 @@
  * notice connection (STA-353, plan section "D11", and `serve.ts`). The worker
  * asks the leader for a round on each notice, on each catch-up after a
  * connect or a renewal, and on the trailing round after a bytes notice. While
- * the connection covers both channels, the leader runs no timed round. A
+ * the connection covers both channels, the leader runs no timed round, unless
+ * the last round did not complete or a change of this copy still waits. A
  * notice that arrives during a round gets one more round after it, so no
  * change waits for the next notice. With no visible tab for a round and five
  * seconds, the leader closes the connection, as it stops its rounds, and
@@ -521,6 +522,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   let noticesOn = false;
   /** Whether the notice connection covers both channels, so no timed round runs. */
   let covered = false;
+  /** Whether the last round brought and sent everything, so only a notice starts the next one. */
+  let settled = false;
   /** Rounds under way, and whether a notice during one asked for another after it. */
   let roundsRunning = 0;
   let roundAgain = false;
@@ -583,6 +586,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       await refreshAccess();
       const event = await ask({ type: "sync", id: nextId++ });
       const outcome = event.type === "synced" ? event.outcome : "failed";
+      settled = outcome === "complete";
       if (outcome === "complete" || outcome === "partial") setStatus("offline-ready");
       else if (outcome === "signed-out" || outcome === "refused" || outcome === "update-required") {
         setStatus(outcome);
@@ -706,7 +710,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       // A copy with no visible tab makes no exchange and holds no connection.
       const shown = copyShown();
       wantNotices(shown);
-      if (shown && !covered) void round();
+      // The cloud sends no second notice for a change that a failed round
+      // missed, and none for a change this copy has not sent.
+      if (shown && (!covered || !settled || pending > 0)) void round();
     }, roundEveryMs);
   }
 

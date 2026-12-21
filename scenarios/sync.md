@@ -397,6 +397,34 @@ Scenario: [SYNC-409] A member sees a change from another device in an open offli
 
 ```gherkin
 @cloud
+Scenario: [SYNC-426] A member sees a change from another device in an open offline-ready app within about a minute after the cloud failed to answer the sync that a change notice started
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy with change notices > brings a change within a round when the round its notice asked for fails (SYNC-426)"
+  # Coverage: partial. The test shortens the minute between rounds to half a second, fails one exchange with a 503, and uses a common record that the fake cloud receives in place of a row changed on a computer.
+  # Note: The cloud sends no second notice for the same change, so an open copy whose last sync did not finish syncs every minute until one finishes.
+  Given a member has an offline-ready app open in a visible browser tab
+  And the cloud and the app both offer change notices
+  And the member changed a row of the app on a computer
+  And the cloud failed to answer the sync that the change's notice started in the tab
+  When the cloud answers again
+  Then the open tab shows the change without a reload, within about a minute
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-427] A member's change in an open offline-ready app reaches the cloud within about a minute when the member makes it during a slow sync, with change notices
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy with change notices > sends a change made while a slow round runs within a round (SYNC-427)"
+  # Coverage: partial. The test shortens the minute between rounds to half a second, and reads the arrival from the copy's count of waiting changes.
+  Given a member has an offline-ready app open in a visible browser tab
+  And the cloud and the app both offer change notices
+  And the app is syncing over a slow network
+  When the member changes a row of the app in the tab
+  Then the change reaches the cloud within about a minute after that sync ends
+```
+
+```gherkin
+@cloud
 Scenario: [SYNC-410] A cloud operator finds an idle open offline-ready app with change notices asking for changes only once per channel every fifteen minutes
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy with change notices > asks for changes only once per channel per ticket renewal while idle (SYNC-410)"
@@ -606,7 +634,7 @@ Scenario Outline: [SYNC-068] A member sees a change from another device in an op
   # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy without change notices (SYNC-068) > keeps its rounds when a cloud that offers none answers 404 on the ticket route, and asks again only later"
   # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy without change notices (SYNC-068) > keeps its rounds when a cloud from before notices answers 403 on the ticket route, and asks again only later"
   # Coverage: partial. The tests shorten the minute between rounds to half a second, and a common record that the fake cloud receives stands in for a row changed on a computer. No test runs an app client from before change notices; the tests against a cloud that offers none stand in for it.
-  # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible and the copy gets no change notices. A copy with no visible tab pauses. SYNC-409 states how soon a change arrives with change notices.
+  # Note: An open copy syncs when it opens, when the network returns, two seconds after a local change, and every minute while a tab of the app is visible and the copy gets no change notices. SYNC-426 and SYNC-427 state when a copy with change notices keeps the minute's sync. A copy with no visible tab pauses. SYNC-409 states how soon a change arrives with change notices.
   Given a member has an offline-ready app open in a visible browser tab
   And <situation>
   When the member changes a row of the app on a computer

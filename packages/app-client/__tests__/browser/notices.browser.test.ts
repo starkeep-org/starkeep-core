@@ -212,6 +212,39 @@ describe("an offline copy with change notices", () => {
     await until(shows(c, recordId), 10_000);
   });
 
+  it("brings a change within a round when the round its notice asked for fails (SYNC-426)", async () => {
+    const c = await caughtUp(500);
+    const recordId = await seeded();
+    const asked = askedRoundsEnded;
+    // A throttled cloud answers the notice's round with a 503.
+    await post("fail-exchanges", { count: 1 });
+    await post("notice", { channel: "starkeep-drive", kind: "rows" });
+    await until(() => askedRoundsEnded > asked, 5_000);
+    await until(shows(c, recordId), 5_000);
+  });
+
+  it("sends a change made while a slow round runs within a round (SYNC-427)", async () => {
+    const c = await caughtUp(500);
+    await post("hold-exchanges", { ms: 4_000 });
+    try {
+      const since = Date.now();
+      const slow = c.sync();
+      // The round exchanged on the app's channel before the write, and still
+      // waits on Drive's when the write asks for its own round.
+      await until(async () => (await counts(since)).drive >= 1);
+      const res = await c.fetch("app-data/db/scores", {
+        method: "POST",
+        body: JSON.stringify({ row: { id: `slow-${crypto.randomUUID()}`, points: 1 } }),
+      });
+      expect(res.status).toBeLessThan(300);
+      await slow;
+    } finally {
+      await post("hold-exchanges", { ms: 0 });
+    }
+    expect(c.pendingChanges()).toBe(1);
+    await until(() => c.pendingChanges() === 0, 5_000);
+  });
+
   it("opens its notice connection at once in a visible tab that takes the copy over", async () => {
     // Longer than the wait below, so only the takeover opens the connection.
     const roundEveryMs = 6_000;
