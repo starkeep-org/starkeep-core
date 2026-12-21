@@ -2305,6 +2305,21 @@ Scenario: [ACCESS-420] An app developer's browser copy stops receiving change no
 
 ```gherkin
 @local @mobile @cloud
+Scenario: [ACCESS-425] An app developer's device that signs out while its notice connection opens receives no change notices
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a stop while the notice connection opens (ACCESS-425) > opens no connection when it stops while it waits for a ticket"
+  # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a stop while the notice connection opens (ACCESS-425) > closes the connecting socket at once when it stops before the broker answers"
+  # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a stop while the notice connection opens (ACCESS-425) > connects with a ticket asked after the restart when it stops and starts while it waits for one"
+  # Test: packages/protocol-primitives/__tests__/notices-mqtt.test.ts › "NoticeSubscriber > closes a socket that opens after a local close, and sends nothing on it"
+  # Coverage: partial. The tests stop and start the shared notice connection against a fake broker, as a sign-out and a sign-in do; no test signs a member out on a real device.
+  Given a member's device waits for the cloud to answer its request for a notice ticket
+  When the member signs out on the device before the cloud answers
+  Then the device receives no notice for the member's library
+  And after the next sign-in, the device listens only with a ticket that it asked for after that sign-in
+```
+
+```gherkin
+@local @mobile @cloud
 Scenario Outline: [ACCESS-421] An app developer's device stops receiving notices on an app's channel within fifteen minutes after the device loses that channel
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "a computer that loses an app's channel (ACCESS-421, computer) > gets its next ticket without the app a cloud operator uninstalled"
