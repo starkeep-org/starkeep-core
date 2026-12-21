@@ -536,6 +536,25 @@ describe("a stop while the notice connection opens (ACCESS-425)", () => {
     expect([env.coverage, env.catchUps, env.logs]).toEqual([[], [], []]);
   });
 
+  it("covers no channel when it stops as the broker grants the subscription", async () => {
+    const env = setup({ mute: () => true });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    const socket = env.sockets[0]!;
+    const receive = socket.onmessage!;
+    socket.onmessage = (ev) => {
+      receive(ev);
+      const type = new Uint8Array(ev.data as ArrayBuffer)[0]! >> 4;
+      if (type === 9) env.connection.stop();
+    };
+    socket.deliver([0x20, 2, 0, 0]);
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(socket.filters).not.toEqual([]);
+    expect(socket.closed).toBe(true);
+    expect(env.sockets).toHaveLength(1);
+    expect([env.coverage, env.catchUps, env.logs]).toEqual([[], [], []]);
+  });
+
   it("connects with a ticket asked after the restart when it stops and starts while it waits for one", async () => {
     const { held, ticket } = heldTickets();
     const env = setup({ ticket });
