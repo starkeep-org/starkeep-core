@@ -52,6 +52,8 @@ class BrokerSocket implements WebSocketLike {
   refuse = false;
   /** Leaves CONNECT without an answer, as a broker that has not answered yet. */
   mute = false;
+  /** Leaves SUBSCRIBE without an answer, as a broker that accepted the connection and then hung. */
+  muteSubscribe = false;
   onopen: ((ev: unknown) => void) | null = null;
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onclose: ((ev: unknown) => void) | null = null;
@@ -77,6 +79,7 @@ class BrokerSocket implements WebSocketLike {
       } else if (p.type === 8) {
         const filters = readStrings(p.body.slice(2), true);
         this.filters.push(...filters);
+        if (this.muteSubscribe) continue;
         queueMicrotask(() =>
           this.deliver([0x90, 2 + filters.length, p.body[0]!, p.body[1]!, ...filters.map(() => 1)]),
         );
@@ -140,6 +143,7 @@ function setup(
     ticket?: (channels: string[]) => Promise<PushTicketResponse | null>;
     refuse?: () => boolean;
     mute?: () => boolean;
+    muteSubscribe?: () => boolean;
     /** Leave the settings reader out, as a browser copy does. */
     noSettings?: true;
   } = {},
@@ -163,6 +167,7 @@ function setup(
       const socket = new BrokerSocket(url);
       socket.refuse = over.refuse?.() ?? false;
       socket.mute = over.mute?.() ?? false;
+      socket.muteSubscribe = over.muteSubscribe?.() ?? false;
       sockets.push(socket);
       return socket;
     },
@@ -185,6 +190,8 @@ function setup(
 }
 
 const startupMs = Math.floor(RANDOM * NOTICE_TIMING.startupJitterMs);
+/** How long the subscriber waits for CONNACK, and then for SUBACK, before it closes. */
+const SUBACK_LIMIT_MS = 20_000;
 const HOUR_MS = 60 * 60_000;
 /** When a full-length ticket renews, counted from its connection. */
 const fullRenewalMs = 900_000 - renewalLeadMs(() => RANDOM);
@@ -427,6 +434,27 @@ describe("a computer's notice connection", () => {
       expect(env.sockets).toHaveLength(drop + 2);
     }
     env.connection.stop();
+  });
+
+  it("waits longer before each reconnect while the broker leaves every subscription unanswered (SYNC-429)", async () => {
+    const env = setup({ muteSubscribe: () => true });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      expect(env.sockets).toHaveLength(attempt + 1);
+      await vi.advanceTimersByTimeAsync(SUBACK_LIMIT_MS);
+      expect(env.sockets[attempt]!.closed).toBe(true);
+      // A SUBACK after the limit reaches a closed subscriber and opens nothing.
+      env.sockets[attempt]!.deliver([0x90, 3, 0, 1, 1]);
+      await vi.advanceTimersByTimeAsync(reconnectDelayMs(attempt, () => RANDOM) - 1);
+      expect(env.sockets).toHaveLength(attempt + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(env.sockets).toHaveLength(attempt + 2);
+    }
+    expect([env.coverage, env.catchUps]).toEqual([[], []]);
+    env.connection.stop();
+    expect(env.sockets.at(-1)!.closed).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("reconnects within the first window again after a connection that held", async () => {
