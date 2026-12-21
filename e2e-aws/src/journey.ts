@@ -3004,6 +3004,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
               browser: {
                 appUrl: () => `${config.publicBaseUrl}/apps/${app.appId}/`,
                 signedInControl: app.browser.signedInControl,
+                keyAdoption: () => appClientServes(app.appDir, "browserKey"),
               },
             }
           : {}),

@@ -69,6 +69,7 @@ import {
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
 import type { LdsApp } from "@starkeep/e2e";
+import type { AppClientAdoption } from "./app-client-adoption.js";
 import { chromium, signInWithBrowser, watchPageProblems } from "./browser.js";
 import { REGION } from "./env.js";
 import {
@@ -92,7 +93,12 @@ export interface NoticeStepsContext {
   /** Adds one file with its record on the journey's computer, and answers the record's id. */
   readonly localWrite: () => Promise<string>;
   /** How a browser signs in to the app; absent, the browser step skips. */
-  readonly browser?: { readonly appUrl: () => string; readonly signedInControl: string };
+  readonly browser?: {
+    readonly appUrl: () => string;
+    readonly signedInControl: string;
+    /** Whether the app's server registers an offline-copy key; the step skips when it does not. */
+    readonly keyAdoption: () => AppClientAdoption;
+  };
 }
 
 interface SyncStatus {
@@ -417,6 +423,12 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
   it("brings a change from the computer to a browser tab's notice connection (SYNC-409)", async (ctx) => {
     if (!n.browser) {
       ctx.skip("the app has no browser surface");
+      return;
+    }
+    const adoption = n.browser.keyAdoption();
+    if (!adoption.serves) {
+      console.warn(`Skipping the browser notice step for ${n.appId}: ${adoption.reason}`);
+      ctx.skip(adoption.reason);
       return;
     }
     const browser = await chromium.launch();
