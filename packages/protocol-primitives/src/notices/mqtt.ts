@@ -255,7 +255,8 @@ export class NoticeSubscriber {
   /**
    * Subscribes to `topics` at QoS 1, in packets of at most
    * {@link MAX_FILTERS_PER_SUBSCRIBE} filters. Resolves with the granted QoS
-   * per topic, in order; rejects when the connection closes first.
+   * per topic, in order; rejects when the connection closes first, and closes
+   * it when the broker leaves a packet without an answer.
    */
   async subscribe(topics: string[]): Promise<number[]> {
     if (!this.connected || this.socket === null) throw new Error("mqtt: not connected");
@@ -265,6 +266,12 @@ export class NoticeSubscriber {
       const id = this.takePacketId();
       batches.push(new Promise((resolve, reject) => this.subacks.set(id, { resolve, reject })));
       this.socket.send(encodeSubscribe(id, filters));
+    }
+    if (batches.length > 0) {
+      this.ackTimer ??= setTimeout(
+        () => this.end("closed", "mqtt: SUBACK timed out"),
+        ACK_TIMEOUT_MS,
+      );
     }
     return (await Promise.all(batches)).flat();
   }
@@ -317,6 +324,10 @@ export class NoticeSubscriber {
         const id = (p.body[0]! << 8) | p.body[1]!;
         const waiter = this.subacks.get(id);
         this.subacks.delete(id);
+        if (this.subacks.size === 0 && this.ackTimer !== null) {
+          clearTimeout(this.ackTimer);
+          this.ackTimer = null;
+        }
         waiter?.resolve([...p.body.slice(2)]);
         return;
       }

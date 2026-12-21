@@ -277,6 +277,26 @@ describe("NoticeSubscriber", () => {
     expect(closes).toEqual(["closed"]);
   });
 
+  it("rejects a subscribe after the SUBACK timeout and closes the connection", async () => {
+    const sub = await connected();
+    const done = sub.subscribe(["starkeep/p/lib/L/ch/x"]);
+    const assertion = expect(done).rejects.toThrow(/SUBACK timed out/);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await assertion;
+    expect(socket.closed).toBe(true);
+    expect(closes).toEqual(["closed"]);
+  });
+
+  it("keeps a subscribed connection open past the SUBACK timeout", async () => {
+    const sub = await connected();
+    const done = sub.subscribe(["starkeep/p/lib/L/ch/x"]);
+    const { id } = subscribeFilters(socket.sent.at(-1)!);
+    socket.deliver([0x90, 3, id >> 8, id & 255, 1]);
+    await done;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(closes).toEqual([]);
+  });
+
   it("delivers a QoS 1 notice and acknowledges it with PUBACK", async () => {
     await connected();
     socket.deliver(publishFrame("starkeep/p/lib/L/ch/notes", '{"v":1}', 0x0102));
