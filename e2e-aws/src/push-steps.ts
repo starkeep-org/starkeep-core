@@ -36,8 +36,8 @@
  *   show in the cloud data server's log group, the step reads the group from
  *   the journey's start and writes the warm and cold durations of the S3 path
  *   and of the computer's sync exchanges to the run's output, as one
- *   `[tier3] lambda-durations` JSON line, for the concurrency model of owner
- *   question A171. Reading from the journey's start brings in the cold starts
+ *   `[tier3] lambda-durations` JSON line, for a model of the Lambda
+ *   concurrency that the S3 path takes. Reading from the journey's start brings in the cold starts
  *   that follow the install. It measures; it holds no threshold. The line
  *   also counts the S3 invocations by the alias S3 invoked, and the step
  *   fails when none of the uploads came through the alias `notices`.
@@ -515,7 +515,7 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
             socket.onclose = () => resolve("closed before SUBACK");
             socket.onopen = () => socket.send(new Uint8Array(connect));
             socket.onmessage = (ev) => {
-              // The broker sends each packet in a frame of its own.
+              // The step reads each frame as one whole packet.
               const bytes = new Uint8Array(ev.data as ArrayBuffer);
               const type = bytes[0]! >> 4;
               if (type === 2) {

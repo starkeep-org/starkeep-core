@@ -60,7 +60,7 @@
  * as on a page the shell worker loaded offline, the client opens the
  * remembered member's copy with the access the replica kept (SYNC-064,
  * ACCESS-252). Only that member's sign-out forgets the member. The copy stays
- * readable until then (owner decision 3, 2026-12-01).
+ * readable until then.
  *
  * ## Fallback
  *

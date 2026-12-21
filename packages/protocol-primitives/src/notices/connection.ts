@@ -87,8 +87,9 @@ interface Attempt {
 
 /**
  * The 16 random hexadecimal characters that end every connection's client
- * id. IoT Core closes a connection when another connects with its client id,
- * so every tab, app and renewal draws its own.
+ * id. An MQTT 3.1.1 broker closes a connection when another connects with
+ * its client id (section 3.1.4 of the standard), so every tab, app and
+ * renewal draws its own.
  */
 function clientIdSuffix(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(8));
