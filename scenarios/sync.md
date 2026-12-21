@@ -385,6 +385,7 @@ Scenario: [SYNC-409] A member sees a change from another device in an open offli
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy with change notices > shows a record another device added within seconds of its notice, with no round on the timer (SYNC-409)"
   # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy with change notices > closes its notice connection while no tab shows, and opens it again when one shows"
+  # Test: packages/app-client/__tests__/browser/notices.browser.test.ts › "an offline copy with change notices > opens its notice connection at once in a visible tab that takes the copy over"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > brings a change from the computer to a browser tab's notice connection (SYNC-409)"
   # Coverage: partial. The browser test runs the copy against a fake broker on the shared address, and a common record that the fake cloud receives stands in for a row changed on a computer. The tier-3 step runs the copy's ticket request and its own WebSocket connection from a signed-in tab of Probe on the cloud's shared address, without the copy itself, because Probe's pages open no copy. No test runs an app on its own address.
   # Note: The app may run on the cloud's shared address or on its own address. A copy with no visible tab still pauses, as SYNC-068's note says, and catches up when a tab shows again.

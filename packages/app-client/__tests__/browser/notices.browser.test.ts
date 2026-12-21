@@ -211,6 +211,21 @@ describe("an offline copy with change notices", () => {
     // The new connection's catch-up brings what changed while hidden.
     await until(shows(c, recordId), 10_000);
   });
+
+  it("opens its notice connection at once in a visible tab that takes the copy over", async () => {
+    // Longer than the wait below, so only the takeover opens the connection.
+    const roundEveryMs = 6_000;
+    const first = await client(roundEveryMs);
+    await until(() => first.status === "offline-ready");
+    await until(async () => (await brokerState()).connected === 1);
+    const second = await client(roundEveryMs);
+    await until(() => second.status === "offline-ready");
+    // Past the time a copy with no visible tab keeps its connection.
+    await sleep(roundEveryMs + 6_000);
+    first.close();
+    const { connects } = await brokerState();
+    await until(async () => (await brokerState()).connects > connects, 4_000);
+  });
 });
 
 describe("an offline copy without change notices (SYNC-068)", () => {
