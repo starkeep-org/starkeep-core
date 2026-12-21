@@ -194,6 +194,10 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
     ticket = (await answer.json()) as PushTicketResponse;
     expect(ticket.channels).toEqual([DRIVE_CHANNEL_ID, n.appId]);
     const payload = readNoticeTicketPayload(ticket.ticket)!;
+    // A device times its renewal from these two, and takes a ticket without an
+    // issue time as a full-length one.
+    expect(ticket.exp).toBe(payload.exp);
+    expect(ticket.exp - ticket.iat, "the ticket's life by its answer").toBe(360);
     const sub = JSON.parse(utf8Decode(Buffer.from(idToken.split(".")[1]!, "base64url"))) as {
       sub: string;
       exp: number;
