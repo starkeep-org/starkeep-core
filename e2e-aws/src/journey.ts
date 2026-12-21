@@ -2999,6 +2999,14 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         config: () => config,
         admin: () => admin,
         appId: app.appId,
+        ...(app.browser
+          ? {
+              browser: {
+                appUrl: () => `${config.publicBaseUrl}/apps/${app.appId}/`,
+                signedInControl: app.browser.signedInControl,
+              },
+            }
+          : {}),
         local: () => drive,
         cloudWrite: async () => {
           const result = await writeRecord(cloudApp(drive), {
