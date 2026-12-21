@@ -1,13 +1,12 @@
 /**
- * When a channel drains after bytes notices (STA-353, plan sections "D10. The
- * computer" and "D11. The browser offline copy", and owner question A171).
+ * When a channel drains after bytes notices (STA-353).
  * A computer runs one scheduler per channel; a browser copy runs one for its
  * rounds, which cover both its channels.
  *
  * The cloud sends at most one bytes notice per channel every five seconds and
  * one instance, so an import of many files sends a notice every few seconds
- * for as long as it runs. Each notice used to start a drain at once, so every
- * connected computer exchanged about every five seconds during an import,
+ * for as long as it runs. A drain at once on each notice would make every
+ * connected computer exchange about every five seconds during an import,
  * against every 30 seconds without notices. The scheduler damps that:
  *
  * - A lone bytes notice drains at once, and once more a few seconds after that

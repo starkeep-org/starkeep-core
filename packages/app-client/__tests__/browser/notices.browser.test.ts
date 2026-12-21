@@ -1,6 +1,5 @@
 /**
- * A browser copy's change notices (STA-353, plan section "D11. The browser
- * offline copy"): the leader's worker asks the ticket route through the
+ * A browser copy's change notices (STA-353): the leader's worker asks the ticket route through the
  * browser branch, connects to the testkit's fake notice broker and asks the
  * leader for a round on each notice. The page runs as one visible tab, and a
  * common record that the fake cloud receives stands in for a row another

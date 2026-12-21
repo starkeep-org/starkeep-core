@@ -1,5 +1,5 @@
 /**
- * When a channel drains after bytes notices (STA-353, owner question A171):
+ * When a channel drains after bytes notices (STA-353):
  * a lone notice drains at once and once more after it, and a burst of
  * notices, such as an import, drains at a slowing pace up to the computer's
  * idle timer.

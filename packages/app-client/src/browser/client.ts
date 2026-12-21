@@ -31,7 +31,7 @@
  * ## Change notices
  *
  * While a tab of the app is visible, the leader's worker holds the copy's
- * notice connection (STA-353, plan section "D11", and `serve.ts`). The worker
+ * notice connection (STA-353, `serve.ts`). The worker
  * asks the leader for a round on each notice, on each catch-up after a
  * connect or a renewal, and on the trailing round after a bytes notice. While
  * the connection covers both channels, the leader runs no timed round, unless
