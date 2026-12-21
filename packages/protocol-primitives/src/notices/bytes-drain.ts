@@ -43,7 +43,7 @@ export interface BytesDrainSchedulerOptions {
   readonly drain: () => Promise<void>;
   /** False while the channel is stopped or sync is paused. */
   readonly active: () => boolean;
-  /** The clock, for tests. */
+  /** A clock that never goes back, in milliseconds; `performance.now` unless a test passes its own. */
   readonly now?: () => number;
 }
 
@@ -59,7 +59,9 @@ export class BytesDrainScheduler {
   private readonly now: () => number;
 
   constructor(private readonly options: BytesDrainSchedulerOptions) {
-    this.now = options.now ?? Date.now;
+    // The device's wall clock can go back, which would hold a burst's next
+    // drain for as long as the clock went back.
+    this.now = options.now ?? (() => performance.now());
   }
 
   /** A bytes notice arrived on the channel. */
