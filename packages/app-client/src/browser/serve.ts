@@ -14,7 +14,7 @@
  * ## Change notices
  *
  * While the leader tab asks for them, the worker holds the copy's notice
- * connection (STA-353, plan section "D11"): it asks the ticket route through
+ * connection (STA-353): it asks the ticket route through
  * the browser branch, signed with the copy's key, subscribes to Drive's
  * channel and the app's own, and asks the leader tab for a round on each
  * notice and each catch-up. The leader runs the round, so each round still
@@ -352,7 +352,7 @@ async function syncOnce(): Promise<SyncOutcome> {
  * A notice ticket through the browser branch, signed as an exchange is, for
  * the path `/push/ticket`. Null when the cloud offers no notices: a 404 from a
  * cloud without them, or a 403 from a cloud from before them, whose browser
- * branch admits the exchange alone (plan section "D11"). Throws on any other
+ * branch admits the exchange alone. Throws on any other
  * failure, so the connection backs off.
  */
 async function requestTicket(

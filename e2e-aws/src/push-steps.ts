@@ -1,5 +1,5 @@
 /**
- * Change notices on real AWS (STA-353, plan section "Tests"): the ticket
+ * Change notices on real AWS (STA-353): the ticket
  * route, AWS IoT Core's custom authorizer, the broker's publish and the
  * computer's notice connection, end to end.
  *

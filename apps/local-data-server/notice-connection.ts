@@ -1,6 +1,5 @@
 /**
- * The cloud side of a computer's notice connection (STA-353, plan sections
- * "D9. Devices: connect, renew, reconnect" and "D10. The computer").
+ * The cloud side of a computer's notice connection (STA-353).
  *
  * The connection itself, `NoticeConnection`, lives in protocol-primitives,
  * because a browser copy's worker runs it too. A computer gives it this

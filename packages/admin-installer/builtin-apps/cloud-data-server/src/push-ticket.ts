@@ -95,7 +95,7 @@ export type TicketOutcome =
 /**
  * Signs a ticket for `libraryId` naming at most 49 of `channels`. Its `exp`
  * is the earlier of the deployment's ticket life and the presented
- * credential's `exp`, so a ticket never outlives its sign-in (R19). A
+ * credential's `exp`, so a ticket never outlives its sign-in. A
  * credential that ends sooner than the authorizer's 300-second floor gets no
  * ticket: the device refreshes its sign-in and asks again.
  */

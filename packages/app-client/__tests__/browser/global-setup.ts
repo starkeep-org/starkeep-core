@@ -59,8 +59,8 @@ export default async function setup() {
   // Chosen by vitest.browser.config.ts, whose dev server proxies to it.
   const port = Number(process.env.STARKEEP_BROWSER_CLOUD_PORT);
   /**
-   * Every exchange and key registration the stand-in saw, with its answer, so
-   * a failed test can print what the cloud did (follow-up 18). The fake
+   * Every exchange, key registration and ticket request the stand-in saw,
+   * with its answer, so a failed test can print what the cloud did. The fake
    * cloud's own log holds only the exchanges it served.
    */
   const seen: Array<{

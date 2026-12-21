@@ -1,6 +1,5 @@
 /**
- * A minimal MQTT 3.1.1 subscriber over the platform `WebSocket` (STA-353,
- * plan section "D9" and owner question A170, option 1).
+ * A minimal MQTT 3.1.1 subscriber over the platform `WebSocket` (STA-353).
  *
  * Devices only listen for change notices, so this client speaks the small,
  * fixed part of the protocol they need: CONNECT with a username and password,
@@ -366,8 +365,9 @@ export class NoticeSubscriber {
     if (socket !== null) {
       socket.onclose = null;
       socket.onmessage = null;
-      // React Native's `close()` does nothing before the socket opens, so a
-      // socket that opens later closes then, without sending CONNECT.
+      // On Android, React Native's `close()` does nothing before the socket
+      // opens (`close` in its `WebSocketModule.kt`), so a socket that opens
+      // later closes then, without sending CONNECT.
       socket.onopen = () => socket.close();
       try {
         socket.close();

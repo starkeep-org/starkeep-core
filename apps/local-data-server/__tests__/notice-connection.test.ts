@@ -1,13 +1,13 @@
 /**
- * A computer's notice connection (STA-353, plan sections "D9" and "D10"):
+ * A computer's notice connection (STA-353):
  * discovery through the settings, the ticket, connect and subscribe, the
  * catch-up after SUBACK, the overlapping renewal, the backoff after a
  * failure and the fallback to the timers. The socket is a fake that answers
  * as IoT Core does; the integration tests run the real broker.
  *
  * The connection itself lives in protocol-primitives, because a browser
- * copy's worker runs it too, without a settings reader (plan section "D11").
- * The last describe block covers that use.
+ * copy's worker runs it too, without a settings reader. The last describe
+ * block covers that use.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -723,7 +723,7 @@ describe("many computers after the notice service drops every connection (SYNC-4
   });
 });
 
-describe("a notice connection without a settings reader, as a browser copy's (D11)", () => {
+describe("a notice connection without a settings reader, as a browser copy's", () => {
   it("asks the ticket route alone, then connects and subscribes to the ticket's channels", async () => {
     const env = setup({ noSettings: true });
     env.connection.start();

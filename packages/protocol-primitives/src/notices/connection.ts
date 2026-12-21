@@ -1,7 +1,5 @@
 /**
- * A device's notice connection (STA-353, plan sections "D9. Devices:
- * connect, renew, reconnect", "D10. The computer" and "D11. The browser
- * offline copy").
+ * A device's notice connection (STA-353).
  *
  * While a device's owner runs it, the connection holds one MQTT subscription
  * per synced channel through AWS IoT Core. It reads the cloud's offer from
@@ -12,19 +10,18 @@
  * answer alone tells it whether the cloud offers notices.
  *
  * - Every connect runs one catch-up exchange per channel three seconds after
- *   SUBACK, so a change committed before the subscription held is not lost
- *   (R12).
+ *   SUBACK, so a change committed before the subscription held is not lost.
  * - A renewal starts a random 60 to 180 seconds before the ticket ends. It
  *   opens the new connection with a new client id, subscribes, runs the
  *   catch-up, and only then closes the old connection, so no notice falls
  *   between the two.
  * - A failure (unreadable settings, a refused or throttled ticket request, a
  *   refused CONNECT, a closed socket) waits a jittered, growing delay before
- *   the next attempt (R14). Meanwhile the channels the connection covered
- *   fall back to the owner's timer (R13).
+ *   the next attempt. Meanwhile the channels the connection covered
+ *   fall back to the owner's timer.
  * - A cloud that offers no notices, or answers the ticket route with no
  *   ticket, is asked again every fifteen minutes, so an updated cloud's
- *   notices reach the device without a restart (R15, SYNC-407).
+ *   notices reach the device without a restart (SYNC-407).
  *
  * The connection decides nothing about sync itself: it reports which
  * channels it covers, each notice and each catch-up to its owner, such as a
@@ -59,7 +56,7 @@ export interface NoticeConnectionOptions {
    * its 404 says. Throws on any other failure.
    */
   requestTicket(channels: string[]): Promise<PushTicketResponse | null>;
-  /** The channel ids the computer syncs now. */
+  /** The channel ids the device syncs now. */
   channels(): string[];
   /** A notice arrived on a channel. */
   onNotice(channelId: string, notice: ReceivedChangeNotice): void;
@@ -123,7 +120,7 @@ export class NoticeConnection {
   private coverage: string[] = [];
   /**
    * Connections a renewal replaced, open until the new connection's catch-up
-   * runs. They route no notice, so a later renewal or a stop closes them too.
+   * runs. They still deliver notices, so a stop closes them too.
    */
   private readonly retiring = new Set<NoticeSubscriber>();
 
@@ -132,7 +129,7 @@ export class NoticeConnection {
     this.log = options.log ?? ((line) => console.log(line));
   }
 
-  /** Starts after a random delay of up to ten seconds, so computers that start together spread out. */
+  /** Starts after a random delay of up to ten seconds, so devices that start together spread out. */
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
@@ -159,7 +156,7 @@ export class NoticeConnection {
     this.setCoverage([]);
   }
 
-  /** The computer's channel set changed: renew soon, so a new channel waits at most a few seconds. */
+  /** The device's channel set changed: renew soon, so a new channel waits at most a few seconds. */
   channelsChanged(): void {
     if (this.stopped) return;
     if (this.current !== null) {
@@ -210,7 +207,7 @@ export class NoticeConnection {
         settings === null ? null : await this.options.requestTicket(this.options.channels());
       if (voided()) return;
       if (ticket === null) {
-        // No offer: the timers carry every channel, and the computer asks again later.
+        // No offer: the timers carry every channel, and the device asks again later.
         this.dropLive();
         this.failures = 0;
         this.schedule(NOTICE_OFFER_RECHECK_MS);
