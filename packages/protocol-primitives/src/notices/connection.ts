@@ -18,7 +18,9 @@
  * - A failure (unreadable settings, a refused or throttled ticket request, a
  *   refused CONNECT, a closed socket) waits a jittered, growing delay before
  *   the next attempt. Meanwhile the channels the connection covered
- *   fall back to the owner's timer.
+ *   fall back to the owner's timer. The delay grows until notices held for
+ *   five minutes, so a service that accepts each connection and soon closes
+ *   it is asked ever less often.
  * - A cloud that offers no notices, or answers the ticket route with no
  *   ticket, is asked again every fifteen minutes, so an updated cloud's
  *   notices reach the device without a restart (SYNC-407).
@@ -112,7 +114,9 @@ export class NoticeConnection {
   private stopped = true;
   private live: Live | null = null;
   private attemptTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Failures and drops since notices last held for `steadyAfterMs`. */
   private failures = 0;
+  private steadyTimer: ReturnType<typeof setTimeout> | null = null;
   /** The attempt in progress. A stop clears it, and an attempt that is not this one is void. */
   private current: Attempt | null = null;
   /** Set while an attempt runs, so a channel change during it renews once more after. */
@@ -145,6 +149,7 @@ export class NoticeConnection {
   stop(): void {
     this.stopped = true;
     this.clearAttempt();
+    this.clearSteady();
     const current = this.current;
     this.current = null;
     current?.subscriber?.close();
@@ -180,6 +185,11 @@ export class NoticeConnection {
   private clearAttempt(): void {
     if (this.attemptTimer !== null) clearTimeout(this.attemptTimer);
     this.attemptTimer = null;
+  }
+
+  private clearSteady(): void {
+    if (this.steadyTimer !== null) clearTimeout(this.steadyTimer);
+    this.steadyTimer = null;
   }
 
   private setCoverage(channels: string[]): void {
@@ -239,7 +249,10 @@ export class NoticeConnection {
       if (old) this.retiring.add(old);
       this.live = next;
       next = null;
-      this.failures = 0;
+      this.steadyTimer ??= setTimeout(() => {
+        this.steadyTimer = null;
+        this.failures = 0;
+      }, NOTICE_TIMING.steadyAfterMs);
       this.setCoverage(channels);
       setTimeout(() => {
         if (!this.stopped && this.live?.subscriber === subscriber) {
@@ -277,6 +290,7 @@ export class NoticeConnection {
   private dropLive(): void {
     const live = this.live;
     this.live = null;
+    this.clearSteady();
     live?.subscriber.close();
     this.setCoverage([]);
   }
@@ -298,6 +312,7 @@ export class NoticeConnection {
     if (this.live?.subscriber !== subscriber) return;
     this.log(`[notices] the notice connection closed (${reason}); the timers resume`);
     this.live = null;
+    this.clearSteady();
     this.setCoverage([]);
     if (this.current !== null) return;
     this.schedule(reconnectDelayMs(this.failures, this.random));

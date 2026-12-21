@@ -18,6 +18,12 @@ export const NOTICE_TIMING = {
   firstReconnectJitterMs: 30_000,
   /** The cap on any reconnect delay. */
   reconnectCapMs: 5 * 60_000,
+  /**
+   * Once notices held this long, the next reconnect draws from the first
+   * window again. A service that accepts each connection and soon closes it
+   * therefore gets ever fewer attempts.
+   */
+  steadyAfterMs: 5 * 60_000,
   /** A renewal starts at least this long before the ticket ends. */
   renewalLeadMinMs: 60_000,
   /** A renewal starts at most this long before the ticket ends. */

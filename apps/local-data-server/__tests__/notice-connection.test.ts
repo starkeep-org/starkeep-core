@@ -412,6 +412,37 @@ describe("a computer's notice connection", () => {
     env.connection.stop();
   });
 
+  it("waits longer before each reconnect while the service keeps closing new connections (SYNC-428)", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    for (let drop = 0; drop < 4; drop += 1) {
+      // Each connection runs its catch-up, then ends.
+      await vi.advanceTimersByTimeAsync(NOTICE_TIMING.catchUpAfterSubackMs);
+      expect(env.catchUps).toHaveLength(drop + 1);
+      env.sockets[drop]!.close();
+      await vi.advanceTimersByTimeAsync(reconnectDelayMs(drop, () => RANDOM) - 1);
+      expect(env.sockets).toHaveLength(drop + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(env.sockets).toHaveLength(drop + 2);
+    }
+    env.connection.stop();
+  });
+
+  it("reconnects within the first window again after a connection that held", async () => {
+    const env = setup();
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    env.sockets[0]!.close();
+    await vi.advanceTimersByTimeAsync(reconnectDelayMs(0, () => RANDOM));
+    await vi.advanceTimersByTimeAsync(NOTICE_TIMING.steadyAfterMs);
+    expect(env.sockets).toHaveLength(2);
+    env.sockets[1]!.close();
+    await vi.advanceTimersByTimeAsync(reconnectDelayMs(0, () => RANDOM));
+    expect(env.sockets).toHaveLength(3);
+    env.connection.stop();
+  });
+
   it("counts a refused CONNECT as a failure and tries again after a random delay", async () => {
     let refuse = true;
     const env = setup({ refuse: () => refuse });
