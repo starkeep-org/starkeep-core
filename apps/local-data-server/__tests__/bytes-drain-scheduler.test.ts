@@ -204,4 +204,20 @@ describe("a channel's drains after bytes notices", () => {
     await vi.advanceTimersByTimeAsync(120_000);
     expect(env.starts).toEqual([0]);
   });
+
+  it("keeps the burst's pace when the device's clock goes back an hour", async () => {
+    vi.setSystemTime(3_600_000);
+    const drains: number[] = [];
+    const startedAt = performance.now();
+    const scheduler = new BytesDrainScheduler({
+      drain: async () => void drains.push(performance.now() - startedAt),
+      active: () => true,
+    });
+    scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(2_000);
+    vi.setSystemTime(0);
+    scheduler.onBytesNotice();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(drains).toEqual([0, NOTICE_TIMING.bytesBurstFirstGapMs]);
+  });
 });
