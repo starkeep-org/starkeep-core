@@ -55,6 +55,13 @@ class FakeSocket implements WebSocketLike {
   }
 }
 
+/** A socket whose `close()` does nothing before it opens, as React Native's does. */
+class LateSocket extends FakeSocket {
+  override close(): void {
+    if (this.readyState === 1) super.close();
+  }
+}
+
 function str(s: string): number[] {
   const b = utf8Encode(s);
   return [b.length >> 8, b.length & 255, ...b];
@@ -174,14 +181,14 @@ describe("NoticeSubscriber", () => {
   let notices: Array<{ topic: string; payload: string }>;
   let closes: NoticeCloseReason[];
 
-  function make(): NoticeSubscriber {
+  function make(SocketClass: typeof FakeSocket = FakeSocket): NoticeSubscriber {
     return new NoticeSubscriber({
       url: "wss://example-ats.iot.us-west-2.amazonaws.com/mqtt",
       clientId: "sktest-abc-0123456789abcdef",
       username: "?x-amz-customauthorizer-name=sktest-push",
       password: "ticket.sig",
       createSocket: (url, protocols) => {
-        socket = new FakeSocket(url, protocols);
+        socket = new SocketClass(url, protocols);
         return socket;
       },
       onNotice: (topic, payload) => notices.push({ topic, payload: utf8Decode(payload) }),
@@ -307,6 +314,29 @@ describe("NoticeSubscriber", () => {
     expect(socket.lastTypes()).toEqual([1, 14]);
     sub.close();
     expect(closes).toEqual(["local"]);
+  });
+
+  it("closes a socket that opens after a local close, and sends nothing on it", async () => {
+    const sub = make(LateSocket);
+    const done = sub.connect();
+    sub.close();
+    await expect(done).rejects.toThrow(/closed/);
+    expect(socket.closed).toBe(false);
+    socket.open();
+    expect(socket.closed).toBe(true);
+    expect(socket.sent).toEqual([]);
+    expect(closes).toEqual(["local"]);
+  });
+
+  it("closes a socket that opens after the CONNACK timeout, and sends nothing on it", async () => {
+    const done = make(LateSocket).connect();
+    const refused = expect(done).rejects.toThrow(/timed out/);
+    await vi.runOnlyPendingTimersAsync();
+    await refused;
+    socket.open();
+    expect(socket.closed).toBe(true);
+    expect(socket.sent).toEqual([]);
+    expect(closes).toEqual(["refused"]);
   });
 
   it("reports a peer close once", async () => {
