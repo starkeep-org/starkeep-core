@@ -259,6 +259,18 @@ describe("an offline copy with change notices", () => {
     const { connects } = await brokerState();
     await until(async () => (await brokerState()).connects > connects, 4_000);
   });
+
+  it("registers its key once when the first round and the first ticket request need it at the same time", async () => {
+    const since = Date.now();
+    await post("hold-keys", { ms: 1_000 });
+    try {
+      await caughtUp();
+    } finally {
+      await post("hold-keys", { ms: 0 });
+    }
+    const registrations = (await seen(since)).filter((e) => e.path.endsWith("/browser-key"));
+    expect(registrations).toHaveLength(1);
+  });
 });
 
 describe("an offline copy without change notices (SYNC-068)", () => {

@@ -283,16 +283,27 @@ function outcomeOf(err: unknown): SyncOutcome {
   return "failed";
 }
 
+/** The key registration under way, which a round and a ticket request share. */
+let registering: Promise<"registered" | "signed-out" | "offline"> | null = null;
+
 /**
  * Register the key, and remember its id. A signed-out member's registration
  * is refused; one with no answer within the limit counts as offline, so a
- * hung registration never reads as a sign-out.
+ * hung registration never reads as a sign-out. A round and a ticket request
+ * that need the key at the same time share one registration.
  */
-async function register(current: Open): Promise<"registered" | "signed-out" | "offline"> {
-  const result = await registerKey(current.sessionBase, current.key, fetch, registerTimeoutMs);
-  if (result.status !== "registered") return result.status;
-  await saveKeyId(current.appId, current.userId, current.key, result.keyId);
-  return "registered";
+function register(current: Open): Promise<"registered" | "signed-out" | "offline"> {
+  registering ??= (async () => {
+    try {
+      const result = await registerKey(current.sessionBase, current.key, fetch, registerTimeoutMs);
+      if (result.status !== "registered") return result.status;
+      await saveKeyId(current.appId, current.userId, current.key, result.keyId);
+      return "registered";
+    } finally {
+      registering = null;
+    }
+  })();
+  return registering;
 }
 
 /** One round on both channels: the app's rows, then Drive's records. */
