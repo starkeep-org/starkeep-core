@@ -1510,11 +1510,12 @@ and key. With changes the cloud never received, it deletes nothing and answers
 two seconds after a local change, and every minute while a tab of the app is
 visible. When the cloud offers change notices, the copy instead holds a
 WebSocket connection to the cloud's notice endpoint while a tab is visible, and
-syncs a moment after another device's change reaches the cloud. The app needs
-no code for notices. The copy's worker opens the connection, so the content
-security policy on the response that serves the worker's script decides, not the
-page's own. An app that sets a policy on that response must allow the
-connection, on the shared address and on the app's own address:
+syncs a moment after another device's change reaches the cloud. It then syncs
+every minute only while the last sync did not finish or a change still waits.
+The app needs no code for notices. The copy's worker opens the connection, so
+the content security policy on the response that serves the worker's script
+decides, not the page's own. An app that sets a policy on that response must
+allow the connection, on the shared address and on the app's own address:
 
 ```
 connect-src 'self' wss://*.iot.<region>.amazonaws.com
