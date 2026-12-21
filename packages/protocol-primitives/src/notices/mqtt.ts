@@ -366,6 +366,9 @@ export class NoticeSubscriber {
     if (socket !== null) {
       socket.onclose = null;
       socket.onmessage = null;
+      // React Native's `close()` does nothing before the socket opens, so a
+      // socket that opens later closes then, without sending CONNECT.
+      socket.onopen = () => socket.close();
       try {
         socket.close();
       } catch {
