@@ -250,6 +250,20 @@ Scenario: [SYNC-428] A cloud operator finds a computer whose network keeps endin
 ```
 
 ```gherkin
+@cloud
+Scenario: [SYNC-429] A cloud operator finds a computer whose change-notice subscriptions the notice service never confirms asking for tickets less and less often
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a computer's notice connection > waits longer before each reconnect while the broker leaves every subscription unanswered (SYNC-429)"
+  # Coverage: partial. The test counts the connections of the computer's notice connection against a fake broker with a simulated clock, not the cloud data server's logs, and stops before the longest wait.
+  # Note: The computer gives up on an unconfirmed subscription after twenty seconds, and asks for changes on its usual timer while it holds no connection. A phone and an open offline-ready app run the same connection.
+  Given a member's computer is signed in, online, and idle
+  And the cloud and the computer both offer change notices
+  And the notice service accepts each of the computer's notice connections but never confirms its subscription
+  When the cloud operator reads the cloud data server's logs for an hour
+  Then the computer's ticket requests lie further and further apart, up to about five minutes
+```
+
+```gherkin
 @local @cloud
 Scenario: [SYNC-402] A member's change on one computer shows on the member's other computer within a few seconds with change notices
   # Intent: confirmed
