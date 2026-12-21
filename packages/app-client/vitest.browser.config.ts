@@ -38,7 +38,13 @@ function instance(browser: Engine) {
 
 export default defineConfig({
   server: { proxy: { "/apps": cloud, "/__stand-in-cloud": cloud } },
-  optimizeDeps: { exclude: ["@sqlite.org/sqlite-wasm"] },
+  optimizeDeps: {
+    // The tests name the worker by URL, which Vite's dependency scan does not
+    // follow. Without this entry, a run with a cold cache finds the worker's
+    // dependencies only when the first worker starts, and reloads the tests.
+    entries: ["src/browser/worker.ts"],
+    exclude: ["@sqlite.org/sqlite-wasm"],
+  },
   worker: { format: "es" },
   test: {
     include: ["__tests__/browser/**/*.test.ts"],
