@@ -1,6 +1,6 @@
 # App development
 
-This file specifies what a person who builds a Starkeep app gets from the platform's packages and tools, and what a member sees in the example app. The app developer is the actor for the published `@starkeep/app-client` package, its local server, the runtime config, download names, the state-folder guard, the e2e harness an app links from a core checkout, the cloud suite, the cloud bundle and its smoke check, and the example app as the template to copy. The member is the actor for the example app's page on a computer or in the cloud, its two background jobs, its vault, and its tools for outside clients. The app developer is the actor for the protocol errors that only a hand-built client call can reach. The platform rules that the example app demonstrates stay in the files that own them.
+This file specifies what a person who builds a Starkeep app gets from the platform's packages and tools, and what a member sees in the example app. The app developer is the actor for the published `@starkeep/app-client` package, its local server, the runtime config, download names, the state-folder guard, the e2e harness an app links from a core checkout, the cloud suite, the cloud bundle and its smoke check, and the example app as the template to copy. The member is the actor for the example app's page on a computer or in the cloud, its two background jobs, its vault, and its tools for outside clients. The app developer is the actor for the protocol errors that only a hand-built client call can reach. The contributor is the actor for the tools that test a phone app on an emulator against a test cloud. The platform rules that the example app demonstrates stay in the files that own them.
 
 Related files:
 
@@ -456,6 +456,60 @@ Scenario Outline: [APP-DEV-376] An app developer whose cloud journey uninstalls 
     | the functions logged error lines since the run began                   | the output lists each error line with its function's name, and a file in the prefix's run-state folder keeps the same lines              |
     | the functions logged no error line since the run began                 | the output says that the app's functions logged no error during the run                                                                |
     | the logs could not be read                                             | the output says that the app's logs could not be read, and why                                                                        |
+```
+
+## Testing a phone app against a test cloud
+
+An Android emulator cannot prove genuine hardware, so every cloud refuses its sign-in unless a contributor prepared a disposable test cloud for emulators. The refusal on a live cloud is ACCESS-460.
+
+```gherkin
+@mobile @cloud
+Scenario: [APP-DEV-460] A contributor signs Photos on an Android emulator in to a test cloud and sees a photo arrive from the cloud
+  # Intent: confirmed
+  # Note: The device flow lives in starkeep-apps, in `photos-mobile/maestro/`. PHOTOS-MOB-052 and PHOTOS-MOBSYNC-034 in starkeep-apps state what a member sees at each step.
+  Given a contributor prepared a disposable test cloud for emulators, as `e2e-aws/README.md` describes, with Photos registered for phones
+  And the test member's library in the cloud holds a photo that the emulator does not hold
+  When the contributor runs Photos' signed-in device flow against the emulator
+  Then the flow signs the test member in on the test cloud's managed login page, in the emulator's browser
+  And Photos on the emulator shows the photo in its grid
+  And the flow passes
+```
+
+```gherkin
+@mobile @cloud
+Scenario Outline: [APP-DEV-461] A contributor's emulator on a prepared test cloud still fails every check that does not concern the phone's hardware
+  # Intent: confirmed
+  # Note: The preparation replaces only the proof of genuine hardware, so an emulator run shows the same refusals as a phone does (ACCESS-088, ACCESS-090, ACCESS-091).
+  Given a contributor prepared a disposable test cloud for emulators, with Photos registered for phones
+  When the contributor registers an emulator's key with <fault>
+  Then the registration fails
+  And nothing syncs from the emulator
+
+  Examples:
+    | fault                                                             |
+    | a challenge made for another sign-in                              |
+    | a package name that no registered phone app declares              |
+    | a signing certificate that the app's manifest does not list       |
+    | a token from a computer's sign-in                                 |
+    | an account that has no data library on the test cloud             |
+    | a certificate chain from a root that the test cloud does not know |
+```
+
+```gherkin
+@mobile @cloud
+Scenario Outline: [APP-DEV-462] A contributor who points the preparation for emulators at a live cloud sees it stop before it changes anything
+  # Intent: confirmed
+  # Note: The rule is the one of CLOUD-SETUP-370 and APP-DEV-371.
+  Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names <target>
+  When the contributor runs the preparation for emulators
+  Then the command stops with "This suite changes a disposable test stack alone. <reason>", with the configuration's full path in place of `~`
+  And the contributor finds no change in the AWS account
+  And the command exits with a failure status
+
+  Examples:
+    | target                                                        | reason                                                              |
+    | `starkeep`, a prefix that does not start with `sktest`        | starkeep is no test stack: its prefix does not start with "sktest". |
+    | `sktestlive`, the prefix that `~/.starkeep/config.json` names | sktestlive is the deployment that ~/.starkeep/config.json names.    |
 ```
 
 ## Offline storage in the browser

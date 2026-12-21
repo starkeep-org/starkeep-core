@@ -1767,6 +1767,7 @@ Scenario: [ACCESS-087] An app developer registers a phone's hardware key atteste
 Scenario Outline: [ACCESS-088] An app developer cannot register a key from an unlocked, unverified, or software-only device, or a chain that does not reach a pinned root
   # Intent: confirmed
   # Note: A real Android phone with an unlocked bootloader also reports its operating system as unverified, so it fails that check before the bootloader check. The outcome holds for the row, because the scenario quotes no refusal copy.
+  # Note: One exception exists: a disposable test cloud that a contributor prepared for emulators accepts an emulator's key (APP-DEV-460). No live cloud does (ACCESS-460).
   Given a member signed in to an app developer's phone app
   When the app registers a key whose attestation shows <problem>
   Then the registration fails
@@ -1810,6 +1811,40 @@ Scenario: [ACCESS-091] An app developer cannot register a key with a token from 
   # Intent: confirmed
   Given an app developer holds a token from a cloud app, a computer, or admin-web sign-in
   When the app developer registers an attested key with that token
+  Then the registration fails
+```
+
+```gherkin
+@mobile @cloud
+Scenario Outline: [ACCESS-460] An app developer cannot register an emulator's key on a live cloud, whatever mistake its cloud operator made
+  # Intent: confirmed
+  # Note: A live cloud is every cloud that is not a disposable test cloud, as CLOUD-SETUP-370 defines one. A contributor can prepare a disposable test cloud for emulators (APP-DEV-460), and the rows are the mistakes that could carry the preparation over to a live cloud.
+  Given a cloud operator runs a live cloud with an app developer's phone app registered
+  And <the cloud operator's mistake>
+  When the app developer signs in to the app on an Android emulator with a member's account, and the app registers the emulator's key
+  Then the registration fails
+  And the app cannot sync from the emulator
+
+  Examples:
+    | the cloud operator's mistake                                                                                                                           |
+    | the cloud operator made no mistake                                                                                                                     |
+    | the cloud operator copied every setting of a test cloud prepared for emulators onto the live cloud                                                     |
+    | the cloud operator gave the live cloud a stack prefix that starts with `sktest`                                                                        |
+    | the cloud operator updated the live cloud from a shell that still holds a test run's environment variables                                             |
+    | the cloud operator updated the live cloud from a checkout that last prepared a test cloud for emulators                                                |
+    | the live cloud's stack prefix starts with `sktest`, and the cloud operator updated it from a shell that still holds a test run's environment variables |
+```
+
+```gherkin
+@mobile @cloud
+Scenario: [ACCESS-461] An app developer's emulator loses its access to a test cloud at the cloud's next ordinary update
+  # Intent: confirmed
+  # Note: A registered key has no end date, and nothing deletes it. Without this rule, a test cloud that someone starts to use for real data would keep an emulator's key for good.
+  Given a contributor prepared a disposable test cloud for emulators, and an app developer's phone app synced with it from an emulator
+  And a cloud operator then updated the cloud with `starkeep update --platform`
+  When the app on the emulator syncs with its registered key
+  Then the sync fails as not authenticated
+  When the app registers a new key from the emulator
   Then the registration fails
 ```
 
