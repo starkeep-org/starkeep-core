@@ -22,6 +22,7 @@ import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
 import { SecurityLevel } from "@peculiar/asn1-android";
 import { mobileSignedMessage } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
+import { genuinePhone, type PhoneProof } from "../src/genuine-phone.js";
 import { resetMobileKeyCaches } from "../src/mobile-keys.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
@@ -31,6 +32,10 @@ import {
   testAuthority,
   type KeyPair,
 } from "./attestation-chain.js";
+
+/** The proofs the handler trusts, in place of `phone-proofs.ts`; each test sets them. */
+const proofs = vi.hoisted((): PhoneProof[] => []);
+vi.mock("../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -42,7 +47,7 @@ const authority = testAuthority();
 
 type HandlerModule = typeof import("../src/api-handler.js");
 let handler: HandlerModule["handler"];
-let setAttestation: HandlerModule["__setAttestationForTests"];
+let setRevoked: HandlerModule["__setRevokedSerialsForTests"];
 let setDbFactory: HandlerModule["__setDatabaseClientFactoryForTests"];
 let takeOverlapRefusals: HandlerModule["__takeOverlapRefusalsForTests"];
 
@@ -71,14 +76,15 @@ beforeAll(async () => {
   process.env.STARKEEP_MOBILE_USER_POOL_CLIENT_ID = MOBILE_CLIENT_ID;
   const mod = await import("../src/api-handler.js");
   handler = mod.handler;
-  setAttestation = mod.__setAttestationForTests;
+  setRevoked = mod.__setRevokedSerialsForTests;
   setDbFactory = mod.__setDatabaseClientFactoryForTests;
   takeOverlapRefusals = mod.__takeOverlapRefusalsForTests;
 });
 
 beforeEach(() => {
   resetMobileKeyCaches();
-  setAttestation([authority.rootPem], new Set());
+  proofs.splice(0, proofs.length, genuinePhone([authority.rootPem]));
+  setRevoked(new Set());
   parameters = new Map();
   identities = [
     {
@@ -230,7 +236,7 @@ describe("registering an attested key", () => {
   }
 
   it("refuses a revoked certificate", async () => {
-    setAttestation([authority.rootPem], new Set(["2"]));
+    setRevoked(new Set(["2"]));
     expect((await register(await mobileToken())).status).toBe(403);
   });
 

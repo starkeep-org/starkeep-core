@@ -1218,16 +1218,12 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
 // app-syncable source all call createClient on the factory makeAdapters
 // returns), so swapping the factory here is sufficient to fake DSQL entirely.
 /**
- * Test seams for the mobile key route: a test root to trust in place of
- * Google's, and a revocation list in place of Google's. Never set in a Lambda.
+ * Test seam for the mobile key route: a revocation list in place of Google's.
+ * Never set in a Lambda. The proofs of hardware have no seam: tests replace
+ * `phone-proofs.ts` as a module.
  */
-let attestationRootsOverride: readonly string[] | null = null;
 let revokedSerialsOverride: Set<string> | null = null;
-export function __setAttestationForTests(
-  roots: readonly string[] | null,
-  revoked: Set<string> | null = null,
-): void {
-  attestationRootsOverride = roots;
+export function __setRevokedSerialsForTests(revoked: Set<string> | null): void {
   revokedSerialsOverride = revoked;
 }
 
@@ -3959,7 +3955,6 @@ async function handleEvent(
         ssm: getSsmClient(),
         stackPrefix: process.env.STACK_PREFIX ?? "starkeep",
         loadIdentities: () => loadMobileIdentities(accountId, claims.sub),
-        ...(attestationRootsOverride ? { roots: attestationRootsOverride } : {}),
         revoked: async () => revokedSerialsOverride ?? (await revokedSerials()),
       });
       return result.ok

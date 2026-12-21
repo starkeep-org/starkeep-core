@@ -11,7 +11,9 @@
  * The Keystore fills those in, not the app, so on a locked, verified device
  * the app cannot claim to be another.
  *
- * This module checks a chain and reads what it attests. It decides nothing
+ * This module checks a chain and reads what it attests. Which devices count as
+ * genuine is the business of a {@link PhoneProof} (`genuine-phone.ts`); this
+ * module runs every other check the same way for each. It decides nothing
  * about grants; the broker maps the attested identity to an app and stores the
  * key (`api-handler.ts`, the mobile key route).
  */
@@ -20,9 +22,9 @@ import {
   NonStandardKeyDescription,
   AttestationApplicationId,
   SecurityLevel,
-  VerifiedBootState,
   id_ce_keyDescription,
 } from "@peculiar/asn1-android";
+import type { PhoneProof } from "./genuine-phone.js";
 import { AsnConvert } from "@peculiar/asn1-schema";
 import { Certificate } from "@peculiar/asn1-x509";
 
@@ -36,16 +38,16 @@ export interface AttestedKey {
   readonly packageName: string;
   /** SHA-256 digests of the app's signing certificates, lowercase hex. */
   readonly signingCertDigests: readonly string[];
-  readonly securityLevel: "tee" | "strongbox";
+  readonly securityLevel: "software" | "tee" | "strongbox";
 }
 
 export type AttestationResult =
-  | { readonly ok: true; readonly key: AttestedKey }
+  | { readonly ok: true; readonly key: AttestedKey; readonly proof: PhoneProof }
   | { readonly ok: false; readonly reason: string };
 
 export interface AttestationPolicy {
-  /** Trusted roots, PEM. */
-  readonly roots: readonly string[];
+  /** The proofs of hardware to accept; the one whose anchor fits the chain applies. */
+  readonly proofs: readonly PhoneProof[];
   /** Whether a certificate serial (lowercase hex, no leading zeros) is revoked or suspended. */
   readonly isRevoked: (serial: string) => boolean;
   readonly now?: Date;
@@ -55,7 +57,7 @@ export interface AttestationPolicy {
 const PURPOSE_SIGN = 2;
 /** KeyMint's `Algorithm.EC`. */
 const ALGORITHM_EC = 3;
-/** KeyMint's `KeyOrigin.GENERATED`: made inside the secure hardware, never imported. */
+/** KeyMint's `KeyOrigin.GENERATED`: made inside the Keystore, never imported. */
 const ORIGIN_GENERATED = 0;
 
 /** A certificate serial as Google's revocation list keys it. */
@@ -82,14 +84,15 @@ function refuse(reason: string): AttestationResult {
 }
 
 /**
- * Check a chain, leaf first, against Google's roots and the expected
- * challenge, and return the attested key.
+ * Check a chain, leaf first, against the policy's proofs and the expected
+ * challenge, and return the attested key and the proof it passed.
  *
- * Refused: a chain that does not end at a pinned root, a broken signature, an
- * expired or revoked certificate, a key made in software, a key imported
- * rather than generated, a key that is not EC P-256 for signing, an unlocked
- * or unverified device, a challenge other than the expected one, and an
- * attested application that names more or fewer than one package.
+ * Refused: a chain whose last certificate no proof vouches for, a broken
+ * signature, an expired or revoked certificate, security levels, a boot
+ * state or a bootloader the proof refuses, a key imported rather than
+ * generated, a key that is not EC P-256 for signing, a challenge other than
+ * the expected one, and an attested application that names more or fewer
+ * than one package.
  */
 export function verifyAttestation(
   chainDer: readonly Buffer[],
@@ -106,7 +109,6 @@ export function verifyAttestation(
     return refuse("The attestation chain holds a certificate that does not parse");
   }
   const now = policy.now ?? new Date();
-  const roots = policy.roots.map((pem) => new X509Certificate(pem));
 
   // Each certificate is signed by the next one.
   for (let i = 0; i < chain.length - 1; i++) {
@@ -114,11 +116,11 @@ export function verifyAttestation(
       return refuse(`Certificate ${i} of the chain is not signed by certificate ${i + 1}`);
     }
   }
-  // The chain ends at a pinned root: either the root itself, or a certificate
-  // a pinned root signed.
+  // The chain ends where a proof vouches for it. The last certificate picks
+  // the proof, so each kind of device meets its own proof alone.
   const last = chain[chain.length - 1]!;
-  const anchored = roots.some((root) => last.verify(root.publicKey));
-  if (!anchored) return refuse("The attestation chain does not end at a Google root");
+  const proof = policy.proofs.find((p) => p.anchors(last));
+  if (!proof) return refuse("The attestation chain does not end at a Google root");
 
   // Every certificate above the leaf must be in date. The leaf's dates are
   // the key's own validity, which the app chose, and say nothing about trust.
@@ -146,27 +148,17 @@ export function verifyAttestation(
     return refuse("The leaf certificate's key description does not parse");
   }
 
-  const levels = [description.attestationSecurityLevel, description.keymasterSecurityLevel];
-  if (levels.some((l) => l !== SecurityLevel.trustedEnvironment && l !== SecurityLevel.strongBox)) {
-    return refuse("The key was not made in secure hardware");
-  }
+  const levels = proof.refuseLevels(description);
+  if (levels) return refuse(levels);
   const challenge = bytes(description.attestationChallenge);
   if (!challenge.equals(expectedChallenge)) {
     return refuse("The attestation was made for another sign-in");
   }
 
-  // Hardware-enforced properties only: the software list is the OS's word,
-  // which an unlocked device can make say anything.
-  const hw = description.teeEnforced;
-  const rootOfTrust = hw.findProperty("rootOfTrust");
-  if (!rootOfTrust) return refuse("The attestation reports no boot state");
-  if (
-    rootOfTrust.verifiedBootState !== VerifiedBootState.verified &&
-    rootOfTrust.verifiedBootState !== VerifiedBootState.selfSigned
-  ) {
-    return refuse("The device's operating system is not verified");
-  }
-  if (!rootOfTrust.deviceLocked) return refuse("The device's bootloader is unlocked");
+  // The key's own properties, from the list whose word the proof takes.
+  const hw = proof.properties(description);
+  const device = proof.refuseDevice(hw);
+  if (device) return refuse(device);
   if (hw.findProperty("origin") !== ORIGIN_GENERATED) {
     return refuse("The key was imported, not generated in secure hardware");
   }
@@ -206,13 +198,18 @@ export function verifyAttestation(
   const spki = leafKey.export({ type: "spki", format: "der" });
   return {
     ok: true,
+    proof,
     key: {
       keyId: createHash("sha256").update(spki).digest("hex"),
       publicKey: spki.toString("base64"),
       packageName,
       signingCertDigests,
       securityLevel:
-        description.attestationSecurityLevel === SecurityLevel.strongBox ? "strongbox" : "tee",
+        description.attestationSecurityLevel === SecurityLevel.strongBox
+          ? "strongbox"
+          : description.attestationSecurityLevel === SecurityLevel.trustedEnvironment
+            ? "tee"
+            : "software",
     },
   };
 }

@@ -12,12 +12,16 @@ import {
   verifyAttestation,
   type AttestationPolicy,
 } from "../src/mobile-attestation.js";
-import { GOOGLE_ATTESTATION_ROOTS } from "../src/attestation-roots.js";
+import { genuinePhone } from "../src/genuine-phone.js";
+import { PHONE_PROOFS } from "../src/phone-proofs.js";
 import { TEST_CERT_DIGEST, TEST_PACKAGE, testAuthority } from "./attestation-chain.js";
 
 const authority = testAuthority();
 const challenge = createHash("sha256").update("the id token").digest();
-const policy: AttestationPolicy = { roots: [authority.rootPem], isRevoked: () => false };
+const policy: AttestationPolicy = {
+  proofs: [genuinePhone([authority.rootPem])],
+  isRevoked: () => false,
+};
 
 describe("verifyAttestation", () => {
   it("accepts a hardware key on a locked, verified device and reports the app", () => {
@@ -64,7 +68,7 @@ describe("verifyAttestation", () => {
     expect(verifyAttestation(chain, challenge, policy).ok).toBe(false);
     expect(
       verifyAttestation(authority.chain({ challenge }).chain, challenge, {
-        roots: GOOGLE_ATTESTATION_ROOTS,
+        proofs: PHONE_PROOFS,
         isRevoked: () => false,
       }).ok,
     ).toBe(false);
