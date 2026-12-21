@@ -223,6 +223,19 @@ Scenario: [SYNC-401] A cloud operator finds an idle computer with change notices
 ```
 
 ```gherkin
+@cloud
+Scenario: [SYNC-424] A cloud operator finds an idle computer whose clock runs an hour ahead renewing its change notices only once every fifteen minutes
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/notice-connection.test.ts › "a computer's notice connection > renews once per ticket when the computer's clock runs an hour ahead (SYNC-424)"
+  # Coverage: partial. The test counts the ticket requests of the computer's notice connection against a fake broker with a simulated clock, not the cloud data server's logs.
+  Given a member's computer is signed in, online, and idle
+  And the computer's clock runs an hour ahead of the cloud's clock
+  And the cloud and the computer both offer change notices
+  When the cloud operator reads the cloud data server's logs for an hour
+  Then the logs hold one ticket request from the computer about every fifteen minutes
+```
+
+```gherkin
 @local @cloud
 Scenario: [SYNC-402] A member's change on one computer shows on the member's other computer within a few seconds with change notices
   # Intent: confirmed

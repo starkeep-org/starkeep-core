@@ -38,6 +38,7 @@ import {
   TICKET_LIFETIME_SECONDS,
   noticeConnectUsername,
   readNoticeTicketPayload,
+  ticketLifeMs,
   type PushSettings,
   type PushTicketResponse,
 } from "./ticket.js";
@@ -234,10 +235,11 @@ export class NoticeConnection {
           old.close();
         }
       }, NOTICE_TIMING.catchUpAfterSubackMs);
-      // A ticket shorter than the renewal lead, as the tier-3 suite's are,
-      // renews at half its life rather than at once and again.
-      const untilEndMs = payload.exp * 1000 - Date.now();
-      this.schedule(Math.max(untilEndMs / 2, untilEndMs - renewalLeadMs(this.random)));
+      // The delay never reads the device's clock, because a wrong one would
+      // renew in a loop. A ticket shorter than twice the renewal lead, as the
+      // tier-3 suite's are, renews at half its life rather than at once.
+      const lifeMs = ticketLifeMs(ticket);
+      this.schedule(Math.max(lifeMs / 2, lifeMs - renewalLeadMs(this.random)));
     } catch (err) {
       next?.subscriber.close();
       if (this.stopped) return;

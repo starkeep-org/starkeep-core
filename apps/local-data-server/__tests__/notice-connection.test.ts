@@ -115,11 +115,14 @@ function readStrings(body: Uint8Array, withQos = false): string[] {
   return out;
 }
 
-function ticketFor(channels: string[], lifeSeconds = 900): PushTicketResponse {
-  const exp = Math.floor(Date.now() / 1000) + lifeSeconds;
+/** A ticket from a cloud whose clock reads `cloudAheadMs` later than the computer's. */
+function ticketFor(channels: string[], lifeSeconds = 900, cloudAheadMs = 0): PushTicketResponse {
+  const iat = Math.floor((Date.now() + cloudAheadMs) / 1000);
+  const exp = iat + lifeSeconds;
   const cid = noticeClientIdPrefix(PREFIX, LIB);
   return {
     ticket: encodeNoticeTicket({ v: 1, p: PREFIX, lib: LIB, ch: channels, cid, exp }, "key"),
+    iat,
     exp,
     channels,
     endpoint: SETTINGS.endpoint,
@@ -175,6 +178,35 @@ function setup(
 }
 
 const startupMs = Math.floor(RANDOM * NOTICE_TIMING.startupJitterMs);
+const HOUR_MS = 60 * 60_000;
+/** When a full-length ticket renews, counted from its connection. */
+const fullRenewalMs = 900_000 - renewalLeadMs(() => RANDOM);
+
+/** Refuses the eleventh ticket, because a renewal loop would never let the fake clock advance. */
+function limited(ticket: (channels: string[]) => PushTicketResponse) {
+  let issued = 0;
+  return async (channels: string[]): Promise<PushTicketResponse> => {
+    issued += 1;
+    if (issued > 10) throw new Error("the connection renews in a loop");
+    return ticket(channels);
+  };
+}
+
+/** Runs four full-length tickets from a cloud whose clock differs, and expects one renewal each. */
+async function expectOneRenewalPerTicket(cloudAheadMs: number): Promise<void> {
+  const env = setup({ ticket: limited((asked) => ticketFor(asked, 900, cloudAheadMs)) });
+  env.connection.start();
+  await vi.advanceTimersByTimeAsync(startupMs);
+  for (let renewal = 1; renewal <= 4; renewal += 1) {
+    await vi.advanceTimersByTimeAsync(fullRenewalMs - 1);
+    expect(env.requestTicket).toHaveBeenCalledTimes(renewal);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(env.requestTicket).toHaveBeenCalledTimes(renewal + 1);
+  }
+  // The connection held throughout.
+  expect(env.coverage).toEqual([["starkeep-drive", "notes"]]);
+  env.connection.stop();
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 });
@@ -264,6 +296,48 @@ describe("a computer's notice connection", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(env.sockets).toHaveLength(2);
     env.connection.stop();
+  });
+
+  it("renews once per ticket when the computer's clock runs an hour ahead (SYNC-424)", async () => {
+    await expectOneRenewalPerTicket(-HOUR_MS);
+  });
+
+  it("renews once per ticket when the computer's clock runs twenty minutes ahead", async () => {
+    await expectOneRenewalPerTicket(-20 * 60_000);
+  });
+
+  it("renews once per ticket when the computer's clock runs an hour behind", async () => {
+    await expectOneRenewalPerTicket(HOUR_MS);
+  });
+
+  it("renews once per ticket when the computer's clock runs sixty days behind", async () => {
+    // Longer than the longest delay a timer takes, which would fire at once.
+    await expectOneRenewalPerTicket(60 * 24 * HOUR_MS);
+  });
+
+  it("renews a short ticket at half its life when the computer's clock is wrong", async () => {
+    const env = setup({ ticket: limited((asked) => ticketFor(asked, 20, -HOUR_MS)) });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    await vi.advanceTimersByTimeAsync(10_000 - 1);
+    expect(env.sockets).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(env.sockets).toHaveLength(2);
+    env.connection.stop();
+  });
+
+  it("takes a ticket whose times make no life as a full-length one, so it never renews in a loop", async () => {
+    for (const times of [{ iat: undefined }, { iat: T0 }, { exp: Number.MAX_SAFE_INTEGER }]) {
+      const env = setup({
+        ticket: limited((asked) => ({ ...ticketFor(asked), ...times }) as PushTicketResponse),
+      });
+      env.connection.start();
+      await vi.advanceTimersByTimeAsync(startupMs + fullRenewalMs - 1);
+      expect(env.sockets, JSON.stringify(times)).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(env.sockets, JSON.stringify(times)).toHaveLength(2);
+      env.connection.stop();
+    }
   });
 
   it("leaves every channel on its timer, and asks again later, when the cloud offers no notices", async () => {
