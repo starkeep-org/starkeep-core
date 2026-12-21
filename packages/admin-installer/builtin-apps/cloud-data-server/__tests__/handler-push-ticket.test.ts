@@ -204,6 +204,16 @@ describe("the ticket's life (ACCESS-419)", () => {
     expect(exp - now).toBeLessThanOrEqual(901);
   });
 
+  it("names its issue time by the cloud's clock beside its end", async () => {
+    const before = Math.floor(Date.now() / 1000);
+    const { iat, exp } = JSON.parse(
+      (await ticketFor([DRIVE_CHANNEL_ID])).body,
+    ) as PushTicketResponse;
+    expect(iat).toBeGreaterThanOrEqual(before);
+    expect(iat).toBeLessThanOrEqual(Math.floor(Date.now() / 1000));
+    expect(exp - iat).toBe(900);
+  });
+
   it("never outlives the token it came from", async () => {
     const tokenExp = Math.floor(Date.now() / 1000) + 600;
     const res = await ticketFor([DRIVE_CHANNEL_ID], await deviceToken({ exp: tokenExp }));

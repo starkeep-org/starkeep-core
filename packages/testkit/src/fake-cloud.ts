@@ -722,13 +722,15 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         .filter((c): c is string => typeof c === "string" && isNoticeChannelId(c))
         .slice(0, MAX_TICKET_CHANNELS);
       ticketRequests.push(channels);
-      const exp = Math.floor(Date.now() / 1000) + (push.ticketSeconds ?? TICKET_LIFETIME_SECONDS);
+      const iat = Math.floor(Date.now() / 1000);
+      const exp = iat + (push.ticketSeconds ?? TICKET_LIFETIME_SECONDS);
       const cid = noticeClientIdPrefix(push.prefix, FAKE_CLOUD_USER_ID);
       sendJson(res, 200, {
         ticket: encodeNoticeTicket(
           { v: 1, p: push.prefix, lib: FAKE_CLOUD_USER_ID, ch: channels, cid, exp },
           push.key,
         ),
+        iat,
         exp,
         channels,
         endpoint: push.broker.endpoint,

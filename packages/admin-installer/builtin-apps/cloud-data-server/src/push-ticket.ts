@@ -128,6 +128,7 @@ export function issueTicket(
     ok: true,
     answer: {
       ticket,
+      iat: req.nowSeconds,
       exp,
       channels,
       endpoint: config.endpoint,
