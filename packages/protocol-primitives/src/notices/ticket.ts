@@ -77,19 +77,6 @@ export interface PushTicketResponse {
 }
 
 /**
- * How long a ticket lives from its issue, in milliseconds. The cloud's clock
- * wrote both times, so a device whose own clock is wrong reads the same life.
- * Times that make no life count as {@link TICKET_LIFETIME_SECONDS}, the
- * longest a ticket lives.
- */
-export function ticketLifeMs(ticket: Pick<PushTicketResponse, "iat" | "exp">): number {
-  const seconds = ticket.exp - ticket.iat;
-  return (
-    (seconds > 0 && seconds < TICKET_LIFETIME_SECONDS ? seconds : TICKET_LIFETIME_SECONDS) * 1000
-  );
-}
-
-/**
  * The block that `GET /apps/starkeep-drive/deployment/settings` adds as
  * `push` when the cloud can send notices (R4).
  */

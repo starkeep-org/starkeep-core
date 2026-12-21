@@ -38,7 +38,6 @@ import {
   TICKET_LIFETIME_SECONDS,
   noticeConnectUsername,
   readNoticeTicketPayload,
-  ticketLifeMs,
   type PushSettings,
   type PushTicketResponse,
 } from "./ticket.js";
@@ -95,6 +94,19 @@ interface Attempt {
 function clientIdSuffix(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(8));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * How long a ticket lives from its issue, in milliseconds. The cloud's clock
+ * wrote both times, so a device whose own clock is wrong reads the same life.
+ * Times that make no life count as {@link TICKET_LIFETIME_SECONDS}, the
+ * longest a ticket lives.
+ */
+function ticketLifeMs(ticket: Pick<PushTicketResponse, "iat" | "exp">): number {
+  const seconds = ticket.exp - ticket.iat;
+  return (
+    (seconds > 0 && seconds < TICKET_LIFETIME_SECONDS ? seconds : TICKET_LIFETIME_SECONDS) * 1000
+  );
 }
 
 export class NoticeConnection {
@@ -158,11 +170,6 @@ export class NoticeConnection {
     // takes the new channel set anyway.
     if (this.live === null && this.failures > 0) return;
     this.schedule(NOTICE_TIMING.channelChangeRenewalMs);
-  }
-
-  /** The channels the connection covers now. */
-  covered(): string[] {
-    return [...this.coverage];
   }
 
   private schedule(delayMs: number): void {
