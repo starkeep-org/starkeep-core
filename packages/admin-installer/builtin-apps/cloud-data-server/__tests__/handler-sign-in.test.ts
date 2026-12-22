@@ -6,9 +6,19 @@
  * only under that app's own path, only for the browser that started it, and
  * sets cookies only at that app's mount.
  */
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand, ParameterNotFound } from "@aws-sdk/client-ssm";
+import { ACCOUNT_APPS_WAIT_MS, refuseAccountApp } from "../src/account-apps.js";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import {
   handleSignInRoute,
@@ -17,7 +27,13 @@ import {
   type SignInRouteDeps,
   type SignInResponse,
 } from "../src/sign-in-routes.js";
-import { installUserTokenFixture, mintTestUserToken, TEST_CLIENT_ID } from "./user-token.js";
+import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
+import {
+  installUserTokenFixture,
+  mintTestUserToken,
+  TEST_CLIENT_ID,
+  TEST_USER_ID,
+} from "./user-token.js";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import { delegationSigningKeyFromPem } from "../src/delegation-tokens.js";
 import { __resetHandoffSweepForTests } from "../src/sign-in-routes.js";
@@ -77,6 +93,8 @@ function handoffDb(): DatabaseClient {
 }
 let tokenRequests: Array<{ url: string; body: URLSearchParams }>;
 let tokenAnswer: () => Response;
+/** The account's stored apps, as rows. None limits nobody. */
+let accountApps: () => Record<string, unknown>[];
 
 beforeAll(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -94,12 +112,18 @@ beforeEach(async () => {
       { status: 200 },
     );
   handoffs = new Map();
+  accountApps = () => [];
+  const choices = new FakeDsql()
+    .on(ACCOUNT_APPS, ({ values }) => (values[0] === TEST_USER_ID ? accountApps() : []))
+    .on(/"app_registry"/, [{ name: "Photos" }]);
   __resetHandoffSweepForTests();
   deps = {
     publicBaseUrl: async () => BASE,
     mainBaseUrl: async () => MAIN,
     ownAddress: async () => null,
     isInstalled: async (appId) => appId === "photos" || appId === "probe",
+    refuseApp: (userId, appId, options) =>
+      refuseAccountApp(userId, appId, () => choices.createClient({} as never), options),
     signingKey: async () => SIGNING_KEY,
     db: async () => handoffDb(),
     fetch: (async (url: string, init?: RequestInit) => {
@@ -275,6 +299,107 @@ describe("/auth/callback", () => {
   });
 });
 
+// ACCESS-273. The data server repeats the check on every request with the
+// session, so the session gives a limited account no data (ACCESS-274).
+describe("a sign-in while the cloud cannot check the account's apps", () => {
+  const signIn = async () => {
+    const { cookie, state } = await started();
+    return get("/auth/callback", { code: "c", state }, cookie);
+  };
+  const expectSignedIn = (res: Awaited<ReturnType<typeof signIn>>) => {
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.Location).toBe("/apps/photos/");
+    expect(res.cookies!.map((c) => c.split("=")[0])).toEqual([
+      "sk_sign_in",
+      "sk_session",
+      "sk_token",
+    ]);
+    expect(tokenRequests.map((r) => new URL(r.url).pathname)).toEqual(["/oauth2/token"]);
+  };
+  let logged: MockInstance<typeof console.warn>;
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    logged = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("completes when the read fails, and the log names no person", async () => {
+    accountApps = () => {
+      throw new Error("the database is busy");
+    };
+    expectSignedIn(await signIn());
+    expect(logged.mock.calls).toEqual([
+      ["[sign-in] signed in to photos without a check of the account's apps"],
+    ]);
+  });
+
+  it("completes after a few seconds when the database does not answer", async () => {
+    let asked = false;
+    deps.refuseApp = (userId, appId, options) =>
+      refuseAccountApp(
+        userId,
+        appId,
+        () => {
+          asked = true;
+          return new Promise(() => {});
+        },
+        options,
+      );
+    const { cookie, state } = await started();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = get("/auth/callback", { code: "c", state }, cookie);
+      await vi.waitFor(() => expect(asked).toBe(true));
+      await vi.advanceTimersByTimeAsync(ACCOUNT_APPS_WAIT_MS);
+      expectSignedIn(await pending);
+      expect(logged).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("an account that may not use the app", () => {
+  const revoked = () =>
+    tokenRequests
+      .filter((r) => r.url === `https://${DOMAIN}/oauth2/revoke`)
+      .map((r) => [r.body.get("token"), r.body.get("client_id")]);
+
+  it("gets the refusal and no session, and may sign in with another account (ACCESS-264)", async () => {
+    accountApps = () => onlyApps("planner");
+    const { cookie, state } = await started();
+    const res = await get("/auth/callback", { code: "c", state }, cookie);
+    expect(res.statusCode).toBe(403);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+    expect(res.body).toContain("<p>This account cannot use Photos on this cloud.</p>");
+    // Signing out ends the managed login session. A link to the app alone
+    // would sign the same account in again without a question.
+    expect(res.body).toContain('<a href="/auth/sign-out?app=photos">Sign out</a>');
+    expect(res.cookies!.map((c) => c.split("=")[0])).toEqual(["sk_sign_in"]);
+    expect(revoked()).toEqual([["refresh-1", TEST_CLIENT_ID]]);
+  });
+
+  it("gets the refusal when it may use no app at all", async () => {
+    accountApps = () => onlyApps();
+    const { cookie, state } = await started();
+    const res = await get("/auth/callback", { code: "c", state }, cookie);
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toContain("This account cannot use Photos on this cloud.");
+  });
+
+  it("gets the same refusal when Cognito does not answer the revocation", async () => {
+    accountApps = () => onlyApps();
+    const exchange = deps.fetch!;
+    deps.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/oauth2/revoke")) throw new TypeError("fetch failed");
+      return exchange(url, init);
+    }) as unknown as typeof fetch;
+    const { cookie, state } = await started();
+    expect((await get("/auth/callback", { code: "c", state }, cookie)).statusCode).toBe(403);
+  });
+});
+
 describe("/auth/sign-out and /auth/signed-out", () => {
   it("clears the app's cookies and ends the managed login session", async () => {
     const res = await get("/auth/sign-out", { app: "probe" });
@@ -368,6 +493,34 @@ describe("on an app's own address", () => {
     const code = complete.searchParams.get("code")!;
     expect(row!.id).not.toBe(code);
     expect(String(row!.payload_ciphertext)).not.toContain("refresh-1");
+  });
+
+  it("hands the session off while the cloud cannot check the account's apps", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    accountApps = () => {
+      throw new Error("the database is busy");
+    };
+    const { callback } = await signInToCallback();
+    vi.restoreAllMocks();
+    expect(callback.statusCode).toBe(302);
+    expect(handoffs.size).toBe(1);
+  });
+
+  it("refuses an account that may not use the app, and hands off nothing (ACCESS-264)", async () => {
+    accountApps = () => onlyApps("planner");
+    const { callback } = await signInToCallback();
+    expect(callback.statusCode).toBe(403);
+    expect(callback.body).toContain("This account cannot use Photos on this cloud.");
+    expect(callback.body).toContain(
+      '<a href="https://photos.example.com/auth/sign-out?app=photos">Sign out</a>',
+    );
+    expect(callback.cookies ?? []).toEqual([]);
+    expect(handoffs.size).toBe(0);
+    expect(tokenRequests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/oauth2/token",
+      "/oauth2/revoke",
+    ]);
   });
 
   it("refuses a state that does not open, and exchanges nothing", async () => {
