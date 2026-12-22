@@ -116,7 +116,7 @@ import {
   endReplacedSession,
   revokePendingSignOut,
   signOut,
-  USER_TOKEN_HEADER,
+  withUserToken,
   PROTOCOL_VERSION,
   SYNC_PROTOCOL_VERSION,
   type AuthTokens,
@@ -1868,21 +1868,23 @@ async function main() {
           });
           return;
         }
-        // The device token alone, as the sync channels send it.
-        const token = await tokens.current();
-        if (!token) {
+        if (!(await tokens.current())) {
           res.writeHead(503);
           json(res, { error: "This machine cannot reach the pool to refresh its sign-in" });
           return;
         }
-        const cloudHeaders: Record<string, string> = { [USER_TOKEN_HEADER]: token };
-        if (body !== undefined) cloudHeaders["Content-Type"] = "application/json";
         const cloudUrl = `${CLOUD_URL.replace(/\/+$/, "")}/apps/${encodeURIComponent(appId!)}${subPath}${url.search}`;
         try {
-          const cloudRes = await fetch(cloudUrl, {
+          // The device token alone, as the sync channels send it.
+          const cloudRes = await withUserToken(
+            fetch,
+            cloudUrl,
+            tokens,
+          )(cloudUrl, {
             method: req.method,
-            headers: cloudHeaders,
-            ...(body !== undefined ? { body } : {}),
+            ...(body !== undefined
+              ? { headers: { "Content-Type": "application/json" }, body }
+              : {}),
           });
           const text = await cloudRes.text();
           res.writeHead(cloudRes.status, {

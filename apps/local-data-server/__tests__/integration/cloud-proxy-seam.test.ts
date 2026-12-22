@@ -115,6 +115,17 @@ describe("LDS /cloud/data proxy with a real device-token check", () => {
     expect(cloud.publicShares(DRIVE)).toEqual([]);
   });
 
+  it("reads the cloud again by itself after the cloud refuses its token as expired (SYNC-474)", async () => {
+    expect((await drive.fetch("/cloud/data/types")).status).toBe(200);
+
+    cloud.pool.expireIdTokens();
+    // The cloud refuses the old token here, unless a background request of the
+    // server met the refusal first.
+    await drive.fetch("/cloud/data/types");
+
+    expect((await drive.fetch("/cloud/data/types")).status).toBe(200);
+  });
+
   it("passes the cloud's answer through, status and all", async () => {
     const res = await drive.fetch("/data/public-shares/11111111-2222-3333-4444-555555555555");
     expect(res.status).toBe(404);

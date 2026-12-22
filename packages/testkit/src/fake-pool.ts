@@ -50,6 +50,12 @@ export interface FakePool {
   ): void;
   /** End every sign-in of a user, as `AdminUserGlobalSignOut` does. */
   signOutEverywhere(email: string): void;
+  /**
+   * End every ID token issued so far, so the cloud refuses each one while its
+   * device still counts it as live. Every sign-in stays, and its next refresh
+   * gets a valid token.
+   */
+  expireIdTokens(): void;
   /** Refresh tokens a device revoked with `RevokeToken`. */
   readonly revoked: ReadonlySet<string>;
   /**
@@ -74,7 +80,7 @@ export interface FakePool {
 }
 
 export function createFakePool(): FakePool {
-  const secret = randomBytes(32);
+  let secret = randomBytes(32);
   const users = new Map<string, FakeUser>();
   const refreshTokens = new Map<string, IssuedRefresh>();
   const revoked = new Set<string>();
@@ -87,6 +93,7 @@ export function createFakePool(): FakePool {
 
   function idTokenFor(email: string, user: FakeUser, originJti: string): string {
     const header = b64url({ alg: "HS256", kid: "fake" });
+    const iat = Math.floor(Date.now() / 1000);
     const payload = b64url({
       iss: `https://cognito-idp.${FAKE_POOL_REGION}.amazonaws.com/${FAKE_POOL_ID}`,
       aud: FAKE_DEVICE_CLIENT_ID,
@@ -95,7 +102,8 @@ export function createFakePool(): FakePool {
       email,
       "cognito:groups": user.groups,
       origin_jti: originJti,
-      exp: Math.floor(Date.now() / 1000) + ID_TOKEN_LIFETIME_SECONDS,
+      iat,
+      exp: iat + ID_TOKEN_LIFETIME_SECONDS,
     });
     return `${header}.${payload}.${sign(`${header}.${payload}`)}`;
   }
@@ -133,6 +141,11 @@ export function createFakePool(): FakePool {
       for (const [token, issued] of refreshTokens) {
         if (issued.email === email) revoked.add(token);
       }
+    },
+
+    expireIdTokens() {
+      // A token signed with the old secret no longer verifies.
+      secret = randomBytes(32);
     },
 
     revoked,
