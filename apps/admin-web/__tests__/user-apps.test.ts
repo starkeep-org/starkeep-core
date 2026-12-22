@@ -163,8 +163,8 @@ describe("creating an account with chosen apps", () => {
   });
 
   it.each([
-    [{ data: true }, "Choose its apps, then tick Data."],
-    [{ admin: true, data: true }, "Choose its apps, then tick Admin and Data."],
+    [{ data: true }, "Choose its apps, then tick Common data."],
+    [{ admin: true, data: true }, "Choose its apps, then tick Admin and Common data."],
     [{ data: false }, "Choose its apps."],
   ])("says how to finish by hand after a failed save (%j)", async (groups, advice) => {
     database.save.mockRejectedValue(new Error("connection refused"));

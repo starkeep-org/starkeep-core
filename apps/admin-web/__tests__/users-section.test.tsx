@@ -120,12 +120,15 @@ describe("the users section", () => {
     const list = await screen.findByRole("list", { name: "Users" });
     expect(within(list).getByText("sam@example.com")).toBeTruthy();
     expect(within(list).getByText("Invited")).toBeTruthy();
+    expect(within(list).getAllByText("Common data")).toHaveLength(2);
+    const roles = within(screen.getByRole("group", { name: "New user's roles" }));
+    expect((roles.getByLabelText("Common data") as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText("sam@example.com is an admin") as HTMLInputElement).checked).toBe(
       false,
     );
-    expect((screen.getByLabelText("sam@example.com has data") as HTMLInputElement).checked).toBe(
-      true,
-    );
+    expect(
+      (screen.getByLabelText("sam@example.com has common data") as HTMLInputElement).checked,
+    ).toBe(true);
   });
 
   it("adds a user with the chosen groups", async () => {
