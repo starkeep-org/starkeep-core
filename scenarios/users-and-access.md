@@ -659,6 +659,8 @@ Scenario: [ACCESS-276] A cloud operator sets and reads an account's apps from th
   Then the output says "Updated lee@example.com."
   And "starkeep user apps lee@example.com" prints "photos" and "probe", one per line
   And "starkeep user list" shows "2" under APPS for lee@example.com
+  When the cloud operator runs "starkeep user apps lee@example.com --none"
+  Then "starkeep user apps lee@example.com" prints "none"
   When the cloud operator runs "starkeep user apps lee@example.com --all"
   Then "starkeep user apps lee@example.com" prints "all"
   When the cloud operator runs "starkeep user add kim@example.com --data --apps photos"
