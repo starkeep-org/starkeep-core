@@ -8,6 +8,8 @@
  * one it had, so the app never opens offline without its data (SYNC-072).
  */
 
+import { watchLeaving, whenStaying } from "./leaving.js";
+
 export interface RegisterShellWorkerOptions {
   /**
    * The app's mount prefix, e.g. `/apps/notes`, or `""` when the app owns its
@@ -20,9 +22,11 @@ export interface RegisterShellWorkerOptions {
 /**
  * Register the app's shell worker when the browser offers storage, and
  * unregister it otherwise. The page reloads when the worker says the app
- * moved to another address, so the worker can serve the moving page (F4). Resolves with the registration, or `null` when no
- * worker runs: no service worker support, refused storage, or a failed
- * registration, as during local development without the built script.
+ * moved to another address, so the worker can serve the moving page (F4),
+ * unless the browser is leaving the page (`leaving.ts`). Resolves with the
+ * registration, or `null` when no worker runs: no service worker support,
+ * refused storage, or a failed registration, as during local development
+ * without the built script.
  */
 export async function registerShellWorker(
   opts: RegisterShellWorkerOptions,
@@ -31,6 +35,7 @@ export async function registerShellWorker(
   const base = opts.basePath.replace(/\/+$/, "");
   const scope = `${base}/`;
   const container = navigator.serviceWorker;
+  watchLeaving();
   let storage = false;
   try {
     await navigator.storage.getDirectory();
@@ -52,7 +57,7 @@ export async function registerShellWorker(
       const message = event.data as { type?: unknown } | null;
       if (message?.type !== "starkeep-moved" || reloading) return;
       reloading = true;
-      location.reload();
+      whenStaying(() => location.reload());
     });
     // A page that loaded while the worker learned of the move missed its message.
     container.controller?.postMessage({ type: "starkeep-moved?" });

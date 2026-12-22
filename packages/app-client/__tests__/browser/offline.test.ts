@@ -530,6 +530,47 @@ describe("the offline copy", () => {
     expect(c.status).toBe("offline-ready");
   });
 
+  it("holds signed-out back on a page the browser is leaving, tells the other tabs at once, and shows it when the page is still there after ten seconds (APP-LIFE-500)", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    await c.sync();
+    const heard: string[] = [];
+    const otherTab = new BroadcastChannel("starkeep-offline:dice:user-1");
+    otherTab.onmessage = (event: MessageEvent<{ kind: string; status?: string }>) => {
+      if (event.data.kind === "status") heard.push(event.data.status!);
+    };
+    const shown: string[] = [];
+    c.onChange(() => shown.push(c.status));
+    try {
+      window.dispatchEvent(new Event("beforeunload"));
+      await signedIn(false);
+      expect(await c.sync()).toBe("signed-out");
+      expect(c.status).toBe("offline-ready");
+      await until(() => heard.length === 1);
+
+      // A newer status drops the held one, and the other tabs hear it too.
+      await signedIn(true);
+      expect(await c.sync()).toBe("complete");
+      await until(() => heard.length === 2);
+      expect(heard).toEqual(["signed-out", "offline-ready"]);
+
+      // The page is still there, as after a download. A page that finds the
+      // session ended while the browser leaves it opens only then.
+      window.dispatchEvent(new Event("beforeunload"));
+      await signedIn(false);
+      expect(await c.sync()).toBe("signed-out");
+      const opening = client();
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      expect(shown).not.toContain("signed-out");
+      expect(open).toEqual([c]);
+      expect((await opening).status).toBe("signed-out");
+      await until(() => c.status === "signed-out");
+    } finally {
+      otherTab.close();
+      await signedIn(true);
+    }
+  });
+
   it("keeps no copy and sends every call to the data proxy when the browser refuses the file system (APP-DEV-134, SYNC-072)", async () => {
     const lockName = "starkeep-offline:dice:user-1";
     const lockTaken = async () => {

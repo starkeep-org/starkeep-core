@@ -74,6 +74,7 @@
  * next person who has the network.
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
+import { watchLeaving, whenStaying } from "./leaving.js";
 import { offlineApp, offlineManifest, type OfflineManifest } from "./manifest.js";
 import { rememberMember, rememberedMember, wipeCount, type SyncUpstream } from "./store.js";
 import type { OfflineAnswer, OfflineRequest } from "./handler.js";
@@ -472,9 +473,15 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     },
   };
 
+  watchLeaving();
   const probe = await probeSession(options.basePath, fetchImpl);
   if (probe.kind === "signed-out") {
-    if (await rememberedMember(appId).catch(() => null)) status = "signed-out";
+    if (await rememberedMember(appId).catch(() => null)) {
+      // The app goes to its sign-in page on this status, which would replace
+      // the page the member is opening.
+      await new Promise<void>((resolve) => whenStaying(resolve));
+      status = "signed-out";
+    }
     return onlineOnly;
   }
   if (typeof navigator === "undefined" || !navigator.locks) return onlineOnly;
@@ -529,13 +536,26 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
   let roundAgain = false;
   let againWaiters: Array<() => void> = [];
 
+  /** Cancels the `signed-out` status that a page the browser is leaving holds back. */
+  let held: (() => void) | null = null;
+  /** The newest status, which this tab may still hold back. */
+  const learned = (): OfflineStatus => (held ? "signed-out" : status);
   const setStatus = (next: OfflineStatus) => {
-    if (next !== status) {
+    if (next === learned()) return;
+    held?.();
+    held = null;
+    // Every tab shows what the leader's rounds learn.
+    if (leader) channel.postMessage({ kind: "status", status: next } satisfies Relay);
+    const show = () => {
+      held = null;
+      if (next === status) return;
       status = next;
-      // Every tab shows what the leader's rounds learn.
-      if (leader) channel.postMessage({ kind: "status", status } satisfies Relay);
       changed();
-    }
+    };
+    // The app goes to its sign-in page on `signed-out`, which would replace
+    // the page the member is opening.
+    if (next === "signed-out") held = whenStaying(show);
+    else show();
   };
   const setPending = (next: number) => {
     if (next !== pending) {
@@ -754,7 +774,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     } else if (msg.kind === "pending") {
       setPending(msg.pending);
       // A follower that hears the leader knows the copy is open.
-      if (!leader && status === "online-only") setStatus("offline-ready");
+      if (!leader && learned() === "online-only") setStatus("offline-ready");
     } else if (msg.kind === "status" && !leader) {
       setStatus(msg.status);
     } else if (msg.kind === "wiped") {
@@ -765,7 +785,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       wantNotices(true);
     } else if (msg.kind === "hello" && leader) {
       channel.postMessage({ kind: "pending", pending } satisfies Relay);
-      channel.postMessage({ kind: "status", status } satisfies Relay);
+      channel.postMessage({ kind: "status", status: learned() } satisfies Relay);
     } else if (msg.kind === "sign-out" && leader) {
       channel.postMessage({ kind: "sign-out-ack", id: msg.id } satisfies Relay);
       const result = await wipe(msg.discardPending);
@@ -904,6 +924,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     },
     close() {
       closed = true;
+      held?.();
+      held = null;
       if (roundTimer) clearTimeout(roundTimer);
       if (tick) clearInterval(tick);
       clearInterval(beat);

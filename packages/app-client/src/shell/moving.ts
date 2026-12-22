@@ -6,8 +6,8 @@
  *
  * The page moves the remembered member's waiting changes to the cloud through
  * the old address, which the edge allows for 30 days after the move, then
- * deletes the copy, the worker and its caches, and lands on the same path and
- * query at the new address:
+ * deletes the copy, the worker and its caches, and lands on the page the member
+ * opened at the new address:
  *
  *   - No remembered member: nothing waits here, so the page leaves at once
  *     (APP-LIFE-316).
@@ -35,9 +35,13 @@ interface MovingData {
   scope: string;
   address: string;
   drainUntil: number | null;
+  /** The page the member opened, when the worker serves this page at `/sign-in`. */
+  page?: string;
 }
 
 const data = JSON.parse(document.getElementById("starkeep-moving")!.textContent!) as MovingData;
+/** The path and query to return to after a sign-in, and to land on at the new address. */
+const page = data.page ?? location.pathname + location.search;
 const problem = document.getElementById("problem")!;
 const retry = document.getElementById("retry") as HTMLButtonElement;
 
@@ -55,7 +59,7 @@ async function leave(): Promise<void> {
       }
     }
   } finally {
-    location.replace(data.address + location.pathname + location.search + location.hash);
+    location.replace(data.address + page + location.hash);
   }
 }
 
@@ -75,10 +79,9 @@ async function move(): Promise<void> {
   );
   if (step === "leave") return leave();
   if (step === "sign-in") {
-    const back = location.pathname + location.search;
     const signIn =
       `/auth/start?app=${encodeURIComponent(data.appId)}` +
-      `&return=${encodeURIComponent(back)}&drain=1`;
+      `&return=${encodeURIComponent(page)}&drain=1`;
     show("Sign in to move your changes.", "Sign in", () => location.assign(signIn));
     return;
   }

@@ -70,6 +70,30 @@ describe("registerShellWorker", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("does not reload over the navigation of a page the browser is leaving, and reloads when the page is still there after ten seconds (APP-LIFE-316)", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    try {
+      const page = new EventTarget();
+      vi.stubGlobal("window", page);
+      const { serviceWorker } = stubBrowser({ storage: true });
+      const reload = vi.fn();
+      vi.stubGlobal("location", { reload });
+      // A module of its own, which starts to listen on this test's window.
+      const { registerShellWorker: register } = await import("../src/browser/index.js");
+      await register({ basePath: "/apps/notes" });
+      const listener = serviceWorker.addEventListener.mock.calls[0]![1] as (e: unknown) => void;
+      page.dispatchEvent(new Event("beforeunload"));
+      listener({ data: { type: "starkeep-moved" } });
+      await vi.advanceTimersByTimeAsync(9_900);
+      expect(reload).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("registers at the origin's root for an app on its own address", async () => {
     const { serviceWorker } = stubBrowser({ storage: true });
     await registerShellWorker({ basePath: "" });

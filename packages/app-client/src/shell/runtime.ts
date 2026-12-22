@@ -61,6 +61,11 @@ export interface ShellEnv {
   notifyMoved?: (navigating?: string) => Promise<void>;
   /** The address check still running after an earlier navigation, if any. */
   checking?: () => Promise<void>;
+  /**
+   * Path and query of the last page the worker answered. The worker keeps it
+   * in memory, so a restarted worker knows none.
+   */
+  opened?: string;
 }
 
 /** Where the app lives now, as the edge's address route answers. */
@@ -212,14 +217,23 @@ export async function stillMoved(env: ShellEnv, config: ShellConfig): Promise<bo
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** The page that moves the waiting changes and the browser to `to`. */
-export function movingPage(env: ShellEnv, config: ShellConfig, to: AppAddress): Response {
+/**
+ * The page that moves the waiting changes and the browser to `to`. It returns
+ * to `page`, a path and query, or without one to the address it is served at.
+ */
+export function movingPage(
+  env: ShellEnv,
+  config: ShellConfig,
+  to: AppAddress,
+  page?: string,
+): Response {
   const name = escapeHtml(config.appName);
   const data = JSON.stringify({
     appId: config.appId,
     scope: env.scope,
     address: to.address,
     drainUntil: to.drainUntil,
+    page,
   }).replace(/</g, "\\u003c");
   const html = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${name}</title></head>
@@ -239,19 +253,21 @@ export function movingPage(env: ShellEnv, config: ShellConfig, to: AppAddress): 
 
 /**
  * The shell, or in the retired state the moving page when the edge answers.
- * `afterCheck` waits up to two seconds for the address check that the last
+ * `signIn` waits up to two seconds for the address check that the last
  * navigation started: a page that the first visit after a move loaded can
- * leave for the sign-in page before that check has recorded the move. Any
- * other navigation answers at once; a page it loads before the check ends
- * reloads when the check records the move.
+ * leave for the sign-in page before that check has recorded the move. The
+ * moving page then returns to that page, which the member opened, instead of
+ * the sign-in page (STA-294). Any other navigation answers at once; a page it
+ * loads before the check ends reloads when the check records the move.
  */
 async function navigation(
   env: ShellEnv,
   config: ShellConfig,
   shell: () => Promise<Response>,
-  afterCheck = false,
+  signIn = false,
 ): Promise<Response> {
-  if (afterCheck) {
+  const page = signIn ? env.opened : undefined;
+  if (signIn) {
     await Promise.race([
       env.checking?.().catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, RETIRED_ASK_MS)),
@@ -266,7 +282,7 @@ async function navigation(
     return shell();
   }
   await retire(env, config, at);
-  return movingPage(env, config, at);
+  return movingPage(env, config, at, page);
 }
 
 /**
@@ -284,6 +300,8 @@ export function respond(
   if (decision === "pass") return null;
   if (decision === "sign-in") return navigation(env, config, () => env.fetch(request), true);
   if (decision === "shell") {
+    const { pathname, search } = new URL(request.url);
+    env.opened = pathname + search;
     const shell = () =>
       lookup(env, config, absolute(env, "/")).then((hit) => hit ?? env.fetch(request));
     return navigation(env, config, shell);

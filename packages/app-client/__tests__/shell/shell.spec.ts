@@ -283,6 +283,14 @@ const moveTo = (env: Env) =>
     drainUntil: Math.floor(Date.now() / 1000) + 29 * DAY,
   });
 
+/** Delete the cached shell, so the worker fetches the next page from the network. */
+const dropCachedShell = (page: Page, env: Env) =>
+  page.evaluate(async (root) => {
+    for (const name of await caches.keys()) {
+      if (name.startsWith("starkeep-shell:dice:")) await (await caches.open(name)).delete(root);
+    }
+  }, env.server.url);
+
 /** The worker registrations and the app's caches that origin A still holds. */
 async function heldOnA(
   context: BrowserContext,
@@ -331,11 +339,7 @@ test("lands on the page the member opened, not the page the member left, when th
   // member opens arrives, so the page the member leaves still shows when the
   // worker learns of the move. Without the cached shell, the worker fetches
   // the opened page from the network.
-  await page.evaluate(async (root) => {
-    for (const name of await caches.keys()) {
-      if (name.startsWith("starkeep-shell:dice:")) await (await caches.open(name)).delete(root);
-    }
-  }, env.server.url);
+  await dropCachedShell(page, env);
   env.server.setDelay(new URL(`${env.server.url}notes/`).pathname, 1_500);
   moveTo(env);
   await page.goto(`${env.server.url}notes/7?tab=2`, { waitUntil: "commit" });
@@ -542,16 +546,75 @@ test("asks a member whose session on the old address ended to sign in there, the
   await expect(page.locator("h1")).toHaveText("Sign in");
   const start = env.server.authStarts.at(-1)!;
   expect([start.get("app"), start.get("drain")]).toEqual(["dice", "1"]);
-  // The moving page answers either the page the member opened, when the
-  // worker's message reloads it first, or the app's sign-in page, when the
-  // app's own signed-out path goes there first. The browser lands on the same
-  // page at the new address.
-  const back = start.get("return")!;
-  expect(["/apps/dice/notes/7", "/apps/dice/sign-in"]).toContain(back);
+  expect(start.get("return")).toBe("/apps/dice/notes/7");
 
   await page.click("#sign-in");
-  await page.waitForURL(`${origin(env.server.urlB)}${back}`, { timeout: 40_000 });
+  await page.waitForURL(`${env.server.urlB}notes/7`, { timeout: 40_000 });
   const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
   expect(cloud.ids).toContain(rowId);
   expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+});
+
+/** Sign in from the moving page; answers the path the sign-in returns to. */
+async function signInToMove(page: Page, env: Env): Promise<string | null> {
+  await expect(page.locator("#problem")).toHaveText("Sign in to move your changes.", {
+    timeout: 40_000,
+  });
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator("h1")).toHaveText("Sign in");
+  const back = env.server.authStarts.at(-1)!.get("return");
+  await page.click("#sign-in");
+  return back;
+}
+
+test("returns a signed-out member to the page they opened, though that page went to the sign-in page before the worker learned of the move (APP-LIFE-315)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await synced(page);
+  await controlled(page);
+  await network(context, env, false);
+  expect(await insert(page, rowId)).toBe(200);
+
+  await standIn(env, "signed-in", { signedIn: false });
+  // The opened page finds the session ended before the edge names the new address.
+  env.server.setDelay(new URL(`${env.server.url}_starkeep/address`).pathname, 1_000);
+  moveTo(env);
+  await network(context, env, true);
+  await page.goto(`${env.server.url}notes/7?tab=2`, { waitUntil: "commit" });
+  expect(await signInToMove(page, env)).toBe("/apps/dice/notes/7?tab=2");
+  await page.waitForURL(`${env.server.urlB}notes/7?tab=2`, { timeout: 40_000 });
+  const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
+  expect(cloud.ids).toContain(rowId);
+});
+
+test("lands a signed-out member on the page they opened, though the page they left learned that the session ended while the other page loaded (APP-LIFE-500)", async ({
+  page,
+  context,
+  env,
+}) => {
+  await page.goto(env.server.url);
+  await opened(page);
+  await synced(page);
+  await controlled(page);
+  await network(context, env, false);
+  expect(await insert(page, rowId)).toBe(200);
+
+  await standIn(env, "signed-in", { signedIn: false });
+  // The opened page arrives long after the old page's round has ended.
+  await dropCachedShell(page, env);
+  env.server.setDelay(new URL(`${env.server.url}notes/`).pathname, 3_000);
+  moveTo(env);
+  await network(context, env, true);
+  await page.evaluate(() => {
+    void (globalThis as unknown as { fixture: { sync(): Promise<unknown> } }).fixture.sync();
+  });
+  await page.goto(`${env.server.url}notes/7?tab=2`, { waitUntil: "commit" });
+  expect(await signInToMove(page, env)).toBe("/apps/dice/notes/7?tab=2");
+  await page.waitForURL(`${env.server.urlB}notes/7?tab=2`, { timeout: 40_000 });
+  const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
+  expect(cloud.ids).toContain(rowId);
 });

@@ -405,6 +405,29 @@ describe("a retired origin", () => {
     expect(await res.text()).toContain('"address":"https://dice.cloud.test"');
   });
 
+  /** The page that the moving page in `res` returns to, by its data. */
+  const returnsTo = async (res: Response) => {
+    const data = /id="starkeep-moving">(.*?)<\/script>/.exec(await res.text())![1]!;
+    return (JSON.parse(data) as { page?: string }).page;
+  };
+
+  it("names the page the member opened to the moving page it serves at the sign-in page (APP-LIFE-315, APP-LIFE-500)", async () => {
+    const { env, config } = moved({ address: NEW, drainUntil: 1_900_000_000 });
+    const routes = shellRoutes(env, config);
+    await respond(env, config, routes, navigate("notes/6"));
+    await respond(env, config, routes, navigate("notes/7?tab=2"));
+    env.checking = () => checkMoved(env, config);
+    const res = await respond(env, config, routes, navigate("sign-in"))!;
+    expect(await returnsTo(res)).toBe("/apps/fixture/notes/7?tab=2");
+  });
+
+  it("names no page to the moving page after a restart, which forgets the opened page", async () => {
+    const { env, config } = moved({ address: NEW, drainUntil: 1_900_000_000 });
+    await checkMoved(env, config);
+    const res = await respond(env, config, shellRoutes(env, config), navigate("sign-in"))!;
+    expect(await returnsTo(res)).toBeUndefined();
+  });
+
   it("serves the shell at once while the last navigation's check still waits on a slow network", async () => {
     vi.useFakeTimers();
     try {

@@ -3060,6 +3060,8 @@ Scenario: [APP-LIFE-314] A member whose changes cannot leave a moved app's old a
 Scenario: [APP-LIFE-315] A member whose session on a moved app's old address ended signs in there, and the changes then reach the cloud
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "asks a member whose session on the old address ended to sign in there, then moves the changes (APP-LIFE-315)"
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "returns a signed-out member to the page they opened, though that page went to the sign-in page before the worker learned of the move (APP-LIFE-315)"
+  # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > names the page the member opened to the moving page it serves at the sign-in page (APP-LIFE-315, APP-LIFE-500)"
   # Test: packages/app-client/__tests__/shell-moving.test.ts › "drainForMove > asks a signed-out member to sign in inside the window (APP-LIFE-315)"
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > answers the sign-in page with the moving page once the check the last navigation started has recorded the move (APP-LIFE-315)"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "a moved app > lets a drain's sign-in stay on a main address inside the window, and forwards any other"
@@ -3078,6 +3080,10 @@ Scenario: [APP-LIFE-315] A member whose session on a moved app's old address end
 @cloud
 Scenario: [APP-LIFE-500] A signed-out member who opens another page of a moved app lands on that page after signing in, not on the page the member left
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/shell/shell.spec.ts › "lands a signed-out member on the page they opened, though the page they left learned that the session ended while the other page loaded (APP-LIFE-500)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > holds signed-out back on a page the browser is leaving, tells the other tabs at once, and shows it when the page is still there after ten seconds (APP-LIFE-500)"
+  # Test: packages/app-client/__tests__/browser-leaving.test.ts › "whenStaying > holds the action on a page the browser is leaving, and runs it when the page is still there after ten seconds (APP-LIFE-500)"
+  # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > names the page the member opened to the moving page it serves at the sign-in page (APP-LIFE-315, APP-LIFE-500)"
   # Note: APP-LIFE-315 covers a member who opens the old address in a new tab. Here the tab still shows a page of the app, which learns that the session ended while the other page loads.
   Given a member made changes in an offline-ready app's copy that had not reached the cloud, and a tab still shows a page of the app on its old address
   And the member's session for the app on the old address ended
@@ -3098,6 +3104,7 @@ Scenario: [APP-LIFE-316] A member whose browser kept a moved app's pages for off
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > tells the app's other tabs of the move too, once the navigation's new page exists (STA-294)"
   # Test: packages/app-client/__tests__/shell-runtime.test.ts › "a retired origin > tells the open pages after ten seconds when the navigation's new page never runs, as after the member stopped it (STA-294)"
   # Test: packages/app-client/__tests__/browser-shell-register.test.ts › "registerShellWorker > reloads once when the worker's answer to the page and its message to every page both arrive (STA-294)"
+  # Test: packages/app-client/__tests__/browser-shell-register.test.ts › "registerShellWorker > does not reload over the navigation of a page the browser is leaving, and reloads when the page is still there after ten seconds (APP-LIFE-316)"
   # Coverage: partial. The browser test checks that origin A keeps no worker and no cache of the app; it does not inspect the origin's file system for the copy.
   # Note: Without this, the browser would keep showing the old address's stored pages after the move.
   Given a member opened an offline-ready app online before the cloud operator moved the app, and every change reached the cloud
