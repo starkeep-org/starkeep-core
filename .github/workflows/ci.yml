@@ -222,7 +222,8 @@ jobs:
 
   # The version of Playwright that the browser suites install, which names the
   # container image of the Browser jobs below. A Playwright update therefore
-  # changes no line of this file.
+  # changes no line of this file. The package must name an exact version: a
+  # range names no image, and the Browser jobs then stop before any test.
   playwright-version:
     name: Playwright version
     runs-on: ubuntu-latest
@@ -238,13 +239,14 @@ jobs:
   # storage-sqlite on the SQLite WebAssembly build (the package's own suites and
   # the OPFS worker tests), and app-client's offline copy (the worker, leader
   # election, the row and common-record routes, sync against the testkit's fake
-  # cloud, and the shell worker). Both packages use the same Playwright version.
-  # All three engines run on every push, because each refuses a second OPFS
-  # opener in its own way and WebKit alone needs a persistent profile. One job
-  # per engine, because app-client's suites run one engine after the other and
-  # took most of a single job's limit (STA-442). starkeep-core is public, so
-  # standard hosted runners cost nothing (see the 2026-10-27 GitHub Actions cost
-  # findings). Advisory; branch protection requires the two Tier 1 jobs only.
+  # cloud, and the shell worker). Both packages must name the same Playwright
+  # version, because the image holds the browsers of one version. All three
+  # engines run on every push, because each refuses a second OPFS opener in its
+  # own way and WebKit alone needs a persistent profile. One job per engine,
+  # because app-client's suites run one engine after the other, and three engines
+  # leave little of one job's limit (STA-442). starkeep-core is public, so
+  # standard hosted runners cost nothing. Advisory; branch protection requires
+  # the two Tier 1 jobs only.
   browser:
     name: Browser (${{ matrix.engine }})
     needs: playwright-version
