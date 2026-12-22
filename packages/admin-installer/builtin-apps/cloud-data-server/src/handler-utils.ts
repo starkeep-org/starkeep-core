@@ -44,10 +44,11 @@ export function ok(body: unknown, status = 200): APIGatewayResponse {
   };
 }
 
-export function clientErr(message: string, status: number): APIGatewayResponse {
+/** An error answer. `code` is for a caller that acts on the reason. */
+export function clientErr(message: string, status: number, code?: string): APIGatewayResponse {
   return {
     statusCode: status,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ error: message }),
+    body: JSON.stringify({ error: message, ...(code === undefined ? {} : { code }) }),
   };
 }
