@@ -1760,6 +1760,9 @@ Scenario: [ACCESS-087] An app developer registers a phone's hardware key atteste
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "registering an attested key > registers the same key again idempotently"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a signed request > passes the gate for Drive's exchange"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > accepts a hardware key on a locked, verified device and reports the app"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "real phones' chains, against the ordinary build's proofs > accepts a Sony phone with a factory certificate, at Google's older root, for its own challenge alone"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "real phones' chains, against the ordinary build's proofs > accepts a Pixel's StrongBox, at Google's newer root, for its own challenge alone"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "real phones' chains, against the ordinary build's proofs > accepts a Pixel on Android 17, at Google's newer root, for its own challenge alone"
   # Coverage: partial. The tests stop once the cloud admits the signed sync, and no test syncs a library with a real phone's key.
   Given a member signed in to an app developer's phone app on a locked, verified phone
   When the app registers a hardware-backed key attested with the new sign-in
@@ -1776,6 +1779,7 @@ Scenario Outline: [ACCESS-088] An app developer cannot register a key from an un
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > refuses a chain with a link out of order"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > refuses an intermediate out of date"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > refuses a lone certificate and garbage"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "real phones' chains, against the ordinary build's proofs > refuses a Pixel with an unlocked bootloader"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "registering an attested key > refuses an attestation that is wrong in one claim, and stores no key (ACCESS-088, ACCESS-090)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a mobile-client token without a key > is refused on the device branch, whose client differs"
   # Note: A real Android phone with an unlocked bootloader also reports its operating system as unverified, so it fails that check before the bootloader check. The outcome holds for the row, because the scenario quotes no refusal copy.
