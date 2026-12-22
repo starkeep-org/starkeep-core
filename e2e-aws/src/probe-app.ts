@@ -48,6 +48,7 @@ export const probeApp: JourneyApp = {
   },
   browser: { signedInControl: "Upload" },
   outsideClient: { mcpPath: "/mcp" },
+  accountApps: true,
   extraSteps: probeSteps,
 };
 

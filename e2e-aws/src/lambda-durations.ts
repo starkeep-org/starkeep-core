@@ -100,6 +100,24 @@ export function summarizeDurations(durations: readonly InvocationDuration[]): Du
 }
 
 /**
+ * Warm, cold and init durations of the exchanges that one signed-in device
+ * made on one app's channel, without any other device's exchanges.
+ */
+export function deviceExchangeDurations(
+  messages: readonly string[],
+  of: { readonly appId: string; readonly userId: string },
+): KindSummary {
+  const own = messages.filter(
+    (m) =>
+      REPORT_RE.test(m) ||
+      (m.includes('"event":"sync-exchange"') &&
+        m.includes(`"appId":"${of.appId}"`) &&
+        m.includes(`"device":"${of.userId}"`)),
+  );
+  return summarizeDurations(invocationDurations(own))["sync-exchange"];
+}
+
+/**
  * The S3 invocations per alias that S3 invoked, from the `qualifier` of each
  * `s3-availability` line: `notices` for a landed object on a deployment with
  * notices, `unqualified` for an event that invoked the function itself.

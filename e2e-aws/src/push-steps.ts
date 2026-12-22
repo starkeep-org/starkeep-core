@@ -132,7 +132,7 @@ export async function expectNoNoticeAuthorizer(stackPrefix: string, region: stri
 }
 
 /** A notice connection opened by the test itself, with its close reason. */
-async function connect(
+export async function connectNotices(
   ticket: PushTicketResponse,
   options: { password?: string; onNotice?: (topic: string, body: Uint8Array) => void } = {},
 ): Promise<{ subscriber: NoticeSubscriber; closed: Promise<NoticeCloseReason> }> {
@@ -151,7 +151,7 @@ async function connect(
 }
 
 /** Resolves with the reason once `closed` settles, or with "open" after `ms`. */
-function within(closed: Promise<NoticeCloseReason>, ms: number): Promise<string> {
+export function within(closed: Promise<NoticeCloseReason>, ms: number): Promise<string> {
   return Promise.race([closed, sleep(ms).then(() => "open")]);
 }
 
@@ -219,7 +219,7 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
       "base64url",
     );
     const forged = `${altered}.${ticket.ticket.split(".")[1]}`;
-    await expect(connect(ticket, { password: forged })).rejects.toThrow();
+    await expect(connectNotices(ticket, { password: forged })).rejects.toThrow();
   });
 
   it("closes a connection that subscribes to another library's or another prefix's channel (ACCESS-415)", async () => {
@@ -228,7 +228,7 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
       noticeTopic(payload.p, "00000000-0000-0000-0000-000000000000", DRIVE_CHANNEL_ID),
       noticeTopic(`${payload.p}x`, payload.lib, DRIVE_CHANNEL_ID),
     ]) {
-      const { subscriber, closed } = await connect(ticket);
+      const { subscriber, closed } = await connectNotices(ticket);
       void subscriber.subscribe([topic]).catch(() => undefined);
       expect(await within(closed, 10_000), topic).not.toBe("open");
     }
@@ -238,7 +238,7 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
     const payload = readNoticeTicketPayload(ticket.ticket)!;
     const topic = noticeTopic(payload.p, payload.lib, DRIVE_CHANNEL_ID);
     const received: string[] = [];
-    const listener = await connect(ticket, { onNotice: (t) => received.push(t) });
+    const listener = await connectNotices(ticket, { onNotice: (t) => received.push(t) });
     await listener.subscriber.subscribe([topic]);
 
     // The shared subscriber has no publish, so the step speaks MQTT itself.
@@ -312,7 +312,7 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
     expect(fresh.status).toBe(200);
     const listenTicket = (await fresh.json()) as PushTicketResponse;
     const notices: Array<{ at: number; body: Record<string, unknown> }> = [];
-    const listener = await connect(listenTicket, {
+    const listener = await connectNotices(listenTicket, {
       onNotice: (_t, body) =>
         notices.push({
           at: Date.now(),
@@ -394,7 +394,7 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
     const fresh = await requestTicket([DRIVE_CHANNEL_ID]);
     expect(fresh.status).toBe(200);
     const notices: Array<{ at: number; kind: string; origin: unknown }> = [];
-    const listener = await connect((await fresh.json()) as PushTicketResponse, {
+    const listener = await connectNotices((await fresh.json()) as PushTicketResponse, {
       onNotice: (_t, body) => {
         const parsed = JSON.parse(utf8Decode(body)) as { kind: string; origin: unknown };
         notices.push({ at: Date.now(), kind: parsed.kind, origin: parsed.origin });

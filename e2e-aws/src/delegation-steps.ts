@@ -56,12 +56,41 @@ export interface DelegationStepsContext {
   readonly recordId: () => string;
 }
 
-interface ToolAnswer {
+export interface ToolAnswer {
   /** The HTTP status of the MCP request itself. */
   http: number;
   /** The data server's status for the tool's one data call. */
   status: number;
   body: unknown;
+}
+
+/** Call one of an app's tools as an MCP client would, through CloudFront. */
+export async function callAppTool(
+  url: string,
+  token: string | null,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<ToolAnswer> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  if (res.status !== 200) return { http: res.status, status: res.status, body: await res.text() };
+  const rpc = (await res.json()) as { result?: { content?: { text?: string }[] } };
+  const answer = JSON.parse(rpc.result?.content?.[0]?.text ?? "{}") as {
+    status: number;
+    body: unknown;
+  };
+  return { http: 200, ...answer };
 }
 
 export function defineDelegationSteps(d: DelegationStepsContext): void {
@@ -84,33 +113,8 @@ export function defineDelegationSteps(d: DelegationStepsContext): void {
       .catch(() => {});
   });
 
-  /** Call one of the app's tools as an MCP client would, through CloudFront. */
-  async function tool(
-    token: string | null,
-    name: string,
-    args: Record<string, unknown> = {},
-  ): Promise<ToolAnswer> {
-    const res = await fetch(`${edge()}/apps/${d.appId}${d.mcpPath}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name, arguments: args },
-      }),
-    });
-    if (res.status !== 200) return { http: res.status, status: res.status, body: await res.text() };
-    const rpc = (await res.json()) as { result?: { content?: { text?: string }[] } };
-    const answer = JSON.parse(rpc.result?.content?.[0]?.text ?? "{}") as {
-      status: number;
-      body: unknown;
-    };
-    return { http: 200, ...answer };
-  }
+  const tool = (token: string | null, name: string, args: Record<string, unknown> = {}) =>
+    callAppTool(`${edge()}/apps/${d.appId}${d.mcpPath}`, token, name, args);
 
   const createToken = (
     page: Page,
