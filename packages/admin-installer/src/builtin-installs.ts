@@ -164,10 +164,11 @@ export interface CloudDataServerInstallConfig {
   /**
    * Another build of the cloud data server to deploy in place of the
    * checkout's `dist.zip`, for a disposable test cloud alone. Refused without
-   * `ephemeral`. Only a caller that runs the install in its own process sets
-   * it, through the operation's overrides: no operation input, command-line
-   * flag, environment variable or admin-web action reaches it. The test tools
-   * deploy the build of a test cloud prepared for emulators this way
+   * `ephemeral`, and on a stack whose database has deletion protection. Only a
+   * caller that runs the install in its own process sets it, through the
+   * operation's overrides: no operation input, command-line flag, environment
+   * variable or admin-web action reaches it. The test tools deploy the build
+   * of a test cloud prepared for emulators this way
    * (`e2e-aws/src/emulator-cloud/install.ts`).
    */
   bundlePath?: string;
@@ -444,6 +445,21 @@ export function ownDistributionDomains(
     .map((r) => r.outputs?.domainName)
     .filter((d): d is string => typeof d === "string");
   return [...new Set([...fromState, ...(lastKnown ? [lastKnown] : [])])];
+}
+
+/**
+ * Refuse another build of the cloud data server on a stack whose state holds a
+ * database with deletion protection, which an install without `ephemeral`
+ * gives to every cloud. The caller's own checks may have read another stack,
+ * or the stack at an earlier time; the state is the stack this deploy changes.
+ */
+function assertNoProtectedDatabase(resources: readonly StateResource[], stackPrefix: string): void {
+  const databases = resources.filter((r) => r.type === "aws:dsql/cluster:Cluster");
+  if (databases.every((r) => r.outputs?.deletionProtectionEnabled === false)) return;
+  throw new Error(
+    `${stackPrefix}'s database has deletion protection, so it may hold real data. ` +
+      "Another build of the cloud data server deploys only to a disposable test cloud.",
+  );
 }
 
 /**
@@ -738,12 +754,15 @@ export async function installCloudDataServer(
       region: config.region,
       stackPrefix: config.stackPrefix,
       awsCreds: appCreds,
-      // First, resolve the cost report switch from the operator's request or
-      // the state. Then, in Route53 mode, refuse before Pulumi requests the
-      // certificate when the domain already holds a record the stack did not
-      // write. The stack's own distribution, from state or from the last
-      // install, owns any alias to it.
+      // First, keep another build off a protected database. Then resolve the
+      // cost report switch from the operator's request or the state. Last, in
+      // Route53 mode, refuse before Pulumi requests the certificate when the
+      // domain already holds a record the stack did not write. The stack's own
+      // distribution, from state or from the last install, owns any alias to it.
       preflight: async (resources) => {
+        if (config.bundlePath !== undefined) {
+          assertNoProtectedDatabase(resources, config.stackPrefix);
+        }
         const switchState = await resolveCostReport({
           requested: config.costReport,
           resources,
