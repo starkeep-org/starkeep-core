@@ -8,6 +8,10 @@
  *
  * An admin may hold either or both.
  *
+ * "Edit apps" limits an account to chosen cloud apps, or gives it every app
+ * again. The apps come from the cloud's database and everything else from
+ * Cognito, so a database that does not answer hides the apps alone.
+ *
  * Creating an account sends Cognito's invitation email with a temporary
  * password. "Reset password" gives an account a new temporary password, shown
  * once for the admin to send. "Sign out all devices" ends every sign-in the
@@ -23,6 +27,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { operatorSession } from "@/lib/operator-session";
 import { NotSignedInError, throwIfNotSignedIn } from "@/lib/admin-session-client";
+import {
+  AppChecklist,
+  appsLabel,
+  EditAppsDialog,
+  installedChoice,
+  type AppChoice,
+  type CloudAppName,
+} from "./AccountApps";
 import { AdminSignInButton } from "./AdminSignInButton";
 
 interface UserView {
@@ -32,18 +44,34 @@ interface UserView {
   readonly status: string | null;
   readonly admin: boolean;
   readonly data: boolean;
+  /** The apps the account may use, or null when the cloud's database did not say. */
+  readonly apps: AppChoice | null;
+}
+
+/** What every users route answers. */
+interface UsersAnswer {
+  users: UserView[];
+  /** The apps an operator can choose, or null when the read failed. */
+  cloudApps: CloudAppName[] | null;
+  temporaryPassword?: string;
 }
 
 type ListState =
   | { kind: "loading" }
-  | { kind: "ready"; users: readonly UserView[] }
+  | { kind: "ready"; users: readonly UserView[]; appsFailed: boolean }
   | { kind: "error"; message: string; signIn?: boolean };
 
+class RequestFailed extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 /** POST one users route, which acts as the signed-in admin. Returns the refreshed list. */
-async function call(
-  path: string,
-  extra: Record<string, unknown> = {},
-): Promise<{ users: UserView[]; temporaryPassword?: string }> {
+async function call(path: string, extra: Record<string, unknown> = {}): Promise<UsersAnswer> {
   await operatorSession();
   const res = await fetch(path, {
     method: "POST",
@@ -51,29 +79,40 @@ async function call(
     body: JSON.stringify(extra),
   });
   await throwIfNotSignedIn(res);
-  const body = (await res.json()) as {
-    users?: UserView[];
-    temporaryPassword?: string;
-    error?: string;
-  };
-  if (!res.ok || !body.users) throw new Error(body.error ?? `Request failed (${res.status})`);
-  return {
-    users: body.users,
-    ...(body.temporaryPassword ? { temporaryPassword: body.temporaryPassword } : {}),
-  };
+  const body = (await res.json()) as Partial<UsersAnswer> & { error?: string };
+  if (!res.ok || !body.users)
+    throw new RequestFailed(body.error ?? `Request failed (${res.status})`, res.status);
+  return { ...body, users: body.users, cloudApps: body.cloudApps ?? null };
 }
+
+const nameOf = (user: UserView) => user.email ?? user.username;
 
 export function UsersSection() {
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [email, setEmail] = useState("");
   const [newAdmin, setNewAdmin] = useState(false);
   const [newData, setNewData] = useState(true);
+  const [newApps, setNewApps] = useState<AppChoice>("all");
+  const [choosingNewApps, setChoosingNewApps] = useState(false);
+  // The last list that arrived. A later failed read keeps it, so the form never
+  // hides a choice that the operator made for the new account.
+  const [cloudApps, setCloudApps] = useState<readonly CloudAppName[] | null>(null);
+  const [editing, setEditing] = useState<UserView | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
+  const show = useCallback((answer: UsersAnswer) => {
+    if (answer.cloudApps) setCloudApps(answer.cloudApps);
+    setList({
+      kind: "ready",
+      users: answer.users,
+      appsFailed: !answer.cloudApps || answer.users.some((user) => user.apps === null),
+    });
+  }, []);
+
   const load = useCallback(async () => {
     try {
-      setList({ kind: "ready", users: (await call("/api/users/list")).users });
+      show(await call("/api/users/list"));
     } catch (err) {
       setList({
         kind: "error",
@@ -81,7 +120,10 @@ export function UsersSection() {
         signIn: err instanceof NotSignedInError,
       });
     }
-  }, []);
+  }, [show]);
+
+  /** Load the list again after a failed action, whose own message stays. */
+  const reload = () => call("/api/users/list").then(show, () => {});
 
   useEffect(() => {
     void load();
@@ -91,25 +133,61 @@ export function UsersSection() {
     path: string,
     extra: Record<string, unknown>,
     done: (result: { temporaryPassword?: string }) => string,
+    failed?: () => Promise<void>,
   ) {
     setBusy(true);
     setMessage(null);
     try {
       const result = await call(path, extra);
-      setList({ kind: "ready", users: result.users });
+      show(result);
       setMessage({ kind: "ok", text: done(result) });
     } catch (err) {
       setMessage({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+      await failed?.();
     } finally {
       setBusy(false);
     }
   }
 
   const create = () =>
-    act("/api/users", { email: email.trim(), admin: newAdmin, data: newData }, () => {
-      setEmail("");
-      return `Created ${email.trim()}. Cognito has emailed a temporary password.`;
-    });
+    act(
+      "/api/users",
+      {
+        email: email.trim(),
+        admin: newAdmin,
+        data: newData,
+        apps: installedChoice(newApps, cloudApps ?? []),
+      },
+      () => {
+        setEmail("");
+        setNewApps("all");
+        setChoosingNewApps(false);
+        return `Created ${email.trim()}. Cognito has emailed a temporary password.`;
+      },
+      // A creation that failed halfway leaves an account to show.
+      reload,
+    );
+
+  /** Save the edited account's apps. Answers what went wrong, for the dialog to show. */
+  async function saveApps(user: UserView, apps: AppChoice): Promise<string | null> {
+    setBusy(true);
+    setMessage(null);
+    try {
+      show(await call("/api/users/apps", { username: user.username, apps }));
+      setEditing(null);
+      setMessage({ kind: "ok", text: `Updated ${nameOf(user)}.` });
+      return null;
+    } catch (err) {
+      if (err instanceof NotSignedInError) return err.message;
+      if (!(err instanceof RequestFailed) || ![400, 409].includes(err.status))
+        return "Could not save apps.";
+      // An app that was uninstalled meanwhile leaves the dialog.
+      await reload();
+      return err.message;
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const setGroup = (user: UserView, group: "starkeep-admins" | "starkeep-users", member: boolean) =>
     act(
@@ -194,10 +272,34 @@ export function UsersSection() {
                 Data
               </label>
             </div>
+            {cloudApps && (
+              <Button
+                type="button"
+                variant="outline"
+                aria-expanded={choosingNewApps}
+                disabled={busy}
+                onClick={() => setChoosingNewApps((open) => !open)}
+              >
+                Apps: {appsLabel(newApps, cloudApps, "none")}
+                <ChevronDownIcon
+                  className={`transition-transform ${choosingNewApps ? "rotate-180" : ""}`}
+                />
+              </Button>
+            )}
             <Button type="submit" disabled={busy || email.trim() === ""}>
               Add user
             </Button>
           </div>
+          {cloudApps && choosingNewApps && (
+            <div role="group" aria-label="New user's apps">
+              <AppChecklist
+                apps={cloudApps}
+                choice={newApps}
+                onChange={setNewApps}
+                disabled={busy}
+              />
+            </div>
+          )}
         </form>
 
         {message && (
@@ -207,6 +309,10 @@ export function UsersSection() {
           >
             {message.text}
           </p>
+        )}
+
+        {list.kind === "ready" && list.appsFailed && (
+          <p className="text-sm text-destructive">Could not load apps.</p>
         )}
 
         {list.kind === "loading" ? (
@@ -254,6 +360,21 @@ export function UsersSection() {
                   />
                   Data
                 </label>
+                {cloudApps && user.apps && (
+                  <>
+                    <span className="text-sm text-muted-foreground">
+                      {appsLabel(user.apps, cloudApps)}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => setEditing(user)}
+                    >
+                      Edit apps
+                    </Button>
+                  </>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -281,6 +402,16 @@ export function UsersSection() {
               </li>
             ))}
           </ul>
+        )}
+
+        {editing?.apps && cloudApps && (
+          <EditAppsDialog
+            account={nameOf(editing)}
+            apps={cloudApps}
+            initial={editing.apps}
+            onSave={(choice) => saveApps(editing, choice)}
+            onClose={() => setEditing(null)}
+          />
         )}
       </CollapsibleContent>
     </Collapsible>
