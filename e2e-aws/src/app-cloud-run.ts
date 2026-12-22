@@ -524,7 +524,7 @@ export async function createRunUser(
   return { email, password };
 }
 
-async function deleteRunUser(userPoolId: string, email: string): Promise<void> {
+export async function deleteRunUser(userPoolId: string, email: string): Promise<void> {
   const cognito = new CognitoIdentityProviderClient({ region: regionFromUserPoolId(userPoolId) });
   try {
     await cognito.send(new AdminDeleteUserCommand({ UserPoolId: userPoolId, Username: email }));

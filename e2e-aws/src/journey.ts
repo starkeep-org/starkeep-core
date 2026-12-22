@@ -106,6 +106,7 @@ import { defineNoticeSteps, expectNoNoticeAuthorizer } from "./push-steps.js";
 import { defineJobSteps, expectNoEnrollment, expectNoVault } from "./job-steps.js";
 import { appClientServes } from "./app-client-adoption.js";
 import { costReportSteps } from "./cost-report-steps.js";
+import { defineOrdinaryCloudRefusesEmulator } from "./emulator-cloud/journey-step.js";
 
 /** The version header a sync client of this build sends. */
 const SYNC_HEADERS: Record<string, string> = {
@@ -3040,6 +3041,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         cloudAppAs,
         adminAppToken,
       });
+      defineOrdinaryCloudRefusesEmulator({ config: () => config, app });
 
       if (app.publicSite) {
         defineSiteSteps({ paths, config: () => config, session: () => session });

@@ -6,6 +6,13 @@
   "tier": "official",
   "protocolMinVersion": "1.2.0",
   "targets": ["local", "cloud"],
+  "mobile": {
+    "android": {
+      "package": "dev.starkeep.probe",
+      "signingCertSha256": ["15371591df0c8aac6ca26855f2e0b5bca3439d4275869abed8ee56cc642d5418"],
+      "callbackScheme": "starkeep-probe"
+    }
+  },
   "localRun": {
     "command": "node",
     "args": ["run-local.mjs"],

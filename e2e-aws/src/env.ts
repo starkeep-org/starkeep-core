@@ -109,3 +109,6 @@ export const UPGRADE_CONTINUE = process.env.STARKEEP_AWS_UPGRADE_CONTINUE === "1
 
 /** Fill the test stack's database with schemas, and upgrade it. */
 export const FULL_DATABASE = process.env.STARKEEP_AWS_FULL_DATABASE === "1";
+
+/** Prepare the test stack for Android emulators, and check the preparation and its end. */
+export const EMULATOR_CLOUD = process.env.STARKEEP_AWS_EMULATOR_CLOUD === "1";
