@@ -107,6 +107,7 @@ export class GroupStepFailed extends Error {
 export class AppsStepFailed extends Error {
   constructor(
     readonly email: string,
+    readonly apps: readonly string[],
     readonly groups: readonly Group[],
     cause: unknown,
   ) {
@@ -381,7 +382,7 @@ export async function createUser(
       if (!sub) throw new Error("Cognito did not name the new account");
       await appsOf(pool).save(sub, choice, installed);
     } catch (err) {
-      throw new AppsStepFailed(email, groups, err);
+      throw new AppsStepFailed(email, choice, groups, err);
     }
   }
   const username = created.User?.Username ?? email;
