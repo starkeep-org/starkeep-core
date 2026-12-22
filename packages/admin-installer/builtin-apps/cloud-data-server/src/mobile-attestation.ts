@@ -191,7 +191,8 @@ export function verifyAttestation(
     return refuse("The attestation names more than one package");
   }
   const packageName = bytes(appId.packageInfos[0]!.packageName).toString("utf8");
-  const signingCertDigests = appId.signatureDigests.map((d) => bytes(d).toString("hex"));
+  // The schema leaves an empty set undefined.
+  const signingCertDigests = (appId.signatureDigests ?? []).map((d) => bytes(d).toString("hex"));
   if (signingCertDigests.length === 0)
     return refuse("The attestation names no signing certificate");
 
