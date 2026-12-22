@@ -12,6 +12,7 @@ import {
   sealRefreshToken,
   verifyDelegationToken,
 } from "../../src/delegation-tokens.js";
+import { mayUseApp } from "../../src/account-apps.js";
 import type { UserCheck } from "../../src/delegation-user-check.js";
 import { dispatch, type DispatcherDeps, type InvokeResult } from "../../src/dispatcher.js";
 import {
@@ -102,6 +103,18 @@ async function enroll(over: Partial<JobRow> & { user_id?: string; job?: string }
     NOW - 86_400_000,
   );
   return id;
+}
+
+/** Store that `userId` may use these apps alone. */
+async function allowOnly(userId: string, ...appIds: string[]) {
+  await pg.query(
+    `INSERT INTO platform.accounts VALUES ($1, false) ON CONFLICT (user_id) DO NOTHING`,
+    [userId],
+  );
+  await pg.query(`DELETE FROM platform.app_entitlements WHERE user_id = $1`, [userId]);
+  for (const appId of appIds) {
+    await pg.query(`INSERT INTO platform.app_entitlements VALUES ($1, $2)`, [userId, appId]);
+  }
 }
 
 beforeAll(async () => {
@@ -291,6 +304,64 @@ describe("a tick", () => {
     expect(invokes).toEqual([]);
   });
 
+  it("stops the job of an app that the member may not use before it starts, and says why (APP-DATA-180)", async () => {
+    const id = await enroll();
+    await allowOnly("user-a", "photos");
+    const reports = await dispatch({}, deps());
+    expect(reports.map((r) => r.outcome)).toEqual(["stopped"]);
+    expect(invokes).toEqual([]);
+    expect(await findEnrollment(client, id)).toMatchObject({
+      attention: "no-app-access",
+      last_status: "stopped",
+      last_message: "Your account cannot use Probe on this cloud, so the job cannot run.",
+      next_due_at_ms: null,
+      lease_id: null,
+      revoked_at_ms: null,
+    });
+
+    // The app back on the account's list starts nothing: the member turns it on again.
+    await allowOnly("user-a", "photos", "probe");
+    expect(await dispatch({}, deps({ now: () => NOW + 86_400_000 }))).toEqual([]);
+    expect(invokes).toEqual([]);
+  });
+
+  it("runs the job when the app came back since this dispatcher last read the account's apps", async () => {
+    const id = await enroll();
+    await allowOnly("user-a", "photos");
+    expect(await mayUseApp("user-a", "probe", async () => client)).toBe("refused");
+    await allowOnly("user-a", "photos", "probe");
+    const reports = await dispatch({}, deps());
+    expect(reports.map((r) => r.outcome)).toEqual(["ok"]);
+    expect((await findEnrollment(client, id))!.attention).toBeNull();
+  });
+
+  it.each(["53300", "40001", "42P01"])(
+    "leaves the job on and due while the read of the account's apps fails with %s",
+    async (code) => {
+      const id = await enroll();
+      const failing: DatabaseClient = {
+        ...client,
+        query: async (text, values) => {
+          if (text.includes('"platform"."accounts"')) {
+            throw Object.assign(new Error("not now"), { code });
+          }
+          return client.query(text, values);
+        },
+      };
+      const reports = await dispatch({}, deps({ db: async () => failing }));
+      expect(reports.map((r) => r.outcome)).toEqual(["deferred"]);
+      expect(invokes).toEqual([]);
+      expect(await findEnrollment(client, id)).toMatchObject({
+        last_status: "deferred",
+        attention: null,
+        failures: 0,
+        next_due_at_ms: NOW,
+      });
+      const next = await dispatch({}, deps());
+      expect(next.map((r) => r.outcome)).toEqual(["ok"]);
+    },
+  );
+
   it("stops with needs-consent when the app drops the job or widens its mode", async () => {
     const dropped = await enroll();
     await install([]);
@@ -382,6 +453,16 @@ describe("a manual run", () => {
       lease_id: null,
       next_due_at_ms: null,
     });
+  });
+
+  it("stops a job of an app that the member may no longer use", async () => {
+    const id = await enroll({ time_of_day: null, next_due_at_ms: null });
+    await claimLease(client, id, { leaseId: "manual-1", untilMs: NOW + 100_000 }, NOW);
+    await allowOnly("user-a");
+    const reports = await dispatch({ kind: "run", enrollmentId: id, leaseId: "manual-1" }, deps());
+    expect(reports.map((r) => r.outcome)).toEqual(["stopped"]);
+    expect(invokes).toEqual([]);
+    expect((await findEnrollment(client, id))!.attention).toBe("no-app-access");
   });
 
   it("does nothing once the lease has passed to another run", async () => {

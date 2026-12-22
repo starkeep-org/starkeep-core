@@ -88,6 +88,13 @@ export function __resetAccountAppsForTests(): void {
 export interface AccountAppCheckOptions {
   /** Give up on each read of the database after this long. Without it, the check waits. */
   waitMs?: number;
+  /**
+   * Read the choice again before an answer of "refused" from memory. A caller
+   * asks for it when its refusal ends something that the member must start
+   * again, such as a job: an app that the cloud operator gave back a minute ago
+   * must not cost the member that.
+   */
+  confirmRefusal?: boolean;
 }
 
 /** `work`, or an error once `waitMs` passed. The work itself goes on. */
@@ -115,12 +122,12 @@ export async function mayUseApp(
   userId: string,
   appId: string,
   openClient: OpenPlatformClient,
-  { waitMs }: AccountAppCheckOptions = {},
+  { waitMs, confirmRefusal = false }: AccountAppCheckOptions = {},
 ): Promise<"allowed" | "refused"> {
   if (appId === USER_DATA_OWNER_APP_ID) return "allowed";
   const askedAt = Date.now();
   let cached = accountAppsCache.get(userId);
-  if (!cached || askedAt >= cached.until) {
+  if (!cached || askedAt >= cached.until || (confirmRefusal && !allows(cached.answer, appId))) {
     try {
       const read = async () => loadAccountApps(await openClient(), userId);
       const answer = await within(read(), waitMs);
@@ -132,7 +139,11 @@ export async function mayUseApp(
     }
     accountAppsCache.set(userId, cached);
   }
-  return cached.answer.kind === "all" || cached.answer.apps.has(appId) ? "allowed" : "refused";
+  return allows(cached.answer, appId) ? "allowed" : "refused";
+}
+
+function allows(answer: AccountApps, appId: string): boolean {
+  return answer.kind === "all" || answer.apps.has(appId);
 }
 
 /** The app's name for a member, or its ID when the registry holds no name or does not answer. */
