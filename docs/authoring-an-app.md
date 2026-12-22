@@ -1265,9 +1265,11 @@ const started = await runJobNow("my-app", "sync", { userToken });
 `runJobNow` answers `{ ok: false, code: "running" }` while a run is under way,
 and `code: "not-enabled"` until the user turns the job on. A job's
 `attention` says why it needs the user: `failed` after a failed run,
-`signed-out`, `no-library` or `needs-consent`. The last one means your app
-dropped the job or asked for a wider mode since the user turned it on, and the
-user must turn it on again.
+`signed-out`, `no-library`, `no-app-access` or `needs-consent`. `no-app-access`
+means that the cloud operator took the app away from the user's account.
+`needs-consent` means that your app dropped the job or asked for a wider mode
+since the user turned it on. A stopped job waits until the user turns it on
+again.
 
 **Running a job.** The platform invokes your handler with
 `POST /apps/<appId>/_starkeep/jobs/<name>` and the body
@@ -1629,6 +1631,26 @@ hour, and the gateway then refuses the page's requests with `401`. Call
 too, send the browser to `/sign-in`. Photos does this in
 `photos/src/lib/data-client.ts`. The example app offers a **Refresh session**
 button instead, which keeps its page small.
+
+**An account may lose your app while the page is open.** A cloud operator can
+choose which apps each account may use. Your pages still load for a signed-in
+user whose account lost your app, and every data request then answers `403`
+with this body:
+
+```json
+{ "error": "This account cannot use Photos on this cloud.", "code": "APP_NOT_ALLOWED" }
+```
+
+Compare `code`, show the sentence in `error`, and take the user's data off the
+page. Do not refresh the session or retry at once, because neither changes the
+answer. The data comes back within a few minutes after the operator gives the
+app back. `503` with the code `ACCOUNT_APPS_UNAVAILABLE` means that the cloud
+could not check, so try again later. Probe does this in
+`test-apps/probe/src/assets.ts`.
+
+Keep no user's data in your server between requests. The data server checks the
+account on each request, and an answer from your server's own memory would skip
+that check.
 
 **A client-side gate is optional, and it enforces nothing.** Photos wraps its
 UI in an `AuthGate` component that probes `GET /api/session` and goes to
