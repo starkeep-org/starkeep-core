@@ -97,4 +97,10 @@ describe("another build of the cloud data server and the stack's database", () =
     }
     expect(cloud.reachedDeploy).toBe(2);
   });
+
+  it("lets the ordinary build reach a live cloud's protected database, as every update does", async () => {
+    cloud.state = [database({ deletionProtectionEnabled: true })];
+    await expect(install({ ephemeral: false })).rejects.toThrow("the deploy starts here");
+    expect(cloud.reachedDeploy).toBe(1);
+  });
 });
