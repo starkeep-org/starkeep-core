@@ -1,5 +1,6 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import {
+  APP_NOT_ALLOWED,
   BytesDrainScheduler,
   DEPLOYMENT_SETTINGS_ROUTE,
   NoticeConnection,
@@ -331,6 +332,15 @@ export interface SyncSupervisor {
  */
 export function awaitingCloudInstall(message: string, appId: string): boolean {
   return message.includes("401") && message.includes(`Unknown app: ${appId}`);
+}
+
+/**
+ * Whether a failed exchange means "the account may not use this app"
+ * (STA-351). A cloud operator's choice lasts until the operator changes it, so
+ * a stack per retry says nothing new. The app's changes stay queued here.
+ */
+export function accountMayNotUseApp(message: string): boolean {
+  return message.includes(" failed: 403 ") && message.includes(`"${APP_NOT_ALLOWED}"`);
 }
 
 /**
@@ -741,6 +751,14 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
             `[sync] app=${entry.appId} has no cloud half yet — the data server ` +
               `does not know it. Install it in the cloud to start syncing; ` +
               `retrying meanwhile with backoff.`,
+          );
+        }
+      } else if (accountMayNotUseApp(message)) {
+        if (!repeated) {
+          console.warn(
+            `[sync] app=${entry.appId}: the signed-in account may not use this app on the ` +
+              `cloud. Its changes wait on this computer and sync once a cloud operator ` +
+              `gives the app back; retrying meanwhile with backoff.`,
           );
         }
       } else {
