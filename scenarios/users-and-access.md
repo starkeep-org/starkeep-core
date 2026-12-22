@@ -128,7 +128,7 @@ Scenario: [ACCESS-179] An app developer gets a forbidden answer for a signed-in 
 Scenario: [ACCESS-008] A member removed from the data group stops syncing within fifteen minutes
   # Intent: confirmed
   Given a member's computer is signed in and syncing
-  And a cloud operator cleared the member's Data box in admin-web's Users section
+  And a cloud operator cleared the member's "Common data" box in admin-web's Users section
   When the member keeps adding records on the computer
   Then within fifteen minutes the computer's next sync fails and records the member adds stay on the computer
 ```
@@ -138,7 +138,7 @@ Scenario: [ACCESS-008] A member removed from the data group stops syncing within
 Scenario: [ACCESS-009] A member added back to the data group syncs again without a new sign-in
   # Intent: confirmed
   Given a cloud operator removed a member from the data group and the member's computer stopped syncing
-  And the cloud operator ticked the member's Data box again
+  And the cloud operator ticked the member's "Common data" box again
   When the member keeps the computer running
   Then the computer syncs again within fifteen minutes
   And the computer needs no new sign-in
@@ -156,7 +156,7 @@ Scenario: [ACCESS-010] A cloud operator sees each account's groups in the Users 
   # Intent: confirmed
   Given the deployment has an account with cloud operator rights, a member who has signed in, and an account whose invitation is still unused
   When the cloud operator opens the Cloud Users section
-  Then each account appears with its email address and an Admin box and a Data box that show its groups
+  Then each account appears with its email address and an "Admin" box and a "Common data" box that show its groups
   And the unused invitation's account carries the mark "Invited"
   And a disabled account carries the mark "Disabled"
 ```
@@ -291,6 +291,8 @@ Scenario: [ACCESS-262] A cloud operator invites a person who may use only the ap
 @cloud
 Scenario: [ACCESS-263] A member whom a cloud operator gave an app again uses it within fifteen minutes
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/account-apps.test.ts › "how long an answer lives > gives an app back once the two minutes of a refusal passed"
+  # Coverage: partial. The unit test asks again in one container. No test signs in to an app that a cloud operator gave back.
   Given a member's account may use Photos only
   And a cloud operator added Planner to the member's apps
   When the member signs in to Planner fifteen minutes later
@@ -825,6 +827,9 @@ Scenario: [ACCESS-041] A member sees that sign-in is not set up on a deployment 
 @cloud
 Scenario: [ACCESS-264] A member who signs in to an app the account may not use sees a refusal and stays signed out
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "an account that may not use the app > gets the refusal and no session, and may sign in with another account (ACCESS-264)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses an account that may not use the app, and hands off nothing (ACCESS-264)"
+  # Coverage: partial. No test opens the member's other app after the refusal.
   # Note: The refusal is the same on the deployment's address and on an app's own address.
   Given a member's account may use Photos only
   When the member opens Planner and signs in on the managed login page
@@ -837,6 +842,9 @@ Scenario: [ACCESS-264] A member who signs in to an app the account may not use s
 @cloud
 Scenario: [ACCESS-273] A member's sign-in to an app completes while the cloud cannot read which apps the account may use
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "a sign-in while the cloud cannot check the account's apps > completes when the read fails, and the log names no person"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "a sign-in while the cloud cannot check the account's apps > completes after a few seconds when the database does not answer"
+  # Coverage: partial. No test shows the app's data once the database answers again.
   # Note: The sign-in runs on the deployment's address. A sign-in on an app's own address stores a handoff in the cloud database, so it waits for the database with or without a limit.
   Given a member's account may use all apps
   And the cloud database refuses connections for a few minutes
@@ -849,6 +857,9 @@ Scenario: [ACCESS-273] A member's sign-in to an app completes while the cloud ca
 @cloud
 Scenario: [ACCESS-274] A member who signed in while the cloud could not read the account's apps gets no data of an app the account may not use
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "an app that the member's account may not use > asks the app to try again while the cloud cannot check, and refuses nothing"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "an app that the member's account may not use > gets the same forbidden answer on every route, and nothing is read as the app (ACCESS-266)"
+  # Coverage: partial. The tests cover the data requests. No test signs in during the failure and then uses the app in a browser.
   Given a member's account may use Photos only
   And the cloud database refused connections while the member signed in to Planner
   When the member uses Planner in the browser, before and after the database answers again
@@ -1002,6 +1013,8 @@ Scenario: [ACCESS-051] A visitor with an expired, forged, or wrong-pool token se
 @cloud
 Scenario: [ACCESS-265] A member using an app that a cloud operator removed from the member's apps loses its data within fifteen minutes and reads why
   # Intent: confirmed
+  # Test: e2e/tests/probe-node-server.spec.ts › "shows the cloud's sentence and no photo once the member's account may not use Probe"
+  # Coverage: partial. The page is Probe's, and the test answers for the cloud. No test removes an app while its page is open in a browser, and Photos' own page has its tests in its repository.
   # Note: The app's pages still open, and the app shows the sentence that the cloud answers to its data requests. ACCESS-264 states what the member sees at the next sign-in.
   # Note: ACCESS-269 states what an offline-ready app keeps in the browser.
   Given a member has Photos open in a browser
@@ -1015,6 +1028,7 @@ Scenario: [ACCESS-265] A member using an app that a cloud operator removed from 
 @cloud
 Scenario: [ACCESS-266] An app developer gets a forbidden answer that names the missing app access for a member who may not use the app
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "an app that the member's account may not use > gets the same forbidden answer on every route, and nothing is read as the app (ACCESS-266)"
   # Note: ACCESS-179 states the different answer for an account with no data library.
   Given a member signed in to an app developer's cloud app
   And a cloud operator then removed the app from the member's apps
@@ -1858,6 +1872,8 @@ Scenario: [ACCESS-083] A member cannot change the platform's own files with a co
 @local @cloud
 Scenario: [ACCESS-267] A member's computer keeps an app's changes while the member may not use the app, and syncs them once the app is back
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "a device whose member may not use every app > syncs the member's files and each allowed app, and no other app"
+  # Coverage: partial. The unit test covers the cloud's answers. No test keeps a computer's change through a removal and brings it to another computer.
   Given a member's computer is signed in and syncs Planner's tasks and the member's photos
   And a cloud operator removed Planner from the member's apps
   When the member adds a task in Planner on the computer fifteen minutes later
@@ -1872,6 +1888,8 @@ Scenario: [ACCESS-267] A member's computer keeps an app's changes while the memb
 @local @cloud
 Scenario: [ACCESS-279] A member who may use only Photos keeps syncing every file of the library on a computer
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "a device whose member may not use every app > syncs the member's files with no apps at all, and with no check"
+  # Coverage: partial. The unit test covers the cloud's answers. No test brings the document to a second computer.
   Given a member's account may use Photos only
   And the member's computer is signed in and syncs the member's library
   When the member adds a document to the library on the computer
@@ -2102,6 +2120,8 @@ Scenario: [ACCESS-101] An app developer finds a phone app stopped at once when a
 @cloud @mobile
 Scenario: [ACCESS-268] A member's phone keeps photos taken while the member may not use Photos, and syncs them once Photos is back
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone whose member may not use its app > is refused on both channels, and syncs again with the same key once the app is back"
+  # Coverage: partial. The unit test covers the cloud's answers. No test in this repository runs Photos on a phone.
   # Note: What Photos shows while the cloud refuses its sync is Photos' own message.
   Given a member uses Photos on a phone
   And a cloud operator removed Photos from the member's apps
@@ -2474,7 +2494,7 @@ Scenario Outline: [ACCESS-419] An app developer's computer and phone app stop re
     | action                                         |
     | chose "Sign out all devices" for the member    |
     | chose "Disable" for the member                 |
-    | cleared the member's Data box                  |
+    | cleared the member's "Common data" box         |
 ```
 
 ```gherkin
@@ -2548,6 +2568,8 @@ Scenario Outline: [ACCESS-275] An app developer's device stops receiving notices
 @cloud
 Scenario: [ACCESS-269] A member's browser keeps changes an offline-ready app made while the member may not use the app, and syncs them once the app is back
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser whose member may not use the app > is refused on both channels before any read, and syncs with the same key once the app is back"
+  # Coverage: partial. The unit test covers the cloud's answers. No test keeps a browser copy's change through a removal.
   Given a member uses an offline-ready Planner in a browser
   And the browser went offline, and the member added a task there
   And a cloud operator removed Planner from the member's apps before the browser came back online
@@ -2869,7 +2891,7 @@ A member lets an outside client, such as a script or an MCP client, act for the 
 @cloud
 Scenario: [ACCESS-128] A member creates a read token for one app, with a 90-day expiry by default
   # Intent: confirmed
-  # Note: The member signs in before the consent page shows its form, which offers only the apps the member's account may use (ACCESS-270).
+  # Note: The page shows its form before the member signs in, so every member sees the same apps. ACCESS-270 states what an account that may not use the chosen app gets.
   Given a member opens the consent page for an outside client
   When the member names the program, picks Probe, and accepts the preselected choices
   Then the member receives a token that reads through Probe for the member
@@ -2891,7 +2913,7 @@ Scenario: [ACCESS-129] A member sees the new token once, after a fresh sign-in o
 @cloud
 Scenario: [ACCESS-130] A member can pick only installed web apps that declare an outside-client route
   # Intent: confirmed
-  # Note: The member signs in before the consent page shows its form, which offers only the apps the member's account may use (ACCESS-270).
+  # Note: The page shows its form before the member signs in, so every member sees the same apps. ACCESS-270 states what an account that may not use the chosen app gets.
   Given the deployment runs Probe, which declares an outside-client route, and Photos, which declares none
   When a member opens the consent page
   Then the page offers Probe and not Photos
@@ -2923,7 +2945,6 @@ Scenario: [ACCESS-132] A member whose account has cloud operator rights and no d
 Scenario: [ACCESS-133] A member gets no token for an app uninstalled while the member signed in
   # Intent: confirmed
   # Note: A callback whose state does not match the browser's creates nothing either.
-  # Note: The member signs in before the consent page shows its form, which offers only the apps the member's account may use (ACCESS-270).
   Given a member filled in the consent form for Probe
   And a cloud operator uninstalled Probe before the member finished signing in
   When the member finishes signing in and returns to the consent page
@@ -2944,13 +2965,15 @@ Scenario: [ACCESS-134] A member opens the consent and connections pages only on 
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-270] A member creating a token on the consent page chooses only among the apps the account may use
+Scenario: [ACCESS-270] A member gets no token on the consent page for an app the account may not use
   # Intent: confirmed
-  # Note: The member signs in before choosing the app.
-  Given Photos, Planner and Probe serve outside clients
-  And a member's account may use Photos and Probe
-  When the member opens the consent page and signs in
-  Then the page's app list offers Photos and Probe only
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "an account that may not use every app > gets no token for an app that it may not use, and its sign-in ends (ACCESS-270)"
+  # Note: The page shows its form before the member signs in, so the form also offers apps that the account may not use.
+  Given Planner and Probe serve outside clients
+  And a member's account may use Probe only
+  When the member picks Planner on the consent page and signs in
+  Then the browser shows "This account cannot use Planner on this cloud."
+  And the member's connections page lists no token for Planner
 ```
 
 ### What a token reaches
@@ -3103,6 +3126,9 @@ Scenario: [ACCESS-148] A member keeps an outside client's token through an outag
 @cloud
 Scenario: [ACCESS-272] A member's token for an app the member lost stops working within fifteen minutes and stays on the connections page
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/delegation-routes.test.ts › "the delegated branch, on real SQL > stops while the member may not use the app, and works again with the same token (ACCESS-272)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "an account that may not use every app > keeps a lost app's token on the connections page with its status and Revoke (ACCESS-272)"
+  # Coverage: partial. No test waits out the fifteen minutes in a cloud.
   Given a member created a token for Planner on the consent page
   And a cloud operator removed Planner from the member's apps
   When the member's outside program uses the token fifteen minutes later
@@ -3302,6 +3328,7 @@ Scenario: [ACCESS-193] A cloud operator finds a flood of anonymous OAuth calls t
 @cloud
 Scenario: [ACCESS-271] A member who approves an MCP client for an app the account may not use sees a refusal, and the client gets no token
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/oauth-flow.test.ts › "an account that may not use the app > sees the refusal after the sign-in, and the client gets nothing (ACCESS-271)"
   Given a member's account may use Photos only
   And an MCP client asks for access to Planner's delegated route
   When the member signs in on the page the client opened

@@ -3802,6 +3802,8 @@ Scenario: [APP-LIFE-323] A member keeps access to an app that a cloud operator r
 @cloud
 Scenario: [APP-LIFE-324] A member limited to chosen apps loses an app that a cloud operator reinstalls after an uninstall that deleted its data
   # Intent: unclear
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the accounts limited to an app, when the app goes > keep it through an uninstall that keeps the data, and lose it with the data (APP-LIFE-324)"
+  # Coverage: partial. The test covers the stored choice. No test signs in after the second install.
   Given a member's account may use Photos and Planner
   And a cloud operator uninstalled Planner from the cloud and deleted its data
   When the cloud operator installs Planner again and the member signs in to Planner
