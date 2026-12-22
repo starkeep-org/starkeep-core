@@ -300,7 +300,8 @@ app's table in `platform`. When that step alone fails, every other check passed.
 ## A test cloud for Android emulators (`src/emulator-cloud.test.ts`)
 
 No live cloud accepts an Android emulator's key, because the emulator's key
-lives in software and its chain ends at a root that the emulator signs itself.
+lives in software and its chain ends at a self-signed root of a Google test
+authority, which no live cloud trusts.
 A contributor who tests a phone app on an emulator prepares a disposable test
 stack for emulators:
 

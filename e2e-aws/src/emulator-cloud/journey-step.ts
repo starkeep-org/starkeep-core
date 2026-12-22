@@ -1,8 +1,8 @@
 /**
  * The journey's check that a cloud deployed the ordinary way refuses an
- * Android emulator (ACCESS-460). The emulator's chain is right in every other
- * respect: it attests the token's challenge and the app's own Android build.
- * Only its root, which the emulator signs itself, keeps it out.
+ * Android emulator (ACCESS-460). The chain attests the token's challenge and
+ * the app's own Android build, so only the proof of genuine hardware keeps it
+ * out. That proof fails first at the root, which no ordinary cloud trusts.
  */
 
 import { readFileSync } from "node:fs";
