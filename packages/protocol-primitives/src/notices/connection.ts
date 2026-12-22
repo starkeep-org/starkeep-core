@@ -41,6 +41,7 @@ import {
   type PushTicketResponse,
 } from "./ticket.js";
 import { noticeChannelOfTopic, noticeTopic } from "./topics.js";
+import { tokenLifeMs } from "../token-life.js";
 
 /** How often a device asks again whether a cloud without notices offers them now. */
 export const NOTICE_OFFER_RECHECK_MS = TICKET_LIFETIME_SECONDS * 1000;
@@ -94,19 +95,6 @@ interface Attempt {
 function clientIdSuffix(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(8));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/**
- * How long a ticket lives from its issue, in milliseconds. The cloud's clock
- * wrote both times, so a device whose own clock is wrong reads the same life.
- * Times that make no life count as {@link TICKET_LIFETIME_SECONDS}, the
- * longest a ticket lives.
- */
-function ticketLifeMs(ticket: Pick<PushTicketResponse, "iat" | "exp">): number {
-  const seconds = ticket.exp - ticket.iat;
-  return (
-    (seconds > 0 && seconds < TICKET_LIFETIME_SECONDS ? seconds : TICKET_LIFETIME_SECONDS) * 1000
-  );
 }
 
 export class NoticeConnection {
@@ -269,7 +257,7 @@ export class NoticeConnection {
       // The delay never reads the device's clock, because a wrong one would
       // renew in a loop. A ticket shorter than twice the renewal lead, as the
       // tier-3 suite's are, renews at half its life rather than at once.
-      const lifeMs = ticketLifeMs(ticket);
+      const lifeMs = tokenLifeMs(ticket, TICKET_LIFETIME_SECONDS);
       this.schedule(Math.max(lifeMs / 2, lifeMs - renewalLeadMs(this.random)));
     } catch (err) {
       next?.subscriber.close();
