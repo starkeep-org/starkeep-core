@@ -255,10 +255,13 @@ describe("idTokenClaims", () => {
     expect(emailFromIdToken(idTokenWith({ email }))).toBe(email);
   });
 
-  it("reads the sub and the expiry", () => {
-    expect(idTokenClaims(idTokenWith({ sub: "u-1", exp: 1_800_000_000 }))).toEqual({
+  it("reads the sub, the issue time and the expiry", () => {
+    expect(
+      idTokenClaims(idTokenWith({ sub: "u-1", iat: 1_799_999_100, exp: 1_800_000_000 })),
+    ).toEqual({
       sub: "u-1",
       email: null,
+      iat: 1_799_999_100,
       exp: 1_800_000_000,
       groups: [],
     });

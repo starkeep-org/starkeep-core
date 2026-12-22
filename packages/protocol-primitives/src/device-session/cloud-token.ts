@@ -20,8 +20,15 @@
  * Device ID tokens live 15 minutes. The sync engine's signing hook is
  * synchronous, so the token is attached in the channel's `fetch` instead, which
  * can await: {@link CloudTokenSource.current} hands back the cached token,
- * refreshing first when it is within {@link REFRESH_MARGIN_MS} of expiry. One
+ * refreshing first when it is within {@link REFRESH_MARGIN_MS} of its end. One
  * refresh is in flight at a time however many requests ask.
+ *
+ * The pool's clock writes a token's `iat` and `exp`, and the device's clock may
+ * be wrong. So the device never compares the two clocks: `exp - iat` gives the
+ * token's life, and the device's clock alone gives the token's age, counted
+ * from the moment the device asked for the token. The wall clock measures the
+ * age because the wall clock counts the time a device sleeps. A negative age
+ * means that the clock went back, and the device refreshes.
  *
  * ## Signing out takes effect at once
  *
@@ -32,15 +39,19 @@
 
 import { idTokenClaims, type CognitoClient } from "./cognito-client.js";
 import { loadStoredSession, refreshSession, type SessionStore } from "./session.js";
+import { tokenLifeMs } from "../token-life.js";
 
 /** The header the cloud data server reads a user's ID token from. */
 export const USER_TOKEN_HEADER = "X-Starkeep-User-Token";
 
 /**
- * Refresh this long before expiry. Covers clock skew between device and AWS and
- * a request that starts just before the deadline and lands just after it.
+ * Refresh this long before a token's end. Covers a request that starts just
+ * before the end and lands just after it.
  */
 export const REFRESH_MARGIN_MS = 2 * 60_000;
+
+/** The longest an ID token lives, as the pool's device clients set it. */
+const ID_TOKEN_LONGEST_SECONDS = 15 * 60;
 
 /** Thrown for a data-plane request when the device has no session to send. */
 export class SignedOutError extends Error {
@@ -74,7 +85,9 @@ export interface CloudTokenSourceOptions {
 
 interface Cached {
   readonly idToken: string;
-  readonly expiresAtMs: number;
+  /** When the device asked the pool for the token, by the device's clock. */
+  readonly askedAtMs: number;
+  readonly lifeMs: number;
   /** The refresh token it came from. A different stored one means a different sign-in. */
   readonly refreshToken: string;
 }
@@ -87,6 +100,7 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
   async function refresh(retry = true): Promise<string | null> {
     const session = await loadStoredSession(options.store);
     if (!session) return null;
+    const askedAtMs = now();
     const outcome = await refreshSession(options.client, options.store, session);
     // The person signed out or in again mid-refresh. Start over from what the
     // store holds now, once: no session there answers null, a new one refreshes.
@@ -99,14 +113,19 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
       return null;
     }
     const idToken = outcome.session.tokens.idToken;
-    const expSec = idTokenClaims(idToken).exp;
     cached = {
       idToken,
-      // A token with no readable `exp` is used once and refreshed next time.
-      expiresAtMs: expSec === null ? now() : expSec * 1000,
+      askedAtMs,
+      lifeMs: tokenLifeMs(idTokenClaims(idToken), ID_TOKEN_LONGEST_SECONDS),
       refreshToken: outcome.session.refreshToken,
     };
     return idToken;
+  }
+
+  /** Whether the cached token has more than `marginMs` of its life left. */
+  function hasLeft(token: Cached, marginMs: number): boolean {
+    const ageMs = now() - token.askedAtMs;
+    return ageMs >= 0 && token.lifeMs - ageMs > marginMs;
   }
 
   return {
@@ -117,11 +136,7 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
         return null;
       }
       const margin = Math.max(REFRESH_MARGIN_MS, asked?.minRemainingMs ?? 0);
-      if (
-        cached &&
-        cached.refreshToken === stored.refreshToken &&
-        cached.expiresAtMs - now() > margin
-      ) {
+      if (cached && cached.refreshToken === stored.refreshToken && hasLeft(cached, margin)) {
         return cached.idToken;
       }
       inFlight ??= refresh().finally(() => {

@@ -12,6 +12,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   CognitoError,
   createCloudTokenSource,
+  idTokenClaims,
   REFRESH_MARGIN_MS,
   SignedOutError,
   USER_TOKEN_HEADER,
@@ -23,9 +24,15 @@ import { memorySessionStore } from "./helpers/memory-session-store.js";
 
 const T0 = 1_800_000_000_000;
 
-/** A JWT whose claims segment is the only meaningful part. */
-function idTokenExpiringAt(expMs: number, tag: string): string {
-  const payload = Buffer.from(JSON.stringify({ exp: Math.floor(expMs / 1000), tag }), "utf8")
+const LIFETIME_MS = 15 * 60_000;
+const HOUR_MS = 60 * 60_000;
+const CHANNEL = "https://d111.cloudfront.net/apps/starkeep-drive";
+
+/** A JWT whose claims segment is the only meaningful part, with its times by the cloud's clock. */
+function idTokenIssuedAt(iatMs: number, tag: string): string {
+  const iat = Math.floor(iatMs / 1000);
+  const exp = iat + LIFETIME_MS / 1000;
+  const payload = Buffer.from(JSON.stringify({ iat, exp, tag }), "utf8")
     .toString("base64")
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
@@ -33,17 +40,18 @@ function idTokenExpiringAt(expMs: number, tag: string): string {
   return `header.${payload}.signature`;
 }
 
-function setup(options: { signedIn?: boolean; lifetimeMs?: number } = {}) {
-  let clock = T0;
+/** A device, its pool and its cloud. The device's clock runs `aheadMs` ahead of the cloud's. */
+function setup(options: { aheadMs?: number } = {}) {
+  let cloudClock = T0;
+  let aheadMs = options.aheadMs ?? 0;
   let issued = 0;
-  const lifetimeMs = options.lifetimeMs ?? 15 * 60_000;
   const refresh = vi.fn(async (refreshToken: string): Promise<AuthTokens> => {
     issued += 1;
     return {
       accessToken: "access",
-      idToken: idTokenExpiringAt(clock + lifetimeMs, `id-${issued}`),
+      idToken: idTokenIssuedAt(cloudClock, `id-${issued}`),
       refreshToken,
-      expiresIn: lifetimeMs / 1000,
+      expiresIn: LIFETIME_MS / 1000,
     };
   });
   const client: CognitoClient = {
@@ -57,16 +65,40 @@ function setup(options: { signedIn?: boolean; lifetimeMs?: number } = {}) {
   const tokens = createCloudTokenSource({
     client,
     store,
-    now: () => clock,
+    now: () => cloudClock + aheadMs,
     onRejected: (r) => rejected.push(r),
   });
+  // The cloud refuses a token that ended by the cloud's own clock.
+  const cloud = (async (_input: unknown, init?: RequestInit) => {
+    const token = new Headers(init?.headers).get(USER_TOKEN_HEADER) ?? "";
+    const live = (idTokenClaims(token).exp ?? 0) * 1000 > cloudClock;
+    return new Response("{}", { status: live ? 200 : 401 });
+  }) as typeof fetch;
+  const channel = withUserToken(cloud, CHANNEL, tokens);
+  /** Sync once, and return the status the cloud answered. */
+  const sync = async () => (await channel(`${CHANNEL}/sync/exchange`)).status;
+
   return {
     tokens,
     store,
     refresh,
     rejected,
+    sync,
+    /** Sync every 30 seconds for `ms`, and return the status of each sync. */
+    async syncFor(ms: number) {
+      const statuses: number[] = [];
+      for (let elapsed = 0; elapsed < ms; elapsed += 30_000) {
+        statuses.push(await sync());
+        cloudClock += 30_000;
+      }
+      return statuses;
+    },
     advance(ms: number) {
-      clock += ms;
+      cloudClock += ms;
+    },
+    /** Set how far the device's clock runs ahead of the cloud's. A negative value runs behind. */
+    setAhead(ms: number) {
+      aheadMs = ms;
     },
     async signIn() {
       await store.write({ refreshToken: "r1", email: "a@example.com" });
@@ -119,6 +151,26 @@ describe("the token source", () => {
 
     expect(renewed).not.toBe(first);
     expect(await env.tokens.current()).toBe(renewed);
+    expect(env.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("serves a token without readable times for thirteen minutes, not once", async () => {
+    const env = setup();
+    await env.signIn();
+    env.refresh.mockResolvedValue({
+      accessToken: "access",
+      idToken: "no-readable-claims",
+      refreshToken: "r1",
+      expiresIn: 900,
+    });
+
+    await env.tokens.current();
+    env.advance(13 * 60_000 - 1);
+    await env.tokens.current();
+    expect(env.refresh).toHaveBeenCalledTimes(1);
+
+    env.advance(1);
+    await env.tokens.current();
     expect(env.refresh).toHaveBeenCalledTimes(2);
   });
 
@@ -178,9 +230,56 @@ describe("the token source", () => {
   });
 });
 
-describe("the channel fetch", () => {
-  const CHANNEL = "https://d111.cloudfront.net/apps/starkeep-drive";
+describe("a device whose clock is not the cloud's", () => {
+  it("an hour behind, is never refused for an expired token in three hours of syncs (SYNC-470)", async () => {
+    const env = setup({ aheadMs: -HOUR_MS });
+    await env.signIn();
 
+    const statuses = await env.syncFor(3 * HOUR_MS);
+
+    expect(statuses).toHaveLength(360);
+    expect(statuses.filter((s) => s !== 200)).toEqual([]);
+  });
+
+  it("an hour ahead, renews its token about every thirteen minutes (SYNC-471)", async () => {
+    const env = setup({ aheadMs: HOUR_MS });
+    await env.signIn();
+
+    const statuses = await env.syncFor(HOUR_MS);
+
+    expect(statuses.filter((s) => s !== 200)).toEqual([]);
+    // At minutes 0, 13, 26, 39 and 52.
+    expect(env.refresh).toHaveBeenCalledTimes(5);
+  });
+
+  it("costs at most one extra renewal and no refusal when a clock an hour off is set right (SYNC-472)", async () => {
+    for (const aheadMs of [HOUR_MS, -HOUR_MS]) {
+      const env = setup({ aheadMs });
+      await env.signIn();
+
+      const before = await env.syncFor(5 * 60_000);
+      env.setAhead(0);
+      const after = await env.syncFor(30 * 60_000);
+
+      expect([...before, ...after].filter((s) => s !== 200)).toEqual([]);
+      // A right clock renews at minutes 0, 13 and 26 of the 35.
+      expect(env.refresh.mock.calls.length, `${aheadMs} ms ahead`).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it("renews before its first request after a sleep past the token's end (SYNC-473)", async () => {
+    const env = setup();
+    await env.signIn();
+    expect(await env.sync()).toBe(200);
+
+    env.advance(2 * HOUR_MS);
+
+    expect(await env.sync()).toBe(200);
+    expect(env.refresh).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the channel fetch", () => {
   function recordingFetch() {
     const seen: Array<{ url: string; headers: Headers }> = [];
     const impl = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {

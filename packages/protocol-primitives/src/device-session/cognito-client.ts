@@ -281,7 +281,9 @@ export async function redeemAuthorizationCode(options: RedeemCodeOptions): Promi
 export interface IdTokenClaims {
   readonly sub: string | null;
   readonly email: string | null;
-  /** Expiry, in epoch seconds. */
+  /** When the pool issued the token, in epoch seconds by the pool's clock. */
+  readonly iat: number | null;
+  /** Expiry, in epoch seconds by the pool's clock. */
   readonly exp: number | null;
   /** The account's Cognito groups (`cognito:groups`), empty when it has none. */
   readonly groups: readonly string[];
@@ -307,7 +309,7 @@ export const DATA_GROUP = "starkeep-users";
  * to bet a sign-in on across Hermes versions, and the alternative is a dependency.
  */
 export function idTokenClaims(idToken: string): IdTokenClaims {
-  const none: IdTokenClaims = { sub: null, email: null, exp: null, groups: [] };
+  const none: IdTokenClaims = { sub: null, email: null, iat: null, exp: null, groups: [] };
   try {
     const payload = idToken.split(".")[1];
     if (!payload) return none;
@@ -315,6 +317,7 @@ export function idTokenClaims(idToken: string): IdTokenClaims {
     return {
       sub: typeof claims["sub"] === "string" && claims["sub"] ? claims["sub"] : null,
       email: typeof claims["email"] === "string" ? claims["email"] : null,
+      iat: typeof claims["iat"] === "number" ? claims["iat"] : null,
       exp: typeof claims["exp"] === "number" ? claims["exp"] : null,
       groups: Array.isArray(claims["cognito:groups"])
         ? claims["cognito:groups"].filter((g): g is string => typeof g === "string")
