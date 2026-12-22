@@ -329,8 +329,8 @@ export function UsersSection() {
           <ul className="divide-y rounded-lg border bg-card" aria-label="Users">
             {list.users.map((user) => (
               <li key={user.username} className="flex flex-wrap items-center gap-3 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">
+                <div className="min-w-56 flex-1">
+                  <p className="text-sm font-medium break-words">
                     {user.email ?? user.username}
                     {!user.enabled && (
                       <span className="ml-2 text-xs text-muted-foreground">Disabled</span>
@@ -362,7 +362,7 @@ export function UsersSection() {
                 </label>
                 {cloudApps && user.apps && (
                   <>
-                    <span className="text-sm text-muted-foreground">
+                    <span className="min-w-14 text-right text-sm text-muted-foreground">
                       {appsLabel(user.apps, cloudApps)}
                     </span>
                     <Button
