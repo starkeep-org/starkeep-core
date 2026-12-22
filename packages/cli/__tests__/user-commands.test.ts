@@ -23,8 +23,41 @@ const dir = mkdtempSync(join(tmpdir(), "cli-users-"));
 process.env.STARKEEP_DIR = dir;
 writeFileSync(
   join(dir, "config.json"),
-  JSON.stringify({ stackPrefix: "sk", userPoolId: "us-east-2_POOL" }),
+  JSON.stringify({
+    stackPrefix: "sk",
+    userPoolId: "us-east-2_POOL",
+    auroraEndpoint: "cluster.dsql.us-east-2.on.aws",
+  }),
 );
+
+/** The cloud's database: `packages/operator/__tests__/integration/` covers the real one. */
+const database = vi.hoisted(() => ({
+  choices: new Map<string, "all" | readonly string[]>(),
+  installed: [] as Array<{ id: string; name: string }>,
+  /** Why every read, or every save, fails. */
+  readFails: null as Error | null,
+  saveFails: null as Error | null,
+}));
+vi.mock("@starkeep/operator/account-apps", async (original) => {
+  const real = await original<typeof import("@starkeep/operator/account-apps")>();
+  return {
+    ...real,
+    readAccountApps: async () => {
+      if (database.readFails) throw database.readFails;
+      return new Map(database.choices);
+    },
+    installedCloudApps: async () => {
+      if (database.readFails) throw database.readFails;
+      return database.installed;
+    },
+    saveAccountApps: (async (_cloud, user, choice, installed) => {
+      real.requireInstalled(choice, installed);
+      if (database.saveFails) throw database.saveFails;
+      database.choices.set(user, choice);
+    }) satisfies typeof real.saveAccountApps,
+  };
+});
+vi.mock("../../operator/src/browser-keys", () => ({ forgetBrowserKeys: async () => {} }));
 
 vi.mock("@starkeep/operator/admin-session", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/admin-session")>()),
@@ -48,6 +81,16 @@ let users: Array<{ Username: string; email: string; Enabled?: boolean; status?: 
 let groups: Record<string, Set<string>>;
 
 beforeEach(() => {
+  database.choices = new Map([
+    ["sub-sam", ["photos", "planner", "probe"]],
+    ["sub-kim", []],
+  ]);
+  database.installed = [
+    { id: "photos", name: "Photos" },
+    { id: "probe", name: "Probe" },
+  ];
+  database.readFails = database.saveFails = null;
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   users = [
     { Username: "sub-admin", email: "admin@example.com" },
     { Username: "sub-sam", email: "sam@example.com" },
@@ -96,10 +139,11 @@ describe("starkeep user", () => {
   it("lists every account with its groups and state", async () => {
     const { code, out } = await run("user", "list");
     expect(code).toBe(0);
-    expect(out).toMatch(/EMAIL\s+ADMIN\s+DATA\s+STATE/);
-    expect(out).toMatch(/admin@example\.com\s+yes\s+yes\s+active/);
-    expect(out).toMatch(/kim@example\.com\s+—\s+—\s+invited/);
-    expect(out).toMatch(/sam@example\.com\s+—\s+yes\s+active/);
+    expect(out).toMatch(/EMAIL\s+ADMIN\s+DATA\s+APPS\s+STATE/);
+    expect(out).toMatch(/admin@example\.com\s+yes\s+yes\s+all\s+active/);
+    expect(out).toMatch(/kim@example\.com\s+—\s+—\s+0\s+invited/);
+    // Two of Sam's three apps are installed.
+    expect(out).toMatch(/sam@example\.com\s+—\s+yes\s+2\s+active/);
   });
 
   it("invites a person into the groups named, and says Cognito emailed the password", async () => {
@@ -226,6 +270,101 @@ describe("starkeep user", () => {
     expect(err).toContain(
       "The account exists. Add the group with `starkeep user grant lee@example.com --admin`.",
     );
+  });
+
+  it("[ACCESS-276] sets and reads an account's apps", async () => {
+    const read = async (email: string) => (await run("user", "apps", email)).out;
+    expect(await read("admin@example.com")).toBe("all\n");
+    expect(await read("sam@example.com")).toBe("photos\nprobe\n");
+    expect(await read("kim@example.com")).toBe("none\n");
+
+    const set = async (...flags: string[]) => {
+      const { code, out } = await run("user", "apps", "admin@example.com", ...flags);
+      expect({ code, out }).toEqual({ code: 0, out: "Updated admin@example.com.\n" });
+    };
+    await set("--only", "photos, probe,photos");
+    expect(await read("admin@example.com")).toBe("photos\nprobe\n");
+    expect((await run("user", "list")).out).toMatch(/admin@example\.com\s+yes\s+yes\s+2\s/);
+    await set("--none");
+    expect(await read("admin@example.com")).toBe("none\n");
+    await set("--all");
+    expect(await read("admin@example.com")).toBe("all\n");
+
+    expect((await run("user", "add", "lee@example.com", "--data", "--apps", "photos")).code).toBe(
+      0,
+    );
+    expect(database.choices.get("sub-new")).toEqual(["photos"]);
+  });
+
+  it("[ACCESS-277] refuses an app that is not installed, and changes nothing", async () => {
+    const only = ["--only", "photos,notes"];
+    for (const argv of [
+      ["user", "apps", "sam@example.com", ...only],
+      ["user", "add", "lee@example.com", "--data", "--apps", "photos,notes"],
+    ]) {
+      const { code, err } = await run(...argv);
+      expect(code).toBe(2);
+      expect(err).toContain("No app called notes is installed in the cloud.");
+    }
+    expect(database.choices.get("sub-sam")).toEqual(["photos", "planner", "probe"]);
+    expect(cognito.commandCalls(AdminCreateUserCommand)).toHaveLength(0);
+  });
+
+  it.each([
+    ["apps", "sam@example.com", "--all", "--none"],
+    ["apps", "sam@example.com", "--all", "--only", "photos"],
+    ["apps", "sam@example.com", "--only", ""],
+    ["apps", "sam@example.com", "--only", "photos,,probe"],
+    ["apps"],
+    ["add", "lee@example.com", "--data", "--apps", ""],
+  ])("exits 2 for bad usage: user %s %s %s %s", async (...argv) => {
+    expect((await run("user", ...argv)).code).toBe(2);
+    expect(cognito.calls()).toHaveLength(0);
+  });
+
+  it("answers an account's apps and the list's as JSON", async () => {
+    const result = async (...argv: string[]) =>
+      JSON.parse((await run("user", ...argv, "--json")).out.trim().split("\n").at(-1)!);
+    expect(await result("apps", "sam@example.com")).toEqual({
+      type: "result",
+      ok: true,
+      data: { username: "sub-sam", apps: ["photos", "probe"] },
+    });
+    expect((await result("apps", "sam@example.com", "--all")).data.apps).toBe("all");
+    expect((await result("list")).data.users.map((u: { apps: unknown }) => u.apps)).toEqual([
+      "all",
+      [],
+      "all",
+    ]);
+  });
+
+  it("keeps every other command working while the cloud's database does not answer", async () => {
+    database.readFails = new Error("connection refused");
+    const { code, out } = await run("user", "list");
+    expect(code).toBe(0);
+    expect(out).toMatch(/sam@example\.com\s+—\s+yes\s+\?\s+active/);
+    for (const argv of [
+      ["add", "lee@example.com", "--data"],
+      ["grant", "sam@example.com", "--admin"],
+      ["reset-password", "sam@example.com"],
+    ])
+      expect((await run("user", ...argv)).code, argv[0]).toBe(0);
+
+    const read = await run("user", "apps", "sam@example.com");
+    expect(read.code).toBe(1);
+    expect(read.err).toContain("connection refused");
+  });
+
+  it("names the commands that finish an account whose apps were not saved", async () => {
+    database.saveFails = new Error("connection refused");
+    const argv = ["user", "add", "lee@example.com", "--data", "--admin", "--apps", "photos,probe"];
+    const { code, err } = await run(...argv);
+    expect(code).toBe(1);
+    expect(err).toContain("Created lee@example.com, but could not save its apps");
+    expect(err).toContain("starkeep user apps lee@example.com --only photos,probe\n");
+    expect(err).toContain("starkeep user grant lee@example.com --admin --data");
+    expect(cognito.commandCalls(AdminAddUserToGroupCommand)).toHaveLength(0);
+    expect((await run(...argv, "--json")).out).toContain('"code":"PARTIAL"');
   });
 
   it("lists the user commands for `starkeep user`", async () => {
