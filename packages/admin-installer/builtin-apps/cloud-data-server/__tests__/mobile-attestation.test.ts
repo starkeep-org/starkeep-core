@@ -3,7 +3,8 @@
  * an app. Each refusal here is one way a hostile app, a modified device or a
  * replayed attestation could otherwise borrow another app's grants.
  */
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { X509Certificate, createHash, generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SecurityLevel, VerifiedBootState } from "@peculiar/asn1-android";
 import {
@@ -136,6 +137,70 @@ describe("verifyAttestation", () => {
     const { chain } = authority.chain({ challenge });
     expect(verifyAttestation([chain[0]!], challenge, policy).ok).toBe(false);
     expect(verifyAttestation([Buffer.from("x"), chain[1]!], challenge, policy).ok).toBe(false);
+  });
+});
+
+/** Chains that Google recorded from real phones; see `real-phone-chains/README.md`. */
+describe("real phones' chains, against the ordinary build's proofs", () => {
+  const readChain = (file: string): Buffer[] =>
+    readFileSync(new URL(`./real-phone-chains/${file}`, import.meta.url), "utf8")
+      .match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g)!
+      .map((pem) => new X509Certificate(pem).raw);
+  const ordinary = (now: string): AttestationPolicy => ({
+    proofs: PHONE_PROOFS,
+    isRevoked: () => false,
+    now: new Date(now),
+  });
+
+  // Each date lies inside the validity of every certificate above the leaf.
+  const locked = [
+    {
+      phone: "a Sony phone with a factory certificate, at Google's older root",
+      file: "sony-xperia10-iii-tee.pem",
+      now: "2025-01-01",
+      challenge: "Pq/k1d0AkN5aQrQytCSBr1zimWNlayWExZpJLeFtAMk=",
+      packageName: "com.android.vending",
+      signingCertDigest: "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
+      securityLevel: "tee",
+    },
+    {
+      phone: "a Pixel's StrongBox, at Google's newer root",
+      file: "pixel-tegu-strongbox.pem",
+      now: "2026-03-01",
+      challenge: "OTA1NzhlMWQtZjViZi00Y2NmLWEyN2YtYTRmNGQ4OWVlMjFm",
+      packageName: "com.google.android.attestation",
+      signingCertDigest: "103938ee4537e59e8ee792f654504fb8346fc6b346d0bbc4415fc339fcfc8ec1",
+      securityLevel: "strongbox",
+    },
+    {
+      phone: "a Pixel on Android 17, at Google's newer root",
+      file: "pixel-frankel-tee.pem",
+      now: "2026-11-14",
+      challenge: "MTQ2YWFmMTYtNzgxNC00ZTQ0LWFjZGItZTVkNjUyYTdiNjAy",
+      packageName: "com.google.android.attestation",
+      signingCertDigest: "103938ee4537e59e8ee792f654504fb8346fc6b346d0bbc4415fc339fcfc8ec1",
+      securityLevel: "tee",
+    },
+  ];
+  for (const { phone, file, now, challenge: sent, signingCertDigest, ...attested } of locked) {
+    it(`accepts ${phone}, for its own challenge alone`, () => {
+      const chain = readChain(file);
+      expect(verifyAttestation(chain, Buffer.from(sent, "base64"), ordinary(now))).toMatchObject({
+        ok: true,
+        key: { ...attested, signingCertDigests: [signingCertDigest] },
+      });
+      const replayed = verifyAttestation(chain, challenge, ordinary(now));
+      expect(!replayed.ok && replayed.reason).toBe("The attestation was made for another sign-in");
+    });
+  }
+
+  it("refuses a Pixel with an unlocked bootloader", () => {
+    const result = verifyAttestation(
+      readChain("pixel-akita-unlocked-tee.pem"),
+      Buffer.from("challenge"),
+      ordinary("2024-09-25"),
+    );
+    expect(!result.ok && result.reason).toBe("The device's operating system is not verified");
   });
 });
 
