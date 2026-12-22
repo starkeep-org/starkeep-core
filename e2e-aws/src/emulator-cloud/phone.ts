@@ -8,6 +8,7 @@
 
 import { createHash, sign } from "node:crypto";
 import {
+  MOBILE_KEYS_ROUTE,
   SYNC_PROTOCOL_VERSION,
   SYNC_VERSION_HEADER,
   mobileSignedMessage,
@@ -46,12 +47,13 @@ export function challengeOf(idToken: string): Buffer {
 }
 
 /**
- * Register a key for `appId` with a chain from `from`. The chain attests the
- * token's challenge and the app's build unless `claims` says otherwise.
+ * Register a key with a chain from `from`. The chain attests the token's
+ * challenge and the app's build unless `claims` says otherwise. Every phone app
+ * registers on Starkeep Drive's channel, and the cloud finds the app by the
+ * attested build.
  */
 export async function registerKey(args: {
   base: string;
-  appId: string;
   idToken: string;
   build: AndroidBuild;
   from: TestAuthority;
@@ -63,7 +65,7 @@ export async function registerKey(args: {
     certDigests: args.build.signingCertSha256,
     ...args.claims,
   });
-  const res = await fetch(`${args.base}/apps/${args.appId}/mobile/keys`, {
+  const res = await fetch(`${args.base}/apps/starkeep-drive${MOBILE_KEYS_ROUTE}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Starkeep-User-Token": args.idToken },
     body: JSON.stringify({ chain: chain.map((c) => c.toString("base64")) }),
