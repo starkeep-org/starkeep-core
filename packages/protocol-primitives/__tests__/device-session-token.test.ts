@@ -356,6 +356,20 @@ describe("a token the cloud refused", () => {
     expect(await env.tokens.current()).toBeNull();
   });
 
+  it("is not served to a person who signed in again while the pool did not answer", async () => {
+    const env = setup();
+    await env.signIn();
+    env.tokens.refused((await env.tokens.current())!);
+    env.refresh.mockImplementationOnce(async () => {
+      await env.store.write({ refreshToken: "r2", email: "b@example.com" });
+      throw new TypeError("fetch failed");
+    });
+
+    expect(await env.tokens.current()).toBeNull();
+    await env.tokens.current();
+    expect(env.refresh).toHaveBeenLastCalledWith("r2");
+  });
+
   it("is renewed once the pool answers again", async () => {
     const env = setup();
     await env.signIn();
