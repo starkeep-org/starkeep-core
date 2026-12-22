@@ -36,26 +36,28 @@ import {
 
 const ECDSA_WITH_SHA256 = "1.2.840.10045.4.3.2";
 const COMMON_NAME = "2.5.4.3";
+const ORGANIZATION = "2.5.4.10";
 
 export interface KeyPair {
   publicKey: KeyObject;
   privateKey: KeyObject;
 }
 
-function name(cn: string): Name {
-  return new Name([
+/** A name of a common name and, when given, an organization, in that order. */
+function name(cn: string, organization?: string): Name {
+  const rdn = (type: string, value: string) =>
     new RelativeDistinguishedName([
-      new AttributeTypeAndValue({
-        type: COMMON_NAME,
-        value: new AttributeValue({ utf8String: cn }),
-      }),
-    ]),
+      new AttributeTypeAndValue({ type, value: new AttributeValue({ utf8String: value }) }),
+    ]);
+  return new Name([
+    rdn(COMMON_NAME, cn),
+    ...(organization === undefined ? [] : [rdn(ORGANIZATION, organization)]),
   ]);
 }
 
 function certificate(args: {
-  subject: string;
-  issuer: string;
+  subject: string | Name;
+  issuer: string | Name;
   subjectKey: KeyObject;
   issuerKey: KeyObject;
   serial: number;
@@ -68,12 +70,12 @@ function certificate(args: {
     version: Version.v3,
     serialNumber: new Uint8Array([args.serial]).buffer,
     signature: signatureAlgorithm,
-    issuer: name(args.issuer),
+    issuer: typeof args.issuer === "string" ? name(args.issuer) : args.issuer,
     validity: new Validity({
       notBefore: args.notBefore ?? new Date("2020-01-01T00:00:00Z"),
       notAfter: args.notAfter ?? new Date("2045-01-01T00:00:00Z"),
     }),
-    subject: name(args.subject),
+    subject: typeof args.subject === "string" ? name(args.subject) : args.subject,
     subjectPublicKeyInfo: AsnConvert.parse(
       args.subjectKey.export({ type: "spki", format: "der" }),
       SubjectPublicKeyInfo,
@@ -123,13 +125,41 @@ export interface TestAuthority {
 
 /** A root and an intermediate that every chain from this authority shares. */
 export function testAuthority(rootName = "Test Attestation Root"): TestAuthority {
+  return authority({ root: name(rootName), emulator: false });
+}
+
+/**
+ * An Android emulator's authority, as the emulator's Keystore shows it: a
+ * self-signed root named `CN=Droid Unregistered Device CA, O=Google Test LLC`,
+ * a key made in software, an unverified system, an unlocked bootloader, and
+ * every property of the key in the software-enforced list, the
+ * hardware-enforced one being empty. Anyone can make a root with this name;
+ * this one lives in the test's memory.
+ */
+export function emulatorAuthority(
+  opts: {
+    rootName?: { cn: string; o: string };
+    /** Sign the root with another key, so the root carries the name but no valid signature of its own. */
+    forgedRoot?: boolean;
+  } = {},
+): TestAuthority {
+  const rootName = opts.rootName ?? { cn: "Droid Unregistered Device CA", o: "Google Test LLC" };
+  return authority({
+    root: name(rootName.cn, rootName.o),
+    emulator: true,
+    forgedRoot: opts.forgedRoot ?? false,
+  });
+}
+
+function authority(opts: { root: Name; emulator: boolean; forgedRoot?: boolean }): TestAuthority {
+  const rootName = opts.root;
   const root = ecKeyPair("secp384r1");
   const intermediate = ecKeyPair();
   const rootDer = certificate({
     subject: rootName,
     issuer: rootName,
     subjectKey: root.publicKey,
-    issuerKey: root.privateKey,
+    issuerKey: opts.forgedRoot ? ecKeyPair("secp384r1").privateKey : root.privateKey,
     serial: 1,
   });
   const intermediateDer = certificate({
@@ -160,7 +190,24 @@ export function testAuthority(rootName = "Test Attestation Root"): TestAuthority
           (d) => new OctetString(Buffer.from(d, "hex")),
         ),
       });
-      const level = claims.securityLevel ?? SecurityLevel.trustedEnvironment;
+      const level =
+        claims.securityLevel ??
+        (opts.emulator ? SecurityLevel.software : SecurityLevel.trustedEnvironment);
+      const properties = {
+        purpose: new IntegerSet(claims.purposes ?? [2]),
+        algorithm: 3,
+        keySize: 256,
+        ecCurve: 1,
+        origin: claims.origin ?? 0,
+        rootOfTrust: new RootOfTrust({
+          verifiedBootKey: new OctetString(Buffer.alloc(32, opts.emulator ? 0 : 1)),
+          deviceLocked: claims.deviceLocked ?? !opts.emulator,
+          verifiedBootState:
+            claims.bootState ??
+            (opts.emulator ? VerifiedBootState.unverified : VerifiedBootState.verified),
+        }),
+      };
+      const attestationApplicationId = new OctetString(AsnConvert.serialize(appId));
       const description = new KeyDescription({
         attestationVersion: 200,
         attestationSecurityLevel: level,
@@ -168,21 +215,14 @@ export function testAuthority(rootName = "Test Attestation Root"): TestAuthority
         keymasterSecurityLevel: level,
         attestationChallenge: new OctetString(claims.challenge),
         uniqueId: new OctetString(Buffer.alloc(0)),
-        softwareEnforced: new AuthorizationList({
-          attestationApplicationId: new OctetString(AsnConvert.serialize(appId)),
-        }),
-        teeEnforced: new AuthorizationList({
-          purpose: new IntegerSet(claims.purposes ?? [2]),
-          algorithm: 3,
-          keySize: 256,
-          ecCurve: 1,
-          origin: claims.origin ?? 0,
-          rootOfTrust: new RootOfTrust({
-            verifiedBootKey: new OctetString(Buffer.alloc(32, 1)),
-            deviceLocked: claims.deviceLocked ?? true,
-            verifiedBootState: claims.bootState ?? VerifiedBootState.verified,
-          }),
-        }),
+        // An emulator's hardware list is empty, and its software list holds
+        // the key's properties beside the attested app.
+        softwareEnforced: new AuthorizationList(
+          opts.emulator
+            ? { ...properties, attestationApplicationId }
+            : { attestationApplicationId },
+        ),
+        teeEnforced: new AuthorizationList(opts.emulator ? {} : properties),
       });
       const leaf = certificate({
         subject: "Android Keystore Key",

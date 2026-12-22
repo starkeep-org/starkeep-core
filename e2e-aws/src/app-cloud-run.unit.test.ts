@@ -20,6 +20,9 @@ const aws = vi.hoisted(() => ({
   cognitoSend: vi.fn(async () => {
     throw new Error("the unit test reached Cognito");
   }),
+  stackDatabase: vi.fn(async (): Promise<unknown> => {
+    throw new Error("the unit test reached the stack's database");
+  }),
 }));
 
 /** The prefix the mocked environment names, which a test may change. */
@@ -69,8 +72,10 @@ vi.mock("./browser.js", () => ({
 }));
 vi.mock("./installers.js", () => ({
   runInstallCli: vi.fn(),
+  runEmulatorInstall: vi.fn(),
   runTeardownScript: aws.runTeardownScript,
 }));
+vi.mock("./stack-database.js", () => ({ stackDatabase: aws.stackDatabase }));
 vi.mock("@aws-sdk/client-cognito-identity-provider", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   CognitoIdentityProviderClient: class {
@@ -577,6 +582,71 @@ describe("the app cloud run's refusal of a stack that is not disposable", () => 
     expect(existsSync(join(stateDir, "starkeep"))).toBe(false);
     expect(existsSync(join(dir, "suite"))).toBe(false);
   });
+
+  it("the preparation for emulators refuses a stack that is not disposable before it changes anything (APP-DEV-462)", async () => {
+    const { runEmulatorInstall } = await import("./installers.js");
+    const rows: Array<{ prefix: string; reason: () => string; database?: unknown }> = [
+      { prefix: "starkeep", reason: () => NO_TEST_STACK },
+      {
+        prefix: "sktestlive",
+        reason: () => `sktestlive is the deployment that ${liveConfig("sktestlive")} names.`,
+      },
+      {
+        // A live cloud with an sktest prefix that no configuration here names.
+        prefix: "sktestother",
+        reason: () => "sktestother's database has deletion protection, so it may hold real data.",
+        database: {
+          identifier: "live",
+          deletionProtectionEnabled: true,
+          tags: { "starkeep:stackPrefix": "sktestother", "starkeep:appId": "cloud-data-server" },
+        },
+      },
+    ];
+    for (const row of rows) {
+      vi.resetAllMocks();
+      rmSync(join(home, ".starkeep", "config.json"), { force: true });
+      target.prefix = row.prefix;
+      if (row.database) aws.stackDatabase.mockResolvedValueOnce(row.database);
+      const reason = row.reason();
+
+      await expect(installAppOnStack({ appDir, emulators: true }), row.prefix).rejects.toThrow(
+        `${REFUSAL} ${reason}`,
+      );
+      await expectNothingChanged(row.prefix);
+      expect(vi.mocked(runEmulatorInstall)).not.toHaveBeenCalled();
+    }
+  });
+
+  it("app-cloud-run.ts install --emulators exits with a failure status when it refuses a stack (APP-DEV-462)", async () => {
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined && !/^(STARKEEP_|AWS_|VITEST)/.test(key)) env[key] = value;
+    }
+    const envDir = join(dir, "env");
+    mkdirSync(envDir);
+    Object.assign(env, {
+      HOME: home,
+      STARKEEP_ENV_DIR: envDir,
+      STARKEEP_E2E_STATE_DIR: stateDir,
+      STARKEEP_AWS_TESTS: "1",
+      STARKEEP_AWS_E2E_REGION: "us-west-2",
+      STARKEEP_AWS_STACK_PREFIX: "starkeep",
+      AWS_ACCESS_KEY_ID: "AKIAUNITTEST",
+      AWS_SECRET_ACCESS_KEY: "unit-test-secret",
+      AWS_ENDPOINT_URL: "http://127.0.0.1:9",
+      AWS_CONFIG_FILE: devNull,
+      AWS_SHARED_CREDENTIALS_FILE: devNull,
+    });
+    const child = spawnSync(
+      join(PACKAGE_DIR, "..", "node_modules", ".bin", "tsx"),
+      ["src/app-cloud-run.ts", "install", "--app-dir", appDir, "--emulators"],
+      { cwd: PACKAGE_DIR, env, encoding: "utf-8", timeout: 60_000 },
+    );
+
+    expect(child.status, child.stderr).toBe(1);
+    expect(child.stderr).toContain(`${REFUSAL} ${NO_TEST_STACK}`);
+    expect(existsSync(join(stateDir, "starkeep"))).toBe(false);
+  });
 });
 
 describe("the app cloud run's install for checks by hand", () => {
@@ -637,6 +707,39 @@ describe("the app cloud run's install for checks by hand", () => {
     expect(vi.mocked(signInWithBrowser)).not.toHaveBeenCalled();
     expect(aws.runTeardownScript).not.toHaveBeenCalled();
     // A journey or another cloud run can take the prefix at once.
+    expect(existsSync(lockFile())).toBe(false);
+  });
+
+  it("install --emulators deploys the build for emulators in place of the ordinary one and names the cloud's address (APP-DEV-460)", async () => {
+    const { runEmulatorInstall, runInstallCli } = await import("./installers.js");
+    aws.ensureBootstrapStack.mockResolvedValueOnce({ outputs: {}, created: false } as never);
+    aws.stackDatabase.mockResolvedValueOnce(undefined);
+    vi.mocked(runEmulatorInstall).mockImplementationOnce(async (paths) => {
+      writeFileSync(
+        join(paths.dataDir, "emulators.json"),
+        JSON.stringify({
+          stackPrefix: "sktestunit",
+          bundleSha256: "sha",
+          publicBaseUrl: "https://example.invalid",
+          preparedAt: "2026-12-21T00:00:00Z",
+        }),
+      );
+      return "";
+    });
+    const output = printed();
+
+    const installed = await installAppOnStack({ appDir, emulators: true });
+
+    expect(vi.mocked(runEmulatorInstall)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(runInstallCli).mock.calls.map(([cli, args]) => [cli, args])).toEqual([
+      ["cli-install-drive", []],
+      ["cli-install-app", ["unitapp"]],
+    ]);
+    expect(installed?.emulatorCloudUrl).toBe("https://example.invalid");
+    expect(output()).toContain("accepts Android emulators at https://example.invalid");
+    expect(output()).toContain("ends the acceptance");
+    expect(aws.cognitoSend).not.toHaveBeenCalled();
+    expect(aws.runTeardownScript).not.toHaveBeenCalled();
     expect(existsSync(lockFile())).toBe(false);
   });
 

@@ -8,14 +8,19 @@
  */
 import { DEFAULT_STAND_IN_STANDARDS, STAND_IN_CATEGORIES } from "@starkeep/protocol-primitives";
 import { unwrapSecrets } from "./pulumi-secrets";
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as pulumi from "@pulumi/pulumi";
 import { buildCloudDataServerProgram } from "../src/builtin-programs/cloud-data-server-program";
 import type { CloudDataServerProgramContext } from "../src/builtin-programs/cloud-data-server-program";
-import { isEphemeralInstall, EPHEMERAL_FLAG } from "../src/builtin-installs";
+import {
+  installCloudDataServer,
+  isEphemeralInstall,
+  EPHEMERAL_FLAG,
+  type CloudDataServerInstallConfig,
+} from "../src/builtin-installs";
 
 interface CreatedResource {
   type: string;
@@ -770,5 +775,26 @@ describe("the cost report switch (STA-148)", () => {
     await run(false, { costReport: true, keepBillingBucket: false });
     expect(billingBuckets()).toHaveLength(1);
     expect(reports()).toHaveLength(1);
+  });
+});
+
+describe("another build of the cloud data server", () => {
+  it("deploys only to a disposable test cloud, and is refused before any AWS call otherwise", async () => {
+    const renewAdmin = vi.fn();
+    for (const ephemeral of [undefined, false]) {
+      const config = {
+        stackPrefix: "sktestunit",
+        region: "us-west-2",
+        accountId: "123456789012",
+        managerRoleArn: "arn:aws:iam::123456789012:role/manager",
+        renewAdmin,
+        bundlePath: "/tmp/emulator-build.zip",
+        ...(ephemeral === undefined ? {} : { ephemeral }),
+      } as unknown as CloudDataServerInstallConfig;
+      await expect(installCloudDataServer(config)).rejects.toThrow(
+        "Another build of the cloud data server deploys only to a disposable test cloud (ephemeral).",
+      );
+    }
+    expect(renewAdmin).not.toHaveBeenCalled();
   });
 });

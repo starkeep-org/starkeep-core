@@ -14,7 +14,16 @@ import {
 } from "../src/mobile-attestation.js";
 import { genuinePhone } from "../src/genuine-phone.js";
 import { PHONE_PROOFS } from "../src/phone-proofs.js";
-import { TEST_CERT_DIGEST, TEST_PACKAGE, testAuthority } from "./attestation-chain.js";
+import {
+  TEST_CERT_DIGEST,
+  TEST_PACKAGE,
+  emulatorAuthority,
+  testAuthority,
+} from "./attestation-chain.js";
+import {
+  PHONE_PROOFS as EMULATOR_BUILD_PROOFS,
+  androidEmulator,
+} from "../../../../../e2e-aws/src/emulator-cloud/phone-proofs.js";
 
 const authority = testAuthority();
 const challenge = createHash("sha256").update("the id token").digest();
@@ -98,6 +107,75 @@ describe("verifyAttestation", () => {
     const { chain } = authority.chain({ challenge });
     expect(verifyAttestation([chain[0]!], challenge, policy).ok).toBe(false);
     expect(verifyAttestation([Buffer.from("x"), chain[1]!], challenge, policy).ok).toBe(false);
+  });
+});
+
+describe("the emulator's proof, in the build of a test cloud prepared for emulators", () => {
+  const emulator = emulatorAuthority();
+  /** The emulator build's list, with the test root in place of Google's for the genuine phone. */
+  const prepared: AttestationPolicy = {
+    proofs: [genuinePhone([authority.rootPem]), androidEmulator],
+    isRevoked: () => false,
+  };
+
+  it("accepts an emulator's chain, keeps its keys apart, and reports a software key", () => {
+    const result = verifyAttestation(emulator.chain({ challenge }).chain, challenge, prepared);
+    expect(result).toMatchObject({
+      ok: true,
+      key: { packageName: TEST_PACKAGE, securityLevel: "software" },
+    });
+    expect(result.ok && result.proof.keyFolder).toBe("emulator");
+  });
+
+  it("is refused by the ordinary build's list, which holds the genuine phone's proof alone", () => {
+    expect(PHONE_PROOFS.map((p) => p.name)).toEqual(["genuine-phone"]);
+    const result = verifyAttestation(emulator.chain({ challenge }).chain, challenge, {
+      proofs: PHONE_PROOFS,
+      isRevoked: () => false,
+    });
+    expect(!result.ok && result.reason).toBe("The attestation chain does not end at a Google root");
+  });
+
+  it("is the emulator build's second proof, after the genuine phone at Google's roots", () => {
+    expect(EMULATOR_BUILD_PROOFS.map((p) => p.name)).toEqual(["genuine-phone", "android-emulator"]);
+  });
+
+  const refusals: Array<[string, Parameters<typeof emulator.chain>[0], RegExp]> = [
+    [
+      "a genuine phone's security levels",
+      { challenge, securityLevel: SecurityLevel.trustedEnvironment },
+      /software Keystore/,
+    ],
+    ["an imported key", { challenge, origin: 2 }, /imported/],
+    ["a key that may not sign", { challenge, purposes: [0] }, /may not sign/],
+    ["a key made for another sign-in", { challenge: Buffer.alloc(32, 7) }, /another sign-in/],
+    ["apps sharing a user id", { challenge, extraPackages: ["com.other"] }, /more than one/],
+  ];
+  for (const [label, claims, reason] of refusals) {
+    it(`refuses an emulator's chain with ${label}`, () => {
+      const result = verifyAttestation(emulator.chain(claims).chain, challenge, prepared);
+      expect(!result.ok && result.reason).toMatch(reason);
+    });
+  }
+
+  it("refuses a root with the emulator's name but no valid signature of its own", () => {
+    const forged = emulatorAuthority({ forgedRoot: true }).chain({ challenge }).chain;
+    const result = verifyAttestation(forged, challenge, prepared);
+    expect(!result.ok && result.reason).toBe("The attestation chain does not end at a Google root");
+  });
+
+  it("refuses a root with another name", () => {
+    const other = emulatorAuthority({
+      rootName: { cn: "Droid Unregistered Device CA", o: "Other" },
+    });
+    const result = verifyAttestation(other.chain({ challenge }).chain, challenge, prepared);
+    expect(!result.ok && result.reason).toBe("The attestation chain does not end at a Google root");
+  });
+
+  it("leaves a genuine phone with an unlocked bootloader refused", () => {
+    const { chain } = authority.chain({ challenge, deviceLocked: false });
+    const result = verifyAttestation(chain, challenge, prepared);
+    expect(!result.ok && result.reason).toBe("The device's bootloader is unlocked");
   });
 });
 

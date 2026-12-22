@@ -200,27 +200,52 @@ export async function runInstallCli(
     timeoutMs: options.timeoutMs ?? INSTALLER_TIMEOUT_MS[script],
     stoppedNote: pulumiLockNote(readConfig(paths)?.pulumiStateBucket),
     cwd: options.checkout ? join(options.checkout, INSTALLER_FOLDER) : INSTALLER_DIR,
-    env: {
-      ...process.env,
-      STARKEEP_DIR: paths.dataDir,
-      AWS_ACCESS_KEY_ID: session.awsCredentials.accessKeyId,
-      AWS_SECRET_ACCESS_KEY: session.awsCredentials.secretAccessKey,
-      AWS_SESSION_TOKEN: session.awsCredentials.sessionToken,
-      AWS_REGION: session.region,
-      // Note: ephemerality is signalled by the explicit `--ephemeral` CLI
-      // flag on the cloud-data-server install (see journey.test.ts), NOT an
-      // env var — an env var would leak through admin-web's inherited
-      // process.env on real installs. Don't reintroduce one here.
-      //
-      // Baked into the broker Lambda by the cloud-data-server install (the
-      // pulumi program forwards it); shortens the HMAC secret cache so signed
-      // calls right after an install/uninstall aren't served a stale secret.
-      HMAC_CACHE_TTL_MS,
-      // Six-minute notice tickets (STA-353): the computer renews every three
-      // to five minutes, so the notice steps watch a renewal within the run.
-      // The program forwards it only when the installer's process sets it.
-      STARKEEP_PUSH_TICKET_SECONDS: "360",
-    },
+    env: installerEnv(paths, session),
+  });
+}
+
+/**
+ * The environment of an installer's process: the run-state folder as
+ * STARKEEP_DIR, the test admin's credentials, and the test stack's settings.
+ */
+function installerEnv(paths: RunPaths, session: AdminSession): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    STARKEEP_DIR: paths.dataDir,
+    AWS_ACCESS_KEY_ID: session.awsCredentials.accessKeyId,
+    AWS_SECRET_ACCESS_KEY: session.awsCredentials.secretAccessKey,
+    AWS_SESSION_TOKEN: session.awsCredentials.sessionToken,
+    AWS_REGION: session.region,
+    // Note: ephemerality is signalled by the explicit `--ephemeral` CLI
+    // flag on the cloud-data-server install (see journey.test.ts), NOT an
+    // env var — an env var would leak through admin-web's inherited
+    // process.env on real installs. Don't reintroduce one here.
+    //
+    // Baked into the broker Lambda by the cloud-data-server install (the
+    // pulumi program forwards it); shortens the HMAC secret cache so signed
+    // calls right after an install/uninstall aren't served a stale secret.
+    HMAC_CACHE_TTL_MS,
+    // Six-minute notice tickets (STA-353): the computer renews every three
+    // to five minutes, so the notice steps watch a renewal within the run.
+    // The program forwards it only when the installer's process sets it.
+    STARKEEP_PUSH_TICKET_SECONDS: "360",
+  };
+}
+
+/**
+ * Deploy the cloud data server's build for emulators to the test stack
+ * (`emulator-cloud/install.ts`), as the test admin, in a child process of its
+ * own. Only `app-cloud-run.ts install --emulators` calls it, after the stack
+ * passed every check of a disposable test stack.
+ */
+export function runEmulatorInstall(paths: RunPaths, session: AdminSession): Promise<string> {
+  console.log("\n[e2e-aws] pnpm tsx src/emulator-cloud/install.ts");
+  return runCliProcess("pnpm", ["tsx", "src/emulator-cloud/install.ts"], {
+    label: "install-cloud-data-server for emulators",
+    timeoutMs: INSTALLER_TIMEOUT_MS["cli-install-cloud-data-server"],
+    stoppedNote: pulumiLockNote(readConfig(paths)?.pulumiStateBucket),
+    cwd: join(REPO_ROOT, "e2e-aws"),
+    env: installerEnv(paths, session),
   });
 }
 
