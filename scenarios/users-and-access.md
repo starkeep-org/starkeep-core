@@ -256,6 +256,8 @@ An account may use all cloud apps or a list of apps that a cloud operator chose.
 @local @cloud
 Scenario: [ACCESS-260] A cloud operator limits a member to chosen apps in admin-web
   # Intent: confirmed
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "an account's apps > [ACCESS-260] are limited to chosen ones in the dialog"
+  # Test: packages/operator/__tests__/integration/account-apps.test.ts › "an account's stored choice > reads back as saved: a list, no app, and every app again"
   Given Photos, Planner and Probe are installed in the cloud
   And a member's row in the Cloud Users section shows "All apps"
   When the cloud operator chooses "Edit apps" on the member's row
@@ -270,6 +272,8 @@ Scenario: [ACCESS-260] A cloud operator limits a member to chosen apps in admin-
 @local @cloud
 Scenario: [ACCESS-261] A cloud operator gives a limited member every app again
   # Intent: confirmed
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "an account's apps > [ACCESS-261] become every app again"
+  # Test: packages/operator/__tests__/integration/account-apps.test.ts › "an account's stored choice > reads back as saved: a list, no app, and every app again"
   Given a member's row in the Cloud Users section shows "2 apps"
   When the cloud operator ticks "All apps" in the member's "Edit apps" dialog and chooses "Save"
   Then admin-web shows "Updated <email>."
@@ -280,6 +284,9 @@ Scenario: [ACCESS-261] A cloud operator gives a limited member every app again
 @local @cloud
 Scenario: [ACCESS-262] A cloud operator invites a person who may use only the apps chosen in the add form
   # Intent: unclear
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "an account's apps > [ACCESS-262] are chosen for a new account in the add form"
+  # Test: apps/admin-web/__tests__/user-apps.test.ts › "creating an account with chosen apps > [ACCESS-262] saves them before the account joins a group"
+  # Coverage: partial. No test signs in as the invited person.
   # Note: ACCESS-180 states what the invited person receives.
   Given Photos, Planner and Probe are installed in the cloud
   When the cloud operator enters an email in the Cloud Users section's add form
@@ -661,6 +668,7 @@ Scenario: [ACCESS-226] A cloud operator who names an email no account has is tol
 @local @cloud
 Scenario: [ACCESS-276] A cloud operator sets and reads an account's apps from the terminal
   # Intent: confirmed
+  # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > [ACCESS-276] sets and reads an account's apps"
   Given Photos, Planner and Probe are installed in the cloud
   When the cloud operator runs "starkeep user apps lee@example.com --only photos,probe"
   Then the output says "Updated lee@example.com."
@@ -678,6 +686,8 @@ Scenario: [ACCESS-276] A cloud operator sets and reads an account's apps from th
 @local @cloud
 Scenario: [ACCESS-277] A cloud operator who names an app that is not installed in the cloud is told so, and nothing changes
   # Intent: confirmed
+  # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > [ACCESS-277] refuses an app that is not installed, and changes nothing"
+  # Test: packages/operator/__tests__/integration/account-apps.test.ts › "an account's stored choice > [ACCESS-277] refuses an app that is not installed, and changes nothing"
   Given no app called "notes" is installed in the cloud
   And lee@example.com may use all apps
   When the cloud operator runs "starkeep user apps lee@example.com --only photos,notes"
