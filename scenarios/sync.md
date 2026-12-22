@@ -801,6 +801,18 @@ Scenario: [SYNC-073] A member's new computer gets every document even when its f
   Then every document opens
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-473] A member's computer keeps syncing through a working day, sleep included, without a new sign-in
+  # Intent: confirmed
+  Given a local operator signed a member's computer in this morning
+  And the computer's clock is right
+  And the computer slept for two hours at noon
+  When the member adds a document on another device in the afternoon
+  Then Drive on the computer lists the document after the next sync
+  And nobody signed the computer in again
+```
+
 Behaviors owned elsewhere:
 
 - Signing a computer out and back in: ACCESS-068 and ACCESS-078 in [users-and-access.md](users-and-access.md).
