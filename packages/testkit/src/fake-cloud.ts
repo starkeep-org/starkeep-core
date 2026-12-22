@@ -45,6 +45,9 @@ import {
   UPGRADING_RETRY_AFTER_SECONDS,
   readSyncVersion,
   syncVersionRefusal,
+  APP_NOT_ALLOWED,
+  appNotAllowedMessage,
+  LOCAL_TABLES,
   type AnyRecord,
   type DeploymentSettings,
 } from "@starkeep/protocol-primitives";
@@ -200,6 +203,14 @@ export interface FakeCloud {
    * watermark and floor rows.
    */
   peakConcurrentExchanges(appId: string): number;
+  /**
+   * Limit the apps {@link FAKE_CLOUD_USER_ID}'s account may use, as a cloud
+   * operator does (STA-351). Every request for another app gets the real
+   * cloud's 403, `APP_NOT_ALLOWED`. Drive's channel stays open, except on the
+   * path of a refused app. `"all"`, the start value, lifts the limit. The real
+   * cloud keeps an answer for two minutes; this one obeys at once.
+   */
+  setAccountApps(apps: "all" | readonly string[]): void;
   /**
    * Register the per-app HMAC secret the cloud should verify against. Once set,
    * every `/apps/{appId}/*` request (except `/health`) must carry a valid
@@ -372,6 +383,9 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   // Per-app HMAC secrets. Empty by default (auth rubber-stamped); a test that
   // wants real signature checks registers the app's secret via setAppSecret.
   const appSecrets = new Map<string, string>();
+
+  // The apps the account may use; null for every app.
+  let accountApps: ReadonlySet<string> | null = null;
 
   const pool = createFakePool();
   pool.addUser(FAKE_CLOUD_ACCOUNT.email, FAKE_CLOUD_ACCOUNT.password, { sub: FAKE_CLOUD_USER_ID });
@@ -684,6 +698,22 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         sendJson(res, 401, { error: "Invalid signature" });
         return;
       }
+    }
+
+    // After the credential, as in the real cloud. The path names the app the
+    // credential belongs to, also when a browser asks for Drive's channel.
+    if (accountApps && pathAppId !== "starkeep-drive" && !accountApps.has(pathAppId)) {
+      const { sql, parameters } = sqliteCompiler
+        .selectFrom(LOCAL_TABLES.appRegistry)
+        .select("name")
+        .where("app_id", "=", pathAppId)
+        .compile();
+      const app = db.prepare(sql).get(...parameters) as { name: string } | undefined;
+      sendJson(res, 403, {
+        error: appNotAllowedMessage(app?.name ?? pathAppId),
+        code: APP_NOT_ALLOWED,
+      });
+      return;
     }
 
     if (rest === DEPLOYMENT_SETTINGS_ROUTE && req.method === "GET") {
@@ -1030,6 +1060,9 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     },
     publishNotice: (channelId, kind, origin) => publishNotice(channelId, kind, origin ?? null),
     ticketRequests,
+    setAccountApps: (apps) => {
+      accountApps = apps === "all" ? null : new Set(apps);
+    },
     setAppSecret: (appId, hmacSecret) => {
       appSecrets.set(appId, hmacSecret);
     },
