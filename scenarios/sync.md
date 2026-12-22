@@ -813,6 +813,57 @@ Scenario: [SYNC-473] A member's computer keeps syncing through a working day, sl
   And nobody signed the computer in again
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-470] A member's computer whose clock runs an hour behind keeps syncing all day
+  # Intent: confirmed
+  Given a member's computer is signed in and online
+  And the computer's clock runs an hour behind the cloud's clock
+  And the computer has synced for three hours
+  When the member adds a document on another device
+  Then Drive on the computer lists the document after the next sync
+  And the computer's sync showed no error during the three hours
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-471] A cloud operator finds a computer whose clock runs an hour ahead renewing its sign-in no more often than any other computer
+  # Intent: confirmed
+  Given a member's computer is signed in, online, and syncing
+  And the computer's clock runs an hour ahead of the cloud's clock
+  When the cloud operator counts the computer's sign-in renewals at the user pool for an hour
+  Then the computer renewed its sign-in about every thirteen minutes
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [SYNC-472] A member's computer keeps syncing when its wrong clock is set right
+  # Intent: confirmed
+  Given a member's computer is signed in and syncing
+  And the computer's clock runs an hour <direction>
+  When the computer sets its clock right
+  And the member adds a document on another device
+  Then Drive on the computer lists the document after the next sync
+
+  Examples:
+    | direction |
+    | ahead     |
+    | behind    |
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-474] A member's computer resumes syncing by itself within a few minutes when the cloud refuses its sign-in token as expired
+  # Intent: confirmed
+  # Note: A clock that goes back by less than the token's age is one cause: the computer then counts the token younger than it is.
+  Given a member's computer is signed in and syncing
+  And the computer's clock went back ten minutes
+  And the cloud refused the computer's next sync, because its sign-in token had expired
+  When the member adds a document on another device
+  Then the document reaches the computer within a few minutes
+  And nobody signed the computer in again or restarted its data server
+```
+
 Behaviors owned elsewhere:
 
 - Signing a computer out and back in: ACCESS-068 and ACCESS-078 in [users-and-access.md](users-and-access.md).
