@@ -114,7 +114,7 @@ A valid app signature no longer suffices. Every data call also needs the end use
 
 **Assessment: Adequate.** The residual risks are bounded:
 
-- **Replay within the window.** No nonce prevents reuse, so a captured request replays for up to five minutes. TLS makes capture hard, but the window is not zero. The same window applies to a mobile app's key signature (see T12).
+- **Replay within the window.** No nonce prevents reuse, so a captured request replays for up to five minutes. TLS makes capture hard, but the window is not zero. The same window applies to a mobile app's key signature (see T12). A phone or a browser copy whose clock is wrong signs with the time that the cloud's own refusal names over TLS, and the cloud still refuses every time outside the window.
 - **The secret is symmetric and has several copies.** The same secret lives in SSM, in the local data server's registry (`hmac_secret` in `data.db`) and in `~/.starkeep/app-creds/<appId>.json`. The app's Lambda reads the SSM copy at runtime. Anyone who reads any copy can sign as the app, though not as any person.
 - **No in-place rotation** (todo 13), and **a stale cache after a reinstall** (todo 7). The broker caches each secret for five minutes, so a quick reinstall leaves warm Lambdas accepting the old secret until the cache expires.
 

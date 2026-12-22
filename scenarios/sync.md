@@ -731,6 +731,8 @@ Scenario: [SYNC-072] A member in a private window uses an offline-ready app onli
 @cloud
 Scenario Outline: [SYNC-491] A member's offline-ready app keeps syncing in a browser on a computer whose clock is an hour off
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy › keeps syncing with a clock an hour off, ahead or behind, and never reads as signed out (SYNC-491)"
+  # Coverage: partial. The test moves the fake cloud's clock instead of the browser's, and shows the row in the fake cloud, not on another computer.
   Given a member is signed in to an offline-ready app in a browser and online
   And the browser's computer has a clock that runs an hour <direction>
   When the member changes a row in the app in the browser
@@ -810,6 +812,8 @@ Scenario: [SYNC-030] A member still receives every other file when one file fail
 @mobile @cloud
 Scenario Outline: [SYNC-490] A member's phone keeps syncing while its clock is an hour off
   # Intent: confirmed
+  # Test: packages/protocol-primitives/__tests__/mobile-signature.test.ts › "a phone whose clock is wrong › keeps syncing after one refused request, an hour ahead or behind (SYNC-490)"
+  # Coverage: partial. The test sends the phone's signed requests in simulated time. No test runs a phone app or shows a document on a phone.
   # Note: The phone app still needs a secure connection. A clock that is off by months can make the phone refuse the cloud's certificate, and then nothing syncs until the member sets the clock.
   Given a member's phone app is signed in and online
   And the phone's clock runs an hour <direction>
@@ -827,6 +831,8 @@ Scenario Outline: [SYNC-490] A member's phone keeps syncing while its clock is a
 @mobile @cloud
 Scenario: [SYNC-492] A member's phone keeps syncing when its wrong clock is set right while the app is open
   # Intent: confirmed
+  # Test: packages/protocol-primitives/__tests__/mobile-signature.test.ts › "a phone whose clock is wrong › keeps syncing when the clock is set right while the app runs, after one more refused request (SYNC-492)"
+  # Coverage: partial. The test sends the phone's signed requests in simulated time. No test runs a phone app or shows a document on a phone.
   Given a member's phone app is signed in and syncing
   And the phone's clock runs an hour behind
   When the member sets the phone's clock right and returns to the app
@@ -839,6 +845,8 @@ Scenario: [SYNC-492] A member's phone keeps syncing when its wrong clock is set 
 @mobile @cloud
 Scenario: [SYNC-493] A member whose phone syncs with a wrong clock sees no message about the clock
   # Intent: unclear
+  # Test: packages/protocol-primitives/__tests__/mobile-signature.test.ts › "a phone whose clock is wrong › keeps syncing after one refused request, an hour ahead or behind (SYNC-490)"
+  # Coverage: partial. The test shows that the app gets no error from its sync requests. No test opens a phone app's settings.
   # Note: Between two changes made without either device seeing the other, the device whose clock reads later wins, as SYNC-015 states.
   Given a member's phone app is signed in and online
   And the phone's clock runs an hour ahead
