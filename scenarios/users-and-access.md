@@ -22,6 +22,8 @@ An account can hold cloud operator rights, belong to the data group, or both. Cl
 @cloud
 Scenario: [ACCESS-001] A member whose account may use all apps uses every cloud app installed on the deployment
   # Intent: confirmed
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a member whose account an operator made outside admin-web uses the app (ACCESS-278)"
+  # Coverage: partial. The member uses Probe alone.
   Given a cloud operator installed Photos and Probe in the cloud
   And a member belongs to the data group only, and the member's account may use all apps
   When the member signs in to each app in a browser
@@ -292,7 +294,8 @@ Scenario: [ACCESS-262] A cloud operator invites a person who may use only the ap
 Scenario: [ACCESS-263] A member whom a cloud operator gave an app again uses it within fifteen minutes
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/account-apps.test.ts › "how long an answer lives > gives an app back once the two minutes of a refusal passed"
-  # Coverage: partial. The unit test asks again in one container. No test signs in to an app that a cloud operator gave back.
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > everything but the job works again once the operator gives the apps back (ACCESS-263, ACCESS-265, ACCESS-272, SHARED-240)"
+  # Coverage: partial. The cloud journey gives every app back, to a member who had none.
   Given a member's account may use Photos only
   And a cloud operator added Planner to the member's apps
   When the member signs in to Planner fifteen minutes later
@@ -303,6 +306,8 @@ Scenario: [ACCESS-263] A member whom a cloud operator gave an app again uses it 
 @cloud
 Scenario: [ACCESS-278] A member whose account a cloud operator created outside admin-web and the terminal uses every cloud app
   # Intent: unclear
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a member whose account an operator made outside admin-web uses the app (ACCESS-278)"
+  # Coverage: partial. The member uses Probe alone, and no test opens the Cloud Users section for the account.
   # Note: The account comes from the AWS console's Cognito pages, the recovery path that "Accounts and groups" in docs/data-roles-and-permissions.md names.
   Given a cloud operator created a member's account and gave it a data library in the AWS console, outside admin-web and the terminal
   When the member signs in to Photos and to Probe in a browser
@@ -829,6 +834,7 @@ Scenario: [ACCESS-264] A member who signs in to an app the account may not use s
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "an account that may not use the app > gets the refusal and no session, and may sign in with another account (ACCESS-264)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > refuses an account that may not use the app, and hands off nothing (ACCESS-264)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the member's sign-in shows the refusal and leaves no session (ACCESS-264)"
   # Coverage: partial. No test opens the member's other app after the refusal.
   # Note: The refusal is the same on the deployment's address and on an app's own address.
   Given a member's account may use Photos only
@@ -1014,7 +1020,8 @@ Scenario: [ACCESS-051] A visitor with an expired, forged, or wrong-pool token se
 Scenario: [ACCESS-265] A member using an app that a cloud operator removed from the member's apps loses its data within fifteen minutes and reads why
   # Intent: confirmed
   # Test: e2e/tests/probe-node-server.spec.ts › "shows the cloud's sentence and no photo once the member's account may not use Probe"
-  # Coverage: partial. The page is Probe's, and the test answers for the cloud. No test removes an app while its page is open in a browser, and Photos' own page has its tests in its repository.
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the open page shows the refusal and no photo after a reload (ACCESS-265)"
+  # Coverage: partial. The page is Probe's. Photos' own page has its tests in its repository.
   # Note: The app's pages still open, and the app shows the sentence that the cloud answers to its data requests. ACCESS-264 states what the member sees at the next sign-in.
   # Note: ACCESS-269 states what an offline-ready app keeps in the browser.
   Given a member has Photos open in a browser
@@ -1029,6 +1036,7 @@ Scenario: [ACCESS-265] A member using an app that a cloud operator removed from 
 Scenario: [ACCESS-266] An app developer gets a forbidden answer that names the missing app access for a member who may not use the app
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "an app that the member's account may not use > gets the same forbidden answer on every route, and nothing is read as the app (ACCESS-266)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the app's server, the computer, the token and the public link get no data (ACCESS-266, ACCESS-272, SHARED-240)"
   # Note: ACCESS-179 states the different answer for an account with no data library.
   Given a member signed in to an app developer's cloud app
   And a cloud operator then removed the app from the member's apps
@@ -2621,6 +2629,11 @@ Scenario Outline: [ACCESS-421] An app developer's device stops receiving notices
 @local @mobile @cloud
 Scenario Outline: [ACCESS-275] An app developer's device stops receiving notices on an app's channel within seventeen minutes after a cloud operator removes the app from the member's apps
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the apps that a computer's member may use > leaves out the channel of an app whose exchange it refuses"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > is refused once the member may not use the app, as the exchange is (ACCESS-275)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > is refused once the member may not use the app, as the exchange is (ACCESS-275)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the computer's open notice connection ends, and its next ticket leaves the app out (ACCESS-275)"
+  # Coverage: partial. No test holds the open connection of a phone app or a browser copy through a removal.
   # Note: A notice names the channel that changed and holds no content (ACCESS-418). ACCESS-421 states the limit for an app that the cloud no longer holds.
   Given a member's <device> holds a notice connection that names an app's channel
   And a cloud operator removed the app from the member's apps
@@ -3214,7 +3227,9 @@ Scenario: [ACCESS-272] A member's token for an app the member lost stops working
   # Intent: unclear
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/delegation-routes.test.ts › "the delegated branch, on real SQL > stops while the member may not use the app, and works again with the same token (ACCESS-272)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "an account that may not use every app > keeps a lost app's token on the connections page with its status and Revoke (ACCESS-272)"
-  # Coverage: partial. No test waits out the fifteen minutes in a cloud.
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the app's server, the computer, the token and the public link get no data (ACCESS-266, ACCESS-272, SHARED-240)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the job stops at its time, and the connections page says why (APP-DATA-180, ACCESS-272)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > everything but the job works again once the operator gives the apps back (ACCESS-263, ACCESS-265, ACCESS-272, SHARED-240)"
   Given a member created a token for Planner on the consent page
   And a cloud operator removed Planner from the member's apps
   When the member's outside program uses the token fifteen minutes later

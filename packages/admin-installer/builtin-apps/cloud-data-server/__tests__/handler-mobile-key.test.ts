@@ -632,6 +632,15 @@ describe("a phone app's notice ticket", () => {
     );
   }
 
+  it("is refused once the member may not use the app, as the exchange is (ACCESS-275)", async () => {
+    const { token, keyId, key } = await registered();
+    accountApps = () => onlyApps("planner");
+    __resetAccountAppsForTests();
+    const res = await ask(signed(token, keyId, key, TICKET));
+    expect(res.statusCode, res.body).toBe(403);
+    expect((JSON.parse(res.body) as { code: string }).code).toBe("APP_NOT_ALLOWED");
+  });
+
   it.each([["with compute"], ["as a mobile-only registration"]])(
     "names Drive's channel and the app's own channel of the member's library, for an app %s (ACCESS-412)",
     async () => {

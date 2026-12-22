@@ -1913,6 +1913,8 @@ Scenario: [CLOUD-SETUP-230] A cloud operator whose first update stopped before t
 @cloud
 Scenario: [CLOUD-SETUP-260] A member keeps every cloud app after the cloud operator's update adds app choices
   # Intent: confirmed
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the member keeps the session, the computer and the token from before the update (CLOUD-SETUP-260)"
+  # Coverage: partial. The member uses Probe alone. The test needs a stack that has Probe installed before the update, and skips on any other.
   Given a member used Photos and Probe in the cloud before the update that adds app choices
   When the cloud operator runs "starkeep update --platform" and the member opens Photos and Probe again
   Then each app shows the member's own data, with no new sign-in
