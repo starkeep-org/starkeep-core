@@ -1,5 +1,11 @@
 # @starkeep/storage-s3
 
+## 0.5.14
+
+### Patch Changes
+
+- @starkeep/storage-adapter@0.13.1
+
 ## 0.5.13
 
 ### Patch Changes

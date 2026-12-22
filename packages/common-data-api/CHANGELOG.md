@@ -2,6 +2,17 @@
 
 Published as `@starkeep/shared-space-api` up to 0.11.0.
 
+## 0.12.1
+
+### Patch Changes
+
+- Updated dependencies [e3ddae4]
+- Updated dependencies [7aceb38]
+- Updated dependencies [c0fefcb]
+  - @starkeep/protocol-primitives@0.17.0
+  - @starkeep/storage-adapter@0.13.1
+  - @starkeep/sync-engine@0.16.1
+
 ## 0.12.0
 
 ### Minor Changes
