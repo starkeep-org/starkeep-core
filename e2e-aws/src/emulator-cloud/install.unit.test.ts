@@ -103,6 +103,37 @@ describe("the emulator build's install, run on its own", () => {
     }
   });
 
+  it("refuses a folder whose run lock a stopped process left behind", () => {
+    const folder = join(dir, "other");
+    configuration(folder, "sktestother");
+    const stopped = spawnSync(process.execPath, ["-e", ""]);
+    writeFileSync(
+      join(folder, "run.lock"),
+      JSON.stringify({ pid: stopped.pid, checkout: PACKAGE_DIR, startedAt: "2026-12-22" }),
+    );
+
+    const child = run(folder);
+
+    expect(child.stderr).toContain(`No running preparation holds ${folder}.`);
+    expect(child.status).toBe(1);
+  });
+
+  it("refuses a folder whose configuration names no stack, also while a run holds it", () => {
+    const folder = join(dir, "state", "sktestunit");
+    const path = configuration(folder, "sktestunit");
+    const { stackPrefix: _named, ...unnamed } = JSON.parse(readFileSync(path, "utf-8"));
+    writeFileSync(path, JSON.stringify(unnamed));
+    writeFileSync(
+      join(folder, "run.lock"),
+      JSON.stringify({ pid: process.pid, checkout: PACKAGE_DIR, startedAt: "2026-12-22" }),
+    );
+
+    const child = run(folder);
+
+    expect(child.stderr).toContain(`${path} has no stackPrefix.`);
+    expect(child.status).not.toBe(0);
+  });
+
   it("goes on to the install for a test stack that a running preparation holds", () => {
     const folder = join(dir, "state", "sktestunit");
     configuration(folder, "sktestunit");
