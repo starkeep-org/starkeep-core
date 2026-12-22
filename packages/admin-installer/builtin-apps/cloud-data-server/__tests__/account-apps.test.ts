@@ -172,4 +172,27 @@ describe("a read that fails", () => {
     rows = [row(null)];
     expect(await ask()).toEqual(UNAVAILABLE);
   });
+
+  it("is no refusal for a caller that stopped waiting, and nothing keeps it", async () => {
+    vi.useFakeTimers();
+    const never = () => new Promise<DatabaseClient>(() => {});
+    const pending = refuseAccountApp("u1", "planner", never, { waitMs: 3_000 });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await pending).toEqual(UNAVAILABLE);
+    rows = [row(false)];
+    expect(await ask()).toEqual(REFUSED);
+  });
+
+  it("still refuses when only the app's name keeps a waiting caller", async () => {
+    vi.useFakeTimers();
+    rows = [row(false)];
+    let asked = 0;
+    const slowName = () => (++asked === 1 ? open() : new Promise<DatabaseClient>(() => {}));
+    const pending = refuseAccountApp("u1", "photos", slowName, { waitMs: 3_000 });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await pending).toMatchObject({
+      status: 403,
+      message: "This account cannot use photos on this cloud.",
+    });
+  });
 });
