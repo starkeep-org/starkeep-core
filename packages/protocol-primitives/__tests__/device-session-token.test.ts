@@ -186,6 +186,26 @@ describe("the token source", () => {
     expect(env.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a live token when the clock goes back an hour while the pool does not answer", async () => {
+    const env = setup();
+    await env.signIn();
+    const token = await env.tokens.current();
+    env.advance(5 * 60_000);
+    env.setAhead(-HOUR_MS);
+    env.refresh.mockRejectedValue(new TypeError("fetch failed"));
+
+    expect(await env.sync()).toBe(200);
+    expect(await env.tokens.current()).toBe(token);
+    // The renewal after the clock change was tried once, not once per request.
+    expect(env.refresh).toHaveBeenCalledTimes(2);
+
+    // The token's age restarted, so it ends at the cloud before it looks old.
+    env.advance(11 * 60_000);
+    env.refresh.mockRestore();
+    expect(await env.sync()).toBe(401);
+    expect(await env.sync()).toBe(200);
+  });
+
   it("shares one refresh between requests that arrive together", async () => {
     const env = setup();
     await env.signIn();

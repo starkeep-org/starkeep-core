@@ -132,7 +132,13 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
       // signed out or in again mid-refresh. A refusal does not change that:
       // one channel's says nothing about the others, such as when the cloud
       // lacks that channel's app.
-      const kept = { ...cached, refused: false };
+      // A clock that went back past the moment of asking leaves the age
+      // unknown, so the age restarts, and the cloud's refusal marks the end.
+      const kept = {
+        ...cached,
+        askedAtMs: Math.min(cached.askedAtMs, now()),
+        refused: false,
+      };
       const stored = await options.store.read();
       if (stored?.refreshToken === kept.refreshToken && hasLeft(kept, REFRESH_MARGIN_MS)) {
         cached = kept;
