@@ -27,7 +27,7 @@ export type { NonStandardAuthorizationList, NonStandardKeyDescription };
 
 /** One kind of device whose keys the cloud may accept, and what it must prove. */
 export interface PhoneProof {
-  /** A short name for logs. */
+  /** A short name that tells one proof from another. */
   readonly name: string;
   /** Whether this proof vouches for a chain that ends at `last`. */
   anchors(last: X509Certificate): boolean;
