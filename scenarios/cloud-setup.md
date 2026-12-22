@@ -1922,6 +1922,8 @@ Scenario: [CLOUD-SETUP-260] A member keeps every cloud app after the cloud opera
 @local @cloud
 Scenario: [CLOUD-SETUP-261] A cloud operator finds every existing account on all apps after the update that adds app choices
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/cloud-account-apps.test.ts › "the tables of each account's apps > come to an up-to-date cloud with no question, and limit no account"
+  # Coverage: partial. The test covers the stored choices. No test opens the Cloud Users section after an update.
   Given the deployment has a cloud operator's account and two members' accounts from before the update that adds app choices
   When the cloud operator runs "starkeep update --platform" and opens the Cloud Users section
   Then every account's row shows "All apps"
