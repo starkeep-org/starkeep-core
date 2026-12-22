@@ -4,7 +4,9 @@
  *
  * - **Admin** (`starkeep-admins`): manages users, cloud apps, settings and the
  *   deployment. Only admins can sign in to admin-web's cloud sections.
- * - **Data** (`starkeep-users`): has a library that syncs through the cloud.
+ * - **Common data** (`starkeep-users`): has a library that syncs through the
+ *   cloud. The box is the whole group: without it an account gets no cloud data,
+ *   whichever apps it may use.
  *
  * An admin may hold either or both.
  *
@@ -269,7 +271,7 @@ export function UsersSection() {
                   onChange={(e) => setNewData(e.target.checked)}
                   disabled={busy}
                 />
-                Data
+                Common data
               </label>
             </div>
             {cloudApps && (
@@ -355,10 +357,10 @@ export function UsersSection() {
                     type="checkbox"
                     checked={user.data}
                     disabled={busy}
-                    aria-label={`${user.email ?? user.username} has data`}
+                    aria-label={`${user.email ?? user.username} has common data`}
                     onChange={(e) => void setGroup(user, "starkeep-users", e.target.checked)}
                   />
-                  Data
+                  Common data
                 </label>
                 {cloudApps && user.apps && (
                   <>
