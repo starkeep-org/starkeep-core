@@ -21,7 +21,8 @@ import { startWebServer, CORE_FIXTURE_APPS_DIR } from "@starkeep/e2e";
 import { join } from "node:path";
 
 const PROBE_DIR = join(CORE_FIXTURE_APPS_DIR, "probe");
-const ASSET = "/_immutable/probe.5f3a9c21.js";
+/** The script's name carries a hash of its content. */
+const ASSET = /src="(\/_immutable\/probe\.[0-9a-f]{8}\.js)"/;
 const STATIC = "/_static/probe.css";
 
 let server: Awaited<ReturnType<typeof startWebServer>>;
@@ -52,9 +53,10 @@ test("serves the app shell at both spellings of the root", async ({ request }) =
 
 test("serves the immutable asset the shell references, cached forever", async ({ request }) => {
   const shell = await (await request.get(server.url)).text();
-  expect(shell).toContain(`src="${ASSET}"`);
+  const script = ASSET.exec(shell)?.[1];
+  expect(script).toBeTruthy();
 
-  const asset = await request.get(`${server.url}${ASSET}`);
+  const asset = await request.get(`${server.url}${script}`);
   expect(asset.status()).toBe(200);
   expect(asset.headers()["content-type"]).toContain("application/javascript");
   expect(asset.headers()["cache-control"]).toBe("public, max-age=31536000, immutable");
@@ -62,7 +64,9 @@ test("serves the immutable asset the shell references, cached forever", async ({
   // The platform's static responder answers it, so a revalidation costs a 304.
   const etag = asset.headers()["etag"];
   expect(etag).toBeTruthy();
-  const again = await request.get(`${server.url}${ASSET}`, { headers: { "if-none-match": etag! } });
+  const again = await request.get(`${server.url}${script}`, {
+    headers: { "if-none-match": etag! },
+  });
   expect(again.status()).toBe(304);
 });
 
@@ -131,4 +135,30 @@ test("refuses, before any route runs, what a web page on another site could send
     headers: { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" },
   });
   expect(link.status()).toBe(200);
+});
+
+// ACCESS-265 as the page shows it. The local data server limits no account, so
+// the test answers for the cloud.
+test("shows the cloud's sentence and no photo once the member's account may not use Probe", async ({
+  page,
+}) => {
+  let allowed = true;
+  await page.route("**/api/local-data/data/records**", (route) => {
+    if (route.request().url().includes("/file-url")) return route.fulfill({ status: 404 });
+    return allowed
+      ? route.fulfill({ json: { records: [{ id: "r1", original_filename: "beach.png" }] } })
+      : route.fulfill({
+          status: 403,
+          json: {
+            error: "This account cannot use Probe on this cloud.",
+            code: "APP_NOT_ALLOWED",
+          },
+        });
+  });
+  await page.goto(server.url);
+  await expect(page.getByAltText("beach.png")).toBeVisible();
+  allowed = false;
+  await page.reload();
+  await expect(page.getByRole("status")).toHaveText("This account cannot use Probe on this cloud.");
+  await expect(page.locator("#grid img")).toHaveCount(0);
 });

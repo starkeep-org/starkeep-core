@@ -8,6 +8,8 @@
  * platform.
  */
 
+import { createHash } from "node:crypto";
+
 /**
  * A content-hashed asset path, so the platform's `/apps/*\/_immutable/*`
  * CloudFront behavior has something immutable to cache. `_immutable` is the
@@ -15,7 +17,7 @@
  * is cacheable forever, which is what earns it CloudFront's `CachingOptimized`
  * behavior while the rest of an app gets `must-revalidate`.
  */
-export const ASSET_NAME = "probe.5f3a9c21.js";
+export const ASSET_NAME = `probe.${createHash("sha256").update(assetScript()).digest("hex").slice(0, 8)}.js`;
 
 /**
  * A stable-named asset, so the platform's `/apps/*\/_static/*` CloudFront
@@ -63,7 +65,18 @@ async function sha256Hex(buf) {
 // a reader that counted tiles mid-render saw none.
 async function render() {
   const res = await fetch(api + "/data/records?limit=200&include=metadata");
-  if (!res.ok) { statusEl.textContent = "Data server GET /data/records → " + res.status; return false; }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    // The cloud operator took Probe away from the member's account. The page
+    // stays open, so it says why and shows none of the member's photos.
+    if (body.code === "APP_NOT_ALLOWED") {
+      grid.replaceChildren();
+      statusEl.textContent = body.error;
+      return false;
+    }
+    statusEl.textContent = "Data server GET /data/records → " + res.status;
+    return false;
+  }
   const { records } = await res.json();
   const imgs = [];
   for (const r of records) {
