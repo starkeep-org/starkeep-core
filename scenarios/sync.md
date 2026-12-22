@@ -727,6 +727,22 @@ Scenario: [SYNC-072] A member in a private window uses an offline-ready app onli
   And the app does not open in that window once the network drops
 ```
 
+```gherkin
+@cloud
+Scenario Outline: [SYNC-491] A member's offline-ready app keeps syncing in a browser on a computer whose clock is an hour off
+  # Intent: confirmed
+  Given a member is signed in to an offline-ready app in a browser and online
+  And the browser's computer has a clock that runs an hour <direction>
+  When the member changes a row in the app in the browser
+  Then the app on the member's other computer shows the change after its next sync
+  And the app in the browser never asks the member to sign in again
+
+  Examples:
+    | direction |
+    | ahead     |
+    | behind    |
+```
+
 Behaviors owned elsewhere:
 
 - What an offline-ready app receives, and its offline storage states: APP-DEV-132 to APP-DEV-138 in [app-development.md](app-development.md).
@@ -788,6 +804,46 @@ Scenario: [SYNC-030] A member still receives every other file when one file fail
   When the member opens the documents in Drive on the second computer
   Then the other nine documents open
   And the tenth document opens after a later sync
+```
+
+```gherkin
+@mobile @cloud
+Scenario Outline: [SYNC-490] A member's phone keeps syncing while its clock is an hour off
+  # Intent: confirmed
+  # Note: The phone app still needs a secure connection. A clock that is off by months can make the phone refuse the cloud's certificate, and then nothing syncs until the member sets the clock.
+  Given a member's phone app is signed in and online
+  And the phone's clock runs an hour <direction>
+  When the member adds a document on a computer
+  Then the phone app shows the document after its next sync
+  And the phone app shows no sync error
+
+  Examples:
+    | direction |
+    | ahead     |
+    | behind    |
+```
+
+```gherkin
+@mobile @cloud
+Scenario: [SYNC-492] A member's phone keeps syncing when its wrong clock is set right while the app is open
+  # Intent: confirmed
+  Given a member's phone app is signed in and syncing
+  And the phone's clock runs an hour behind
+  When the member sets the phone's clock right and returns to the app
+  And the member adds a document on a computer
+  Then the phone app shows the document after its next sync
+  And the phone app shows no sync error
+```
+
+```gherkin
+@mobile @cloud
+Scenario: [SYNC-493] A member whose phone syncs with a wrong clock sees no message about the clock
+  # Intent: unclear
+  # Note: Between two changes made without either device seeing the other, the device whose clock reads later wins, as SYNC-015 states.
+  Given a member's phone app is signed in and online
+  And the phone's clock runs an hour ahead
+  When the member opens the phone app's settings after a sync
+  Then the settings show the sync as on a phone whose clock is right
 ```
 
 ```gherkin
