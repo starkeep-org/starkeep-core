@@ -39,7 +39,11 @@ export type MigrationStep =
    * column `key`, under DSQL's row limit per transaction, and needs `key`.
    */
   | { kind: "backfill"; table: string; set: string; where: string; key?: string }
-  /** A grant statement; the cloud only. */
+  /**
+   * A grant statement; the cloud only. `{installer}` and `{drive}` stand for
+   * the stack's installer role and Starkeep Drive's. The cloud skips a grant to
+   * Drive while Drive is not installed, and Drive's install repeats it.
+   */
   | { kind: "grant"; sql: string }
   /** Rename a table in place, or move it into `toSchema` (the cloud only). */
   | { kind: "renameTable"; from: string; to: string; toSchema?: string }
