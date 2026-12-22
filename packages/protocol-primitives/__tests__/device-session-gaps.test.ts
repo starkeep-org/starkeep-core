@@ -251,7 +251,7 @@ describe("the channel fetch with a Request object", () => {
       seen.push(new Request(input, init).headers);
       return new Response("{}");
     }) as unknown as typeof fetch;
-    const tokens: CloudTokenSource = { current: async () => "id-token" };
+    const tokens: CloudTokenSource = { current: async () => "id-token", refused: () => undefined };
     const channel = "https://cloud.example/apps/starkeep-drive";
     const wrapped = withUserToken(fetchImpl, channel, tokens);
 
@@ -275,7 +275,10 @@ describe("the channel fetch with a Request object", () => {
       return new Response("{}");
     }) as unknown as typeof fetch;
     const channel = "https://cloud.example/apps/starkeep-drive";
-    const wrapped = withUserToken(fetchImpl, channel, { current: async () => "id-token" });
+    const wrapped = withUserToken(fetchImpl, channel, {
+      current: async () => "id-token",
+      refused: () => undefined,
+    });
 
     await wrapped(
       new Request(`${channel}/data/types`, { headers: { "X-Starkeep-Trace": "from-request" } }),

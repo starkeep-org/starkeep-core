@@ -277,6 +277,118 @@ describe("a device whose clock is not the cloud's", () => {
     expect(await env.sync()).toBe(200);
     expect(env.refresh).toHaveBeenCalledTimes(2);
   });
+
+  it("sends a new token after the cloud refuses one that a clock set back made look young (SYNC-474)", async () => {
+    const env = setup();
+    await env.signIn();
+    expect(await env.sync()).toBe(200);
+    env.advance(12 * 60_000);
+    env.setAhead(-10 * 60_000);
+    env.advance(4 * 60_000);
+
+    expect(await env.sync()).toBe(401);
+    env.advance(30_000);
+
+    expect(await env.sync()).toBe(200);
+    expect(env.refresh).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a token the cloud refused", () => {
+  /** The channel's `fetch` against a cloud that answers 401 to every request. */
+  function refusingChannel(env: ReturnType<typeof setup>) {
+    const refuse = (async () => new Response("{}", { status: 401 })) as typeof fetch;
+    return withUserToken(refuse, CHANNEL, env.tokens);
+  }
+
+  it("causes one renewal a minute when the cloud refuses every token", async () => {
+    const env = setup();
+    await env.signIn();
+    const channel = refusingChannel(env);
+
+    // A request every five seconds, from second 0 to second 295.
+    for (let i = 0; i < 60; i++) {
+      expect((await channel(`${CHANNEL}/sync/exchange`)).status).toBe(401);
+      env.advance(5_000);
+    }
+
+    // The first token, and one after each refusal at seconds 0, 60, 120, 180 and 240.
+    expect(env.refresh).toHaveBeenCalledTimes(6);
+  });
+
+  it("causes one renewal when the cloud refuses several requests together", async () => {
+    const env = setup();
+    await env.signIn();
+    await env.tokens.current();
+    const channel = refusingChannel(env);
+
+    await Promise.all([1, 2, 3].map((i) => channel(`${CHANNEL}/sync/${i}`)));
+    await env.tokens.current();
+    await env.tokens.current();
+
+    expect(env.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves a newer token in the cache", async () => {
+    const env = setup();
+    await env.signIn();
+    const older = await env.tokens.current();
+    env.advance(14 * 60_000);
+    const newer = await env.tokens.current();
+
+    env.tokens.refused(older!);
+
+    expect(await env.tokens.current()).toBe(newer);
+    expect(env.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts a refusal again after the clock went back", async () => {
+    const env = setup();
+    await env.signIn();
+    env.tokens.refused((await env.tokens.current())!);
+    env.setAhead(-HOUR_MS);
+    const second = await env.tokens.current();
+
+    env.tokens.refused(second!);
+
+    expect(await env.tokens.current()).not.toBe(second);
+  });
+
+  it("yields no token after a sign-out, and asks the pool nothing", async () => {
+    const env = setup();
+    await env.signIn();
+    const token = await env.tokens.current();
+    await env.store.clear();
+
+    env.tokens.refused(token!);
+
+    expect(await env.tokens.current()).toBeNull();
+    expect(env.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the sign-in, which only the pool's own rejection ends", async () => {
+    const env = setup();
+    await env.signIn();
+
+    env.tokens.refused((await env.tokens.current())!);
+
+    expect(await env.store.read()).not.toBeNull();
+    env.refresh.mockRejectedValueOnce(new CognitoError("NotAuthorizedException", "revoked", 400));
+    expect(await env.tokens.current()).toBeNull();
+    expect(await env.store.read()).toBeNull();
+    expect(env.rejected).toEqual(["revoked"]);
+  });
+
+  it("stays in the cache when a URL outside the channel answers 401", async () => {
+    const env = setup();
+    await env.signIn();
+    const token = await env.tokens.current();
+
+    const res = await refusingChannel(env)("https://bucket.s3.amazonaws.com/common-data/x");
+
+    expect(res.status).toBe(401);
+    expect(await env.tokens.current()).toBe(token);
+  });
 });
 
 describe("the channel fetch", () => {

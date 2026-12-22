@@ -202,7 +202,10 @@ async function build(options: {
 }
 
 /** A signed-in test machine's token source. */
-const testTokens: CloudTokenSource = { current: async () => "id-token-test" };
+const testTokens: CloudTokenSource = {
+  current: async () => "id-token-test",
+  refused: () => undefined,
+};
 
 describe("a machine that is not signed in", () => {
   it("starts no channel, rather than a loop of refused requests", async () => {
@@ -488,7 +491,10 @@ describe("the credential on outbound sync", () => {
     // The device-token branch is chosen by the token arriving with no app
     // signature, so a signed-in machine must send none.
     const cap = await captureRequests();
-    const tokens: CloudTokenSource = { current: async () => "id-token-1" };
+    const tokens: CloudTokenSource = {
+      current: async () => "id-token-1",
+      refused: () => undefined,
+    };
     try {
       supervisor = await build({
         apps: [{ appId: "aaa-app" }],

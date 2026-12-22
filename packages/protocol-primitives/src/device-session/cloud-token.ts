@@ -28,7 +28,10 @@
  * token's life, and the device's clock alone gives the token's age, counted
  * from the moment the device asked for the token. The wall clock measures the
  * age because the wall clock counts the time a device sleeps. A negative age
- * means that the clock went back, and the device refreshes.
+ * means that the clock went back, and the device refreshes. A clock that goes
+ * back by less than the age makes the token look younger than it is, so
+ * {@link withUserToken} reports a token the cloud refused, and the next request
+ * refreshes.
  *
  * ## Signing out takes effect at once
  *
@@ -53,6 +56,13 @@ export const REFRESH_MARGIN_MS = 2 * 60_000;
 /** The longest an ID token lives, as the pool's device clients set it. */
 const ID_TOKEN_LONGEST_SECONDS = 15 * 60;
 
+/**
+ * At most one refusal in this time drops the cached token. The cloud also
+ * answers 401 for reasons that no new token cures, such as an app missing from
+ * the cloud, and those must not cause a refresh per request.
+ */
+const REFUSAL_INTERVAL_MS = 60_000;
+
 /** Thrown for a data-plane request when the device has no session to send. */
 export class SignedOutError extends Error {
   constructor() {
@@ -68,6 +78,12 @@ export interface CloudTokenSource {
    * that, as a notice ticket needs, whose life ends with the token's.
    */
   current(options?: { minRemainingMs?: number }): Promise<string | null>;
+  /**
+   * The cloud answered 401 to `token`. Drops the token when it is the cached
+   * one, so the next {@link current} refreshes. Touches neither the pool nor
+   * the stored session: a refusal by the cloud never ends a sign-in.
+   */
+  refused(token: string): void;
 }
 
 export interface CloudTokenSourceOptions {
@@ -96,6 +112,8 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
   const now = options.now ?? Date.now;
   let cached: Cached | null = null;
   let inFlight: Promise<string | null> | null = null;
+  /** When a refusal last dropped a token, by the device's clock. */
+  let droppedAtMs: number | null = null;
 
   async function refresh(retry = true): Promise<string | null> {
     const session = await loadStoredSession(options.store);
@@ -144,6 +162,18 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
       });
       return inFlight;
     },
+
+    refused(token) {
+      if (cached?.idToken !== token) return;
+      const at = now();
+      if (droppedAtMs !== null) {
+        const sinceMs = at - droppedAtMs;
+        // A negative time means that the clock went back, and counts as over.
+        if (sinceMs >= 0 && sinceMs < REFUSAL_INTERVAL_MS) return;
+      }
+      droppedAtMs = at;
+      cached = null;
+    },
   };
 }
 
@@ -154,6 +184,8 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
  * Only URLs under `channelUrl` get it. The same `fetch` also downloads from
  * presigned S3 and CloudFront URLs, and a bearer credential has no business in
  * a request to either.
+ *
+ * A 401 goes back to the caller unchanged, after the token source hears of it.
  */
 export function withUserToken(
   fetchImpl: typeof globalThis.fetch,
@@ -170,6 +202,8 @@ export function withUserToken(
     const headers = new Headers(input instanceof Request ? input.headers : undefined);
     new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
     headers.set(USER_TOKEN_HEADER, token);
-    return fetchImpl(input, { ...init, headers });
+    const response = await fetchImpl(input, { ...init, headers });
+    if (response.status === 401) tokens.refused(token);
+    return response;
   };
 }
