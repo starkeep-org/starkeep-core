@@ -18,6 +18,7 @@
  * hash the message itself and have the Keystore sign the digest, so a
  * megabyte body never crosses into the signing call.
  */
+import { createCloudClock } from "./cloud-clock.js";
 
 /** The attested key's id: SHA-256 of its SubjectPublicKeyInfo, hex. */
 export const MOBILE_KEY_ID_HEADER = "X-Starkeep-Key-Id";
@@ -65,6 +66,7 @@ export interface MobileRequestSigner {
   keyId(): Promise<string | null>;
   /** The DER signature, base64, over SHA-256 of `message`. */
   sign(message: Uint8Array): Promise<string>;
+  /** The phone's own clock. Defaults to `Date.now`. */
   readonly now?: () => number;
 }
 
@@ -101,6 +103,11 @@ async function bodyBytes(
  * URLs, and the key's signature has no business in a request to either. Apply
  * it inside {@link withUserToken}'s wrapper or outside it; the two touch
  * different headers.
+ *
+ * A phone whose clock is wrong signs with the cloud's time after the first
+ * refusal (see {@link createCloudClock}), so the wrapper may send a request
+ * twice. Inside {@link withUserToken}'s wrapper, the token wrapper never sees
+ * that refusal.
  */
 export function withMobileKeySignature(
   fetchImpl: typeof globalThis.fetch,
@@ -109,6 +116,7 @@ export function withMobileKeySignature(
 ): typeof globalThis.fetch {
   const base = channelUrl.replace(/\/+$/, "");
   const appId = decodeURIComponent(base.slice(base.lastIndexOf("/") + 1));
+  const clock = createCloudClock(signer.now);
   return async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (!url.startsWith(`${base}/`)) return fetchImpl(input, init);
@@ -120,15 +128,20 @@ export function withMobileKeySignature(
     // By slicing rather than `new URL(...).pathname`, which React Native's
     // URL does not implement on every version the phone runs.
     const subPath = url.slice(base.length).split(/[?#]/, 1)[0] || "/";
-    const ts = (signer.now ?? Date.now)();
-    const signature = await signer.sign(
-      mobileSignedMessage(appId, method, subPath, ts, await bodyBytes(input, init)),
-    );
+    const body = await bodyBytes(input, init);
     const headers = new Headers(input instanceof Request ? input.headers : undefined);
     new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
     headers.set(MOBILE_KEY_ID_HEADER, keyId);
-    headers.set(MOBILE_KEY_SIG_HEADER, signature);
-    headers.set(MOBILE_TS_HEADER, String(ts));
-    return fetchImpl(input, { ...init, headers });
+    return clock.send(url, async (ts) => {
+      const signature = await signer.sign(mobileSignedMessage(appId, method, subPath, ts, body));
+      const signed = new Headers(headers);
+      signed.set(MOBILE_KEY_SIG_HEADER, signature);
+      signed.set(MOBILE_TS_HEADER, String(ts));
+      // Sending a `Request` consumes its body, and a second try needs it again.
+      return fetchImpl(input instanceof Request ? input.clone() : input, {
+        ...init,
+        headers: signed,
+      });
+    });
   };
 }

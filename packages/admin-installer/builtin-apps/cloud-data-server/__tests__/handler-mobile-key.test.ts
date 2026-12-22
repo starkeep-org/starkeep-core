@@ -20,7 +20,7 @@ import {
 } from "@aws-sdk/client-ssm";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
 import { SecurityLevel } from "@peculiar/asn1-android";
-import { mobileSignedMessage } from "@starkeep/protocol-primitives";
+import { mobileSignedMessage, withMobileKeySignature } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { resetMobileKeyCaches } from "../src/mobile-keys.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
@@ -279,6 +279,55 @@ describe("a signed request", () => {
     );
     expect(res.statusCode).toBe(401);
     expect(errorOf(res)).toMatch(/signature/);
+  });
+
+  it("admits a phone an hour behind once its clock follows the refusal, and refuses the same request ten minutes later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      const { token, keyId, key } = await registered();
+      const channel = "https://cloud.example.com/apps/starkeep-drive";
+      const sent: Array<Record<string, string>> = [];
+      const statuses: number[] = [];
+      const answer = (headers: Record<string, string>) =>
+        handler(
+          event({
+            method: "POST",
+            path: "/apps/starkeep-drive/sync/exchange",
+            headers,
+            body: "{}",
+          }),
+          context,
+        );
+      const gateway = (async (_input: unknown, init?: RequestInit) => {
+        const headers = Object.fromEntries(new Headers(init?.headers));
+        sent.push(headers);
+        const res = await answer(headers);
+        statuses.push(res.statusCode);
+        // API Gateway dates every answer of the data server.
+        return new Response(res.body, {
+          status: res.statusCode,
+          headers: { Date: new Date().toUTCString() },
+        });
+      }) as typeof fetch;
+      const phone = withMobileKeySignature(gateway, channel, {
+        keyId: async () => keyId,
+        sign: async (message) => sign("sha256", message, key.privateKey).toString("base64"),
+        now: () => Date.now() - 60 * 60_000,
+      });
+      await phone(`${channel}/sync/exchange`, {
+        method: "POST",
+        headers: { "X-Starkeep-User-Token": token },
+        body: "{}",
+      });
+      // Past the gate: the exchange reached the database.
+      expect(statuses).toEqual([401, 500]);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      const replay = await answer(sent[1]!);
+      expect(replay.statusCode).toBe(401);
+      expect(errorOf(replay)).toBe("Stale or invalid signature timestamp");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refuses a stale timestamp", async () => {

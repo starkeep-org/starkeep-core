@@ -10,6 +10,7 @@ import {
   NoAttestedKeyError,
   mobileSignedMessage,
   withMobileKeySignature,
+  withUserToken,
 } from "../src/index.js";
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -100,5 +101,119 @@ describe("withMobileKeySignature", () => {
     await expect(
       wrapped(`${CHANNEL}/sync/exchange`, { method: "POST", body: "{}" }),
     ).rejects.toThrow(NoAttestedKeyError);
+  });
+});
+
+/**
+ * A phone and a cloud in simulated time. The cloud's clock is right, the
+ * phone's runs `phoneOffsetMs` away from it, and the cloud refuses a signed
+ * time more than five minutes from its own, as the cloud data server does.
+ */
+function phoneAndCloud(phoneOffsetMs: number) {
+  let time = Date.UTC(2026, 11, 22, 12);
+  const world = {
+    phoneOffsetMs,
+    answers: [] as number[],
+    requests: [] as Array<{ headers: Headers; body: string }>,
+    signed: [] as string[],
+    pass: (ms: number) => {
+      time += ms;
+    },
+    fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const signedAt = Number(request.headers.get(MOBILE_TS_HEADER));
+      const status = Math.abs(time - signedAt) > 5 * 60_000 ? 401 : 200;
+      world.requests.push({ headers: request.headers, body: await request.text() });
+      world.answers.push(status);
+      return new Response(status === 200 ? "{}" : '{"error":"Stale"}', {
+        status,
+        headers: { Date: new Date(time).toUTCString() },
+      });
+    }) as typeof fetch,
+    signer: {
+      keyId: async () => "k".repeat(64),
+      sign: async (message: Uint8Array) => {
+        world.signed.push(decode(message));
+        return `signature-${world.signed.length}`;
+      },
+      now: () => time + world.phoneOffsetMs,
+    },
+  };
+  return world;
+}
+
+const HOUR = 60 * 60_000;
+const EXCHANGE = { method: "POST", body: '{"a":1}' };
+
+describe("a phone whose clock is wrong", () => {
+  it("keeps syncing after one refused request, an hour ahead or behind (SYNC-490)", async () => {
+    for (const offset of [HOUR, -HOUR]) {
+      const world = phoneAndCloud(offset);
+      const send = withMobileKeySignature(world.fetchImpl, CHANNEL, world.signer);
+      const seen: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        seen.push((await send(`${CHANNEL}/sync/exchange`, EXCHANGE)).status);
+        world.pass(10 * 60_000);
+      }
+      // SYNC-493: the app sees the accepted answers alone, so no error reaches a screen.
+      expect(seen, `offset ${offset}`).toEqual([200, 200, 200]);
+      expect(world.answers, `offset ${offset}`).toEqual([401, 200, 200, 200]);
+    }
+  });
+
+  it("keeps syncing when the clock is set right while the app runs, after one more refused request (SYNC-492)", async () => {
+    const world = phoneAndCloud(-HOUR);
+    const send = withMobileKeySignature(world.fetchImpl, CHANNEL, world.signer);
+    expect((await send(`${CHANNEL}/sync/exchange`, EXCHANGE)).status).toBe(200);
+    world.phoneOffsetMs = 0;
+    world.answers.length = 0;
+    for (let i = 0; i < 3; i++) {
+      expect((await send(`${CHANNEL}/sync/exchange`, EXCHANGE)).status).toBe(200);
+      world.pass(60_000);
+    }
+    expect(world.answers).toEqual([401, 200, 200, 200]);
+  });
+
+  it("sends the refused request again unchanged but for its time and signature", async () => {
+    const world = phoneAndCloud(HOUR);
+    const send = withMobileKeySignature(world.fetchImpl, CHANNEL, world.signer);
+    const headers = {
+      "Content-Type": "application/json",
+      "Starkeep-Sync-Version": "3",
+      "X-Starkeep-User-Token": "t",
+    };
+    await send(`${CHANNEL}/sync/exchange`, { ...EXCHANGE, headers });
+    await send(new Request(`${CHANNEL}/sync/exchange`, { ...EXCHANGE, headers }));
+    // The offset holds after the first call, so a fresh wrapper shows the
+    // second try of a `Request`, whose body one send consumes.
+    const fresh = withMobileKeySignature(world.fetchImpl, CHANNEL, world.signer);
+    await fresh(new Request(`${CHANNEL}/sync/exchange`, { ...EXCHANGE, headers }));
+    expect(world.answers).toEqual([401, 200, 200, 401, 200]);
+    for (const request of world.requests) {
+      expect(request.body).toBe(EXCHANGE.body);
+      for (const [name, value] of Object.entries(headers)) {
+        expect(request.headers.get(name), name).toBe(value);
+      }
+    }
+    const [refused, accepted] = world.requests;
+    for (const name of [MOBILE_TS_HEADER, MOBILE_KEY_SIG_HEADER]) {
+      expect(accepted!.headers.get(name), name).not.toBe(refused!.headers.get(name));
+    }
+    expect(world.signed[1]).toBe(
+      `starkeep-drive:POST:/sync/exchange:${accepted!.headers.get(MOBILE_TS_HEADER)}:{"a":1}`,
+    );
+  });
+
+  it("renews no user token for the refused request", async () => {
+    const world = phoneAndCloud(HOUR);
+    let asked = 0;
+    const send = withUserToken(
+      withMobileKeySignature(world.fetchImpl, CHANNEL, world.signer),
+      CHANNEL,
+      { current: async () => `token-${++asked}` },
+    );
+    expect((await send(`${CHANNEL}/sync/exchange`, EXCHANGE)).status).toBe(200);
+    expect(world.answers).toEqual([401, 200]);
+    expect(asked).toBe(1);
   });
 });
