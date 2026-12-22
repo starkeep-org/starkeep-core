@@ -34,11 +34,11 @@ import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import { answerFromReplica, writes, type OfflineAnswer, type OfflineRequest } from "./handler.js";
 import {
   deleteKey,
-  exchangeHeaders,
   loadOrCreateKey,
   REGISTER_TIMEOUT_MS,
   registerKey,
   saveKeyId,
+  withBrowserKeySignature,
   type StoredBrowserKey,
 } from "./key.js";
 import {
@@ -46,7 +46,9 @@ import {
   DRIVE_CHANNEL_ID,
   NoticeConnection,
   PUSH_TICKET_ROUTE,
+  createCloudClock,
   parseAppAccess,
+  type CloudClock,
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
 import { markWiped, type SyncUpstream } from "./store.js";
@@ -136,6 +138,8 @@ interface Open {
   appId: string;
   userId: string;
   key: StoredBrowserKey;
+  /** The time the copy signs with, shared by both channels and the ticket route. */
+  clock: CloudClock;
   sessionBase: string;
   /** The origin the copy syncs with, which also answers the ticket route. */
   origin: string;
@@ -229,6 +233,18 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
   // The first round registers the key, so a copy opens with no network.
   const key = await loadOrCreateKey(cmd.appId, cmd.userId);
   const access = parseAppAccess(cmd.access);
+  const clock = createCloudClock();
+  const exchangeFetch: typeof fetch = async (input, init) => {
+    const signal = AbortSignal.timeout(exchangeTimeoutMs);
+    try {
+      return await fetch(input, { ...init, signal });
+    } catch (err) {
+      // Each engine rejects a fetch its signal ended with its own error,
+      // and WebKit's is no TimeoutError, so the timeout names itself.
+      if (!signal.aborted) throw err;
+      throw new DOMException("The cloud did not answer the exchange in time.", "TimeoutError");
+    }
+  };
   const node = await createBrowserNode({
     driver,
     path,
@@ -236,26 +252,20 @@ async function openNode(cmd: Extract<WorkerCommand, { type: "open" }>): Promise<
     declaration: cmd.declaration,
     userId: cmd.userId,
     cloudOrigin: cmd.upstream.origin,
-    fetch: async (input, init) => {
-      const signal = AbortSignal.timeout(exchangeTimeoutMs);
-      try {
-        return await fetch(input, { ...init, signal });
-      } catch (err) {
-        // Each engine rejects a fetch its signal ended with its own error,
-        // and WebKit's is no TimeoutError, so the timeout names itself.
-        if (!signal.aborted) throw err;
-        throw new DOMException("The cloud did not answer the exchange in time.", "TimeoutError");
-      }
-    },
+    channelFetch: (channel) =>
+      withBrowserKeySignature(
+        exchangeFetch,
+        { key, appId: cmd.appId, channel, path: "/sync/exchange" },
+        clock,
+      ),
     ...(access ? { access } : {}),
-    sign: (channel, signedPath, body) =>
-      exchangeHeaders({ key, channel, appId: cmd.appId, path: signedPath, body }),
   });
   open = {
     node,
     appId: cmd.appId,
     userId: cmd.userId,
     key,
+    clock,
     sessionBase: cmd.upstream.sessionBase,
     origin: cmd.upstream.origin,
     remove,
@@ -365,16 +375,15 @@ async function requestTicket(
       throw new Error(`the copy's key is not registered: ${registered}`);
   }
   const body = JSON.stringify({ channels });
-  const headers = await exchangeHeaders({
-    key: current.key,
-    channel: current.appId,
-    appId: current.appId,
-    path: PUSH_TICKET_ROUTE,
-    body,
-  });
-  const res = await fetch(`${current.origin}/apps/${current.appId}${PUSH_TICKET_ROUTE}`, {
+  const { key, appId, clock } = current;
+  const signedFetch = withBrowserKeySignature(
+    fetch,
+    { key, appId, channel: appId, path: PUSH_TICKET_ROUTE },
+    clock,
+  );
+  const res = await signedFetch(`${current.origin}/apps/${appId}${PUSH_TICKET_ROUTE}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
+    headers: { "Content-Type": "application/json" },
     body,
     signal: AbortSignal.timeout(exchangeTimeoutMs),
   });

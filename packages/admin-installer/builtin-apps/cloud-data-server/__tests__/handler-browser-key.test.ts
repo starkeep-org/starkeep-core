@@ -14,7 +14,11 @@ import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand, ParameterNotFound } from "@aws-sdk/client-ssm";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
 import { signRequest } from "@starkeep/app-client";
-import { BROWSER_KEY_IDLE_LIFETIME_MS, mobileSignedMessage } from "@starkeep/protocol-primitives";
+import {
+  BROWSER_KEY_IDLE_LIFETIME_MS,
+  createCloudClock,
+  mobileSignedMessage,
+} from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { installUserTokenFixture, mintTestUserToken, TEST_USER_ID } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
@@ -418,6 +422,34 @@ describe("a browser's signed exchange", () => {
   it("forbids a channel header that names any app but Drive (ACCESS-242)", async () => {
     const { token, key } = await registered();
     expect((await exchange(key, token, { channel: "dice" })).statusCode).toBe(403);
+  });
+
+  it("admits a browser an hour behind once its clock follows the refusal, and refuses the same request ten minutes later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      const { token, key } = await registered();
+      const clock = createCloudClock(() => Date.now() - 60 * 60_000);
+      const signedTimes: number[] = [];
+      const statuses: number[] = [];
+      await clock.send("https://photos.cloud.example.com/apps/photos/sync/exchange", async (ts) => {
+        signedTimes.push(ts);
+        const res = await exchange(key, token, { ts });
+        statuses.push(res.statusCode);
+        // API Gateway dates every answer of the data server.
+        return new Response(res.body, {
+          status: res.statusCode,
+          headers: { Date: new Date().toUTCString() },
+        });
+      });
+      // Past the gate: the exchange reached the database.
+      expect(statuses).toEqual([401, 500]);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      const replay = await exchange(key, token, { ts: signedTimes[1]! });
+      expect(replay.statusCode).toBe(401);
+      expect(errorOf(replay)).toBe("Stale or invalid signature timestamp");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refuses a stale timestamp and a body the key did not sign", async () => {

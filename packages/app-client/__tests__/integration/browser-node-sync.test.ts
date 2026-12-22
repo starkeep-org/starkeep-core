@@ -44,7 +44,6 @@ afterEach(async () => {
 });
 
 async function browser(): Promise<BrowserNode> {
-  const signed: string[] = [];
   const n = await createBrowserNode({
     driver: nodeSqliteDriver,
     path: ":memory:",
@@ -52,9 +51,10 @@ async function browser(): Promise<BrowserNode> {
     declaration: declaration as never,
     userId: "user-1",
     cloudOrigin: cloud.url,
-    sign: async (channel) => {
-      signed.push(channel);
-      return channel === "dice" ? {} : { "X-Starkeep-Sync-Channel": channel };
+    channelFetch: (channel) => (input, init) => {
+      const headers = new Headers(init?.headers);
+      if (channel !== "dice") headers.set("X-Starkeep-Sync-Channel", channel);
+      return fetch(input, { ...init, headers });
     },
   });
   nodes.push(n);

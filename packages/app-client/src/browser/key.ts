@@ -17,6 +17,7 @@ import {
   MOBILE_TS_HEADER,
   SYNC_CHANNEL_HEADER,
   mobileSignedMessage,
+  type CloudClock,
 } from "@starkeep/protocol-primitives";
 import { slot, withStore } from "./store.js";
 
@@ -128,36 +129,68 @@ export async function registerKey(
   return { status: "registered", keyId: body.keyId };
 }
 
-/**
- * The headers that sign one exchange on `channel`: the app's own id, or
- * Drive's, which also names the channel.
- */
-export async function exchangeHeaders(args: {
+/** One route the copy signs requests for, and what it signs them with. */
+export interface BrowserKeySigning {
   key: StoredBrowserKey;
-  channel: string;
   appId: string;
+  /** The app's own id, or Drive's. */
+  channel: string;
+  /** The route below `/apps/<appId>`, such as `/sync/exchange`. */
   path: string;
-  body: string;
-  now?: () => number;
-}): Promise<Record<string, string>> {
-  if (!args.key.keyId) throw new Error("the browser key is not registered");
-  const ts = (args.now ?? Date.now)();
+}
+
+/**
+ * The headers that sign one POST on a channel at `signedAtMs`. Drive's
+ * channel also gets a header that names it.
+ */
+export async function signingHeaders(
+  { key, appId, channel, path }: BrowserKeySigning,
+  body: string,
+  signedAtMs: number,
+): Promise<Record<string, string>> {
+  if (!key.keyId) throw new Error("the browser key is not registered");
   const message = mobileSignedMessage(
-    args.channel,
+    channel,
     "POST",
-    args.path,
-    ts,
-    new TextEncoder().encode(args.body),
+    path,
+    signedAtMs,
+    new TextEncoder().encode(body),
   );
   const signature = await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" },
-    args.key.privateKey,
+    key.privateKey,
     message as Uint8Array<ArrayBuffer>,
   );
   return {
-    [BROWSER_KEY_ID_HEADER]: args.key.keyId,
-    [MOBILE_TS_HEADER]: String(ts),
+    [BROWSER_KEY_ID_HEADER]: key.keyId,
+    [MOBILE_TS_HEADER]: String(signedAtMs),
     [MOBILE_KEY_SIG_HEADER]: base64(signature),
-    ...(args.channel !== args.appId ? { [SYNC_CHANNEL_HEADER]: args.channel } : {}),
+    ...(channel !== appId ? { [SYNC_CHANNEL_HEADER]: channel } : {}),
+  };
+}
+
+/**
+ * Wrap `fetch` so every POST to the route carries the browser key's signature.
+ *
+ * The copy's `clock` gives the signed time. When the browser's clock is wrong,
+ * the cloud refuses the first request, and the wrapper sends it once more with
+ * the cloud's time (see `createCloudClock`). The routes share one clock, so
+ * one refusal corrects them all.
+ */
+export function withBrowserKeySignature(
+  fetchImpl: typeof globalThis.fetch,
+  signing: BrowserKeySigning,
+  clock: CloudClock,
+): typeof globalThis.fetch {
+  return async (input, init) => {
+    const body = init?.body;
+    if (typeof body !== "string") throw new Error("the browser key signs a string body only");
+    const url = input instanceof Request ? input.url : String(input);
+    return clock.send(url, async (signedAtMs) => {
+      const headers = new Headers(init?.headers);
+      const signed = await signingHeaders(signing, body, signedAtMs);
+      for (const [name, value] of Object.entries(signed)) headers.set(name, value);
+      return fetchImpl(url, { ...init, headers });
+    });
   };
 }

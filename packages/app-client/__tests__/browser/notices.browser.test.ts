@@ -96,10 +96,12 @@ async function seeded(): Promise<string> {
 }
 
 /** What the stand-in cloud saw since `since`: exchanges, key registrations and ticket requests. */
-async function seen(since: number): Promise<Array<{ path: string; channel: string | null }>> {
+async function seen(
+  since: number,
+): Promise<Array<{ path: string; channel: string | null; answer: number | string }>> {
   const res = await fetch("/__stand-in-cloud/exchanges");
   const body = (await res.json()) as {
-    seen: Array<{ at: number; path: string; channel: string | null }>;
+    seen: Array<{ at: number; path: string; channel: string | null; answer: number | string }>;
   };
   return body.seen.filter((e) => e.at >= since);
 }
@@ -141,6 +143,7 @@ afterEach(async () => {
     }
   }
   await push(false);
+  await post("clock-offset", { ms: 0 });
   tabVisible(true);
 });
 
@@ -269,6 +272,17 @@ describe("an offline copy with change notices", () => {
     }
     const registrations = (await seen(since)).filter((e) => e.path.endsWith("/browser-key"));
     expect(registrations).toHaveLength(1);
+  });
+});
+
+describe("an offline copy in a browser whose clock is an hour off", () => {
+  it("gets its notice ticket", async () => {
+    await post("clock-offset", { ms: 60 * 60_000 });
+    const since = Date.now();
+    await client(600_000);
+    await until(async () =>
+      (await seen(since)).some((e) => e.path.endsWith("/push/ticket") && e.answer === 200),
+    );
   });
 });
 

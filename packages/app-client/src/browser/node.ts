@@ -78,13 +78,6 @@ const ELIDE_EVERY_FILE = {
   decide: () => ({ decision: "elide" as const, reason: "above-ceiling" as const }),
 };
 
-/** Signs one exchange on a channel: the app's own id, or Drive's. */
-export type ExchangeSigner = (
-  channel: string,
-  path: string,
-  body: string,
-) => Promise<Record<string, string>>;
-
 export interface BrowserNodeOptions {
   driver: SqliteDriver;
   /** The replica's file in the pool. */
@@ -102,8 +95,11 @@ export interface BrowserNodeOptions {
    * Omitted, the node keeps the copy and runs no engine.
    */
   cloudOrigin?: string;
-  sign?: ExchangeSigner;
-  fetch?: typeof globalThis.fetch;
+  /**
+   * The `fetch` that signs and sends a channel's exchanges: the app's own
+   * id, or Drive's. Omitted, both channels send unsigned.
+   */
+  channelFetch?: (channel: string) => typeof globalThis.fetch;
   /**
    * The app's installed grants and label keys, as the session probe answered
    * them. The replica keeps the last one it learned; with none learned, the
@@ -164,13 +160,7 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   const transport = (channel: string) =>
     createHttpSyncTransport({
       baseUrl: `${o.cloudOrigin}/apps/${o.appId}`,
-      ...(o.fetch ? { fetch: o.fetch } : {}),
-      ...(o.sign
-        ? {
-            signRequest: (_method: string, path: string, body: string) =>
-              o.sign!(channel, path, body),
-          }
-        : {}),
+      ...(o.channelFetch ? { fetch: o.channelFetch(channel) } : {}),
     });
 
   const appEngine = o.cloudOrigin

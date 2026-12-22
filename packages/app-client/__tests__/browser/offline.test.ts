@@ -117,6 +117,11 @@ async function cloudSyncVersion(version: number): Promise<void> {
   });
 }
 
+/** Run the cloud's clock `ms` away from the browser's, as when the browser's is off by as much. */
+async function cloudClockOffset(ms: number): Promise<void> {
+  await fetch("/__stand-in-cloud/clock-offset", { method: "POST", body: JSON.stringify({ ms }) });
+}
+
 async function signedIn(value: boolean): Promise<void> {
   await fetch("/__stand-in-cloud/signed-in", {
     method: "POST",
@@ -206,6 +211,7 @@ afterEach(async () => {
   note("test", "ended; clean-up starts");
   await holdExchanges(0);
   await holdKeys(0);
+  await cloudClockOffset(0);
   await refuseLabels(false);
   await installedAccess(DICE_INSTALLED_ACCESS);
   await signedIn(true);
@@ -625,6 +631,28 @@ describe("the offline copy", () => {
     const again = await client();
     await until(() => again.status === "offline-ready");
     await until(async () => (await ids(again)).includes("synced"));
+  });
+
+  it("keeps syncing with a clock an hour off, ahead or behind, and never reads as signed out (SYNC-491)", async () => {
+    for (const cloudAheadMs of [-60 * 60_000, 60 * 60_000]) {
+      await cloudClockOffset(cloudAheadMs);
+      const c = await client();
+      const statuses = new Set<string>([c.status]);
+      c.onChange(() => statuses.add(c.status));
+      await until(() => c.status !== "online-only");
+      const name = cloudAheadMs < 0 ? "ahead" : "behind";
+      await insert(c, name, 1);
+      expect(await c.sync()).toBe("complete");
+      // A round under way when the write landed sends it in the next one.
+      await until(() => c.pendingChanges() === 0);
+      const rows = (await (await fetch("/__stand-in-cloud/rows")).json()) as { ids: string[] };
+      expect(rows.ids).toContain(id(name));
+      expect(c.status).toBe("offline-ready");
+      expect([...statuses]).not.toContain("signed-out");
+      await c.signOut({ discardPending: true });
+      c.close();
+      open.splice(open.indexOf(c), 1);
+    }
   });
 
   it("reports whether the browser agreed to keep the copy (APP-DEV-135)", async () => {

@@ -177,6 +177,17 @@ export default async function setup() {
       });
       return;
     }
+    // The cloud's clock, away from the browser's, as when the browser's is off.
+    if (url.pathname === "/__stand-in-cloud/clock-offset" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const { ms } = JSON.parse(body) as { ms: number };
+        cloud.setClockOffset(ms);
+        json(200, { ms });
+      });
+      return;
+    }
     if (url.pathname === "/__stand-in-cloud/refuse-exchanges" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => (body += c));
