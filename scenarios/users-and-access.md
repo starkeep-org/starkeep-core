@@ -1891,7 +1891,8 @@ Scenario: [ACCESS-083] A member cannot change the platform's own files with a co
 Scenario: [ACCESS-267] A member's computer keeps an app's changes while the member may not use the app, and syncs them once the app is back
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "a device whose member may not use every app > syncs the member's files and each allowed app, and no other app"
-  # Coverage: partial. The unit test covers the cloud's answers. No test keeps a computer's change through a removal and brings it to another computer.
+  # Test: apps/local-data-server/__tests__/integration/app-not-allowed.test.ts › "a computer whose member may not use every app > [ACCESS-267] keeps the refused app's changes, syncs the rest, and delivers them once the app is back"
+  # Coverage: partial. The tests run with short waits. No test proves the fifteen minutes.
   Given a member's computer is signed in and syncs Planner's tasks and the member's photos
   And a cloud operator removed Planner from the member's apps
   When the member adds a task in Planner on the computer fifteen minutes later
@@ -1907,7 +1908,7 @@ Scenario: [ACCESS-267] A member's computer keeps an app's changes while the memb
 Scenario: [ACCESS-279] A member who may use only Photos keeps syncing every file of the library on a computer
   # Intent: unclear
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "a device whose member may not use every app > syncs the member's files with no apps at all, and with no check"
-  # Coverage: partial. The unit test covers the cloud's answers. No test brings the document to a second computer.
+  # Test: apps/local-data-server/__tests__/integration/app-not-allowed.test.ts › "a computer whose member may not use every app > [ACCESS-279] keeps syncing a file of a type that none of the member's apps handles"
   Given a member's account may use Photos only
   And the member's computer is signed in and syncs the member's library
   When the member adds a document to the library on the computer
@@ -2592,7 +2593,8 @@ Scenario Outline: [ACCESS-275] An app developer's device stops receiving notices
 Scenario: [ACCESS-269] A member's browser keeps changes an offline-ready app made while the member may not use the app, and syncs them once the app is back
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser whose member may not use the app > is refused on both channels before any read, and syncs with the same key once the app is back"
-  # Coverage: partial. The unit test covers the cloud's answers. No test keeps a browser copy's change through a removal.
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > keeps an offline change while the account may not use the app, and sends it once the app is back, with no call from the app (ACCESS-269)"
+  # Coverage: partial. The tests run with short waits, and follow the task to the cloud. No test proves the fifteen minutes or reads the task on a computer.
   Given a member uses an offline-ready Planner in a browser
   And the browser went offline, and the member added a task there
   And a cloud operator removed Planner from the member's apps before the browser came back online

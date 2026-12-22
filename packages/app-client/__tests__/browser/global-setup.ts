@@ -186,6 +186,17 @@ export default async function setup() {
       });
       return;
     }
+    // The apps the member's account may use, as a cloud operator limits them (STA-351).
+    if (url.pathname === "/__stand-in-cloud/account-apps" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const { apps } = JSON.parse(body) as { apps: "all" | string[] };
+        cloud.setAccountApps(apps);
+        json(200, { apps });
+      });
+      return;
+    }
     if (url.pathname === "/__stand-in-cloud/refuse-labels" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => (body += c));
