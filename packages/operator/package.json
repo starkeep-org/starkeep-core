@@ -5,6 +5,7 @@
   "type": "module",
   "description": "What admin-web and the starkeep CLI share: local daemons, detached runs, config, app discovery and the admin session.",
   "exports": {
+    "./account-apps": "./src/account-apps.ts",
     "./admin-session": "./src/admin-session.ts",
     "./app-ports": "./src/app-ports.ts",
     "./apps": "./src/apps.ts",
@@ -35,7 +36,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
-    "test": "vitest run --project unit"
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration"
   },
   "dependencies": {
     "@aws-sdk/client-cloudformation": "^3.645.0",
