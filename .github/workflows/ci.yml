@@ -279,9 +279,10 @@ jobs:
       # The postinstall script builds every package, and the cloud data server's
       # build needs `zip`, which the image lacks. Build only what the browser
       # suites use: the testkit and the packages it depends on, which include
-      # storage-sqlite and app-client.
+      # storage-sqlite and app-client, and admin-manifest, a peer dependency,
+      # which the filter leaves out.
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm turbo run build --filter='@starkeep/testkit...'
+      - run: pnpm turbo run build --filter='@starkeep/testkit...' --filter=@starkeep/admin-manifest
       # `--only` skips the build tasks, which would build every package.
       - run: pnpm turbo run test:browser --only
         env:
