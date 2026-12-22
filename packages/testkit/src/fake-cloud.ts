@@ -226,6 +226,13 @@ export interface FakeCloud {
    * landed file does. `origin` names the node whose exchange made the change.
    */
   publishNotice(channelId: string, kind: "rows" | "bytes", origin?: string | null): Promise<void>;
+  /**
+   * Run the cloud's own clock `offsetMs` away from this process's, as a device
+   * whose clock is off sees it. The offset moves the `Date` header of every
+   * answer, the check of a signed time, a ticket's times and the cloud's own
+   * stamps. `0` returns the cloud to the process's time.
+   */
+  setClockOffset(offsetMs: number): void;
   /** Every ticket request, as the channel list it asked for. */
   ticketRequests: string[][];
   /**
@@ -303,7 +310,10 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   const objectStorage = new FsObjectStorageAdapter({ basePath: join(dir, "objects") });
   await objectStorage.init();
 
-  const clock = createHLCClock({ nodeId: `fake-cloud-${port}`, wallClockFunction: Date.now });
+  let clockOffsetMs = 0;
+  /** The cloud's own time; see {@link FakeCloud.setClockOffset}. */
+  const now = () => Date.now() + clockOffsetMs;
+  const clock = createHLCClock({ nodeId: `fake-cloud-${port}`, wallClockFunction: now });
   // The deployment's settings, as the SSM parameter would hold them. The cloud
   // always knows the value: the document, or the defaults. See
   // `createLibrarySettings` in sync-engine.
@@ -376,6 +386,10 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   const pool = createFakePool();
   pool.addUser(FAKE_CLOUD_ACCOUNT.email, FAKE_CLOUD_ACCOUNT.password, { sub: FAKE_CLOUD_USER_ID });
 
+  function inSigningWindow(tsMs: number): boolean {
+    return Number.isFinite(tsMs) && Math.abs(now() - tsMs) <= APP_SIG_MAX_SKEW_MS;
+  }
+
   /**
    * Mirror of the real cloud verifier (cloud-data-server/api-handler.ts →
    * validateAppHmac): recompute the HMAC over
@@ -396,9 +410,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     const ts = headers["x-starkeep-app-ts"];
     if (typeof sig !== "string" || typeof ts !== "string") return false;
     const tsMs = Number(ts);
-    if (!Number.isFinite(tsMs) || Math.abs(Date.now() - tsMs) > APP_SIG_MAX_SKEW_MS) {
-      return false;
-    }
+    if (!inSigningWindow(tsMs)) return false;
     const prefix = Buffer.from(
       `${appId}:${method.toUpperCase()}:${canonicalSignedPath(subPath)}:${tsMs}:`,
       "utf8",
@@ -495,6 +507,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   const blobUrl = (key: string) => `${url}/__blob/${encodeURIComponent(key)}`;
 
   const server: Server = createServer((req, res) => {
+    if (clockOffsetMs !== 0) res.setHeader("Date", new Date(now()).toUTCString());
     void handle(req, res).catch((err: Error) => {
       sendJson(res, 500, { error: err.message });
     });
@@ -606,7 +619,8 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     const rest = appMatch[2]!;
     // A browser on an app's own address exchanges Drive's channel under the
     // app's path, naming the channel in a header, as the real data server
-    // reads it (STA-95). Browser-key signatures are not checked here.
+    // reads it (STA-95). A browser key's signed time is checked below; its
+    // signature is not.
     const channelHeader = req.headers["x-starkeep-sync-channel"];
     const appId =
       rest === "/sync/exchange" && channelHeader === "starkeep-drive"
@@ -675,6 +689,11 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         sendJson(res, 403, { error: `the fake cloud serves only ${FAKE_CLOUD_USER_ID}` });
         return;
       }
+    } else if (req.headers["x-starkeep-browser-key-id"] !== undefined) {
+      if (!inSigningWindow(Number(req.headers["x-starkeep-app-ts"]))) {
+        sendJson(res, 401, { error: "Stale or invalid signature timestamp" });
+        return;
+      }
     } else {
       const registeredSecret = appSecrets.get(appId);
       if (
@@ -722,7 +741,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         .filter((c): c is string => typeof c === "string" && isNoticeChannelId(c))
         .slice(0, MAX_TICKET_CHANNELS);
       ticketRequests.push(channels);
-      const iat = Math.floor(Date.now() / 1000);
+      const iat = Math.floor(now() / 1000);
       const exp = iat + (push.ticketSeconds ?? TICKET_LIFETIME_SECONDS);
       const cid = noticeClientIdPrefix(push.prefix, FAKE_CLOUD_USER_ID);
       sendJson(res, 200, {
@@ -1027,6 +1046,9 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     },
     setPush: (next) => {
       push = next;
+    },
+    setClockOffset: (offsetMs) => {
+      clockOffsetMs = offsetMs;
     },
     publishNotice: (channelId, kind, origin) => publishNotice(channelId, kind, origin ?? null),
     ticketRequests,
