@@ -44,15 +44,16 @@ export {
 export { runCliProcess, type CliProcessOptions } from "./cli-process.js";
 /**
  * A disposable test cloud prepared for Android emulators
- * (`app-cloud-run.ts install --emulators`), and a member for one run, for a
- * phone app's device suite.
+ * (`app-cloud-run.ts install --emulators`), a member for one run, and the lock
+ * that keeps other runs off the prefix, for a phone app's device suite.
  */
 export {
   emulatorCloud,
   preparationCommand,
   type EmulatorCloudRecord,
 } from "./emulator-cloud/index.js";
-export { createRunUser } from "./app-cloud-run.js";
+export { createRunUser, deleteRunUser } from "./app-cloud-run.js";
+export { acquireRunLock, releaseRunLock } from "./run-state.js";
 /**
  * The steps every cloud run starts with, for a suite that runs apart from the
  * journey against the same kept-up stack: bring the bootstrap stack up to date,
