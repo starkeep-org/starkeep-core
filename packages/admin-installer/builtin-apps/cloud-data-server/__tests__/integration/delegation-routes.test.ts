@@ -21,6 +21,7 @@ import {
   sealRefreshToken,
   signDelegationToken,
 } from "../../src/delegation-tokens.js";
+import { ACCOUNT_APPS_TTL_MS } from "../../src/account-apps.js";
 import {
   findDelegation,
   insertDelegation,
@@ -279,6 +280,33 @@ describe("the delegated branch, on real SQL", () => {
     await new Promise((r) => setTimeout(r, 5));
     // The token itself outlives the row here, so the row is what refuses.
     expect((await call(expired.token, "GET", "/app-data/db/probe_notes")).status).toBe(401);
+  });
+
+  it("stops while the member may not use the app, and works again with the same token (ACCESS-272)", async () => {
+    const { row, token } = await delegate(A, "read");
+    await pg.exec(`
+      INSERT INTO app_data.probe__probe_notes VALUES ('${A}', 'a-1', 'A''s note', '0000000000000-0000-n', 'n', null);
+      INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest) VALUES ('probe', '1', 'Probe', true, '{}');
+      INSERT INTO platform.accounts VALUES ('${A}', false);
+      INSERT INTO platform.app_entitlements VALUES ('${A}', 'photos');
+    `);
+    const refused = await call(token, "GET", "/app-data/db/probe_notes");
+    expect(refused.status).toBe(403);
+    expect(refused.body).toEqual({
+      error: "This account cannot use Probe on this cloud.",
+      code: "APP_NOT_ALLOWED",
+    });
+    expect((await findDelegation(client, row.id))!.revoked_at_ms).toBeNull();
+
+    await pg.exec(`INSERT INTO platform.app_entitlements VALUES ('${A}', 'probe')`);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ACCOUNT_APPS_TTL_MS });
+    try {
+      const back = await call(token, "GET", "/app-data/db/probe_notes");
+      expect(back.status, JSON.stringify(back.body)).toBe(200);
+      expect(JSON.stringify(back.body)).toContain("A's note");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refuses a token whose row names another user", async () => {

@@ -35,7 +35,12 @@ const JOBS_TABLE = "delegation.jobs";
 export const MAX_JOB_MESSAGE = 500;
 
 /** Why a job stopped or needs the user. Null when healthy. */
-export type JobAttention = "failed" | "signed-out" | "no-library" | "needs-consent";
+export type JobAttention =
+  | "failed"
+  | "signed-out"
+  | "no-library"
+  | "no-app-access"
+  | "needs-consent";
 
 /** How the last run ended. */
 export type JobStatus = "ok" | "failed" | "deferred" | "stopped";
@@ -414,9 +419,9 @@ export async function recordOutcome(
 }
 
 /**
- * Stop one enrollment until the user turns it on again: the user signed out
- * or lost the data library, or the app's manifest no longer offers the job
- * as the user approved it. The row keeps its refresh token, stays listed
+ * Stop one enrollment until the user turns it on again: the user signed out,
+ * lost the data library or may no longer use the app, or the app's manifest no
+ * longer offers the job as the user approved it. The row keeps its refresh token, stays listed
  * with the reason, and releases any lease.
  */
 export async function stopEnrollment(
