@@ -13,9 +13,9 @@
  *   let the emulator's build survive the next ordinary update. Without one,
  *   the next update deploys the ordinary build, which ends the acceptance.
  *
- * The parent refused every stack but a disposable test stack before it
- * started this process. The install itself refuses another build without
- * `--ephemeral`'s disposable infrastructure.
+ * The parent refused every stack but a disposable test stack, by its database
+ * too, before it started this process. {@link refuseOutsidePreparation} keeps
+ * the script off a live cloud when somebody starts it on its own.
  *
  * Usage, with the test admin's credentials in the environment and the
  * prefix's run-state folder as STARKEEP_DIR:
@@ -23,6 +23,7 @@
  *   pnpm tsx src/emulator-cloud/install.ts
  */
 import "@starkeep/app-client/load-env";
+import { starkeepDir } from "@starkeep/app-client";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,8 +37,33 @@ import {
   type PlatformDeployRecord,
 } from "../../../packages/admin-installer/src/deployed-source";
 import { runForTerminal } from "../../../packages/admin-installer/src/operations/human";
+import { refusalMessage, refuseUnlessDisposable } from "../disposable-stack.js";
+import { liveDeployments } from "../region.js";
+import { readConfig, runLockHeld } from "../run-state.js";
 import { buildEmulatorBundle } from "./bundle.js";
 import { writeEmulatorCloudRecord } from "./index.js";
+
+/** The folder whose configuration names the stack: the prefix's run state. */
+const dataDir = starkeepDir();
+
+/**
+ * Throw unless a running preparation holds `dataDir` and its configuration
+ * names a test stack. The admin's credentials in this process may not list
+ * databases, so the lock stands for the parent's check of the database: a live
+ * cloud's own folder never holds a run lock.
+ */
+function refuseOutsidePreparation(): void {
+  const stackPrefix = readConfig({ configPath: join(dataDir, "config.json") })?.stackPrefix;
+  // The default folder alone: STARKEEP_DIR is the test stack's own here.
+  if (stackPrefix !== undefined) refuseUnlessDisposable(stackPrefix, liveDeployments(""));
+  if (!runLockHeld({ dataDir })) {
+    throw new Error(
+      refusalMessage(
+        `No running preparation holds ${dataDir}. Run app-cloud-run.ts install --emulators.`,
+      ),
+    );
+  }
+}
 
 /** The stack the install reaches, known once the operation calls the install. */
 let target: Pick<CloudDataServerInstallConfig, "stackPrefix" | "region" | "managerRoleArn"> | null =
@@ -56,6 +82,8 @@ async function writeRecord(record: PlatformDeployRecord): Promise<void> {
     record: { ...record, fingerprint: null },
   });
 }
+
+refuseOutsidePreparation();
 
 await runForTerminal(
   "install-cloud-data-server",
@@ -87,18 +115,15 @@ await runForTerminal(
           const bundle = await buildEmulatorBundle(dir);
           console.log(`Deploying the cloud data server's build for emulators (${bundle.sha256}).`);
           const outputs = await installCloudDataServer({ ...config, bundlePath: bundle.zipPath });
-          const dataDir = process.env.STARKEEP_DIR;
-          if (dataDir) {
-            writeEmulatorCloudRecord(
-              { dataDir },
-              {
-                stackPrefix: config.stackPrefix,
-                bundleSha256: bundle.sha256,
-                publicBaseUrl: outputs.publicBaseUrl,
-                preparedAt: new Date().toISOString(),
-              },
-            );
-          }
+          writeEmulatorCloudRecord(
+            { dataDir },
+            {
+              stackPrefix: config.stackPrefix,
+              bundleSha256: bundle.sha256,
+              publicBaseUrl: outputs.publicBaseUrl,
+              preparedAt: new Date().toISOString(),
+            },
+          );
           return outputs;
         } finally {
           rmSync(dir, { recursive: true, force: true });
