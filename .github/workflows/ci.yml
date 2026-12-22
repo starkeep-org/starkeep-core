@@ -220,20 +220,47 @@ jobs:
       - name: Prune Turbo cache entries older than 7 days
         run: test ! -d .turbo/cache || find .turbo/cache -type f -mtime +7 -delete
 
+  # The version of Playwright that the browser suites install, which names the
+  # container image of the Browser jobs below. A Playwright update therefore
+  # changes no line of this file.
+  playwright-version:
+    name: Playwright version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: read
+        run: echo "version=$(node -p "require('./packages/storage-sqlite/package.json').devDependencies.playwright")" >> "$GITHUB_OUTPUT"
+
   # Every package's `test:browser`, in Chromium, Firefox and WebKit:
   # storage-sqlite on the SQLite WebAssembly build (the package's own suites and
   # the OPFS worker tests), and app-client's offline copy (the worker, leader
-  # election, the row and common-record routes, and sync against the testkit's
-  # fake cloud). Both packages use the same Playwright version. All three
-  # engines run on every push, because each refuses a second OPFS opener in its
-  # own way and WebKit alone needs a persistent profile. starkeep-core is
-  # public, so standard hosted runners cost nothing (see the 2026-10-27 GitHub
-  # Actions cost findings). Advisory; branch protection requires the two Tier 1
-  # jobs only.
-  browser-sqlite:
-    name: Browser (storage-sqlite, offline copy)
+  # election, the row and common-record routes, sync against the testkit's fake
+  # cloud, and the shell worker). Both packages use the same Playwright version.
+  # All three engines run on every push, because each refuses a second OPFS
+  # opener in its own way and WebKit alone needs a persistent profile. One job
+  # per engine, because app-client's suites run one engine after the other and
+  # took most of a single job's limit (STA-442). starkeep-core is public, so
+  # standard hosted runners cost nothing (see the 2026-10-27 GitHub Actions cost
+  # findings). Advisory; branch protection requires the two Tier 1 jobs only.
+  browser:
+    name: Browser (${{ matrix.engine }})
+    needs: playwright-version
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    # Playwright's image holds the three engines and their system libraries, so
+    # the job reads no Ubuntu package mirror, which can take longer than the
+    # whole limit (STA-442). User 1001 is the runner's user: Firefox starts only
+    # when its user owns the home folder.
+    container:
+      image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}
+      options: --user 1001 --ipc=host
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -249,31 +276,28 @@ jobs:
           restore-keys: |
             turbo-${{ runner.os }}-${{ github.job }}--${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-
             turbo-${{ runner.os }}-${{ github.job }}--
-      - run: pnpm install --frozen-lockfile
-      # The three engines from the cache, keyed on the installed Playwright
-      # version. The key names the engines, so tier 2's Chromium-only entry
-      # never satisfies it. On a hit only the system libraries (apt) install.
-      - id: playwright-version
-        run: echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-        working-directory: packages/storage-sqlite
-      - id: playwright-cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-chromium-firefox-webkit
-      - if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter @starkeep/storage-sqlite exec playwright install --with-deps chromium firefox webkit
-      - if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter @starkeep/storage-sqlite exec playwright install-deps chromium firefox webkit
-      - run: pnpm turbo run test:browser
+      # The postinstall script builds every package, and the cloud data server's
+      # build needs `zip`, which the image lacks. Build only what the browser
+      # suites use: the testkit and the packages it depends on, which include
+      # storage-sqlite and app-client.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm turbo run build --filter='@starkeep/testkit...'
+      # `--only` skips the build tasks, which would build every package.
+      - run: pnpm turbo run test:browser --only
+        env:
+          STARKEEP_BROWSERS: ${{ matrix.engine }}
       # Prune the Turbo cache before the post step saves it; see tier-1.
       - name: Prune Turbo cache entries older than 7 days
         run: test ! -d .turbo/cache || find .turbo/cache -type f -mtime +7 -delete
+      # Both folders lie under a hidden name, which the action skips by default.
       - if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: browser-sqlite-screenshots
-          path: packages/storage-sqlite/.vitest/
+          name: browser-results-${{ matrix.engine }}
+          path: |
+            packages/storage-sqlite/.vitest/
+            packages/app-client/node_modules/.cache/shell-test-results/
+          include-hidden-files: true
           retention-days: 14
           if-no-files-found: ignore
 
