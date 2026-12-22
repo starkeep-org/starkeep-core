@@ -342,6 +342,36 @@ describe("what an install checks in the cloud database", () => {
   });
 });
 
+describe("who reads which apps an account may use", () => {
+  const CHOICES = ["platform.accounts", "platform.app_entitlements"];
+  const reads = (app: string) =>
+    as(app, () => Promise.allSettled(CHOICES.map((t) => state.pg.query(`SELECT * FROM ${t}`))));
+
+  // A new cloud installs Drive after the upgrade that makes the tables, and the
+  // cloud data server asks with Drive's role. Without the grant it could check
+  // no account and would serve no app.
+  it("only Drive's role, from its install on and after each redeploy", async () => {
+    await install("starkeep-drive", []);
+    await install("starkeep-drive", []);
+    await install("planner");
+    expect((await reads("starkeep_drive")).map((r) => r.status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect((await reads("planner")).map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    await as("starkeep_drive", () =>
+      expect(state.pg.query(`INSERT INTO platform.accounts VALUES ('u', true)`)).rejects.toThrow(
+        "permission denied",
+      ),
+    );
+  });
+
+  it("Drive installs on a cloud that has no such tables yet", async () => {
+    await state.pg.exec(CHOICES.map((t) => `DROP TABLE ${t};`).join(""));
+    await install("starkeep-drive", []);
+  });
+});
+
 describe("an app from before the move to app_data", () => {
   it("updates in place, with its rows, its rights and no second index (MIGRATE-025)", async () => {
     await dropAllUserSchemas(state.pg);
