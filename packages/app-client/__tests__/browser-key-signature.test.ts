@@ -98,6 +98,27 @@ describe("the browser key's exchange headers", () => {
   });
 });
 
+describe("the browser key's fetch", () => {
+  it("refuses a Request, whose method and headers the signature would not carry over", async () => {
+    let sent = 0;
+    const cloud = (async () => {
+      sent++;
+      return new Response("{}");
+    }) as typeof fetch;
+    const signed = withBrowserKeySignature(
+      cloud,
+      { key: await browserKey(), appId: "dice", channel: "dice", path: "/sync/exchange" },
+      createCloudClock(),
+    );
+    const request = new Request("https://dice.cloud.example.com/apps/dice/sync/exchange", {
+      method: "POST",
+      headers: { "Starkeep-Sync-Version": "3" },
+    });
+    await expect(signed(request, { body: "{}" })).rejects.toThrow("a URL and a string body only");
+    expect(sent).toBe(0);
+  });
+});
+
 describe("a browser whose clock is wrong", () => {
   it("signs a refused request again with the cloud's time, and every later request on any route", async () => {
     const key = await browserKey();

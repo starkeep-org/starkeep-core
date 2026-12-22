@@ -184,8 +184,10 @@ export function withBrowserKeySignature(
 ): typeof globalThis.fetch {
   return async (input, init) => {
     const body = init?.body;
-    if (typeof body !== "string") throw new Error("the browser key signs a string body only");
-    const url = input instanceof Request ? input.url : String(input);
+    if (input instanceof Request || typeof body !== "string") {
+      throw new Error("the browser key signs a URL and a string body only");
+    }
+    const url = String(input);
     return clock.send(url, async (signedAtMs) => {
       const headers = new Headers(init?.headers);
       const signed = await signingHeaders(signing, body, signedAtMs);
