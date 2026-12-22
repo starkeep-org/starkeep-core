@@ -204,6 +204,32 @@ describe("a phone whose clock is wrong", () => {
     );
   });
 
+  it("hands over a refusal for another cause with its answer, after one second try with a wrong clock and none with a right one", async () => {
+    for (const [offset, requests] of [
+      [HOUR, 2],
+      [0, 1],
+    ] as const) {
+      const world = phoneAndCloud(offset);
+      let sent = 0;
+      const cloud = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        sent++;
+        const answer = await world.fetchImpl(input, init);
+        if (answer.status === 401) return answer;
+        return new Response('{"error":"Unknown key for this user"}', {
+          status: 401,
+          headers: answer.headers,
+        });
+      }) as typeof fetch;
+      const send = withMobileKeySignature(cloud, CHANNEL, world.signer);
+      const refused = await send(`${CHANNEL}/sync/exchange`, EXCHANGE);
+      expect(refused.status, `offset ${offset}`).toBe(401);
+      expect(await refused.json(), `offset ${offset}`).toEqual({
+        error: "Unknown key for this user",
+      });
+      expect(sent, `offset ${offset}`).toBe(requests);
+    }
+  });
+
   it("renews no user token for the refused request", async () => {
     const world = phoneAndCloud(HOUR);
     let asked = 0;
