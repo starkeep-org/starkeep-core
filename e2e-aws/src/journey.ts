@@ -704,8 +704,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       // in before any bytes go, so no failure after the first unlink escapes.
       //
       // Before the cleanup changes anything, the hook records the failed
-      // assertion and the state the step saw. A Photos run on 2026-11-30 failed
-      // in this step, and no log kept its assertion (#269).
+      // assertion and the state the step saw, which nothing else logs (#269).
       onTestFailed(async (ctx) => {
         await recordRowAheadFailure(ctx.task.name, ctx.task.result?.errors, onDisk);
         try {
@@ -1216,9 +1215,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
 
       it(`installs ${app.appId} in the cloud with no local install (bundle, Lambda, routes)`, async () => {
         // The cloud first, on a machine that has never installed the app. The
-        // cloud install once refused this ("install locally first"), because it
-        // mirrored the local secret; it now creates its own and reads nothing
-        // under STARKEEP_DIR.
+        // cloud install creates its own secret and reads nothing under
+        // STARKEEP_DIR.
         const local = new DatabaseSync(join(paths.dataDir, "data.db"), { readOnly: true });
         try {
           const query = sqliteCompiler
@@ -1773,22 +1771,20 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       });
 
       it(`${app.appId} data plane works through the cloud-served /api/local-data proxy`, async () => {
-        // The seam that broke on cloud reinstall: the browser never signs; it
+        // The seam that a cloud reinstall can break: the browser never signs; it
         // calls the app's OWN same-origin proxy (/api/local-data/...), served by
         // the cloud Lambda serving the app, which loads the app's HMAC secret from SSM
         // and forwards a *signed* request to the broker.
         //
-        // This is what an app's own client does to read its library. Before the
-        // fix it hit the gateway directly with only a Cognito token and got 401
-        // "Missing X-Starkeep-App" headers; and the manifest only routed GET to
-        // the proxy, so writes 404'd.
+        // This is what an app's own client does to read its library. A
+        // client that hits the gateway directly with only a Cognito token gets
+        // 401 "Missing X-Starkeep-App", and a manifest that routes only GET to
+        // the proxy answers every write with 404.
         //
-        // The requests below carry a session cookie because that is now the only
+        // The requests below carry a session cookie because that is the only
         // way through: the gateway's session authorizer refuses the catch-all,
-        // and the proxy refuses a caller it has not authenticated. Until the
-        // session layer landed these same calls succeeded with no credential of
-        // any kind, which was the exposure — the negative test immediately after
-        // this one is what holds that closed.
+        // and the proxy refuses a caller it has not authenticated. The negative
+        // test immediately after this one holds that closed.
         const cookie = await signInToApp(app.appId);
         // Through CloudFront: an app's session routes refuse the execute-api
         // hostname, which belongs to the consent pages.
@@ -1814,8 +1810,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       it("refuses an unauthenticated caller on every app data path", async () => {
         // The negative case. Every other request this suite makes is
         // authenticated, and a suite that always signs in can never observe that
-        // authentication is optional — which is precisely how the exposure went
-        // unnoticed for three months (postmortem 2026-08-23, §4).
+        // authentication is optional.
         //
         // This asserts the property the platform actually needs: an anonymous
         // caller who knows the URL gets nothing. It needs no knowledge of why an
@@ -1849,8 +1844,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         //     here is the HMAC gate plus the end-user gate the broker applies to
         //     every data-plane call.
         //   /api/local-data/*             — the convention for an app's own
-        //     signing proxy, the mount that was open in August. Under
-        //     `auth: "session"` an undeclared path is refused at the gateway
+        //     signing proxy. Under `auth: "session"` an undeclared path is refused at the gateway
         //     before the app's bundle is reached, so an app that has no such
         //     route refuses it for that reason instead; either way the answer an
         //     anonymous caller gets is nothing.
@@ -2047,8 +2041,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // signs in through Cognito, and uploads a file through the live file
           // input. That upload is the ENTIRE browser→proxy→broker write path —
           // presign → S3 PUT → POST /data/records → metadata POST — the exact flow
-          // that was completely broken on reinstall (proxy bypassed → 401; GET-only
-          // manifest → writes 404). Every layer the unit/contract tests stub is
+          // that a bypassed proxy (401) or a GET-only manifest (writes answer 404)
+          // breaks. Every layer the unit/contract tests stub is
           // exercised here for real, including S3 CORS on the presigned PUT, which
           // nothing else covers.
           //
@@ -2521,8 +2515,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       it("Part B: common-data bytes via CloudFront signed URL — edge hit, tamper rejected, apps/* isolated", async () => {
         const base = config.publicBaseUrl!;
 
-        // The common-data file-url endpoint now mints a CloudFront signed URL on the
-        // distribution (was an S3 presigned URL). Same auth checks, new minting.
+        // The common-data file-url endpoint mints a CloudFront signed URL on the
+        // distribution.
         const urlRes = await cloudApp(drive).fetch(`/data/records/${syncedRecordId}/file-url`);
         expect(urlRes.status).toBe(200);
         const { url } = (await urlRes.json()) as { url: string };
@@ -2544,8 +2538,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         expect(first.status).toBe(200);
         expect(Buffer.from(await first.arrayBuffer()).equals(commonDataFileBytes)).toBe(true);
 
-        // A URL signed for the full key, as every URL was before STA-118,
-        // still loads: the function passes the five-segment form through.
+        // A URL signed for the full key (STA-118) loads too: the function passes
+        // the five-segment form through.
         // Signed here with the deployment's own key, as the data server does.
         const [, userSegment, category, hash] = shardless!;
         const fullKeyPath = `/common-data/${userSegment}/${category}/${hash!.slice(0, 2)}/${hash}`;
@@ -2622,11 +2616,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const appsProbe = await fetch(
           `${base}/apps/${app.appId}/syncable/does-not-exist-${Date.now()}.bin`,
         );
-        // Identified by `apigw-requestid`, which only API Gateway sets. This used
-        // to look for "<" in the body on the reasoning that the gateway answers
-        // HTML — true when every app path was public, and no longer: the session
-        // authorizer answers this one with API Gateway's own JSON 401. The header
-        // says what the body only implied, and says it whatever the status.
+        // Identified by `apigw-requestid`, which only API Gateway sets. The
+        // session authorizer answers this one with API Gateway's own JSON 401.
+        // The header says what the body only implies, whatever the status.
         expect(
           appsProbe.headers.get("apigw-requestid"),
           "an apps/* path must reach the gateway origin, never the S3 files origin",
@@ -2699,10 +2691,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           );
           check(cached, "cached fetch");
 
-          // Assumption C3 of pipeline/sta-424/fast-track.md: whether a 304
-          // carries content-type. A 304 without it passes unchanged, and the
-          // browser keeps the headers of its copy. A 304 with it carries the
-          // same security headers as the file.
+          // A 304 without content-type passes unchanged, and the browser keeps
+          // the headers of its copy. A 304 with it carries the same security
+          // headers as the file (STA-424).
           const etag = cached.headers.get("etag");
           expect(etag, `${file.contentType} etag`).toBeTruthy();
           const revalidated = await fetch(url, { headers: { "If-None-Match": etag! } });
@@ -2892,10 +2883,11 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       // ones that run the real application locally, where it derives again.
       // Renditions are deterministic, so those two derivations produce the same
       // bytes under the same name on two different nodes — which is exactly the
-      // case that used to violate `UNIQUE(original_filename, content_hash)` on
-      // apply and stop the app's sync entirely.
+      // case that would violate `UNIQUE(original_filename, content_hash)` on
+      // apply and stop the app's sync entirely, if the two nodes minted
+      // different ids.
       //
-      // Content-addressed record ids removed that failure: both nodes now mint
+      // Content-addressed record ids prevent that failure: both nodes mint
       // the same id and the rows merge under LWW. Ordering the journey so the
       // two derivations *do* meet is what turns this suite into a live proof of
       // that, at the tier where it actually cost a run to discover. Do not
@@ -3135,8 +3127,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         await loadCloudSecret(app.appId);
         // The deletion dropped the app's PG role, and the reinstall created it
         // again with a new IAM mapping. DSQL refuses the new role, or answers
-        // its queries with errors, until the change propagates, which took
-        // over a minute on 2026-11-19. The kept-data reinstall above keeps the
+        // its queries with errors, until the change propagates, which can
+        // take over a minute. The kept-data reinstall above keeps the
         // role, so it needs no wait.
         let query: Response | undefined;
         const deadline = Date.now() + 5 * 60_000;

@@ -3693,10 +3693,10 @@ async function handleEvent(
       );
       // One structured line per S3 invocation, as per exchange: the tier-3
       // journey pairs it with Lambda's REPORT line by request id to read the
-      // S3 path's warm and cold durations (owner question A171). The
-      // qualifier names the alias S3 invoked, `notices` for a landed object
-      // on a deployment with notices, so the journey sees that those events
-      // reach the alias whose invoke config drops a throttled one.
+      // S3 path's warm and cold durations. The qualifier names the alias S3
+      // invoked, `notices` for a landed object on a deployment with notices, so
+      // the journey sees that those events reach the alias whose invoke config
+      // drops a throttled one.
       console.log(
         JSON.stringify({
           event: "s3-availability",
@@ -4178,12 +4178,10 @@ async function handleEvent(
       // The HMAC says which app is calling. This says a real person is behind
       // it.
       //
-      // The 2026-06-11 decision that "the data plane identifies the app, not
-      // the end user" was right about *authorization* — the app's grants still
-      // decide what it may touch, and nothing here changes that — and was read
-      // as licence to check nothing about the user at all. So nothing verified
-      // that an app was conducting the business it was handed, and an
-      // unauthenticated browser could drive an app's credential straight
+      // The app alone decides *authorization*: its grants say what the request
+      // may touch, and nothing here changes that. The user's token is what
+      // verifies that the app conducts the business it was handed. Without it,
+      // an unauthenticated browser could drive an app's credential straight
       // through this gate.
       //
       // There is no exemption. Every caller already holds a token: cloud app
@@ -4228,7 +4226,7 @@ async function handleEvent(
       try {
         // The notice block comes from the deployed infrastructure, never from
         // the operator's settings document, so a settings save cannot remove
-        // it (STA-353, R4). A cloud that cannot send notices offers none.
+        // it (STA-353). A cloud that cannot send notices offers none.
         const push = pushConfig();
         return ok({
           settings: (await readDeploymentSettingsParameter()) ?? null,
@@ -4240,13 +4238,13 @@ async function handleEvent(
       }
     }
 
-    // POST /apps/{appId}/push/ticket — a device's notice ticket (STA-353,
-    // plan section "D4"). Answered after the branch's own admission, which
-    // refuses a ticket exactly as it refuses an exchange (R17), and before any
-    // app role is assumed: the route reads only SSM and the environment.
+    // POST /apps/{appId}/push/ticket — a device's notice ticket (STA-353).
+    // Answered after the branch's own admission, which refuses a ticket exactly
+    // as it refuses an exchange, and before any app role is assumed: the route
+    // reads only SSM and the environment.
     //
     // - A computer names the channels it syncs; the ticket keeps those the
-    //   device branch's per-channel check admits (R18, ACCESS-411).
+    //   device branch's per-channel check admits (ACCESS-411).
     // - A phone app's ticket names Drive's channel and the attested app's,
     //   while the cloud still holds the app (ACCESS-412, ACCESS-421).
     // - A browser copy's ticket names Drive's channel and the key's app
@@ -4457,7 +4455,7 @@ async function handleEvent(
     const clock: HLCClock = await makeCloudClock(grantClient, subject.userId);
     // A successful write through `/data/*` or `/app-data/*` sends one rows
     // notice for its channel, on every branch, a scheduled job's run on the
-    // delegated branch included (R7). `handler` settles it by the answer.
+    // delegated branch included. `handler` settles it by the answer.
     const writeChannel = writeNoticeChannel(method, subPath, appId);
     if (writeChannel) notices.expectWrite(subject.userId, writeChannel, () => clock.now());
 
@@ -4713,11 +4711,11 @@ async function handleEvent(
         });
       }
 
-      // The adapter's own page, cursor and all. This handler used to ask for
-      // `limit + 1` and cut its own bare-id cursor off the last row, which is
-      // correct for exactly one ordering — `id asc` — and silently wrong for
-      // every other: a page ordered by capture time and continued with
-      // `id > <cursor>` is an arbitrary subset rather than a continuation.
+      // The adapter's own page, cursor and all. A bare-id cursor cut off the
+      // last row here would be correct for exactly one ordering — `id asc` —
+      // and silently wrong for every other: a page ordered by capture time and
+      // continued with `id > <cursor>` is an arbitrary subset rather than a
+      // continuation.
       const result = await db.query(plan.query);
       const records = result.records;
       const metadataById = plan.includeMetadata
@@ -5315,15 +5313,14 @@ async function handleEvent(
         // filename, registering a second copy of one file under a new name
         // answers with the first copy and calls it a duplicate.
         //
-        // This check used to read `(parent_id, content_hash)` and justify
-        // itself as **one object key, at most one live record**, so that
-        // "delete the record, delete the object" needed no refcount. The
-        // invariant does not exist and cannot be created here. Object keys are
+        // The check does not enforce **one object key, at most one live
+        // record**, which would let "delete the record, delete the object" work
+        // without a refcount. That rule cannot hold here. Object keys are
         // `common-data/<category>/<shard>/<hash>`, naming bytes and nothing else, so
         // two copies of one file under two names share an object — which is
         // what allowing file copies means. A reaper needs a real refcount over
-        // `content_hash`, and enforcing a fragment of the invariant here only
-        // bought the wrong answer above.
+        // `content_hash`, and enforcing a fragment of the rule here would only
+        // buy the wrong answer above.
         //
         // Null parent and null filename are matched as values rather than
         // skipped, matching how both indexes read a missing value: SQLite
@@ -5835,8 +5832,8 @@ async function handleEvent(
     //
     // Each part's SHA-256 is pinned into its URL, so S3 refuses a part whose
     // bytes disagree. Nothing here links the parts to the whole-file hash the
-    // key names; see section "Decision" of
-    // tradeoffs-multipart-content-hash-2026-10-20.md for why that is accepted.
+    // key names, because the SHA-256 of a multipart object is a composite over
+    // its parts (`adapter.ts` of `packages/storage-adapter/src/object-storage/`).
     if (method === "POST" && subPath === "/files/multipart/presign") {
       const body = readJsonBody() as UploadRequestBody & {
         uploadId?: unknown;
@@ -6092,9 +6089,8 @@ async function handleEvent(
     // GET /apps/{appId}/data/records/:id/metadata/:typeId — read metadata.
     //
     // The path's `typeId` is caller-supplied, so deriving the category from it
-    // and checking `canReadCategory` let any grant in a category read every
-    // record in that category. Photos declares 17 of the 19 image types and
-    // used to reach the metadata of the two it declined.
+    // and checking `canReadCategory` would let any grant in a category read
+    // every record in that category, also of the types that the app declined.
     //
     // The record's `type` decides both the grant check and which metadata table
     // answers, which leaves the path segment carrying nothing. It stays in the
@@ -6885,9 +6881,9 @@ async function handleEvent(
           : (event.body ?? "{}");
       // Signed, but not therefore well-formed. The budgets in this body reach
       // a `LIMIT ?` and the digest width reaches `substr(updated_at, 1, N)`,
-      // so a peer on an older build or a field that drifted type used to come
-      // back as a 500 out of the query layer. Clamped where the caller is
-      // asking for too much, refused where it cannot be read at all.
+      // so a peer on an older build or a field that drifted type would
+      // otherwise come back as a 500 out of the query layer. Clamped where the
+      // caller is asking for too much, refused where it cannot be read at all.
       let body;
       try {
         body = sanitizeExchangeRequest(JSON.parse(rawBody));
@@ -6998,7 +6994,7 @@ async function handleEvent(
           // stamped under a fresh cloud clock, so this exchange's reply
           // carries the stamp back.
           onApplied: async ({ records, labels }) => {
-            // The rows this exchange applied, for Drive's rows notice (R6).
+            // The rows this exchange applied, for Drive's rows notice.
             for (const row of [...records, ...labels]) {
               notices.rowApplied(subject.userId, DRIVE_APP_ID, row.updatedAt);
             }
@@ -7035,7 +7031,7 @@ async function handleEvent(
             namespaces: scopedNamespaces,
             // The transport reports no app rows to `onApplied`, so the
             // applier itself counts the rows that changed for the app's
-            // rows notice (R6).
+            // rows notice.
             applier: countingApplier(source.applier, (entry) =>
               notices.rowApplied(subject.userId, appId, entry.timestamp),
             ),
