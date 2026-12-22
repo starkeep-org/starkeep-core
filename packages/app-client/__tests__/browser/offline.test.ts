@@ -175,6 +175,21 @@ async function installedAccess(access: unknown): Promise<void> {
   await fetch("/__stand-in-cloud/access", { method: "POST", body: JSON.stringify({ access }) });
 }
 
+/** This test's rows in the cloud, by name. */
+async function cloudIds(): Promise<string[]> {
+  const res = await fetch("/__stand-in-cloud/rows");
+  const { ids: all } = (await res.json()) as { ids: string[] };
+  return all.filter((r) => r.startsWith(`${run}-`)).map((r) => r.slice(run.length + 1));
+}
+
+/** Limit the apps the member's account may use, as a cloud operator does; `"all"` lifts the limit. */
+async function accountApps(apps: "all" | string[]): Promise<void> {
+  await fetch("/__stand-in-cloud/account-apps", {
+    method: "POST",
+    body: JSON.stringify({ apps }),
+  });
+}
+
 /** Whether Drive's channel refuses a push that carries a label, as the cloud refuses a forbidden one. */
 async function refuseLabels(refuse: boolean): Promise<void> {
   await fetch("/__stand-in-cloud/refuse-labels", {
@@ -207,6 +222,7 @@ afterEach(async () => {
   await holdExchanges(0);
   await holdKeys(0);
   await refuseLabels(false);
+  await accountApps("all");
   await installedAccess(DICE_INSTALLED_ACCESS);
   await signedIn(true);
   await member("user-1");
@@ -1047,6 +1063,25 @@ describe("the common-record routes from the copy", () => {
     expect((await inCloud(recordId)).labels).toEqual(["faces=Ann"]);
     other.close();
     open.splice(open.indexOf(other), 1);
+  });
+
+  it("keeps an offline change while the account may not use the app, and sends it once the app is back, with no call from the app (ACCESS-269)", async () => {
+    const c = await client({ roundEveryMs: 500 });
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    await offline(true);
+    expect((await insert(c, "row", 1)).status).toBe(200);
+    await accountApps([]);
+    await offline(false);
+    await until(() => c.status === "refused");
+    // The copy keeps the change through another refused round, and answers it.
+    expect(await c.sync()).toBe("refused");
+    expect(c.pendingChanges()).toBe(1);
+    expect(await ids(c)).toEqual(["row"]);
+    expect(await cloudIds()).toEqual([]);
+    await accountApps("all");
+    await until(() => c.status === "offline-ready" && c.pendingChanges() === 0);
+    expect(await cloudIds()).toEqual(["row"]);
   });
 
   it("shows a record another device added within a round, with no call from the app (SYNC-068)", async () => {
