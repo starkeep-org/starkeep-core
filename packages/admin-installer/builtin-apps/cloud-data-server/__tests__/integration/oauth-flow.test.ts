@@ -38,6 +38,8 @@ import {
   TEST_USER_ID,
 } from "../user-token.js";
 import { makeDelegationKeyPem } from "../delegation-key.js";
+import { accountAppDeps, storeOnlyApps } from "../account-apps-deps.js";
+import { __resetAccountAppsForTests } from "../../src/account-apps.js";
 import { createCloudSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 
@@ -73,6 +75,7 @@ function deps(): ConnectDeps {
     signingKey: async () => key,
     db: async () => client,
     connectableApps: async () => apps,
+    ...accountAppDeps(async () => client),
     viewerHosts: async () => ["cloud.example.com"],
     publicHost: async () => "cloud.example.com",
     groupsMayUseData: (g) => g.includes("starkeep-users"),
@@ -148,8 +151,8 @@ function jar(res: ConnectResponse, prior = ""): string {
     .join("; ");
 }
 
-/** Authorize, sign in and approve; answer the code. */
-async function approvedCode(mode = "read", clientId = CLIENT): Promise<string> {
+/** Authorize and sign in; answer the callback's page, and the cookies after it. */
+async function signedIn(clientId = CLIENT) {
   const start = await handleConnectRoute(
     req({
       query: {
@@ -165,16 +168,23 @@ async function approvedCode(mode = "read", clientId = CLIENT): Promise<string> {
     }),
     deps(),
   );
-  let cookies = jar(start);
+  const cookies = jar(start);
   const state = new URL(start.headers.Location!).searchParams.get("state")!;
   const page = await handleConnectRoute(
     req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: cookies }),
     deps(),
   );
-  cookies = jar(page, cookies);
+  return { page, cookies: jar(page, cookies) };
+}
+
+/** Answer the consent page that {@link signedIn} returned. */
+async function approve(
+  { page, cookies }: Awaited<ReturnType<typeof signedIn>>,
+  mode = "read",
+): Promise<ConnectResponse> {
   const csrf = /name="csrf" value="([^"]+)"/.exec(page.body)![1]!;
   const authorization = /name="authorization" value="([^"]+)"/.exec(page.body)![1]!;
-  const approved = await handleConnectRoute(
+  return await handleConnectRoute(
     req({
       method: "POST",
       rawPath: "/connect/authorize/approve",
@@ -190,6 +200,11 @@ async function approvedCode(mode = "read", clientId = CLIENT): Promise<string> {
     }),
     deps(),
   );
+}
+
+/** Authorize, sign in and approve; answer the code. */
+async function approvedCode(mode = "read", clientId = CLIENT): Promise<string> {
+  const approved = await approve(await signedIn(clientId), mode);
   return new URL(approved.headers.Location!).searchParams.get("code")!;
 }
 
@@ -338,6 +353,113 @@ describe("the code exchange", () => {
 
   it("refuses an unsupported grant type", async () => {
     expect((await token({ grant_type: "password" })).body.error).toBe("unsupported_grant_type");
+  });
+});
+
+describe("an account that may not use the app", () => {
+  const REFUSAL = "This account cannot use Probe on this cloud.";
+  const authorizations = async () =>
+    (await pg.query("SELECT id FROM delegation.authorizations")).rows.length;
+
+  beforeEach(async () => {
+    await pg.query(
+      `INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest)
+       VALUES ('probe', '1', 'Probe', true, '{}')`,
+    );
+  });
+
+  /** Take Probe away, or give it back, in a container that remembers nothing. */
+  async function allow(...appIds: string[]) {
+    await storeOnlyApps(pg, TEST_USER_ID, ...appIds);
+    __resetAccountAppsForTests();
+  }
+
+  it("sees the refusal after the sign-in, and the client gets nothing (ACCESS-271)", async () => {
+    await allow("photos");
+    const { page } = await signedIn();
+    expect(page.statusCode).toBe(403);
+    expect(page.body).toContain(REFUSAL);
+    expect(page.headers.Location).toBeUndefined();
+    expect(await authorizations()).toBe(0);
+    expect(revoked).toEqual(["cognito-refresh-c1"]);
+  });
+
+  it("sees the refusal at the approval when the app went while the page was open", async () => {
+    const consent = await signedIn();
+    await allow("photos");
+    const res = await approve(consent);
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toContain(REFUSAL);
+    expect(await authorizations()).toBe(0);
+    expect(revoked).toEqual(["cognito-refresh-c1"]);
+  });
+
+  it("may approve the same page again after a check that failed", async () => {
+    const consent = await signedIn();
+    __resetAccountAppsForTests();
+    failNext = /from "platform"\."accounts"/;
+    const failed = await approve(consent);
+    expect(failed.statusCode).toBe(503);
+    expect(failed.body).not.toContain("cannot use");
+    expect(revoked).toEqual([]);
+    expect((await approve(consent)).headers.Location).toContain("code=");
+  });
+
+  it("gets no token for a code from before the removal, and creates nothing", async () => {
+    const code = await approvedCode();
+    await allow("photos");
+    const res = await exchange(code);
+    expect(res).toMatchObject({
+      status: 400,
+      body: { error: "invalid_grant", error_description: REFUSAL },
+    });
+    expect(await listDelegations(client, TEST_USER_ID)).toEqual([]);
+  });
+
+  it("may exchange the same code again after a check that failed", async () => {
+    const code = await approvedCode();
+    __resetAccountAppsForTests();
+    failNext = /from "platform"\."accounts"/;
+    expect(await exchange(code)).toMatchObject({
+      status: 503,
+      body: { error: "temporarily_unavailable" },
+    });
+    expect((await exchange(code)).status).toBe(200);
+  });
+
+  it("gets no new access token, and keeps the delegation for the app's return", async () => {
+    const first = await exchange(await approvedCode());
+    await allow("photos");
+    const res = await refresh(first.body.refresh_token);
+    expect(res).toMatchObject({
+      status: 400,
+      body: { error: "invalid_grant", error_description: REFUSAL },
+    });
+    const [grant] = await listDelegations(client, TEST_USER_ID);
+    expect(grant!.revoked_at_ms).toBeNull();
+    expect(revoked).toEqual([]);
+    await allow("photos", "probe");
+    expect((await refresh(first.body.refresh_token)).status).toBe(200);
+  });
+
+  it("keeps its tokens when the app came back a moment ago, because a client drops them on a refusal", async () => {
+    const first = await exchange(await approvedCode());
+    await allow("photos");
+    expect((await refresh(first.body.refresh_token)).status).toBe(400);
+    // This container still remembers the refusal.
+    await storeOnlyApps(pg, TEST_USER_ID, "probe");
+    expect((await refresh(first.body.refresh_token)).status).toBe(200);
+  });
+
+  it("is asked to try again while the check fails, and nothing rotates", async () => {
+    const first = await exchange(await approvedCode());
+    __resetAccountAppsForTests();
+    failNext = /from "platform"\."accounts"/;
+    expect(await refresh(first.body.refresh_token)).toMatchObject({
+      status: 503,
+      body: { error: "temporarily_unavailable" },
+    });
+    expect((await refresh(first.body.refresh_token)).status).toBe(200);
   });
 });
 

@@ -18,7 +18,9 @@ import {
   openRefreshToken,
   verifyDelegationToken,
 } from "../src/delegation-tokens.js";
-import { FakeDsql } from "./fake-dsql.js";
+import { ACCOUNT_APPS_WAIT_MS, mayUseApp } from "../src/account-apps.js";
+import { accountAppDeps } from "./account-apps-deps.js";
+import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import {
   installUserTokenFixture,
@@ -36,6 +38,8 @@ const key = delegationSigningKeyFromPem(makeDelegationKeyPem().privateKeyPem);
 let db: FakeDsql;
 let cognitoCalls: { url: string; body: URLSearchParams }[];
 let groups: string[];
+/** The installed apps that serve outside clients. */
+let apps: { appId: string; name: string; delegatedPaths: string[] }[];
 
 function deps(): ConnectDeps {
   return {
@@ -44,7 +48,8 @@ function deps(): ConnectDeps {
     host: HOST,
     signingKey: async () => key,
     db: async () => db.createClient({ hostname: "x", region: "x" }),
-    connectableApps: async () => [{ appId: "probe", name: "Probe", delegatedPaths: ["/mcp"] }],
+    connectableApps: async () => apps,
+    ...accountAppDeps(() => db.createClient({ hostname: "x", region: "x" })),
     viewerHosts: async () => ["cloud.example.com"],
     publicHost: async () => "cloud.example.com",
     groupsMayUseData: (g) => g.includes("starkeep-users"),
@@ -116,6 +121,7 @@ beforeEach(() => {
   db.otherwise(/from "delegation"\."jobs"/, []);
   cognitoCalls = [];
   groups = ["starkeep-users"];
+  apps = [{ appId: "probe", name: "Probe", delegatedPaths: ["/mcp"] }];
 });
 
 async function consent(form: Record<string, string>) {
@@ -291,6 +297,140 @@ describe("the consent flow", () => {
     expect(cognitoCalls.some((c) => c.url.endsWith("/oauth2/revoke"))).toBe(true);
   });
 });
+
+/** The session cookie of a member who signed in for the connections list. */
+async function session(): Promise<string> {
+  const token = await mintTestUserToken({
+    aud: CONNECTORS,
+    "cognito:groups": ["starkeep-users"],
+  });
+  return `sk_connections=${token}`;
+}
+
+describe("an account that may not use every app", () => {
+  const revokes = () => cognitoCalls.filter((c) => c.url.endsWith("/oauth2/revoke"));
+
+  beforeEach(() => {
+    apps = [
+      { appId: "photos", name: "Photos", delegatedPaths: ["/mcp"] },
+      { appId: "planner", name: "Planner", delegatedPaths: ["/mcp"] },
+      { appId: "probe", name: "Probe", delegatedPaths: ["/mcp"] },
+    ];
+    db.on(/"app_registry"/, () => [{ name: "Planner" }]);
+  });
+
+  it("gets no token for an app that it may not use, and its sign-in ends (ACCESS-270)", async () => {
+    const { approve, cookies } = await consent({
+      client: "x",
+      app: "planner",
+      mode: "read",
+      days: "90",
+    });
+    db.on(ACCOUNT_APPS, onlyApps("photos"));
+    const state = new URL(approve.headers.Location!).searchParams.get("state")!;
+    const res = await handleConnectRoute(
+      req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: cookies }),
+      deps(),
+    );
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toContain("This account cannot use Planner on this cloud.");
+    expect(res.body).toContain('href="/connections"');
+    expect(db.calls(/insert/)).toHaveLength(0);
+    expect(revokes().map((c) => c.body.get("token"))).toEqual(["refresh-for-c1"]);
+    expect(jar(res, cookies)).not.toContain("sk_connect=");
+  });
+
+  it("is asked to try again, and is never told that it has no access, while the check fails", async () => {
+    const { approve, cookies } = await consent({
+      client: "x",
+      app: "planner",
+      mode: "read",
+      days: "90",
+    });
+    db.on(ACCOUNT_APPS, () => {
+      throw new Error("too many connections");
+    });
+    const state = new URL(approve.headers.Location!).searchParams.get("state")!;
+    const res = await handleConnectRoute(
+      req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: cookies }),
+      deps(),
+    );
+    expect(res.statusCode).toBe(503);
+    expect(res.body).toContain("Try again.");
+    expect(res.body).not.toContain("cannot use");
+    expect(db.calls(/insert/)).toHaveLength(0);
+    expect(revokes().map((c) => c.body.get("token"))).toEqual(["refresh-for-c1"]);
+  });
+
+  it("keeps a lost app's token on the connections page with its status and Revoke (ACCESS-272)", async () => {
+    db.on(ACCOUNT_APPS, onlyApps("photos"));
+    db.on(/select .* from "delegation"\."grants" where "user_id"/, [
+      grantRow("dlg-1", "planner"),
+      grantRow("dlg-2", "photos"),
+      { ...grantRow("dlg-3", "planner"), revoked_at_ms: String(Date.now()) },
+    ]);
+    const list = await handleConnectRoute(
+      req({ rawPath: "/connections", cookieHeader: await session() }),
+      deps(),
+    );
+    const rows = list.body.split("<tr>").filter((r) => r.includes("<td>"));
+    expect(rows.map((r) => /<td>(No access|Active|Revoked)<\/td>/.exec(r)?.[1])).toEqual([
+      "No access",
+      "Active",
+      "Revoked",
+    ]);
+    expect(rows[0]).toContain('action="/connections/dlg-1/revoke"');
+  });
+});
+
+describe("the connections page while the check of the account's apps does not answer", () => {
+  it("lists each token with its Revoke after a few seconds", async () => {
+    db.on(/select .* from "delegation"\."grants" where "user_id"/, [grantRow("dlg-1", "probe")]);
+    let asked = false;
+    const never = () => {
+      asked = true;
+      return new Promise<never>(() => {});
+    };
+    const cookieHeader = await session();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = handleConnectRoute(req({ rawPath: "/connections", cookieHeader }), {
+        ...deps(),
+        mayUseApp: (userId, appId, options) => mayUseApp(userId, appId, never, options),
+      });
+      await vi.waitFor(() => expect(asked).toBe(true));
+      await vi.advanceTimersByTimeAsync(ACCOUNT_APPS_WAIT_MS);
+      const page = await pending;
+      expect(page.statusCode).toBe(200);
+      expect(page.body).toContain('action="/connections/dlg-1/revoke"');
+      expect(page.body).not.toContain("No access");
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+/** A live token's row, as the connections page reads it. */
+function grantRow(id: string, appId: string) {
+  return {
+    id,
+    user_id: TEST_USER_ID,
+    app_id: appId,
+    channel: "app",
+    mode: "read",
+    client_name: "My script",
+    cognito_refresh_ciphertext: "x",
+    created_at_ms: String(Date.now()),
+    expires_at_ms: String(Date.now() + 86_400_000),
+    revoked_at_ms: null,
+    last_used_at_ms: null,
+    last_write_at_ms: null,
+    client_id: null,
+    redirect_host: null,
+  };
+}
 
 describe("the connections list", () => {
   async function signedIn(): Promise<string> {

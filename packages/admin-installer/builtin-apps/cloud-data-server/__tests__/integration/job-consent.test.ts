@@ -12,7 +12,13 @@ import {
   type ConnectRequest,
   type ConnectResponse,
 } from "../../src/connect-routes.js";
-import { delegationSigningKeyFromPem, openRefreshToken } from "../../src/delegation-tokens.js";
+import { __resetAccountAppsForTests } from "../../src/account-apps.js";
+import { findDelegation, insertDelegation } from "../../src/delegation-store.js";
+import {
+  delegationSigningKeyFromPem,
+  openRefreshToken,
+  sealRefreshToken,
+} from "../../src/delegation-tokens.js";
 import { noAppAccessMessage } from "../../src/job-messages.js";
 import { nextDueAt } from "../../src/job-schedule.js";
 import { enrollmentId, findEnrollment, stopEnrollment } from "../../src/job-store.js";
@@ -24,6 +30,7 @@ import {
   TEST_USER_ID,
 } from "../user-token.js";
 import { makeDelegationKeyPem } from "../delegation-key.js";
+import { accountAppDeps, storeOnlyApps } from "../account-apps-deps.js";
 import { createCloudSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 
@@ -48,6 +55,7 @@ function deps(): ConnectDeps {
     signingKey: async () => key,
     db: async () => client,
     connectableApps: async () => [],
+    ...accountAppDeps(async () => client),
     viewerHosts: async () => ["cloud.example.com"],
     publicHost: async () => "cloud.example.com",
     groupsMayUseData: (g) => g.includes("starkeep-users"),
@@ -287,6 +295,27 @@ describe("turning a job on", () => {
     expect(revoked).toEqual(["cognito-refresh-c1"]);
   });
 
+  it("refuses an account that may not use the app, and writes no enrollment (APP-DATA-181)", async () => {
+    await storeOnlyApps(pg, TEST_USER_ID, "photos");
+    const { page } = await turnOn({ app: "probe", job: "tick" }, { when: "time", time: "07:15" });
+    expect(page.statusCode).toBe(403);
+    expect(page.body).toContain("This account cannot use Probe on this cloud.");
+    expect(await findEnrollment(client, ID)).toBeNull();
+    expect(revoked).toEqual(["cognito-refresh-c1"]);
+  });
+
+  it("leaves a stopped job as it was when its member may not turn it on again", async () => {
+    await turnOn({ app: "probe", job: "tick" }, { when: "time", time: "07:15" });
+    await stopEnrollment(client, ID, "no-app-access", "stopped", now);
+    const before = await findEnrollment(client, ID);
+    await storeOnlyApps(pg, TEST_USER_ID, "photos");
+    __resetAccountAppsForTests();
+    const { page } = await turnOn({ app: "probe", job: "tick" }, { when: "time", time: "08:00" });
+    expect(page.statusCode).toBe(403);
+    expect(await findEnrollment(client, ID)).toEqual(before);
+    expect(revoked).toEqual(["cognito-refresh-c2"]);
+  });
+
   it("refuses at the callback a job the app dropped during the sign-in", async () => {
     const consent = await handleConnectRoute(req({ query: { app: "probe", job: "tick" } }), deps());
     let cookies = jar(consent);
@@ -353,6 +382,53 @@ describe("the connections page's background jobs", () => {
     const { body } = await session();
     expect(body).toContain("Your account cannot use Probe on this cloud, so the job cannot run.");
     expect(body).toContain("Turn it on again");
+  });
+
+  // The page is the member's only way to end outside access, and a program
+  // must not keep its access because the cloud cannot read another table.
+  it("lists each token and job, and ends both, while the cloud cannot check the account's apps", async () => {
+    await turnOn({ app: "probe", job: "tick" }, { when: "manual" });
+    await insertDelegation(client, {
+      id: "dlg-1",
+      user_id: TEST_USER_ID,
+      app_id: "probe",
+      channel: "app",
+      mode: "read",
+      client_name: "My script",
+      cognito_refresh_ciphertext: sealRefreshToken(key.refreshKey, "dlg-1", "refresh-dlg-1"),
+      created_at_ms: now,
+      expires_at_ms: now + 86_400_000,
+      revoked_at_ms: null,
+      last_used_at_ms: null,
+      last_write_at_ms: null,
+      client_id: null,
+      redirect_host: null,
+    });
+    __resetAccountAppsForTests();
+    await pg.exec(`ALTER TABLE platform.accounts RENAME TO accounts_away`);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { cookies, csrf, body } = await session();
+    expect(logged).toHaveBeenCalled();
+    expect(body).toContain("My script");
+    expect(body).not.toContain("No access");
+    for (const path of ["/connections/dlg-1/revoke", `/connections/jobs/${ID}/revoke`]) {
+      expect(body).toContain(path);
+      const ended = await handleConnectRoute(
+        req({
+          ...POST,
+          rawPath: path,
+          cookieHeader: cookies,
+          body: new URLSearchParams({ csrf }).toString(),
+        }),
+        deps(),
+      );
+      expect(ended.statusCode, path).toBe(302);
+    }
+    logged.mockRestore();
+    expect((await findDelegation(client, "dlg-1"))!.revoked_at_ms).toBe(now);
+    expect((await findEnrollment(client, ID))!.revoked_at_ms).toBe(now);
+    expect(revoked).toEqual(["refresh-dlg-1", "cognito-refresh-c1"]);
   });
 
   it("re-times a job, and turns it off at the database and at Cognito", async () => {
