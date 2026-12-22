@@ -66,7 +66,7 @@ export interface CloudClock {
 export function createCloudClock(now: () => number = Date.now): CloudClock {
   let offsetMs = 0;
 
-  /** Correct the offset by a refusal of a request signed with `signedOffsetMs`; false when it teaches nothing. */
+  /** Correct the offset by a refusal of a request signed with `signedOffsetMs`; false when the signed time was right or the answer proves nothing. */
   function learn(
     response: Response,
     url: string,
@@ -86,10 +86,12 @@ export function createCloudClock(now: () => number = Date.now): CloudClock {
     // clock.
     const lowest = cloudMs - receivedAtMs;
     const highest = cloudMs - sentAtMs;
-    if (signedOffsetMs >= lowest - TOLERANCE_MS && signedOffsetMs <= highest + TOLERANCE_MS) {
-      return false;
-    }
-    offsetMs = lowest;
+    const fits = (candidateMs: number) =>
+      candidateMs >= lowest - TOLERANCE_MS && candidateMs <= highest + TOLERANCE_MS;
+    if (fits(signedOffsetMs)) return false;
+    // Another request's refusal may have corrected the offset since. A refusal
+    // read late, as after a sleep, names a less exact time and must not undo it.
+    if (!fits(offsetMs)) offsetMs = lowest;
     return true;
   }
 

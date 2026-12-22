@@ -131,4 +131,29 @@ describe("the time a device signs with", () => {
     expect(answers.map((a) => a.status)).toEqual([200, 200, 200]);
     expect(signed).toEqual([0, 0, 0, HOUR, HOUR, HOUR]);
   });
+
+  it("keeps the correction that one refusal taught when an older refusal arrives after a sleep", async () => {
+    let time = NOON;
+    const cloudTime = () => time + 2 * HOUR;
+    const clock = createCloudClock(() => time);
+    const signed: number[] = [];
+    let wake = () => {};
+    const asleep = new Promise<void>((resolve) => (wake = resolve));
+    const send = (arrival?: Promise<void>) =>
+      clock.send(EXCHANGE_URL, async (signedAtMs) => {
+        signed.push(signedAtMs - time);
+        const status = Math.abs(cloudTime() - signedAtMs) > 5 * 60_000 ? 401 : 200;
+        const answer = new Response("{}", { status, headers: { Date: httpDate(cloudTime()) } });
+        if (status === 401) await arrival;
+        return answer;
+      });
+    const older = send(asleep);
+    expect((await send()).status).toBe(200);
+    // The phone sleeps for an hour before it reads the older refusal.
+    time += HOUR;
+    wake();
+    expect((await older).status).toBe(200);
+    expect((await send()).status).toBe(200);
+    expect(signed).toEqual([0, 0, 2 * HOUR, 2 * HOUR, 2 * HOUR]);
+  });
 });
