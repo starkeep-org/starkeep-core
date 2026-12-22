@@ -25,7 +25,11 @@ const awsCli: AwsJson = async (args) => {
   return JSON.parse(stdout) as unknown;
 };
 
-/** The stack's database, or undefined when the stack has none yet. */
+/**
+ * The stack's database, or undefined when the stack has none yet. Two clusters
+ * can carry one stack's tags, such as a leftover beside the cloud's own. One
+ * without deletion protection never hides one that has it.
+ */
 export async function stackDatabase(
   stackPrefix: string,
   region: string,
@@ -34,6 +38,7 @@ export async function stackDatabase(
   const { clusters = [] } = (await aws(["dsql", "list-clusters", "--region", region])) as {
     clusters?: Array<{ identifier: string; arn: string }>;
   };
+  let unprotected: StackDatabase | undefined;
   for (const cluster of clusters) {
     const { tags = {} } = (await aws([
       "dsql",
@@ -53,13 +58,15 @@ export async function stackDatabase(
       "--region",
       region,
     ])) as { deletionProtectionEnabled?: boolean };
-    return {
+    const database: StackDatabase = {
       identifier: cluster.identifier,
       ...(details.deletionProtectionEnabled === undefined
         ? {}
         : { deletionProtectionEnabled: details.deletionProtectionEnabled }),
       tags,
     };
+    if (database.deletionProtectionEnabled !== false) return database;
+    unprotected ??= database;
   }
-  return undefined;
+  return unprotected;
 }

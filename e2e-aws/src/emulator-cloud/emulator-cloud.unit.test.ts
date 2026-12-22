@@ -84,6 +84,26 @@ describe("a stack's database", () => {
     });
   });
 
+  it("finds the protected database when another one also carries the stack's prefix (APP-DEV-462)", async () => {
+    const tags = TAGS["arn:mine"]!;
+    for (const order of [
+      ["leftover", "live"],
+      ["live", "leftover"],
+    ]) {
+      const both: AwsJson = async (args) => {
+        if (args[1] === "list-clusters")
+          return { clusters: order.map((id) => ({ identifier: id, arn: `arn:${id}` })) };
+        if (args[1] === "list-tags-for-resource") return { tags };
+        return { deletionProtectionEnabled: args[3] === "live" };
+      };
+      await expect(stackDatabase("sktestunit", "us-west-2", both), order.join()).resolves.toEqual({
+        identifier: "live",
+        deletionProtectionEnabled: true,
+        tags,
+      });
+    }
+  });
+
   it("answers undefined for a stack without a database", async () => {
     await expect(stackDatabase("sktestnone", "us-west-2", aws(false))).resolves.toBeUndefined();
   });
