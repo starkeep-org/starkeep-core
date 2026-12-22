@@ -88,7 +88,7 @@ async function acting(
 
 /** What finishes an account whose apps were not saved, in the section's own words. */
 function finishByHand(groups: readonly Group[]): string {
-  const boxes = groups.map((group) => (group === ADMINS_GROUP ? "Admin" : "Data"));
+  const boxes = groups.map((group) => (group === ADMINS_GROUP ? "Admin" : "Common data"));
   return `Choose its apps${boxes.length > 0 ? `, then tick ${boxes.join(" and ")}` : ""}.`;
 }
 
