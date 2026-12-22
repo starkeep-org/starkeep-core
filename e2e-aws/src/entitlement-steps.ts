@@ -1,0 +1,574 @@
+/**
+ * Which cloud apps an account may use, end to end on real AWS (STA-351): an
+ * operator takes the app from a member's account and gives it back.
+ *
+ * What the steps hold:
+ *
+ * - A member of a cloud from before the choices keeps the same session,
+ *   computer and token through the update (CLOUD-SETUP-260). The check needs a
+ *   kept-up stack that has the app, and skips on any other stack
+ *   (`README.md`, section "The apps an account may use").
+ * - An account made outside admin-web uses the app (ACCESS-278).
+ * - After a removal, a sign-in, an open page, the app's server, a computer, a
+ *   token, a job and a public link are all refused, and after a restore each
+ *   works again (ACCESS-263, ACCESS-264, ACCESS-265, ACCESS-272,
+ *   APP-DATA-180, SHARED-240). Only the job waits to be turned on again.
+ * - A computer's open notice connection ends after a removal (ACCESS-275). The
+ *   step logs the minutes.
+ *
+ * What they measure, with no threshold, as `[tier3] account-apps` JSON lines:
+ * the durations of a computer's exchanges right after the kept answers ran out
+ * and right after those, cold starts apart, and the answers to eight sessions
+ * that ask for data at once. The lines from before and after the update
+ * compare two versions of the cloud data server on one stack.
+ *
+ * The removal's checks run in one batch, because each container keeps an
+ * account's apps for two minutes.
+ */
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
+import {
+  AdminAddUserToGroupCommand,
+  AdminCreateUserCommand,
+  AdminDeleteUserCommand,
+  AdminSetUserPasswordCommand,
+  CognitoIdentityProviderClient,
+} from "@aws-sdk/client-cognito-identity-provider";
+import { afterAll, expect, it } from "vitest";
+import type { AppCredentials } from "@starkeep/app-client";
+import { solidPng, type LdsApp } from "@starkeep/e2e";
+import {
+  APP_NOT_ALLOWED,
+  DRIVE_CHANNEL_ID,
+  SYNC_PROTOCOL_VERSION,
+  SYNC_VERSION_HEADER,
+  USER_TOKEN_HEADER,
+  noticeTopic,
+  readNoticeTicketPayload,
+  type PushTicketResponse,
+} from "@starkeep/protocol-primitives";
+import { callUsersRoute } from "./admin-web-users.js";
+import {
+  chromium,
+  signInWithBrowser,
+  watchPageProblems,
+  type Browser,
+  type Page,
+} from "./browser.js";
+import { runCliProcess } from "./cli-process.js";
+import { cloudAppTokens, sessionCookieHeader } from "./cloud-app-session.js";
+import { adminSql } from "./cloud-database.js";
+import { callAppTool, createDelegationToken, signInIfAsked } from "./delegation-steps.js";
+import { REGION } from "./env.js";
+import type { JourneyApp } from "./journey-app.js";
+import { utcTimeAhead, wakeDispatcher } from "./job-steps.js";
+import { deviceExchangeDurations, readInvocationMessages } from "./lambda-durations.js";
+import { passwordSignIn } from "./password-sign-in.js";
+import { connectNotices, within } from "./push-steps.js";
+import type { AdminCredentials, RunPaths, TestStackConfig } from "./run-state.js";
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const MEMBER_EMAIL = "tier3-apps-member@starkeep.test";
+/** The cloud data server keeps an account's apps for two minutes per container. */
+const KEPT_ANSWER_MS = 130_000;
+const RUN = randomBytes(3).toString("hex");
+
+export interface EntitlementStepsContext {
+  readonly app: JourneyApp;
+  readonly paths: RunPaths;
+  readonly config: () => TestStackConfig;
+  readonly admin: () => AdminCredentials;
+  readonly cloudAppAs: (app: Pick<AppCredentials, "appId">, idToken: () => string) => LdsApp;
+}
+
+interface Member {
+  readonly email: string;
+  readonly password: string;
+  /** The Cognito `sub`, which the cloud's tables name the account by. */
+  readonly userId: string;
+  /** What a browser sends to the app. The app's server renews it. */
+  readonly cookie: string;
+  /** What the app's server sends to the cloud data server for the member. */
+  readonly appToken: string;
+  /** What a signed-in computer sends. Cognito ends it after an hour. */
+  readonly deviceToken: string;
+  /** An outside program's token, made on the consent page. */
+  readonly programToken: string;
+  /** The photo in the member's library, by its file name. */
+  readonly photo: string;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function entitlementSteps(e: EntitlementStepsContext): {
+  defineBeforeUpdate(): void;
+  defineAfterUpdate(): void;
+  defineRemoval(): void;
+} {
+  const { appId, browser: surface, outsideClient, job = "" } = e.app;
+  if (!surface || !outsideClient || !job || !e.app.publicSharing) {
+    throw new Error(
+      `${appId} sets accountApps, which needs browser, outsideClient, job and publicSharing`,
+    );
+  }
+  const gateway = () => e.config().apiGatewayUrl!.replace(/\/+$/, "");
+  const edge = () => e.config().publicBaseUrl!.replace(/\/+$/, "");
+  const appUrl = () => `${edge()}/apps/${appId}/`;
+  const appName = () =>
+    (
+      JSON.parse(readFileSync(join(e.app.appDir, "starkeep.manifest.json"), "utf-8")) as {
+        name: string;
+      }
+    ).name;
+  const refusal = () => `This account cannot use ${appName()} on this cloud.`;
+  const programName = `tier3-apps-${RUN}`;
+  const cognito = new CognitoIdentityProviderClient({ region: REGION });
+
+  let browser: Browser | undefined;
+  let member: Member | undefined;
+  /** Set once this run found the app on the stack and gave a member a session there. */
+  let usedBeforeUpdate = false;
+
+  afterAll(async () => {
+    await browser?.close();
+    if (member) await deleteMember();
+  });
+
+  async function deleteMember(): Promise<void> {
+    try {
+      await cognito.send(
+        new AdminDeleteUserCommand({
+          UserPoolId: e.config().userPoolId,
+          Username: MEMBER_EMAIL,
+        }),
+      );
+    } catch (err) {
+      if ((err as { name?: string }).name !== "UserNotFoundException") throw err;
+    }
+  }
+
+  /** The app in a browser of its own, signed in as the member. */
+  async function openApp(who: Pick<Member, "email" | "password">): Promise<Page> {
+    browser ??= await chromium.launch();
+    const page = await (await browser.newContext()).newPage();
+    await signInWithBrowser({
+      page,
+      appUrl: appUrl(),
+      email: who.email,
+      password: who.password,
+      signedInControl: surface!.signedInControl,
+      problemReport: watchPageProblems(page),
+    });
+    return page;
+  }
+
+  /**
+   * A member with a photo and a session of each kind. Cognito's own calls make
+   * the account, as an operator does in the AWS console, so nothing writes a
+   * choice of apps for it.
+   */
+  async function createMember(): Promise<Member> {
+    await deleteMember();
+    const UserPoolId = e.config().userPoolId;
+    const Username = MEMBER_EMAIL;
+    const password = `Tier3-${randomBytes(12).toString("base64url")}!a1`;
+    const created = await cognito.send(
+      new AdminCreateUserCommand({
+        UserPoolId,
+        Username,
+        MessageAction: "SUPPRESS",
+        UserAttributes: [
+          { Name: "email", Value: MEMBER_EMAIL },
+          { Name: "email_verified", Value: "true" },
+        ],
+      }),
+    );
+    const userId = created.User!.Attributes!.find((a) => a.Name === "sub")!.Value!;
+    await cognito.send(
+      new AdminSetUserPasswordCommand({
+        UserPoolId,
+        Username,
+        Password: password,
+        Permanent: true,
+      }),
+    );
+    await cognito.send(
+      new AdminAddUserToGroupCommand({ UserPoolId, Username, GroupName: "starkeep-users" }),
+    );
+    const who = { email: MEMBER_EMAIL, password };
+
+    const page = await openApp(who);
+    const photo = `apps-member-${randomBytes(3).toString("hex")}.png`;
+    await page.getByLabel(surface!.uploadControl ?? "Upload").setInputFiles({
+      name: photo,
+      mimeType: "image/png",
+      buffer: solidPng([...randomBytes(3)] as [number, number, number], 24),
+    });
+    await page.getByAltText(photo).waitFor({ timeout: 60_000 });
+    const programToken = await createDelegationToken(await page.context().newPage(), {
+      gatewayUrl: gateway(),
+      appId,
+      client: programName,
+      mode: "read",
+      ...who,
+    });
+    await page.context().close();
+
+    const app = await cloudAppTokens(e.config(), MEMBER_EMAIL, password);
+    const device = await passwordSignIn(e.config(), e.config().deviceUserPoolClientId, who);
+    return {
+      ...who,
+      userId,
+      cookie: sessionCookieHeader(app),
+      appToken: app.idToken,
+      deviceToken: device.idToken,
+      programToken,
+      photo,
+    };
+  }
+
+  /** The records as the app's page asks for them. */
+  const listFromPage = (cookie: string) =>
+    fetch(`${edge()}/apps/${appId}/api/local-data/data/records?limit=1`, { headers: { cookie } });
+
+  /** The records as an outside program asks for them. */
+  const listFromProgram = (m: Member) =>
+    callAppTool(`${edge()}/apps/${appId}${outsideClient!.mcpPath}`, m.programToken, "list_records");
+
+  /** One round of a computer's sync that ships nothing. */
+  const exchange = (m: Member, channel: string) =>
+    fetch(`${gateway()}/apps/${channel}/sync/exchange`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        [SYNC_VERSION_HEADER]: String(SYNC_PROTOCOL_VERSION),
+        [USER_TOKEN_HEADER]: m.deviceToken,
+      },
+      body: JSON.stringify({ watermarks: {}, limit: 1 }),
+    });
+
+  async function requestTicket(m: Member): Promise<PushTicketResponse> {
+    const res = await fetch(`${gateway()}/apps/${DRIVE_CHANNEL_ID}/push/ticket`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", [USER_TOKEN_HEADER]: m.deviceToken },
+      body: JSON.stringify({ channels: [DRIVE_CHANNEL_ID, appId] }),
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    return (await res.json()) as PushTicketResponse;
+  }
+
+  async function openConnections(m: Member): Promise<Page> {
+    browser ??= await chromium.launch();
+    const page = await (await browser.newContext()).newPage();
+    await page.goto(`${gateway()}/connections`);
+    await signInIfAsked(page, m.email, m.password);
+    await page.getByRole("cell", { name: programName, exact: true }).waitFor({ timeout: 60_000 });
+    return page;
+  }
+
+  /** Save the member's apps in admin-web, and read them back with the CLI. */
+  async function saveApps(m: Member, apps: "all" | string[], shown: string): Promise<void> {
+    const saved = await callUsersRoute(e.paths, "SET_APPS", { username: m.userId, apps });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const printed = await runCliProcess(
+      "pnpm",
+      ["tsx", "../packages/cli/src/bin.ts", "user", "apps", m.email],
+      {
+        label: "starkeep user apps",
+        timeoutMs: 120_000,
+        cwd: resolve(REPO_ROOT, "e2e-aws"),
+        env: { ...process.env, STARKEEP_DIR: e.paths.dataDir },
+      },
+    );
+    expect(printed.split("\n").map((l) => l.trim())).toContain(shown);
+  }
+
+  /** How often each status came. */
+  function tally(statuses: readonly number[]): Record<number, number> {
+    const counts: Record<number, number> = {};
+    for (const status of statuses) counts[status] = (counts[status] ?? 0) + 1;
+    return counts;
+  }
+
+  async function measure(cloud: string, m: Member): Promise<void> {
+    const adminTokens = await cloudAppTokens(e.config(), e.admin().email, e.admin().password);
+    await sleep(KEPT_ANSWER_MS);
+    // Each page request holds two of the account's ten functions at once: the
+    // app's server and the cloud data server.
+    const cookies = [m.cookie, sessionCookieHeader(adminTokens)].flatMap((c) => [c, c, c, c]);
+    const atOnce = await Promise.all(cookies.map(async (c) => (await listFromPage(c)).status));
+    expect(atOnce.filter((status) => status !== 200 && status !== 503)).toEqual([]);
+
+    // Five exchanges at once, so several containers read, and then five more
+    // from memory. Two rounds make ten of each.
+    type Window = { fromMs: number; toMs: number; statuses: number[] };
+    const five = async (): Promise<Window> => {
+      const fromMs = Date.now();
+      const statuses = await Promise.all(
+        Array.from({ length: 5 }, async () => (await exchange(m, appId)).status),
+      );
+      // The gap keeps each window's log lines out of the next one.
+      await sleep(3_000);
+      return { fromMs, toMs: Date.now() - 1_000, statuses };
+    };
+    const afterPause: Window[] = [];
+    const fromMemory: Window[] = [];
+    for (let round = 0; round < 2; round += 1) {
+      await sleep(KEPT_ANSWER_MS);
+      afterPause.push(await five());
+      fromMemory.push(await five());
+    }
+
+    const logs = new CloudWatchLogsClient({ region: REGION });
+    const logGroup = `/aws/lambda/${e.config().stackPrefix}-app-cloud-data-server-api`;
+    const summary = async (windows: Window[]) => {
+      const statuses = windows.flatMap((w) => w.statuses);
+      const answered = statuses.filter((status) => status === 200).length;
+      // CloudWatch takes a while to ingest the lines.
+      const deadline = Date.now() + 120_000;
+      for (;;) {
+        const messages: string[] = [];
+        for (const w of windows)
+          messages.push(...(await readInvocationMessages(logs, logGroup, w.fromMs, w.toMs)));
+        const seen = deviceExchangeDurations(messages, { appId, userId: m.userId });
+        const count = (seen.warm?.count ?? 0) + (seen.cold?.count ?? 0);
+        if (count >= answered || Date.now() > deadline)
+          return { answers: tally(statuses), ...seen };
+        await sleep(10_000);
+      }
+    };
+    const line = {
+      cloud,
+      eightSessionsAtOnce: tally(atOnce),
+      afterPause: await summary(afterPause),
+      fromMemory: await summary(fromMemory),
+    };
+    console.log(`[tier3] account-apps ${JSON.stringify(line)}`);
+    expect(
+      line.afterPause.warm ?? line.afterPause.cold,
+      `no exchange of the member in ${logGroup}`,
+    ).not.toBeNull();
+  }
+
+  function defineBeforeUpdate(): void {
+    it("a member uses the app on the cloud as it stands, before this run updates it", async (ctx) => {
+      if (!e.config().apiGatewayUrl || !e.config().publicBaseUrl) {
+        ctx.skip("a cold stack holds no member");
+        return;
+      }
+      const signInPage = await fetch(`${appUrl()}sign-in`).catch(() => undefined);
+      if (signInPage?.status !== 200) {
+        ctx.skip(`the stack holds no ${appId}; the last run uninstalled it`);
+        return;
+      }
+      const tables = await adminSql(
+        e.config().auroraEndpoint!,
+        REGION,
+      )<{ name: string }>(
+        `SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'platform' AND c.relname = 'accounts'`,
+      );
+      const cloud = `before the update, ${tables.length > 0 ? "with" : "without"} the choices`;
+      member = await createMember();
+      expect((await listFromPage(member.cookie)).status).toBe(200);
+      expect((await exchange(member, appId)).status).toBe(200);
+      expect((await listFromProgram(member)).status).toBe(200);
+      await measure(cloud, member);
+      usedBeforeUpdate = true;
+    });
+  }
+
+  function defineAfterUpdate(): void {
+    it("the member keeps the session, the computer and the token from before the update (CLOUD-SETUP-260)", async (ctx) => {
+      if (!usedBeforeUpdate) {
+        ctx.skip("no member used the app before the update");
+        return;
+      }
+      const list = await listFromPage(member!.cookie);
+      expect(list.status, await list.clone().text()).toBe(200);
+      const synced = await exchange(member!, appId);
+      expect(synced.status, await synced.clone().text()).toBe(200);
+      const program = await listFromProgram(member!);
+      expect(program.status, JSON.stringify(program.body)).toBe(200);
+    });
+  }
+
+  function defineRemoval(): void {
+    let page: Page;
+    let linkToken = "";
+    let ticket: PushTicketResponse;
+    let notices: Awaited<ReturnType<typeof connectNotices>>;
+    let noticesEndedAt = 0;
+    let removedAt = 0;
+    let jobDueAt = 0;
+
+    /** The link's file, or its refusal, as anyone who holds the link gets it. */
+    async function visit(token: string): Promise<{ status: number; body: string }> {
+      const res = await fetch(`${edge()}/public-shares/${token}/file/photo.png`, {
+        redirect: "manual",
+      });
+      return { status: res.status, body: res.status === 302 ? "" : await res.text() };
+    }
+
+    const server = () => e.cloudAppAs({ appId }, () => member!.appToken);
+    const listFromServer = () => server().fetch("/data/records?limit=1000");
+
+    it("a member whose account an operator made outside admin-web uses the app (ACCESS-278)", async () => {
+      // A new member, because a token from before the update ends after an hour.
+      member = await createMember();
+      page = await openApp(member);
+      await page.getByAltText(member.photo).waitFor({ timeout: 60_000 });
+
+      const listed = (await (await listFromServer()).json()) as {
+        records: Array<{ id: string; original_filename?: string }>;
+      };
+      const record = listed.records.find((r) => r.original_filename === member!.photo);
+      expect(record, "the app's server lists no photo of the member").toBeDefined();
+      const shared = await server().fetch("/data/public-shares", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source: { kind: "record", recordId: record!.id },
+          title: `account apps ${RUN}`,
+          lifetime: "7d",
+        }),
+      });
+      expect(shared.ok, await shared.clone().text()).toBe(true);
+      linkToken = ((await shared.json()) as { publicShare: { linkToken: string } }).publicShare
+        .linkToken;
+      expect((await visit(linkToken)).status).toBe(302);
+      expect((await exchange(member, appId)).status).toBe(200);
+      expect((await listFromProgram(member)).status).toBe(200);
+    });
+
+    it("logs the time of the read of the account's apps, and the answers to eight sessions at once", async () => {
+      await measure("after the update", member!);
+    });
+
+    it("an operator takes every app from the member, whose job is on and whose computer listens", async () => {
+      // Due once every container forgot the member's old choice.
+      const due = utcTimeAhead(5);
+      jobDueAt = due.at;
+      const consent = await page.context().newPage();
+      const query = new URLSearchParams({ app: appId, job, tz: "UTC", return: `/apps/${appId}/` });
+      await consent.goto(`${gateway()}/connect/job?${query}`);
+      await consent.locator('input[name="when"][value="time"]').check();
+      await consent.locator('input[name="time"]').fill(due.time);
+      await consent.getByRole("button", { name: "Sign in and turn the job on" }).click();
+      await signInIfAsked(consent, member!.email, member!.password);
+      await consent
+        .getByRole("heading", { name: "Background job on" })
+        .waitFor({ timeout: 60_000 });
+      await consent.close();
+
+      ticket = await requestTicket(member!);
+      expect(ticket.channels).toEqual([DRIVE_CHANNEL_ID, appId]);
+      const { p, lib } = readNoticeTicketPayload(ticket.ticket)!;
+      notices = await connectNotices(ticket);
+      void notices.closed.then(() => (noticesEndedAt = Date.now()));
+      await notices.subscriber.subscribe(ticket.channels.map((c) => noticeTopic(p, lib, c)));
+
+      await saveApps(member!, [], "none");
+      removedAt = Date.now();
+      expect(
+        jobDueAt - removedAt,
+        "the save took so long that the job may run on the old choice",
+      ).toBeGreaterThan(KEPT_ANSWER_MS);
+      await sleep(KEPT_ANSWER_MS);
+    });
+
+    it("the member's sign-in shows the refusal and leaves no session (ACCESS-264)", async () => {
+      const context = await browser!.newContext();
+      const signIn = await context.newPage();
+      await signIn.goto(appUrl());
+      await signIn.getByRole("button", { name: "Sign in" }).click();
+      await signInIfAsked(signIn, member!.email, member!.password);
+      await signIn.getByText(refusal()).waitFor({ timeout: 60_000 });
+      const cookies = (await context.cookies()).map((c) => c.name);
+      expect(cookies).not.toContain("sk_session");
+      expect(cookies).not.toContain("sk_token");
+      await context.close();
+    });
+
+    it("the open page shows the refusal and no photo after a reload (ACCESS-265)", async () => {
+      await page.reload();
+      await page.getByText(refusal()).waitFor({ timeout: 60_000 });
+      expect(await page.getByAltText(member!.photo).count()).toBe(0);
+    });
+
+    it("the app's server, the computer, the token and the public link get no data (ACCESS-266, ACCESS-272, SHARED-240)", async () => {
+      const list = await listFromServer();
+      expect(list.status).toBe(403);
+      expect(await list.json()).toEqual({ error: refusal(), code: APP_NOT_ALLOWED });
+
+      const synced = await exchange(member!, appId);
+      expect(synced.status).toBe(403);
+      expect(await synced.json()).toMatchObject({ code: APP_NOT_ALLOWED });
+      // The member's own files keep syncing.
+      expect((await exchange(member!, DRIVE_CHANNEL_ID)).status).toBe(200);
+
+      const program = await listFromProgram(member!);
+      expect(program.status).toBe(403);
+      expect(program.body).toMatchObject({ code: APP_NOT_ALLOWED });
+
+      const gone = await visit(linkToken);
+      expect(gone.status).toBe(404);
+      expect(gone).toEqual(await visit("x".repeat(linkToken.length)));
+    });
+
+    it("the job stops at its time, and the connections page says why (APP-DATA-180, ACCESS-272)", async () => {
+      await sleep(Math.max(0, jobDueAt + 5_000 - Date.now()));
+      await wakeDispatcher(e.config().stackPrefix);
+      const connections = await openConnections(member!);
+      const program = connections
+        .getByRole("row")
+        .filter({ has: connections.getByRole("cell", { name: programName, exact: true }) });
+      expect(await program.textContent()).toContain("No access");
+      expect(await program.getByRole("button", { name: "Revoke" }).count()).toBe(1);
+      const shown = await connections.locator("body").textContent();
+      expect(shown).toContain(
+        `Your account cannot use ${appName()} on this cloud, so the job cannot run.`,
+      );
+      expect(shown).toContain("Turn it on again");
+      await connections.context().close();
+    });
+
+    it("the computer's open notice connection ends, and its next ticket leaves the app out (ACCESS-275)", async () => {
+      const left = Math.max(0, ticket.exp * 1000 - Date.now());
+      expect(await within(notices.closed, left + 60_000)).not.toBe("open");
+      const minutes = ((noticesEndedAt - removedAt) / 60_000).toFixed(1);
+      console.log(`[tier3] the notice connection ended ${minutes} min after the removal`);
+      expect((await requestTicket(member!)).channels).toEqual([DRIVE_CHANNEL_ID]);
+    });
+
+    it("everything but the job works again once the operator gives the apps back (ACCESS-263, ACCESS-265, ACCESS-272, SHARED-240)", async () => {
+      await saveApps(member!, "all", "all");
+      await sleep(KEPT_ANSWER_MS);
+
+      await page.reload();
+      await page.getByAltText(member!.photo).waitFor({ timeout: 60_000 });
+      const again = await openApp(member!);
+      await again.getByAltText(member!.photo).waitFor({ timeout: 60_000 });
+      await again.context().close();
+      expect((await listFromServer()).status).toBe(200);
+      expect((await exchange(member!, appId)).status).toBe(200);
+      expect((await listFromProgram(member!)).status).toBe(200);
+      expect((await visit(linkToken)).status).toBe(302);
+      expect((await requestTicket(member!)).channels).toEqual([DRIVE_CHANNEL_ID, appId]);
+
+      const res = await fetch(`${edge()}/apps/${appId}/api/jobs`, {
+        headers: { cookie: member!.cookie },
+      });
+      expect(res.status).toBe(200);
+      const { jobs } = (await res.json()) as {
+        jobs: Array<{ name: string; attention: string | null }>;
+      };
+      expect(jobs.find((j) => j.name === job)?.attention).toBe("no-app-access");
+    });
+  }
+
+  return { defineBeforeUpdate, defineAfterUpdate, defineRemoval };
+}

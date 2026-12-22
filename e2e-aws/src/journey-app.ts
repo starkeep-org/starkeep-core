@@ -153,6 +153,14 @@ export interface JourneyApp {
    */
   readonly outsideClient?: { readonly mcpPath: string };
   /**
+   * Whether the journey takes the app away from a member's account and gives it
+   * back (see entitlement-steps.ts). The app then needs `browser`,
+   * `outsideClient`, `job` and `publicSharing`, and its page shows the cloud's
+   * sentence and none of the member's files on an `APP_NOT_ALLOWED` answer, as
+   * Probe's does.
+   */
+  readonly accountApps?: boolean;
+  /**
    * Refuse to start when the machine is in a state that would take the run down
    * later — a dev server already holding the app's directory, say. Runs before
    * the first AWS call, which is the only cheap moment to fail.

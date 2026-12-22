@@ -69,8 +69,21 @@ interface JobState {
   attention: string | null;
 }
 
+/** Invoke the dispatcher the way its five-minute rule does. */
+export async function wakeDispatcher(stackPrefix: string): Promise<void> {
+  await new LambdaClient({ region: REGION }).send(
+    new InvokeCommand({
+      FunctionName: `${stackPrefix}-app-cloud-data-server-dispatcher`,
+      InvocationType: "RequestResponse",
+      Payload: Buffer.from(
+        JSON.stringify({ source: "aws.events", "detail-type": "Scheduled Event" }),
+      ),
+    }),
+  );
+}
+
 /** `HH:MM` in UTC, `minutes` from now, rounded up to the next whole minute. */
-function utcTimeAhead(minutes: number): { time: string; at: number } {
+export function utcTimeAhead(minutes: number): { time: string; at: number } {
   const at = Math.ceil((Date.now() + minutes * 60_000) / 60_000) * 60_000;
   const d = new Date(at);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -231,16 +244,7 @@ export function defineJobSteps(d: JobStepsContext): void {
     // rule does, once the job is due, keeps the step under the five minutes.
     const wait = dueAt + 5_000 - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    const lambda = new LambdaClient({ region: REGION });
-    await lambda.send(
-      new InvokeCommand({
-        FunctionName: `${d.config().stackPrefix}-app-cloud-data-server-dispatcher`,
-        InvocationType: "RequestResponse",
-        Payload: Buffer.from(
-          JSON.stringify({ source: "aws.events", "detail-type": "Scheduled Event" }),
-        ),
-      }),
-    );
+    await wakeDispatcher(d.config().stackPrefix);
     // The rule's own tick may have run it first; either way the run is due.
     const state = await settledRunSince(dueAt);
     expect(state.lastRun?.status, state.lastRun?.message ?? "").toBe("ok");

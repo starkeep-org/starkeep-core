@@ -99,6 +99,7 @@ import {
 import type { JourneyApp, JourneyContext, JourneyCommonDataFile } from "./journey-app.js";
 import { defineMemberSteps } from "./member-steps.js";
 import { defineSiteSteps } from "./site-steps.js";
+import { entitlementSteps } from "./entitlement-steps.js";
 import { defineDelegationSteps } from "./delegation-steps.js";
 import { defineOAuthSteps } from "./oauth-steps.js";
 import { defineBackupSteps } from "./backup-steps.js";
@@ -1128,6 +1129,11 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       });
       costReport.defineBaseline();
 
+      const entitlements = app.accountApps
+        ? entitlementSteps({ app, paths, config: () => config, admin: () => admin, cloudAppAs })
+        : undefined;
+      entitlements?.defineBeforeUpdate();
+
       it("installs cloud-data-server via the real CLI", async () => {
         // --ephemeral: these resources are torn down every run, so skip the
         // production data-protection hardening (versioning/SSE/public-access-block
@@ -1238,6 +1244,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const res = await cloudApp({ appId: app.appId }).fetch("/health");
         expect(res.status).toBe(200);
       });
+
+      entitlements?.defineAfterUpdate();
 
       it(`the cloud ${app.appId} writes an app-private row before any desktop holds the app`, async () => {
         const table = app.appTable;
@@ -3040,6 +3048,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         cloudAppAs,
         adminAppToken,
       });
+
+      // The app goes from a member's account and comes back, on every path.
+      entitlements?.defineRemoval();
 
       if (app.publicSite) {
         defineSiteSteps({ paths, config: () => config, session: () => session });
