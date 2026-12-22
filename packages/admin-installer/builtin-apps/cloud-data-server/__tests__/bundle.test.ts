@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildEmulatorBundle } from "../../../../../e2e-aws/src/emulator-cloud/bundle.js";
 
 const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -100,4 +100,27 @@ describe("the cloud data server's builds", () => {
     },
     BUNDLE_TIMEOUT_MS,
   );
+});
+
+describe("build.mjs, which every ordinary install runs", () => {
+  afterEach(() => {
+    vi.doUnmock("node:child_process");
+    vi.doUnmock("../bundle.mjs");
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("asks for the ordinary build, also in a shell that holds a test run's variables (ACCESS-460)", async () => {
+    const bundle = vi.fn(async (..._options: unknown[]) => ({ outputZip: DIST_ZIP, inputs: [] }));
+    vi.doMock("node:child_process", () => ({ execSync: vi.fn() }));
+    vi.doMock("../bundle.mjs", () => ({ bundleCloudDataServer: bundle }));
+    vi.stubEnv("STARKEEP_AWS_TESTS", "1");
+    vi.stubEnv("STARKEEP_AWS_EMULATOR_CLOUD", "1");
+    vi.stubEnv("STARKEEP_AWS_STACK_PREFIX", "sktestlive");
+
+    // @ts-expect-error: a plain JavaScript script, which exports nothing.
+    await import("../build.mjs");
+
+    expect(bundle.mock.calls).toEqual([[]]);
+  });
 });
