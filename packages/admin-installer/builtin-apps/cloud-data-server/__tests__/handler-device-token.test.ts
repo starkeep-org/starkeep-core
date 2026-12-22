@@ -8,9 +8,9 @@
  * app a person signs in to could act as Drive for them. Most of these cases are
  * that one property from different angles.
  *
- * Same harness convention as `handler-auth.test.ts`: AURORA_ENDPOINT points
- * nowhere, so "gate passed" is observable as a 500 from pg connect and "gate
- * rejected" as a 401 or 403, with no DSQL involved.
+ * Same harness convention as `handler-auth.test.ts`: the database answers only
+ * the gate's own read, so "gate passed" is observable as a 500 and "gate
+ * rejected" as a 401 or 403.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
@@ -25,6 +25,7 @@ import {
   TEST_REGION,
 } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
+import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -37,6 +38,8 @@ const context: LambdaContext = {
 const DEVICE_CLIENT_ID = "test-device-client";
 
 let handler: (typeof import("../src/api-handler.js"))["handler"];
+let setDbFactory: (typeof import("../src/api-handler.js"))["__setDatabaseClientFactoryForTests"];
+let db: FakeDsql;
 let deviceMayCall: (typeof import("../src/api-handler.js"))["deviceMayCall"];
 let deviceWriteRefusal: (typeof import("../src/api-handler.js"))["deviceWriteRefusal"];
 
@@ -51,17 +54,24 @@ function deviceToken(over: Record<string, unknown> = {}): Promise<string> {
 
 beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
-  process.env.AURORA_ENDPOINT = "aurora.invalid";
+  process.env.AURORA_ENDPOINT = "fake.test";
   process.env.S3_BUCKET = "fake-bucket";
   process.env.HMAC_CACHE_TTL_MS = "0";
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   await installUserTokenFixture();
   process.env.STARKEEP_DEVICE_USER_POOL_CLIENT_ID = DEVICE_CLIENT_ID;
-  ({ handler, deviceMayCall, deviceWriteRefusal } = await import("../src/api-handler.js"));
+  ({
+    handler,
+    deviceMayCall,
+    deviceWriteRefusal,
+    __setDatabaseClientFactoryForTests: setDbFactory,
+  } = await import("../src/api-handler.js"));
 });
 
 beforeEach(() => {
+  db = new FakeDsql();
+  setDbFactory(db);
   ssmMock.reset();
   stsMock.reset();
   stsMock.on(AssumeRoleCommand).resolves({
@@ -75,7 +85,7 @@ beforeEach(() => {
   ssmMock
     .on(GetParameterCommand)
     .rejects(new ParameterNotFound({ message: "not found", $metadata: {} }));
-  for (const appId of ["starkeep-drive", "photos"]) {
+  for (const appId of ["starkeep-drive", "photos", "planner"]) {
     ssmMock
       .on(GetParameterCommand, { Name: `/teststack/app-creds/${appId}`, WithDecryption: true })
       .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret: `${appId}-secret` }) } });
@@ -151,7 +161,7 @@ describe("the discovery route", () => {
 describe("a device token", () => {
   it("passes the gate for Drive's exchange", async () => {
     const res = await handler(event({ ...EXCHANGE, token: await deviceToken() }), context);
-    // Past the gate: the request reached the database, which does not exist here.
+    // Past the gate: the request reached the database, which answers nothing here.
     expect(res.statusCode).toBe(500);
   });
 
@@ -292,6 +302,51 @@ describe("a device token", () => {
     } finally {
       process.env.STARKEEP_DEVICE_USER_POOL_CLIENT_ID = saved;
     }
+  });
+});
+
+describe("a device whose member may not use every app", () => {
+  const exchange = async (appId: string, over: Record<string, unknown> = {}) =>
+    handler(
+      event({
+        method: "POST",
+        path: `/apps/${appId}/sync/exchange`,
+        // A refused push is never read, so the computer keeps what it holds.
+        body: JSON.stringify({ rows: [{ id: "r1" }] }),
+        token: await deviceToken(over),
+      }),
+      context,
+    );
+  const rolesOf = () =>
+    stsMock.commandCalls(AssumeRoleCommand).map((c) => c.args[0].input.RoleArn!.split("/")[1]);
+
+  it("syncs the member's files and each allowed app, and no other app", async () => {
+    db.on(ACCOUNT_APPS, onlyApps("planner")).on(/"app_registry"/, [{ name: "Photos" }]);
+    const refused = await exchange("photos");
+    expect(refused.statusCode).toBe(403);
+    expect(JSON.parse(refused.body)).toEqual({
+      error: "This account cannot use Photos on this cloud.",
+      code: "APP_NOT_ALLOWED",
+    });
+    expect(rolesOf()).not.toContain("teststack-app-photos-role");
+    expect((await exchange("planner")).statusCode).toBe(500);
+    expect((await exchange("starkeep-drive")).statusCode).toBe(500);
+  });
+
+  it("syncs the member's files with no apps at all, and with no check", async () => {
+    db.on(ACCOUNT_APPS, onlyApps());
+    expect((await exchange("starkeep-drive")).statusCode).toBe(500);
+    expect(db.calls(ACCOUNT_APPS)).toEqual([]);
+  });
+
+  it("is asked to try again while the cloud cannot check", async () => {
+    db.on(ACCOUNT_APPS, () => {
+      throw new Error("Connection terminated unexpectedly");
+    });
+    const res = await exchange("photos");
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.body).code).toBe("ACCOUNT_APPS_UNAVAILABLE");
+    expect((await exchange("starkeep-drive")).statusCode).toBe(500);
   });
 });
 

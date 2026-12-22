@@ -1,10 +1,11 @@
 /**
- * Handler auth-gate tests (plan §10, Tier 0/1 slice — no DB fake).
+ * Handler auth-gate tests (plan §10, Tier 0/1 slice).
  *
- * SSM and STS are mocked with aws-sdk-client-mock; AURORA_ENDPOINT points at a
- * non-resolvable host so any request that passes the HMAC + AssumeRole gate
- * fails fast at pg connect with a 500. That makes "gate passed" observable as
- * `statusCode === 500` (vs 401 for a rejected gate) without standing up DSQL.
+ * SSM and STS are mocked with aws-sdk-client-mock. The database answers only
+ * the gate's own read, which apps the account may use, and fails every other
+ * statement, so any request that passes the gate fails with a 500. That makes
+ * "gate passed" observable as `statusCode === 500` (vs 401 for a rejected gate).
+ * The app's health check answers 200 past the gate, whatever the database says.
  *
  * The handler's module-level caches (HMAC secrets, STS creds) persist across
  * tests in this file — every case uses a distinct appId except the two cache
@@ -14,30 +15,40 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand, ParameterNotFound } from "@aws-sdk/client-ssm";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
+import { S3Client } from "@aws-sdk/client-s3";
 import { signRequest } from "@starkeep/app-client";
 import { PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
+import { __resetAccountAppsForTests } from "../src/account-apps.js";
+import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
+import { SYNC_HEADERS } from "./sync-headers.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
+// The app's health check asks the bucket whether it answers.
+mockClient(S3Client);
 
 const ACCOUNT_ID = "123456789012";
 const context: LambdaContext = {
   invokedFunctionArn: `arn:aws:lambda:us-east-1:${ACCOUNT_ID}:function:teststack-cds`,
 };
 
-let handler: (typeof import("../src/api-handler.js"))["handler"];
+type HandlerModule = typeof import("../src/api-handler.js");
+let handler: HandlerModule["handler"];
+let setDbFactory: HandlerModule["__setDatabaseClientFactoryForTests"];
+let db: FakeDsql;
 
 beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
-  process.env.AURORA_ENDPOINT = "aurora.invalid";
+  process.env.AURORA_ENDPOINT = "fake.test";
   process.env.S3_BUCKET = "fake-bucket";
   process.env.AWS_REGION = "us-east-1";
   // Expected 500s log "Handler error:" — keep test output readable.
   vi.spyOn(console, "error").mockImplementation(() => {});
   ({ token: userToken } = await installUserTokenFixture());
-  ({ handler } = await import("../src/api-handler.js"));
+  ({ handler, __setDatabaseClientFactoryForTests: setDbFactory } =
+    await import("../src/api-handler.js"));
 });
 
 let userToken = "";
@@ -45,6 +56,8 @@ let userToken = "";
 beforeEach(() => {
   ssmMock.reset();
   stsMock.reset();
+  db = new FakeDsql();
+  setDbFactory(db);
 });
 
 function scriptSecret(appId: string, hmacSecret: string) {
@@ -63,6 +76,10 @@ function scriptAssumeRole() {
     },
   });
 }
+
+/** The names of the roles the broker took on, in order. */
+const assumedRoles = () =>
+  stsMock.commandCalls(AssumeRoleCommand).map((c) => c.args[0].input.RoleArn!.split("/")[1]);
 
 function makeEvent(args: {
   method: string;
@@ -229,8 +246,7 @@ describe("HMAC gate", () => {
       makeEvent({ method: "GET", path: "/apps/app-valid/health", headers }),
       context,
     );
-    // Gate passed; the request then dies at the unresolvable Aurora endpoint.
-    expect(res.statusCode).toBe(500);
+    expect(res.statusCode).toBe(200);
     const assumeCalls = stsMock.commandCalls(AssumeRoleCommand);
     expect(assumeCalls).toHaveLength(1);
     expect(assumeCalls[0]!.args[0].input.RoleArn).toBe(
@@ -259,8 +275,8 @@ describe("HMAC gate", () => {
       }),
       context,
     );
-    expect(res.statusCode).toBe(500); // gate passed (≠ 401), failed at DSQL connect
-    expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(1);
+    expect(res.statusCode).toBe(500); // gate passed (≠ 401), failed at its first statement
+    expect(assumedRoles()).toContain("teststack-app-app-b64-role");
   });
 });
 
@@ -277,8 +293,8 @@ describe("warm-instance caches", () => {
       path: "/health",
     });
     const event = makeEvent({ method: "GET", path: "/apps/app-cache/health", headers });
-    expect((await handler(event, context)).statusCode).toBe(500);
-    expect((await handler(event, context)).statusCode).toBe(500);
+    expect((await handler(event, context)).statusCode).toBe(200);
+    expect((await handler(event, context)).statusCode).toBe(200);
     expect(ssmMock.commandCalls(GetParameterCommand)).toHaveLength(1);
   });
 
@@ -292,8 +308,8 @@ describe("warm-instance caches", () => {
       path: "/health",
     });
     const event = makeEvent({ method: "GET", path: "/apps/app-stscache/health", headers });
-    expect((await handler(event, context)).statusCode).toBe(500);
-    expect((await handler(event, context)).statusCode).toBe(500);
+    expect((await handler(event, context)).statusCode).toBe(200);
+    expect((await handler(event, context)).statusCode).toBe(200);
     expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(1);
   });
 });
@@ -500,6 +516,128 @@ describe("the end-user gate", () => {
       }),
       context,
     );
-    expect(res.statusCode).not.toBe(401);
+    expect(res.statusCode).toBe(200);
+  });
+});
+
+describe("an app that the member's account may not use", () => {
+  const ROUTES = [
+    ["POST", "/sync/exchange"],
+    ["GET", "/data/records"],
+    ["GET", "/app-data/db/tasks"],
+    ["POST", "/files/presign"],
+    ["GET", "/vault"],
+    ["PUT", "/vault/feed"],
+    ["GET", "/jobs"],
+    ["POST", "/jobs/digest/run"],
+    ["POST", "/browser/keys"],
+    ["GET", "/public-shares"],
+  ] as const;
+
+  /** The app's server asks for its signed-in member. */
+  function ask(method: string, subPath: string, appId = "planner", token = userToken) {
+    scriptSecret(appId, `secret-${appId}`);
+    scriptAssumeRole();
+    const body = method === "GET" ? undefined : "{}";
+    return handler(
+      makeEvent({
+        method,
+        path: `/apps/${appId}${subPath}`,
+        headers: {
+          ...SYNC_HEADERS,
+          ...signRequest({
+            appId,
+            hmacSecret: `secret-${appId}`,
+            method,
+            path: subPath,
+            ...(body ? { body } : {}),
+          }),
+        },
+        ...(body ? { body } : {}),
+        userToken: token,
+      }),
+      context,
+    );
+  }
+  const limitTo = (...apps: string[]) =>
+    db
+      .on(ACCOUNT_APPS, onlyApps(...apps))
+      .on(/select "name" from "platform"\."app_registry"/, [{ name: "Planner" }]);
+
+  it("gets the same forbidden answer on every route, and nothing is read as the app (ACCESS-266)", async () => {
+    limitTo("photos");
+    for (const [method, subPath] of ROUTES) {
+      const res = await ask(method, subPath);
+      expect(res.statusCode, subPath).toBe(403);
+      expect(JSON.parse(res.body), subPath).toEqual({
+        error: "This account cannot use Planner on this cloud.",
+        code: "APP_NOT_ALLOWED",
+      });
+    }
+    expect(assumedRoles()).not.toContain("teststack-app-planner-role");
+    expect(db.log).toHaveLength(2);
+  });
+
+  it("serves the apps on the member's list, and members whom nobody limited", async () => {
+    db.on(ACCOUNT_APPS, ({ values }) => (values[0] === "test-user" ? onlyApps("planner") : []));
+    expect((await ask("GET", "/data/records")).statusCode).toBe(500);
+    const other = await mintTestUserToken({ sub: "user-b" });
+    expect((await ask("GET", "/data/records", "photos", other)).statusCode).toBe(500);
+    expect((await ask("GET", "/data/records", "photos")).statusCode).toBe(403);
+  });
+
+  // A busy or broken database must never read as "no access".
+  it("asks the app to try again while the cloud cannot check, and refuses nothing", async () => {
+    let broken = true;
+    db.on(ACCOUNT_APPS, () => {
+      if (broken) throw new Error("too many connections");
+      return [];
+    });
+    for (const [method, subPath] of ROUTES) {
+      const res = await ask(method, subPath);
+      expect(res.statusCode, subPath).toBe(503);
+      expect(JSON.parse(res.body), subPath).toEqual({
+        error: "The cloud could not check this account's apps. Try again.",
+        code: "ACCOUNT_APPS_UNAVAILABLE",
+      });
+    }
+    expect(assumedRoles()).not.toContain("teststack-app-planner-role");
+    broken = false;
+    expect((await ask("GET", "/data/records")).statusCode).toBe(500);
+  });
+
+  it("keeps the answer for an account with no data library", async () => {
+    limitTo();
+    const token = await mintTestUserToken({ "cognito:groups": [] });
+    const res = await ask("GET", "/data/records", "planner", token);
+    expect(errorOf(res)).toBe("This account has no data library on this cloud");
+    expect(db.calls(ACCOUNT_APPS)).toEqual([]);
+  });
+
+  it("answers the app's health check, which names no member", async () => {
+    limitTo();
+    scriptSecret("planner", "secret-planner");
+    scriptAssumeRole();
+    const headers = signRequest({
+      appId: "planner",
+      hmacSecret: "secret-planner",
+      method: "GET",
+      path: "/health",
+    });
+    const res = await handler(
+      makeEvent({ method: "GET", path: "/apps/planner/health", headers, userToken: null }),
+      context,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(db.calls(ACCOUNT_APPS)).toEqual([]);
+  });
+
+  it("reaches the app again in a container that asks anew", async () => {
+    let apps = onlyApps();
+    db.on(ACCOUNT_APPS, () => apps).on(/"app_registry"/, []);
+    expect((await ask("GET", "/data/records")).statusCode).toBe(403);
+    apps = onlyApps("planner");
+    __resetAccountAppsForTests();
+    expect((await ask("GET", "/data/records")).statusCode).toBe(500);
   });
 });
