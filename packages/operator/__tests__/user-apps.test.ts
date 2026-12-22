@@ -138,6 +138,7 @@ describe("creating an account with a list of apps", () => {
     apps.save.mockRejectedValue(new Error("connection refused."));
     await expect(createUser(pool, { ...kim, apps: ["photos"] })).rejects.toMatchObject({
       name: "AppsStepFailed",
+      apps: ["photos"],
       groups: ["starkeep-admins", "starkeep-users"],
       message:
         "Created kim@example.com, but could not save its apps: connection refused. " +

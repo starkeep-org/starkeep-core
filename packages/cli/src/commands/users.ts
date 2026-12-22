@@ -7,25 +7,33 @@
 import { readConfig } from "@starkeep/operator/config";
 import {
   ADMINS_GROUP,
+  AppsStepFailed,
+  choosableApps,
   createUser,
   DATA_GROUP,
   findUser,
+  getUserApps,
   GroupStepFailed,
+  installedChoice,
   listUsers,
   resetPassword,
   setEnabled,
   setGroup,
+  setUserApps,
   signOutEverywhere,
   userPool,
   UserInputError,
   UserNotFound,
   UserRefusal,
+  type Account,
+  type AppChoice,
+  type CloudAppName,
   type Group,
   type UserPool,
   type UserView,
 } from "@starkeep/operator/users";
 import { adminCredentialsOrSignIn } from "../cloud";
-import { flag, type Command, type ParsedArgs } from "../command";
+import { flag, stringFlag, type Command, type ParsedArgs } from "../command";
 import { CliError, EXIT_USAGE, usageError } from "../errors";
 import type { Io } from "../io";
 
@@ -64,12 +72,22 @@ async function acting<T>(act: () => Promise<T>): Promise<T> {
         "PARTIAL",
       );
     }
+    if (err instanceof AppsStepFailed) {
+      const flags = err.groups.map((g) => (g === ADMINS_GROUP ? " --admin" : " --data")).join("");
+      throw new CliError(
+        `${err.message}\nFinish the account with these commands:\n` +
+          `  starkeep user apps ${err.email} --only ${err.apps.join(",")}\n` +
+          `  starkeep user grant ${err.email}${flags}`,
+        1,
+        "PARTIAL",
+      );
+    }
     if (err instanceof UserInputError) throw new CliError(err.message, EXIT_USAGE, "INVALID_INPUT");
     throw err;
   }
 }
 
-const name = (u: UserView) => u.email ?? u.username;
+const name = (u: Account) => u.email ?? u.username;
 
 function oneAccount(args: ParsedArgs, verb: string): string {
   if (args.positionals.length !== 1) {
@@ -92,6 +110,30 @@ function groupsOf(args: ParsedArgs, verb: string): Group[] {
   return groups;
 }
 
+/** The app IDs that `--only` or `--apps` lists. */
+function appIds(value: string, flagName: string): string[] {
+  const ids = value.split(",").map((id) => id.trim());
+  if (ids.includes("")) throw usageError(`List the apps by ID: --${flagName} photos,notes`);
+  return [...new Set(ids)];
+}
+
+/** What `user apps` saves, or null when no flag asks for a change. */
+function wantedApps(args: ParsedArgs): AppChoice | null {
+  const only = stringFlag(args, "only");
+  if ([flag(args, "all"), flag(args, "none"), only !== undefined].filter(Boolean).length > 1)
+    throw usageError("Use only one of --all, --only and --none.");
+  if (flag(args, "all")) return "all";
+  if (flag(args, "none")) return [];
+  return only === undefined ? null : appIds(only, "only");
+}
+
+/** The APPS column: "all", how many installed apps, or "?" when the cloud did not say. */
+function appsColumn(u: UserView, installed: readonly CloudAppName[] | null): string {
+  if (u.apps === "all") return "all";
+  if (!u.apps || !installed) return "?";
+  return String(installedChoice(u.apps, installed).length);
+}
+
 function state(u: UserView): string {
   if (!u.enabled) return "disabled";
   if (u.status === "FORCE_CHANGE_PASSWORD") return "invited";
@@ -108,12 +150,19 @@ const GROUP_FLAGS = {
 
 export const userListCommand: Command = {
   name: "user list",
-  summary: "List the deployment's accounts and their groups",
+  summary: "List the deployment's accounts, their groups and their apps",
   usage: "",
   lane: "admin",
   flags: {},
   async run(io) {
-    const users = await acting(async () => listUsers(await pool(io)));
+    const { users, installed } = await acting(async () => {
+      const p = await pool(io);
+      const [users, installed] = await Promise.all([
+        listUsers(p),
+        io.json ? null : choosableApps(p),
+      ]);
+      return { users, installed };
+    });
     if (io.json) {
       io.event({ type: "result", ok: true, data: { users } });
       return;
@@ -123,10 +172,12 @@ export const userListCommand: Command = {
       return;
     }
     const width = Math.max(5, ...users.map((u) => name(u).length)) + 2;
-    io.print(`${"EMAIL".padEnd(width)}${"ADMIN".padEnd(7)}${"DATA".padEnd(6)}STATE`);
+    io.print(
+      `${"EMAIL".padEnd(width)}${"ADMIN".padEnd(7)}${"DATA".padEnd(6)}${"APPS".padEnd(6)}STATE`,
+    );
     for (const u of users) {
       io.print(
-        `${name(u).padEnd(width)}${(u.admin ? "yes" : "—").padEnd(7)}${(u.data ? "yes" : "—").padEnd(6)}${state(u)}`,
+        `${name(u).padEnd(width)}${(u.admin ? "yes" : "—").padEnd(7)}${(u.data ? "yes" : "—").padEnd(6)}${appsColumn(u, installed).padEnd(6)}${state(u)}`,
       );
     }
   },
@@ -135,9 +186,15 @@ export const userListCommand: Command = {
 export const userAddCommand: Command = {
   name: "user add",
   summary: "Invite a person, in the groups you name",
-  usage: "<email> (--admin | --data)...",
+  usage: "<email> (--admin | --data)... [--apps <id>,...]",
   lane: "admin",
-  flags: GROUP_FLAGS,
+  flags: {
+    ...GROUP_FLAGS,
+    apps: {
+      type: "string",
+      description: "The cloud apps the account may use, by ID. Every app when left out.",
+    },
+  },
   details:
     "Cognito emails the person a temporary password, which they replace at their first\n" +
     "sign-in. --data gives the account a library that syncs; --admin gives it cloud\n" +
@@ -146,8 +203,15 @@ export const userAddCommand: Command = {
     const email = oneAccount(args, "add").trim();
     // An account in no group can neither sync nor manage the cloud.
     groupsOf(args, "add");
+    const only = stringFlag(args, "apps");
+    const apps = only === undefined ? "all" : appIds(only, "apps");
     await acting(async () =>
-      createUser(await pool(io), { email, admin: flag(args, "admin"), data: flag(args, "data") }),
+      createUser(await pool(io), {
+        email,
+        admin: flag(args, "admin"),
+        data: flag(args, "data"),
+        apps,
+      }),
     );
     io.event({
       type: "progress",
@@ -189,6 +253,37 @@ function membershipCommand(verb: "grant" | "revoke"): Command {
 
 export const userGrantCommand = membershipCommand("grant");
 export const userRevokeCommand = membershipCommand("revoke");
+
+export const userAppsCommand: Command = {
+  name: "user apps",
+  summary: "Show or choose the cloud apps an account may use",
+  usage: "<email> [--all | --only <id>,... | --none]",
+  lane: "admin",
+  flags: {
+    all: { type: "boolean", description: "Every app, those installed later included." },
+    only: { type: "string", description: "These apps alone, by ID, such as photos,notes." },
+    none: { type: "boolean", description: "No app." },
+  },
+  details:
+    "Without a flag, the command prints what the account may use and changes nothing. A\n" +
+    "change takes effect everywhere within fifteen minutes.",
+  async run(io, args) {
+    const ref = oneAccount(args, "apps");
+    const wanted = wantedApps(args);
+    const { user, apps } = await acting(async () => {
+      const p = await pool(io);
+      const user = await findUser(p, ref);
+      if (wanted) await setUserApps(p, user.username, wanted);
+      return { user, apps: wanted ?? (await getUserApps(p, user.username)) };
+    });
+    if (wanted) io.event({ type: "progress", message: `Updated ${name(user)}.` });
+    else if (!io.json) {
+      if (apps === "all") io.print("all");
+      else for (const line of apps.length > 0 ? apps : ["none"]) io.print(line);
+    }
+    io.event({ type: "result", ok: true, data: { username: user.username, apps } });
+  },
+};
 
 export const userResetPasswordCommand: Command = {
   name: "user reset-password",
@@ -284,6 +379,7 @@ export const USER_COMMANDS: Command[] = [
   userAddCommand,
   userGrantCommand,
   userRevokeCommand,
+  userAppsCommand,
   userResetPasswordCommand,
   userSignOutCommand,
   userDisableCommand,
