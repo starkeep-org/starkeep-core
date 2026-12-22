@@ -329,6 +329,73 @@ describe("a token the cloud refused", () => {
     expect(env.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it("still serves another channel while the pool is unreachable", async () => {
+    const env = setup();
+    await env.signIn();
+    const token = await env.tokens.current();
+    env.refresh.mockRejectedValue(new TypeError("fetch failed"));
+
+    // As the cloud answers on the channel of an app that it does not hold.
+    expect((await refusingChannel(env)(`${CHANNEL}/sync/exchange`)).status).toBe(401);
+
+    expect(await env.sync()).toBe(200);
+    expect(await env.tokens.current()).toBe(token);
+    // The renewal after the refusal was tried once, not once per request.
+    expect(env.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("is not served to a person who signed out while the pool did not answer", async () => {
+    const env = setup();
+    await env.signIn();
+    env.tokens.refused((await env.tokens.current())!);
+    env.refresh.mockImplementationOnce(async () => {
+      await env.store.clear();
+      throw new TypeError("fetch failed");
+    });
+
+    expect(await env.tokens.current()).toBeNull();
+  });
+
+  it("is renewed once the pool answers again", async () => {
+    const env = setup();
+    await env.signIn();
+    const token = await env.tokens.current();
+    env.refresh.mockRejectedValueOnce(new TypeError("fetch failed"));
+    env.tokens.refused(token!);
+    expect(await env.tokens.current()).toBe(token);
+
+    env.advance(60_000);
+    env.tokens.refused(token!);
+
+    expect(await env.tokens.current()).not.toBe(token);
+  });
+
+  it("is not served past its own end while the pool is unreachable", async () => {
+    const env = setup();
+    await env.signIn();
+    const token = await env.tokens.current();
+    env.advance(LIFETIME_MS - REFRESH_MARGIN_MS);
+    env.refresh.mockRejectedValue(new TypeError("fetch failed"));
+    env.tokens.refused(token!);
+
+    expect(await env.tokens.current()).toBeNull();
+  });
+
+  it("leaves the token of a renewal that was in flight", async () => {
+    const env = setup();
+    await env.signIn();
+    const older = await env.tokens.current();
+    // A notice ticket asks for more life than the token has left.
+    env.advance(5 * 60_000);
+    const renewal = env.tokens.current({ minRemainingMs: 12 * 60_000 });
+    env.tokens.refused(older!);
+    const newer = await renewal;
+
+    expect(newer).not.toBe(older);
+    expect(await env.tokens.current()).toBe(newer);
+    expect(env.refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves a newer token in the cache", async () => {
     const env = setup();
     await env.signIn();

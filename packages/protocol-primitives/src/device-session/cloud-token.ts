@@ -57,7 +57,7 @@ export const REFRESH_MARGIN_MS = 2 * 60_000;
 const ID_TOKEN_LONGEST_SECONDS = 15 * 60;
 
 /**
- * At most one refusal in this time drops the cached token. The cloud also
+ * At most one refusal in this time causes a refresh. The cloud also
  * answers 401 for reasons that no new token cures, such as an app missing from
  * the cloud, and those must not cause a refresh per request.
  */
@@ -79,9 +79,9 @@ export interface CloudTokenSource {
    */
   current(options?: { minRemainingMs?: number }): Promise<string | null>;
   /**
-   * The cloud answered 401 to `token`. Drops the token when it is the cached
-   * one, so the next {@link current} refreshes. Touches neither the pool nor
-   * the stored session: a refusal by the cloud never ends a sign-in.
+   * The cloud answered 401 to `token`. When it is the cached one, the next
+   * {@link current} refreshes. Touches neither the pool nor the stored session:
+   * a refusal by the cloud never ends a sign-in.
    */
   refused(token: string): void;
 }
@@ -106,14 +106,16 @@ interface Cached {
   readonly lifeMs: number;
   /** The refresh token it came from. A different stored one means a different sign-in. */
   readonly refreshToken: string;
+  /** The cloud refused it, so the next request asks the pool for another. */
+  readonly refused: boolean;
 }
 
 export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudTokenSource {
   const now = options.now ?? Date.now;
   let cached: Cached | null = null;
   let inFlight: Promise<string | null> | null = null;
-  /** When a refusal last dropped a token, by the device's clock. */
-  let droppedAtMs: number | null = null;
+  /** When a refusal last caused a refresh, by the device's clock. */
+  let refusedAtMs: number | null = null;
 
   async function refresh(retry = true): Promise<string | null> {
     const session = await loadStoredSession(options.store);
@@ -123,6 +125,17 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
     // The person signed out or in again mid-refresh. Start over from what the
     // store holds now, once: no session there answers null, a new one refreshes.
     if (outcome.kind === "superseded" && retry) return refresh(false);
+    if (outcome.kind === "offline" && cached?.refused) {
+      // One channel's refusal says nothing about the others, such as when the
+      // cloud lacks that channel's app. The others keep the token until its
+      // end, unless the person signed out or in again mid-refresh.
+      const kept = { ...cached, refused: false };
+      const stored = await options.store.read();
+      if (stored?.refreshToken === kept.refreshToken && hasLeft(kept, REFRESH_MARGIN_MS)) {
+        cached = kept;
+        return kept.idToken;
+      }
+    }
     if (outcome.kind !== "live" || !outcome.session.tokens) {
       // "offline" leaves the session standing and the request to fail as a
       // network error, which is what it is; "rejected" has already cleared it.
@@ -136,6 +149,7 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
       askedAtMs,
       lifeMs: tokenLifeMs(idTokenClaims(idToken), ID_TOKEN_LONGEST_SECONDS),
       refreshToken: outcome.session.refreshToken,
+      refused: false,
     };
     return idToken;
   }
@@ -154,7 +168,12 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
         return null;
       }
       const margin = Math.max(REFRESH_MARGIN_MS, asked?.minRemainingMs ?? 0);
-      if (cached && cached.refreshToken === stored.refreshToken && hasLeft(cached, margin)) {
+      if (
+        cached &&
+        !cached.refused &&
+        cached.refreshToken === stored.refreshToken &&
+        hasLeft(cached, margin)
+      ) {
         return cached.idToken;
       }
       inFlight ??= refresh().finally(() => {
@@ -164,15 +183,15 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
     },
 
     refused(token) {
-      if (cached?.idToken !== token) return;
+      if (cached?.idToken !== token || cached.refused) return;
       const at = now();
-      if (droppedAtMs !== null) {
-        const sinceMs = at - droppedAtMs;
+      if (refusedAtMs !== null) {
+        const sinceMs = at - refusedAtMs;
         // A negative time means that the clock went back, and counts as over.
         if (sinceMs >= 0 && sinceMs < REFUSAL_INTERVAL_MS) return;
       }
-      droppedAtMs = at;
-      cached = null;
+      refusedAtMs = at;
+      cached = { ...cached, refused: true };
     },
   };
 }
