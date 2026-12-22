@@ -116,6 +116,7 @@ import {
   endReplacedSession,
   revokePendingSignOut,
   signOut,
+  SignedOutError,
   withUserToken,
   PROTOCOL_VERSION,
   SYNC_PROTOCOL_VERSION,
@@ -1868,11 +1869,6 @@ async function main() {
           });
           return;
         }
-        if (!(await tokens.current())) {
-          res.writeHead(503);
-          json(res, { error: "This machine cannot reach the pool to refresh its sign-in" });
-          return;
-        }
         const cloudUrl = `${CLOUD_URL.replace(/\/+$/, "")}/apps/${encodeURIComponent(appId!)}${subPath}${url.search}`;
         try {
           // The device token alone, as the sync channels send it.
@@ -1892,6 +1888,11 @@ async function main() {
           });
           res.end(text);
         } catch (err) {
+          if (err instanceof SignedOutError) {
+            res.writeHead(503);
+            json(res, { error: "This machine cannot reach the pool to refresh its sign-in" });
+            return;
+          }
           res.writeHead(502);
           json(res, {
             error: `cloud request failed: ${err instanceof Error ? err.message : String(err)}`,

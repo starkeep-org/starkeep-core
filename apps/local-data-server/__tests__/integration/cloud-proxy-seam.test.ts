@@ -17,6 +17,7 @@
  * back 401.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { rm } from "node:fs/promises";
 import {
   startLocalDataServer,
   startFakeCloud,
@@ -129,6 +130,41 @@ describe("LDS /cloud/data proxy with a real device-token check", () => {
   it("passes the cloud's answer through, status and all", async () => {
     const res = await drive.fetch("/data/public-shares/11111111-2222-3333-4444-555555555555");
     expect(res.status).toBe(404);
+  });
+});
+
+describe("a signed-in machine that cannot reach the pool", () => {
+  let cloud: FakeCloud;
+  let server: LocalDataServer;
+  let drive: InstalledApp;
+
+  beforeAll(async () => {
+    cloud = await startFakeCloud();
+    server = await startLocalDataServer({ config: serverConfig(cloud.url) });
+    cloud.pool.reachable = false;
+    // A restarted server holds the sign-in and no token.
+    await server.stopKeepData();
+    server = await startLocalDataServer({
+      starkeepDir: server.starkeepDir,
+      signIn: false,
+      env: { STARKEEP_COGNITO_ENDPOINT: cloud.cognitoEndpoint },
+    });
+    drive = await builtinAppCreds(server, DRIVE);
+  }, 60_000);
+
+  afterAll(async () => {
+    await server?.stop();
+    await cloud?.close();
+    if (server) await rm(server.starkeepDir, { recursive: true, force: true });
+  });
+
+  it("says so for the cloud view, and serves the view once the pool answers", async () => {
+    const res = await drive.fetch("/cloud/data/types");
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toMatch(/cannot reach the pool/);
+
+    cloud.pool.reachable = true;
+    expect((await drive.fetch("/cloud/data/types")).status).toBe(200);
   });
 });
 
