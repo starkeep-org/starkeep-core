@@ -3069,6 +3069,35 @@ Scenario: [SHARED-177] A visitor may still see a stopped link's album for up to 
   And the visitor sees nothing on a visit after those limits
 ```
 
+### Public links and the account's apps
+
+```gherkin
+@cloud
+Scenario: [SHARED-240] A visitor finds a member's public link gone while the member may not use the app that made it
+  # Intent: unclear
+  Given a member published a Photos album through a public link
+  And a cloud operator removed Photos from the member's apps
+  When a visitor opens the link fifteen minutes later
+  Then the visitor sees the same page as for a link that no longer exists
+  When the cloud operator adds Photos to the member's apps again
+  Then the visitor sees the album again through the same link within fifteen minutes
+```
+
+### File links and the account's apps
+
+```gherkin
+@cloud
+Scenario: [SHARED-241] A member's saved link to a single file opens until the link expires after a cloud operator removes the app that made it
+  # Intent: unclear
+  # Note: SHARED-443 states the longest life of a file link.
+  Given a member opened a photo in cloud Photos and saved the photo's file link
+  And a cloud operator removed Photos from the member's apps
+  When the member opens the saved link before it expires, at most six hours after Photos received it
+  Then the browser shows the photo
+  When the member opens the saved link after it expired
+  Then the browser shows no photo
+```
+
 ### Public Links in admin-web
 
 ```gherkin
