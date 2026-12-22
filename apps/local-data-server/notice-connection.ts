@@ -5,7 +5,7 @@
  * because a browser copy's worker runs it too. A computer gives it this
  * client, which reads the cloud's offer from the deployment settings and asks
  * the ticket route for a ticket naming the computer's channels, with an ID
- * token that keeps at least ten minutes of life.
+ * token that keeps at least ten minutes of life while the pool answers.
  */
 import {
   DEPLOYMENT_SETTINGS_ROUTE,
@@ -19,7 +19,9 @@ import {
  * The life a computer's ID token keeps when it asks for a ticket. A ticket
  * ends with the token it came from, and the ticket route refuses a token
  * with under five minutes left, so the computer refreshes a token below this
- * first, and each ticket lasts ten to fifteen minutes.
+ * first, and each ticket lasts ten to fifteen minutes. While the pool does not
+ * answer, the token has less life: the ticket is shorter, or the route refuses
+ * and the connection backs off.
  */
 export const TICKET_TOKEN_MIN_REMAINING_MS = 10 * 60_000;
 
