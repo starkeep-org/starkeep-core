@@ -13,6 +13,7 @@ import {
   type ConnectResponse,
 } from "../../src/connect-routes.js";
 import { delegationSigningKeyFromPem, openRefreshToken } from "../../src/delegation-tokens.js";
+import { noAppAccessMessage } from "../../src/job-messages.js";
 import { nextDueAt } from "../../src/job-schedule.js";
 import { enrollmentId, findEnrollment, stopEnrollment } from "../../src/job-store.js";
 import {
@@ -343,6 +344,15 @@ describe("the connections page's background jobs", () => {
     expect(body).toContain("You signed out everywhere");
     expect(body).toContain("Turn it on again");
     expect(body).toContain(`/connections/jobs/${ID}/schedule`);
+  });
+
+  it("names the app of a job that stopped because the member may not use it (APP-DATA-180)", async () => {
+    await turnOn({ app: "probe", job: "tick" }, { when: "time", time: "07:15", tz: "UTC" });
+    const stopped = noAppAccessMessage("Probe");
+    await stopEnrollment(client, ID, "no-app-access", stopped, now);
+    const { body } = await session();
+    expect(body).toContain("Your account cannot use Probe on this cloud, so the job cannot run.");
+    expect(body).toContain("Turn it on again");
   });
 
   it("re-times a job, and turns it off at the database and at Cognito", async () => {

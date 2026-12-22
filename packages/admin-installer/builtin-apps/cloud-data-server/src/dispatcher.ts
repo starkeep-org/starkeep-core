@@ -15,8 +15,8 @@
  *
  * For each enrollment, the dispatcher checks the app's manifest still offers
  * the job as the user approved it, claims the lease, checks the user through
- * the stored Cognito refresh token, mints a token that expires with the
- * lease, invokes `<prefix>-app-<appId>-<handler>` with
+ * the stored Cognito refresh token, checks that the user's account may use the
+ * app, mints a token that expires with the lease, invokes `<prefix>-app-<appId>-<handler>` with
  * `POST /apps/<appId>/_starkeep/jobs/<job>`, records the outcome and
  * releases the lease.
  *
@@ -38,6 +38,7 @@ import {
   type DelegationMode,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
+import { AccountAppsUnavailable, mayUseApp } from "./account-apps.js";
 import {
   openRefreshToken,
   signDelegationToken,
@@ -59,7 +60,12 @@ import {
 } from "./job-store.js";
 import { loadJobApp, runMode, type JobApp, type JobTemplate } from "./job-manifest.js";
 import { platformRefusal, type PlatformState } from "./platform-state.js";
-import { NEEDS_CONSENT_MESSAGE, NO_LIBRARY_MESSAGE, SIGNED_OUT_MESSAGE } from "./job-messages.js";
+import {
+  NEEDS_CONSENT_MESSAGE,
+  NO_LIBRARY_MESSAGE,
+  noAppAccessMessage,
+  SIGNED_OUT_MESSAGE,
+} from "./job-messages.js";
 
 /** How many due enrollments one tick reads. */
 const DUE_BATCH = 10;
@@ -333,6 +339,24 @@ class Dispatcher {
           this.now(),
         );
         return this.report(row, "stopped", started);
+      }
+
+      try {
+        const answer = await mayUseApp(row.user_id, row.app_id, () => this.db(), {
+          confirmRefusal: true,
+        });
+        if (answer === "refused") {
+          const name = (await this.app(row.app_id))?.name ?? row.app_id;
+          await stopEnrollment(db, row.id, "no-app-access", noAppAccessMessage(name), this.now());
+          return this.report(row, "stopped", started);
+        }
+      } catch (err) {
+        if (!(err instanceof AccountAppsUnavailable)) throw err;
+        // A busy database says nothing about the account, so the job stays on.
+        return await this.finish(row, leaseId, started, {
+          status: "deferred",
+          message: "The cloud could not check your account's apps. The job runs on the next tick.",
+        });
       }
 
       const token = signDelegationToken(key, {
