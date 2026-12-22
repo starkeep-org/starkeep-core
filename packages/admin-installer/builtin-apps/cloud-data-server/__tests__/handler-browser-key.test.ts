@@ -554,6 +554,15 @@ describe("a browser copy's notice ticket", () => {
     ]);
   });
 
+  it("is refused once the member may not use the app, as the exchange is (ACCESS-275)", async () => {
+    const { token, key } = await registered("photos");
+    accountApps = () => onlyApps("notes");
+    __resetAccountAppsForTests();
+    const res = await exchange(key, token, TICKET);
+    expect(res.statusCode, res.body).toBe(403);
+    expect((JSON.parse(res.body) as { code: string }).code).toBe("APP_NOT_ALLOWED");
+  });
+
   it("never outlives the session it came from (ACCESS-420)", async () => {
     const sessionExp = Math.floor(Date.now() / 1000) + 600;
     const token = await memberToken({ exp: sessionExp });
