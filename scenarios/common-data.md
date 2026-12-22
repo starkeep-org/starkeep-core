@@ -2989,7 +2989,9 @@ Scenario: [SHARED-177] A visitor may still see a stopped link's album for up to 
 Scenario: [SHARED-240] A visitor finds a member's public link gone while the member may not use the app that made it
   # Intent: unclear
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > finds the link gone while the owner may not use the app, and back with the same link (SHARED-240)"
-  # Coverage: partial. No test waits out the fifteen minutes in a cloud.
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the app's server, the computer, the token and the public link get no data (ACCESS-266, ACCESS-272, SHARED-240)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > everything but the job works again once the operator gives the apps back (ACCESS-263, ACCESS-265, ACCESS-272, SHARED-240)"
+  # Coverage: partial. The link shows one photo, and no album.
   Given a member published a Photos album through a public link
   And a cloud operator removed Photos from the member's apps
   When a visitor opens the link fifteen minutes later
@@ -3004,6 +3006,8 @@ Scenario: [SHARED-240] A visitor finds a member's public link gone while the mem
 @cloud
 Scenario: [SHARED-241] A member's saved link to a single file opens until the link expires after a cloud operator removes the app that made it
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "file link lifetimes (SHARED-443) > clamps a single file URL asked for two days to six hours (SHARED-443)"
+  # Coverage: partial. The test covers the six hours. No test opens a saved link after a removal.
   # Note: SHARED-443 states the longest life of a file link.
   Given a member opened a photo in cloud Photos and saved the photo's file link
   And a cloud operator removed Photos from the member's apps

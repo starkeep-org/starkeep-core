@@ -3307,6 +3307,8 @@ Scenario: [APP-LIFE-343] A cloud operator whose platform update cannot check an 
 @cloud
 Scenario: [APP-LIFE-320] A member whose account may use all apps uses an app installed after the choice
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "an app that the member's account may not use > serves the apps on the member's list, and members whom nobody limited"
+  # Coverage: partial. No test installs an app after the choice.
   Given a member's account may use all apps
   When a cloud operator installs Planner in the cloud and the member signs in to Planner
   Then Planner shows the member's own data
@@ -3316,6 +3318,8 @@ Scenario: [APP-LIFE-320] A member whose account may use all apps uses an app ins
 @cloud
 Scenario: [APP-LIFE-321] A member limited to chosen apps cannot use a newly installed app until a cloud operator adds it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "an account that may not use the app > gets the refusal and no session, and may sign in with another account (ACCESS-264)"
+  # Coverage: partial. No test installs an app after the choice.
   Given a member's account may use Photos only
   When a cloud operator installs Planner in the cloud and the member signs in to Planner
   Then the browser shows "This account cannot use Planner on this cloud."
