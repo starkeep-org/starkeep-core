@@ -1447,7 +1447,7 @@ Scenario: [APP-DATA-114] A job stops when the member signs out everywhere or a c
 Scenario: [APP-DATA-115] A job stops when the member loses the data library
   # Intent: confirmed
   Given a member's "fetch-workouts" job is on
-  And a cloud operator cleared the member's "Data" box in admin-web before the job's time and checked it again afterwards
+  And a cloud operator cleared the member's "Common data" box in admin-web before the job's time and checked it again afterwards
   When the member opens the connections page after the job's next time
   Then the row reads "Your account has no data library on this cloud, so the job cannot reach your data." with "Turn it on again"
   And the job does not run again until the member turns it on again

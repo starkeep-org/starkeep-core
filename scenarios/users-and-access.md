@@ -128,7 +128,7 @@ Scenario: [ACCESS-179] An app developer gets a forbidden answer for a signed-in 
 Scenario: [ACCESS-008] A member removed from the data group stops syncing within fifteen minutes
   # Intent: confirmed
   Given a member's computer is signed in and syncing
-  And a cloud operator cleared the member's Data box in admin-web's Users section
+  And a cloud operator cleared the member's "Common data" box in admin-web's Users section
   When the member keeps adding records on the computer
   Then within fifteen minutes the computer's next sync fails and records the member adds stay on the computer
 ```
@@ -138,7 +138,7 @@ Scenario: [ACCESS-008] A member removed from the data group stops syncing within
 Scenario: [ACCESS-009] A member added back to the data group syncs again without a new sign-in
   # Intent: confirmed
   Given a cloud operator removed a member from the data group and the member's computer stopped syncing
-  And the cloud operator ticked the member's Data box again
+  And the cloud operator ticked the member's "Common data" box again
   When the member keeps the computer running
   Then the computer syncs again within fifteen minutes
   And the computer needs no new sign-in
@@ -156,7 +156,7 @@ Scenario: [ACCESS-010] A cloud operator sees each account's groups in the Users 
   # Intent: confirmed
   Given the deployment has an account with cloud operator rights, a member who has signed in, and an account whose invitation is still unused
   When the cloud operator opens the Cloud Users section
-  Then each account appears with its email address and an Admin box and a Data box that show its groups
+  Then each account appears with its email address and an "Admin" box and a "Common data" box that show its groups
   And the unused invitation's account carries the mark "Invited"
   And a disabled account carries the mark "Disabled"
 ```
@@ -2285,7 +2285,7 @@ Scenario Outline: [ACCESS-419] An app developer's computer and phone app stop re
     | action                                         |
     | chose "Sign out all devices" for the member    |
     | chose "Disable" for the member                 |
-    | cleared the member's Data box                  |
+    | cleared the member's "Common data" box         |
 ```
 
 ```gherkin
