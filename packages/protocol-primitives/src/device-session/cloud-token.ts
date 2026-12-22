@@ -75,7 +75,8 @@ export interface CloudTokenSource {
   /**
    * A live ID token, or null when the device has no session or the pool ended
    * it. `minRemainingMs` refreshes a cached token with less life left than
-   * that, as a notice ticket needs, whose life ends with the token's.
+   * that, as a notice ticket needs, whose life ends with the token's. When the
+   * pool does not answer, the cached token serves until its end.
    */
   current(options?: { minRemainingMs?: number }): Promise<string | null>;
   /**
@@ -125,10 +126,11 @@ export function createCloudTokenSource(options: CloudTokenSourceOptions): CloudT
     // The person signed out or in again mid-refresh. Start over from what the
     // store holds now, once: no session there answers null, a new one refreshes.
     if (outcome.kind === "superseded" && retry) return refresh(false);
-    if (outcome.kind === "offline" && cached?.refused) {
-      // One channel's refusal says nothing about the others, such as when the
-      // cloud lacks that channel's app. The others keep the token until its
-      // end, unless the person signed out or in again mid-refresh.
+    if (outcome.kind === "offline" && cached) {
+      // The token serves until its end, unless the person signed out or in
+      // again mid-refresh. A refusal does not change that: one channel's says
+      // nothing about the others, such as when the cloud lacks that channel's
+      // app.
       const kept = { ...cached, refused: false };
       const stored = await options.store.read();
       if (stored?.refreshToken === kept.refreshToken && hasLeft(kept, REFRESH_MARGIN_MS)) {

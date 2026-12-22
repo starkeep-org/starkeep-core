@@ -174,6 +174,19 @@ describe("the token source", () => {
     expect(env.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a live token when the renewal for a ticket gets no answer from the pool", async () => {
+    const env = setup();
+    await env.signIn();
+    const token = await env.tokens.current();
+    env.advance(6 * 60_000);
+    env.refresh.mockRejectedValue(new TypeError("fetch failed"));
+
+    await env.tokens.current({ minRemainingMs: 10 * 60_000 });
+
+    expect(await env.tokens.current()).toBe(token);
+    expect(env.refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("shares one refresh between requests that arrive together", async () => {
     const env = setup();
     await env.signIn();
