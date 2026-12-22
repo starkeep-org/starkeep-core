@@ -254,6 +254,8 @@ Storage grows without bound. Tombstoned common records keep their S3 files, and 
 
 **Stance: phones.** A mobile app signs in on Cognito's managed login page in the system browser, through the mobile-apps client with PKCE, and never sees the password. After each sign-in, the app creates a hardware Keystore key and registers it with an Android Key Attestation chain. The broker verifies the chain against Google's pinned roots and revocation list, requires a hardware-backed key, a locked bootloader and a verified or self-signed boot state, and maps the attested package and signing certificates to exactly one registered app. Every later request carries the token and a signature by that key. The broker then applies the attested app's own grants on Drive's channel, never Drive's full scope, and admits the app's own private channel and no other app's.
 
+**No live cloud accepts an Android emulator's key.** The deployed build holds one proof of hardware, the genuine phone's, and no setting, stack name or shell variable adds another. A live cloud that accepted an emulator would lose the proof of a genuine phone: a program on any computer, with a member's sign-in, could act as any registered phone app on that member's library for as long as the sign-in renews. The program would reach no other member's library, no operator right and no AWS credential.
+
 **Revocation is per account.** An admin's "Sign out all devices" or "Disable" ends every refresh token the account holds. A computer's sign-out revokes its own refresh token. No single device's session can be revoked alone. The fifteen-minute ID token bounds how long a disabled or removed account keeps syncing.
 
 **Assessment: Adequate.**
@@ -262,6 +264,7 @@ Storage grows without bound. Tombstoned common records keep their S3 files, and 
 - **A mobile app's identity is only as strong as its signing key.** Photos Mobile is signed with Expo's public debug keystore today, so anyone can build an APK that attests as Photos (todo 72). Attestation still proves genuine hardware.
 - **A hostile app can still ask for a password.** Nothing stops an app from drawing its own sign-in form. A typed password signs in through the device client with a computer's scope. Closing the path needs a device client that accepts no password.
 - **Attested keys accumulate.** Nothing deletes old keys. A key without a live token reaches nothing (see T10 for the quota risk).
+- **A test cloud prepared for emulators accepts a root that anyone can make.** A contributor's preparation of a disposable test cloud deploys a second build of the cloud data server. That build trusts the emulator's self-signed root by name, so any account in that test cloud's data group can register a key from any computer. The key acts as any phone app registered on that test cloud, for that account's own library, until the next ordinary update deploys the ordinary build. The preparation refuses a stack without a test prefix, a stack that a configuration on the computer names, and a stack whose database has deletion protection (see `docs/data-roles-and-permissions.md`, "A test cloud prepared for emulators").
 
 ## T13: cloud apps sharing one origin
 

@@ -11,8 +11,9 @@
  * new one no longer registers (ACCESS-461).
  *
  * The suite makes the emulator's chains with the cloud data server's test
- * authority, which builds them as the emulator's Keystore shows them. Slice 2
- * of STA-438 runs a real emulator against the same preparation.
+ * authority, which builds them as the emulator's Keystore shows them. The
+ * signed-in device flow of Photos runs a real emulator against the same
+ * preparation.
  */
 
 import { createHash } from "node:crypto";
@@ -123,11 +124,11 @@ const MINUTE = 60_000;
         }),
       ],
     ];
-    for (const [fault, request] of faults) {
-      it(`refuses an emulator's key with ${fault}, and nothing syncs with it (APP-DEV-461)`, async () => {
+    it("refuses an emulator's key with a wrong challenge, package or root, and nothing syncs with it (APP-DEV-461)", async () => {
+      for (const [fault, request] of faults) {
         const idToken = await mobileIdToken(config, user!);
         const res = await registerKey(request(idToken));
-        expect(res.status, res.text).toBe(403);
+        expect(res.status, `${fault}: ${res.text}`).toBe(403);
         const sync = await signedExchange({
           base,
           appId,
@@ -135,9 +136,9 @@ const MINUTE = 60_000;
           keyId: keyIdOf(res.key),
           key: res.key,
         });
-        expect(sync.status, sync.text).toBe(401);
-      });
-    }
+        expect(sync.status, `${fault}: ${sync.text}`).toBe(401);
+      }
+    });
 
     it(
       "ends the acceptance at the next ordinary update of the platform (ACCESS-461)",

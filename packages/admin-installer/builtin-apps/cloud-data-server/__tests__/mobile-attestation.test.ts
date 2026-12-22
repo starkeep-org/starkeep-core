@@ -63,14 +63,14 @@ describe("verifyAttestation", () => {
     ["a key made for another sign-in", { challenge: Buffer.alloc(32, 7) }, /another sign-in/],
     ["apps sharing a user id", { challenge, extraPackages: ["com.other"] }, /more than one/],
   ];
-  for (const [label, claims, reason] of refusals) {
-    it(`refuses ${label}`, () => {
+  it("refuses a chain that is wrong in one claim, and names the claim (ACCESS-088, ACCESS-090)", () => {
+    for (const [label, claims, reason] of refusals) {
       const { chain } = authority.chain(claims);
       const result = verifyAttestation(chain, challenge, policy);
-      expect(result.ok).toBe(false);
-      expect(!result.ok && result.reason).toMatch(reason);
-    });
-  }
+      expect(result.ok, label).toBe(false);
+      expect(!result.ok && result.reason, label).toMatch(reason);
+    }
+  });
 
   it("refuses a chain from a root it does not pin, Google's included", () => {
     const { chain } = testAuthority("Another Root").chain({ challenge });

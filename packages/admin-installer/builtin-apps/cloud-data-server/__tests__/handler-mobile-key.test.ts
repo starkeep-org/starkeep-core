@@ -222,6 +222,8 @@ describe("registering an attested key", () => {
     const first = await register(token);
     const again = await register(token, { key: first.key });
     expect(again.status).toBe(200);
+    expect(again.body.keyId).toBe(first.body.keyId);
+    expect([...parameters.keys()]).toEqual([`/teststack/platform/mobile-keys/${first.body.keyId}`]);
   });
 
   const refusals: Array<[string, Partial<Parameters<typeof authority.chain>[0]>]> = [
@@ -231,13 +233,13 @@ describe("registering an attested key", () => {
     ["a software-level key", { securityLevel: SecurityLevel.software }],
     ["an unlocked device", { deviceLocked: false }],
   ];
-  for (const [label, claims] of refusals) {
-    it(`refuses ${label}`, async () => {
+  it("refuses an attestation that is wrong in one claim, and stores no key (ACCESS-088, ACCESS-090)", async () => {
+    for (const [label, claims] of refusals) {
       const { status } = await register(await mobileToken(), claims);
-      expect(status).toBe(403);
-      expect(parameters.size).toBe(0);
-    });
-  }
+      expect(status, label).toBe(403);
+      expect(parameters.size, label).toBe(0);
+    }
+  });
 
   it("refuses a revoked certificate", async () => {
     setRevoked(new Set(["2"]));
@@ -748,41 +750,36 @@ describe("an emulator on a test cloud prepared for emulators (APP-DEV-461)", () 
     expect((await exchange(token, body.keyId as string, key)).status).toBe(500);
   });
 
-  const faults: Array<[string, () => Promise<number>]> = [
-    [
-      "a challenge made for another sign-in",
-      async () =>
-        (await register(await mobileToken(), { challenge: Buffer.alloc(32, 9) }, emulator)).status,
-    ],
+  type Registration = Parameters<typeof register>;
+  const faults: Array<
+    [string, { token?: Record<string, unknown>; claims?: Registration[1]; from?: Registration[2] }]
+  > = [
+    ["a challenge made for another sign-in", { claims: { challenge: Buffer.alloc(32, 9) } }],
     [
       "a package name that no registered phone app declares",
-      async () =>
-        (await register(await mobileToken(), { packageName: "com.evil.photos" }, emulator)).status,
+      { claims: { packageName: "com.evil.photos" } },
     ],
     [
       "a signing certificate that the app's manifest does not list",
-      async () =>
-        (await register(await mobileToken(), { certDigests: ["ab".repeat(32)] }, emulator)).status,
+      { claims: { certDigests: ["ab".repeat(32)] } },
     ],
-    [
-      "a token from a computer's sign-in",
-      async () =>
-        (await register(await mobileToken({ aud: "device-client" }), {}, emulator)).status,
-    ],
-    [
-      "an account that has no data library on the test cloud",
-      async () =>
-        (await register(await mobileToken({ "cognito:groups": [] }), {}, emulator)).status,
-    ],
+    ["a token from a computer's sign-in", { token: { aud: "device-client" } }],
+    ["an account that has no data library on the test cloud", { token: { "cognito:groups": [] } }],
     [
       "a certificate chain from a root that the test cloud does not know",
-      async () => (await register(await mobileToken(), {}, testAuthority("Unknown Root"))).status,
+      { from: testAuthority("Unknown Root") },
     ],
   ];
-  for (const [fault, run] of faults) {
-    it(`refuses an emulator's key with ${fault} (APP-DEV-461)`, async () => {
-      expect([401, 403]).toContain(await run());
-      expect(parameters.size).toBe(0);
-    });
-  }
+
+  it("refuses an emulator's key with any fault that does not concern the hardware, and nothing syncs with it (APP-DEV-461)", async () => {
+    for (const [fault, { token: over, claims, from }] of faults) {
+      const token = await mobileToken(over);
+      const { status, key } = await register(token, claims, from ?? emulator);
+      expect([401, 403], fault).toContain(status);
+      expect(parameters.size, fault).toBe(0);
+      const spki = key.publicKey.export({ type: "spki", format: "der" });
+      const keyId = createHash("sha256").update(spki).digest("hex");
+      expect([401, 403], fault).toContain((await exchange(token, keyId, key)).status);
+    }
+  });
 });

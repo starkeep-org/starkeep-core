@@ -297,6 +297,57 @@ the update ends before the suite saw a table on its way, the step that stops the
 update fails, and a repeat needs a new stack. The last step wants a sighting of an
 app's table in `platform`. When that step alone fails, every other check passed.
 
+## A test cloud for Android emulators (`src/emulator-cloud.test.ts`)
+
+No live cloud accepts an Android emulator's key, because the emulator's key
+lives in software and its chain ends at a root that the emulator signs itself.
+A contributor who tests a phone app on an emulator prepares a disposable test
+stack for emulators:
+
+```bash
+STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=<prefix> \
+  pnpm --filter @starkeep/e2e-aws exec tsx src/app-cloud-run.ts install --emulators --app-dir <app>
+```
+
+The preparation refuses a stack that is not a disposable test stack, and also a
+stack whose database has deletion protection, before any change. It installs
+the cloud data server from another build, in which the test tools' list of
+proofs (`src/emulator-cloud/phone-proofs.ts`) replaces the cloud's own, then
+Drive and the app. It brings up the stack first when none is up, prints the
+cloud's address, and never tears down. It writes `emulators.json` in the
+prefix's run state with the build's hash and the cloud's address.
+`emulatorCloud()` refuses a stack whose broker runs other code than that build.
+
+The next ordinary update of the stack ends the acceptance: the preparation
+records its deploy without a fingerprint, so the update deploys the ordinary
+build. A journey on the stack, or `app-cloud-run.ts install` without
+`--emulators`, is such an update. Keys that an emulator registered then stop
+working, and nothing deletes them before the stack's teardown.
+
+The proof trusts a self-signed root named
+`CN=Droid Unregistered Device CA, O=Google Test LLC`, with a key in the
+emulator's software Keystore. No private key or other secret enters the
+repository for it: anyone can make a root with that name. Any account in the
+prepared stack's data group can therefore register a key from any computer,
+without an emulator, and act as any phone app registered on that stack, for the
+account's own library. The root's name and the key's software levels come from
+a chain that the emulator image
+`google/sdk_gphone64_arm64/emu64a:17/CE2A.260420.051.A2` (Android 17, Google
+Play) made on 2026-12-21. An image whose chain ends at another root is refused
+with the message for an unknown root.
+
+The suite prepares the stack with Probe, which declares an Android build,
+registers and syncs with an emulator's chain that the suite makes itself, and
+checks the refusals that do not concern the hardware. It then runs the
+operator's update and checks that the registered key no longer syncs and that a
+new one no longer registers. The suite never tears the stack down:
+
+```bash
+STARKEEP_AWS_TESTS=1 STARKEEP_AWS_EMULATOR_CLOUD=1 \
+STARKEEP_AWS_STACK_PREFIX=<prefix> \
+  pnpm --filter @starkeep/e2e-aws test:aws src/emulator-cloud.test.ts
+```
+
 ## Environment contract (`src/env.ts`)
 
 Every cloud suite and command changes a disposable test stack alone: the
@@ -310,16 +361,17 @@ before any change to the prefix's run state. A refused run fails and tears
 nothing down, whatever `STARKEEP_AWS_TEARDOWN` says
 (`src/disposable-stack.ts`).
 
-| Var                          | Default                       | Meaning                                                                                                                                                                                                                                                                                                     |
-| ---------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STARKEEP_AWS_TESTS`         | _(unset)_                     | Must be `1` to run; otherwise the suite skips.                                                                                                                                                                                                                                                              |
-| `STARKEEP_AWS_APP_DIR`       | _(unset)_                     | The app to run against. Unset selects `test-apps/probe`. A path with no manifest fails the run.                                                                                                                                                                                                             |
-| `STARKEEP_AWS_STACK_PREFIX`  | `sktest`                      | The test stack's prefix. A suite refuses a stack that is not disposable (see above).                                                                                                                                                                                                                        |
-| `STARKEEP_AWS_FULL_DATABASE` | _(unset)_                     | `1` runs the suite that upgrades a database with no schema left (see "The upgrade of a full database").                                                                                                                                                                                                     |
-| `STARKEEP_AWS_E2E_REGION`    | _(required)_                  | The region of the test stack. Choose one that no live deployment uses (see "The test region").                                                                                                                                                                                                              |
-| `STARKEEP_AWS_TEARDOWN`      | `all`                         | What to tear down **after a fully passing run**: `all` → `teardown-bootstrap.sh`; `apps` → `teardown-cloud-data-server.sh`; `none` → keep everything up. Any other value keeps everything up too, with a warning. A run with **any failed step never tears down**, so a broken stack is left for debugging. |
-| `STARKEEP_E2E_STATE_DIR`     | `~/.local/state/starkeep-e2e` | The folder that holds each prefix's run state (see "Run state").                                                                                                                                                                                                                                            |
-| `HMAC_CACHE_TTL_MS`          | `0` (in this suite)           | Baked into the broker Lambda at install. The suite sets `0` so a just-rotated/revoked app secret isn't served from the broker's cache. Real installs leave it unset → broker keeps its 5-min default.                                                                                                       |
+| Var                           | Default                       | Meaning                                                                                                                                                                                                                                                                                                     |
+| ----------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STARKEEP_AWS_TESTS`          | _(unset)_                     | Must be `1` to run; otherwise the suite skips.                                                                                                                                                                                                                                                              |
+| `STARKEEP_AWS_APP_DIR`        | _(unset)_                     | The app to run against. Unset selects `test-apps/probe`. A path with no manifest fails the run.                                                                                                                                                                                                             |
+| `STARKEEP_AWS_STACK_PREFIX`   | `sktest`                      | The test stack's prefix. A suite refuses a stack that is not disposable (see above).                                                                                                                                                                                                                        |
+| `STARKEEP_AWS_FULL_DATABASE`  | _(unset)_                     | `1` runs the suite that upgrades a database with no schema left (see "The upgrade of a full database").                                                                                                                                                                                                     |
+| `STARKEEP_AWS_EMULATOR_CLOUD` | _(unset)_                     | `1` runs the suite of a test cloud prepared for emulators (see "A test cloud for Android emulators").                                                                                                                                                                                                       |
+| `STARKEEP_AWS_E2E_REGION`     | _(required)_                  | The region of the test stack. Choose one that no live deployment uses (see "The test region").                                                                                                                                                                                                              |
+| `STARKEEP_AWS_TEARDOWN`       | `all`                         | What to tear down **after a fully passing run**: `all` → `teardown-bootstrap.sh`; `apps` → `teardown-cloud-data-server.sh`; `none` → keep everything up. Any other value keeps everything up too, with a warning. A run with **any failed step never tears down**, so a broken stack is left for debugging. |
+| `STARKEEP_E2E_STATE_DIR`      | `~/.local/state/starkeep-e2e` | The folder that holds each prefix's run state (see "Run state").                                                                                                                                                                                                                                            |
+| `HMAC_CACHE_TTL_MS`           | `0` (in this suite)           | Baked into the broker Lambda at install. The suite sets `0` so a just-rotated/revoked app secret isn't served from the broker's cache. Real installs leave it unset → broker keeps its 5-min default.                                                                                                       |
 
 AWS credentials come from the ambient profile/role (the default profile during
 development). The runner authenticates the admin user itself and hands the
