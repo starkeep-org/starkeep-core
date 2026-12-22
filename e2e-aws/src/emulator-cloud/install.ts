@@ -47,10 +47,11 @@ import { writeEmulatorCloudRecord } from "./index.js";
 const dataDir = starkeepDir();
 
 /**
- * Throw unless a running preparation holds `dataDir` and its configuration
- * names a test stack. The admin's credentials in this process may not list
- * databases, so the lock stands for the parent's check of the database: a live
- * cloud's own folder never holds a run lock.
+ * Throw unless a run of the test tools holds `dataDir` and its configuration
+ * names a test stack. Every run takes the same lock, so the lock does not show
+ * that the parent checked the database, and the admin's credentials in this
+ * process may not list databases. `installCloudDataServer` therefore refuses
+ * `bundlePath` on a stack whose own state holds a protected database.
  */
 function refuseOutsidePreparation(): void {
   const stackPrefix = readConfig({ configPath: join(dataDir, "config.json") })?.stackPrefix;

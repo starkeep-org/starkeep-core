@@ -507,6 +507,7 @@ Scenario Outline: [APP-DEV-462] A contributor who points the preparation for emu
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > the preparation for emulators refuses a stack that is not disposable before it changes anything (APP-DEV-462)"
   # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > app-cloud-run.ts install --emulators exits with a failure status when it refuses a stack (APP-DEV-462)"
   # Test: e2e-aws/src/emulator-cloud/install.unit.test.ts › "the emulator build's install, run on its own > refuses a live cloud, whichever folder names it (APP-DEV-462)"
+  # Test: packages/admin-installer/__tests__/another-build-protected-database.test.ts › "another build of the cloud data server and the stack's database > stops before the deploy when the stack's state holds a protected database (APP-DEV-462)"
   # Note: The rule is the one of CLOUD-SETUP-370 and APP-DEV-371.
   Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names <target>
   When the contributor runs the preparation for emulators
