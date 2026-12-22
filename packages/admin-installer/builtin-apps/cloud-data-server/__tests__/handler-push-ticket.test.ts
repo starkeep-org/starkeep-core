@@ -26,6 +26,8 @@ import { signRequest } from "@starkeep/app-client";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
+import { FakeDsql } from "./fake-dsql.js";
+import { __resetAccountAppsForTests } from "../src/account-apps.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -40,6 +42,8 @@ const ENDPOINT = "a1b2c3-ats.iot.us-east-1.amazonaws.com";
 let installed: string[];
 
 let handler: (typeof import("../src/api-handler.js"))["handler"];
+let setDbFactory: (typeof import("../src/api-handler.js"))["__setDatabaseClientFactoryForTests"];
+let db: FakeDsql;
 
 function deviceToken(over: Record<string, unknown> = {}): Promise<string> {
   return mintTestUserToken({
@@ -94,10 +98,14 @@ beforeAll(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   await installUserTokenFixture();
   process.env.STARKEEP_DEVICE_USER_POOL_CLIENT_ID = DEVICE_CLIENT_ID;
-  ({ handler } = await import("../src/api-handler.js"));
+  ({ handler, __setDatabaseClientFactoryForTests: setDbFactory } =
+    await import("../src/api-handler.js"));
 });
 
 beforeEach(() => {
+  db = new FakeDsql();
+  setDbFactory(db);
+  __resetAccountAppsForTests();
   Object.assign(process.env, PUSH_ENV);
   delete process.env.STARKEEP_PUSH_TICKET_SECONDS;
   installed = ["starkeep-drive", "photos", "notes-mobile"];
