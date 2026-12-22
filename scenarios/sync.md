@@ -805,6 +805,8 @@ Scenario: [SYNC-073] A member's new computer gets every document even when its f
 @local @cloud
 Scenario: [SYNC-473] A member's computer keeps syncing through a working day, sleep included, without a new sign-in
   # Intent: confirmed
+  # Test: packages/protocol-primitives/__tests__/device-session-token.test.ts › "a device whose clock is not the cloud's > renews before its first request after a sleep past the token's end (SYNC-473)"
+  # Coverage: partial. The test simulates the computer's clock and the cloud's token check, and asserts the renewal before the first sync after two hours of sleep. No test puts a real computer to sleep or lists the document in Drive.
   Given a local operator signed a member's computer in this morning
   And the computer's clock is right
   And the computer slept for two hours at noon
@@ -817,6 +819,8 @@ Scenario: [SYNC-473] A member's computer keeps syncing through a working day, sl
 @local @cloud
 Scenario: [SYNC-470] A member's computer whose clock runs an hour behind keeps syncing all day
   # Intent: confirmed
+  # Test: packages/protocol-primitives/__tests__/device-session-token.test.ts › "a device whose clock is not the cloud's > an hour behind, is never refused for an expired token in three hours of syncs (SYNC-470)"
+  # Coverage: partial. The test simulates both clocks and asserts that the cloud accepts the token of each sync for three hours. No test sets a real computer's clock back or lists the document in Drive.
   Given a member's computer is signed in and online
   And the computer's clock runs an hour behind the cloud's clock
   And the computer has synced for three hours
@@ -829,6 +833,8 @@ Scenario: [SYNC-470] A member's computer whose clock runs an hour behind keeps s
 @local @cloud
 Scenario: [SYNC-471] A cloud operator finds a computer whose clock runs an hour ahead renewing its sign-in no more often than any other computer
   # Intent: confirmed
+  # Test: packages/protocol-primitives/__tests__/device-session-token.test.ts › "a device whose clock is not the cloud's > an hour ahead, renews its token about every thirteen minutes (SYNC-471)"
+  # Coverage: partial. The test simulates both clocks and counts the renewals at a fake pool, not at the user pool.
   Given a member's computer is signed in, online, and syncing
   And the computer's clock runs an hour ahead of the cloud's clock
   When the cloud operator counts the computer's sign-in renewals at the user pool for an hour
@@ -839,6 +845,8 @@ Scenario: [SYNC-471] A cloud operator finds a computer whose clock runs an hour 
 @local @cloud
 Scenario Outline: [SYNC-472] A member's computer keeps syncing when its wrong clock is set right
   # Intent: confirmed
+  # Test: packages/protocol-primitives/__tests__/device-session-token.test.ts › "a device whose clock is not the cloud's > costs at most one extra renewal and no refusal when a clock an hour off is set right (SYNC-472)"
+  # Coverage: partial. The test simulates both clocks and asserts that the cloud accepts the token of each sync. No test sets a real computer's clock or lists the document in Drive.
   Given a member's computer is signed in and syncing
   And the computer's clock runs an hour <direction>
   When the computer sets its clock right
@@ -855,6 +863,9 @@ Scenario Outline: [SYNC-472] A member's computer keeps syncing when its wrong cl
 @local @cloud
 Scenario: [SYNC-474] A member's computer resumes syncing by itself within a few minutes when the cloud refuses its sign-in token as expired
   # Intent: confirmed
+  # Test: packages/protocol-primitives/__tests__/device-session-token.test.ts › "a device whose clock is not the cloud's > sends a new token after the cloud refuses one that a clock set back made look young (SYNC-474)"
+  # Test: apps/local-data-server/__tests__/integration/cloud-proxy-seam.test.ts › "LDS /cloud/data proxy with a real device-token check > reads the cloud again by itself after the cloud refuses its token as expired (SYNC-474)"
+  # Coverage: partial. The unit test simulates both clocks. The integration test ends the token at the fake cloud and reads the cloud's records through the computer's data server. No test sets a real computer's clock back or syncs a document afterwards.
   # Note: A clock that goes back by less than the token's age is one cause: the computer then counts the token younger than it is.
   Given a member's computer is signed in and syncing
   And the computer's clock went back ten minutes
