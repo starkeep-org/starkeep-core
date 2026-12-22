@@ -318,7 +318,15 @@ import {
   canWriteCategory,
   type AccessGrants,
 } from "./access-enforcer.js";
-import { refuseAccountApp, type AccountAppRefusal } from "./account-apps.js";
+import {
+  ACCOUNT_APPS_WAIT_MS,
+  AccountAppsUnavailable,
+  mayUseApp,
+  refuseAccountApp,
+  type AccountAppCheckOptions,
+  type AccountAppRefusal,
+  type OpenPlatformClient,
+} from "./account-apps.js";
 
 // `pg` keeps its type parsers in module state, so this runs once, at import,
 // before any client on this module issues a query. Without it the driver turns
@@ -1907,9 +1915,35 @@ function refuseAppFor(
   appId: string,
   accountId: string,
   toClose: Array<() => Promise<void>>,
+  options: AccountAppCheckOptions = {},
 ): Promise<AccountAppRefusal | null> {
+  return askAsPlatform(accountId, toClose, (openClient) =>
+    refuseAccountApp(userId, appId, openClient, options),
+  );
+}
+
+/** Run a check of an account's apps with at most one platform client, opened when it needs one. */
+async function askAsPlatform<T>(
+  accountId: string,
+  toClose: Array<() => Promise<void>>,
+  ask: (openClient: OpenPlatformClient) => Promise<T>,
+): Promise<T> {
+  const opened: Array<() => Promise<void>> = [];
   let client: Promise<DatabaseClient> | null = null;
-  return refuseAccountApp(userId, appId, () => (client ??= platformClient(accountId, toClose)));
+  try {
+    return await ask(() => (client ??= platformClient(accountId, opened)));
+  } finally {
+    toClose.push(...opened);
+    if (opened.length === 0) closeWhenOpen(client);
+  }
+}
+
+/**
+ * Close a client that is still connecting once its caller stopped waiting. The
+ * request's own closing would wait for the connection that the caller gave up.
+ */
+function closeWhenOpen(client: Promise<DatabaseClient> | null): void {
+  client?.then((late) => late.end()).catch(() => {});
 }
 
 // ---------------------------------------------------------------------------
@@ -4286,7 +4320,7 @@ async function handleEvent(
     // reads only SSM and the environment.
     //
     // - A computer names the channels it syncs; the ticket keeps those the
-    //   device branch's per-channel check admits (ACCESS-411).
+    //   device branch's per-channel checks admit (ACCESS-275, ACCESS-411).
     // - A phone app's ticket names Drive's channel and the attested app's,
     //   while the cloud still holds the app (ACCESS-412, ACCESS-421).
     // - A browser copy's ticket names Drive's channel and the key's app
@@ -4324,8 +4358,27 @@ async function handleEvent(
           // The first 49 requested channels by the computer's order, so a
           // body that names thousands of ids costs at most 49 checks.
           channels = [];
+          let checkFailed = false;
           for (const channel of requested.slice(0, MAX_TICKET_CHANNELS)) {
-            if ((await deviceChannelRefusal(subject, channel)) === null) channels.push(channel);
+            if ((await deviceChannelRefusal(subject, channel)) !== null) continue;
+            // An app that the member may not use is left out, as its exchange
+            // is refused. So is every app while the cloud cannot check: the
+            // computer syncs those by its timer until its next ticket. One
+            // failed check answers for the rest, because each would wait for
+            // the same database.
+            if (checkFailed && channel !== DRIVE_APP_ID) continue;
+            try {
+              const access = await askAsPlatform(
+                getAccountId(context.invokedFunctionArn),
+                toClose,
+                (openClient) =>
+                  mayUseApp(subject.sub, channel, openClient, { waitMs: ACCOUNT_APPS_WAIT_MS }),
+              );
+              if (access === "allowed") channels.push(channel);
+            } catch (err) {
+              if (!(err instanceof AccountAppsUnavailable)) throw err;
+              checkFailed = true;
+            }
           }
         }
       } catch (err) {
