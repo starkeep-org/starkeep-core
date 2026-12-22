@@ -7,9 +7,9 @@
  *   by default).
  * - `POST /connect/approve` keeps the form, a PKCE verifier and a `state` in
  *   a short-lived cookie and sends the browser to the managed login page.
- * - `GET /connect/callback` exchanges the code. For a consent, it creates the
- *   delegation, seals the fresh refresh token into the row, and shows the
- *   token once. For the connections list, it sets a short session cookie and
+ * - `GET /connect/callback` exchanges the code. For a consent, it refuses an
+ *   account that may not use the app, creates the delegation, seals the fresh
+ *   refresh token into the row, and shows the token once. For the connections list, it sets a short session cookie and
  *   returns to the list. For an OAuth request, it shows the OAuth consent
  *   page (`oauth-authorize.ts`).
  * - `GET /connect/authorize` and `POST /connect/authorize/approve` serve an
@@ -66,6 +66,7 @@ import {
   readCookies,
   readPendingJson,
   redirect,
+  refuseSignIn,
   revokeAtCognito,
   sameOriginPost,
   startSignIn,
@@ -107,6 +108,7 @@ import {
   readPendingJob,
   type PendingJob,
 } from "./job-consent.js";
+import { ACCOUNT_APPS_WAIT_MS, AccountAppsUnavailable } from "./account-apps.js";
 import { verifyUserToken } from "./verify-user-token.js";
 
 const SESSION_COOKIE = "sk_connections";
@@ -326,6 +328,9 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
     ]);
   }
 
+  const refused = await refuseSignIn(deps, tokens, pending.app);
+  if (refused) return refused;
+
   const key = await deps.signingKey();
   if (!key) return message(deps, 503, "Outside access is not set up on this cloud yet.");
   const now = (deps.now ?? Date.now)();
@@ -401,9 +406,37 @@ function describeClient(row: DelegationRow): string {
   );
 }
 
-function describeRow(row: DelegationRow, now: number): string {
+/**
+ * Which of `appIds` the account may not use. One read answers every app. A
+ * check that fails, or takes too long, names none: the page must still list
+ * each token with its Revoke, and the data server refuses the token anyway.
+ */
+async function refusedApps(
+  deps: ConnectDeps,
+  userId: string,
+  appIds: Iterable<string>,
+): Promise<ReadonlySet<string>> {
+  const refused = new Set<string>();
+  try {
+    for (const appId of new Set(appIds)) {
+      const access = await deps.mayUseApp(userId, appId, { waitMs: ACCOUNT_APPS_WAIT_MS });
+      if (access === "refused") refused.add(appId);
+    }
+  } catch (err) {
+    if (!(err instanceof AccountAppsUnavailable)) throw err;
+  }
+  return refused;
+}
+
+function describeRow(row: DelegationRow, now: number, refused: ReadonlySet<string>): string {
   const status =
-    row.revoked_at_ms !== null ? "Revoked" : row.expires_at_ms <= now ? "Expired" : "Active";
+    row.revoked_at_ms !== null
+      ? "Revoked"
+      : row.expires_at_ms <= now
+        ? "Expired"
+        : refused.has(row.app_id)
+          ? "No access"
+          : "Active";
   const used =
     row.last_used_at_ms === null ? "Never" : new Date(row.last_used_at_ms).toDateString();
   return (
@@ -419,6 +452,13 @@ async function connectionsPage(req: ConnectRequest, deps: ConnectDeps): Promise<
   if (!userId) return startSignIn(deps, { kind: "list", ...newPendingIds() });
   const rows = await listDelegations(await deps.db(), userId);
   const now = (deps.now ?? Date.now)();
+  // A token of a refused app stays, because it works again when the cloud
+  // operator gives the app back, and the user may still want to end it.
+  const refused = await refusedApps(
+    deps,
+    userId,
+    rows.filter((r) => isLive(r, now)).map((r) => r.app_id),
+  );
   const { token, cookies } = csrfFor(req);
   const list =
     rows.length === 0
@@ -428,7 +468,7 @@ async function connectionsPage(req: ConnectRequest, deps: ConnectDeps): Promise<
         rows
           .map(
             (row) =>
-              `<tr>${describeRow(row, now)}<td>` +
+              `<tr>${describeRow(row, now, refused)}<td>` +
               (isLive(row, now)
                 ? `<form method="post" action="${escapeMarkup(connectionRevokePath(row.id))}">` +
                   `<input type="hidden" name="csrf" value="${escapeMarkup(token)}">` +

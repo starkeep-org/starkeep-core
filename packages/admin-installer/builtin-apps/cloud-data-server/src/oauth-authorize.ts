@@ -39,6 +39,7 @@ import {
   newPendingIds,
   readCookies,
   redirect,
+  refuseSignIn,
   revokeAtCognito,
   sameOriginPost,
   startSignIn,
@@ -357,6 +358,8 @@ export async function oauthCallback(
     }
     return redirect(checked.location, [clearPending()]);
   }
+  const refused = await refuseSignIn(deps, tokens, checked.request.app.appId);
+  if (refused) return refused;
   const key = await deps.signingKey();
   if (!key) {
     await revokeAtCognito(deps, tokens.refreshToken);
@@ -403,6 +406,17 @@ export function hashCode(code: string): string {
   return createHash("sha256").update(code).digest("base64url");
 }
 
+/** Delete a request that gets no code, and end its sign-in at Cognito. */
+async function dropAuthorization(deps: ConnectDeps, id: string): Promise<void> {
+  const deleted = await deleteAuthorization(await deps.db(), id);
+  const key = await deps.signingKey();
+  const refresh =
+    deleted && key
+      ? openRefreshToken(key.refreshKey, deleted.id, deleted.cognito_refresh_ciphertext)
+      : null;
+  if (refresh) await revokeAtCognito(deps, refresh);
+}
+
 /** `POST /connect/authorize/approve`. */
 export async function approveAuthorization(
   req: ConnectRequest,
@@ -440,13 +454,7 @@ export async function approveAuthorization(
   const state = row.state ?? undefined;
 
   if (form.get("decision") !== "approve") {
-    const deleted = await deleteAuthorization(db, id);
-    const key = await deps.signingKey();
-    const refresh =
-      deleted && key
-        ? openRefreshToken(key.refreshKey, deleted.id, deleted.cognito_refresh_ciphertext)
-        : null;
-    if (refresh) await revokeAtCognito(deps, refresh);
+    await dropAuthorization(deps, id);
     return redirect(
       clientRedirect(row.redirect_uri, {
         error: "access_denied",
@@ -463,6 +471,13 @@ export async function approveAuthorization(
   const days = Number(form.get("days"));
   if (!DELEGATION_MODES.includes(mode) || !(EXPIRY_DAYS as readonly number[]).includes(days)) {
     return message(deps, 400, "Pick an access level and an expiry.");
+  }
+  const refusal = await deps.refuseApp(row.user_id, row.app_id, { confirmRefusal: true });
+  if (refusal) {
+    // The row outlives a check that failed, so the user can approve again.
+    if (refusal.status !== 403) return message(deps, refusal.status, refusal.message);
+    await dropAuthorization(deps, id);
+    return message(deps, 403, refusal.message, [clearBound]);
   }
   const code = randomBytes(32).toString("base64url");
   const approved = await approveAuthorizationRow(

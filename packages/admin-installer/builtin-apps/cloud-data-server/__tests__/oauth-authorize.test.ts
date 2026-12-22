@@ -24,6 +24,7 @@ import {
 } from "../src/delegation-tokens.js";
 import { hashCode, resetAuthorizationCleanup } from "../src/oauth-authorize.js";
 import { resetClientCache, type FetchedDocument } from "../src/oauth-clients.js";
+import { accountAppDeps } from "./account-apps-deps.js";
 import { FakeDsql, type LoggedQuery } from "./fake-dsql.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import {
@@ -59,6 +60,7 @@ function deps(): ConnectDeps {
     signingKey: async () => key,
     db: async () => db.createClient({ hostname: "x", region: "x" }),
     connectableApps: async () => [{ appId: "probe", name: "Probe", delegatedPaths: ["/mcp"] }],
+    ...accountAppDeps(() => db.createClient({ hostname: "x", region: "x" })),
     viewerHosts: async () => ["cloud.example.com", "d111.cloudfront.net"],
     publicHost: async () => "cloud.example.com",
     groupsMayUseData: (g) => g.includes("starkeep-users"),
