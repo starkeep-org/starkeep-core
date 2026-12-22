@@ -105,10 +105,17 @@ export interface LeafClaims {
   /** Extra packages sharing the app's user id. */
   extraPackages?: string[];
   securityLevel?: SecurityLevel;
+  /** The key's own level, where it differs from the attestation's. */
+  keySecurityLevel?: SecurityLevel;
+  /** Leave out the boot state and the bootloader's lock. */
+  noRootOfTrust?: boolean;
   bootState?: VerifiedBootState;
   deviceLocked?: boolean;
   origin?: number;
   purposes?: number[];
+  algorithm?: number;
+  /** Which list names the key's properties and the device's state. */
+  enforcedBy?: "hardware" | "software";
   /** The key the leaf certifies. Defaults to a fresh P-256 key. */
   key?: KeyPair;
 }
@@ -195,34 +202,38 @@ function authority(opts: { root: Name; emulator: boolean; forgedRoot?: boolean }
         (opts.emulator ? SecurityLevel.software : SecurityLevel.trustedEnvironment);
       const properties = {
         purpose: new IntegerSet(claims.purposes ?? [2]),
-        algorithm: 3,
+        algorithm: claims.algorithm ?? 3,
         keySize: 256,
         ecCurve: 1,
         origin: claims.origin ?? 0,
-        rootOfTrust: new RootOfTrust({
-          verifiedBootKey: new OctetString(Buffer.alloc(32, opts.emulator ? 0 : 1)),
-          deviceLocked: claims.deviceLocked ?? !opts.emulator,
-          verifiedBootState:
-            claims.bootState ??
-            (opts.emulator ? VerifiedBootState.unverified : VerifiedBootState.verified),
-        }),
+        ...(claims.noRootOfTrust
+          ? {}
+          : {
+              rootOfTrust: new RootOfTrust({
+                verifiedBootKey: new OctetString(Buffer.alloc(32, opts.emulator ? 0 : 1)),
+                deviceLocked: claims.deviceLocked ?? !opts.emulator,
+                verifiedBootState:
+                  claims.bootState ??
+                  (opts.emulator ? VerifiedBootState.unverified : VerifiedBootState.verified),
+              }),
+            }),
       };
+      const inSoftware =
+        (claims.enforcedBy ?? (opts.emulator ? "software" : "hardware")) === "software";
       const attestationApplicationId = new OctetString(AsnConvert.serialize(appId));
       const description = new KeyDescription({
         attestationVersion: 200,
         attestationSecurityLevel: level,
         keymasterVersion: 200,
-        keymasterSecurityLevel: level,
+        keymasterSecurityLevel: claims.keySecurityLevel ?? level,
         attestationChallenge: new OctetString(claims.challenge),
         uniqueId: new OctetString(Buffer.alloc(0)),
         // An emulator's hardware list is empty, and its software list holds
         // the key's properties beside the attested app.
         softwareEnforced: new AuthorizationList(
-          opts.emulator
-            ? { ...properties, attestationApplicationId }
-            : { attestationApplicationId },
+          inSoftware ? { ...properties, attestationApplicationId } : { attestationApplicationId },
         ),
-        teeEnforced: new AuthorizationList(opts.emulator ? {} : properties),
+        teeEnforced: new AuthorizationList(inSoftware ? {} : properties),
       });
       const leaf = certificate({
         subject: "Android Keystore Key",

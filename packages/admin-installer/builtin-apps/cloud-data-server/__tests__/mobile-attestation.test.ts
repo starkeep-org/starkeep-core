@@ -3,7 +3,7 @@
  * an app. Each refusal here is one way a hostile app, a modified device or a
  * replayed attestation could otherwise borrow another app's grants.
  */
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { SecurityLevel, VerifiedBootState } from "@peculiar/asn1-android";
 import {
@@ -56,12 +56,39 @@ describe("verifyAttestation", () => {
 
   const refusals: Array<[string, Parameters<typeof authority.chain>[0], RegExp]> = [
     ["a software key", { challenge, securityLevel: SecurityLevel.software }, /secure hardware/],
+    [
+      "a software key that a hardware attestation describes",
+      { challenge, keySecurityLevel: SecurityLevel.software },
+      /secure hardware/,
+    ],
+    [
+      "a hardware key that a software attestation describes",
+      {
+        challenge,
+        securityLevel: SecurityLevel.software,
+        keySecurityLevel: SecurityLevel.trustedEnvironment,
+      },
+      /secure hardware/,
+    ],
+    ["no boot state", { challenge, noRootOfTrust: true }, /no boot state/],
+    [
+      "a boot state that only the operating system vouches for",
+      { challenge, enforcedBy: "software" },
+      /no boot state/,
+    ],
     ["an unlocked bootloader", { challenge, deviceLocked: false }, /unlocked/],
     ["an unverified OS", { challenge, bootState: VerifiedBootState.unverified }, /not verified/],
     ["an imported key", { challenge, origin: 2 }, /imported/],
+    ["a key of another algorithm", { challenge, algorithm: 1 }, /not an EC key/],
     ["a key that may not sign", { challenge, purposes: [0] }, /may not sign/],
+    [
+      "a key on another curve",
+      { challenge, key: generateKeyPairSync("ec", { namedCurve: "secp384r1" }) },
+      /not on P-256/,
+    ],
     ["a key made for another sign-in", { challenge: Buffer.alloc(32, 7) }, /another sign-in/],
     ["apps sharing a user id", { challenge, extraPackages: ["com.other"] }, /more than one/],
+    ["an app without a signing certificate", { challenge, certDigests: [] }, /no signing/],
   ];
   it("refuses a chain that is wrong in one claim, and names the claim (ACCESS-088, ACCESS-090)", () => {
     for (const [label, claims, reason] of refusals) {
@@ -99,8 +126,10 @@ describe("verifyAttestation", () => {
 
   it("refuses an intermediate out of date", () => {
     const { chain } = authority.chain({ challenge });
-    const result = verifyAttestation(chain, challenge, { ...policy, now: new Date("2050-01-01") });
-    expect(!result.ok && result.reason).toMatch(/out of date/);
+    for (const now of ["2019-01-01", "2050-01-01"]) {
+      const result = verifyAttestation(chain, challenge, { ...policy, now: new Date(now) });
+      expect(!result.ok && result.reason, now).toMatch(/out of date/);
+    }
   });
 
   it("refuses a lone certificate and garbage", () => {
