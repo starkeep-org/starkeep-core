@@ -108,6 +108,7 @@ api.post("/costs/report", (c) => costReport.POST(c.req.raw));
 api.post("/users/list", (c) => users.LIST(c.req.raw));
 api.post("/users", (c) => users.CREATE(c.req.raw));
 api.post("/users/group", (c) => users.SET_GROUP(c.req.raw));
+api.post("/users/apps", (c) => users.SET_APPS(c.req.raw));
 api.post("/users/enabled", (c) => users.SET_ENABLED(c.req.raw));
 api.post("/users/password", (c) => users.RESET_PASSWORD(c.req.raw));
 api.post("/users/sign-out", (c) => users.SIGN_OUT_EVERYWHERE(c.req.raw));
