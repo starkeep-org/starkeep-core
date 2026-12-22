@@ -36,6 +36,8 @@ export interface InstallerPoolOptions {
   region: string;
   stackPrefix: string;
   credentials: { accessKeyId: string; secretAccessKey: string; sessionToken: string };
+  /** Bounds the connect and each statement below the installer's own limits. */
+  timeoutMs?: number;
 }
 
 /**
@@ -61,6 +63,11 @@ export async function installerPool(options: InstallerPoolOptions): Promise<pg.P
       ssl: { rejectUnauthorized: true },
       max: 1,
     },
-    { label: options.hostname },
+    {
+      label: options.hostname,
+      ...(options.timeoutMs === undefined
+        ? {}
+        : { connectTimeoutMs: options.timeoutMs, queryTimeoutMs: options.timeoutMs }),
+    },
   );
 }
