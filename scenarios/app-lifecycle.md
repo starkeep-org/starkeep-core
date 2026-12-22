@@ -3347,6 +3347,8 @@ Scenario: [APP-LIFE-321] A member limited to chosen apps cannot use a newly inst
 @local @cloud
 Scenario: [APP-LIFE-322] A cloud operator finds each cloud app, and no uninstalled one, in an account's app choice
   # Intent: confirmed
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "an account's apps > [APP-LIFE-322] count and list installed apps only, and may be none"
+  # Test: packages/operator/__tests__/integration/account-apps.test.ts › "the apps an operator can choose > [APP-LIFE-322] are the installed ones by name, phone-only ones included, without the platform's own"
   # Note: A mobile-only app is an app registered for phones with no cloud compute.
   Given Photos is installed in the cloud and Planner is registered for phones only
   And Probe was uninstalled from the cloud
@@ -3933,6 +3935,8 @@ Scenario: [APP-LIFE-324] A member limited to chosen apps loses an app that a clo
 @local @cloud
 Scenario: [APP-LIFE-325] A cloud operator's save of a member's apps keeps the member's access to an app uninstalled with its data kept
   # Intent: unclear
+  # Test: packages/operator/__tests__/integration/account-apps.test.ts › "an account's stored choice > [APP-LIFE-325] keeps an app that was uninstalled with its data kept"
+  # Coverage: partial. The test covers the stored choice. No test signs in after the second install.
   # Note: The dialog lists only installed apps, so a save leaves the choice of an uninstalled app as it was.
   Given a member's account may use Photos and Planner
   And a cloud operator uninstalled Planner from the cloud and kept its data
