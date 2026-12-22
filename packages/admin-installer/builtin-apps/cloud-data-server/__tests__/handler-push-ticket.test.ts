@@ -26,8 +26,8 @@ import { signRequest } from "@starkeep/app-client";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
-import { FakeDsql } from "./fake-dsql.js";
-import { __resetAccountAppsForTests } from "../src/account-apps.js";
+import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
+import { ACCOUNT_APPS_WAIT_MS, __resetAccountAppsForTests } from "../src/account-apps.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -382,5 +382,77 @@ describe("a cloud with notices", () => {
     );
     expect(res.statusCode).toBe(403);
     expect(errorOf(res)).toMatch(/devices/);
+  });
+});
+
+// ACCESS-275. The computer syncs every channel that its ticket leaves out by its timer.
+describe("the apps that a computer's member may use", () => {
+  const ASKED = [DRIVE_CHANNEL_ID, "photos", "notes-mobile"];
+  const channelsOf = (res: { statusCode: number; body: string }) => {
+    expect(res.statusCode).toBe(200);
+    return (JSON.parse(res.body) as PushTicketResponse).channels;
+  };
+
+  it("leaves out the channel of an app whose exchange it refuses", async () => {
+    db.on(ACCOUNT_APPS, onlyApps("notes-mobile")).on(/"app_registry"/, [{ name: "Photos" }]);
+    const token = await deviceToken();
+    const sync = await handler(
+      event({ path: "/apps/photos/sync/exchange", token, body: "{}" }),
+      context,
+    );
+    expect(sync.statusCode).toBe(403);
+    expect(channelsOf(await ticketFor(ASKED, token))).toEqual([DRIVE_CHANNEL_ID, "notes-mobile"]);
+  });
+
+  it("names every installed app of a member whom nobody limited, after one read", async () => {
+    expect(channelsOf(await ticketFor(ASKED))).toEqual(ASKED);
+    expect(db.calls(ACCOUNT_APPS)).toHaveLength(1);
+  });
+
+  it("names Drive's channel for a member with no apps", async () => {
+    db.on(ACCOUNT_APPS, onlyApps());
+    expect(channelsOf(await ticketFor(["photos", DRIVE_CHANNEL_ID]))).toEqual([DRIVE_CHANNEL_ID]);
+  });
+
+  it("names Drive's channel alone while the cloud cannot check, and asks once for all apps", async () => {
+    let broken = true;
+    db.on(ACCOUNT_APPS, () => {
+      if (broken) throw new Error("too many connections");
+      return [];
+    });
+    expect(channelsOf(await ticketFor(["photos", "notes-mobile", DRIVE_CHANNEL_ID]))).toEqual([
+      DRIVE_CHANNEL_ID,
+    ]);
+    expect(db.calls(ACCOUNT_APPS)).toHaveLength(1);
+    broken = false;
+    expect(channelsOf(await ticketFor(ASKED))).toEqual(ASKED);
+  });
+
+  it("waits a few seconds at most for a database that does not answer, and closes the late connection", async () => {
+    const token = await deviceToken();
+    let connect!: () => void;
+    let ended = 0;
+    setDbFactory({
+      createClient: () =>
+        new Promise((resolve) => {
+          connect = () =>
+            resolve({
+              query: async () => ({ rows: [] }),
+              end: async () => void (ended += 1),
+            });
+        }),
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = ticketFor(ASKED, token);
+      await vi.waitFor(() => expect(connect).toBeDefined());
+      await vi.advanceTimersByTimeAsync(ACCOUNT_APPS_WAIT_MS);
+      expect(channelsOf(await pending)).toEqual([DRIVE_CHANNEL_ID]);
+      expect(ended).toBe(0);
+      connect();
+      await vi.waitFor(() => expect(ended).toBe(1));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
