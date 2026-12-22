@@ -181,8 +181,7 @@ describe("the token source", () => {
     env.advance(6 * 60_000);
     env.refresh.mockRejectedValue(new TypeError("fetch failed"));
 
-    await env.tokens.current({ minRemainingMs: 10 * 60_000 });
-
+    expect(await env.tokens.current({ minRemainingMs: 10 * 60_000 })).toBe(token);
     expect(await env.tokens.current()).toBe(token);
     expect(env.refresh).toHaveBeenCalledTimes(2);
   });
