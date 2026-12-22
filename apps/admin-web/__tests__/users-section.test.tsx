@@ -24,9 +24,19 @@ interface Call {
 
 let calls: Call[];
 let users: Array<Record<string, unknown>>;
+/** The apps the cloud has installed, or null while its database does not answer. */
+let cloudApps: Array<{ id: string; name: string }> | null;
+/** What the route of this path answers instead of doing its work. */
+let refusal: { url: string; status: number; error: string } | null;
 
 beforeEach(() => {
   calls = [];
+  refusal = null;
+  cloudApps = [
+    { id: "photos", name: "Photos" },
+    { id: "planner", name: "Planner" },
+    { id: "probe", name: "Probe" },
+  ];
   users = [
     {
       username: "sub-admin",
@@ -35,6 +45,7 @@ beforeEach(() => {
       status: "CONFIRMED",
       admin: true,
       data: true,
+      apps: "all",
     },
     {
       username: "sub-sam",
@@ -43,6 +54,8 @@ beforeEach(() => {
       status: "FORCE_CHANGE_PASSWORD",
       admin: false,
       data: true,
+      // Notes was uninstalled with its data kept.
+      apps: ["photos", "notes"],
     },
   ];
   vi.stubGlobal(
@@ -50,6 +63,8 @@ beforeEach(() => {
     vi.fn(async (url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
       calls.push({ url, body });
+      if (refusal?.url === url)
+        return Response.json({ error: refusal.error }, { status: refusal.status });
       if (url === "/api/users") {
         users = [
           ...users,
@@ -60,6 +75,7 @@ beforeEach(() => {
             status: "FORCE_CHANGE_PASSWORD",
             admin: body.admin,
             data: body.data,
+            apps: body.apps,
           },
         ];
       }
@@ -70,16 +86,19 @@ beforeEach(() => {
             : u,
         );
       }
+      if (url === "/api/users/apps") {
+        users = users.map((u) => (u.username === body.username ? { ...u, apps: body.apps } : u));
+      }
       if (url === "/api/users/password") {
-        return Response.json({ users, temporaryPassword: "Temp2345abcdWXYZ" });
+        return Response.json({ users, cloudApps, temporaryPassword: "Temp2345abcdWXYZ" });
       }
       if (url === "/api/users/enabled") {
         users = users.map((u) =>
           u.username === body.username ? { ...u, enabled: body.enabled } : u,
         );
-        return Response.json({ users });
+        return Response.json({ users, cloudApps });
       }
-      return Response.json({ users });
+      return Response.json({ users, cloudApps });
     }),
   );
 });
@@ -166,5 +185,178 @@ describe("the users section", () => {
     expect(calls.find((c) => c.url === "/api/users/password")!.body).toMatchObject({
       username: "sub-sam",
     });
+  });
+});
+
+describe("an account's apps", () => {
+  const rowOf = async (email: string) => {
+    const list = await screen.findByRole("list", { name: "Users" });
+    return within(within(list).getByText(email).closest("li")!);
+  };
+  /** The row while an open dialog hides the page from role queries. */
+  const rowOfHidden = async (email: string) =>
+    within((await screen.findByText(email)).closest("li")!);
+  const editApps = async (email: string) => {
+    const user = await open();
+    await user.click((await rowOf(email)).getByRole("button", { name: "Edit apps" }));
+    return { user, dialog: within(screen.getByRole("dialog", { name: `Apps for ${email}` })) };
+  };
+  /** Every checkbox of a checklist: its name, with * when ticked and - when disabled. */
+  const boxes = (scope: ReturnType<typeof within>) =>
+    (scope.getAllByRole("checkbox") as HTMLInputElement[]).map(
+      (box) => `${box.labels![0]!.textContent}${box.checked ? "*" : ""}${box.disabled ? "-" : ""}`,
+    );
+  const saved = () => calls.filter((c) => c.url === "/api/users/apps").map((c) => c.body);
+
+  it("[ACCESS-260] are limited to chosen ones in the dialog", async () => {
+    const { user, dialog } = await editApps("admin@example.com");
+    expect((await rowOfHidden("admin@example.com")).getByText("All apps")).toBeTruthy();
+    expect(boxes(dialog)).toEqual(["All apps*", "Photos-", "Planner-", "Probe-"]);
+    await user.click(dialog.getByLabelText("All apps"));
+    expect(boxes(dialog)).toEqual(["All apps", "Photos", "Planner", "Probe"]);
+    await user.click(dialog.getByLabelText("Photos"));
+    await user.click(dialog.getByLabelText("Probe"));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Updated admin@example.com.")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(saved()).toEqual([{ username: "sub-admin", apps: ["photos", "probe"] }]);
+    const row = await rowOf("admin@example.com");
+    expect(row.getByText("2 apps")).toBeTruthy();
+    await user.click(row.getByRole("button", { name: "Edit apps" }));
+    expect(boxes(within(screen.getByRole("dialog")))).toEqual([
+      "All apps",
+      "Photos*",
+      "Planner",
+      "Probe*",
+    ]);
+  });
+
+  it("[ACCESS-261] become every app again", async () => {
+    const { user, dialog } = await editApps("sam@example.com");
+    await user.click(dialog.getByLabelText("All apps"));
+    expect(boxes(dialog)).toEqual(["All apps*", "Photos-", "Planner-", "Probe-"]);
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Updated sam@example.com.")).toBeTruthy();
+    expect(saved()).toEqual([{ username: "sub-sam", apps: "all" }]);
+    expect((await rowOf("sam@example.com")).getByText("All apps")).toBeTruthy();
+  });
+
+  it("[APP-LIFE-322] count and list installed apps only, and may be none", async () => {
+    const { user, dialog } = await editApps("sam@example.com");
+    expect((await rowOfHidden("sam@example.com")).getByText("1 app")).toBeTruthy();
+    expect(boxes(dialog)).toEqual(["All apps", "Photos*", "Planner", "Probe"]);
+    await user.click(dialog.getByLabelText("Photos"));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Updated sam@example.com.")).toBeTruthy();
+    expect(saved()).toEqual([{ username: "sub-sam", apps: [] }]);
+    expect((await rowOf("sam@example.com")).getByText("No apps")).toBeTruthy();
+  });
+
+  it("stay as they were after Cancel", async () => {
+    const { user, dialog } = await editApps("sam@example.com");
+    await user.click(dialog.getByLabelText("Probe"));
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(saved()).toEqual([]);
+  });
+
+  it("say so in the dialog when no cloud app is installed", async () => {
+    cloudApps = [];
+    const { dialog } = await editApps("admin@example.com");
+    expect(dialog.getByText("No cloud apps")).toBeTruthy();
+    expect(boxes(dialog)).toEqual(["All apps*"]);
+  });
+
+  it("keep the dialog and its ticks after a failed save", async () => {
+    refusal = { url: "/api/users/apps", status: 500, error: "read ECONNRESET" };
+    const { user, dialog } = await editApps("sam@example.com");
+    await user.click(dialog.getByLabelText("Probe"));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe("Could not save apps.");
+    expect(boxes(dialog)).toEqual(["All apps", "Photos*", "Planner", "Probe*"]);
+    refusal = null;
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Updated sam@example.com.")).toBeTruthy();
+    expect(saved().at(-1)).toEqual({ username: "sub-sam", apps: ["photos", "probe"] });
+  });
+
+  it("drop an app that was uninstalled while the dialog was open", async () => {
+    const { user, dialog } = await editApps("sam@example.com");
+    await user.click(dialog.getByLabelText("Probe"));
+    cloudApps = cloudApps!.filter((app) => app.id !== "probe");
+    const error = "No app called probe is installed in the cloud.";
+    refusal = { url: "/api/users/apps", status: 400, error };
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe(error);
+    expect(boxes(dialog)).toEqual(["All apps", "Photos*", "Planner"]);
+    refusal = null;
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Updated sam@example.com.")).toBeTruthy();
+    expect(saved().at(-1)).toEqual({ username: "sub-sam", apps: ["photos"] });
+  });
+
+  it("[ACCESS-262] are chosen for a new account in the add form", async () => {
+    const user = await open();
+    await user.type(screen.getByLabelText("New user's email"), "kim@example.com");
+    await user.click(await screen.findByRole("button", { name: "Apps: All apps" }));
+    const checklist = within(screen.getByRole("group", { name: "New user's apps" }));
+    await user.click(checklist.getByLabelText("All apps"));
+    expect(screen.getByRole("button", { name: "Apps: none" })).toBeTruthy();
+    await user.click(checklist.getByLabelText("Photos"));
+    expect(screen.getByRole("button", { name: "Apps: 1 app" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Add user" }));
+    expect(await screen.findByText(/Created kim@example.com/)).toBeTruthy();
+    expect(calls.find((c) => c.url === "/api/users")!.body.apps).toEqual(["photos"]);
+    expect((await rowOf("kim@example.com")).getByText("1 app")).toBeTruthy();
+    // The next person starts from every app again.
+    expect(screen.getByRole("button", { name: "Apps: All apps" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "New user's apps" })).toBeNull();
+  });
+
+  it("show the account that a half-failed creation left", async () => {
+    const user = await open();
+    await rowOf("sam@example.com");
+    await user.type(screen.getByLabelText("New user's email"), "kim@example.com");
+    const error = "Created kim@example.com, but could not save its apps: no answer.";
+    refusal = { url: "/api/users", status: 500, error };
+    users = [
+      ...users,
+      { ...users[1], username: "sub-kim", email: "kim@example.com", data: false, apps: "all" },
+    ];
+    await user.click(screen.getByRole("button", { name: "Add user" }));
+    expect((await rowOf("kim@example.com")).getByText("All apps")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(error);
+  });
+
+  it("are hidden while they are unknown, and every other action works", async () => {
+    cloudApps = null;
+    users = users.map((u) => ({ ...u, apps: null }));
+    const user = await open();
+    const row = await rowOf("sam@example.com");
+    expect(screen.getAllByText("Could not load apps.")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /apps/i })).toBeNull();
+    await user.click(row.getByRole("button", { name: "Reset password" }));
+    expect(await screen.findByText(/Temp2345abcdWXYZ/)).toBeTruthy();
+    await user.type(screen.getByLabelText("New user's email"), "kim@example.com");
+    await user.click(screen.getByRole("button", { name: "Add user" }));
+    expect(await screen.findByText(/Created kim@example.com/)).toBeTruthy();
+    expect(calls.find((c) => c.url === "/api/users")!.body.apps).toBe("all");
+  });
+
+  it("stay chosen in the add form when a later read fails", async () => {
+    const user = await open();
+    await user.click(await screen.findByRole("button", { name: "Apps: All apps" }));
+    const checklist = within(screen.getByRole("group", { name: "New user's apps" }));
+    await user.click(checklist.getByLabelText("All apps"));
+    await user.click(checklist.getByLabelText("Photos"));
+    cloudApps = null;
+    await user.click(screen.getByLabelText("sam@example.com is an admin"));
+    expect(await screen.findByText("Could not load apps.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Apps: 1 app" })).toBeTruthy();
+    await user.type(screen.getByLabelText("New user's email"), "kim@example.com");
+    await user.click(screen.getByRole("button", { name: "Add user" }));
+    expect(await screen.findByText(/Created kim@example.com/)).toBeTruthy();
+    expect(calls.find((c) => c.url === "/api/users")!.body.apps).toEqual(["photos"]);
   });
 });
