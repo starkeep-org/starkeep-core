@@ -84,7 +84,7 @@ const MINUTE = 60_000;
 
     it("registers an emulator's key for Probe, and syncs with it (APP-DEV-460)", async () => {
       const idToken = await mobileIdToken(config, user!);
-      const res = await registerKey({ base, appId, idToken, build, from: emulatorAuthority() });
+      const res = await registerKey({ base, idToken, build, from: emulatorAuthority() });
       expect(res.status, res.text).toBe(200);
       registered = { keyId: res.keyId!, key: res.key };
       const sync = await signedExchange({ base, appId, idToken, ...registered });
@@ -96,7 +96,6 @@ const MINUTE = 60_000;
         "a challenge made for another sign-in",
         (idToken) => ({
           base,
-          appId,
           idToken,
           build,
           from: emulatorAuthority(),
@@ -107,7 +106,6 @@ const MINUTE = 60_000;
         "a package name that no registered phone app declares",
         (idToken) => ({
           base,
-          appId,
           idToken,
           build: { ...build, package: "dev.starkeep.other" },
           from: emulatorAuthority(),
@@ -117,7 +115,6 @@ const MINUTE = 60_000;
         "a certificate chain from a root that the test cloud does not know",
         (idToken) => ({
           base,
-          appId,
           idToken,
           build,
           from: emulatorAuthority({ rootName: { cn: "Unknown Root", o: "Nobody" } }),
@@ -152,7 +149,7 @@ const MINUTE = 60_000;
         const idToken = await mobileIdToken(config, user!);
         const sync = await signedExchange({ base, appId, idToken, ...registered });
         expect(sync.status, sync.text).toBe(401);
-        const fresh = await registerKey({ base, appId, idToken, build, from: emulatorAuthority() });
+        const fresh = await registerKey({ base, idToken, build, from: emulatorAuthority() });
         expect(fresh.status, fresh.text).toBe(403);
         expect(fresh.text).toContain(NOT_A_GOOGLE_ROOT);
       },

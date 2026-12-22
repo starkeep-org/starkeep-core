@@ -47,7 +47,6 @@ export function defineOrdinaryCloudRefusesEmulator(ctx: {
       for (const base of [config.publicBaseUrl!, config.apiGatewayUrl!]) {
         const res = await registerKey({
           base,
-          appId: ctx.app.appId,
           idToken,
           build: androidBuild(ctx.app),
           from: emulatorAuthority(),
