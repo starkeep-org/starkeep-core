@@ -1976,6 +1976,7 @@ Scenario Outline: [ACCESS-242] An app developer gets no sync from a browser key 
     | is used with another member's session    | not authenticated |
     | another app registered                   | forbidden         |
     | signs a body other than the one sent     | not authenticated |
+    | signs a time ten minutes in the past     | not authenticated |
     | is used on another app's channel         | forbidden         |
 ```
 
