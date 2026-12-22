@@ -3076,6 +3076,19 @@ Scenario: [APP-LIFE-315] A member whose session on a moved app's old address end
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-500] A signed-out member who opens another page of a moved app lands on that page after signing in, not on the page the member left
+  # Intent: confirmed
+  # Note: APP-LIFE-315 covers a member who opens the old address in a new tab. Here the tab still shows a page of the app, which learns that the session ended while the other page loads.
+  Given a member made changes in an offline-ready app's copy that had not reached the cloud, and a tab still shows a page of the app on its old address
+  And the member's session for the app on the old address ended
+  And the cloud operator moved the app within the last 30 days
+  When the member opens another page of the app on the old address in that tab, with the network up
+  Then the browser shows "Sign in to move your changes." and "Sign in"
+  And after the member signs in, the browser lands on the page the member opened, at the new address
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-316] A member whose browser kept a moved app's pages for offline use, with no waiting changes, lands on the new address
   # Intent: confirmed
   # Test: packages/app-client/__tests__/shell/shell.spec.ts › "lands a browser with no waiting changes on the new address, and keeps nothing on the old one (APP-LIFE-316)"
