@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  deviceExchangeDurations,
   durationLine,
   invocationDurations,
   s3InvocationsByQualifier,
@@ -53,6 +54,25 @@ describe("the cloud data server's invocation durations (A171)", () => {
     });
     expect(summary["sync-exchange"].cold).toBeNull();
     expect(summary["sync-exchange"].warm?.count).toBe(1);
+  });
+
+  it("keeps one device's exchanges on one app's channel apart from the rest", () => {
+    const exchange = (id: string, appId: string, device: string) =>
+      `2026-12-22T21:00:00.000Z\t${id}\tINFO\t${JSON.stringify({ event: "sync-exchange", appId, caller: { device } })}\n`;
+    const of = { appId: "probe", userId: "member" };
+    const messages = [
+      exchange(A, "probe", "member"),
+      report(A, 90),
+      exchange(B, "probe", "admin"),
+      report(B, 500),
+      exchange(C, "starkeep-drive", "member"),
+      report(C, 700),
+    ];
+    expect(deviceExchangeDurations(messages, of)).toEqual({
+      warm: { count: 1, minMs: 90, medianMs: 90, maxMs: 90 },
+      cold: null,
+      init: null,
+    });
   });
 
   it("counts the S3 invocations by the alias S3 invoked", () => {

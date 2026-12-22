@@ -27,9 +27,6 @@
  */
 
 import { afterAll, expect, it } from "vitest";
-import { pathToFileURL } from "node:url";
-import { resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
 import {
@@ -48,12 +45,12 @@ import {
 import type { AppCredentials } from "@starkeep/app-client";
 import { getIdentityPoolCredentials, regionFromUserPoolId } from "@starkeep/admin-installer";
 import { USER_TOKEN_HEADER } from "@starkeep/protocol-primitives";
+import { callUsersRoute, type UsersRoute } from "./admin-web-users.js";
 import { cloudAppTokens } from "./cloud-app-session.js";
 import { NewPasswordRequired, passwordSignIn } from "./password-sign-in.js";
 import type { AdminSession } from "./installers.js";
 import type { RunPaths, TestStackConfig } from "./run-state.js";
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MEMBER_EMAIL = "tier3-member@starkeep.test";
 
 export interface MemberStepsContext {
@@ -70,14 +67,6 @@ export interface MemberStepsContext {
   readonly adminAppToken: () => Promise<string>;
 }
 
-/** The slice of admin-web's Users routes these steps drive. */
-interface UsersRoutes {
-  LIST(req: Request): Promise<Response>;
-  SET_GROUP(req: Request): Promise<Response>;
-  SET_ENABLED(req: Request): Promise<Response>;
-  RESET_PASSWORD(req: Request): Promise<Response>;
-}
-
 interface UserView {
   username: string;
   email: string | null;
@@ -88,7 +77,6 @@ interface UserView {
 }
 
 export function defineMemberSteps(m: MemberStepsContext): void {
-  let users: UsersRoutes;
   let memberSub: string;
   let temporaryPassword: string;
   let chosenPassword: string;
@@ -105,29 +93,8 @@ export function defineMemberSteps(m: MemberStepsContext): void {
     return (await cloudAppTokens(m.config(), MEMBER_EMAIL, chosenPassword)).idToken;
   }
 
-  /** Call one of admin-web's Users routes as the signed-in admin. */
-  async function callUsers(
-    route: keyof UsersRoutes,
-    body: Record<string, unknown>,
-  ): Promise<{ status: number; body: Record<string, unknown> }> {
-    const req = new Request("http://localhost/api/users", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    // The routes read the user pool from `$STARKEEP_DIR/config.json` and mint
-    // the admin's credentials from `$STARKEEP_DIR/admin-session.json`, as
-    // admin-web does on the operator's machine (`signInTestAdmin` wrote it).
-    const saved = process.env.STARKEEP_DIR;
-    process.env.STARKEEP_DIR = m.paths.dataDir;
-    try {
-      const res = await users[route](req);
-      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
-    } finally {
-      if (saved === undefined) delete process.env.STARKEEP_DIR;
-      else process.env.STARKEEP_DIR = saved;
-    }
-  }
+  const callUsers = (route: UsersRoute, body: Record<string, unknown>) =>
+    callUsersRoute(m.paths, route, body);
 
   async function memberStatus(): Promise<Record<string, unknown>> {
     return (await (await fetch(`${memberLds!.url}/auth/status`)).json()) as Record<string, unknown>;
@@ -178,9 +145,6 @@ export function defineMemberSteps(m: MemberStepsContext): void {
   });
 
   it("an admin creates a member with admin-web's Users routes", async () => {
-    users = (await import(
-      pathToFileURL(resolve(REPO_ROOT, "apps/admin-web/src/routes/users.ts")).href
-    )) as UsersRoutes;
     await deleteMember();
 
     // As the admin role, the way admin-web's CREATE runs, minus the email.
