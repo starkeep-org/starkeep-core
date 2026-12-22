@@ -2,7 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "rootDir": ".",
+    // The packages folder: an integration test reads admin-installer's test
+    // cluster. With noEmit the root only bounds what may be read.
+    "rootDir": "..",
     "types": ["node"]
   },
   "include": ["src/**/*.ts", "__tests__/**/*.ts"]
