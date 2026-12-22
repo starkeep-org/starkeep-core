@@ -139,7 +139,7 @@ export interface TestStackConfig {
   nodeId?: string;
 }
 
-export function readConfig(paths: RunPaths): TestStackConfig | undefined {
+export function readConfig(paths: Pick<RunPaths, "configPath">): TestStackConfig | undefined {
   if (!existsSync(paths.configPath)) return undefined;
   return JSON.parse(readFileSync(paths.configPath, "utf-8")) as TestStackConfig;
 }
@@ -204,7 +204,7 @@ interface RunLock {
   startedAt: string;
 }
 
-function lockPath(paths: RunPaths): string {
+function lockPath(paths: Pick<RunPaths, "dataDir">): string {
   return join(paths.dataDir, "run.lock");
 }
 
@@ -336,6 +336,16 @@ export function acquireRunLock(
     removeStaleFile(file, text);
   }
   throw new Error(`Could not take ${file}: other runs kept replacing it. Try again.`);
+}
+
+/** Whether a live process holds the run lock of this run-state folder. */
+export function runLockHeld(paths: Pick<RunPaths, "dataDir">): boolean {
+  try {
+    const held = JSON.parse(readFileSync(lockPath(paths), "utf-8")) as RunLock;
+    return Number.isInteger(held.pid) && processAlive(held.pid);
+  } catch {
+    return false; // No lock, or one that cannot be read.
+  }
 }
 
 /** Give the prefix back, if this process holds it. */
