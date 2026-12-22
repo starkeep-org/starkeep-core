@@ -2162,9 +2162,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
                 });
                 const regText = await reg.text();
                 const keyId = reg.ok ? (JSON.parse(regText) as { keyId: string }).keyId : "";
-                async function exchange(channel: string) {
+                async function exchange(channel: string, ts = Date.now()) {
                   const body = JSON.stringify({ watermarks: {}, limit: 1 });
-                  const ts = Date.now();
                   const message = new TextEncoder().encode(
                     `${channel}:POST:/sync/exchange:${ts}:${body}`,
                   );
@@ -2195,16 +2194,23 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
                   } catch {
                     // Not JSON: the report shows the start of the text.
                   }
-                  return { status: res.status, text: text.slice(0, 300), watermarks };
+                  const date = res.headers.get("Date");
+                  return { status: res.status, text: text.slice(0, 300), watermarks, date };
                 }
                 const own = await exchange(appId);
                 const drive = await exchange("starkeep-drive");
+                // A browser whose clock is wrong corrects it by the refusal's
+                // `Date`, which the page must be able to read (SYNC-491).
+                const hourBehind = await exchange(appId, Date.now() - 60 * 60_000);
+                const corrected = await exchange(appId, Date.parse(hourBehind.date ?? ""));
                 const out = await fetch(`/apps/${appId}/api/session/sign-out`, { method: "POST" });
                 const afterSignOut = await exchange(appId);
                 return {
                   reg: { status: reg.status, text: regText.slice(0, 300) },
                   own,
                   drive,
+                  hourBehind,
+                  corrected,
                   signOut: out.status,
                   afterSignOut,
                 };
@@ -2217,6 +2223,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
             expect(result.drive.status, report).toBe(200);
             expect(result.own.watermarks, report).toBe(true);
             expect(result.drive.watermarks, report).toBe(true);
+            expect(result.hourBehind.status, report).toBe(401);
+            expect(result.corrected.status, report).toBe(200);
             expect(result.signOut, report).toBe(200);
             // Signing out clears the cookie, and the key stops with it.
             expect(result.afterSignOut.status, report).toBe(401);
