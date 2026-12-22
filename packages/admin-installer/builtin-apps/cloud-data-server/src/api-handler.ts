@@ -3885,6 +3885,10 @@ async function handleEvent(
             return [...(cfg.hosts ?? [cfg.domain])];
           },
           groupsMayUseData,
+          mayUseApp: (userId, appId) =>
+            mayUseApp(userId, appId, () => platformClient(accountId, toClose)),
+          refuseApp: (userId, appId, options) =>
+            refuseAppFor(userId, appId, accountId, toClose, options),
           publicHost: async () => (await loadCloudFrontSigningConfig()).domain,
           forgetDelegation: (id) => {
             delegationRowCache.delete(id);
