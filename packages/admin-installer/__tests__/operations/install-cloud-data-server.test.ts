@@ -108,6 +108,38 @@ describe("installCloudDataServerOp", () => {
     expect(calls).toContain("install ephemeral=false account=123456789012");
   });
 
+  it("passes no other build of the cloud data server, whatever a test run's variables hold (ACCESS-460)", async () => {
+    const seen: Array<{ bundlePath?: string }> = [];
+    const variables = {
+      STARKEEP_AWS_TESTS: "1",
+      STARKEEP_AWS_STACK_PREFIX: "sktestlive",
+      STARKEEP_AWS_TEARDOWN: "none",
+      STARKEEP_E2E_STATE_DIR: "/tmp/starkeep-e2e",
+      STARKEEP_BUNDLE_OUT: "/tmp/other.zip",
+    };
+    const saved = Object.fromEntries(Object.keys(variables).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, variables);
+    try {
+      for (const input of [{}, { ephemeral: true }]) {
+        const t = testContext(starkeepDirWith({ ...BOOTSTRAPPED, stackPrefix: "sktestlive" }), {
+          ...stubs([]),
+          installCloudDataServer: async (config: CloudDataServerInstallConfig) => {
+            seen.push(config);
+            return OUTPUTS;
+          },
+        } as never);
+        await installCloudDataServerOp(t.ctx, input, t.emit);
+      }
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+    expect(seen).toHaveLength(2);
+    for (const config of seen) expect(config).not.toHaveProperty("bundlePath");
+  });
+
   it("reports CONFIG_INCOMPLETE for a config without the device client or a deployment name", async () => {
     const { deviceUserPoolClientId: _d, ...noDevice } = BOOTSTRAPPED;
     let t = testContext(starkeepDirWith(noDevice), stubs([]) as never);

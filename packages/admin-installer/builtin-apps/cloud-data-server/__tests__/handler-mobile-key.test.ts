@@ -29,9 +29,12 @@ import { SYNC_HEADERS } from "./sync-headers.js";
 import {
   TEST_CERT_DIGEST,
   TEST_PACKAGE,
+  emulatorAuthority,
   testAuthority,
   type KeyPair,
+  type TestAuthority,
 } from "./attestation-chain.js";
+import { PHONE_PROOFS as EMULATOR_BUILD_PROOFS } from "../../../../../e2e-aws/src/emulator-cloud/phone-proofs.js";
 
 /** The proofs the handler trusts, in place of `phone-proofs.ts`; each test sets them. */
 const proofs = vi.hoisted((): PhoneProof[] => []);
@@ -120,7 +123,7 @@ beforeEach(() => {
   ssmMock.on(GetParameterCommand).callsFake(async (input: { Name: string }) => {
     const value = parameters.get(input.Name);
     if (value !== undefined) return { Parameter: { Value: value } };
-    if (input.Name.startsWith("/teststack/app-creds/")) {
+    if (/^\/[^/]+\/app-creds\//.test(input.Name)) {
       return { Parameter: { Value: JSON.stringify({ hmacSecret: "s" }) } };
     }
     throw new ParameterNotFound({ message: "not found", $metadata: {} });
@@ -163,9 +166,10 @@ function errorOf(res: { body: string }): string {
 async function register(
   token: string,
   claims: Partial<Parameters<typeof authority.chain>[0]> = {},
+  from: TestAuthority = authority,
 ): Promise<{ status: number; body: Record<string, unknown>; key: KeyPair }> {
   const challenge = createHash("sha256").update(token).digest();
-  const { chain, key } = authority.chain({ challenge, ...claims });
+  const { chain, key } = from.chain({ challenge, ...claims });
   const res = await handler(
     event({
       method: "POST",
@@ -618,4 +622,167 @@ describe("a phone app's notice ticket", () => {
     expect(res.statusCode, res.body).toBe(200);
     expect((JSON.parse(res.body) as { channels: string[] }).channels).toEqual(["starkeep-drive"]);
   });
+});
+
+// ---------------------------------------------------------------------------
+// Emulators: refused by the ordinary build, accepted by a prepared test cloud's
+// ---------------------------------------------------------------------------
+
+const emulator = emulatorAuthority();
+const EXCHANGE_PATH = "/apps/starkeep-drive/sync/exchange";
+
+/** The proofs of the ordinary build, as the cloud's own `phone-proofs.ts` holds them. */
+async function ordinaryProofs(): Promise<readonly PhoneProof[]> {
+  const actual =
+    await vi.importActual<typeof import("../src/phone-proofs.js")>("../src/phone-proofs.js");
+  return actual.PHONE_PROOFS;
+}
+
+function trust(list: readonly PhoneProof[]): void {
+  proofs.splice(0, proofs.length, ...list);
+}
+
+/** A signed exchange with a registered key: 500 once past the gate, as above. */
+async function exchange(token: string, keyId: string, key: KeyPair) {
+  const res = await handler(
+    event({
+      method: "POST",
+      path: EXCHANGE_PATH,
+      headers: signed(token, keyId, key, { method: "POST", subPath: "/sync/exchange", body: "{}" }),
+      body: "{}",
+    }),
+    context,
+  );
+  return { status: res.statusCode, error: res.statusCode === 500 ? "" : errorOf(res) };
+}
+
+/** What a test run's shell holds, which an operator might update a live cloud from. */
+const TEST_SHELL = {
+  STARKEEP_AWS_TESTS: "1",
+  STARKEEP_AWS_STACK_PREFIX: "sktestlive",
+  STARKEEP_AWS_TEARDOWN: "none",
+  STARKEEP_E2E_STATE_DIR: "/tmp/starkeep-e2e",
+  STARKEEP_AWS_E2E_REGION: "us-west-2",
+};
+
+describe("an emulator's key on a live cloud (ACCESS-460)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    process.env.STACK_PREFIX = "teststack";
+  });
+
+  it("refuses the registration on a cloud whose operator made no mistake, and a prepared cloud's build accepts the same chain (ACCESS-460)", async () => {
+    trust(await ordinaryProofs());
+    const token = await mobileToken();
+    const challenge = createHash("sha256").update(token).digest();
+    const { chain, key } = emulator.chain({ challenge });
+    const body = JSON.stringify({ chain: chain.map((c) => c.toString("base64")) });
+    const post = () =>
+      handler(
+        event({
+          method: "POST",
+          path: "/apps/starkeep-drive/mobile/keys",
+          headers: { "X-Starkeep-User-Token": token },
+          body,
+        }),
+        context,
+      );
+    const refused = await post();
+    expect(refused.statusCode).toBe(403);
+    expect(errorOf(refused)).toBe("The attestation chain does not end at a Google root");
+    expect(parameters.size).toBe(0);
+
+    // The twin: the same chain passes once the emulator's proof is trusted,
+    // so the refusal above comes from the list of proofs and nothing else.
+    trust(EMULATOR_BUILD_PROOFS);
+    const accepted = await post();
+    expect(accepted.statusCode).toBe(200);
+    const keyId = (JSON.parse(accepted.body) as { keyId: string }).keyId;
+    const spki = key.publicKey.export({ type: "spki", format: "der" });
+    expect(keyId).toBe(createHash("sha256").update(spki).digest("hex"));
+    expect([...parameters.keys()]).toEqual([`/teststack/platform/mobile-keys/emulator/${keyId}`]);
+  });
+
+  it("refuses the registration and every request of a copied key when every setting of a prepared cloud was copied onto it (ACCESS-460)", async () => {
+    // A prepared cloud's records: an emulator's key the prepared build accepted.
+    trust(EMULATOR_BUILD_PROOFS);
+    const token = await mobileToken();
+    const first = await register(token, {}, emulator);
+    expect(first.status).toBe(200);
+    const keyId = first.body.keyId as string;
+    expect((await exchange(token, keyId, first.key)).status).toBe(500);
+
+    // The live cloud, with the prepared cloud's parameters and a test run's
+    // variables copied onto it, runs the ordinary build.
+    for (const [name, value] of Object.entries(TEST_SHELL)) vi.stubEnv(name, value);
+    resetMobileKeyCaches();
+    trust(await ordinaryProofs());
+    expect(await exchange(token, keyId, first.key)).toEqual({
+      status: 401,
+      error: "Unknown key for this user",
+    });
+    const before = new Map(parameters);
+    const again = await register(token, {}, emulator);
+    expect(again.status).toBe(403);
+    expect(parameters).toEqual(before);
+  });
+
+  it("refuses the registration on a live cloud whose prefix starts with sktest, alone and with a test run's variables (ACCESS-460)", async () => {
+    trust(await ordinaryProofs());
+    process.env.STACK_PREFIX = "sktestlive";
+    expect((await register(await mobileToken(), {}, emulator)).status).toBe(403);
+    for (const [name, value] of Object.entries(TEST_SHELL)) vi.stubEnv(name, value);
+    expect((await register(await mobileToken(), {}, emulator)).status).toBe(403);
+    expect(parameters.size).toBe(0);
+  });
+});
+
+describe("an emulator on a test cloud prepared for emulators (APP-DEV-461)", () => {
+  beforeEach(() => trust(EMULATOR_BUILD_PROOFS));
+
+  it("registers an emulator's key and passes the gate with it", async () => {
+    const token = await mobileToken();
+    const { status, body, key } = await register(token, {}, emulator);
+    expect(status).toBe(200);
+    expect(body.appId).toBe("photos");
+    expect((await exchange(token, body.keyId as string, key)).status).toBe(500);
+  });
+
+  const faults: Array<[string, () => Promise<number>]> = [
+    [
+      "a challenge made for another sign-in",
+      async () =>
+        (await register(await mobileToken(), { challenge: Buffer.alloc(32, 9) }, emulator)).status,
+    ],
+    [
+      "a package name that no registered phone app declares",
+      async () =>
+        (await register(await mobileToken(), { packageName: "com.evil.photos" }, emulator)).status,
+    ],
+    [
+      "a signing certificate that the app's manifest does not list",
+      async () =>
+        (await register(await mobileToken(), { certDigests: ["ab".repeat(32)] }, emulator)).status,
+    ],
+    [
+      "a token from a computer's sign-in",
+      async () =>
+        (await register(await mobileToken({ aud: "device-client" }), {}, emulator)).status,
+    ],
+    [
+      "an account that has no data library on the test cloud",
+      async () =>
+        (await register(await mobileToken({ "cognito:groups": [] }), {}, emulator)).status,
+    ],
+    [
+      "a certificate chain from a root that the test cloud does not know",
+      async () => (await register(await mobileToken(), {}, testAuthority("Unknown Root"))).status,
+    ],
+  ];
+  for (const [fault, run] of faults) {
+    it(`refuses an emulator's key with ${fault} (APP-DEV-461)`, async () => {
+      expect([401, 403]).toContain(await run());
+      expect(parameters.size).toBe(0);
+    });
+  }
 });

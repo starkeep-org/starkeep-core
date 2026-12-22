@@ -15,6 +15,12 @@
  *   the app, and prints the app's address and the file that holds the test
  *   admin's sign-in. It creates no user, opens no browser, holds the prefix's
  *   run lock only while it works, and never tears down.
+ * - `install --emulators` is the preparation of a test cloud for Android
+ *   emulators: `install` with the cloud data server's build for emulators
+ *   (`emulator-cloud/`) in place of the ordinary one. Before its first change
+ *   it also refuses a stack whose database has deletion protection, which
+ *   every live cloud has. The next ordinary update of the stack ends the
+ *   acceptance of emulators.
  * - `finish` takes the run's outcome. A passing run deletes the run's user
  *   and tears the stack down as `STARKEEP_AWS_TEARDOWN` says. A failing run
  *   leaves everything up for debugging, as the journey does.
@@ -28,7 +34,7 @@
  * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts prepare \
  *   --app-dir <app> --out <file> --signed-in-control "Sign out" --holder-pid <suite pid>
  * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts finish --out <file> --passed --holder-pid <suite pid>
- * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir <app>
+ * pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir <app> [--emulators]
  * ```
  *
  * The run's user is new each time, so a stack kept up between runs shows the
@@ -76,9 +82,11 @@ import { signInTestAdmin } from "./admin-user.js";
 import { ensureBootstrapStack, stackConfigFrom } from "./bootstrap-stack.js";
 import { chromium, signInWithBrowser, watchPageProblems } from "./browser.js";
 import { createDelegationToken } from "./delegation-steps.js";
-import { refuseUnlessDisposable } from "./disposable-stack.js";
+import { refusalMessage, refuseUnlessDisposable, whyNotDisposable } from "./disposable-stack.js";
+import { emulatorsFile, readEmulatorCloudRecord } from "./emulator-cloud/index.js";
 import { AWS_TESTS_ENABLED, REGION, STACK_PREFIX, TEARDOWN } from "./env.js";
-import { runInstallCli, runTeardownScript } from "./installers.js";
+import { runEmulatorInstall, runInstallCli, runTeardownScript } from "./installers.js";
+import { liveDeployments } from "./region.js";
 import {
   acquireRunLock,
   legacyRunStateNotice,
@@ -89,6 +97,7 @@ import {
   type RunPaths,
   type TestStackConfig,
 } from "./run-state.js";
+import { stackDatabase } from "./stack-database.js";
 
 /**
  * Run `work` while process `pid` holds the prefix. `checkout` names the run in
@@ -278,6 +287,7 @@ async function installOnStack(
   paths: RunPaths,
   appDir: string,
   appId: string,
+  options: { readonly emulators?: boolean } = {},
 ): Promise<TestStackConfig> {
   const { outputs, created } = await ensureBootstrapStack({
     stackPrefix: STACK_PREFIX,
@@ -289,7 +299,12 @@ async function installOnStack(
 
   // --ephemeral, as in the journey: the test stack is torn down, so the
   // install skips the production data-protection settings.
-  await runInstallCli("cli-install-cloud-data-server", ["--ephemeral"], paths, session);
+  if (options.emulators) {
+    // The build for emulators, with --ephemeral's disposable infrastructure.
+    await runEmulatorInstall(paths, session);
+  } else {
+    await runInstallCli("cli-install-cloud-data-server", ["--ephemeral"], paths, session);
+  }
   // Drive next, as admin-web's setup wizard installs it. The cloud data server
   // reaches the platform's own tables (delegations, public shares, the app
   // registry) as Drive, so the consent pages answer 503 without it.
@@ -312,6 +327,8 @@ export interface InstallAppOnStackOptions {
   readonly appDir: string;
   /** The run-state base directory, as for `runPaths`. */
   readonly runStateDir?: string;
+  /** Prepare the test cloud for Android emulators (`emulator-cloud/`). */
+  readonly emulators?: boolean;
 }
 
 /** What `install` left on the stack, for a check by hand. */
@@ -321,6 +338,8 @@ export interface InstalledApp {
   readonly appUrl: string;
   /** The file that holds the test admin's sign-in, a member of `starkeep-users` too. */
   readonly adminPath: string;
+  /** With `emulators`: the cloud's address, where an emulator signs in. */
+  readonly emulatorCloudUrl?: string;
 }
 
 /**
@@ -338,6 +357,16 @@ export async function installAppOnStack(
     return undefined;
   }
   refuseUnlessDisposable(STACK_PREFIX);
+  if (options.emulators) {
+    // A live cloud with an `sktest` prefix that no configuration here names
+    // passes the check above; its database's deletion protection refuses it.
+    const reason = whyNotDisposable(
+      STACK_PREFIX,
+      liveDeployments(),
+      await stackDatabase(STACK_PREFIX, REGION),
+    );
+    if (reason) throw new Error(refusalMessage(reason));
+  }
 
   const appDir = resolve(options.appDir);
   const appId = manifestId(appDir);
@@ -348,12 +377,22 @@ export async function installAppOnStack(
     if (notice) console.log(notice);
   }
   return holdingPrefix(paths, { checkout: appDir, pid: process.pid }, async () => {
-    const appUrl = appAddress(await installOnStack(paths, appDir, appId), appId);
+    const config = await installOnStack(paths, appDir, appId, {
+      ...(options.emulators ? { emulators: true } : {}),
+    });
+    const appUrl = appAddress(config, appId);
     console.log(`[app-cloud-run] ${appId} is installed at ${appUrl}`);
     console.log(
       `[app-cloud-run] the test admin's sign-in, which can use apps, is in ${paths.adminPath}`,
     );
-    return { appId, appUrl, adminPath: paths.adminPath };
+    if (!options.emulators) return { appId, appUrl, adminPath: paths.adminPath };
+    const emulatorCloudUrl = readEmulatorCloudRecord(paths).publicBaseUrl;
+    console.log(
+      `[app-cloud-run] ${STACK_PREFIX} accepts Android emulators at ${emulatorCloudUrl} ` +
+        `(${emulatorsFile(paths)}). The next ordinary update of the stack, such as a journey ` +
+        "or `app-cloud-run.ts install` without --emulators, ends the acceptance.",
+    );
+    return { appId, appUrl, adminPath: paths.adminPath, emulatorCloudUrl };
   });
 }
 
@@ -449,7 +488,7 @@ function manifestId(appDir: string): string {
  * A member of `starkeep-users` for this run alone. Created with the
  * operator's ambient credentials, as the journey creates its members.
  */
-async function createRunUser(
+export async function createRunUser(
   userPoolId: string,
   appId: string,
 ): Promise<{ email: string; password: string }> {
@@ -511,6 +550,7 @@ async function main(argv: string[]): Promise<void> {
       "signed-in-control": { type: "string" },
       "run-state-dir": { type: "string" },
       "holder-pid": { type: "string" },
+      emulators: { type: "boolean" },
       passed: { type: "boolean" },
       failed: { type: "boolean" },
     },
@@ -519,6 +559,7 @@ async function main(argv: string[]): Promise<void> {
     if (!values["app-dir"]) throw new Error("install needs --app-dir");
     const installed = await installAppOnStack({
       appDir: values["app-dir"],
+      ...(values.emulators ? { emulators: true } : {}),
       ...(values["run-state-dir"] ? { runStateDir: values["run-state-dir"] } : {}),
     });
     // A skipped install leaves the requested work undone.

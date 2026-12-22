@@ -68,6 +68,23 @@ describe("comparePlatform", () => {
     expect(platformNeedsDeploy(c)).toBe(false);
   });
 
+  it("needs a deploy after a deploy recorded without a fingerprint, as a test cloud's preparation for emulators records it (ACCESS-461)", () => {
+    const { dir, git } = checkout();
+    const finished = comparePlatform(dir, {
+      ...recordOf(dir, git("rev-parse", "HEAD")),
+      fingerprint: null,
+    });
+    expect(finished.kind).toBe("changes");
+    expect(platformNeedsDeploy(finished)).toBe(true);
+    // The record written before the deploy, which a preparation stopped midway leaves.
+    const stopped = comparePlatform(dir, {
+      ...recordOf(dir, "x"),
+      commit: null,
+      fingerprint: null,
+    });
+    expect(platformNeedsDeploy(stopped)).toBe(true);
+  });
+
   it("stays current after a commit outside the deployed packages", () => {
     const { dir, git, commit } = checkout();
     const record = recordOf(dir, git("rev-parse", "HEAD"));

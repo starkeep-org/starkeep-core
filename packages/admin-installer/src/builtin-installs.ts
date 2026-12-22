@@ -88,8 +88,9 @@ function cloudDataServerPackageDir(): string {
  * Exposed so callers (e.g. the Tier-3 e2e) can assert the *live* broker is
  * running the bundle this checkout builds, rather than a stale prior deploy.
  */
-export function cloudDataServerBundleSha256Base64(): string {
-  const distZipPath = join(cloudDataServerPackageDir(), "dist.zip");
+export function cloudDataServerBundleSha256Base64(
+  distZipPath: string = join(cloudDataServerPackageDir(), "dist.zip"),
+): string {
   return createHash("sha256").update(readFileSync(distZipPath)).digest("base64");
 }
 
@@ -160,6 +161,16 @@ export interface CloudDataServerInstallConfig {
    * false so real user installs are hardened. See CloudDataServerProgramContext.
    */
   ephemeral?: boolean;
+  /**
+   * Another build of the cloud data server to deploy in place of the
+   * checkout's `dist.zip`, for a disposable test cloud alone. Refused without
+   * `ephemeral`. Only a caller that runs the install in its own process sets
+   * it, through the operation's overrides: no operation input, command-line
+   * flag, environment variable or admin-web action reaches it. The test tools
+   * deploy the build of a test cloud prepared for emulators this way
+   * (`e2e-aws/src/emulator-cloud/install.ts`).
+   */
+  bundlePath?: string;
   /**
    * Whether the bootstrap's boundary admits push sync's IoT grants (STA-353).
    * The program builds the notice authorizer, its function and the
@@ -473,6 +484,11 @@ export async function installCloudDataServer(
   const appRoleArn = `arn:aws:iam::${config.accountId}:role/${config.stackPrefix}-app-${appId}-role`;
 
   assertCloudInstallableAppId(appId);
+  if (config.bundlePath !== undefined && config.ephemeral !== true) {
+    throw new Error(
+      "Another build of the cloud data server deploys only to a disposable test cloud (ephemeral).",
+    );
+  }
 
   // Checked before anything changes, so a mistyped domain costs nothing.
   const customDomainName = config.customDomain
@@ -683,11 +699,11 @@ export async function installCloudDataServer(
 
     // Step 4: Pulumi up — creates DSQL, files bucket, Lambda, API Gateway.
     console.log("Running pulumi up for cloud-data-server…");
-    const distZipPath = join(cloudDataServerPackageDir(), "dist.zip");
+    const distZipPath = config.bundlePath ?? join(cloudDataServerPackageDir(), "dist.zip");
     // sourceCodeHash forces Pulumi to detect a Lambda code change on redeploy
     // even if the on-disk path is unchanged. Mirrors the per-app installer
     // (pulumi-program.ts) — without it, a fresh dist.zip may not be picked up.
-    const bundleHash = cloudDataServerBundleSha256Base64();
+    const bundleHash = cloudDataServerBundleSha256Base64(distZipPath);
     // The cost report switch, resolved in the preflight hook below from the
     // operator's request or the stack's state. The program reads these when
     // `up` runs it, after the hook.
