@@ -466,6 +466,9 @@ An Android emulator cannot prove genuine hardware, so every cloud refuses its si
 @mobile @cloud
 Scenario: [APP-DEV-460] A contributor signs Photos on an Android emulator in to a test cloud and sees a photo arrive from the cloud
   # Intent: confirmed
+  # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's install for checks by hand > install --emulators deploys the build for emulators in place of the ordinary one and names the cloud's address (APP-DEV-460)"
+  # Test: e2e-aws/src/emulator-cloud.test.ts › "a test cloud prepared for Android emulators, on a real AWS account > registers an emulator's key for Probe, and syncs with it (APP-DEV-460)"
+  # Coverage: partial. The tests here use Probe and a chain that the suite makes, and run neither Photos nor an emulator. Photos' device flow in starkeep-apps covers the sign-in page and the photo's arrival.
   # Note: The device flow lives in starkeep-apps, in `photos-mobile/maestro/`. PHOTOS-MOB-052 and PHOTOS-MOBSYNC-034 in starkeep-apps state what a member sees at each step.
   Given a contributor prepared a disposable test cloud for emulators, as `e2e-aws/README.md` describes, with Photos registered for phones
   And the test member's library in the cloud holds a photo that the emulator does not hold
@@ -479,6 +482,8 @@ Scenario: [APP-DEV-460] A contributor signs Photos on an Android emulator in to 
 @mobile @cloud
 Scenario Outline: [APP-DEV-461] A contributor's emulator on a prepared test cloud still fails every check that does not concern the phone's hardware
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "an emulator on a test cloud prepared for emulators (APP-DEV-461) > refuses an emulator's key with any fault that does not concern the hardware, and nothing syncs with it (APP-DEV-461)"
+  # Test: e2e-aws/src/emulator-cloud.test.ts › "a test cloud prepared for Android emulators, on a real AWS account > refuses an emulator's key with a wrong challenge, package or root, and nothing syncs with it (APP-DEV-461)"
   # Note: The preparation replaces only the proof of genuine hardware, so an emulator run shows the same refusals as a phone does (ACCESS-088, ACCESS-090, ACCESS-091).
   Given a contributor prepared a disposable test cloud for emulators, with Photos registered for phones
   When the contributor registers an emulator's key with <fault>
@@ -499,6 +504,8 @@ Scenario Outline: [APP-DEV-461] A contributor's emulator on a prepared test clou
 @mobile @cloud
 Scenario Outline: [APP-DEV-462] A contributor who points the preparation for emulators at a live cloud sees it stop before it changes anything
   # Intent: confirmed
+  # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > the preparation for emulators refuses a stack that is not disposable before it changes anything (APP-DEV-462)"
+  # Test: e2e-aws/src/app-cloud-run.unit.test.ts › "the app cloud run's refusal of a stack that is not disposable > app-cloud-run.ts install --emulators exits with a failure status when it refuses a stack (APP-DEV-462)"
   # Note: The rule is the one of CLOUD-SETUP-370 and APP-DEV-371.
   Given STARKEEP_AWS_TESTS=1 and STARKEEP_AWS_STACK_PREFIX names <target>
   When the contributor runs the preparation for emulators
@@ -507,9 +514,10 @@ Scenario Outline: [APP-DEV-462] A contributor who points the preparation for emu
   And the command exits with a failure status
 
   Examples:
-    | target                                                        | reason                                                              |
-    | `starkeep`, a prefix that does not start with `sktest`        | starkeep is no test stack: its prefix does not start with "sktest". |
-    | `sktestlive`, the prefix that `~/.starkeep/config.json` names | sktestlive is the deployment that ~/.starkeep/config.json names.    |
+    | target                                                                                                                     | reason                                                                    |
+    | `starkeep`, a prefix that does not start with `sktest`                                                                     | starkeep is no test stack: its prefix does not start with "sktest".       |
+    | `sktestlive`, the prefix that `~/.starkeep/config.json` names                                                              | sktestlive is the deployment that ~/.starkeep/config.json names.          |
+    | `sktestother`, a cloud whose database has deletion protection, although no Starkeep configuration on the computer names it | sktestother's database has deletion protection, so it may hold real data. |
 ```
 
 ## Offline storage in the browser

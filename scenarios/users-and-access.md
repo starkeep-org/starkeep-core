@@ -1756,6 +1756,11 @@ Scenario: [ACCESS-086] An app developer gets a not-authenticated answer for a ph
 @mobile @cloud
 Scenario: [ACCESS-087] An app developer registers a phone's hardware key attested to the app's declared build
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "registering an attested key > registers a key attested to an app's declared build, for the token's user"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "registering an attested key > registers the same key again idempotently"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a signed request > passes the gate for Drive's exchange"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > accepts a hardware key on a locked, verified device and reports the app"
+  # Coverage: partial. The tests stop once the cloud admits the signed sync, and no test syncs a library with a real phone's key.
   Given a member signed in to an app developer's phone app on a locked, verified phone
   When the app registers a hardware-backed key attested with the new sign-in
   Then the app syncs the member's data with that key
@@ -1766,6 +1771,13 @@ Scenario: [ACCESS-087] An app developer registers a phone's hardware key atteste
 @mobile @cloud
 Scenario Outline: [ACCESS-088] An app developer cannot register a key from an unlocked, unverified, or software-only device, or a chain that does not reach a pinned root
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > refuses a chain that is wrong in one claim, and names the claim (ACCESS-088, ACCESS-090)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > refuses a chain from a root it does not pin, Google's included"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > refuses a chain with a link out of order"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > refuses an intermediate out of date"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > refuses a lone certificate and garbage"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "registering an attested key > refuses an attestation that is wrong in one claim, and stores no key (ACCESS-088, ACCESS-090)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a mobile-client token without a key > is refused on the device branch, whose client differs"
   # Note: A real Android phone with an unlocked bootloader also reports its operating system as unverified, so it fails that check before the bootloader check. The outcome holds for the row, because the scenario quotes no refusal copy.
   # Note: One exception exists: a disposable test cloud that a contributor prepared for emulators accepts an emulator's key (APP-DEV-460). No live cloud does (ACCESS-460).
   Given a member signed in to an app developer's phone app
@@ -1789,6 +1801,8 @@ Scenario Outline: [ACCESS-088] An app developer cannot register a key from an un
 @mobile @cloud
 Scenario: [ACCESS-089] An app developer cannot register a key whose chain holds a revoked certificate
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > refuses a chain with a revoked certificate"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "registering an attested key > refuses a revoked certificate"
   Given a phone's attestation chain holds a certificate on Google's revocation list
   When the app developer's phone app registers its key
   Then the registration fails
@@ -1798,6 +1812,11 @@ Scenario: [ACCESS-089] An app developer cannot register a key whose chain holds 
 @mobile @cloud
 Scenario: [ACCESS-090] An app developer cannot register a key from a build that no app declared or that two apps claim
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "registering an attested key > refuses an attestation that is wrong in one claim, and stores no key (ACCESS-088, ACCESS-090)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "registering an attested key > refuses an app whose mobile build is no longer registered"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "appForAttestedKey > refuses an unknown package or a certificate the manifest does not list"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "appForAttestedKey > refuses when two apps claim the same build"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/mobile-attestation.test.ts › "verifyAttestation > refuses a chain that is wrong in one claim, and names the claim (ACCESS-088, ACCESS-090)"
   # Note: Apps that share an Android user id are refused too.
   Given the attested package or signing certificate of an app developer's phone app matches no installed app's manifest, or matches two apps
   When the app registers its key
@@ -1809,6 +1828,7 @@ Scenario: [ACCESS-090] An app developer cannot register a key from a build that 
 @mobile @cloud
 Scenario: [ACCESS-091] An app developer cannot register a key with a token from any sign-in but the phone's
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "registering an attested key > refuses a token from any client but the mobile-apps client"
   Given an app developer holds a token from a cloud app, a computer, or admin-web sign-in
   When the app developer registers an attested key with that token
   Then the registration fails
@@ -1818,6 +1838,14 @@ Scenario: [ACCESS-091] An app developer cannot register a key with a token from 
 @mobile @cloud
 Scenario Outline: [ACCESS-460] An app developer cannot register an emulator's key on a live cloud, whatever mistake its cloud operator made
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "an emulator's key on a live cloud (ACCESS-460) > refuses the registration on a cloud whose operator made no mistake, and a prepared cloud's build accepts the same chain (ACCESS-460)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "an emulator's key on a live cloud (ACCESS-460) > refuses the registration and every request of a copied key when every setting of a prepared cloud was copied onto it (ACCESS-460)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "an emulator's key on a live cloud (ACCESS-460) > refuses the registration on a live cloud whose prefix starts with sktest, alone and with a test run's variables (ACCESS-460)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/bundle.test.ts › "the cloud data server's builds > leaves the checkout's dist.zip as it was when it builds for emulators (ACCESS-460)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/bundle.test.ts › "the cloud data server's builds > builds the ordinary build from no file of the test tools, with the genuine phone's proof alone (ACCESS-460)"
+  # Test: packages/admin-installer/__tests__/operations/install-cloud-data-server.test.ts › "installCloudDataServerOp > passes no other build of the cloud data server, whatever a test run's variables hold (ACCESS-460)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the cloud refuses an Android emulator's key, however right the rest of its chain (ACCESS-460)"
+  # Coverage: partial. The tier-3 step covers the cloud whose operator made no mistake. The tests of the other rows check the ordinary build and the install's input, and no test updates a real cloud after a mistake.
   # Note: A live cloud is every cloud that is not a disposable test cloud, as CLOUD-SETUP-370 defines one. A contributor can prepare a disposable test cloud for emulators (APP-DEV-460), and the rows are the mistakes that could carry the preparation over to a live cloud.
   Given a cloud operator runs a live cloud with an app developer's phone app registered
   And <the cloud operator's mistake>
@@ -1839,6 +1867,9 @@ Scenario Outline: [ACCESS-460] An app developer cannot register an emulator's ke
 @mobile @cloud
 Scenario: [ACCESS-461] An app developer's emulator loses its access to a test cloud at the cloud's next ordinary update
   # Intent: confirmed
+  # Test: e2e-aws/src/emulator-cloud.test.ts › "a test cloud prepared for Android emulators, on a real AWS account > ends the acceptance at the next ordinary update of the platform (ACCESS-461)"
+  # Test: packages/operator/__tests__/deployment-state.test.ts › "comparePlatform > needs a deploy after a deploy recorded without a fingerprint, as a test cloud's preparation for emulators records it (ACCESS-461)"
+  # Coverage: partial. The tier-3 suite runs the update's code through `e2e-aws/src/update-platform.ts`, because a test cloud's files bucket refuses the hardened settings of `starkeep update --platform`.
   # Note: A registered key has no end date, and nothing deletes it. Without this rule, a test cloud that someone starts to use for real data would keep an emulator's key for good.
   Given a contributor prepared a disposable test cloud for emulators, and an app developer's phone app synced with it from an emulator
   And a cloud operator then updated the cloud with `starkeep update --platform`
