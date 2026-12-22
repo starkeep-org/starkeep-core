@@ -35,6 +35,9 @@ offers an app:
   run's own token;
 - one credential-vault secret, `probe-secret`, which the page stores and never
   reads back, and which `probe-tick` reads and rotates on each run.
+- a declared Android build (`mobile.android`) with no phone app behind it.
+  The tier-3 suites register keys for it from chains that they make
+  themselves, as an Android emulator's Keystore shows them.
 
 Both suites also send every app-facing data route through the signing proxy
 once: the tier-2 spec on the local surface, and the tier-3 journey through
