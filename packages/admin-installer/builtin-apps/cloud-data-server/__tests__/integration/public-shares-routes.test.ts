@@ -27,6 +27,8 @@ import { HeadObjectCommand, RestoreObjectCommand, S3Client } from "@aws-sdk/clie
 import { PGlite } from "@electric-sql/pglite";
 import { signRequest } from "@starkeep/app-client";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
+import { __resetAccountAppsForTests } from "../../src/account-apps.js";
+import { storeOnlyApps } from "../account-apps-deps.js";
 import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
 import {
   createAppNodeWatermarks,
@@ -608,6 +610,49 @@ describe("a visitor of a public share", () => {
     const created = await share();
     await pg.query("DELETE FROM public_sharing.app_capabilities");
     expect((await visit(created.linkToken)).status).toBe(404);
+  });
+
+  it("finds the link gone while the owner may not use the app, and back with the same link (SHARED-240)", async () => {
+    const { original } = await albumWithOnePhoto();
+    const album = await share();
+    const direct = made(await shareRecord(PHOTOS, original));
+    expect((await visit(album.linkToken)).status).toBe(200);
+    const unknown = "x".repeat(album.linkToken.length);
+
+    await storeOnlyApps(pg, A, "planner");
+    __resetAccountAppsForTests();
+    const gone = await visit(unknown);
+    expect(gone.status).toBe(404);
+    expect(await visit(album.linkToken)).toEqual(gone);
+    expect(await visitFile(direct.linkToken)).toEqual(await visitFile(unknown));
+    // An expired link says nothing either, though it names its expiry while the app is allowed.
+    await pg.query(`UPDATE public_sharing.public_shares SET expires_at_ms = 1 WHERE id = $1`, [
+      album.id,
+    ]);
+    expect(await visit(album.linkToken)).toEqual(gone);
+
+    await pg.query(`UPDATE public_sharing.public_shares SET expires_at_ms = null WHERE id = $1`, [
+      album.id,
+    ]);
+    await storeOnlyApps(pg, A, PHOTOS);
+    __resetAccountAppsForTests();
+    expect((await visit(album.linkToken)).body["items"]).toHaveLength(1);
+    expect((await visitFile(direct.linkToken)).status).toBe(302);
+  });
+
+  it("is asked to try again when the check of the owner's apps fails, and learns nothing about the owner", async () => {
+    const { original } = await albumWithOnePhoto();
+    const album = await share();
+    const direct = made(await shareRecord(PHOTOS, original));
+    __resetAccountAppsForTests();
+    await pg.exec(`ALTER TABLE platform.accounts RENAME TO accounts_away`);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await visit(album.linkToken);
+    expect(page.status).toBe(503);
+    expect(page.body).toEqual({ error: "This link is unavailable right now. Try again" });
+    const file = await visitFile(direct.linkToken);
+    expect(file.status).toBe(503);
+    expect(file.raw).toContain("This link is unavailable right now. Try again.");
   });
 
   it("loses the old link when the owner replaces it", async () => {
