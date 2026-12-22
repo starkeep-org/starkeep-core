@@ -22,6 +22,8 @@ export const CLOUD_TABLES = {
   appLabelKeys: "platform.app_label_keys",
   appMobileIdentities: "platform.app_mobile_identities",
   retainedAppData: "platform.retained_app_data",
+  accounts: "platform.accounts",
+  appEntitlements: "platform.app_entitlements",
 } as const;
 
 /** The cloud schema that holds every app's own tables. */
