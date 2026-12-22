@@ -125,11 +125,18 @@ export interface RegistrationDeps {
   loadIdentities(): Promise<MobileIdentity[]>;
   /** Revoked serials, lowercase hex. */
   revoked(): Promise<Set<string>>;
+  /** Why the user's account may not use the attested app, or null (STA-351). */
+  refuseApp(appId: string): Promise<{ status: number; message: string; code: string } | null>;
 }
 
 export type RegistrationResult =
   | { readonly ok: true; readonly keyId: string; readonly appId: string }
-  | { readonly ok: false; readonly status: number; readonly message: string };
+  | {
+      readonly ok: false;
+      readonly status: number;
+      readonly message: string;
+      readonly code?: string;
+    };
 
 /**
  * Register a key for `userId`. `idToken` is the verified token the request
@@ -169,6 +176,10 @@ export async function registerMobileKey(
     );
     return { ok: false, status: 403, message: "This app is not registered on this cloud" };
   }
+  // Only the attestation says which app asks, so the account's apps are checked
+  // here and not before the registration.
+  const refusal = await deps.refuseApp(appId);
+  if (refusal) return { ok: false, ...refusal };
 
   const record: MobileKeyRecord = {
     keyId: result.key.keyId,
