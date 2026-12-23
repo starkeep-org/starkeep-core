@@ -18,7 +18,7 @@ import {
   openRefreshToken,
   verifyDelegationToken,
 } from "../src/delegation-tokens.js";
-import { ACCOUNT_APPS_WAIT_MS, mayUseApp } from "../src/account-apps.js";
+import { ACCOUNT_APPS_WAIT_MS } from "../src/account-apps.js";
 import { accountAppDeps } from "./account-apps-deps.js";
 import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
@@ -52,7 +52,6 @@ function deps(): ConnectDeps {
     ...accountAppDeps(() => db.createClient({ hostname: "x", region: "x" })),
     viewerHosts: async () => ["cloud.example.com"],
     publicHost: async () => "cloud.example.com",
-    groupsMayUseData: (g) => g.includes("starkeep-users"),
     forgetDelegation: () => {},
     fetch: async (input, init) => {
       const url = String(input);
@@ -397,7 +396,7 @@ describe("the connections page while the check of the account's apps does not an
     try {
       const pending = handleConnectRoute(req({ rawPath: "/connections", cookieHeader }), {
         ...deps(),
-        mayUseApp: (userId, appId, options) => mayUseApp(userId, appId, never, options),
+        ...accountAppDeps(never),
       });
       await vi.waitFor(() => expect(asked).toBe(true));
       await vi.advanceTimersByTimeAsync(ACCOUNT_APPS_WAIT_MS);

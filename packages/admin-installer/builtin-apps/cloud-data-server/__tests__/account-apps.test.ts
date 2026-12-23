@@ -9,8 +9,10 @@ import {
   ACCOUNT_APPS_TTL_MS,
   AccountAppsUnavailable,
   mayUseApp,
-  refuseAccountApp,
+  type AccountAppCheckOptions,
+  type OpenPlatformClient,
 } from "../src/account-apps.js";
+import { admit } from "../src/request-scope.js";
 
 type Rows = Record<string, unknown>[];
 
@@ -33,7 +35,19 @@ const open = async (): Promise<DatabaseClient> => {
     async end() {},
   };
 };
-const ask = (appId = "planner", userId = "u1") => refuseAccountApp(userId, appId, open);
+/** The refusal of a member's request, or null. */
+async function ask(
+  appId = "planner",
+  userId = "u1",
+  openClient: OpenPlatformClient = open,
+  options: AccountAppCheckOptions = {},
+) {
+  const caller = { personId: userId, commonData: true, app: appId };
+  const admission = await admit(caller, openClient, options);
+  if (admission.ok) return null;
+  const { status, message, code } = admission;
+  return { status, message, code };
+}
 
 const REFUSED = {
   status: 403,
@@ -151,7 +165,7 @@ describe("a read that fails", () => {
     const throttled = async (): Promise<DatabaseClient> => {
       throw Object.assign(new Error("Rate exceeded"), { name: "ThrottlingException" });
     };
-    expect(await refuseAccountApp("u1", "planner", throttled)).toEqual(UNAVAILABLE);
+    expect(await ask("planner", "u1", throttled)).toEqual(UNAVAILABLE);
     await expect(mayUseApp("u1", "planner", throttled)).rejects.toBeInstanceOf(
       AccountAppsUnavailable,
     );
@@ -176,7 +190,7 @@ describe("a read that fails", () => {
   it("is no refusal for a caller that stopped waiting, and nothing keeps it", async () => {
     vi.useFakeTimers();
     const never = () => new Promise<DatabaseClient>(() => {});
-    const pending = refuseAccountApp("u1", "planner", never, { waitMs: 3_000 });
+    const pending = ask("planner", "u1", never, { waitMs: 3_000 });
     await vi.advanceTimersByTimeAsync(3_000);
     expect(await pending).toEqual(UNAVAILABLE);
     rows = [row(false)];
@@ -188,7 +202,7 @@ describe("a read that fails", () => {
     rows = [row(false)];
     let asked = 0;
     const slowName = () => (++asked === 1 ? open() : new Promise<DatabaseClient>(() => {}));
-    const pending = refuseAccountApp("u1", "photos", slowName, { waitMs: 3_000 });
+    const pending = ask("photos", "u1", slowName, { waitMs: 3_000 });
     await vi.advanceTimersByTimeAsync(3_000);
     expect(await pending).toMatchObject({
       status: 403,

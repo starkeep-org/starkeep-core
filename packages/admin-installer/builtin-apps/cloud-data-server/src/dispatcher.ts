@@ -38,7 +38,6 @@ import {
   type DelegationMode,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
-import { AccountAppsUnavailable, mayUseApp } from "./account-apps.js";
 import {
   openRefreshToken,
   signDelegationToken,
@@ -60,6 +59,7 @@ import {
 } from "./job-store.js";
 import { loadJobApp, runMode, type JobApp, type JobTemplate } from "./job-manifest.js";
 import { platformRefusal, type PlatformState } from "./platform-state.js";
+import { decide } from "./request-scope.js";
 import {
   NEEDS_CONSENT_MESSAGE,
   NO_LIBRARY_MESSAGE,
@@ -333,27 +333,28 @@ class Dispatcher {
         await stopEnrollment(db, row.id, "signed-out", SIGNED_OUT_MESSAGE, this.now());
         return this.report(row, "stopped", started);
       }
-      if (!check.commonData) {
-        await stopEnrollment(db, row.id, "no-library", NO_LIBRARY_MESSAGE, this.now());
-        return this.report(row, "stopped", started);
-      }
 
-      try {
-        const answer = await mayUseApp(row.user_id, row.app_id, () => this.db(), {
-          confirmRefusal: true,
-        });
-        if (answer === "refused") {
+      const decision = await decide(
+        { personId: row.user_id, commonData: check.commonData, app: row.app_id },
+        () => this.db(),
+        { confirmRefusal: true },
+      );
+      if (!decision.ok) {
+        if (decision.reason === "unavailable") {
+          // A busy database says nothing about the account, so the job stays on.
+          return await this.finish(row, leaseId, started, {
+            status: "deferred",
+            message:
+              "The cloud could not check your account's apps. The job runs on the next tick.",
+          });
+        }
+        if (decision.reason === "no-common-data") {
+          await stopEnrollment(db, row.id, "no-library", NO_LIBRARY_MESSAGE, this.now());
+        } else {
           const name = (await this.app(row.app_id))?.name ?? row.app_id;
           await stopEnrollment(db, row.id, "no-app-access", noAppAccessMessage(name), this.now());
-          return this.report(row, "stopped", started);
         }
-      } catch (err) {
-        if (!(err instanceof AccountAppsUnavailable)) throw err;
-        // A busy database says nothing about the account, so the job stays on.
-        return await this.finish(row, leaseId, started, {
-          status: "deferred",
-          message: "The cloud could not check your account's apps. The job runs on the next tick.",
-        });
+        return this.report(row, "stopped", started);
       }
 
       const token = signDelegationToken(key, {

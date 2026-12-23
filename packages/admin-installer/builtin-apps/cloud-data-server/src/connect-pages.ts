@@ -16,11 +16,11 @@ import {
   escapeMarkup,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
-import type { AccountAppCheckOptions, AccountAppRefusal } from "./account-apps.js";
 import { secretsEqual, type DelegationSigningKey } from "./delegation-tokens.js";
 import type { ConnectableApp } from "./delegation-store.js";
 import { verifyUserToken, type PoolConfig } from "./verify-user-token.js";
 import type { ClientDeps } from "./oauth-clients.js";
+import { holdsCommonData, type Decider, type RequestScope } from "./request-scope.js";
 
 export const PENDING_COOKIE = "sk_connect";
 const PENDING_PATH = CONNECT_ROUTE;
@@ -31,7 +31,7 @@ const CSRF_COOKIE = "sk_connect_csrf";
 export const EXPIRY_DAYS = [7, 30, 90, 365] as const;
 export const DEFAULT_EXPIRY_DAYS = 90;
 
-export interface ConnectDeps {
+export interface ConnectDeps extends Decider {
   /** The connectors client, or null when the deployment predates it. */
   pool: PoolConfig | null;
   /** The managed login page's host name. */
@@ -47,19 +47,6 @@ export interface ConnectDeps {
   viewerHosts(): Promise<string[]>;
   /** The deployment's canonical browser-facing host, where apps answer. */
   publicHost(): Promise<string>;
-  groupsMayUseData(groups: readonly string[]): boolean;
-  /** Whether the account may use the app. Throws when nobody can tell. See account-apps.ts. */
-  mayUseApp(
-    userId: string,
-    appId: string,
-    options?: AccountAppCheckOptions,
-  ): Promise<"allowed" | "refused">;
-  /** Why the account may not use the app, or null. See account-apps.ts. */
-  refuseApp(
-    userId: string,
-    appId: string,
-    options?: AccountAppCheckOptions,
-  ): Promise<AccountAppRefusal | null>;
   /** Drop a revoked delegation or job enrollment from this container's row caches. */
   forgetDelegation(id: string): void;
   fetch?: typeof globalThis.fetch;
@@ -183,18 +170,26 @@ export function message(
 }
 
 /**
- * The page for a signed-in account that may not use the app, or null. No row
- * keeps the sign-in's refresh token, so the token ends at Cognito.
+ * Decide about a signed-in account and the app that its page names. For a
+ * refused account no row keeps the sign-in's refresh token, so the token ends
+ * at Cognito, and `page` says why.
  */
-export async function refuseSignIn(
+export async function admitSignIn(
   deps: ConnectDeps,
   tokens: Tokens,
   appId: string,
-): Promise<ConnectResponse | null> {
-  const refusal = await deps.refuseApp(tokens.userId, appId);
-  if (!refusal) return null;
+): Promise<{ ok: true; scope: RequestScope } | { ok: false; page: ConnectResponse }> {
+  const admission = await deps.admit({
+    personId: tokens.userId,
+    commonData: holdsCommonData(tokens.groups),
+    app: appId,
+  });
+  if (admission.ok) return admission;
   await revokeAtCognito(deps, tokens.refreshToken);
-  return message(deps, refusal.status, refusal.message, [clearPending()]);
+  return {
+    ok: false,
+    page: message(deps, admission.status, admission.message, [clearPending()]),
+  };
 }
 
 export function redirect(location: string, cookies: string[] = [], status = 302): ConnectResponse {

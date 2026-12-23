@@ -1,18 +1,15 @@
 /**
- * The consent pages' check of an account's apps, on a suite's own database:
- * the real check, so a suite scripts the stored choice and not the answer.
+ * The decision about an account and an app, on a suite's own database: the
+ * real decision, so a suite scripts the stored choice and not the answer.
  */
 import type { PGlite } from "@electric-sql/pglite";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
-import { mayUseApp, refuseAccountApp } from "../src/account-apps.js";
-import type { ConnectDeps } from "../src/connect-routes.js";
+import { admit, decide, type Decider } from "../src/request-scope.js";
 
-export function accountAppDeps(
-  openClient: () => Promise<DatabaseClient>,
-): Pick<ConnectDeps, "mayUseApp" | "refuseApp"> {
+export function accountAppDeps(openClient: () => Promise<DatabaseClient>): Decider {
   return {
-    mayUseApp: (userId, appId, options) => mayUseApp(userId, appId, openClient, options),
-    refuseApp: (userId, appId, options) => refuseAccountApp(userId, appId, openClient, options),
+    decide: (caller, options) => decide(caller, openClient, options),
+    admit: (caller, options) => admit(caller, openClient, options),
   };
 }
 

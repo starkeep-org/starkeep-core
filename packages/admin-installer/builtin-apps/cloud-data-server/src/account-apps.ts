@@ -1,21 +1,14 @@
 /**
  * Which apps an account may use (STA-351). The cloud operator's choice lives
- * in `platform.accounts` and `platform.app_entitlements`, and every branch of
- * the broker that serves an app's request asks here, after its data group
- * check. An account with no row may use every app, so an account that nobody
- * limited loses nothing.
+ * in `platform.accounts` and `platform.app_entitlements`. Only the decision in
+ * `request-scope.ts` asks here, for every door of the broker. An account with
+ * no row may use every app, so an account that nobody limited loses nothing.
  *
  * The broker reads the choice as Starkeep Drive on a session that names no
  * user. A read that fails is never a refusal: the caller answers 503, and the
  * next request asks again.
  */
-import {
-  ACCOUNT_APPS_UNAVAILABLE,
-  ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
-  APP_NOT_ALLOWED,
-  appNotAllowedMessage,
-  CLOUD_TABLES,
-} from "@starkeep/protocol-primitives";
+import { ACCOUNT_APPS_UNAVAILABLE_MESSAGE, CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { postgresCompiler, withOccRetry, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import { USER_DATA_OWNER_APP_ID } from "./access-enforcer.js";
 
@@ -170,31 +163,4 @@ export async function appNameOf(
     console.error(`[account-apps] reading the name of ${appId} failed:`, err);
     return appId;
   }
-}
-
-/** What a branch answers for an account that may not use the app, or that nobody could check. */
-export interface AccountAppRefusal {
-  status: 403 | 503;
-  message: string;
-  code: typeof APP_NOT_ALLOWED | typeof ACCOUNT_APPS_UNAVAILABLE;
-}
-
-/** {@link mayUseApp} as the answer of a request, or null for an app the account may use. */
-export async function refuseAccountApp(
-  userId: string,
-  appId: string,
-  openClient: OpenPlatformClient,
-  options: AccountAppCheckOptions = {},
-): Promise<AccountAppRefusal | null> {
-  try {
-    if ((await mayUseApp(userId, appId, openClient, options)) === "allowed") return null;
-  } catch (err) {
-    if (!(err instanceof AccountAppsUnavailable)) throw err;
-    return { status: 503, message: err.message, code: ACCOUNT_APPS_UNAVAILABLE };
-  }
-  return {
-    status: 403,
-    message: appNotAllowedMessage(await appNameOf(appId, openClient, options.waitMs)),
-    code: APP_NOT_ALLOWED,
-  };
 }

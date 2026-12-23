@@ -72,11 +72,8 @@ import {
   escapeMarkup,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
-import {
-  ACCOUNT_APPS_WAIT_MS,
-  type AccountAppCheckOptions,
-  type AccountAppRefusal,
-} from "./account-apps.js";
+import { ACCOUNT_APPS_WAIT_MS } from "./account-apps.js";
+import type { Decider } from "./request-scope.js";
 import { revokeAtCognito } from "./connect-pages.js";
 import { DatabaseNotReached } from "./database-connection.js";
 import { secretsEqual, type DelegationSigningKey } from "./delegation-tokens.js";
@@ -124,7 +121,7 @@ export interface OwnAddress {
   host: string;
 }
 
-export interface SignInRouteDeps {
+export interface SignInRouteDeps extends Pick<Decider, "admit"> {
   /**
    * The browser-facing base the request arrived on, when that is a main
    * address: the custom domain or the CloudFront domain. The callback and the
@@ -145,12 +142,6 @@ export interface SignInRouteDeps {
   ownAddress(): Promise<OwnAddress | null | "unknown">;
   /** Whether `appId` names an installed app. */
   isInstalled(appId: string): Promise<boolean>;
-  /** Why the account may not use the app, or null. See account-apps.ts. */
-  refuseApp(
-    userId: string,
-    appId: string,
-    options: AccountAppCheckOptions,
-  ): Promise<AccountAppRefusal | null>;
   /** The key the sealed values derive from. Null turns own-address sign-in off. */
   signingKey(): Promise<DelegationSigningKey | null>;
   /** The platform database, which holds the handoffs. */
@@ -512,9 +503,14 @@ async function refuseAccount(
   deps: SignInRouteDeps,
   cookies: string[],
 ): Promise<SignInResponse | null> {
-  const refusal = await deps.refuseApp(tokens.userId, appId, { waitMs: ACCOUNT_APPS_WAIT_MS });
-  if (!refusal) return null;
-  if (refusal.status !== 403) {
+  const admission = await deps.admit(
+    // The session opens no data itself: each request with it asks for common
+    // data, and the app's page tells the account.
+    { personId: tokens.userId, commonData: "unchecked", app: appId },
+    { waitMs: ACCOUNT_APPS_WAIT_MS },
+  );
+  if (admission.ok) return null;
+  if (admission.reason !== "app-not-allowed") {
     console.warn(`[sign-in] signed in to ${appId} without a check of the account's apps`);
     return null;
   }
@@ -523,8 +519,8 @@ async function refuseAccount(
     tokens.refreshToken,
   );
   return page(
-    403,
-    refusal.message,
+    admission.status,
+    admission.message,
     `${appBase}${AUTH_SIGN_OUT_ROUTE}?${new URLSearchParams({ app: appId })}`,
     cookies,
     "Sign out",

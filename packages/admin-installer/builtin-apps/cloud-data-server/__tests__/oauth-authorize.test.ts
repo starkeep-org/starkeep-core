@@ -63,7 +63,6 @@ function deps(): ConnectDeps {
     ...accountAppDeps(() => db.createClient({ hostname: "x", region: "x" })),
     viewerHosts: async () => ["cloud.example.com", "d111.cloudfront.net"],
     publicHost: async () => "cloud.example.com",
-    groupsMayUseData: (g) => g.includes("starkeep-users"),
     forgetDelegation: () => {},
     clients: { fetchDocument: async () => clientDoc() },
     fetch: async (input, init) => {
