@@ -16,6 +16,8 @@ import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand, ParameterNotFound } from "@aws-sdk/client-ssm";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
 import {
+  ACCOUNT_APPS_UNAVAILABLE,
+  ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
   DRIVE_CHANNEL_ID,
   MAX_TICKET_CHANNELS,
   noticeClientIdPrefix,
@@ -392,6 +394,13 @@ describe("the apps that a computer's member may use", () => {
     expect(res.statusCode).toBe(200);
     return (JSON.parse(res.body) as PushTicketResponse).channels;
   };
+  const expectUnavailable = (res: { statusCode: number; body: string }) => {
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({
+      error: ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
+      code: ACCOUNT_APPS_UNAVAILABLE,
+    });
+  };
 
   it("leaves out the channel of an app whose exchange it refuses", async () => {
     db.on(ACCOUNT_APPS, onlyApps("notes-mobile")).on(/"app_registry"/, [{ name: "Photos" }]);
@@ -414,16 +423,16 @@ describe("the apps that a computer's member may use", () => {
     expect(channelsOf(await ticketFor(["photos", DRIVE_CHANNEL_ID]))).toEqual([DRIVE_CHANNEL_ID]);
   });
 
-  it("names Drive's channel alone while the cloud cannot check, and asks once for all apps", async () => {
+  it("is asked to try again while the cloud cannot check, as a phone app and a browser copy are", async () => {
     let broken = true;
     db.on(ACCOUNT_APPS, () => {
       if (broken) throw new Error("too many connections");
       return [];
     });
-    expect(channelsOf(await ticketFor(["photos", "notes-mobile", DRIVE_CHANNEL_ID]))).toEqual([
-      DRIVE_CHANNEL_ID,
-    ]);
+    expectUnavailable(await ticketFor([DRIVE_CHANNEL_ID, "photos", "notes-mobile"]));
     expect(db.calls(ACCOUNT_APPS)).toHaveLength(1);
+    // Drive's channel needs no check.
+    expect(channelsOf(await ticketFor([DRIVE_CHANNEL_ID]))).toEqual([DRIVE_CHANNEL_ID]);
     broken = false;
     expect(channelsOf(await ticketFor(ASKED))).toEqual(ASKED);
   });
@@ -447,7 +456,7 @@ describe("the apps that a computer's member may use", () => {
       const pending = ticketFor(ASKED, token);
       await vi.waitFor(() => expect(connect).toBeDefined());
       await vi.advanceTimersByTimeAsync(ACCOUNT_APPS_WAIT_MS);
-      expect(channelsOf(await pending)).toEqual([DRIVE_CHANNEL_ID]);
+      expectUnavailable(await pending);
       expect(ended).toBe(0);
       connect();
       await vi.waitFor(() => expect(ended).toBe(1));

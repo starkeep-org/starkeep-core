@@ -301,6 +301,39 @@ describe("a computer's notice connection", () => {
     env.connection.stop();
   });
 
+  it("keeps the open connection when a renewal's ticket request gets a 503, and renews on its next try", async () => {
+    let unavailable = false;
+    const cloud = noticeCloudClient({
+      channelUrl: "https://gw.test/apps/starkeep-drive",
+      fetch: (async (_url: string, init?: RequestInit) => {
+        if (unavailable)
+          return Response.json({ code: "ACCOUNT_APPS_UNAVAILABLE" }, { status: 503 });
+        const { channels } = JSON.parse(String(init!.body)) as { channels: string[] };
+        return Response.json(ticketFor(channels));
+      }) as typeof globalThis.fetch,
+      ensureFreshToken: async () => {},
+    });
+    const env = setup({ ticket: (channels) => cloud.requestTicket(channels) });
+    env.connection.start();
+    await vi.advanceTimersByTimeAsync(startupMs);
+    unavailable = true;
+    await vi.advanceTimersByTimeAsync(fullRenewalMs);
+    expect(env.requestTicket).toHaveBeenCalledTimes(2);
+    expect(env.sockets).toHaveLength(1);
+    expect(env.sockets[0]!.closed).toBe(false);
+    env.sockets[0]!.publish(topicOf("notes"), '{"v":1,"kind":"rows","hlc":null,"origin":"n1"}');
+    expect(env.notices.map((n) => n.channel)).toEqual(["notes"]);
+
+    unavailable = false;
+    await vi.advanceTimersByTimeAsync(reconnectDelayMs(0, () => RANDOM));
+    expect(env.requestTicket).toHaveBeenCalledTimes(3);
+    expect(env.sockets).toHaveLength(2);
+    expect(env.sockets[1]!.filters).toEqual([topicOf("starkeep-drive"), topicOf("notes")]);
+    // No channel went back to its timer.
+    expect(env.coverage).toEqual([["starkeep-drive", "notes"]]);
+    env.connection.stop();
+  });
+
   it("renews a ticket shorter than the renewal lead at half its life", async () => {
     const env = setup({ ticket: async (asked) => ticketFor(asked, 20) });
     env.connection.start();

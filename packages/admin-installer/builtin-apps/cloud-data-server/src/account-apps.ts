@@ -27,9 +27,9 @@ import { USER_DATA_OWNER_APP_ID } from "./access-enforcer.js";
 export const ACCOUNT_APPS_TTL_MS = 120_000;
 
 /**
- * How long a caller that goes on without an answer waits for one, as
- * `waitMs`. A connection to the database has no time limit of its own, and
- * its retries can take longer than the function may run.
+ * How long a caller that must answer soon, checked or not, waits for the
+ * check, as `waitMs`. A connection to the database has no time limit of its
+ * own, and its retries can take longer than the function may run.
  */
 export const ACCOUNT_APPS_WAIT_MS = 3_000;
 
