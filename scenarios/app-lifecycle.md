@@ -3700,6 +3700,20 @@ Scenario: [APP-LIFE-507] A cloud operator cannot remove one surface of an app wh
   And the command exits with status 1 and changes nothing in the cloud
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-LIFE-508] A cloud operator's uninstall that was cut off while it gave back its temporary AWS rights finishes on a repeat
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/create-app-role.test.ts › "detachTempUninstallInfraPolicy > counts a policy that an earlier run already removed as removed"
+  # Test: packages/admin-installer/__tests__/create-app-role.test.ts › "detachTempInstallDdlPolicy > counts a policy that an earlier run already removed as removed"
+  # Coverage: partial. The tests use a stand-in for AWS and check the two removals alone. No test cuts a command off.
+  Given "dice" is installed in the cloud
+  And the cloud operator's uninstall of "dice" was cut off right after AWS removed the uninstall's temporary rights
+  When the cloud operator runs "starkeep uninstall dice --cloud" again
+  Then the output ends with "dice cloud uninstall complete. Its data stays in the cloud, and reinstalling dice gets it back. To delete it: starkeep uninstall dice --cloud --delete-data."
+  And "starkeep list" no longer shows "dice" in the CLOUD column
+```
+
 ### Deleting kept data in the cloud
 
 ```gherkin

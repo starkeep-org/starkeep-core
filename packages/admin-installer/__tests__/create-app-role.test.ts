@@ -11,7 +11,13 @@ import {
   ListRolePoliciesCommand,
   NoSuchEntityException,
 } from "@aws-sdk/client-iam";
-import { createAppRole, deleteAppRoleWithPolicies, type CreateAppRoleInput } from "../src/iam";
+import {
+  createAppRole,
+  deleteAppRoleWithPolicies,
+  detachTempInstallDdlPolicy,
+  detachTempUninstallInfraPolicy,
+  type CreateAppRoleInput,
+} from "../src/iam";
 
 const iamMock = mockClient(IAMClient);
 
@@ -183,6 +189,37 @@ describe("deleteAppRoleWithPolicies", () => {
   it("passes every other refusal on", async () => {
     iamMock
       .on(DeleteRoleCommand)
+      .rejects(Object.assign(new Error("not authorized"), { name: "AccessDenied" }));
+    await expect(remove()).rejects.toThrow("not authorized");
+  });
+});
+
+// APP-LIFE-508, STA-484
+describe.each([
+  [
+    "detachTempUninstallInfraPolicy",
+    detachTempUninstallInfraPolicy,
+    { RoleName: "starkeep-install-infra-role", PolicyName: "temp-uninstall-infra-photos" },
+  ],
+  [
+    "detachTempInstallDdlPolicy",
+    detachTempInstallDdlPolicy,
+    { RoleName: "starkeep-install-ddl-role", PolicyName: "temp-install-ddl-photos" },
+  ],
+])("%s", (_name, detach, policy) => {
+  const remove = () => detach("starkeep", "photos", input().managerCreds);
+
+  it("counts a policy that an earlier run already removed as removed", async () => {
+    iamMock
+      .on(DeleteRolePolicyCommand)
+      .rejects(new NoSuchEntityException({ message: "cannot be found", $metadata: {} }));
+    await expect(remove()).resolves.toBeUndefined();
+    expect(iamMock.commandCalls(DeleteRolePolicyCommand)[0]!.args[0].input).toEqual(policy);
+  });
+
+  it("passes every other refusal on", async () => {
+    iamMock
+      .on(DeleteRolePolicyCommand)
       .rejects(Object.assign(new Error("not authorized"), { name: "AccessDenied" }));
     await expect(remove()).rejects.toThrow("not authorized");
   });
