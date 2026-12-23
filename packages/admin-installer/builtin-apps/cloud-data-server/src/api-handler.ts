@@ -2438,7 +2438,8 @@ async function checkRestoreRateLimit(
  *
  * With `presence`, a common-data key with no stored row is also checked against
  * Drive's bytes watermark, and one the cloud does not hold yet reads as
- * `awaiting-upload`. Only the lazy reads pass it; see `byte-presence.ts`.
+ * `awaiting-upload`. A key the check could not answer for reads as `instant`
+ * with `unchecked`. Only the lazy reads pass it; see `byte-presence.ts`.
  */
 async function loadAvailabilityForPage(
   db: DatabaseAdapter,
@@ -2449,29 +2450,29 @@ async function loadAvailabilityForPage(
   if (records.length === 0) return out;
   const keys = [...new Set(records.map((r) => r.objectStorageKey).filter(Boolean))];
   const stored = await db.getAvailability(keys);
-  const missing = presence
-    ? await presence.missing(
-        records
-          .filter(
-            (r) =>
-              r.objectStorageKey?.startsWith(COMMON_DATA_KEY_PREFIX) &&
-              !stored.has(r.objectStorageKey),
-          )
-          .map((r) => ({ key: r.objectStorageKey, updatedAt: r.updatedAt })),
+  const answer = await presence?.check(
+    records
+      .filter(
+        (r) =>
+          r.objectStorageKey?.startsWith(COMMON_DATA_KEY_PREFIX) && !stored.has(r.objectStorageKey),
       )
-    : new Set<string>();
+      .map((r) => ({ key: r.objectStorageKey, updatedAt: r.updatedAt })),
+  );
   for (const record of records) {
     out.set(
       record.id,
-      missing.has(record.objectStorageKey)
+      answer?.missing.has(record.objectStorageKey)
         ? AWAITING_UPLOAD
-        : toRecordAvailability(stored.get(record.objectStorageKey)),
+        : answer?.unchecked.has(record.objectStorageKey)
+          ? UNCHECKED
+          : toRecordAvailability(stored.get(record.objectStorageKey)),
     );
   }
   return out;
 }
 
 const AWAITING_UPLOAD: RecordAvailability = { state: "awaiting-upload" };
+const UNCHECKED: RecordAvailability = { state: "instant", unchecked: true };
 
 /**
  * Map a stored row (or its absence) onto the API's availability union. Never

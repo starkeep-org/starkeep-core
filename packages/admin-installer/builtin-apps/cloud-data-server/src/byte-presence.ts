@@ -29,7 +29,20 @@ export interface PresenceRow {
   readonly updatedAt: HLCTimestamp;
 }
 
+/** What a presence check found out about the keys it was asked for. */
+export interface PresenceAnswer {
+  /** The keys that are not in storage yet. */
+  readonly missing: ReadonlySet<string>;
+  /**
+   * The keys nothing answered for: their check failed, or they lie past the
+   * cap. A read signs them as if they were there, and a listing marks them, so
+   * a reader that needs proof does not mistake them for confirmed files.
+   */
+  readonly unchecked: ReadonlySet<string>;
+}
+
 export interface BytePresence {
+  check(rows: readonly PresenceRow[]): Promise<PresenceAnswer>;
   /** The keys among `rows` that are not in storage yet. */
   missing(rows: readonly PresenceRow[]): Promise<ReadonlySet<string>>;
 }
@@ -105,10 +118,14 @@ export function createBytePresence(options: BytePresenceOptions): BytePresence {
       return null;
     }));
 
-  return {
+  const presence: BytePresence = {
     async missing(rows) {
+      return (await presence.check(rows)).missing;
+    },
+    async check(rows) {
       const out = new Set<string>();
-      if (rows.length === 0) return out;
+      const unchecked = new Set<string>();
+      if (rows.length === 0) return { missing: out, unchecked };
       const marks = await loadOnce();
 
       // A key is covered when any row naming it is at or below its author's
@@ -131,6 +148,7 @@ export function createBytePresence(options: BytePresenceOptions): BytePresence {
       const checked = toCheck.slice(0, Math.max(0, checksLeft));
       checksLeft -= checked.length;
       if (checked.length < toCheck.length) {
+        for (const key of toCheck.slice(checked.length)) unchecked.add(key);
         console.warn(
           `[presence] ${toCheck.length - checked.length} key(s) past the ${maxChecks}-check cap ` +
             `are signed unchecked`,
@@ -153,13 +171,17 @@ export function createBytePresence(options: BytePresenceOptions): BytePresence {
         );
         for (const [i, key] of batch.entries()) {
           const answer = held[i];
-          if (answer === null || answer === undefined) continue;
+          if (answer === null || answer === undefined) {
+            unchecked.add(key);
+            continue;
+          }
           known.set(key, answer);
           if (answer) options.cache.add(key);
           else out.add(key);
         }
       }
-      return out;
+      return { missing: out, unchecked };
     },
   };
+  return presence;
 }

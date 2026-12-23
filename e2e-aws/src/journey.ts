@@ -109,6 +109,8 @@ import { defineJobSteps, expectNoEnrollment, expectNoVault } from "./job-steps.j
 import { appClientServes } from "./app-client-adoption.js";
 import { costReportSteps } from "./cost-report-steps.js";
 import { defineOrdinaryCloudRefusesEmulator } from "./emulator-cloud/journey-step.js";
+import { syncStatus } from "../../apps/drive/src/lib/sync-status.js";
+import type { CloudRecord, DriveRecord } from "../../apps/drive/src/lib/drive-client.js";
 
 /** The version header a sync client of this build sends. */
 const SYNC_HEADERS: Record<string, string> = {
@@ -804,6 +806,35 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
   }
 
   /**
+   * Assert the state Drive's page shows for a file, from the two requests that
+   * Drive sends and Drive's own decision. The cloud's check of its storage may
+   * fail once under load; the page then says "Unknown" and asks again, and so
+   * does this.
+   */
+  async function expectDriveState(id: string, expected: "not-in-cloud-yet" | "synced") {
+    const where = encodeURIComponent(JSON.stringify({ id: { in: [id] } }));
+    const ask = async <T>(path: string): Promise<T | null> => {
+      const res = await drive.fetch(path);
+      const text = await res.text();
+      if (res.status !== 200) throw new Error(`${path} answered ${res.status}: ${text}`);
+      return (JSON.parse(text) as { records: T[] }).records[0] ?? null;
+    };
+    await eventually(
+      async () => {
+        const local = await ask<DriveRecord>(`/data/records?deleted=include&where=${where}`);
+        const record = await ask<CloudRecord>(
+          `/cloud/data/records?include=stand-in-urls&where=${where}`,
+        );
+        const state = syncStatus(local, { kind: "answered", record });
+        if (state !== expected) {
+          throw new Error(`Drive says ${state} and not ${expected}: ${JSON.stringify(record)}`);
+        }
+      },
+      { timeoutMs: 30_000, intervalMs: 3_000 },
+    );
+  }
+
+  /**
    * Assert how the cloud answers every read of an original and its stand-in,
    * asked as the app under test asks from a browser.
    *
@@ -885,6 +916,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         expect(Buffer.from(await fetched.arrayBuffer()).equals(file.bytes)).toBe(true);
       }
     }
+
+    // The desktop's copy is gone while the cloud waits, so Drive says that no
+    // copy has reached the cloud, and never "Synced".
+    await expectDriveState(original.id, originalAwaiting ? "not-in-cloud-yet" : "synced");
 
     const batch = await cloudUnderTest.fetch("/data/records/file-urls", {
       method: "POST",

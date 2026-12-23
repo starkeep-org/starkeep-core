@@ -149,7 +149,8 @@ td a:hover {
   background: #15241b;
 }
 
-.badge.local-only {
+.badge.local-only,
+.badge.not-in-cloud-yet {
   color: #e6c98a;
   border-color: #4a3f27;
   background: #241f15;
@@ -159,6 +160,10 @@ td a:hover {
   color: #f0b48a;
   border-color: #4a3327;
   background: #241a15;
+}
+
+.badge.unknown {
+  color: var(--muted);
 }
 
 .badge.cloud-only {

@@ -65,7 +65,14 @@ export function savesAsDownload(contentType: string): boolean {
   return DOWNLOADED_CONTENT_TYPES.has(contentType.split(";")[0]!.trim().toLowerCase());
 }
 
-export type SyncStatus = "local-only" | "synced" | "modified-locally" | "cloud-only";
+/** Where a file lives, as `sync-status.ts` decides it for each row. */
+export type SyncStatus =
+  | "local-only"
+  | "not-in-cloud-yet"
+  | "synced"
+  | "modified-locally"
+  | "cloud-only"
+  | "unknown";
 
 /** The minimal slice of a Drive row the link helpers need. */
 export interface LinkableRecord {
@@ -73,17 +80,19 @@ export interface LinkableRecord {
   type?: string | null;
   object_storage_key?: string | null;
   original_filename?: string | null;
+  /** Whether this computer knows the record. */
+  known_here: boolean;
   sync_status: SyncStatus;
 }
 
 /**
  * Whether Drive can stream a record's bytes back to the browser. True only when
- * the file is on this device: any local sync status with an attached object.
- * Cloud-only rows have no local bytes (the cloud proxy isn't wired for
- * file-url), and a record with no `object_storage_key` has nothing to link.
+ * this computer knows the record, so its data server can find the bytes here or
+ * fetch them. A file that no device has uploaded yet is in neither place, and a
+ * record with no `object_storage_key` has nothing to link.
  */
 export function isLinkable(r: LinkableRecord): boolean {
-  return r.sync_status !== "cloud-only" && !!r.object_storage_key;
+  return r.known_here && r.sync_status !== "not-in-cloud-yet" && !!r.object_storage_key;
 }
 
 /**

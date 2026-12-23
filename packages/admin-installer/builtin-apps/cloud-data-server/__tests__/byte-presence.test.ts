@@ -134,4 +134,18 @@ describe("byte presence", () => {
     expect([...missing]).toEqual([]);
     expect(cache.has("a")).toBe(false);
   });
+
+  it("names a key whose check failed, and a key past the cap, as unchecked", async () => {
+    inStorage.add("b");
+    has.mockRejectedValueOnce(new Error("SlowDown"));
+    const answer = await presence(undefined, { maxChecks: 3 }).check([
+      row("a", 101),
+      row("b", 101),
+      row("c", 101),
+      row("d", 101),
+      row("old", 100),
+    ]);
+    expect([...answer.unchecked].sort()).toEqual(["a", "d"]);
+    expect([...answer.missing]).toEqual(["c"]);
+  });
 });

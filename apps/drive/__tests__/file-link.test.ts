@@ -22,6 +22,7 @@ function record(over: Partial<LinkableRecord> = {}): LinkableRecord {
     type: "image/jpeg",
     object_storage_key: "obj/abc",
     sync_status: "synced",
+    known_here: true,
     ...over,
   };
 }
@@ -39,7 +40,13 @@ describe("isLinkable — locally available files only", () => {
   it("does NOT link a cloud-only record even though it has an object key", () => {
     // Cloud-only rows have no local bytes; the cloud proxy isn't wired for
     // file-url, so a link would 404/503.
-    expect(isLinkable(record({ sync_status: "cloud-only" }))).toBe(false);
+    expect(isLinkable(record({ sync_status: "cloud-only", known_here: false }))).toBe(false);
+  });
+
+  it("does NOT link a file that no device has uploaded yet, or one only an unsure cloud lists", () => {
+    expect(isLinkable(record({ sync_status: "not-in-cloud-yet" }))).toBe(false);
+    expect(isLinkable(record({ sync_status: "unknown", known_here: false }))).toBe(false);
+    expect(isLinkable(record({ sync_status: "unknown" }))).toBe(true);
   });
 
   it("does NOT link a record with no attached object", () => {
@@ -50,7 +57,7 @@ describe("isLinkable — locally available files only", () => {
 
 describe("fileLinkHref", () => {
   it("returns null exactly when the record is not linkable", () => {
-    expect(fileLinkHref(record({ sync_status: "cloud-only" }))).toBeNull();
+    expect(fileLinkHref(record({ sync_status: "cloud-only", known_here: false }))).toBeNull();
     expect(fileLinkHref(record({ object_storage_key: null }))).toBeNull();
   });
 

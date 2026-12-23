@@ -297,7 +297,7 @@ Scenario Outline: [DRIVE-021] A member whose data server is stopped or has never
 
 ## Where each file lives
 
-Each library row's Sync column compares this computer's copy of the file with the cloud's. A computer that is signed in reads the cloud's list for Drive (ACCESS-067 in [users-and-access.md](users-and-access.md)). What travels between devices belongs to [sync.md](sync.md), for example SYNC-001 and SYNC-003.
+Each library row's Sync column compares this computer's copy of the file with the cloud's. "Synced" is a promise that the cloud holds the file, so every doubt reads as another state. A computer that is signed in reads the cloud's list for Drive (ACCESS-067 in [users-and-access.md](users-and-access.md)). What travels between devices belongs to [sync.md](sync.md), for example SYNC-001 and SYNC-003.
 
 ```gherkin
 @local @cloud
@@ -317,6 +317,41 @@ Scenario: [DRIVE-024] A member sees "Synced" on a file that this computer and th
   And "report.pdf" has reached the cloud since the member added it on this computer
   When the member opens Drive
   Then the row for "report.pdf" shows "Synced"
+```
+
+```gherkin
+@local @cloud
+Scenario: [DRIVE-077] A member never reads "Synced" on a file whose upload has not finished
+  # Intent: confirmed
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > never says Synced on a file whose upload has not finished, and says it once the upload has (DRIVE-077)"
+  Given the member's computer is signed in to the member's cloud
+  And the cloud already lists "holiday.mp4", and the computer is still uploading the file
+  When the member opens Drive
+  Then the row for "holiday.mp4" shows "Local only"
+  And within about 30 seconds after the upload finishes, the row shows "Synced" without a reload
+```
+
+```gherkin
+@local @cloud
+Scenario: [DRIVE-078] A member sees that a file from another device has not reached the cloud
+  # Intent: confirmed
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says a file from another device is not in the cloud yet, and does not offer to share it (DRIVE-078)"
+  Given the member took "beach.jpg" on the phone, and the phone has not uploaded the file yet
+  And the photo's entry has reached the member's computer
+  When the member opens Drive on the computer
+  Then the row for "beach.jpg" shows "Not in the cloud yet"
+  And "Share link…" is greyed out on the row
+```
+
+```gherkin
+@local @cloud
+Scenario: [DRIVE-079] A member reads "Unknown" on a file that the cloud could not check
+  # Intent: confirmed
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says Unknown on a file that the cloud could not check (DRIVE-079)"
+  Given the member's computer is signed in to the member's cloud
+  And the cloud answers, but its check of "report.pdf" fails because its storage is overloaded
+  When the member opens Drive
+  Then the row for "report.pdf" shows "Unknown"
 ```
 
 ```gherkin
@@ -381,14 +416,14 @@ Scenario: [DRIVE-029] A member with no cloud sees no warning about the cloud
 ```gherkin
 @local @cloud
 Scenario: [DRIVE-030] A member whose cloud cannot be reached sees that each file's cloud state is unknown
-  # Intent: unclear
+  # Intent: confirmed
   # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > says each file's cloud state is unknown while the cloud cannot be reached (DRIVE-030)"
   Given the member's computer is signed in to the member's cloud
   And "report.pdf" reached the cloud last week
   And the cloud cannot be reached right now
   When the member opens Drive
   Then Drive shows "Showing local data only — cloud view unavailable:" followed by the reason
-  And the row for "report.pdf" says that its cloud state is unknown rather than "Local only"
+  And the row for "report.pdf" shows "Unknown" rather than "Local only"
 ```
 
 ```gherkin
@@ -636,6 +671,7 @@ Scenario: [DRIVE-046] A member can share a file that the cloud holds
 @local @cloud
 Scenario Outline: [DRIVE-047] A member sees why a file not yet in the cloud cannot be shared
   # Intent: confirmed
+  # Test: apps/drive/__tests__/page.test.tsx › "sharing a link > is offered for a synced or cloud-only row, and for no other"
   Given the member's computer is signed in to the member's cloud
   And a file's row shows "<sync state>" in Drive
   When the member hovers over the row's "Share link…" button
@@ -643,9 +679,11 @@ Scenario Outline: [DRIVE-047] A member sees why a file not yet in the cloud cann
   And Drive shows "<reason>"
 
   Examples:
-    | sync state       | reason                                                 |
-    | Local only       | This file is not in the cloud yet.                     |
-    | Modified locally | This file has changes that are not in the cloud yet.   |
+    | sync state           | reason                                                      |
+    | Local only           | This file is not in the cloud yet.                          |
+    | Not in the cloud yet | This file is not in the cloud yet.                          |
+    | Modified locally     | This file has changes that are not in the cloud yet.        |
+    | Unknown              | Drive does not know whether the cloud holds this file.      |
 ```
 
 ```gherkin

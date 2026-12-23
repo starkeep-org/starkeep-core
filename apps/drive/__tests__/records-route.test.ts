@@ -1,229 +1,264 @@
 /**
- * Tests for GET /api/records — the merge that gives every row its sync status.
+ * Tests for GET /api/records and POST /api/records/states: the rows of Drive's
+ * library, and the sync state each one carries.
  *
- * The merge is the whole of Drive's product claim: one list covering data that
- * lives on this device, in the cloud, or in both, with each row saying which.
- * Nothing else computes it, and the four statuses are decided here from two
- * independently fetched lists.
- *
- * The local-data-server client is mocked. What is under test is the merge, the
- * ordering, and the rule that the cloud half is best-effort while the local
- * half is required.
+ * The rows are the whole of Drive's product claim: one list covering data that
+ * lives on this computer, in the cloud, or in both, with each row saying which.
+ * `sync-status.test.ts` covers the decision per file. Here the real client and
+ * routes run against the fake data server, so what is under test is what Drive
+ * asks each side and what it makes of the answers.
  */
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { listRecords, listCloudRecords, DriveNotInstalledError } = vi.hoisted(() => {
-  // The route distinguishes "not installed" with `instanceof`, so the stand-in
-  // must be the same class the route imports — hence it lives in the mock.
-  class DriveNotInstalledError extends Error {
-    constructor() {
-      super("not installed");
-      this.name = "DriveNotInstalledError";
-    }
-  }
-  return { listRecords: vi.fn(), listCloudRecords: vi.fn(), DriveNotInstalledError };
-});
-
-vi.mock("../src/lib/drive-client", () => ({
-  listRecords,
-  listCloudRecords,
-  DriveNotInstalledError,
-}));
-
-import { GET } from "../src/routes/records";
+import { GET, STATES } from "../src/routes/records";
+import {
+  FakeLds,
+  fakeRecord,
+  installDriveRegistry,
+  removeCloudConfig,
+  removeDriveRegistry,
+  writeCloudConfig,
+  type FakeRecord,
+} from "./fake-lds";
 
 interface Row {
   id: string;
   sync_status: string;
-  version?: number;
-  updated_at?: string;
+  known_here: boolean;
+  cloud_availability: string | null;
+  has_stand_in: boolean;
+}
+interface Body {
+  records: Row[];
+  cloud: { configured: boolean; available: boolean; error: string | null };
+  error?: string;
 }
 
-function local(id: string, over: Partial<Row> = {}) {
-  return { id, version: 1, updated_at: "2026-01-01T00:00:00Z", type: "image/png", ...over };
-}
-
-function call(query = ""): Promise<Response> {
-  return GET(new Request(`http://drive.local/api/records${query}`));
-}
-
-async function rows(res: Response): Promise<Row[]> {
-  return ((await res.json()) as { records: Row[] }).records;
-}
+let lds: FakeLds;
 
 beforeEach(() => {
-  listRecords.mockReset();
-  listCloudRecords.mockReset();
-  listRecords.mockResolvedValue([]);
-  listCloudRecords.mockResolvedValue([]);
+  lds = new FakeLds();
+  lds.cloud = "signed-in";
+  installDriveRegistry();
+  writeCloudConfig();
+  vi.stubGlobal("fetch", (input: string, init?: RequestInit) => lds.handle(input, init));
 });
 
-describe("GET /api/records — the sync-status merge", () => {
-  it("marks a record the cloud has never seen local-only", async () => {
-    listRecords.mockResolvedValue([local("a")]);
+afterEach(() => {
+  removeDriveRegistry();
+  removeCloudConfig();
+  vi.unstubAllGlobals();
+});
 
-    expect(await rows(await call())).toEqual([
-      expect.objectContaining({ id: "a", sync_status: "local-only" }),
-    ]);
-  });
+async function list(query = ""): Promise<Body> {
+  const res = await GET(new Request(`http://drive.local/api/records${query}`));
+  expect(res.status).toBe(200);
+  return (await res.json()) as Body;
+}
 
-  it("marks a record at the same version on both sides synced", async () => {
-    listRecords.mockResolvedValue([local("a", { version: 3 })]);
-    listCloudRecords.mockResolvedValue([local("a", { version: 3 })]);
+function states(body: unknown): Promise<Response> {
+  return STATES(
+    new Request("http://drive.local/api/records/states", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
+}
 
-    expect(await rows(await call())).toEqual([
-      expect.objectContaining({ id: "a", sync_status: "synced" }),
-    ]);
-  });
+/** A file on this computer. */
+function here(id: string, over: Partial<FakeRecord> = {}): FakeRecord {
+  const record = fakeRecord({ id, ...over });
+  lds.local.push(record);
+  lds.bytesHere.add(id);
+  return record;
+}
 
-  it("marks a record whose local version has advanced modified-locally", async () => {
-    listRecords.mockResolvedValue([local("a", { version: 4 })]);
-    listCloudRecords.mockResolvedValue([local("a", { version: 3 })]);
+/** A file whose entry the cloud lists. */
+function there(id: string, over: Partial<FakeRecord> = {}): FakeRecord {
+  const record = fakeRecord({ id, ...over });
+  lds.cloudRecords.push(record);
+  return record;
+}
 
-    expect(await rows(await call())).toEqual([
-      expect.objectContaining({ id: "a", sync_status: "modified-locally" }),
-    ]);
-  });
+const statusOf = (body: Body) => Object.fromEntries(body.records.map((r) => [r.id, r.sync_status]));
 
-  it("marks a record only the cloud has cloud-only", async () => {
-    listCloudRecords.mockResolvedValue([local("cloudy")]);
+describe("GET /api/records, the sync state of each row", () => {
+  it("says synced only for a file the cloud found in its storage", async () => {
+    for (const id of ["held", "uploading", "refused", "unlisted"]) here(id);
+    for (const id of ["held", "uploading", "refused"]) there(id);
+    lds.cloudFiles.set("uploading", "awaiting-upload");
+    lds.cloudFiles.set("refused", "check-fails");
 
-    expect(await rows(await call())).toEqual([
-      expect.objectContaining({ id: "cloudy", sync_status: "cloud-only" }),
-    ]);
-  });
-
-  it("carries the cloud's archive state on synced and cloud-only rows", async () => {
-    // The cloud's listing says whether it can serve the bytes now. Drive shows
-    // an archived original as such, and its share dialog cannot offer it.
-    listRecords.mockResolvedValue([local("here"), local("plain")]);
-    listCloudRecords.mockResolvedValue([
-      { ...local("here"), availability: { state: "archived" } },
-      local("plain"),
-      { ...local("away"), availability: { state: "restoring" } },
-    ]);
-    const merged = (await (await call()).json()) as {
-      records: Array<Record<string, unknown>>;
-    };
-    const byId = new Map(merged.records.map((r) => [r["id"], r]));
-    expect(byId.get("here")).toMatchObject({
-      sync_status: "synced",
-      cloud_availability: "archived",
+    expect(statusOf(await list())).toEqual({
+      held: "synced",
+      uploading: "local-only",
+      refused: "unknown",
+      unlisted: "local-only",
     });
-    expect(byId.get("plain")).toMatchObject({ cloud_availability: "instant" });
-    expect(byId.get("away")).toMatchObject({
-      sync_status: "cloud-only",
-      cloud_availability: "restoring",
-    });
-    expect(byId.get("away")).not.toHaveProperty("availability");
+  });
+
+  it("tells a file in the cloud from one that another device still has to upload", async () => {
+    there("held");
+    there("on-the-phone");
+    lds.cloudFiles.set("on-the-phone", "awaiting-upload");
+
+    const body = await list();
+    expect(statusOf(body)).toEqual({ held: "cloud-only", "on-the-phone": "not-in-cloud-yet" });
+    expect(body.records.map((r) => r.known_here)).toEqual([false, false]);
+  });
+
+  it("does not list a file the member deleted here while the cloud still lists it", async () => {
+    here("gone", { deleted_at: "2026-02-01T00:00:00.000Z" });
+    there("gone");
+
+    expect((await list()).records).toEqual([]);
+  });
+
+  it("asks about at most 100 files at a time", async () => {
+    for (let i = 0; i < 250; i++) {
+      here(`f-${i}`);
+      there(`f-${i}`);
+    }
+    const body = await list();
+    expect(new Set(body.records.map((r) => r.sync_status))).toEqual(new Set(["synced"]));
+    const asked = lds.cloudRequests
+      .filter((u) => u.searchParams.get("include") === "stand-in-urls")
+      .map((u) => (JSON.parse(u.searchParams.get("where")!) as { id: { in: string[] } }).id.in);
+    expect(asked.map((ids) => ids.length)).toEqual([100, 100, 50]);
+  });
+
+  it("carries the cloud's archive state", async () => {
+    here("a");
+    there("a");
+    here("b");
+    lds.cloudFiles.set("a", "archived");
+
+    const rows = new Map((await list()).records.map((r) => [r.id, r]));
+    expect(rows.get("a")).toMatchObject({ sync_status: "synced", cloud_availability: "archived" });
+    expect(rows.get("b")).toMatchObject({ cloud_availability: null });
+    expect(rows.get("a")).not.toHaveProperty("availability");
   });
 
   it("says whether the cloud holds a stand-in for the row", async () => {
     // Drive offers a stand-in link only when one exists. A size answered by
     // the original itself, or one with no record yet, is not a stand-in.
-    const sizes = (...entries: Array<[string, string | null]>) => ({
-      stand_ins: { sizes: entries.map(([role, record_id]) => ({ role, record_id })) },
+    const sizes = (...entries: Array<[string, string | null]>) =>
+      ({
+        stand_ins: { sizes: entries.map(([role, record_id]) => ({ role, record_id })) },
+      }) as Partial<FakeRecord>;
+    here("with");
+    there("with", sizes(["original", "with"], ["smaller", "child-1"]));
+    here("self");
+    there("self", sizes(["original", "self"], ["canonical", "self"]));
+    here("none");
+    there("none", sizes(["smaller", null]));
+    here("here");
+    there("away", sizes(["canonical", "child-2"]));
+
+    const rows = (await list()).records;
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.has_stand_in]))).toEqual({
+      with: true,
+      self: false,
+      none: false,
+      here: false,
+      away: true,
     });
-    listRecords.mockResolvedValue([local("with"), local("self"), local("none"), local("here")]);
-    listCloudRecords.mockResolvedValue([
-      { ...local("with"), ...sizes(["original", "with"], ["smaller", "child-1"]) },
-      { ...local("self"), ...sizes(["original", "self"], ["canonical", "self"]) },
-      { ...local("none"), ...sizes(["smaller", null]) },
-      { ...local("away"), ...sizes(["canonical", "child-2"]) },
-    ]);
-    const merged = (await (await call()).json()) as {
-      records: Array<Record<string, unknown>>;
-    };
-    const byId = new Map(merged.records.map((r) => [r["id"], r]));
-    expect(byId.get("with")).toMatchObject({ has_stand_in: true });
-    expect(byId.get("self")).toMatchObject({ has_stand_in: false });
-    expect(byId.get("none")).toMatchObject({ has_stand_in: false });
-    expect(byId.get("here")).toMatchObject({ sync_status: "local-only", has_stand_in: false });
-    expect(byId.get("away")).toMatchObject({ sync_status: "cloud-only", has_stand_in: true });
-    expect(byId.get("away")).not.toHaveProperty("stand_ins");
-  });
-
-  it("gives a local-only row no cloud archive state", async () => {
-    listRecords.mockResolvedValue([local("a")]);
-    expect((await (await call()).json()).records[0]).toMatchObject({ cloud_availability: null });
-  });
-
-  it("counts a local record behind the cloud as synced rather than modified", async () => {
-    // Only the local copy having advanced means unpushed edits. The other
-    // direction is the cloud being ahead, which is a pull this device has not
-    // run — not a local modification.
-    listRecords.mockResolvedValue([local("a", { version: 2 })]);
-    listCloudRecords.mockResolvedValue([local("a", { version: 5 })]);
-
-    expect((await rows(await call()))[0].sync_status).toBe("synced");
+    expect(rows[0]).not.toHaveProperty("stand_ins");
   });
 
   it("orders the merged list newest first", async () => {
-    listRecords.mockResolvedValue([
-      local("old", { updated_at: "2026-01-01T00:00:00Z" }),
-      local("new", { updated_at: "2026-06-01T00:00:00Z" }),
-    ]);
-    listCloudRecords.mockResolvedValue([local("middle", { updated_at: "2026-03-01T00:00:00Z" })]);
+    here("old", { updated_at: "2026-01-01T00:00:00.000Z" });
+    here("new", { updated_at: "2026-06-01T00:00:00.000Z" });
+    there("middle", { updated_at: "2026-03-01T00:00:00.000Z" });
 
-    expect((await rows(await call())).map((r) => r.id)).toEqual(["new", "middle", "old"]);
+    expect((await list()).records.map((r) => r.id)).toEqual(["new", "middle", "old"]);
+  });
+
+  it("filters both sides by type", async () => {
+    here("pic");
+    here("doc", { type: "document/pdf" });
+    there("away-pic");
+    there("away-doc", { type: "document/pdf" });
+
+    const ids = (await list("?type=document%2Fpdf")).records.map((r) => r.id);
+    expect(ids.sort()).toEqual(["away-doc", "doc"]);
   });
 });
 
-describe("GET /api/records — the type filter", () => {
-  it("passes the requested type to both data planes", async () => {
-    await call("?type=image%2Fpng");
+describe("GET /api/records, the cloud half is best-effort", () => {
+  it("says unknown for every file while a set-up cloud cannot be reached", async () => {
+    here("a");
+    lds.cloud = "unreachable";
 
-    expect(listRecords).toHaveBeenCalledWith("image/png");
-    expect(listCloudRecords).toHaveBeenCalledWith("image/png");
+    const body = await list();
+    expect(statusOf(body)).toEqual({ a: "unknown" });
+    expect(body.cloud).toEqual({
+      configured: true,
+      available: false,
+      error: "cloud request failed: fetch failed",
+    });
   });
 
-  it("asks for everything when no type is requested", async () => {
-    await call();
+  it("says local-only on a computer without a cloud", async () => {
+    here("a");
+    lds.cloud = "none";
+    removeCloudConfig();
 
-    expect(listRecords).toHaveBeenCalledWith(undefined);
-    expect(listCloudRecords).toHaveBeenCalledWith(undefined);
+    const body = await list();
+    expect(statusOf(body)).toEqual({ a: "local-only" });
+    expect(body.cloud).toMatchObject({ configured: false, available: false });
+  });
+
+  it("keeps the rows a cloud listed when it stops answering in between", async () => {
+    there("away");
+    const handle = lds.handle.bind(lds);
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+      if (input.includes("include=stand-in-urls")) lds.cloud = "unreachable";
+      return handle(input, init);
+    });
+
+    const body = await list();
+    expect(statusOf(body)).toEqual({ away: "unknown" });
+    expect(body.cloud.available).toBe(false);
   });
 });
 
-describe("GET /api/records — the cloud half is best-effort", () => {
-  it("reports the cloud available when both halves answered", async () => {
-    const body = (await (await call()).json()) as { cloud: { available: boolean } };
-
-    expect(body.cloud.available).toBe(true);
-  });
-
-  it("still renders the local view when the cloud fails, and says why", async () => {
-    listRecords.mockResolvedValue([local("a")]);
-    listCloudRecords.mockRejectedValue(new Error("not signed in"));
-
-    const res = await call();
-    const body = (await res.json()) as {
-      records: Row[];
-      cloud: { available: boolean; error: string };
-    };
-
-    expect(res.status).toBe(200);
-    expect(body.records.map((r) => r.id)).toEqual(["a"]);
-    expect(body.cloud).toEqual({ available: false, error: "not signed in" });
-  });
-});
-
-describe("GET /api/records — the local half is required", () => {
-  it("answers 503 when Drive is not installed on this device", async () => {
-    listRecords.mockRejectedValue(new DriveNotInstalledError());
-
-    const res = await call();
-
+describe("GET /api/records, the local half is required", () => {
+  it("answers 503 when Drive is not installed on this computer", async () => {
+    removeDriveRegistry();
+    const res = await GET(new Request("http://drive.local/api/records"));
     expect(res.status).toBe(503);
-    expect(((await res.json()) as { error: string }).error).toContain("not installed");
+    expect(((await res.json()) as Body).error).toContain("not installed");
   });
 
-  it("answers 502 for any other local failure", async () => {
-    listRecords.mockRejectedValue(new Error("local-data-server /data/records → 500"));
-
-    const res = await call();
-
+  it("answers 502 when the data server does not answer", async () => {
+    lds.running = false;
+    const res = await GET(new Request("http://drive.local/api/records"));
     expect(res.status).toBe(502);
-    expect(((await res.json()) as { error: string }).error).toContain("500");
+    expect(((await res.json()) as Body).error).toContain("fetch failed");
+  });
+});
+
+describe("POST /api/records/states", () => {
+  it("answers with the rows of the files as they are now", async () => {
+    here("a");
+    there("a");
+    lds.cloudFiles.set("a", "awaiting-upload");
+    expect(statusOf((await (await states({ ids: ["a"] })).json()) as Body)).toEqual({
+      a: "local-only",
+    });
+
+    lds.cloudFiles.delete("a");
+    expect(statusOf((await (await states({ ids: ["a"] })).json()) as Body)).toEqual({
+      a: "synced",
+    });
+  });
+
+  it("refuses more than 100 files, and anything that is not a list of IDs", async () => {
+    const many = Array.from({ length: 101 }, (_, i) => `f-${i}`);
+    for (const body of [{ ids: many }, { ids: "a" }, { ids: [1] }, {}, null]) {
+      expect((await states(body)).status).toBe(400);
+    }
+    expect(lds.cloudRequests).toEqual([]);
   });
 });
