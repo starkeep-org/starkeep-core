@@ -5,13 +5,13 @@
  * - **Admin** (`starkeep-admins`): manages users, cloud apps, settings and the
  *   deployment. Only admins can sign in to admin-web's cloud sections.
  * - **Common data** (`starkeep-users`): has a library that syncs through the
- *   cloud. The box is the whole group: without it an account gets no cloud data,
- *   whichever apps it may use.
+ *   cloud.
  *
- * An admin may hold either or both.
+ * An account may hold either, both or none.
  *
  * "Edit apps" limits an account to chosen cloud apps, or gives it every app
- * again. The apps come from the cloud's database and everything else from
+ * again. An account without common data uses exactly the ticked apps, with the
+ * apps' own data, so "All apps" is not offered to it. The apps come from the cloud's database and everything else from
  * Cognito, so a database that does not answer hides the apps alone.
  *
  * Creating an account sends Cognito's invitation email with a temporary
@@ -284,7 +284,7 @@ export function UsersSection() {
                 disabled={busy}
                 onClick={() => setChoosingNewApps((open) => !open)}
               >
-                Apps: {appsLabel(newApps, cloudApps, "none")}
+                Apps: {appsLabel(newApps, cloudApps, newData, "none")}
                 <ChevronDownIcon
                   className={`transition-transform ${choosingNewApps ? "rotate-180" : ""}`}
                 />
@@ -299,6 +299,7 @@ export function UsersSection() {
               <AppChecklist
                 apps={cloudApps}
                 choice={newApps}
+                commonData={newData}
                 onChange={setNewApps}
                 disabled={busy}
               />
@@ -367,7 +368,7 @@ export function UsersSection() {
                 {cloudApps && user.apps && (
                   <>
                     <span className="min-w-14 text-right text-sm text-muted-foreground">
-                      {appsLabel(user.apps, cloudApps)}
+                      {appsLabel(user.apps, cloudApps, user.data)}
                     </span>
                     <Button
                       size="sm"
@@ -413,6 +414,7 @@ export function UsersSection() {
             account={nameOf(editing)}
             apps={cloudApps}
             initial={editing.apps}
+            commonData={editing.data}
             onSave={(choice) => saveApps(editing, choice)}
             onClose={() => setEditing(null)}
           />

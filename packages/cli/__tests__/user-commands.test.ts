@@ -33,7 +33,7 @@ writeFileSync(
 /** The cloud's database: `packages/operator/__tests__/integration/` covers the real one. */
 const database = vi.hoisted(() => ({
   choices: new Map<string, "all" | readonly string[]>(),
-  installed: [] as Array<{ id: string; name: string }>,
+  installed: [] as Array<{ id: string; name: string; usesCommonData: boolean }>,
   /** Why every read, or every save, fails. */
   readFails: null as Error | null,
   saveFails: null as Error | null,
@@ -86,8 +86,8 @@ beforeEach(() => {
     ["sub-kim", []],
   ]);
   database.installed = [
-    { id: "photos", name: "Photos" },
-    { id: "probe", name: "Probe" },
+    { id: "photos", name: "Photos", usesCommonData: true },
+    { id: "probe", name: "Probe", usesCommonData: false },
   ];
   database.readFails = database.saveFails = null;
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -251,12 +251,10 @@ describe("starkeep user", () => {
     expect(cognito.commandCalls(AdminAddUserToGroupCommand)).toHaveLength(0);
   });
 
-  it("refuses an account in no group, before it creates anything", async () => {
+  it("refuses an account that may use nothing, before it creates anything", async () => {
     const { code, err } = await run("user", "add", "lee@example.com");
     expect(code).toBe(2);
-    expect(err).toContain(
-      "Name the group: starkeep user add <email> --admin (cloud operator rights) or --data (a synced library).",
-    );
+    expect(err).toContain("Name what the account may use: --admin, --data or --apps <id>,...");
     expect(cognito.commandCalls(AdminCreateUserCommand)).toHaveLength(0);
   });
 
@@ -294,6 +292,30 @@ describe("starkeep user", () => {
       0,
     );
     expect(database.choices.get("sub-new")).toEqual(["photos"]);
+  });
+
+  it("[ACCESS-529] invites a person with one app and no common data, and refuses every app for them", async () => {
+    const added = await run("user", "add", "lee@example.com", "--apps", "probe");
+    expect(added).toMatchObject({
+      code: 0,
+      out: "Created lee@example.com. Cognito has emailed a temporary password.\n",
+    });
+    expect(cognito.commandCalls(AdminAddUserToGroupCommand)).toHaveLength(0);
+    users.push({ Username: "sub-new", email: "lee@example.com" });
+    expect((await run("user", "apps", "lee@example.com")).out).toBe("probe\n");
+
+    const { code, err } = await run("user", "apps", "lee@example.com", "--all");
+    expect(code).toBe(1);
+    expect(err).toContain("This account has no common data. Name its apps with --only.");
+    expect((await run("user", "apps", "lee@example.com")).out).toBe("probe\n");
+  });
+
+  it("shows no app for an account that has all apps and no common data (ACCESS-528)", async () => {
+    groups["starkeep-users"]!.delete("sub-admin");
+    expect((await run("user", "apps", "admin@example.com")).out).toBe("none\n");
+    expect((await run("user", "list")).out).toMatch(/admin@example\.com\s+yes\s+—\s+0\s/);
+    groups["starkeep-users"]!.add("sub-admin");
+    expect((await run("user", "apps", "admin@example.com")).out).toBe("all\n");
   });
 
   it("[ACCESS-277] refuses an app that is not installed, and changes nothing", async () => {
@@ -365,6 +387,14 @@ describe("starkeep user", () => {
     expect(err).toContain("starkeep user grant lee@example.com --admin --data");
     expect(cognito.commandCalls(AdminAddUserToGroupCommand)).toHaveLength(0);
     expect((await run(...argv, "--json")).out).toContain('"code":"PARTIAL"');
+  });
+
+  it("names no group for an account that asked for none and whose apps were not saved", async () => {
+    database.saveFails = new Error("connection refused");
+    const { code, err } = await run("user", "add", "lee@example.com", "--apps", "probe");
+    expect(code).toBe(1);
+    expect(err).toContain("starkeep user apps lee@example.com --only probe");
+    expect(err).not.toContain("starkeep user grant");
   });
 
   it("lists the user commands for `starkeep user`", async () => {

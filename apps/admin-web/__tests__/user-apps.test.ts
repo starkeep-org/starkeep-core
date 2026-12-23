@@ -35,12 +35,14 @@ vi.mock("@starkeep/operator/account-apps", async (original) => ({
 
 const cognito = mockClient(CognitoIdentityProviderClient);
 const INSTALLED = [
-  { id: "photos", name: "Photos" },
-  { id: "probe", name: "Probe" },
+  { id: "photos", name: "Photos", usesCommonData: true },
+  { id: "probe", name: "Probe", usesCommonData: false },
 ];
 let route: typeof import("../src/routes/users");
 let choices: Map<string, "all" | string[]>;
 let emails: string[];
+/** The accounts with common data. */
+let withCommonData: string[];
 
 beforeAll(async () => {
   const dir = makeDataDir("adminweb-user-apps-");
@@ -61,6 +63,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   choices = new Map([["sub-sam", ["photos"]]]);
   emails = ["admin", "sam"];
+  withCommonData = ["sub-admin", "sub-sam"];
   database.read.mockReset().mockImplementation(async () => new Map(choices));
   database.installed.mockReset().mockResolvedValue(INSTALLED);
   database.save.mockReset().mockImplementation(async (_cloud, user: string, choice) => {
@@ -73,7 +76,10 @@ beforeEach(() => {
       Attributes: [{ Name: "email", Value: `${who}@example.com` }],
     })),
   }));
-  cognito.on(ListUsersInGroupCommand).resolves({ Users: [] });
+  cognito.on(ListUsersInGroupCommand).callsFake(async (input: { GroupName: string }) => ({
+    Users:
+      input.GroupName === "starkeep-users" ? withCommonData.map((Username) => ({ Username })) : [],
+  }));
   cognito.on(AdminCreateUserCommand).callsFake(async () => {
     emails.push("kim");
     return { User: { Username: "sub-kim" } };
@@ -105,6 +111,25 @@ describe("the account list", () => {
       apps: { "sub-admin": "all", "sub-sam": ["photos"] },
       cloudApps: INSTALLED,
     });
+  });
+});
+
+describe("an account without common data", () => {
+  it("carries its ticked apps alone, and every app again once it has common data (ACCESS-528)", async () => {
+    withCommonData = ["sub-sam"];
+    expect((await post(route.LIST)).apps).toEqual({ "sub-admin": [], "sub-sam": ["photos"] });
+    withCommonData = ["sub-admin"];
+    expect((await post(route.LIST)).apps).toEqual({ "sub-admin": "all", "sub-sam": ["photos"] });
+  });
+
+  it("is created with its apps and in no group (ACCESS-521)", async () => {
+    const answer = await post(route.CREATE, {
+      email: "kim@example.com",
+      data: false,
+      apps: ["probe"],
+    });
+    expect(answer).toMatchObject({ status: 200, apps: { "sub-kim": ["probe"] } });
+    expect(cognito.commandCalls(AdminAddUserToGroupCommand)).toHaveLength(0);
   });
 });
 
