@@ -161,6 +161,19 @@ export function asksFor(channel: string, subPath: string): Asks {
 }
 
 /**
+ * Whether the path leads to common data by its form alone. This is a wall
+ * behind the decision: a wrong entry in the lists above, or a door that states
+ * the wrong question, opens nothing under `/data/` and nothing on Drive's
+ * channel. A file route names its key, so `parseObjectKey` judges it.
+ */
+export function leadsToCommonData(channel: string, subPath: string): boolean {
+  return (
+    channel === USER_DATA_OWNER_APP_ID ||
+    (subPath.startsWith("/data/") && subPath !== APP_ACCESS_ROUTE)
+  );
+}
+
+/**
  * Decide about one request. A refusal carries its reason and no text, so a door
  * that writes its own answer pays for no read of the app's name.
  */

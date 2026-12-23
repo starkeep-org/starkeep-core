@@ -17,7 +17,7 @@
  */
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import {
   GetParameterCommand,
@@ -54,6 +54,15 @@ import { signTestToken } from "./test-scope.js";
 
 const proofs = vi.hoisted((): PhoneProof[] => []);
 vi.mock("../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
+
+/** Whether every door claims that its request asks for the app alone. */
+const every_door_asks_for_the_app = vi.hoisted(() => ({ now: false }));
+vi.mock("../src/request-scope.js", async (original) => {
+  const real = await original<typeof import("../src/request-scope.js")>();
+  const admit: typeof real.admit = (caller, ...rest) =>
+    real.admit(every_door_asks_for_the_app.now ? { ...caller, asks: "app" } : caller, ...rest);
+  return { ...real, admit };
+});
 
 // ---------------------------------------------------------------------------
 // The accounts
@@ -875,6 +884,49 @@ describe("a route of an app, through every door that reaches the route", () => {
   );
 });
 
+describe("the wall behind the decision", () => {
+  beforeEach(() => {
+    every_door_asks_for_the_app.now = true;
+  });
+  afterEach(() => {
+    every_door_asks_for_the_app.now = false;
+  });
+
+  // The health check opens no one's data, so it needs no wall.
+  const behind = ROUTES.filter((r) => r.subPath !== "/health");
+  it.each(behind.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
+    "%s reaches no common data when every door asks for the app (ACCESS-523)",
+    async (_name, r) => {
+      const { method } = r;
+      for (const doorName of doorsOf(r)) {
+        const door: Door = DOORS[doorName];
+        actAs("without common data, with the app");
+        const body =
+          method === "GET" || method === "HEAD"
+            ? undefined
+            : ofPerson(JSON.stringify(r.body ?? {}));
+        const res = await door.send({ method, subPath: ofPerson(r.subPath), body });
+        const onDrive =
+          door.channel(r.subPath) === DRIVE && !APP_ON_ANY_CHANNEL.includes(r.subPath);
+        if (onDrive || r.asks === "common data") {
+          expect(
+            { status: res.statusCode, body: JSON.parse(res.body) as unknown },
+            doorName,
+          ).toEqual(WITHOUT_COMMON_DATA);
+          expect(sessionsOfPerson(), doorName).toEqual([]);
+        } else if (r.asks === "common data, by its key") {
+          expectKeyRefused(doorName, r, res);
+        }
+        const reached = db.log.filter((q) => OF_COMMON_DATA.test(q.text));
+        expect(
+          reached.filter((q) => !CLOCK_READ.test(q.text)),
+          doorName,
+        ).toEqual([]);
+      }
+    },
+  );
+});
+
 // ---------------------------------------------------------------------------
 // The doors outside /apps/<appId>, and the phone's key registration
 // ---------------------------------------------------------------------------
@@ -1347,6 +1399,7 @@ const OTHER_USES: Record<string, string> = {
     "Proves an app's server.",
   "deviceMayCall(method, subPath)": "Refuses a route that a device may not call.",
   "asksFor(appId, subPath)": "Says whether the request asks for the app or for common data.",
+  "leadsToCommonData(appId, subPath)": "Refuses common data behind the decision.",
   "isPublicSharesPath(subPath)": "Keeps a phone app to its own public links.",
   "deviceWriteRefusal(method, subPath, bodyBytes)": "Refuses a device's write of platform files.",
   "appChannelPushRefusal(method, subPath, bodyBytes)": "Refuses common data on an app's channel.",

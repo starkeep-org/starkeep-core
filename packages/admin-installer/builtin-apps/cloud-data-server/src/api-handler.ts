@@ -338,6 +338,7 @@ import {
   asksFor,
   decide,
   holdsCommonData,
+  leadsToCommonData,
   libraryOfStoredKey,
   type Caller,
   type CallerRefusal,
@@ -4532,6 +4533,11 @@ async function handleEvent(
     // branch but the health check's proved a caller, so a null here is a gate
     // that let a tokenless request through, and the request is refused.
     if (scope === null) return clientErr("This request names no user", 401);
+    // Some routes check no file type, such as the ones that end a label or list
+    // the public links, so empty grants alone would not stop them.
+    if (!scope.commonData && leadsToCommonData(appId, subPath)) {
+      return clientErr(NO_COMMON_DATA_MESSAGE, 403, NO_COMMON_DATA);
+    }
     // GET /apps/{appId}/jobs and POST /apps/{appId}/jobs/{name}/run — the
     // app's scheduled jobs for this user. They read and write the platform's
     // enrollment table, not the user's data, so they run before any app role

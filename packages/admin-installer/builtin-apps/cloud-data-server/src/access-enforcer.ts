@@ -30,8 +30,8 @@ export const USER_DATA_OWNER_APP_ID = "starkeep-drive";
  * Load the per-type grants of the scope's app from `platform.access_grants`.
  *
  * A scope without common data gets no type at all, whatever its app declares.
- * This is the wall behind the decision: a route for common data that such a
- * scope reached by mistake finds nothing that it may read or write.
+ * A route that checks types then finds nothing that such a scope may read or
+ * write, also when the decision let the request through by mistake.
  *
  * Every install (see dsql-ddl.ts) writes one row per declared type, so this
  * query needs no client-side expansion — the rows are concrete type ids. Drive
