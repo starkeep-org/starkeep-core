@@ -184,9 +184,10 @@ Parameters:
     AllowedValues: ['yes', 'no']
     Description: >-
       Whether an account's email address can change later. AWS fixes this when
-      it creates the stack, so leave this as it is. If an update fails because
-      "Existing schema attributes cannot be modified", update again with the
-      other value. The failed update changes no account.
+      it creates the stack. A new stack takes yes. In an update, leave the value
+      as it is. If the update fails because "Existing schema attributes cannot
+      be modified", update again with the other value. The failed update changes
+      no account.
 
 Conditions:
   HasAdminEmail: !Not [!Equals [!Ref AdminEmail, '']]
