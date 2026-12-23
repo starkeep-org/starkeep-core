@@ -260,7 +260,13 @@ class Dispatcher {
     if (due.length === 0) return [];
     const free = JOB_SLOTS - (await liveLeaseCount(db, now));
     if (free <= 0) return [];
-    return await Promise.all(due.slice(0, free).map((row) => this.scheduled(row)));
+    // Each run ends before this event does, because the function stops with the
+    // event. An error of one member's run then cuts off no other member's.
+    const runs = await Promise.allSettled(due.slice(0, free).map((row) => this.scheduled(row)));
+    return runs.map((run) => {
+      if (run.status === "rejected") throw run.reason;
+      return run.value;
+    });
   }
 
   async scheduled(row: JobRow): Promise<RunReport> {
