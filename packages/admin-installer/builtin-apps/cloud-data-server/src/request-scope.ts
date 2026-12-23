@@ -40,6 +40,7 @@ export type LibraryId = string & { readonly [libraryBrand]: true };
 /**
  * The answer that opens data. A class in the types alone, because a copy such as
  * `{ ...scope, appId }` loses a private member, so an edited copy is no scope.
+ * `Object.assign` keeps the member, so `request-scope.source.test.ts` looks for it.
  */
 declare class DecidedScope {
   private readonly decided: true;
