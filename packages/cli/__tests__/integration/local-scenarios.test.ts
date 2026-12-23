@@ -74,11 +74,17 @@ function holdPort(port: number): Promise<Server> {
   });
 }
 
-/** A server of another checkout on `port`: a node program that this Starkeep did not start. */
-async function otherCheckoutServer(port: number): Promise<ChildProcess> {
+/**
+ * A server of another checkout on `port`: a node program that this Starkeep
+ * did not start. With `database`, it keeps that file open, as a data server does.
+ */
+async function otherCheckoutServer(port: number, database?: string): Promise<ChildProcess> {
   const cwd = join(root, "other-checkout");
   mkdirSync(cwd, { recursive: true });
-  const code = `require("http").createServer((q, s) => s.end("other")).listen(${port}, "127.0.0.1")`;
+  const open = database
+    ? `globalThis.fd = require("fs").openSync(${JSON.stringify(database)});`
+    : "";
+  const code = `${open}require("http").createServer((q, s) => s.end("other")).listen(${port}, "127.0.0.1")`;
   const server = spawn(process.execPath, ["-e", code], { cwd, stdio: "ignore" });
   holders.push(server);
   await expect.poll(() => served(port)).toBe("other");
@@ -1068,18 +1074,18 @@ describe("with the data server stopped", () => {
     }
   });
 
-  it("resets nothing while a server that it cannot stop holds the data server's port (LDS-175)", async () => {
+  it("resets nothing while another checkout's server uses the library (LDS-175)", async () => {
     const port = Number(process.env.STARKEEP_PORT);
-    const other = await otherCheckoutServer(port);
+    const database = join(dataDir, "data.db");
+    const objects = existsSync(join(dataDir, "objects"));
+    const other = await otherCheckoutServer(port, database);
     try {
-      const dead = spawnSync(process.execPath, ["-e", ""]).pid;
-      const pids = join(dataDir, "pids");
-      writeFileSync(join(pids, "local-data-server.pid"), String(dead));
-      writeFileSync(join(pids, "local-data-server.meta.json"), JSON.stringify({ pid: dead, port }));
       const run = starkeep(["reset-local", "--apply"]);
       expect(run.code).toBe(1);
-      expect(run.err).toContain(`Deleted nothing. Port ${port} is held by pid ${other.pid}`);
-      expect(existsSync(join(dataDir, "data.db"))).toBe(true);
+      expect(run.err).toContain("Deleted nothing.");
+      expect(run.err).toContain(`in use by pid ${other.pid}.`);
+      expect(existsSync(database)).toBe(true);
+      expect(existsSync(join(dataDir, "objects"))).toBe(objects);
       expect(await served(port)).toBe("other");
     } finally {
       other.kill();
@@ -1123,6 +1129,27 @@ describe("reset-local --apply", () => {
     expect(run.out).toMatch(/Started data-server on http:\/\/localhost:\d+\./);
     expect(readFileSync(join(dataDir, "config.json"), "utf8")).toBe(config);
     expect(existsSync(join(dataDir, "app-creds"))).toBe(creds);
+  });
+
+  it("resets the library while a server that does not use it holds the port (LDS-176)", async () => {
+    expect(starkeep(["stop", "data-server"]).code).toBe(0);
+    expect(existsSync(join(dataDir, "data.db"))).toBe(true);
+    const port = Number(process.env.STARKEEP_PORT);
+    const other = await otherCheckoutServer(port);
+    try {
+      // The record that a crashed data server leaves behind.
+      const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+      const pids = join(dataDir, "pids");
+      writeFileSync(join(pids, "local-data-server.pid"), String(dead));
+      writeFileSync(join(pids, "local-data-server.meta.json"), JSON.stringify({ pid: dead, port }));
+      const run = starkeep(["reset-local", "--apply"]);
+      expect(run.code, run.err).toBe(0);
+      expect(run.out).toMatch(/Deleted \d+ item\(s\) in /);
+      expect(existsSync(join(dataDir, "data.db"))).toBe(false);
+      expect(await served(port)).toBe("other");
+    } finally {
+      other.kill();
+    }
   });
 });
 

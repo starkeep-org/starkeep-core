@@ -33,6 +33,17 @@ if [[ "$YES" != "true" ]]; then
   fi
 fi
 
+# Any process that has the database open is using these files, whichever port it
+# serves on and whichever checkout it runs from. lsof exits 1 when none has.
+if [[ -f "$DB_FILE" ]]; then
+  HOLDERS="$(lsof -t "$DB_FILE" 2>/dev/null | tr '\n' ' ' || true)"
+  if [[ -n "$HOLDERS" ]]; then
+    HOLDERS="${HOLDERS% }"
+    echo "Deleted nothing. $DB_FILE is in use by pid $HOLDERS. Stop the data server first: run \`starkeep stop data-server\`, or \`kill $HOLDERS\`." >&2
+    exit 1
+  fi
+fi
+
 if [[ -d "$OBJECTS_DIR" ]]; then
   rm -rf "$OBJECTS_DIR"
   echo "Deleted $OBJECTS_DIR"
