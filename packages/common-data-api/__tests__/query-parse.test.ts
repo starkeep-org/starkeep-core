@@ -41,8 +41,6 @@ const TASKS: QueryTableSchema = {
   ],
 };
 
-/** A registry row written before column types existed. */
-
 const TS = "2026-09-09T00:00:00.000Z";
 
 function rows(params: Parameters<typeof parseQuery>[1]): RowQuery {
@@ -280,9 +278,8 @@ describe("select, order and limit", () => {
   });
 
   it("refuses ordering by a boolean column", () => {
-    // The case a value-shaped guard never caught: `order` carries no value to
-    // inspect, so before `boolean` left the orderable types this parsed and a
-    // page token ended up keyed on a column with two possible values.
+    // `order` carries no value to inspect, so the column's type decides. A page
+    // token keyed on a column with two possible values could not separate rows.
     rejects({ order: "done.asc" }, /has no ordering/);
   });
 

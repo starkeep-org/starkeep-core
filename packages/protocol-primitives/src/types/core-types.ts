@@ -113,10 +113,8 @@ export const LOGICAL_COLUMN_TYPES = [
  * asking for either: `min(done)` and `order=done.asc` answer
  * questions nobody posed, and `is`, equality and `ne` cover every real one.
  *
- * `boolean` used to be admitted here while `predicateFor` rejected
- * `flag > false` by inspecting the *bound value*'s JavaScript type, so one rule
- * was enforced in two places with two messages and `order` escaped both.
- * Excluding the type states the rule once. It also keeps a boolean out of a
+ * Excluding `boolean` by its type states the rule once, for comparisons and for
+ * `order`, which binds no value to inspect. It also keeps a boolean out of a
  * keyset page token, which would otherwise carry a sort key whose two possible
  * values cannot separate the rows a cursor has to.
  */

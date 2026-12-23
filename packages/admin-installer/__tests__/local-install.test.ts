@@ -126,11 +126,8 @@ describe("installLocal — app-syncable schema", () => {
     expect(columns.length).toBeGreaterThan(0);
 
     // Every column's physical type is whatever `sqliteColumnType` says for its
-    // declared type. Both installers used to translate this one table with a
-    // hand-written ternary instead, and the two ternaries disagreed: the DSQL
-    // side emitted `bigint` for `size_bytes` where this side emitted `integer`,
-    // for a column the manifest-facing declaration called `integer` and neither
-    // engine could be checked against.
+    // declared type, so this table cannot differ from the DSQL side by a
+    // translation of its own.
     const emitted = Object.fromEntries(columns.map((c) => [c.name, c.type.toUpperCase()]));
     for (const column of FILE_RECORDS_COLUMNS) {
       expect(emitted[column.name]).toBe(sqliteColumnType(column.type).toUpperCase());
@@ -166,7 +163,7 @@ describe("installLocal — app-syncable schema", () => {
  * stay.
  */
 describe("reapplying an install upgrades it", () => {
-  /** `MANIFEST` a version later: a new index, a new column, a new table. */
+  /** `MANIFEST` a version later: a new index and a new table. */
   const UPGRADED = {
     ...MANIFEST,
     version: "1.1.0",

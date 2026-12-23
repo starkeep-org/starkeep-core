@@ -16,8 +16,7 @@
  * `Set-Cookie`, a path escape and a cache header the same way, and a fix reaches
  * all of them.
  *
- * What stays with the app is the short list the boundary in
- * `docs/authoring-an-app.md` was reaching for: which framework, the build command
+ * What stays with the app is a short list: which framework, the build command
  * that produces its output, native dependencies, and **which of its public
  * paths are files on disk** — supplied here as data, and declared in the
  * manifest as `staticAssetPaths` so the platform can check it against
