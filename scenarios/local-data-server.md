@@ -1761,6 +1761,32 @@ Scenario: [LDS-178] A local operator whose reset stops at another program that u
 
 ```gherkin
 @local
+Scenario: [LDS-180] A local operator keeps the local data when the computer cannot say whether a program uses the library
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > deletes nothing when lsof cannot answer, and says so (LDS-180)"
+  # Coverage: partial. The test runs on macOS only, because Linux needs no `lsof` for the answer.
+  Given `lsof` fails on the local operator's Mac
+  When the local operator runs `scripts/reset-local-data.sh --yes`
+  Then the output says "Deleted nothing.", gives the reason, and says how to delete the files without the check
+  And the script exits with status 1
+  And the local operator finds the library unchanged
+```
+
+```gherkin
+@local
+Scenario: [LDS-182] A local operator whose reset cannot delete every file finds no library that lists deleted files
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > leaves no library that lists deleted files when a file cannot go (LDS-182)"
+  Given the data server is stopped
+  And the computer refuses to delete one of the library's files
+  When the local operator runs `scripts/reset-local-data.sh --yes`
+  Then the output names the file that stays
+  And the script exits with status 1
+  And the local operator finds the library's database gone
+```
+
+```gherkin
+@local
 Scenario: [LDS-118] A local operator with no local data to reset is told there is nothing to delete
   # Intent: confirmed
   # Test: packages/cli/__tests__/main.test.ts › "reset-local > says there is nothing to delete in an empty folder (LDS-118)"

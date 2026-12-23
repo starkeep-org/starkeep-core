@@ -46,14 +46,23 @@ database_users() {
       fi
     done | sort -un
   else
-    PATH="$PATH:/usr/sbin" lsof -t "$DB_FILE" 2>/dev/null || true # exits 1 when there is none
+    # lsof exits 1 without a word when no process has the file open. Any other
+    # failure answers nothing, and a data server may still run.
+    local answer status=0
+    answer="$(PATH="$PATH:/usr/sbin" lsof -w -t "$DB_FILE" 2>&1)" || status=$?
+    if [[ $status -gt 1 || ($status -eq 1 && -n "$answer") ]]; then
+      echo "Deleted nothing. lsof could not say whether a program uses $DB_FILE (exit status $status): $answer" >&2
+      echo "Try again. To delete without the check, quit every program that uses Starkeep, then delete the files that \`starkeep reset-local\` lists." >&2
+      return 1
+    fi
+    echo "$answer"
   fi
 }
 
 # Any process that has the database open is using these files, whichever port it
 # serves on and whichever checkout it runs from.
 if [[ -f "$DB_FILE" ]]; then
-  PIDS="$(database_users)"
+  PIDS="$(database_users)" || exit 1
   if [[ -n "$PIDS" ]]; then
     USERS=""
     for pid in $PIDS; do
@@ -64,18 +73,21 @@ if [[ -f "$DB_FILE" ]]; then
   fi
 fi
 
-if [[ -d "$OBJECTS_DIR" ]]; then
-  rm -rf "$OBJECTS_DIR"
-  echo "Deleted $OBJECTS_DIR"
-else
-  echo "Objects directory not found, skipping: $OBJECTS_DIR"
-fi
-
+# The database goes first. The object files can take minutes, and a data server
+# that starts meanwhile, or after a failure there, must not open a database that
+# lists deleted files.
 for f in "$DB_FILE" "$DB_WAL" "$DB_SHM" "$WATCHES_FILE"; do
   if [[ -f "$f" ]]; then
     rm "$f"
     echo "Deleted $f"
   fi
 done
+
+if [[ -d "$OBJECTS_DIR" ]]; then
+  rm -rf "$OBJECTS_DIR"
+  echo "Deleted $OBJECTS_DIR"
+else
+  echo "Objects directory not found, skipping: $OBJECTS_DIR"
+fi
 
 echo "Done. Start the data server to reinitialize."
