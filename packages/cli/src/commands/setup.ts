@@ -331,15 +331,12 @@ export const resetLocalCommand: Command = {
       }
       return;
     }
-    const wasRunning = (await serviceStatus("local-data-server")).running;
+    let wasRunning = (await serviceStatus("local-data-server")).running;
     if (wasRunning) {
       io.event({ type: "progress", message: "Stopping the data server…" });
-      const stop = await stopById("local-data-server");
-      // A data server that still runs may be using the files.
-      if (!stop.stopped && !/^Not running/.test(stop.error ?? "")) {
-        throw new CliError(`Deleted nothing. ${stop.error}`);
-      }
+      wasRunning = (await stopById("local-data-server")).stopped;
     }
+    // The script deletes nothing while any process still uses the database.
     const result = spawnSync(
       "bash",
       [join(repoRoot(), "scripts", "reset-local-data.sh"), "--yes"],

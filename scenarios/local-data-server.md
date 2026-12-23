@@ -1711,12 +1711,25 @@ Scenario: [LDS-117] A local operator who resets local data from the terminal whi
 @local
 Scenario: [LDS-175] A local operator whose data server cannot be stopped keeps the local data that a reset would delete
   # Intent: confirmed
-  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "with the data server stopped > resets nothing while a server that it cannot stop holds the data server's port (LDS-175)"
-  Given a server that this Starkeep did not start took over the data server's port
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "with the data server stopped > resets nothing while another checkout's server uses the library (LDS-175)"
+  Given a data server that the local operator started from another checkout uses this Starkeep folder
   When the local operator runs "starkeep reset-local --apply"
-  Then the output says "Deleted nothing." and names the process that holds the port
+  Then the output says "Deleted nothing." and names the process that uses the library
   And the command exits with status 1
   And the local operator finds the library unchanged
+```
+
+```gherkin
+@local
+Scenario: [LDS-176] A local operator resets local data while a server that does not use the library holds the data server's port
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "reset-local --apply > resets the library while a server that does not use it holds the port (LDS-176)"
+  Given the data server stopped without clearing its record
+  And a server that the local operator started from another checkout, with another Starkeep folder, listens on the data server's port
+  When the local operator runs "starkeep reset-local --apply"
+  Then the output says "Deleted <count> item(s) in <folder>."
+  And the command exits with status 0
+  And the local operator finds the other checkout's server still running
 ```
 
 ```gherkin

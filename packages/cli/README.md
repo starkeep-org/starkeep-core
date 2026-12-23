@@ -249,7 +249,7 @@ Each `user` command signs in as the Starkeep admin.
 
 `starkeep reset-local` lists the local data that a reset deletes: the files, the database and the watched folders. The reset keeps the configuration, the credentials and the cloud.
 
-- `--apply` deletes the listed data. The command stops the data server first, and starts the data server again afterward when it was running. The command deletes nothing when it cannot stop the server on the data server's port.
+- `--apply` deletes the listed data. The command stops the data server first, and starts the data server again afterward when it was running. The command deletes nothing while a program still uses the database, and names the program's process.
 
 ## Develop the command
 

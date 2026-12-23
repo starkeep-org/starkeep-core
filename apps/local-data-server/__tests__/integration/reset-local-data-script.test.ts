@@ -61,69 +61,65 @@ afterEach(async () => {
 });
 
 describe("scripts/reset-local-data.sh", () => {
-  // STA-188: the script deletes the data folder without checking for a running server.
-  it.fails(
-    "refuses while the data server runs, says to stop it first, and leaves the library unchanged (LDS-096)",
-    async () => {
-      server = await startLocalDataServer();
-      const dataDir = server.starkeepDir;
-      expect(dataDir.startsWith(tmpdir())).toBe(true);
+  it("refuses while the data server runs, says to stop it first, and leaves the library unchanged (LDS-096)", async () => {
+    server = await startLocalDataServer();
+    const dataDir = server.starkeepDir;
+    expect(dataDir.startsWith(tmpdir())).toBe(true);
 
-      const watched = await tempFolder("watched");
-      await writeFile(join(watched, "a.jpg"), "jpeg-bytes-a");
-      const add = await fetch(`${server.url}/watches`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ directoryPath: watched, recursive: true }),
-      });
-      expect(add.status).toBe(200);
-      const drive = await builtinAppCreds(server, "starkeep-drive");
-      await eventually(async () => {
-        expect((await listRecords(drive)).map((r) => r.original_filename)).toContain("a.jpg");
-      });
-      expect(existsSync(join(dataDir, "data.db"))).toBe(true);
-      expect(existsSync(join(dataDir, "objects"))).toBe(true);
-      expect(existsSync(join(dataDir, "watches.json"))).toBe(true);
+    const watched = await tempFolder("watched");
+    await writeFile(join(watched, "a.jpg"), "jpeg-bytes-a");
+    const add = await fetch(`${server.url}/watches`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ directoryPath: watched, recursive: true }),
+    });
+    expect(add.status).toBe(200);
+    const drive = await builtinAppCreds(server, "starkeep-drive");
+    await eventually(async () => {
+      expect((await listRecords(drive)).map((r) => r.original_filename)).toContain("a.jpg");
+    });
+    expect(existsSync(join(dataDir, "data.db"))).toBe(true);
+    expect(existsSync(join(dataDir, "objects"))).toBe(true);
+    expect(existsSync(join(dataDir, "watches.json"))).toBe(true);
 
-      const envDir = await tempFolder("envdir");
-      const decoy = await tempFolder("decoy");
-      await writeFile(join(envDir, ".env.local"), `STARKEEP_DIR=${decoy}\n`);
-      await writeFile(join(envDir, ".env"), `STARKEEP_DIR=${decoy}\n`);
-      const env = {
-        STARKEEP_DIR: dataDir,
-        STARKEEP_ENV_DIR: envDir,
-        HOME: await tempFolder("home"),
-        STARKEEP_PORT: String(server.port),
-      };
+    const envDir = await tempFolder("envdir");
+    const decoy = await tempFolder("decoy");
+    await writeFile(join(envDir, ".env.local"), `STARKEEP_DIR=${decoy}\n`);
+    await writeFile(join(envDir, ".env"), `STARKEEP_DIR=${decoy}\n`);
+    const env = {
+      STARKEEP_DIR: dataDir,
+      STARKEEP_ENV_DIR: envDir,
+      HOME: await tempFolder("home"),
+      STARKEEP_PORT: String(server.port),
+    };
 
-      // The guard: answered "n", the script deletes nothing, and its plan names
-      // the test's folder rather than the dotfile's.
-      const dry = await runScript(env, [], "n\n");
-      expect(dry.output).not.toContain(decoy);
-      if (dry.output.includes("This will permanently delete:")) {
-        expect(dry.output).toContain(join(dataDir, "data.db"));
-      }
-      expect(existsSync(join(dataDir, "data.db"))).toBe(true);
+    // The guard: answered "n", the script deletes nothing, and its plan names
+    // the test's folder rather than the dotfile's.
+    const dry = await runScript(env, [], "n\n");
+    expect(dry.output).not.toContain(decoy);
+    if (dry.output.includes("This will permanently delete:")) {
+      expect(dry.output).toContain(join(dataDir, "data.db"));
+    }
+    expect(existsSync(join(dataDir, "data.db"))).toBe(true);
 
-      const run = await runScript(env, ["--yes"]);
+    const run = await runScript(env, ["--yes"]);
 
-      expect.soft(run.code, run.output).not.toBe(0);
-      expect.soft(run.output).toMatch(/stop the data server/i);
-      expect.soft(existsSync(join(dataDir, "data.db")), "data.db").toBe(true);
-      expect.soft(existsSync(join(dataDir, "objects")), "objects").toBe(true);
-      expect.soft(existsSync(join(dataDir, "watches.json")), "watches.json").toBe(true);
+    expect.soft(run.code, run.output).not.toBe(0);
+    expect.soft(run.output).toMatch(/stop the data server/i);
+    expect.soft(existsSync(join(dataDir, "data.db")), "data.db").toBe(true);
+    expect.soft(existsSync(join(dataDir, "objects")), "objects").toBe(true);
+    expect.soft(existsSync(join(dataDir, "watches.json")), "watches.json").toBe(true);
 
-      // The library after the server's next start holds the same file.
-      await server.stopKeepData();
-      const restarted = await startLocalDataServer({ starkeepDir: dataDir });
-      try {
-        const again = await builtinAppCreds(restarted, "starkeep-drive");
-        expect.soft((await listRecords(again)).map((r) => r.original_filename)).toContain("a.jpg");
-      } finally {
-        await restarted.stop();
-        await rm(dataDir, { recursive: true, force: true });
-        server = undefined;
-      }
-    },
-  );
+    // The library after the server's next start holds the same file.
+    await server.stopKeepData();
+    const restarted = await startLocalDataServer({ starkeepDir: dataDir });
+    try {
+      const again = await builtinAppCreds(restarted, "starkeep-drive");
+      expect.soft((await listRecords(again)).map((r) => r.original_filename)).toContain("a.jpg");
+    } finally {
+      await restarted.stop();
+      await rm(dataDir, { recursive: true, force: true });
+      server = undefined;
+    }
+  });
 });
