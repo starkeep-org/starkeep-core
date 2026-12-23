@@ -233,8 +233,7 @@ export async function runAppInstallDdl(
       // present row needs the revoke first, and the revoke errors on an absent
       // one. DSQL rejects the pair inside one transaction (0A000). In the gap
       // between them a live session sees one retryable 40001/OC001 and new
-      // connections see FATAL 28000. A rebind of a real app mapping took effect
-      // in 0.8s when measured on 2026-09-19.
+      // connections see FATAL 28000.
       const appRoleArn = `arn:aws:iam::${opts.accountId}:role/${opts.stackPrefix}-app-${appId}-role`;
       const existingMapping = await sql<{ exists: boolean }>`
       SELECT EXISTS (
@@ -275,8 +274,8 @@ export async function runAppInstallDdl(
       }
 
       // Per-category metadata table grants. access_grants stays extension-keyed
-      // (below); the metadata tables and the IAM ceiling are category-granular
-      // (D3). `other` has no metadata table.
+      // (below); the metadata tables and the IAM ceiling are category-granular.
+      // `other` has no metadata table.
       const categoryGrants = categoriesFromGrants(grants, fileAccessAll);
       for (const cg of categoryGrants) {
         const metaTable = pgMetadataTableName(cg.category);
@@ -566,8 +565,8 @@ export async function runAppUninstallDdl(
 ): Promise<void> {
   const pgRole = appPgRole(opts.stackPrefix, appId);
   // Idempotent throughout (REVOKE, DELETE, upsert, probe-then-act), so a
-  // transient DSQL drop mid-DDL replays cleanly on a fresh connection. This is
-  // the path that flaked in the Tier-3 e2e with a raw `read ETIMEDOUT`.
+  // transient DSQL drop mid-DDL, such as a raw `read ETIMEDOUT`, replays
+  // cleanly on a fresh connection.
   await retryOnTransientDbError(`uninstall DDL ${appId}`, async () => {
     const db = await makeDb(opts);
     try {

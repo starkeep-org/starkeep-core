@@ -660,8 +660,8 @@ export async function deleteAppRoleWithPolicies(
 }
 
 /**
- * A role that does not exist counts as deleted: an app installed before the
- * role split has no exec role, and a failed install may have made neither role.
+ * A role that does not exist counts as deleted: an app that an older version
+ * installed may have no exec role, and a failed install may have made neither.
  */
 async function deleteRoleWithPolicies(
   managerCreds: AwsCredentials,

@@ -187,8 +187,8 @@ export async function listCloudApps(
  * (STA-487).
  *
  * An app with no row keeps install steps only from an install that failed. Its
- * uninstall steps count only while one is not done, because uninstalls from
- * before 2026-11-15 left their finished steps behind.
+ * uninstall steps count only while one is not done, because the ledger can
+ * still hold the finished steps of a completed uninstall.
  */
 export async function hasUnfinishedCloudSteps(pool: pg.Pool, appId: string): Promise<boolean> {
   const query = compiler
