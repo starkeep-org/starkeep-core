@@ -2,7 +2,7 @@
  * Pulumi reads its state from S3 with no retry, so the installer waits until
  * IAM lets the install's session read an object there (STA-481). The S3
  * stand-in refuses `GetObject` a number of times while it already allows the
- * list and the bucket setting, as a tier-3 run met it.
+ * list and the bucket setting.
  *
  * Fake timers run the retry's backoff without real delay.
  */
