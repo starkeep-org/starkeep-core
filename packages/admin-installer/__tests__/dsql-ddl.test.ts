@@ -238,21 +238,14 @@ describe("install DDL for the photos manifest", () => {
     expect(stmts().some((t) => t.startsWith("CREATE ROLE"))).toBe(false);
   });
 
-  // A mapping row proves only that some principal once held this ARN. Deleting
-  // and recreating the app's IAM role keeps the ARN and changes the principal
-  // id, so a skipped grant leaves the app unable to reach its own tables.
-  it("rebinds the IAM mapping when the probe reports a row already present", async () => {
+  // A new binding cuts a working app off for seconds, and an update runs this
+  // DDL while members use the app. `ensureAppSignIn` binds again when the
+  // mapping turns out to hold a deleted role.
+  it("leaves an existing IAM mapping alone (APP-LIFE-513)", async () => {
     state.pgRoleExists = true;
     state.iamMappingExists = true;
     await installPhotos();
-    const s = stmts();
-    const arn = "arn:aws:iam::111122223333:role/starkeep-app-photos-role";
-    const revokeIdx = s.indexOf(`AWS IAM REVOKE "starkeep_app_photos" FROM '${arn}'`);
-    const grantIdx = s.indexOf(`AWS IAM GRANT "starkeep_app_photos" TO '${arn}'`);
-    expect(revokeIdx).toBeGreaterThanOrEqual(0);
-    expect(grantIdx).toBeGreaterThan(revokeIdx);
-    expect(s.some((t) => t.startsWith("DROP ROLE"))).toBe(false);
-    expect(s.some((t) => t.includes("DROP SCHEMA"))).toBe(false);
+    expect(stmts().filter((t) => t.startsWith("AWS IAM"))).toEqual([]);
   });
 
   // A default privilege or a right on every table would reach other apps'

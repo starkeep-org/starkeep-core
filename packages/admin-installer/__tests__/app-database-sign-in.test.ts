@@ -186,6 +186,16 @@ describe("the wait for an app's sign-in to the cloud database (STA-337)", () => 
     expect(grants.length).toBeLessThanOrEqual(Math.floor(seconds / 60) + 1);
   });
 
+  it("checks a binding that it made at the end of the wait, too", async () => {
+    cloud.mapped = "deleted";
+    // About 230 seconds in which AWS does not know the role's session yet.
+    cloud.refusals = Array.from({ length: 26 }, () =>
+      Object.assign(new Error("unable to accept connection, access denied"), { code: "08006" }),
+    );
+    expect((await signIn("new")).outcome).toBe("signed in");
+    expect(bindings()).toHaveLength(2);
+  });
+
   it("fails with a clear sentence within five minutes when the database never takes the role", async () => {
     cloud.mapped = "deleted";
     cloud.binds = "deleted";
