@@ -1167,6 +1167,27 @@ describe("reset-local --apply", () => {
     }
   });
 
+  it("says why the reset deleted nothing when the data server cannot start again (LDS-181)", async () => {
+    const port = Number(process.env.STARKEEP_PORT);
+    const log = join(dataDir, "pids", "local-data-server.log");
+    expect(portOf("data-server")).toBe(port);
+    const viewer = await otherCheckoutServer(port + 5, join(dataDir, "data.db"));
+    try {
+      // The start cannot open its log. The running server keeps the old file.
+      rmSync(log);
+      mkdirSync(log);
+      const run = starkeep(["reset-local", "--apply"]);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain("Could not start data-server:");
+      expect(run.err).toContain("Deleted nothing.");
+      expect(run.err).toContain(`in use by pid ${viewer.pid} (`);
+    } finally {
+      viewer.kill();
+      rmSync(log, { recursive: true });
+    }
+    expect(starkeep(["start", "data-server"]).code).toBe(0);
+  });
+
   it("resets the library while a server that does not use it holds the port (LDS-176)", async () => {
     expect(starkeep(["stop", "data-server"]).code).toBe(0);
     expect(existsSync(join(dataDir, "data.db"))).toBe(true);
