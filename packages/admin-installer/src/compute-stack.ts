@@ -18,6 +18,7 @@ import {
   S3Client,
   ListObjectsV2Command,
   GetBucketAccelerateConfigurationCommand,
+  GetObjectCommand,
 } from "@aws-sdk/client-s3";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -203,8 +204,9 @@ async function getPulumiPassphrase(ctx: PulumiCredsContext): Promise<string> {
 
 /**
  * Pre-flight check that the freshly-attached temp-install policy is in
- * effect for `s3:ListBucket` on the Pulumi state bucket before we hand
- * control to the Pulumi CLI.
+ * effect on the Pulumi state bucket, for the list of the bucket, the read of
+ * an object and the read of a bucket setting, before we hand control to the
+ * Pulumi CLI.
  *
  * Why: Pulumi's very first action against the S3 state backend (e.g.
  * `pulumi stack select` reading `.pulumi/meta.yaml`) is a ListBucket.
@@ -240,16 +242,43 @@ async function probePulumiStateBucket(opts: {
   // 15–35s, and the reverse (SSM still denying at 256s while S3 went live at
   // 246s) on an uninstall. Budget ~415s (45 attempts) here so we wait through
   // the slow case for either side without aborting.
-  await retryOnAccessDenied(
+  const existingKey = await retryOnAccessDenied(
     `s3:ListBucket ${opts.pulumiStateBucket}`,
     async () => {
-      await s3.send(
+      const listed = await s3.send(
         new ListObjectsV2Command({
           Bucket: opts.pulumiStateBucket,
           Prefix: ".pulumi/",
           MaxKeys: 1,
         }),
       );
+      return listed.Contents?.[0]?.Key;
+    },
+    { maxAttempts: 45, maxDelayMs: 10_000 },
+  );
+
+  // Also probe s3:GetObject, which `pulumi stack export` needs and does not
+  // retry: S3 has refused it with 403 after the list already worked (STA-481).
+  // The probe reads an object the list just named, not the app's own state
+  // file, because an app's first install has no state file and only an object
+  // that exists shows for certain that the read is allowed. A bucket with no
+  // state at all has none to name, and there S3 answers "missing" instead of
+  // "denied" once the right is in effect.
+  await retryOnAccessDenied(
+    `s3:GetObject ${opts.pulumiStateBucket}`,
+    async () => {
+      try {
+        const object = await s3.send(
+          new GetObjectCommand({
+            Bucket: opts.pulumiStateBucket,
+            Key: existingKey ?? ".pulumi/meta.yaml",
+          }),
+        );
+        // An unread body would hold its connection open.
+        await object.Body?.transformToByteArray();
+      } catch (err) {
+        if ((err as { name?: string }).name !== "NoSuchKey") throw err;
+      }
     },
     { maxAttempts: 45, maxDelayMs: 10_000 },
   );
