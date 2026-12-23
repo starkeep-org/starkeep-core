@@ -63,6 +63,15 @@ describe("the source around the admission", () => {
     expect(matchesIn("made.ts", made, isCast)).toHaveLength(6);
   });
 
+  it("edits no scope with Object.assign, whose result the compiler takes for a scope", () => {
+    const isAssign = (node: ts.Node, source: ts.SourceFile): boolean =>
+      ts.isCallExpression(node) && node.expression.getText(source) === "Object.assign";
+    // The headers of one answer.
+    expect(filesWith(isAssign)).toEqual(["api-handler.ts"]);
+    const made = 'sign(key, Object.assign({}, scope, { appId: "drive" }), token);';
+    expect(matchesIn("made.ts", made, isAssign)).toHaveLength(1);
+  });
+
   it("takes a library from a stored key for the S3 event only", () => {
     const takes = filesWith(
       (node, source) =>
