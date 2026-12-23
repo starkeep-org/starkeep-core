@@ -18,9 +18,9 @@
  * `deleted` is what makes a Trash view and an app's delete feed possible, and
  * both are the same query: `deleted=only&updated_after=<hlc>` returns every
  * record tombstoned since an app last looked, over the path every other read
- * already takes. The answer is complete as long as the app reconciles at least
- * once per the library's configured retention window, because the reaper trims
- * nothing inside it.
+ * already takes. Neither reading is complete for an app that remembers one
+ * instant: a slow device's changes arrive below it. `changes.ts` answers that
+ * question.
  *   - **Post-page hydration** — `include`, `labelApps` and `variant` — runs
  *     over the page after it is cut and filters nothing.
  *
@@ -69,8 +69,18 @@ export interface RecordVariantRequest {
   readonly label: { readonly appId: string; readonly key: string };
 }
 
+/** What a server adds to each record of a page. */
+export interface RecordHydration {
+  readonly includeMetadata: boolean;
+  readonly includeLabels: boolean;
+  readonly labelApps: string | undefined;
+  readonly variant: RecordVariantRequest | null;
+  /** `include=stand-in-urls`: a URL on every size summary entry readable now. */
+  readonly includeStandInUrls: boolean;
+}
+
 /** Everything `GET /data/records` needs, decided once. */
-export interface RecordQueryPlan {
+export interface RecordQueryPlan extends RecordHydration {
   readonly mode: "rows" | "aggregate";
   /**
    * The page, for `DatabaseAdapter.query`. Rows mode only.
@@ -105,18 +115,12 @@ export interface RecordQueryPlan {
    * the route has already answered before reaching this.
    */
   readonly labelPath: LabelFindPlan | null;
-  readonly includeMetadata: boolean;
-  readonly includeLabels: boolean;
-  readonly labelApps: string | undefined;
-  readonly variant: RecordVariantRequest | null;
   /**
    * `include=stand-ins`: the uncollapsed view, where each stand-in is its own
    * row. Off by default — a listing shows one item per original, and the
    * original carries a summary of its sizes instead.
    */
   readonly includeStandIns: boolean;
-  /** `include=stand-in-urls`: a URL on every size summary entry readable now. */
-  readonly includeStandInUrls: boolean;
   /**
    * `?deleted=`: which side of the tombstone to read. `exclude` by default, so
    * no caller that never sent it sees a change.
@@ -208,7 +212,7 @@ function softDeletedScope(raw: string | undefined): SoftDeletedScope {
 }
 
 /** Read a `<appId>/<key>` label reference, or reject it by name. */
-function labelRef(parameter: string, raw: string): { appId: string; key: string } {
+export function labelRef(parameter: string, raw: string): { appId: string; key: string } {
   const slash = raw.indexOf("/");
   if (slash <= 0 || slash === raw.length - 1) {
     throw new ApiError(`${parameter} must be of the form "<appId>/<key>" (got "${raw}")`, 400);
@@ -439,7 +443,7 @@ function assertNamedTypesReadable(where: readonly WhereClause[], grants: AccessG
  * the page it gets back carries `hasMore` and a cursor, so nothing is lost —
  * the caller pages once more.
  */
-function boundedLimit(raw: string | undefined, fallback: number): number {
+export function boundedLimit(raw: string | undefined, fallback: number): number {
   if (raw === undefined || raw.trim() === "") return fallback;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 1) {

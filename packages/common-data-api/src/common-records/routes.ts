@@ -6,6 +6,7 @@
  *
  * - `GET data/records`, `GET data/records/:id`,
  *   `GET data/records/:id/metadata/:typeId` and `GET data/labels`
+ * - `POST data/records/changes`, every change since a value a server handed out
  * - `POST data/records/:id/metadata` and `DELETE data/records/:id`
  * - `POST data/labels`, `data/labels/values` and `data/labels/retract`
  *
@@ -52,8 +53,10 @@ import { ApiError } from "../errors.js";
 import {
   assertRecordParams,
   planRecordQuery,
+  type RecordHydration,
   type RecordQueryPlan,
 } from "../query/records-plan.js";
+import { planChanges, readChanges } from "../query/changes.js";
 import { planLabelQuery } from "../query/common-data-plan.js";
 import { applyRecordDelete, planRecordDelete } from "../stand-ins/delete.js";
 import { renderStandInSummary } from "../stand-ins/read.js";
@@ -187,6 +190,9 @@ export async function answerCommonRecordRoute(
   const params = new URLSearchParams(req.search);
 
   if (path === "data/records" && method === "GET") return listRecords(ctx, params);
+  if (path === "data/records/changes" && method === "POST") {
+    return listChanges(ctx, await req.readBody());
+  }
   if (path === "data/labels" && method === "GET") {
     try {
       const plan = planLabelQuery(ctx.grants(), params);
@@ -274,11 +280,6 @@ async function listRecords(
 
   if (plan.empty) return ok({ records: [], hasMore: false, nextCursor: null });
 
-  const includeMetadata = plan.includeMetadata;
-  const includeLabels = plan.includeLabels;
-  const labelApps = plan.labelApps ?? null;
-  const variantLabel = plan.variant?.label;
-
   // Two ways to select a page. The reverse-label query is its own access
   // path, over its own table and in its own order; everything after this
   // point (hydration, rendering) is shared.
@@ -331,6 +332,39 @@ async function listRecords(
     pageHasMore = result.hasMore;
     pageCursor = result.nextCursor;
   }
+
+  return ok({
+    records: await renderRecords(ctx, readable, plan),
+    hasMore: pageHasMore,
+    nextCursor: pageCursor,
+  });
+}
+
+// POST data/records/changes — see `query/changes.ts`.
+async function listChanges(
+  ctx: CommonRecordRouteContext,
+  body: string,
+): Promise<CommonRecordAnswer> {
+  let plan;
+  try {
+    plan = planChanges(ctx.grants(), body);
+  } catch (err) {
+    return caught(err);
+  }
+  const answer = await readChanges(ctx.database, plan);
+  return ok({ ...answer, records: await renderRecords(ctx, answer.records, plan) });
+}
+
+/** One page of records as this node sends them, with what `plan` adds to each. */
+async function renderRecords(
+  ctx: CommonRecordRouteContext,
+  readable: readonly DataRecord[],
+  plan: RecordHydration,
+) {
+  const db = ctx.database;
+  const { includeMetadata, includeLabels } = plan;
+  const labelApps = plan.labelApps ?? null;
+  const variantLabel = plan.variant?.label;
 
   // When enrichment is requested, batch-read per-category metadata for the
   // page (one call per represented category) and index it by record id.
@@ -446,7 +480,7 @@ async function listRecords(
     placementOf(ctx.files),
   );
 
-  const records = await Promise.all(
+  return Promise.all(
     readable.map(async (r) => ({
       id: r.id,
       kind: r.kind,
@@ -472,9 +506,7 @@ async function listRecords(
       canonical_threshold: r.canonicalThreshold,
       self_canonical: r.selfCanonical,
       // Null on a live record, which is every record this route answers
-      // without `?deleted=`. A Trash view reads it, and so does an app's delete
-      // feed: `deleted=only&updated_after=<hlc>` is the whole mechanism, over
-      // the path every other read already takes.
+      // without `?deleted=`. A Trash view reads it.
       deleted_at: r.deletedAt ? new Date(r.deletedAt.wallTime).toISOString() : null,
       availability: availabilityByRecord.get(r.id) ?? { state: "instant" },
       path: r.objectStorageKey ? await ctx.files.resolvePath(r.objectStorageKey) : null,
@@ -525,8 +557,6 @@ async function listRecords(
         : {}),
     })),
   );
-
-  return ok({ records, hasMore: pageHasMore, nextCursor: pageCursor });
 }
 
 /** Where a record's bytes sit, as this node answers for a size summary. */

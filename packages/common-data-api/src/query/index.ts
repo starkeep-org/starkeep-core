@@ -24,6 +24,7 @@ export {
   planRecordQuery,
   assertRecordParams,
   type ParamSource,
+  type RecordHydration,
   type RecordQueryPlan,
   type RecordVariantRequest,
 } from "./records-plan.js";
@@ -67,3 +68,4 @@ export {
   isWhereClause,
   literalWhere,
 } from "./types.js";
+export { planChanges, readChanges, type ChangesAnswer, type ChangesPlan } from "./changes.js";
