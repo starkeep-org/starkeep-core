@@ -115,7 +115,10 @@ export async function decide(
   openClient: OpenPlatformClient,
   options: AccountAppCheckOptions = {},
 ): Promise<Decision> {
-  if (caller.commonData === false) return { ok: false, reason: "no-common-data" };
+  // Only the two known answers pass, so a missing answer is a refusal.
+  if (caller.commonData !== true && caller.commonData !== "unchecked") {
+    return { ok: false, reason: "no-common-data" };
+  }
   // Cognito issues only UUIDs, so a person's ID never fails this. The check
   // keeps an ID that could name another path out of file keys.
   if (!USER_SEGMENT_PATTERN.test(caller.personId)) {

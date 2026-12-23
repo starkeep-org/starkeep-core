@@ -210,6 +210,18 @@ describe("common data", () => {
     expect(holdsCommonData(groups)).toBe(holds);
   });
 
+  // A value that no type allows, such as a field that a stand-in or an old
+  // cache entry lacks.
+  it.each([undefined, null, "", "Unchecked", 1])("counts %j as no", async (commonData) => {
+    const odd = caller({ commonData: commonData as unknown as boolean });
+    expect(await admit(odd, open)).toEqual({
+      ok: false,
+      reason: "no-common-data",
+      ...NO_COMMON_DATA,
+    });
+    expect(db.log).toEqual([]);
+  });
+
   it("is a question of its own for a page that names no app", () => {
     expect(refuseWithoutCommonData(true)).toBeNull();
     expect(refuseWithoutCommonData(false)).toEqual(NO_COMMON_DATA);
