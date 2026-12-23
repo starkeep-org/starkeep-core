@@ -1864,7 +1864,8 @@ Five things about this route specifically:
 4. **`created_at` and `updated_at` are serialized HLCs.** You can order by them
    and read them back; you cannot filter on them, because a sync-internal clock
    is not a promise the platform makes. `updated_after=<iso>` is the supported
-   question, and the server converts the instant into the bound. These columns
+   question about time, and the server converts the instant into the bound. To
+   keep a list up to date, use §9c instead. These columns
    say when Starkeep made and changed the record. The source file's own dates
    sit in `original_created_at` and `original_updated_at`, as ISO 8601 text
    that you can filter and order on. Only the folder watcher fills them, and
@@ -1882,17 +1883,51 @@ reason rule 2 of §9a gives. Naming a parameter this route does not have is a
 read named parameters as filters, so silently ignoring an unrecognized one would
 answer the whole library to a caller that asked for one record's children.
 
-### 9c. Finding out what was deleted
+### 9c. Finding out what changed or was deleted
 
-The platform announces nothing to your app. When a record is deleted — by your
-app, by another app, or by the person in Drive — your app learns about it by
-asking, and the question is one more parameter on the route you already use.
+The platform announces nothing to your app. When a record changes or is
+deleted — by your app, by another app, or by the person in Drive — your app
+learns about it by asking. To keep a list up to date, ask for every change since
+a value that the data server gave you:
 
 ```
-# Every record deleted since your app last reconciled.
+POST /data/records/changes
+{ "since": "<value>", "limit": 100 }
+
+{ "records": [...], "deleted": ["<id>", ...], "hasMore": false, "next": "<value>" }
+```
+
+1. **Take a value first.** Ask with `"since": null`. The answer holds no
+   records, and `next` means "now". Read your list after that, so a change
+   between the two requests arrives with your first check.
+2. **Ask with the last `next`.** `records` holds the new, changed and restored
+   records, and `deleted` holds the ids of the deleted ones. Apply both, then
+   keep the new `next`. Repeat at once while `hasMore` is true.
+3. **On a 400, start again** with `"since": null` and read your list again. The
+   server refuses a value that it cannot continue from, such as one from before
+   your app's access changed.
+
+Never read, build or compare the value. It grows with the number of devices that
+ever wrote, so send it in a request's body and never in an address. An answer can
+repeat a record, so apply each one by its id.
+
+`limit` goes up to 500. `include` takes a list of `"metadata"`, `"labels"` and
+`"stand-in-urls"`, and `notLabel` takes `"<appId>/<key>"`; both mean what they
+mean in §9b. The answer leaves out stand-ins, as the listing does. A label write
+does not change a record, so it brings no record into the answer.
+
+`updated_after` cannot keep a list up to date. A record keeps the change time of
+the device that changed it, and a device can send its changes hours later. Such a
+change lies before the newest one your app has seen, so `updated_after` skips it.
+Use `updated_after` for a question about time, such as "what changed this week".
+
+To show deleted records, ask the listing for them:
+
+```
+# The records deleted after a given time.
 GET /data/records
   ?deleted=only
-  &updated_after=<the instant you last reconciled>
+  &updated_after=<iso>
   &limit=100
 
 # The library, and the tombstones, together.
@@ -1906,20 +1941,17 @@ GET /data/trash
 names it answers live records exactly as it always did. `only` answers
 tombstones, and `include` answers both — which is what you need in order to tell
 "no such record" from "deliberately deleted". A misspelled value is a 400 rather
-than a silent `exclude`, because a reconciliation that asked for tombstones and
-received the live library would look like a library with nothing deleted.
+than a silent `exclude`, because a caller that asked for tombstones and received
+the live library would see a library with nothing deleted.
 
 A tombstone is an ordinary record whose `deleted_at` carries the moment of
 deletion and whose `updated_at` carries the same clock reading, so
-`updated_after` works over it like any other row and no second feed exists to
-fall out of step with this one.
+`updated_after` works over it like any other row.
 
-**The guarantee, and its limit.** Deleted records are reaped after the library's
+**The retention window.** Deleted records are reaped after the library's
 retention window: the record row stays, and its files, its metadata row and its
-labels are removed. So the feed is complete for an app that reconciles **at
-least once per that window**, and an app that falls further behind must do a full
-reconcile against the live set instead — list what the library holds, and treat
-everything of yours that is not in it as gone.
+labels are removed. An app that asks **at least once per that window** hears of
+each deletion while a restore is still exact.
 
 The window is a setting rather than a constant. `GET /data/trash` answers
 `retention_days` on both data servers, so a cloud-only app and a phone app read
@@ -1947,7 +1979,8 @@ a cost and time estimate and does nothing. With it, the thaw starts.
 **Your own housekeeping is yours.** The platform deletes the common record and
 everything the platform owns about it. A row in your app's own table keyed by
 `record_id` is yours to remove, in the same route that deletes the record if your
-app is doing the deleting, and from this feed if another app or the person did.
+app is doing the deleting, and from the changes answer if another app or the
+person did.
 
 ## 10. Who authenticates the end user in your app
 
