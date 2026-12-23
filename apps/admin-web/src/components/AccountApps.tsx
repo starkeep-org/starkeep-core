@@ -18,7 +18,16 @@ export type AppChoice = "all" | readonly string[];
 export interface CloudAppName {
   readonly id: string;
   readonly name: string;
+  /** Whether the app reads or writes files of common data. */
+  readonly usesCommonData: boolean;
 }
+
+/**
+ * What `choice` allows. An account without common data may use ticked apps
+ * alone, so "All apps" allows it none.
+ */
+const effectiveApps = (choice: AppChoice, commonData: boolean): AppChoice =>
+  choice === "all" && !commonData ? [] : choice;
 
 /**
  * `choice` without the apps that are no longer installed, which the checklist
@@ -28,48 +37,59 @@ export function installedChoice(choice: AppChoice, apps: readonly CloudAppName[]
   return choice === "all" ? choice : choice.filter((id) => apps.some((app) => app.id === id));
 }
 
-/** "All apps", "1 app" or "3 apps", and `none` for an empty list. */
+/** "All apps", "1 app" or "3 apps", and `none` for no app. */
 export function appsLabel(
   choice: AppChoice,
   apps: readonly CloudAppName[],
+  commonData: boolean,
   none: string = "No apps",
 ): string {
-  const shown = installedChoice(choice, apps);
+  const shown = installedChoice(effectiveApps(choice, commonData), apps);
   if (shown === "all") return "All apps";
   if (shown.length === 0) return none;
   return shown.length === 1 ? "1 app" : `${shown.length} apps`;
 }
 
+/**
+ * "All apps" above the apps. Without common data the apps stand alone, and a
+ * note marks each one that uses common data.
+ */
 export function AppChecklist({
   apps,
-  choice,
+  choice: stored,
+  commonData,
   onChange,
   disabled,
 }: {
   apps: readonly CloudAppName[];
   choice: AppChoice;
+  /** Whether the account has common data. */
+  commonData: boolean;
   onChange: (choice: AppChoice) => void;
   disabled: boolean;
 }) {
+  const choice = effectiveApps(stored, commonData);
   const all = choice === "all";
   return (
     <div className="flex max-h-72 flex-col gap-2 overflow-y-auto text-sm">
-      <label className="flex items-center gap-2 font-medium">
-        <input
-          type="checkbox"
-          checked={all}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.checked ? "all" : [])}
-        />
-        All apps
-      </label>
+      {commonData && (
+        <label className="flex items-center gap-2 font-medium">
+          <input
+            type="checkbox"
+            checked={all}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.checked ? "all" : [])}
+          />
+          All apps
+        </label>
+      )}
       {apps.length === 0 ? (
         <p className="text-muted-foreground">No cloud apps</p>
       ) : (
         apps.map((app) => (
           <label
             key={app.id}
-            className={`flex items-center gap-2 pl-5 ${all ? "text-muted-foreground" : ""}`}
+            className={`flex items-center gap-2 ${commonData ? "pl-5" : ""} ${all ? "text-muted-foreground" : ""}`}
           >
             <input
               type="checkbox"
@@ -86,6 +106,9 @@ export function AppChecklist({
               }
             />
             {app.name}
+            {!commonData && app.usesCommonData && (
+              <span className="text-xs text-muted-foreground">Uses common data</span>
+            )}
           </label>
         ))
       )}
@@ -98,12 +121,15 @@ export function EditAppsDialog({
   account,
   apps,
   initial,
+  commonData,
   onSave,
   onClose,
 }: {
   account: string;
   apps: readonly CloudAppName[];
   initial: AppChoice;
+  /** Whether the account has common data. */
+  commonData: boolean;
   onSave: (choice: AppChoice) => Promise<string | null>;
   onClose: () => void;
 }) {
@@ -125,7 +151,13 @@ export function EditAppsDialog({
         <DialogHeader>
           <DialogTitle className="pr-8 break-words">Apps for {account}</DialogTitle>
         </DialogHeader>
-        <AppChecklist apps={apps} choice={choice} onChange={setChoice} disabled={saving} />
+        <AppChecklist
+          apps={apps}
+          choice={choice}
+          commonData={commonData}
+          onChange={setChoice}
+          disabled={saving}
+        />
         {error && (
           <p className="text-sm text-destructive" role="alert">
             {error}

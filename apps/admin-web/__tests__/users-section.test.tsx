@@ -23,9 +23,12 @@ interface Call {
 }
 
 let calls: Call[];
+/** The accounts as the cloud stores them. */
 let users: Array<Record<string, unknown>>;
+/** The accounts as the routes answer them: "all" allows no app without common data. */
+const answered = () => users.map((u) => (u.apps === "all" && !u.data ? { ...u, apps: [] } : u));
 /** The apps the cloud has installed, or null while its database does not answer. */
-let cloudApps: Array<{ id: string; name: string }> | null;
+let cloudApps: Array<{ id: string; name: string; usesCommonData: boolean }> | null;
 /** What the route of this path answers instead of doing its work. */
 let refusal: { url: string; status: number; error: string } | null;
 
@@ -33,9 +36,9 @@ beforeEach(() => {
   calls = [];
   refusal = null;
   cloudApps = [
-    { id: "photos", name: "Photos" },
-    { id: "planner", name: "Planner" },
-    { id: "probe", name: "Probe" },
+    { id: "photos", name: "Photos", usesCommonData: true },
+    { id: "planner", name: "Planner", usesCommonData: false },
+    { id: "probe", name: "Probe", usesCommonData: false },
   ];
   users = [
     {
@@ -90,15 +93,19 @@ beforeEach(() => {
         users = users.map((u) => (u.username === body.username ? { ...u, apps: body.apps } : u));
       }
       if (url === "/api/users/password") {
-        return Response.json({ users, cloudApps, temporaryPassword: "Temp2345abcdWXYZ" });
+        return Response.json({
+          users: answered(),
+          cloudApps,
+          temporaryPassword: "Temp2345abcdWXYZ",
+        });
       }
       if (url === "/api/users/enabled") {
         users = users.map((u) =>
           u.username === body.username ? { ...u, enabled: body.enabled } : u,
         );
-        return Response.json({ users, cloudApps });
+        return Response.json({ users: answered(), cloudApps });
       }
-      return Response.json({ users, cloudApps });
+      return Response.json({ users: answered(), cloudApps });
     }),
   );
 });
@@ -352,6 +359,65 @@ describe("an account's apps", () => {
     expect(screen.queryByRole("group", { name: "New user's apps" })).toBeNull();
   });
 
+  it("[ACCESS-521] are ticked one by one for a new account without common data", async () => {
+    const user = await open();
+    await user.type(screen.getByLabelText("New user's email"), "kim@example.com");
+    await screen.findByRole("button", { name: "Apps: All apps" });
+    const roles = within(screen.getByRole("group", { name: "New user's roles" }));
+    await user.click(roles.getByLabelText("Common data"));
+    await user.click(screen.getByRole("button", { name: "Apps: none" }));
+    const checklist = within(screen.getByRole("group", { name: "New user's apps" }));
+    expect(boxes(checklist)).toEqual(["PhotosUses common data", "Planner", "Probe"]);
+    await user.click(checklist.getByLabelText("Planner"));
+    expect(screen.getByRole("button", { name: "Apps: 1 app" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Add user" }));
+    expect(await screen.findByText(/Created kim@example.com/)).toBeTruthy();
+    expect(calls.find((c) => c.url === "/api/users")!.body).toEqual({
+      email: "kim@example.com",
+      admin: false,
+      data: false,
+      apps: ["planner"],
+    });
+    const row = await rowOf("kim@example.com");
+    expect(row.getByText("1 app")).toBeTruthy();
+    expect(
+      (row.getByLabelText("kim@example.com has common data") as HTMLInputElement).checked,
+    ).toBe(false);
+  });
+
+  it("stay every app in the add form when the operator clears and ticks common data", async () => {
+    const user = await open();
+    await screen.findByRole("button", { name: "Apps: All apps" });
+    const roles = within(screen.getByRole("group", { name: "New user's roles" }));
+    await user.click(roles.getByLabelText("Common data"));
+    expect(screen.getByRole("button", { name: "Apps: none" })).toBeTruthy();
+    await user.click(roles.getByLabelText("Common data"));
+    expect(screen.getByRole("button", { name: "Apps: All apps" })).toBeTruthy();
+  });
+
+  it("[ACCESS-524] name the ones that use common data for an account without it", async () => {
+    users = users.map((u) => (u.username === "sub-sam" ? { ...u, data: false, apps: [] } : u));
+    const { user, dialog } = await editApps("sam@example.com");
+    expect(boxes(dialog)).toEqual(["PhotosUses common data", "Planner", "Probe"]);
+    await user.click(dialog.getByLabelText(/Photos/));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Updated sam@example.com.")).toBeTruthy();
+    expect(saved()).toEqual([{ username: "sub-sam", apps: ["photos"] }]);
+    expect((await rowOf("sam@example.com")).getByText("1 app")).toBeTruthy();
+  });
+
+  it("[ACCESS-528] go with common data and come back with it", async () => {
+    const user = await open();
+    const row = await rowOf("admin@example.com");
+    const box = () => row.getByLabelText("admin@example.com has common data");
+    expect(row.getByText("All apps")).toBeTruthy();
+    await user.click(box());
+    expect(await row.findByText("No apps")).toBeTruthy();
+    await user.click(box());
+    expect(await row.findByText("All apps")).toBeTruthy();
+    expect(saved()).toEqual([]);
+  });
+
   it("show the account that a half-failed creation left", async () => {
     const user = await open();
     await rowOf("sam@example.com");
@@ -363,7 +429,7 @@ describe("an account's apps", () => {
       { ...users[1], username: "sub-kim", email: "kim@example.com", data: false, apps: "all" },
     ];
     await user.click(screen.getByRole("button", { name: "Add user" }));
-    expect((await rowOf("kim@example.com")).getByText("All apps")).toBeTruthy();
+    expect((await rowOf("kim@example.com")).getByText("No apps")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe(error);
   });
 

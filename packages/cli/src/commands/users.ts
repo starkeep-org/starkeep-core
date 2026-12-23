@@ -97,7 +97,7 @@ function oneAccount(args: ParsedArgs, verb: string): string {
   return args.positionals[0]!;
 }
 
-/** The groups `--admin` and `--data` name. */
+/** The groups `--admin` and `--data` name, at least one. */
 function groupsOf(args: ParsedArgs, verb: string): Group[] {
   const groups: Group[] = [
     ...(flag(args, "admin") ? [ADMINS_GROUP as Group] : []),
@@ -186,25 +186,27 @@ export const userListCommand: Command = {
 
 export const userAddCommand: Command = {
   name: "user add",
-  summary: "Invite a person, in the groups you name",
-  usage: "<email> (--admin | --data)... [--apps <id>,...]",
+  summary: "Invite a person, with the groups and the apps you name",
+  usage: "<email> (--admin | --data | --apps <id>,...)...",
   lane: "admin",
   flags: {
     ...GROUP_FLAGS,
     apps: {
       type: "string",
-      description: "The cloud apps the account may use, by ID. Every app when left out.",
+      description:
+        "The cloud apps the account may use, by ID. Left out, --data gives every app, and an account without --data gets none.",
     },
   },
   details:
     "Cognito emails the person a temporary password, which they replace at their first\n" +
     "sign-in. --data gives the account a library that syncs; --admin gives it cloud\n" +
-    "operator rights. An account needs one of them, and may have both.",
+    "operator rights. An account with --apps alone uses these apps and has no common data.",
   async run(io, args) {
     const email = oneAccount(args, "add").trim();
-    // An account in no group can neither sync nor manage the cloud.
-    groupsOf(args, "add");
     const only = stringFlag(args, "apps");
+    if (!flag(args, "admin") && !flag(args, "data") && only === undefined) {
+      throw usageError("Name what the account may use: --admin, --data or --apps <id>,...");
+    }
     const apps = only === undefined ? "all" : appIds(only, "apps");
     await acting(async () =>
       createUser(await pool(io), {
@@ -234,8 +236,8 @@ function membershipCommand(verb: "grant" | "revoke"): Command {
     flags: GROUP_FLAGS,
     details:
       verb === "revoke"
-        ? "Taking the last enabled admin out of the admins group is refused. A member taken out\n" +
-          "of the data group stops syncing within fifteen minutes."
+        ? "Taking the last enabled admin out of the admins group is refused.\n" +
+          "--data: The account stops syncing within fifteen minutes and keeps the apps chosen for it."
         : undefined,
     async run(io, args) {
       const ref = oneAccount(args, verb);
@@ -261,7 +263,10 @@ export const userAppsCommand: Command = {
   usage: "<email> [--all | --only <id>,... | --none]",
   lane: "admin",
   flags: {
-    all: { type: "boolean", description: "Every app, those installed later included." },
+    all: {
+      type: "boolean",
+      description: "Every app, those installed later included. Needs common data.",
+    },
     only: { type: "string", description: "These apps alone, by ID, such as photos,notes." },
     none: { type: "boolean", description: "No app." },
   },
@@ -274,6 +279,9 @@ export const userAppsCommand: Command = {
     const { user, apps } = await acting(async () => {
       const p = await pool(io);
       const user = await findUser(p, ref);
+      if (wanted === "all" && !user.data) {
+        throw new UserRefusal("This account has no common data. Name its apps with --only.");
+      }
       if (wanted) await setUserApps(p, user.username, wanted);
       return { user, apps: wanted ?? (await getUserApps(p, user)) };
     });
