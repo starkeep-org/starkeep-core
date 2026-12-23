@@ -3654,6 +3654,23 @@ Scenario: [APP-LIFE-319] A cloud operator's uninstall finishes when one database
   And the output ends with "dice cloud uninstall complete. Its data stays in the cloud, and reinstalling dice gets it back. To delete it: starkeep uninstall dice --cloud --delete-data."
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-LIFE-505] A cloud operator's uninstall stops while AWS refuses the app's deployment record, and a repeat finishes it
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/pulumi-destroy.test.ts › "the teardown of an app's Pulumi stack (STA-484) > fails while S3 refuses the state, and a repeat then removes the stack"
+  # Test: packages/admin-installer/__tests__/integration/pulumi-destroy.test.ts › "the teardown of an app's Pulumi stack (STA-484) > counts a stack that was never made as torn down"
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > keeps the app registered while its compute stack cannot be removed, and a repeat finishes"
+  # Coverage: partial. The first two tests run the real Pulumi against a stand-in for S3 and a local folder, and the third uses stand-ins for AWS. No test runs the command.
+  # Note: An app with no deployment record, such as one that is only a public site, has nothing to remove there, and its uninstall goes on.
+  Given "dice" is installed in the cloud
+  And AWS refuses the uninstall the record of what the install deployed
+  When the cloud operator runs "starkeep uninstall dice --cloud"
+  Then the command fails with AWS's refusal and says "Run the uninstall again to finish it."
+  And "starkeep list" still shows "dice" in the CLOUD column
+  And the same command removes "dice" once AWS allows the read
+```
+
 ### Deleting kept data in the cloud
 
 ```gherkin

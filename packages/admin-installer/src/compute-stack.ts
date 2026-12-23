@@ -396,7 +396,10 @@ export async function pulumiUpInline(opts: {
   return outputs;
 }
 
-/** Symmetric uninstall — removes the named stack and its workspace. */
+/**
+ * Symmetric uninstall — removes the named stack and its workspace. A stack that
+ * does not exist counts as removed; any other failure to open it throws.
+ */
 export async function pulumiDestroyInline(opts: {
   stackName: string;
   projectName: string;
@@ -440,9 +443,16 @@ export async function pulumiDestroyInline(opts: {
         },
       },
     );
-  } catch {
-    // Stack doesn't exist — already torn down (or never created).
-    return;
+  } catch (err) {
+    // Already torn down, or never created. Every other error, such as S3
+    // refusing the state, leaves open whether the stack exists (STA-484).
+    if (err instanceof pulumi.StackNotFoundError) return;
+    throw new Error(
+      `Pulumi could not open the stack ${opts.stackName}, so nothing of it was removed. ` +
+        `Run the uninstall again to finish it. Pulumi's error: ` +
+        (err instanceof Error ? err.message : String(err)),
+      { cause: err },
+    );
   }
 
   await stack.destroy({ onOutput: console.log });
