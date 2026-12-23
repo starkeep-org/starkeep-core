@@ -82,6 +82,8 @@ const MEMBER_EMAIL = "tier3-apps-member@starkeep.test";
 const APP_ONLY_EMAIL = "tier3-app-only@starkeep.test";
 /** The cloud data server keeps an account's apps for two minutes per container. */
 const KEPT_ANSWER_MS = 130_000;
+/** The fifteen minutes of the token that names a program's rights, and one more. */
+const PROGRAM_RIGHTS_MS = 16 * 60_000;
 const RUN = randomBytes(3).toString("hex");
 /** The cloud gives no notice ticket on a token that ends in under five minutes, so renew earlier. */
 const RENEW_AHEAD_MS = 6 * 60_000;
@@ -153,8 +155,11 @@ export function entitlementSteps(e: EntitlementStepsContext): {
     try {
       await browser?.close();
     } finally {
-      if (accountMade) await deleteAccount(MEMBER_EMAIL);
-      if (appOnlyAccountMade) await deleteAccount(APP_ONLY_EMAIL);
+      try {
+        if (accountMade) await deleteAccount(MEMBER_EMAIL);
+      } finally {
+        if (appOnlyAccountMade) await deleteAccount(APP_ONLY_EMAIL);
+      }
     }
   });
 
@@ -714,9 +719,10 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       body: JSON.stringify(body),
     });
     const as = (appToken: string) => e.cloudAppAs({ appId }, () => appToken);
-    /** The key of the row that each of the two accounts writes. */
-    const rowId = `none-${RUN}`;
-    const addNote = async (appToken: string) => {
+    /** The keys of the rows that the two accounts write, one each. */
+    const appOnlyRow = `none-app-only-${RUN}`;
+    const memberRow = `none-member-${RUN}`;
+    const addNote = async (appToken: string, rowId: string) => {
       const added = await as(appToken).fetch(rowsPath, asJson({ row: row(rowId) }));
       expect(added.ok, await added.clone().text()).toBe(true);
     };
@@ -760,9 +766,9 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       await page.getByText(NO_DATA.error).waitFor({ timeout: 60_000 });
       await page.context().close();
 
-      await addNote((await signInAgain(appOnly)).appToken);
+      await addNote((await signInAgain(appOnly)).appToken, appOnlyRow);
       // A second session, as another browser holds it.
-      expect(await notes((await signInAgain(appOnly)).appToken)).toContain(rowId);
+      expect(await notes((await signInAgain(appOnly)).appToken)).toContain(appOnlyRow);
     });
 
     it("the same account gets a forbidden answer for records and files of common data (ACCESS-523)", async () => {
@@ -771,7 +777,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
 
     it("a member who loses common data keeps the chosen app and its program (ACCESS-527)", async () => {
       member = { ...member!, ...(await signInAgain(member!)) };
-      await addNote(member.appToken);
+      await addNote(member.appToken, memberRow);
       await saveApps(member, [appId], appId);
       await setCommonData(member, false);
       expect(await userCommand("apps", member.email)).toContain(appId);
@@ -789,14 +795,27 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       expect(await page.getByAltText(member.photo).count()).toBe(0);
       await page.context().close();
 
-      expect(await notes(member.appToken)).toContain(rowId);
+      const kept = await notes(member.appToken);
+      expect(kept).toContain(memberRow);
+      expect(kept).not.toContain(appOnlyRow);
+
+      // The cloud keeps a program's rights for up to fifteen minutes. The notes
+      // prove nothing until the cloud refuses the program the member's records.
+      const deadline = Date.now() + PROGRAM_RIGHTS_MS;
+      let records = await listFromProgram(member);
+      while (records.status !== 403 && Date.now() < deadline) {
+        await sleep(30_000);
+        records = await listFromProgram(member);
+      }
+      expect(records.status, JSON.stringify(records.body)).toBe(403);
+      expect(records.body).toMatchObject({ code: NO_COMMON_DATA });
       const program = await callAppTool(
         `${edge()}/apps/${appId}${outsideClient!.mcpPath}`,
         member.programToken,
         "list_notes",
       );
       expect(program.status, JSON.stringify(program.body)).toBe(200);
-      expect(JSON.stringify(program.body)).toContain(rowId);
+      expect(JSON.stringify(program.body)).toContain(memberRow);
     });
 
     it("the member sees the photo again once common data is back", async () => {
@@ -806,7 +825,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       await page.getByAltText(member.photo).waitFor({ timeout: 60_000 });
       await page.context().close();
       expect((await exchange(member, DRIVE_CHANNEL_ID)).status).toBe(200);
-      expect(await notes(member.appToken)).toContain(rowId);
+      expect(await notes(member.appToken)).toContain(memberRow);
     });
   }
 
