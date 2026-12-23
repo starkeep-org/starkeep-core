@@ -28,6 +28,8 @@ export type UserCheck =
   | { ok: false; reason: "unavailable" };
 
 interface Cached {
+  /** The token the answer came from. A new consent stores a new one under the same ID. */
+  refreshToken: string;
   until: number;
   result: UserCheck;
 }
@@ -48,8 +50,8 @@ export interface UserCheckDeps {
 
 /**
  * Check the user behind delegation `delegationId`, whose stored refresh
- * token is `refreshToken`. The answer is cached per delegation until the
- * minted ID token expires, so a busy client costs one Cognito call per
+ * token is `refreshToken`. The answer is cached per delegation and token until
+ * the minted ID token expires, so a busy client costs one Cognito call per
  * fifteen minutes.
  */
 export async function checkDelegationUser(
@@ -60,7 +62,7 @@ export async function checkDelegationUser(
 ): Promise<UserCheck> {
   const now = (deps.now ?? Date.now)();
   const hit = cache.get(delegationId);
-  if (hit && hit.until > now) return hit.result;
+  if (hit && hit.refreshToken === refreshToken && hit.until > now) return hit.result;
 
   const doFetch = deps.fetch ?? globalThis.fetch;
   let res: Response;
@@ -105,6 +107,7 @@ export async function checkDelegationUser(
 
   const result: UserCheck = { ok: true, commonData: holdsCommonData(claims.groups) };
   cache.set(delegationId, {
+    refreshToken,
     until: claims.exp * 1000 - EXPIRY_SKEW_MS,
     result,
   });
