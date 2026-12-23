@@ -1204,8 +1204,10 @@ What the platform enforces on every data call the route makes:
   bytes, syncs or publishes a public link. Your app's grants still apply: the mode narrows them and never
   widens them.
 - **Revocation and sign-out.** An expired token is refused at once, and a
-  revoked one within a minute. "Sign out all devices", "Disable" and removal from `starkeep-users` end the
-  token within one fifteen-minute ID-token lifetime.
+  revoked one within a minute. "Sign out all devices" and "Disable" end the
+  token within one fifteen-minute ID-token lifetime. Removal from
+  `starkeep-users` ends its access to common data in the same time, and all of
+  its access when your app is not on the account's list.
 
 On the local surface, `verifyDelegation` admits any loopback caller with full
 app power and no token, as your app's own pages are admitted. A local endpoint
