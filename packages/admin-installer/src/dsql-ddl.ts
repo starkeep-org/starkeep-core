@@ -55,6 +55,7 @@ import {
   isAccessDeniedError,
   retryingSession,
   retryOnAccessDenied,
+  retryOnDsqlConflict,
   retryOnTransientDbError,
 } from "./retry-on-access-denied";
 import type { AwsCredentials } from "./session";
@@ -287,7 +288,11 @@ export async function ensureAppSignIn(
           throw new Error(`Access denied: AWS still answers for the deleted role of ${appId}`);
         }
         const signIn = async () => {
-          for (let n = 0; n < SIGN_INS_IN_A_ROW; n++) await signInOnce(opts, appId, session);
+          for (let n = 0; n < SIGN_INS_IN_A_ROW; n++) {
+            await retryOnDsqlConflict(`sign-in of ${appId}`, () =>
+              signInOnce(opts, appId, session),
+            );
+          }
         };
         try {
           await signIn();
