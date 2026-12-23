@@ -10,9 +10,10 @@
  *
  * Each row keeps a Cognito refresh token from the connectors client, sealed
  * with the row's id as associated data, as a delegation does. The dispatcher
- * and the data server mint ID tokens from it to learn whether the user may
- * still use data, so "Sign out all devices", "Disable" and removal from
- * `starkeep-users` stop a user's jobs with no hook here.
+ * and the data server mint ID tokens from it to learn whether the user is still
+ * signed in and holds common data. "Sign out all devices" and "Disable" stop a
+ * user's jobs with no hook here, and so does removal from `starkeep-users` for
+ * an app that is not on the account's list.
  *
  * A run holds a lease: `lease_id` and `lease_until_ms`. {@link claimLease}
  * sets both with a conditional UPDATE, so only one run of an enrollment is

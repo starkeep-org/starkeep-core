@@ -12,10 +12,9 @@
  * Every exchange then needs the member's live session cookie as well as the
  * key's signature, so a signed-out member's key stops at once. A key that no
  * exchange used for {@link BROWSER_KEY_IDLE_LIFETIME_MS} stops working, and
- * the app's client registers a new one. "Disable", "Sign out all devices" and
- * removal from `starkeep-users` delete the member's keys from admin-web and
- * the CLI (`@starkeep/operator`'s `browser-keys.ts`), and an app's uninstall
- * deletes the app's keys.
+ * the app's client registers a new one. "Disable" and "Sign out all devices"
+ * delete the member's keys from admin-web and the CLI (`@starkeep/operator`'s
+ * `browser-keys.ts`), and an app's uninstall deletes the app's keys.
  *
  * The rows live in `platform.browser_keys`, outside the owner-scope compiler,
  * because the broker finds a key by the id a request names before the row

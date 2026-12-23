@@ -9,9 +9,9 @@
  *
  * Each row keeps a Cognito refresh token from the connectors client, sealed
  * under a key derived from the delegation signing key. The broker mints ID
- * tokens from it to learn whether the user may still use data, so "Sign out
- * all devices", "Disable" and removal from `starkeep-users` reach outside
- * clients through Cognito, with no hook here.
+ * tokens from it to learn whether the user is still signed in and holds common
+ * data, so "Sign out all devices", "Disable" and removal from `starkeep-users`
+ * reach outside clients through Cognito, with no hook here.
  */
 import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { randomBytes } from "node:crypto";
