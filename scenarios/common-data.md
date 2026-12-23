@@ -3078,7 +3078,7 @@ Scenario: [SHARED-240] A visitor finds a member's public link gone while the mem
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > finds the link gone while the owner may not use the app, and back with the same link (SHARED-240)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the app's server, the computer, the token and the public link get no data (ACCESS-266, ACCESS-272, SHARED-240)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the member's public link answers again after the restore (SHARED-240)"
-  # Coverage: partial. The link shows one photo, and no album. On a real cloud, Probe's link answers 500 before the removal and after the restore (STA-477), so only the integration test shows the link back.
+  # Coverage: partial. The link shows one photo, and no album.
   Given a member published a Photos album through a public link
   And a cloud operator removed Photos from the member's apps
   When a visitor opens the link fifteen minutes later
