@@ -393,6 +393,7 @@ Scenario Outline: [CLOUD-SETUP-500] A cloud operator who sets up a new cloud get
   # Intent: confirmed
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the admin email on step 1 > requires a valid email before a new deployment's download"
   # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the admin email on step 1 > lets addresses change in a new cloud under another prefix, and not when the prefix returns"
+  # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the admin email on step 1 > lets addresses change in a new cloud in another region, and not when the region returns"
   # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the email address setting (STA-474) > keeps addresses fixed unless the template is for a new cloud"
   # Test: packages/operator/__tests__/bootstrap.test.ts › "the bootstrap stack > creates the stack inline, with the admin's email, and returns it"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the sign-in pool matches the stack's email setting, and no client lets people change their own email address"

@@ -206,9 +206,11 @@ function Step1Bootstrap({
   const canContinue = !!region.trim() && !!stackPrefix.trim() && !deploymentNameInvalid;
   const adminEmailInvalid = !hasDeployment && !isEmail(adminEmail);
   const canDownload = canContinue && !adminEmailInvalid;
-  // Another prefix names another stack, so the template is for a new cloud even
-  // when the config still holds the old one.
-  const forNewCloud = !hasDeployment || stackPrefix !== initialStackPrefix;
+  // Another prefix or region names another stack, so the template is for a new
+  // cloud even when the config still holds the old one. A wrong "no" would fix
+  // that cloud's email addresses for good, and AWS refuses a wrong "yes".
+  const forNewCloud =
+    !hasDeployment || stackPrefix !== initialStackPrefix || region !== initialRegion;
   const continueWith = () =>
     onContinue(stackPrefix, name, region, hasDeployment || adminEmailInvalid ? null : adminEmail);
 
