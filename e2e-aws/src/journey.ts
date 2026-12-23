@@ -74,6 +74,7 @@ import {
   type BootstrapOutputs,
 } from "./bootstrap-stack.js";
 import { signInTestAdmin } from "./admin-user.js";
+import { readSignInPool } from "./sign-in-pool.js";
 import {
   signInThisMachine,
   runInstallCli,
@@ -148,6 +149,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
 
   // Shared journey state, filled in step order.
   let outputs: BootstrapOutputs;
+  let emailCanChange: string | undefined;
   let session: AdminSession;
   let admin: AdminCredentials;
   let config: TestStackConfig;
@@ -1079,8 +1081,9 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       it("bootstrap stack: create if missing, verify outputs", async () => {
         const result = await ensureBootstrapStack({ stackPrefix: STACK_PREFIX, region: REGION });
         outputs = result.outputs;
+        emailCanChange = result.emailCanChange;
         console.log(
-          `[e2e-aws] bootstrap stack ${result.created ? "created" : "verified"}; pool ${outputs.userPoolId}`,
+          `[e2e-aws] bootstrap stack ${result.created ? "created" : "verified"}; pool ${outputs.userPoolId}, EmailCanChange ${emailCanChange}`,
         );
         expect(outputs.userPoolId).toMatch(new RegExp(`^${REGION}_`));
 
@@ -1161,6 +1164,20 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           }),
         );
         expect(fn.CodeSha256).toBe(cloudDataServerBundleSha256Base64());
+      });
+
+      it("the sign-in pool matches the stack's email setting, and no client lets people change their own email address", async () => {
+        // A new cloud holds "yes", and a cloud from before the setting holds
+        // "no". A stack that says one while its pool does the other fails its
+        // next update.
+        const pool = await readSignInPool(outputs.userPoolId);
+        expect(["yes", "no"]).toContain(emailCanChange);
+        expect(pool.emailCanChange).toBe(emailCanChange === "yes");
+        // The bootstrap's two clients and the install's three.
+        expect(Object.keys(pool.clientScopes).length).toBeGreaterThanOrEqual(5);
+        for (const [name, scopes] of Object.entries(pool.clientScopes)) {
+          expect(scopes, name).not.toContain("aws.cognito.signin.user.admin");
+        }
       });
 
       costReport.defineAfterInstall();

@@ -55,6 +55,7 @@ type TemplateInput = {
   stackPrefix?: string;
   deploymentName: string;
   adminEmail?: string;
+  emailCanChange?: boolean;
   version: BootstrapVersion;
 };
 const generatedFor: TemplateInput[] = [];
@@ -705,6 +706,7 @@ describe("the admin email on step 1", () => {
       stackPrefix: "starkeep",
       deploymentName: "Test Library",
       adminEmail: "operator@example.com",
+      emailCanChange: true,
       version: 2,
     });
 
@@ -730,9 +732,27 @@ describe("the admin email on step 1", () => {
       stackPrefix: "sktest",
       deploymentName: "Test Library",
       adminEmail: undefined,
+      // The stack keeps the setting it was created with (STA-474).
+      emailCanChange: false,
       // The stack may still serve files under `shared/` (STA-295, R44).
       version: 1,
     });
+  });
+
+  it("lets addresses change in a new cloud under another prefix, and not when the prefix returns", async () => {
+    const user = userEvent.setup();
+    await renderAtDeployStep();
+    await user.click(screen.getByRole("button", { name: "Bootstrap stack" }));
+    const prefix = screen.getByLabelText("Stack prefix");
+    const download = screen.getByRole("button", { name: "Download bootstrap template" });
+
+    await user.type(prefix, "2");
+    await user.click(download);
+    expect(generatedFor.at(-1)).toMatchObject({ stackPrefix: "sktest2", emailCanChange: true });
+
+    await user.type(prefix, "{Backspace}");
+    await user.click(download);
+    expect(generatedFor.at(-1)).toMatchObject({ stackPrefix: "sktest", emailCanChange: false });
   });
 
   it("keeps the version that the config records for an existing stack", async () => {

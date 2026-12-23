@@ -56,6 +56,8 @@ function cloudFormation(options: {
   stackStatus?: string;
   /** The version the live stack reports; a stack from before versions reports none. */
   bootstrapVersion?: string;
+  /** Parameters the live stack holds beside StackPrefix and AdminEmail. */
+  parameters?: { ParameterKey: string; ParameterValue: string }[];
 }) {
   const sent: { name: string; input: Record<string, unknown> }[] = [];
   const client = {
@@ -74,6 +76,7 @@ function cloudFormation(options: {
               Parameters: [
                 { ParameterKey: "StackPrefix", ParameterValue: "sk" },
                 { ParameterKey: "AdminEmail", ParameterValue: "admin@example.com" },
+                ...(options.parameters ?? []),
               ],
             },
           ],
@@ -147,6 +150,26 @@ describe("previewBootstrapUpdate", () => {
     expect(create.input.Capabilities).toEqual(["CAPABILITY_NAMED_IAM"]);
     expect(create.input.TemplateBody).toBe(renderUpdateTemplate(TARGET, 1));
     expect(String(create.input.TemplateBody)).not.toMatch(/^\s*#/m);
+  });
+
+  it("leaves a cloud from before the email address setting on the template's default, which is no", async () => {
+    const { sent, clients } = cloudFormation({ changes: [] });
+    await previewBootstrapUpdate(TARGET, {}, clients);
+    const { Parameters, TemplateBody } = sent.find((s) => s.name === CreateChangeSetCommand.name)!
+      .input as { Parameters: { ParameterKey: string }[]; TemplateBody: string };
+    expect(Parameters.map((p) => p.ParameterKey)).not.toContain("EmailCanChange");
+    expect(TemplateBody).toMatch(/EmailCanChange:\n    Type: String\n    Default: 'no'\n/);
+  });
+
+  it("repeats the email address setting a newer cloud holds", async () => {
+    const { sent, clients } = cloudFormation({
+      changes: [],
+      parameters: [{ ParameterKey: "EmailCanChange", ParameterValue: "yes" }],
+    });
+    await previewBootstrapUpdate(TARGET, {}, clients);
+    expect(
+      sent.find((s) => s.name === CreateChangeSetCommand.name)!.input.Parameters,
+    ).toContainEqual({ ParameterKey: "EmailCanChange", UsePreviousValue: true });
   });
 
   it("counts a removal, a replacement and a conditional replacement as risky", async () => {

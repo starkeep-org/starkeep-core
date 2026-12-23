@@ -383,6 +383,76 @@ Scenario: [CLOUD-SETUP-024] A cloud operator deploys the bootstrap stack with th
   Then the CloudFormation console shows the stack as CREATE_COMPLETE
 ```
 
+### Whether an account's email address can change
+
+AWS fixes, when it creates a cloud's sign-in pool, whether the email address of an account can change later. A new cloud allows the change. A cloud from before the setting keeps its addresses fixed, because AWS refuses to change an existing pool. The stack's EmailCanChange parameter says which kind a cloud is.
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-500] A cloud operator who sets up a new cloud gets a sign-in pool whose accounts can change their email address
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the admin email on step 1 > requires a valid email before a new deployment's download"
+  # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the admin email on step 1 > lets addresses change in a new cloud under another prefix, and not when the prefix returns"
+  # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the email address setting (STA-474) > keeps addresses fixed unless the template is for a new cloud"
+  # Test: packages/operator/__tests__/bootstrap.test.ts › "the bootstrap stack > creates the stack inline, with the admin's email, and returns it"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the sign-in pool matches the stack's email setting, and no client lets people change their own email address"
+  # Coverage: partial. No test changes an account's address on a real cloud.
+  Given the AWS account holds no cloud under the stack prefix the cloud operator chose
+  When the cloud operator creates the bootstrap stack with <way>
+  Then the AWS console shows the stack's EmailCanChange parameter as "yes"
+  And AWS accepts a new email address for an account in the stack's user pool
+
+  Examples:
+    | way                                                          |
+    | the template that step 1 of the cloud setup wizard downloads |
+    | "starkeep setup --cloud"                                     |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-501] A cloud operator who updates a cloud from before the email setting keeps its sign-in pool and every account
+  # Intent: confirmed
+  # Test: packages/operator/__tests__/bootstrap-update.test.ts › "previewBootstrapUpdate > leaves a cloud from before the email address setting on the template's default, which is no"
+  # Test: apps/admin-web/__tests__/cloud-setup-navigation.test.tsx › "the admin email on step 1 > asks for no email when the config already holds a deployment, and bakes none in"
+  # Test: e2e-aws/src/bootstrap-stack.unit.test.ts › "the email address setting of a test cloud (STA-474) > updates a test cloud from before the setting without touching its pool's setting"
+  # Coverage: partial. No automated test updates a real stack from before the setting.
+  # Note: CLOUD-SETUP-143 states what the cloud operator sees at the next sign-in.
+  Given the cloud operator created the bootstrap stack before the template had the EmailCanChange parameter
+  And the stack's user pool holds accounts
+  When the cloud operator updates the stack with <way>
+  Then the update succeeds
+  And the list of changes that AWS shows before the update does not name the user pool
+  And the AWS console shows the stack's EmailCanChange parameter as "no"
+  And the stack's user pool keeps its ID, and every account keeps its user ID, email address and password
+
+  Examples:
+    | way                                                                       |
+    | "starkeep update --bootstrap"                                             |
+    | "scripts/update-bootstrap.sh --apply"                                     |
+    | a template downloaded again from step 1 of the wizard, in the AWS console |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-502] A cloud operator who updates a cloud whose accounts can change their email address keeps it that way
+  # Intent: confirmed
+  # Test: packages/operator/__tests__/bootstrap-update.test.ts › "previewBootstrapUpdate > repeats the email address setting a newer cloud holds"
+  # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the email address setting (STA-474) > repeats every value a stack holds in an update, and adds none that the stack lacks"
+  # Test: e2e-aws/src/bootstrap-stack.unit.test.ts › "the email address setting of a test cloud (STA-474) > creates a test cloud as a new cloud, and a later update keeps the setting"
+  # Coverage: partial. No automated test applies an update that changes the user pool of a real cloud.
+  Given the AWS console shows the stack's EmailCanChange parameter as "yes"
+  When the cloud operator updates the stack with <way>
+  Then the update succeeds
+  And the AWS console still shows EmailCanChange as "yes"
+  And the stack's user pool keeps its ID, and every account keeps its user ID, email address and password
+
+  Examples:
+    | way                                                                                                                   |
+    | "starkeep update --bootstrap"                                                                                         |
+    | "scripts/update-bootstrap.sh --apply"                                                                                 |
+    | a template downloaded again from step 1 of the wizard, in the AWS console, with the parameters left as AWS shows them |
+```
+
 ## Step 2: Stack outputs
 
 ```gherkin

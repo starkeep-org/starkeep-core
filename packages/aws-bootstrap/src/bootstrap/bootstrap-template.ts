@@ -33,6 +33,14 @@ export interface GenerateBootstrapTemplateInput {
    * omits it, so the default stays empty.
    */
   adminEmail?: string;
+  /**
+   * Whether an account's email address can change, written as the
+   * `EmailCanChange` default. Cognito fixes this when it creates the user
+   * pool, and refuses an update that changes it. Only the first setup of a new
+   * cloud passes true. A render for an existing stack omits it, so a stack from
+   * before the parameter takes "no" and keeps its pool.
+   */
+  emailCanChange?: boolean;
 }
 
 /**
@@ -125,6 +133,10 @@ export function generateBootstrapTemplate(input: GenerateBootstrapTemplateInput)
   const adminBackupsPolicyJson = renderPolicyDocumentJson(
     adminBackupsPolicyStatements(stackPrefix),
   );
+  // Never allow the scope aws.cognito.signin.user.admin, here or in
+  // admin-installer's app-sign-in-clients.ts. With it, a person's own token can
+  // change the account's email address past Starkeep, on every pool whose
+  // addresses can change. A test in each package fails when a client allows it.
   const oauthYaml = [
     "      AllowedOAuthFlowsUserPoolClient: true",
     "      AllowedOAuthFlows:",
@@ -161,9 +173,20 @@ Parameters:
       Your email address. The stack creates your Starkeep account as its first
       admin and emails you a temporary password. Leave this as it is after the
       first deploy, and add other accounts in Starkeep Admin.
+  # 'yes' only in a template for a new cloud. Cognito refuses to change this on
+  # an existing pool, so an update must repeat the value the stack holds. The
+  # quotes keep YAML 1.1 from reading yes and no as booleans.
+  EmailCanChange:
+    Type: String
+    Default: '${input.emailCanChange ? "yes" : "no"}'
+    AllowedValues: ['yes', 'no']
+    Description: >-
+      Whether an account's email address can change later. AWS fixes this when
+      it creates the stack, so leave this as it is.
 
 Conditions:
   HasAdminEmail: !Not [!Equals [!Ref AdminEmail, '']]
+  HasChangeableEmail: !Equals [!Ref EmailCanChange, 'yes']
 
 Resources:
 
@@ -193,7 +216,7 @@ Resources:
         - Name: email
           AttributeDataType: String
           Required: true
-          Mutable: false
+          Mutable: !If [HasChangeableEmail, true, false]
       EmailConfiguration:
         EmailSendingAccount: COGNITO_DEFAULT
       Policies:
@@ -797,6 +820,18 @@ export function inlineTemplateBody(template: string): string {
     .split("\n")
     .filter((line) => !/^\s*#/.test(line))
     .join("\n");
+}
+
+/**
+ * The parameters of an update: every parameter the live stack has, with the
+ * value it holds. A parameter that an update leaves out falls back to the
+ * template's default, which would drop the first admin from the stack
+ * (`AdminEmail`) or make Cognito refuse the update (`EmailCanChange`).
+ */
+export function storedStackParameters(
+  parameters: readonly { ParameterKey?: string }[] | undefined,
+): { ParameterKey: string | undefined; UsePreviousValue: true }[] {
+  return (parameters ?? []).map((p) => ({ ParameterKey: p.ParameterKey, UsePreviousValue: true }));
 }
 
 export function getCloudFormationCreateStackUrl(

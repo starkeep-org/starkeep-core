@@ -24,6 +24,7 @@ import {
   bootstrapVersionForUpdate,
   generateBootstrapTemplate,
   inlineTemplateBody,
+  storedStackParameters,
 } from "@starkeep/aws-bootstrap";
 import type { TestStackConfig } from "./run-state.js";
 
@@ -77,6 +78,12 @@ function outputsFromStack(stack: Stack, stackName: string): BootstrapOutputs {
 export interface EnsureBootstrapStackResult {
   outputs: BootstrapOutputs;
   created: boolean;
+  /** The stack's `EmailCanChange` value: "yes" on a cloud that was created with it. */
+  emailCanChange?: string | undefined;
+}
+
+function emailCanChangeOf(stack: Stack): string | undefined {
+  return stack.Parameters?.find((p) => p.ParameterKey === "EmailCanChange")?.ParameterValue;
 }
 
 /** The suite's deployment name, in the invitation email and under the sign-in star. */
@@ -101,6 +108,8 @@ export async function ensureBootstrapStack(options: {
             existing.Outputs?.find((o) => o.OutputKey === "BootstrapVersion")?.OutputValue,
           )
         : BOOTSTRAP_VERSION.commonDataOnly,
+      // As the wizard and the CLI set up a new cloud.
+      emailCanChange: !existing,
     }),
   );
 
@@ -117,17 +126,28 @@ export async function ensureBootstrapStack(options: {
     // the boundaries are exactly where an install-blocking permission gap
     // lives, and a run that reuses a stale one reports green on a policy the
     // code no longer matches. So bring it up to date first.
-    await updateIfDrifted(client, stackName, stackPrefix, template);
+    await updateIfDrifted(client, stackName, existing, template);
     const refreshed = await describeStack(client, stackName);
     if (!refreshed) throw new Error(`stack ${stackName} vanished during update`);
-    return { outputs: outputsFromStack(refreshed, stackName), created: false };
+    const outputs = outputsFromStack(refreshed, stackName);
+    const poolBefore = existing.Outputs?.find((o) => o.OutputKey === "UserPoolId")?.OutputValue;
+    if (poolBefore !== outputs.userPoolId) {
+      throw new Error(
+        `the update of ${stackName} replaced its user pool ${poolBefore} with ${outputs.userPoolId}, ` +
+          "which loses every account",
+      );
+    }
+    return { outputs, created: false, emailCanChange: emailCanChangeOf(refreshed) };
   }
 
   await client.send(
     new CreateStackCommand({
       StackName: stackName,
       TemplateBody: template,
-      Parameters: [{ ParameterKey: "StackPrefix", ParameterValue: stackPrefix }],
+      Parameters: [
+        { ParameterKey: "StackPrefix", ParameterValue: stackPrefix },
+        { ParameterKey: "EmailCanChange", ParameterValue: "yes" },
+      ],
       Capabilities: ["CAPABILITY_NAMED_IAM"],
       // No automatic rollback-delete: a failed create should stay visible
       // for diagnosis; teardown-bootstrap.sh handles partial-delete states.
@@ -139,7 +159,11 @@ export async function ensureBootstrapStack(options: {
 
   const created = await describeStack(client, stackName);
   if (!created) throw new Error(`stack ${stackName} vanished after create`);
-  return { outputs: outputsFromStack(created, stackName), created: true };
+  return {
+    outputs: outputsFromStack(created, stackName),
+    created: true,
+    emailCanChange: emailCanChangeOf(created),
+  };
 }
 
 /**
@@ -151,7 +175,7 @@ export async function ensureBootstrapStack(options: {
 async function updateIfDrifted(
   client: CloudFormationClient,
   stackName: string,
-  stackPrefix: string,
+  existing: Stack,
   template: string,
 ): Promise<void> {
   const deployed = await client.send(new GetTemplateCommand({ StackName: stackName }));
@@ -163,7 +187,7 @@ async function updateIfDrifted(
       new UpdateStackCommand({
         StackName: stackName,
         TemplateBody: template,
-        Parameters: [{ ParameterKey: "StackPrefix", ParameterValue: stackPrefix }],
+        Parameters: storedStackParameters(existing.Parameters),
         Capabilities: ["CAPABILITY_NAMED_IAM"],
       }),
     );

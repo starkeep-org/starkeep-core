@@ -2609,6 +2609,21 @@ Scenario: [ACCESS-118] An app developer sees 401s and a visible error state when
   And the app shows a visible error state instead of an empty library
 ```
 
+```gherkin
+@cloud @mobile
+Scenario: [ACCESS-500] An app developer's app cannot change a member's email address with the member's sign-in
+  # Intent: confirmed
+  # Test: packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "the email address setting (STA-474) > gives no sign-in client the scope that lets people change their own email address"
+  # Test: packages/admin-installer/__tests__/app-sign-in-clients.test.ts › "the scope that lets people change their own email address (STA-474) > reaches no client the installer creates or updates, and leaves a client that has it"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the sign-in pool matches the stack's email setting, and no client lets people change their own email address"
+  # Coverage: partial. The tests check what each sign-in client allows. No test sends AWS a change with a member's token.
+  # Note: CLOUD-SETUP-500 states which clouds let an address change at all.
+  Given a member signed in to an app developer's app, on a cloud whose accounts can change their email address
+  When the app developer's app asks AWS to change the member's email address with the member's access token
+  Then the app developer receives an answer that the token lacks the required scopes
+  And the member still signs in with the same address
+```
+
 ### Type grants
 
 ```gherkin

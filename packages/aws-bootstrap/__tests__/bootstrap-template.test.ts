@@ -10,6 +10,7 @@ import {
   MAX_INLINE_TEMPLATE_BYTES,
   MAX_STACK_PREFIX_LENGTH,
   inlineTemplateBody,
+  storedStackParameters,
   LOCAL_CALLBACK_URLS,
   BOOTSTRAP_VERSION,
   bootstrapVersionForUpdate,
@@ -27,7 +28,7 @@ const cfnTags = [
   { tag: "!Sub", resolve: (s: string) => ({ "Fn::Sub": s }) },
   { tag: "!Ref", resolve: (s: string) => ({ Ref: s }) },
   { tag: "!GetAtt", resolve: (s: string) => ({ "Fn::GetAtt": s }) },
-  ...(["Not", "Equals"] as const).map((fn) => ({
+  ...(["Not", "Equals", "If"] as const).map((fn) => ({
     tag: `!${fn}`,
     collection: "seq" as const,
     resolve: (seq: { toJSON(): unknown }) => ({ [`Fn::${fn}`]: seq.toJSON() }),
@@ -177,6 +178,70 @@ describe("bootstrap template structure", () => {
       "arn:aws:s3:::teststk-files-*/common-data/${aws:PrincipalTag/starkeep:userId}/*",
     );
     expect(raw).not.toContain("arn:aws:s3:::starkeep-files-*");
+  });
+});
+
+describe("the email address setting (STA-474)", () => {
+  const render = (emailCanChange?: boolean) =>
+    generateBootstrapTemplate({
+      version: BOOTSTRAP_VERSION.commonDataOnly,
+      deploymentName: "Test Library",
+      ...(emailCanChange === undefined ? {} : { emailCanChange }),
+    });
+  // CloudFormation reads YAML 1.1, where an unquoted yes or no is a boolean.
+  const parameter = (raw: string) =>
+    (parse(raw, { customTags: cfnTags, version: "1.1" }) as CfnTemplate).Parameters.EmailCanChange!;
+
+  it("keeps addresses fixed unless the template is for a new cloud", () => {
+    expect(parameter(render())).toMatchObject({
+      Type: "String",
+      Default: "no",
+      AllowedValues: ["yes", "no"],
+    });
+    expect(parameter(render(false)).Default).toBe("no");
+    expect(parameter(render(true)).Default).toBe("yes");
+  });
+
+  it("changes nothing but the parameter's default for a new cloud", () => {
+    expect(render(true).replace("Default: 'yes'", "Default: 'no'")).toBe(render());
+  });
+
+  it("decides whether the pool lets an address change, and touches no other part of the pool's schema", () => {
+    expect(template.Conditions.HasChangeableEmail).toEqual({
+      "Fn::Equals": [{ Ref: "EmailCanChange" }, "yes"],
+    });
+    // Any other change here makes Cognito refuse the update of every existing cloud.
+    expect(resources.UserPool!.Properties.Schema).toEqual([
+      {
+        Name: "email",
+        AttributeDataType: "String",
+        Required: true,
+        Mutable: { "Fn::If": ["HasChangeableEmail", true, false] },
+      },
+    ]);
+  });
+
+  it("repeats every value a stack holds in an update, and adds none that the stack lacks", () => {
+    expect(
+      storedStackParameters([{ ParameterKey: "StackPrefix" }, { ParameterKey: "EmailCanChange" }]),
+    ).toEqual([
+      { ParameterKey: "StackPrefix", UsePreviousValue: true },
+      { ParameterKey: "EmailCanChange", UsePreviousValue: true },
+    ]);
+    expect(storedStackParameters([{ ParameterKey: "StackPrefix" }])).toEqual([
+      { ParameterKey: "StackPrefix", UsePreviousValue: true },
+    ]);
+    expect(storedStackParameters(undefined)).toEqual([]);
+  });
+
+  it("gives no sign-in client the scope that lets people change their own email address", () => {
+    const clients = resourcesOfType("AWS::Cognito::UserPoolClient");
+    expect(clients.length).toBeGreaterThan(0);
+    for (const name of clients) {
+      const scopes = resources[name]!.Properties.AllowedOAuthScopes;
+      expect(scopes, name).toBeInstanceOf(Array);
+      expect(scopes, name).not.toContain("aws.cognito.signin.user.admin");
+    }
   });
 });
 
