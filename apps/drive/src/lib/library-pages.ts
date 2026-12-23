@@ -263,6 +263,11 @@ export async function refreshPages({
     [...ask].filter((id) => !dropped.has(id)),
     new Map(cloudOnly.map((r) => [r.id, r])),
   );
+  if (cloud.available) {
+    // Both sides answered, so a file without a row exists on neither any more.
+    const found = new Set(rows.map((r) => r.id));
+    gone.push(...[...ask].filter((id) => !dropped.has(id) && !found.has(id)));
+  }
 
   return {
     records: rows,
