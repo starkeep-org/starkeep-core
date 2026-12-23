@@ -6,18 +6,30 @@
 import ts from "typescript";
 import * as protocol from "@starkeep/protocol-primitives";
 
-/** One use of `subPath` or `rawPath` in the handler. */
+/** One use of the request's path in the handler. */
 export interface PathUse {
   /** The use as the source writes it, on one line: what a case names. */
   text: string;
   line: number;
-  /** The method the same condition asks for, or null when it asks for none. */
+  /**
+   * The method the same condition asks for, or null when it asks for none. A
+   * question of another form, such as `method !== "GET"`, stands as written.
+   */
   method: string | null;
   /** Whether a path meets the condition, for a literal or a pattern. */
   matches: ((path: string) => boolean) | null;
 }
 
 const PATH_NAMES = new Set(["subPath", "rawPath"]);
+
+/**
+ * The objects that hold the path under other names, and the parts of them that
+ * say nothing about it. Any other use, such as `event.rawPath` or a call that
+ * gets the whole `event`, counts as a use of the path.
+ */
+const HOLDERS = new Set(["event", "parsed"]);
+const NOT_THE_PATH =
+  /^(?:event\.(?:headers|cookies|body|isBase64Encoded|queryStringParameters|requestContext\.(?:domainName|http\.method\b.*))|parsed\.appId)$/;
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -31,6 +43,15 @@ function stringOf(node: ts.Expression): string | null {
   return null;
 }
 
+/** The conditions that `&&` joins, each one alone. */
+function conjuncts(node: ts.Expression): ts.Expression[] {
+  if (ts.isParenthesizedExpression(node)) return conjuncts(node.expression);
+  return ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+    ? [...conjuncts(node.left), ...conjuncts(node.right)]
+    : [node];
+}
+
 /** The method that `&&` joins to a condition, as in `method === "GET" && …`. */
 function methodBeside(node: ts.Node): string | null {
   for (let at = node; ts.isExpression(at.parent as ts.Node); at = at.parent) {
@@ -41,16 +62,26 @@ function methodBeside(node: ts.Node): string | null {
     ) {
       continue;
     }
-    const found = /^method === "([A-Z]+)"$/.exec(
-      oneLine((parent.left === at ? parent.right : parent.left).getText()),
-    );
-    if (found) return found[1]!;
+    for (const beside of conjuncts(parent.left === at ? parent.right : parent.left)) {
+      const text = oneLine(beside.getText());
+      if (/\bmethod\b/.test(text)) return /^method === "([A-Z]+)"$/.exec(text)?.[1] ?? text;
+    }
   }
   return null;
 }
 
-/** The expression around one path name that says what the use is for. */
-function useOf(name: ts.Identifier): Pick<PathUse, "text" | "matches"> & { node: ts.Node } {
+/** Whether a text with the path is part of an answer or of a line in the log. */
+function isMessage(template: ts.TemplateExpression): boolean {
+  let at: ts.Node = template;
+  while (ts.isBinaryExpression(at.parent)) at = at.parent;
+  const call = at.parent;
+  return (
+    ts.isCallExpression(call) && /^(?:clientErr|console\.\w+)$/.test(call.expression.getText())
+  );
+}
+
+/** The expression around one name of the path that says what the use is for. */
+function useOf(name: ts.Expression): Pick<PathUse, "text" | "matches"> & { node: ts.Node } {
   const parent = name.parent;
   if (
     ts.isBinaryExpression(parent) &&
@@ -92,26 +123,30 @@ function useOf(name: ts.Identifier): Pick<PathUse, "text" | "matches"> & { node:
     let at: ts.Node = parent;
     while (at.parent && !ts.isCallExpression(at)) at = at.parent;
     const callee = ts.isCallExpression(at) ? oneLine(at.expression.getText()) : "an object";
-    return { node: parent, text: `${callee}({ ${name.text} })`, matches: null };
+    return { node: parent, text: `${callee}({ ${name.getText()} })`, matches: null };
   }
   if (ts.isTemplateSpan(parent)) {
-    return { node: parent, text: `text with ${name.text}`, matches: null };
+    const text = isMessage(parent.parent)
+      ? `message with ${name.getText()}`
+      : oneLine(parent.parent.parent.getText());
+    return { node: parent.parent, text, matches: null };
   }
   return { node: parent, text: oneLine(parent.getText()), matches: null };
 }
 
-/** Every use of the path in `handleEvent`, in the source's order. */
-export function pathUses(source: string): PathUse[] {
+/** Every use of the path in one function, `handleEvent` by default, in the source's order. */
+export function pathUses(source: string, functionName = "handleEvent"): PathUse[] {
   const file = ts.createSourceFile("api-handler.ts", source, ts.ScriptTarget.ES2022, true);
-  const handleEvent = file.statements.find(
+  const handler = file.statements.find(
     (s): s is ts.FunctionDeclaration =>
-      ts.isFunctionDeclaration(s) && s.name?.text === "handleEvent",
+      ts.isFunctionDeclaration(s) && s.name?.text === functionName,
   );
-  if (!handleEvent) throw new Error("api-handler.ts holds no function handleEvent");
+  if (!handler) throw new Error(`the source holds no function ${functionName}`);
   const uses: PathUse[] = [];
   const visit = (node: ts.Node): void => {
-    if (ts.isIdentifier(node) && PATH_NAMES.has(node.text) && isUse(node)) {
-      const { node: use, text, matches } = useOf(node);
+    const path = ts.isIdentifier(node) ? pathAt(node) : null;
+    if (path) {
+      const { node: use, text, matches } = useOf(path);
       uses.push({
         text,
         matches,
@@ -121,15 +156,28 @@ export function pathUses(source: string): PathUse[] {
     }
     ts.forEachChild(node, visit);
   };
-  visit(handleEvent);
+  if (handler.body) visit(handler.body);
   return uses;
 }
 
-/** Not the declaration of the variable, and not the property `event.rawPath`. */
-function isUse(name: ts.Identifier): boolean {
-  const parent = name.parent;
-  if (ts.isBindingElement(parent)) return false;
-  if (ts.isVariableDeclaration(parent) && parent.name === name) return false;
-  if (ts.isPropertyAssignment(parent) && parent.name === name) return false;
-  return !(ts.isPropertyAccessExpression(parent) && parent.name === name);
+/** The two lines that give the path its names. */
+const NAMING = new Set(["rawPath = event.rawPath", "{ subPath } = parsed"]);
+
+/** The expression at `name` that holds the path, or null when the name is none. */
+function pathAt(name: ts.Identifier): ts.Expression | null {
+  const { parent } = name;
+  if (ts.isBindingElement(parent)) return null;
+  if (ts.isVariableDeclaration(parent) && parent.name === name) return null;
+  if (ts.isPropertyAssignment(parent) && parent.name === name) return null;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === name) return null;
+  if (PATH_NAMES.has(name.text)) return name;
+  if (!HOLDERS.has(name.text)) return null;
+  let at: ts.Expression = name;
+  while (ts.isPropertyAccessExpression(at.parent) && at.parent.expression === at) {
+    // A method of a string, as in `event.rawPath.startsWith(…)`, is no part of the path.
+    if (ts.isCallExpression(at.parent.parent) && at.parent.parent.expression === at.parent) break;
+    at = at.parent;
+  }
+  if (NOT_THE_PATH.test(at.getText())) return null;
+  return NAMING.has(oneLine(at.parent.getText())) ? null : at;
 }

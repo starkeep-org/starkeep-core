@@ -1101,6 +1101,29 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     },
     goesOn: ["member", "without the app", "with an unreadable list"],
   },
+  // A new time for a job, which the dispatcher still refuses for a missing app.
+  "POST /connections/jobs/<id>/schedule": {
+    conditions: CONNECT,
+    send: async () => {
+      db.on(/^select .* from "delegation"\."jobs"/, [jobRow("moved")]).on(
+        /^update "delegation"\."jobs"/,
+        [],
+      );
+      return formPost(
+        "/connections/jobs/moved/schedule",
+        { csrf: CSRF, when: "daily", time: "08:00", tz: "UTC" },
+        [`sk_connect_csrf=${CSRF}`, `sk_connections=${await idToken(CLIENTS.connectors)}`],
+      );
+    },
+    answers: {
+      member: { status: 302 },
+      "without common data": { status: 302 },
+      "without the app": { status: 302 },
+      "without common data and the app": { status: 302 },
+      "with an unreadable list": { status: 302 },
+    },
+    goesOn: ["member", "without the app", "with an unreadable list"],
+  },
   "GET /public-shares/<token>/items": {
     conditions: ["publicItemsToken(rawPath)"],
     send: openLink("items"),
@@ -1165,8 +1188,22 @@ const OTHER_USES: Record<string, string> = {
   "appChannelPushRefusal(method, subPath, bodyBytes)": "Refuses common data on an app's channel.",
   "writeNoticeChannel(method, subPath, appId)": "Names the channel of a write's notice.",
   'subPath.slice("/data/public-shares/".length)': "Reads the ID from a path that matched.",
-  "text with subPath": "Names the path in a message.",
+  "message with subPath": "Names the path in a message.",
+  "event as unknown": "Tells an S3 event, which names a stored key and no path.",
+  "signInCookieHeader(event)": "Reads the cookies.",
+  "!parsed": "Refuses a path outside every app.",
 };
+
+/** The uses that `handleEvent` holds more than once: each door asks the first two for itself. */
+const REPEATED: ReadonlySet<string> = new Set([
+  "deviceMayCall(method, subPath)",
+  "deviceWriteRefusal(method, subPath, bodyBytes)",
+  "message with subPath",
+  "event as unknown",
+  "signInCookieHeader(event)",
+  // The server's door lets the health check pass without a person.
+  'subPath === "/health"',
+]);
 
 /** The routes outside `/apps` whose requests decide about no account, with the reason. */
 const PAGES_WITHOUT_A_DECISION: ReadonlyArray<[method: string, path: string, reason: string]> = [
@@ -1204,10 +1241,25 @@ const covers = (named: Named, use: PathUse) =>
   (!named.method || !use.method || named.method === use.method) &&
   (!named.path || !use.matches || use.matches(named.path));
 
-const uncovered = (source: string) =>
-  pathUses(source)
-    .filter((use) => !NAMED.some((named) => covers(named, use)))
+/**
+ * Whether another use asks the same and no method tells the two apart. Two
+ * routes then share one condition, and a case may cover the wrong one.
+ */
+const isSecond = (use: PathUse, uses: readonly PathUse[]) =>
+  !REPEATED.has(use.text) &&
+  uses.some(
+    (other) =>
+      other !== use &&
+      other.text === use.text &&
+      (use.method === null || (other.method !== null && other.method === use.method)),
+  );
+
+const uncovered = (source: string) => {
+  const uses = pathUses(source);
+  return uses
+    .filter((use) => !NAMED.some((named) => covers(named, use)) || isSecond(use, uses))
     .map((use) => `line ${use.line}: ${use.method ?? "any method"} ${use.text}`);
+};
 
 const SOURCE = readFileSync(new URL("../src/api-handler.ts", import.meta.url), "utf8");
 
@@ -1233,6 +1285,25 @@ describe("the list of routes (APP-DEV-516)", () => {
       ],
       ['rawPath.startsWith("/exports/")', 'any method rawPath.startsWith("/exports/")'],
       ["albumRouteOf(method, subPath)", "any method albumRouteOf(method, subPath)"],
+      // The path under its other names, and the whole event.
+      ['event.rawPath === "/exports"', 'any method event.rawPath === "/exports"'],
+      ['event.rawPath.startsWith("/exports/")', 'event.rawPath.startsWith("/exports/")'],
+      ['event["rawPath"] === "/exports"', 'event["rawPath"]'],
+      ['event.requestContext.http.path === "/exports"', "event.requestContext.http.path ==="],
+      ['parsed.subPath === "/data/x"', 'any method parsed.subPath === "/data/x"'],
+      ["isAlbumRoute(event)", "any method isAlbumRoute(event)"],
+      ["isAlbumRoute(parsed)", "any method isAlbumRoute(parsed)"],
+      // The method and the path in one text.
+      ['`${method} ${subPath}` === "GET /data/x"', '`${method} ${subPath}` === "GET /data/x"'],
+      ["ROUTES[`${method} ${subPath}`]", "ROUTES[`${method} ${subPath}`]"],
+      // A known path, with a method in another form or with none.
+      [
+        'method !== "GET" && subPath === "/data/labels"',
+        'method !== "GET" subPath === "/data/labels"',
+      ],
+      ['WRITES.has(method) && subPath === "/data/labels"', "WRITES.has(method) subPath ==="],
+      ['subPath === "/data/labels"', 'any method subPath === "/data/labels"'],
+      ['isPublicSharesPath(subPath) && method === "PUT"', "any method isPublicSharesPath(subPath)"],
     ] as const;
     const anchor = 'if (method === "GET" && subPath === "/data/types") {';
     expect(SOURCE).toContain(anchor);
@@ -1241,6 +1312,16 @@ describe("the list of routes (APP-DEV-516)", () => {
       expect(uncovered(source), condition).toEqual([expect.stringMatching(/^line \d+: /)]);
       expect(uncovered(source)[0]).toContain(named);
     }
+  });
+
+  // A page whose path holds an ID has a pattern in place of a constant.
+  it("knows each pattern of the consent pages", () => {
+    const pages = readFileSync(new URL("../src/connect-routes.ts", import.meta.url), "utf8");
+    const patterns = pathUses(pages, "isConnectRoute")
+      .map((use) => use.text)
+      .filter((text) => !/^rawPath === CONNECT_\w+_ROUTE$|\.includes\(rawPath\)$/.test(text));
+    // Their requests stand in `DECIDING_REQUESTS`: revoke, and a job's revoke and schedule.
+    expect(patterns).toEqual(["parseConnectionRevokePath(rawPath)", "parseJobActionPath(rawPath)"]);
   });
 
   // A page has its path as a constant of the protocol package.
