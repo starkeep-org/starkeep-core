@@ -428,6 +428,16 @@ export async function pulumiUpInline(opts: {
 }
 
 /**
+ * Whether Pulumi refused a run for locks that this computer alone made. Pulumi
+ * names each lock's owner, as in `created by op@laptop.local (pid 1) at …`.
+ */
+function lockedByThisComputer(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  const owners = [...message.matchAll(/: created by .*@(\S+) \(pid \d+\)/g)];
+  return owners.length > 0 && owners.every(([, host]) => host === os.hostname());
+}
+
+/**
  * Symmetric uninstall — removes the named stack and its workspace. A stack that
  * does not exist counts as removed; any other failure to open it throws.
  */
@@ -476,11 +486,17 @@ export async function pulumiDestroyInline(opts: {
           },
         },
       );
-      // Pulumi locks the state while it works. A run that S3 refused midway
-      // could not delete its lock, and Pulumi then refuses every later run.
-      if (begun) await stack.cancel();
+      const repeats = begun;
       begun = true;
-      await stack.destroy({ onOutput: console.log });
+      try {
+        await stack.destroy({ onOutput: console.log });
+      } catch (err) {
+        // Pulumi locks the state while it works. A run that S3 refused midway
+        // could not delete its lock, and Pulumi then refuses every later run.
+        if (!repeats || !lockedByThisComputer(err)) throw err;
+        await stack.cancel();
+        await stack.destroy({ onOutput: console.log });
+      }
       await stack.workspace.removeStack(opts.stackName);
     } catch (err) {
       // Already torn down, or never created. Every other error, such as S3
