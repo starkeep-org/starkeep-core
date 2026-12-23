@@ -256,7 +256,7 @@ Storage grows without bound. Tombstoned common records keep their S3 files, and 
 
 **No live cloud accepts an Android emulator's key.** The deployed build holds one proof of hardware, the genuine phone's, and no setting, stack name or shell variable adds another. A live cloud that accepted an emulator would lose the proof of a genuine phone: a program on any computer, with a member's sign-in, could act as any registered phone app on that member's library for as long as the sign-in renews. The program would reach no other member's library, no operator right and no AWS credential.
 
-**Revocation is per account.** An admin's "Sign out all devices" or "Disable" ends every refresh token the account holds. A computer's sign-out revokes its own refresh token. No single device's session can be revoked alone. The fifteen-minute ID token bounds how long a disabled or removed account keeps syncing.
+**Revocation is per account.** An admin's "Sign out all devices" or "Disable" ends every refresh token the account holds. A computer's sign-out revokes its own refresh token. No single device's session can be revoked alone. The fifteen-minute ID token bounds how long the computers and phones of a disabled or removed account keep syncing. The ID token of an app in a browser lasts an hour, so the app reaches the account's data for up to an hour.
 
 **Assessment: Adequate.**
 

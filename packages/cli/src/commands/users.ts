@@ -240,7 +240,8 @@ function membershipCommand(verb: "grant" | "revoke"): Command {
     details:
       verb === "revoke"
         ? "Taking the last enabled admin out of the admins group is refused.\n" +
-          "--data: The account stops syncing within fifteen minutes and keeps the apps chosen for it."
+          "--data: The account stops syncing within fifteen minutes, and an app in a browser loses\n" +
+          "common data within an hour. The account keeps the apps chosen for it."
         : undefined,
     async run(io, args) {
       const ref = oneAccount(args, verb);
@@ -345,7 +346,7 @@ export const userSignOutCommand: Command = {
       type: "progress",
       message:
         `Signed ${name(user)} out of every device. Each one stops syncing within ` +
-        "15 minutes and asks them to sign in again.",
+        "15 minutes, or within an hour in a browser, and asks them to sign in again.",
     });
     io.event({ type: "result", ok: true, data: { username: user.username } });
   },
