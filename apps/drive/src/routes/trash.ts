@@ -1,9 +1,8 @@
 /**
  * The Trash: deleted records, when each one goes for good, and the way back.
  *
- * A tombstone was invisible before this. Every records query hard-coded
- * `deleted_at IS NULL`, so "I deleted that" meant "I stopped seeing it", with no
- * list of what had gone and no way to undo one.
+ * The library's list leaves tombstones out, so this list is the place in Drive
+ * that shows what has gone and offers to undo a deletion.
  *
  * ## The date is the whole promise
  *

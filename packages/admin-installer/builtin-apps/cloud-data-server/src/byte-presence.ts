@@ -112,8 +112,8 @@ export function createBytePresence(options: BytePresenceOptions): BytePresence {
 
   const loadOnce = () =>
     (watermarks ??= options.loadWatermarks().catch((err: unknown) => {
-      // Every row then takes a HEAD: slower, never a wrong URL. Until Drive is
-      // redeployed with the read grant, this is every request.
+      // Every row then takes a HEAD: slower, never a wrong URL. A cloud whose
+      // Drive lacks the read grant takes this path on every request.
       console.warn(`[presence] could not read Drive's bytes watermark: ${(err as Error).message}`);
       return null;
     }));
@@ -161,9 +161,9 @@ export function createBytePresence(options: BytePresenceOptions): BytePresence {
             try {
               return await options.has(key);
             } catch (err) {
-              // A failed check signs the URL, as before this check existed.
-              // Reporting "awaiting upload" would leave the tile waiting on an
-              // upload that may have finished long ago.
+              // A failed check still signs the URL. Reporting "awaiting upload"
+              // would leave the tile waiting on an upload that may have finished
+              // long ago.
               console.warn(`[presence] could not check ${key}: ${(err as Error).message}`);
               return null;
             }
