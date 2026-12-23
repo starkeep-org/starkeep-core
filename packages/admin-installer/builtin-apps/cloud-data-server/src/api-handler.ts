@@ -3483,8 +3483,7 @@ async function admitBrowserKey(req: {
 }
 
 /**
- * The delegated branch's admission checks (plan-headless-delegated-access-
- * 2026-11-13.md, "The delegated branch in the data server"):
+ * The delegated branch's admission checks:
  *
  * 1. The token verifies, and its `aud` names the path's app.
  * 2. The row exists, is live, and names the same user, app and mode.
@@ -3659,7 +3658,7 @@ async function admitDelegation(req: {
   }
 
   // The row stays, so the token works again once the cloud operator gives the
-  // app back (F91).
+  // app back.
   const refusal = await refuseAccountApp(row.user_id, row.app_id, db);
   if (refusal) return refusal;
 

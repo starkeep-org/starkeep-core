@@ -1,5 +1,5 @@
 /**
- * Handler auth-gate tests (plan §10, Tier 0/1 slice).
+ * Handler auth-gate tests.
  *
  * SSM and STS are mocked with aws-sdk-client-mock. The database answers only
  * the gate's own read, which apps the account may use, and fails every other
@@ -282,8 +282,8 @@ describe("HMAC gate", () => {
 
 describe("warm-instance caches", () => {
   it("fetches the HMAC secret from SSM once per app within the TTL", async () => {
-    // Pins the current stale-after-reinstall window (doc 27 / todo 16): a
-    // reinstalled app's new secret is not seen until the 5-min TTL lapses.
+    // A container sees a reinstalled app's new secret once the 5-minute TTL
+    // lapses.
     scriptSecret("app-cache", "secret-cache");
     scriptAssumeRole();
     const headers = signRequest({

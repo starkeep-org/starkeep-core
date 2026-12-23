@@ -382,7 +382,7 @@ export function defineNoticeSteps(n: NoticeStepsContext): void {
       ).not.toBeNull();
     }
     // The uploads' S3 events reach the broker through its alias `notices`,
-    // whose invoke config drops a throttled event (A171).
+    // whose invoke config drops a throttled event.
     expect(
       seen.s3Via.notices ?? 0,
       "no upload's S3 invocation through the alias notices",

@@ -45,9 +45,8 @@
  *
  * The shared-address routes live on the shared origin, outside every app's
  * `/apps/<appId>` path, so no app's routes shadow them. Every app there shares
- * the origin, so a malicious app's script can already act inside another
- * app's path with that app's cookies ("Cloud apps share one origin" in the
- * plan's risks); these routes add no reach beyond that.
+ * the origin, so a malicious app's script can act inside another app's path
+ * with that app's cookies, and these routes add no reach beyond that.
  *
  * Every failure answers a page that says what went wrong, never a 500: on the
  * sign-in path a 500 reads as an outage when a refusal is what happened.

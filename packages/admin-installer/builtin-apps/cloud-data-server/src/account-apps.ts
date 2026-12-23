@@ -115,7 +115,7 @@ async function within<T>(work: Promise<T>, waitMs: number | undefined): Promise<
  * Whether the account may use the app. Throws {@link AccountAppsUnavailable}
  * when the cloud cannot tell.
  *
- * Starkeep Drive is always allowed (F90). Drive's devices and outside clients
+ * Starkeep Drive is always allowed. Drive's devices and outside clients
  * hold a member's whole library, and the data group decides about the library.
  */
 export async function mayUseApp(
