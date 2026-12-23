@@ -135,6 +135,7 @@ export class NoticeBatch {
 
 /** POST routes under `/data` and `/app-data` that write nothing. */
 const POSTS_THAT_READ = new Set([
+  "/data/records/changes",
   "/data/records/file-urls",
   "/app-data/file-urls",
   // Presigns an upload; the bytes' arrival sends its own notice, and the

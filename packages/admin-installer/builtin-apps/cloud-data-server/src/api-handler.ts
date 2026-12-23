@@ -160,9 +160,12 @@ import {
   CorruptFileIndexRowError,
   appFileListingJson,
   assertRecordParams,
+  clientErrorStatus,
   planLabelQuery,
   planMetadataQuery,
+  planChanges,
   planRecordQuery,
+  readChanges,
   queryParamsFrom,
   flatOrderDeprecation,
   ApiError,
@@ -194,6 +197,8 @@ import {
   rowWriteResponse,
   type ArchiveTrigger,
   type BacklogKind,
+  type ChangesPlan,
+  type RecordHydration,
   type RecordQueryPlan,
   type CommonDataQueryPlan,
   type StandInWriteError,
@@ -4790,6 +4795,49 @@ async function handleEvent(
       return ok(appAccessAnswer(grants, await loadDeclaredLabelKeys(grantClient, scope.appId)));
     }
 
+    /** One page of records as the cloud sends them, with what `plan` adds to each. */
+    async function renderRecords(records: DataRecord[], plan: RecordHydration) {
+      const metadataById = plan.includeMetadata
+        ? await loadMetadataForPage(db, grants, records)
+        : null;
+      const labelsById = plan.includeLabels
+        ? await loadLabelsForPage(db, records, plan.labelApps)
+        : null;
+      // Presence is checked only on the lazy renditions batch, which asks for
+      // stand-in URLs over the tiles near the viewport. The bulk library list
+      // asks for up to 500 records and signs nothing, so it checks nothing.
+      const lazy = plan.includeStandInUrls ? presence : undefined;
+      const candidatesById = plan.variant
+        ? await signCandidatesForPage(
+            subject,
+            grants,
+            await loadVariantCandidatesForPage(db, records, plan.variant.label, (type) =>
+              canRead(grants, type),
+            ),
+            lazy,
+          )
+        : null;
+      const availabilityById = await loadAvailabilityForPage(db, records, lazy);
+      const standInsById = await standInSummariesForPage(
+        db,
+        subject,
+        grants,
+        records,
+        plan.includeStandInUrls,
+        lazy,
+      );
+      return records.map((r) =>
+        recordToResponse(
+          r,
+          metadataById ? (metadataById.get(r.id) ?? null) : undefined,
+          labelsById ? (labelsById.get(r.id) ?? []) : undefined,
+          availabilityById.get(r.id) ?? DEFAULT_AVAILABILITY,
+          candidatesById ? (candidatesById.get(r.id) ?? []) : undefined,
+          standInsById.get(r.id),
+        ),
+      );
+    }
+
     // GET /apps/{appId}/data/records — the query grammar over common_data.records,
     // plus the access paths and the hydration that are not grammar.
     //
@@ -4841,9 +4889,6 @@ async function handleEvent(
 
       if (plan.empty) return ok({ records: [], hasMore: false, nextCursor: null });
 
-      const labelApps = plan.labelApps;
-      const variantLabel = plan.variant?.label;
-
       // The reverse-label query is its own access path, over its own table and
       // in its own order; hydration and rendering below are shared.
       if (plan.labelPath) {
@@ -4886,43 +4931,8 @@ async function handleEvent(
           .map((id) => byId.get(id))
           .filter((r): r is DataRecord => r !== undefined);
 
-        const metaById = plan.includeMetadata
-          ? await loadMetadataForPage(db, grants, labelled)
-          : null;
-        const labelsById = plan.includeLabels
-          ? await loadLabelsForPage(db, labelled, labelApps)
-          : null;
-        const lazy = plan.includeStandInUrls ? presence : undefined;
-        const candidatesById = variantLabel
-          ? await signCandidatesForPage(
-              subject,
-              grants,
-              await loadVariantCandidatesForPage(db, labelled, variantLabel, (type) =>
-                canRead(grants, type),
-              ),
-              lazy,
-            )
-          : null;
-        const availabilityById = await loadAvailabilityForPage(db, labelled, lazy);
-        const standInsById = await standInSummariesForPage(
-          db,
-          subject,
-          grants,
-          labelled,
-          plan.includeStandInUrls,
-          lazy,
-        );
         return ok({
-          records: labelled.map((r) =>
-            recordToResponse(
-              r,
-              metaById ? (metaById.get(r.id) ?? null) : undefined,
-              labelsById ? (labelsById.get(r.id) ?? []) : undefined,
-              availabilityById.get(r.id) ?? DEFAULT_AVAILABILITY,
-              candidatesById ? (candidatesById.get(r.id) ?? []) : undefined,
-              standInsById.get(r.id),
-            ),
-          ),
+          records: await renderRecords(labelled, plan),
           hasMore: found.hasMore,
           nextCursor: found.nextCursor,
         });
@@ -4934,50 +4944,31 @@ async function handleEvent(
       // continued with `id > <cursor>` is an arbitrary subset rather than a
       // continuation.
       const result = await db.query(plan.query);
-      const records = result.records;
-      const metadataById = plan.includeMetadata
-        ? await loadMetadataForPage(db, grants, records)
-        : null;
-      const labelsById = plan.includeLabels
-        ? await loadLabelsForPage(db, records, labelApps)
-        : null;
-      // Presence is checked only on the lazy renditions batch, which asks for
-      // stand-in URLs over the tiles near the viewport. The bulk library list
-      // asks for up to 500 records and signs nothing, so it checks nothing.
-      const lazy = plan.includeStandInUrls ? presence : undefined;
-      const candidatesById = variantLabel
-        ? await signCandidatesForPage(
-            subject,
-            grants,
-            await loadVariantCandidatesForPage(db, records, variantLabel, (type) =>
-              canRead(grants, type),
-            ),
-            lazy,
-          )
-        : null;
-      const availabilityById = await loadAvailabilityForPage(db, records, lazy);
-      const standInsById = await standInSummariesForPage(
-        db,
-        subject,
-        grants,
-        records,
-        plan.includeStandInUrls,
-        lazy,
-      );
       return ok({
-        records: records.map((r) =>
-          recordToResponse(
-            r,
-            metadataById ? (metadataById.get(r.id) ?? null) : undefined,
-            labelsById ? (labelsById.get(r.id) ?? []) : undefined,
-            availabilityById.get(r.id) ?? DEFAULT_AVAILABILITY,
-            candidatesById ? (candidatesById.get(r.id) ?? []) : undefined,
-            standInsById.get(r.id),
-          ),
-        ),
+        records: await renderRecords(result.records, plan),
         hasMore: result.hasMore,
         nextCursor: result.nextCursor,
       });
+    }
+
+    // POST /apps/{appId}/data/records/changes — every change since a value this
+    // route handed out. A read: the body only carries the value. Planned and
+    // answered by common-data-api, as the local server does.
+    if (method === "POST" && subPath === "/data/records/changes") {
+      const body =
+        event.isBase64Encoded && event.body
+          ? Buffer.from(event.body, "base64").toString("utf8")
+          : (event.body ?? "");
+      let plan: ChangesPlan;
+      try {
+        plan = planChanges(grants, body);
+      } catch (err) {
+        const status = clientErrorStatus(err);
+        if (status === null) throw err;
+        return clientErr((err as Error).message, status);
+      }
+      const answer = await readChanges(db, plan);
+      return ok({ ...answer, records: await renderRecords(answer.records, plan) });
     }
 
     // GET /apps/{appId}/data/label-keys[?app=<appId>]

@@ -19,6 +19,7 @@ const TABLE: Row[] = [
   ["types", "GET", "/data/types", true, true],
   ["label keys", "GET", "/data/label-keys", true, true],
   ["file URL", "GET", `/data/records/${ID}/file-url`, true, true],
+  ["changes (a POST read)", "POST", "/data/records/changes", true, true],
   ["file URLs (a POST read)", "POST", "/data/records/file-urls", true, true],
   ["content URL", "GET", `/data/records/${ID}/content-url`, true, true],
   ["common-data file presign GET", "GET", `/files/${KEY}/presign`, true, true],
