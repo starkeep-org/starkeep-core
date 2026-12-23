@@ -634,6 +634,104 @@ Scenario: [SHARED-040] An app asks for originals only by excluding records that 
   And a photo with many other labels appears once
 ```
 
+### Following every change
+
+```gherkin
+@local @cloud
+Scenario: [SHARED-540] An app that follows changes receives records that a slow device sends late
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/changes-over-wire.test.ts › "an open page and a slow device > [SHARED-540] shows photos that the slow device sends after a newer change"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/changes-routes.test.ts › "an open cloud page and a slow device > [SHARED-540] hears of photos that the slow device sends after a newer change"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/changes-routes.test.ts › "several copies of the function that write for one member at once > hears of a write that one copy stamped first and stored last"
+  Given a member's phone took in three photos and has not sent them yet
+  And the member then added a photo on another device
+  And an app asked what changed and received that photo
+  When the phone sends its three photos
+  And the app asks what changed since the last answer
+  Then the app receives the three photos
+```
+
+```gherkin
+@local @cloud
+Scenario: [SHARED-541] An app that follows changes hears of a deletion that a slow device sends late
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/changes-over-wire.test.ts › "an open page and a slow device > [SHARED-541] drops a photo whose deletion the slow device sends late"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/changes-routes.test.ts › "an open cloud page and a slow device > [SHARED-541] hears of a deletion that the slow device sends late"
+  Given an app shows a photo
+  And the member deleted the photo on a phone that has not sent the deletion yet
+  And the member then added another photo on another device
+  And the app asked what changed and received the added photo
+  When the phone sends the deletion
+  And the app asks what changed since the last answer
+  Then the app learns that the photo is deleted
+```
+
+```gherkin
+@local @cloud
+Scenario: [SHARED-542] An app that follows changes in short answers receives each change once
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/changes-over-wire.test.ts › "an open page and a slow device > [SHARED-542] hears of every late photo once when the answers are short"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/changes-routes.test.ts › "an open cloud page and a slow device > [SHARED-542] hears of every late photo once when the answers are short"
+  Given five photos arrived since an app last asked what changed
+  When the app asks for two changes at a time until no more wait
+  Then the app receives each of the five photos once
+  And the next question brings no change
+```
+
+```gherkin
+@local @cloud
+Scenario: [SHARED-543] An app that follows changes is told to read its list again when its place is unusable
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/changes-over-wire.test.ts › "a body the server cannot answer > [SHARED-543] refuses a value no server made, and a field or a limit it does not know"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/changes-routes.test.ts › "an open cloud page and a slow device > [SHARED-543] refuses a body it cannot answer"
+  # Test: packages/common-data-api/__tests__/changes.test.ts › "the changes question > refuses a value from before the app's access changed"
+  Given an app holds its place in the changes
+  When the app asks with a damaged place, or after the app gained access to another type
+  Then the app's request fails as a bad request
+  And the app never receives an answer that leaves out changes without saying so
+```
+
+```gherkin
+@local @cloud
+Scenario: [SHARED-544] An app that follows changes learns nothing about files it may not read
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/changes-over-wire.test.ts › "an open page and a slow device > [SHARED-544] says nothing about files the app may not read"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/changes-routes.test.ts › "an open cloud page and a slow device > [SHARED-544] says nothing about files the app may not read, or another member's"
+  Given an app may read photos and no documents
+  And the app holds its place in the changes
+  When the member adds a document
+  And the app asks what changed
+  Then the app receives no change
+  And the app's place stays the same
+```
+
+```gherkin
+@cloud
+Scenario: [SHARED-545] An app's page follows changes from its offline copy
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > [SHARED-545] answers what changed since a value, one item per original"
+  Given an app's page reads the member's records from its offline copy
+  And the page holds its place in the changes
+  When the copy receives a photo that a slow device sent late
+  And the page asks what changed
+  Then the page receives the photo
+```
+
+```gherkin
+@local @cloud
+Scenario: [SHARED-546] An app keeps a list up to date from its first request
+  # Intent: confirmed
+  # Test: packages/common-data-api/__tests__/changes.test.ts › "the changes question > answers null with the current value and no record"
+  # Test: packages/common-data-api/__tests__/changes.test.ts › "the changes question > reports changed records and deletions once, in one answer"
+  # Test: e2e/tests/probe-platform.spec.ts › "every app-facing data route answers through the app's own proxy"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
+  Given an app developer's app asks for its place in the changes and then reads its list
+  When a member changes one record and deletes another
+  And the app asks what changed since its place
+  Then one answer holds the changed record and names the deleted one
+  And the answer holds the app's next place
+```
+
 ### What the records route refuses
 
 ```gherkin
@@ -1929,15 +2027,14 @@ Scenario: [SHARED-111] An app lists deleted records only when it asks, and each 
 
 ```gherkin
 @local @cloud
-Scenario: [SHARED-112] An app reads every record deleted since it last reconciled
+Scenario: [SHARED-112] An app lists the records deleted after a time it names
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/trash.test.ts › "the deleted feed > composes with updated_after, which is the whole of an app's delete feed"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
   # Test: example-app/e2e/example-app.spec.ts › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes"
   # Coverage: partial. Cloud: `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3; finds a recent deletion). Both: `example-app.spec.ts` › "Deleted: a deletion appears in the reconcile, restores, and takes derived copies but not notes".
   # Note: The cloud tests show only the inclusion. SHARED-038 covers the exclusion side of `updated_after`.
-  Given an app last reconciled at noon
-  And a member deleted one photo before noon and one after
+  Given a member deleted one photo before noon and one after
   When the app lists deleted records changed after noon
   Then the app receives the photo deleted after noon
   And the answer leaves out the photo deleted before noon
