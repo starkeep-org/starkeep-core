@@ -317,10 +317,13 @@ export async function ensureAppSignIn(
       { maxAttempts: 30, maxDelayMs: 10_000, maxElapsedMs: 240_000 },
     );
   } catch (err) {
-    if (!isAccessDeniedError(err)) throw err;
+    // Without a refusal, the error can come from AWS or the network instead.
+    const [outcome, source] = isAccessDeniedError(err)
+      ? ["still refuses", "The database's error"]
+      : ["did not finish", "The error"];
     throw new Error(
-      `The cloud database still refuses the sign-in of ${appId}, so ${appId} cannot reach its data. ` +
-        `Run the install again. The database's error: ${(err as Error).message}`,
+      `The cloud database ${outcome} the sign-in of ${appId}, so ${appId} cannot reach its data. ` +
+        `Run the install again. ${source}: ${(err as Error).message}`,
       { cause: err },
     );
   }

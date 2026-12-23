@@ -427,13 +427,23 @@ export async function pulumiUpInline(opts: {
 }
 
 /**
- * Whether Pulumi refused a run for locks that this computer alone made. Pulumi
- * names each lock's owner, as in `created by op@laptop.local (pid 1) at …`.
+ * Whether Pulumi refused a run only for locks that this computer made since
+ * `since`. Pulumi counts the locks and then names each one, as in `created by
+ * op@laptop.local (pid 1) at 2026-12-23T10:00:00Z`. A lock that this text does
+ * not explain counts as another computer's.
  */
-function lockedByThisComputer(err: unknown): boolean {
+function lockedByThisRun(err: unknown, since: number): boolean {
   const message = err instanceof Error ? err.message : String(err);
-  const owners = [...message.matchAll(/: created by .*@(\S+) \(pid \d+\)/g)];
-  return owners.length > 0 && owners.every(([, host]) => host === os.hostname());
+  const count = Number(/currently locked by (\d+) lock/.exec(message)?.[1] ?? 0);
+  const own = new Set<string>();
+  // The message holds Pulumi's text twice, so each lock's line counts once.
+  for (const [line, host, at] of message.matchAll(
+    /\S+: created by .*@(\S+) \(pid \d+\) at (\S+)/g,
+  )) {
+    // Pulumi cuts the time to whole seconds.
+    if (host === os.hostname() && Date.parse(at!) > since - 1000) own.add(line);
+  }
+  return count > 0 && own.size === count;
 }
 
 /**
@@ -463,6 +473,7 @@ export async function pulumiDestroyInline(opts: {
   ]);
 
   let begun = false;
+  const since = Date.now();
   // Each part is safe to repeat: a part that is done finds nothing left to do.
   await retryOnPulumiRefusal(`pulumi destroy ${opts.stackName}`, async () => {
     try {
@@ -492,7 +503,7 @@ export async function pulumiDestroyInline(opts: {
       } catch (err) {
         // Pulumi locks the state while it works. A run that S3 refused midway
         // could not delete its lock, and Pulumi then refuses every later run.
-        if (!repeats || !lockedByThisComputer(err)) throw err;
+        if (!repeats || !lockedByThisRun(err, since)) throw err;
         await stack.cancel();
         await stack.destroy({ onOutput: console.log });
       }

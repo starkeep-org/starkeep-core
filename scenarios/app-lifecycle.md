@@ -3657,6 +3657,7 @@ Scenario: [APP-LIFE-511] A cloud operator's reinstall ends only when the app can
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > checks a binding that it made at the end of the wait, too"
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > signs in again, and binds nothing, after a conflict with another schema change"
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > fails with a clear sentence within five minutes when the database never takes the role"
+  # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > names the app and the next step when the database never answers the sign-in"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > ends the database step only once the app's own role signed in, on a new session per call (APP-LIFE-511)"
   # Coverage: partial. The tests use stand-ins for AWS and for the cloud's database.
   # Note: AWS can take the app that was just removed for the new one for some seconds. The database then refuses the new app until an install connects the two again, and for about a minute after that it refuses some sign-ins and takes others. The wait ends after about five minutes, and the install then fails, says that the app cannot reach its data, and asks for the install again.
@@ -3799,8 +3800,11 @@ Scenario: [APP-LIFE-512] A cloud operator can uninstall an app right after an in
 Scenario: [APP-LIFE-514] A cloud operator's uninstall stops while another computer installs the same app
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/pulumi-destroy.test.ts › "the teardown of an app's Pulumi stack (STA-484) > leaves the lock of another computer that works on the same app (APP-LIFE-514)"
+  # Test: packages/admin-installer/__tests__/integration/pulumi-destroy.test.ts › "the teardown of an app's Pulumi stack (STA-484) > leaves a lock with this computer's name that is older than the uninstall (APP-LIFE-514)"
+  # Test: packages/admin-installer/__tests__/integration/pulumi-destroy.test.ts › "the teardown of an app's Pulumi stack (STA-484) > leaves a lock whose owner it cannot read, beside its own (APP-LIFE-514)"
   # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "Pulumi's work while AWS changes the installer's rights (STA-481) > stops at once on any other failure"
-  # Coverage: partial. The first test runs the real Pulumi with a local folder that holds the other computer's lock, and the second uses a stand-in for Pulumi. No test runs an install and an uninstall at the same time.
+  # Coverage: partial. The first three tests run the real Pulumi with a local folder that holds the other computer's lock, and the last uses a stand-in for Pulumi. No test runs an install and an uninstall at the same time.
+  # Note: The uninstall removes only locks that carry this computer's name and are not older than the uninstall. An install that began later on another computer of the same name is not told apart.
   Given another computer is installing "dice" in the same cloud
   When the cloud operator runs "starkeep uninstall dice --cloud"
   Then the command fails and names the other computer
