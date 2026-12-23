@@ -15,8 +15,9 @@ import {
   publishNotices,
   type PublishNotice,
 } from "../src/notices.js";
+import type { LibraryId } from "../src/request-scope.js";
 
-const LIB = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+const LIB = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0" as LibraryId;
 
 function stamp(wallTime: number, nodeId = "laptop", counter = 0): HLCTimestamp {
   return { wallTime, counter, nodeId };
@@ -67,7 +68,7 @@ describe("NoticeBatch", () => {
     batch.rowApplied(LIB, "photos", stamp(2));
     batch.add(LIB, "photos", "bytes", null, null);
     batch.add(LIB, "photos", "bytes", null, null);
-    batch.rowApplied("other-library", "photos", stamp(3));
+    batch.rowApplied("other-library" as LibraryId, "photos", stamp(3));
     expect(batch.size).toBe(4);
   });
 

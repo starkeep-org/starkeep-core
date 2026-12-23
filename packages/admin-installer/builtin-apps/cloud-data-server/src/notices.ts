@@ -48,12 +48,11 @@ import {
   isNoticeChannelId,
   noticeTopic,
   serializeHLC,
-  userIdFromObjectKey,
   type ChangeNoticeKind,
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
 import type { AppSyncableApplier, AppSyncableRowEntry } from "@starkeep/sync-engine";
-import type { LibraryId } from "./request-scope.js";
+import { libraryOfStoredKey, type LibraryId } from "./request-scope.js";
 
 /** The longest a request waits for its publishes (plan decision "Publisher uses the IoT data-plane SDK client with a 500 ms bound"). */
 export const PUBLISH_TIMEOUT_MS = 500;
@@ -79,7 +78,7 @@ export class NoticeBatch {
 
   /** Records a change: `hlc` and `origin` as {@link PendingNotice} states them. */
   add(
-    libraryId: string,
+    libraryId: LibraryId,
     channelId: string,
     kind: ChangeNoticeKind,
     hlc: HLCTimestamp | null,
@@ -101,7 +100,7 @@ export class NoticeBatch {
    * notice (plan decision "An exchange notice's origin is the applied rows'
    * one author").
    */
-  rowApplied(libraryId: string, channelId: string, stamp: HLCTimestamp): void {
+  rowApplied(libraryId: LibraryId, channelId: string, stamp: HLCTimestamp): void {
     this.add(libraryId, channelId, "rows", stamp, stamp.nodeId);
   }
 
@@ -224,8 +223,8 @@ export class BytesNoticeThrottle {
  * channel for `common-data/<user>/...`, the app's channel for
  * `apps/<appId>/<user>/syncable/...`, and null for any other key.
  */
-export function bytesNoticeTarget(key: string): { libraryId: string; channelId: string } | null {
-  const libraryId = userIdFromObjectKey(key);
+export function bytesNoticeTarget(key: string): { libraryId: LibraryId; channelId: string } | null {
+  const libraryId = libraryOfStoredKey(key);
   if (libraryId === null) return null;
   if (key.startsWith(COMMON_DATA_KEY_PREFIX)) return { libraryId, channelId: DRIVE_CHANNEL_ID };
   const appId = key.split("/")[1] ?? "";

@@ -391,8 +391,8 @@ async function sessionPerson(
   if (!idToken) return null;
   const claims = await verifyUserToken(idToken, deps.pool!);
   if (!claims) return null;
-  const commonData = holdsCommonData(claims.groups);
-  return refuseWithoutCommonData(commonData) ? null : { personId: claims.sub, commonData };
+  const person = { personId: claims.sub, commonData: holdsCommonData(claims.groups) };
+  return refuseWithoutCommonData(person.commonData) ? null : person;
 }
 
 /**
