@@ -734,7 +734,7 @@ describe("the admin email on step 1", () => {
       adminEmail: undefined,
       // The stack keeps the setting it was created with (STA-474).
       emailCanChange: false,
-      // The stack may still serve files under `shared/` (STA-295, R44).
+      // The stack may still serve files under `shared/` (STA-295).
       version: 1,
     });
   });

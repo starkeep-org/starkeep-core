@@ -96,7 +96,7 @@ describe("the bootstrap stack", () => {
       ParameterKey: "EmailCanChange",
       ParameterValue: "yes",
     });
-    // A new cloud holds nothing under the old prefix (STA-295, R44).
+    // A new cloud holds nothing under the old prefix (STA-295).
     expect(create.input.TemplateBody).toContain("/common-data/");
     expect(create.input.TemplateBody).not.toContain("/shared/");
     // Inline, without comments, and under the cap.

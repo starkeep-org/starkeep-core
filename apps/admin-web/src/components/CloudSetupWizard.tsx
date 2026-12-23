@@ -188,8 +188,8 @@ function Step1Bootstrap({
   //
   // No canned default: the operator must pick a region explicitly (empty →
   // "Select a region" placeholder, and canContinue below stays false until
-  // they do). A silent us-east-1 default let installs drift into the wrong
-  // region when the intended deployment was elsewhere.
+  // they do). A silent default would let an install drift into the wrong
+  // region when the operator means another one.
   const [region, setRegion] = useState(initialRegion || "");
   const [stackPrefix, setStackPrefix] = useState(initialStackPrefix || "starkeep");
   const [deploymentName, setDeploymentName] = useState(initialDeploymentName);

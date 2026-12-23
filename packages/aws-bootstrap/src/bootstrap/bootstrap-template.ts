@@ -200,7 +200,7 @@ Resources:
     Type: AWS::Cognito::UserPool
     Properties:
       UserPoolName: !Sub '\${StackPrefix}-auth'
-      # Essentials: managed login and passkeys. The live pool already runs it.
+      # Essentials: managed login and passkeys.
       UserPoolTier: ESSENTIALS
       AdminCreateUserConfig:
         AllowAdminCreateUserOnly: true

@@ -238,14 +238,13 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
   /**
    * HMAC-signed fetch against the real broker: `${apiGatewayUrl}/apps/{appId}`.
    *
-   * The HMAC alone is no longer enough, and that is the point of the change it
-   * reflects: the broker requires a credential bound to a named end user on every
-   * data-plane call, with no route carve-out and nothing an app can declare to opt
-   * out. Standing in for an app's server-side compute, this helper presents what
-   * that compute presents — the signature saying which app is calling, and the
-   * admin's cloud-apps ID token saying which person it is calling for. It signs
-   * with the cloud secret, as that compute does, so only the app id is read
-   * from `app`.
+   * The HMAC alone is not enough: the broker requires a credential bound to a
+   * named end user on every data-plane call, with no route carve-out and nothing
+   * an app can declare to opt out. Standing in for an app's server-side compute,
+   * this helper presents what that compute presents — the signature saying which
+   * app is calling, and the admin's cloud-apps ID token saying which person it is
+   * calling for. It signs with the cloud secret, as that compute does, so only
+   * the app id is read from `app`.
    */
   function cloudApp(app: Pick<AppCredentials, "appId">): LdsApp {
     return cloudAppAs(app, adminAppToken);
@@ -1336,7 +1335,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // explicit `/sync/now` can truthfully report "shipped 0" for a record
         // that the background round already carried up — that count answers
         // which round got there first, not whether sync worked. (The LDS unit
-        // suite hit the same race; see sync-over-wire.test.ts.)
+        // suite meets the same race; see sync-over-wire.test.ts.)
         const cloudDrive = cloudApp(drive);
         let synced: { id: string; originAppId?: string; origin_app_id?: string };
         try {
@@ -1385,12 +1384,11 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       });
 
       it("cross-app labels round-trip against real DSQL: write, hydrate, reverse query, retract", async () => {
-        // The only place the shipped label code meets a real DSQL cluster. The
-        // POC that settled the index shape ran hand-written SQL; everything else
-        // in CI runs against SQLite or a scripted fake, so three things are
-        // untested until here: that DSQL accepts the reverse index at all, that
-        // `value asc nulls first` is valid where SQLite needs no spelling, and
-        // that a multi-row ON CONFLICT DO UPDATE commits.
+        // The only place the shipped label code meets a real DSQL cluster.
+        // Everything else in CI runs against SQLite or a scripted fake, so three
+        // things are untested until here: that DSQL accepts the reverse index at
+        // all, that `value asc nulls first` is valid where SQLite needs no
+        // spelling, and that a multi-row ON CONFLICT DO UPDATE commits.
         const cloudUnderTest = cloudApp(appUnderTest);
         const { flag, valued } = app.labelKeys;
 
@@ -1443,7 +1441,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         );
 
         // The reverse query — the thing labels exist for, and the query the
-        // measured index shape was chosen for. Presence first.
+        // reverse index serves. Presence first.
         const presence = await cloudApp(drive).fetch(
           `/data/records?label=${encodeURIComponent(`${app.appId}/${flag}`)}&limit=1000`,
         );
@@ -1531,12 +1529,12 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         "a row reaches the cloud ahead of its file, and the cloud's bytes watermark waits for the file",
         async () => {
           // A photograph and its stand-in whose bytes this node has lost, so
-          // their uploads fail every round until the bytes come back. Under
-          // bytes-first the rows waited here for their files. Now the rows ship
-          // at once, and the cloud's bytes watermark is what remembers the owed
-          // uploads. The real parts under test are the `_starkeep_byte_coverage`
-          // table in Drive's schema under Drive's role, and the cloud's walk,
-          // which checks each file with an S3 HEAD.
+          // their uploads fail every round until the bytes come back. The rows
+          // ship at once without waiting for their files, and the cloud's bytes
+          // watermark is what remembers the owed uploads. The real parts under
+          // test are the `_starkeep_byte_coverage` table in Drive's schema under
+          // Drive's role, and the cloud's walk, which checks each file with an S3
+          // HEAD.
           const files = await rowAheadOfItsFile(randomBytes(64_000));
           const { original, standIn } = files;
           await expectBytesWatermark(drive, original.version, "below");
@@ -1820,8 +1818,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const { records } = (await listRes.json()) as { records: Array<{ id: string }> };
         expect(records.some((r) => r.id === syncedRecordId)).toBe(true);
 
-        // A write verb through the proxy — guards the GET-only manifest regression
-        // (the catch-all must be ANY, or every POST 404s at the gateway).
+        // A write verb through the proxy: the manifest's catch-all must be ANY,
+        // or every POST 404s at the gateway.
         const metaRes = await fetch(`${proxyBase}/data/records/${syncedRecordId}/metadata`, {
           method: "POST",
           headers: { "Content-Type": "application/json", cookie },
@@ -1845,8 +1843,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // this journey, or by a future version of the platform, is covered the
         // day it is installed rather than the day someone remembers to add it
         // here. Naming the app under test is what a check like this must not do:
-        // the exposure propagated to Memo precisely because the second app was
-        // never re-examined.
+        // an exposure in any other installed app would then go unseen.
         const registry = createDsqlRegistry({
           hostname: config.auroraEndpoint!,
           region: REGION,
@@ -2070,7 +2067,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           // nothing else covers.
           //
           // Load via the CloudFront domain (publicBaseUrl), NOT the raw gateway.
-          // Part A repoints the SPA's runtime API base to publicBaseUrl, so a real
+          // The install sets the SPA's runtime API base to publicBaseUrl, so a real
           // browser makes its data calls to the CloudFront origin. Production
           // browsers reach the app via that same origin, keeping HTML + API
           // same-origin; loading the HTML from the gateway instead would split the
@@ -2304,8 +2301,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         // Drive it through BOTH origins, because the CloudFront leg is the only
         // place in this journey where an Authorization header crosses the edge.
         // A real app client sends this call to the distribution: it builds
-        // `${apiGatewayUrl}/apps/<appId>` from runtime config, and Part A fills
-        // that config value with publicBaseUrl (cli-install-app.ts), so
+        // `${apiGatewayUrl}/apps/<appId>` from runtime config, and the installer
+        // fills that config value with publicBaseUrl (platform-env.ts), so
         // CloudFront is the production path for every JWT-gated app route. The
         // header only reaches the origin because the default cache behavior
         // carries the AllViewerExceptHostHeader origin request policy; drop that
@@ -2356,11 +2353,10 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       });
 
       it("Part A: SPA + immutable assets served through the CloudFront distribution (edge hit)", async () => {
-        // The whole point of Part A: browser-facing traffic goes to the CloudFront
-        // domain (publicBaseUrl), not the raw gateway. The broker's data plane
-        // stays reachable on the gateway directly, and the app's own routes
-        // answer only through CloudFront; this step covers the distribution's
-        // caching itself.
+        // Browser-facing traffic goes to the CloudFront domain (publicBaseUrl),
+        // not the raw gateway. The broker's data plane stays reachable on the
+        // gateway directly, and the app's own routes answer only through
+        // CloudFront; this step covers the distribution's caching itself.
         // Placed late so the distribution — created minutes ago during the
         // cloud-data-server install — has had time to reach "Deployed".
         const base = config.publicBaseUrl;
@@ -2594,7 +2590,7 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         expect((await fetch(crossed.toString())).status).toBe(403);
 
         // Edge hit — specifically on a FRESHLY SIGNED url, not a re-fetch of the
-        // same one. This is the property that makes Part B deliver anything: the
+        // same one. This is the property that makes edge caching worth having: the
         // common-data/* cache policy excludes the signed-URL params
         // (Expires/Signature/Key-Pair-Id) from the cache key, so a *new* signature
         // for an already-cached path still hits. Re-fetching the identical url
@@ -2913,16 +2909,16 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       // Content-addressed record ids prevent that failure: both nodes mint
       // the same id and the rows merge under LWW. Ordering the journey so the
       // two derivations *do* meet is what turns this suite into a live proof of
-      // that, at the tier where it actually cost a run to discover. Do not
-      // reorder these to keep them apart — the meeting is the point.
+      // that. Do not reorder these to keep them apart — the meeting is the
+      // point.
       it(`every app-facing data route answers through the cloud-served ${app.appId} proxy`, async () => {
         // The routes an app's page calls that the steps above do not: metadata
         // queries, label aggregates, paging, reconcile and restore, the trash
         // and types reads, app-file URLs, conditional row writes and public
         // links. Each goes through the app's Lambda, API Gateway and the cloud
-        // data server's Lambda, where three of the example app's bugs lived
-        // and no server-level suite reaches. Probe's tier-2 spec runs the same
-        // sweep on the local surface; see e2e/src/route-sweep.ts.
+        // data server's Lambda, a path that no server-level suite reaches.
+        // Probe's tier-2 spec runs the same sweep on the local surface; see
+        // e2e/src/route-sweep.ts.
         const cookie = await signInToApp(app.appId);
         const proxyBase = `${config.publicBaseUrl}/apps/${app.appId}/api/local-data`;
         const [keyColumn, valueColumn] = Object.keys(app.appTable.row("sweep"));
