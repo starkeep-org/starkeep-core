@@ -83,6 +83,12 @@ export type Admission =
   | { readonly ok: true; readonly scope: RequestScope }
   | ({ readonly ok: false; readonly reason: RefusalReason } & CallerRefusal);
 
+/** {@link decide} and {@link admit} over the database connection of one request. */
+export interface Decider {
+  decide(caller: Caller, options?: AccountAppCheckOptions): Promise<Decision>;
+  admit(caller: Caller, options?: AccountAppCheckOptions): Promise<Admission>;
+}
+
 /**
  * Whether an account holds common data: any account in the data group, admin
  * or not. The groups come from a verified token.

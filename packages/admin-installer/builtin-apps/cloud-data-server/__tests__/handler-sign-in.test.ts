@@ -18,7 +18,7 @@ import {
 } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand, ParameterNotFound } from "@aws-sdk/client-ssm";
-import { ACCOUNT_APPS_WAIT_MS, refuseAccountApp } from "../src/account-apps.js";
+import { ACCOUNT_APPS_WAIT_MS } from "../src/account-apps.js";
 import { DatabaseNotReached } from "../src/database-connection.js";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import {
@@ -28,6 +28,7 @@ import {
   type SignInRouteDeps,
   type SignInResponse,
 } from "../src/sign-in-routes.js";
+import { accountAppDeps } from "./account-apps-deps.js";
 import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 import {
   installUserTokenFixture,
@@ -123,8 +124,7 @@ beforeEach(async () => {
     mainBaseUrl: async () => MAIN,
     ownAddress: async () => null,
     isInstalled: async (appId) => appId === "photos" || appId === "probe",
-    refuseApp: (userId, appId, options) =>
-      refuseAccountApp(userId, appId, () => choices.createClient({} as never), options),
+    admit: accountAppDeps(() => choices.createClient({} as never)).admit,
     signingKey: async () => SIGNING_KEY,
     db: async () => handoffDb(),
     fetch: (async (url: string, init?: RequestInit) => {
@@ -337,16 +337,10 @@ describe("a sign-in while the cloud cannot check the account's apps", () => {
 
   it("completes after a few seconds when the database does not answer", async () => {
     let asked = false;
-    deps.refuseApp = (userId, appId, options) =>
-      refuseAccountApp(
-        userId,
-        appId,
-        () => {
-          asked = true;
-          return new Promise(() => {});
-        },
-        options,
-      );
+    deps.admit = accountAppDeps(() => {
+      asked = true;
+      return new Promise(() => {});
+    }).admit;
     const { cookie, state } = await started();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {

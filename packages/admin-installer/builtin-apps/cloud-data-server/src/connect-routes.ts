@@ -66,7 +66,7 @@ import {
   readCookies,
   readPendingJson,
   redirect,
-  refuseSignIn,
+  admitSignIn,
   revokeAtCognito,
   sameOriginPost,
   startSignIn,
@@ -108,7 +108,8 @@ import {
   readPendingJob,
   type PendingJob,
 } from "./job-consent.js";
-import { ACCOUNT_APPS_WAIT_MS, AccountAppsUnavailable } from "./account-apps.js";
+import { ACCOUNT_APPS_WAIT_MS } from "./account-apps.js";
+import { holdsCommonData, refuseWithoutCommonData, type Caller } from "./request-scope.js";
 import { verifyUserToken } from "./verify-user-token.js";
 
 const SESSION_COOKIE = "sk_connections";
@@ -300,9 +301,12 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
   if (!tokens) {
     return message(deps, 400, "Sign-in could not be completed. Start again.", [clearPending()]);
   }
-  if (!deps.groupsMayUseData(tokens.groups)) {
+  // Asked here for every page, because the list names no app. A page that names
+  // one asks again with it, in `admitSignIn`.
+  const refusal = refuseWithoutCommonData(holdsCommonData(tokens.groups));
+  if (refusal) {
     await revokeAtCognito(deps, tokens.refreshToken);
-    return message(deps, 403, "This account has no data library on this cloud.", [clearPending()]);
+    return message(deps, refusal.status, `${refusal.message}.`, [clearPending()]);
   }
 
   if (pending.kind === "list") {
@@ -328,8 +332,8 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
     ]);
   }
 
-  const refused = await refuseSignIn(deps, tokens, pending.app);
-  if (refused) return refused;
+  const admission = await admitSignIn(deps, tokens, pending.app);
+  if (!admission.ok) return admission.page;
 
   const key = await deps.signingKey();
   if (!key) return message(deps, 503, "Outside access is not set up on this cloud yet.");
@@ -377,12 +381,20 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
 // The connections list
 // ---------------------------------------------------------------------------
 
-async function sessionUser(req: ConnectRequest, deps: ConnectDeps): Promise<string | null> {
+/**
+ * The person of the list's session, or null without a live session or without
+ * common data. The page names no app, so it asks for no more.
+ */
+async function sessionPerson(
+  req: ConnectRequest,
+  deps: ConnectDeps,
+): Promise<Omit<Caller, "app"> | null> {
   const idToken = readCookies(req.cookieHeader)[SESSION_COOKIE];
   if (!idToken) return null;
   const claims = await verifyUserToken(idToken, deps.pool!);
-  if (!claims || !deps.groupsMayUseData(claims.groups)) return null;
-  return claims.sub;
+  if (!claims) return null;
+  const commonData = holdsCommonData(claims.groups);
+  return refuseWithoutCommonData(commonData) ? null : { personId: claims.sub, commonData };
 }
 
 /**
@@ -413,17 +425,15 @@ function describeClient(row: DelegationRow): string {
  */
 async function refusedApps(
   deps: ConnectDeps,
-  userId: string,
+  person: Omit<Caller, "app">,
   appIds: Iterable<string>,
 ): Promise<ReadonlySet<string>> {
   const refused = new Set<string>();
-  try {
-    for (const appId of new Set(appIds)) {
-      const access = await deps.mayUseApp(userId, appId, { waitMs: ACCOUNT_APPS_WAIT_MS });
-      if (access === "refused") refused.add(appId);
-    }
-  } catch (err) {
-    if (!(err instanceof AccountAppsUnavailable)) throw err;
+  for (const app of new Set(appIds)) {
+    const decision = await deps.decide({ ...person, app }, { waitMs: ACCOUNT_APPS_WAIT_MS });
+    if (decision.ok) continue;
+    if (decision.reason === "unavailable") break;
+    refused.add(app);
   }
   return refused;
 }
@@ -448,15 +458,15 @@ function describeRow(row: DelegationRow, now: number, refused: ReadonlySet<strin
 }
 
 async function connectionsPage(req: ConnectRequest, deps: ConnectDeps): Promise<ConnectResponse> {
-  const userId = await sessionUser(req, deps);
-  if (!userId) return startSignIn(deps, { kind: "list", ...newPendingIds() });
-  const rows = await listDelegations(await deps.db(), userId);
+  const person = await sessionPerson(req, deps);
+  if (!person) return startSignIn(deps, { kind: "list", ...newPendingIds() });
+  const rows = await listDelegations(await deps.db(), person.personId);
   const now = (deps.now ?? Date.now)();
   // A token of a refused app stays, because it works again when the cloud
   // operator gives the app back, and the user may still want to end it.
   const refused = await refusedApps(
     deps,
-    userId,
+    person,
     rows.filter((r) => isLive(r, now)).map((r) => r.app_id),
   );
   const { token, cookies } = csrfFor(req);
@@ -480,7 +490,7 @@ async function connectionsPage(req: ConnectRequest, deps: ConnectDeps): Promise<
         `</table>`;
   const body =
     `${list}<p><a href="${CONNECT_ROUTE}">Connect another program</a></p>` +
-    (await jobsSection(deps, userId, token));
+    (await jobsSection(deps, person.personId, token));
   return html(deps, 200, "Your connections", body, cookies);
 }
 
@@ -495,11 +505,11 @@ async function revoke(
   if (!csrfOk(req, new URLSearchParams(req.body))) {
     return message(deps, 403, "This form has expired. Open your connections again.");
   }
-  const userId = await sessionUser(req, deps);
-  if (!userId) return redirect(CONNECTIONS_ROUTE);
+  const person = await sessionPerson(req, deps);
+  if (!person) return redirect(CONNECTIONS_ROUTE);
   const now = (deps.now ?? Date.now)();
   const db = await deps.db();
-  const row = await revokeDelegation(db, userId, id, now);
+  const row = await revokeDelegation(db, person.personId, id, now);
   if (row) {
     // An OAuth client's refresh tokens end with the delegation.
     await endRefreshTokens(db, row.id, now);
@@ -524,9 +534,9 @@ async function jobActionRoute(
   if (!csrfOk(req, new URLSearchParams(req.body))) {
     return message(deps, 403, "This form has expired. Open your connections again.");
   }
-  const userId = await sessionUser(req, deps);
-  if (!userId) return redirect(CONNECTIONS_ROUTE);
-  return await jobAction(req, deps, userId, action);
+  const person = await sessionPerson(req, deps);
+  if (!person) return redirect(CONNECTIONS_ROUTE);
+  return await jobAction(req, deps, person.personId, action);
 }
 
 // ---------------------------------------------------------------------------

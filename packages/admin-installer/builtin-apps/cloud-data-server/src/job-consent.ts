@@ -35,7 +35,7 @@ import {
   message,
   newPendingIds,
   redirect,
-  refuseSignIn,
+  admitSignIn,
   revokeAtCognito,
   sameOriginPost,
   startSignIn,
@@ -239,8 +239,8 @@ export async function jobCallback(
       clearPending(),
     ]);
   }
-  const refused = await refuseSignIn(deps, tokens, pending.app);
-  if (refused) return refused;
+  const admission = await admitSignIn(deps, tokens, pending.app);
+  if (!admission.ok) return admission.page;
   const key = await deps.signingKey();
   if (!key) return message(deps, 503, "Background jobs are not set up on this cloud yet.");
   const now = (deps.now ?? Date.now)();

@@ -39,7 +39,7 @@ import {
   newPendingIds,
   readCookies,
   redirect,
-  refuseSignIn,
+  admitSignIn,
   revokeAtCognito,
   sameOriginPost,
   startSignIn,
@@ -358,8 +358,8 @@ export async function oauthCallback(
     }
     return redirect(checked.location, [clearPending()]);
   }
-  const refused = await refuseSignIn(deps, tokens, checked.request.app.appId);
-  if (refused) return refused;
+  const admission = await admitSignIn(deps, tokens, checked.request.app.appId);
+  if (!admission.ok) return admission.page;
   const key = await deps.signingKey();
   if (!key) {
     await revokeAtCognito(deps, tokens.refreshToken);
@@ -472,12 +472,19 @@ export async function approveAuthorization(
   if (!DELEGATION_MODES.includes(mode) || !(EXPIRY_DAYS as readonly number[]).includes(days)) {
     return message(deps, 400, "Pick an access level and an expiry.");
   }
-  const refusal = await deps.refuseApp(row.user_id, row.app_id, { confirmRefusal: true });
-  if (refusal) {
+  const admission = await deps.admit(
+    // The callback checked common data when it stored this request, and the
+    // first request with the client's token checks it again.
+    { personId: row.user_id, commonData: "unchecked", app: row.app_id },
+    { confirmRefusal: true },
+  );
+  if (!admission.ok) {
     // The row outlives a check that failed, so the user can approve again.
-    if (refusal.status !== 403) return message(deps, refusal.status, refusal.message);
+    if (admission.reason === "unavailable") {
+      return message(deps, admission.status, admission.message);
+    }
     await dropAuthorization(deps, id);
-    return message(deps, 403, refusal.message, [clearBound]);
+    return message(deps, admission.status, admission.message, [clearBound]);
   }
   const code = randomBytes(32).toString("base64url");
   const approved = await approveAuthorizationRow(

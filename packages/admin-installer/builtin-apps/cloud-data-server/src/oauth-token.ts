@@ -53,6 +53,7 @@ import {
   type DelegationRow,
 } from "./delegation-store.js";
 import { checkDelegationUser } from "./delegation-user-check.js";
+import type { Caller, RequestScope } from "./request-scope.js";
 import { hashCode } from "./oauth-authorize.js";
 import { parseResource } from "./oauth-metadata.js";
 
@@ -147,21 +148,28 @@ async function issueTokens(
   });
 }
 
+/** One answer for an account that signed out and for one without common data. */
+const NO_DATA_HERE = "This account may no longer use its data here";
+
 /**
- * The answer for an account that may not use the app, or null. A client drops
- * its tokens on `invalid_grant`, so the choice is read again before that answer,
- * and a check that fails asks the client to try again.
+ * Decide about the person behind a token request. A client drops its tokens on
+ * `invalid_grant`, so the account's apps are read again before that answer, and
+ * a check that fails asks the client to try again.
  */
-async function refuseApp(
+async function admitTokenRequest(
   deps: ConnectDeps,
-  userId: string,
-  appId: string,
-): Promise<ConnectResponse | null> {
-  const refusal = await deps.refuseApp(userId, appId, { confirmRefusal: true });
-  if (!refusal) return null;
-  return refusal.status === 403
-    ? oauthError("invalid_grant", refusal.message)
-    : oauthError("temporarily_unavailable", refusal.message, refusal.status);
+  caller: Caller,
+): Promise<{ ok: true; scope: RequestScope } | { ok: false; answer: ConnectResponse }> {
+  const admission = await deps.admit(caller, { confirmRefusal: true });
+  if (admission.ok) return admission;
+  const { reason, message, status } = admission;
+  if (reason === "unavailable") {
+    return { ok: false, answer: oauthError("temporarily_unavailable", message, status) };
+  }
+  return {
+    ok: false,
+    answer: oauthError("invalid_grant", reason === "no-common-data" ? NO_DATA_HERE : message),
+  };
 }
 
 /** Whether a token request's `resource`, when it has one, names the app. */
@@ -212,8 +220,13 @@ async function exchangeCode(
   if (!(await deps.connectableApps()).some((a) => a.appId === row.app_id)) {
     return oauthError("invalid_grant", "The app no longer serves outside clients");
   }
-  const refused = await refuseApp(deps, row.user_id, row.app_id);
-  if (refused) return refused;
+  const admission = await admitTokenRequest(deps, {
+    personId: row.user_id,
+    // A code names no groups. The first request with the token checks them.
+    commonData: "unchecked",
+    app: row.app_id,
+  });
+  if (!admission.ok) return admission.answer;
   if (!(await claimAuthorization(db, row.id, now))) {
     await endGrant(deps, key, row, now);
     return oauthError("invalid_grant", "The code was already used");
@@ -237,9 +250,6 @@ async function exchangeCode(
   await insertDelegation(db, grant);
   return await issueTokens(deps, key, grant, now);
 }
-
-/** One answer for an account that signed out and for one without common data. */
-const NO_DATA_HERE = "This account may no longer use its data here";
 
 async function refresh(
   form: URLSearchParams,
@@ -293,10 +303,12 @@ async function refresh(
     }
     return oauthError("invalid_grant", NO_DATA_HERE);
   }
-  if (!check.commonData) return oauthError("invalid_grant", NO_DATA_HERE);
-
-  const refused = await refuseApp(deps, grant.user_id, grant.app_id);
-  if (refused) return refused;
+  const admission = await admitTokenRequest(deps, {
+    personId: grant.user_id,
+    commonData: check.commonData,
+    app: grant.app_id,
+  });
+  if (!admission.ok) return admission.answer;
 
   return await issueTokens(deps, key, grant, now, token.token_hash);
 }

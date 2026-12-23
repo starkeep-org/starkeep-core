@@ -58,7 +58,6 @@ function deps(): ConnectDeps {
     ...accountAppDeps(async () => client),
     viewerHosts: async () => ["cloud.example.com"],
     publicHost: async () => "cloud.example.com",
-    groupsMayUseData: (g) => g.includes("starkeep-users"),
     forgetDelegation: (id) => forgotten.push(id),
     now: () => now,
     fetch: async (input, init) => {

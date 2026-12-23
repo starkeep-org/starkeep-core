@@ -330,23 +330,14 @@ import {
   canWriteCategory,
   type AccessGrants,
 } from "./access-enforcer.js";
-import {
-  ACCOUNT_APPS_WAIT_MS,
-  AccountAppsUnavailable,
-  mayUseApp,
-  refuseAccountApp,
-  within,
-  type AccountAppCheckOptions,
-  type AccountAppRefusal,
-  type OpenPlatformClient,
-} from "./account-apps.js";
+import { ACCOUNT_APPS_WAIT_MS, within, type OpenPlatformClient } from "./account-apps.js";
 import {
   admit,
   decide,
   holdsCommonData,
-  type Admission,
   type Caller,
   type CallerRefusal,
+  type Decider,
   type RequestScope,
 } from "./request-scope.js";
 
@@ -791,25 +782,14 @@ export function exchangeKeyRefusal(
 // ---------------------------------------------------------------------------
 //
 // Two Cognito groups define an account. `starkeep-admins` administers the
-// deployment; `starkeep-users` has a data library that syncs. The identity
-// pool hands AWS credentials to admins only. This file checks the data group
-// on both branches, from the ID token's `cognito:groups` claim.
+// deployment, and being an admin opens no data. `starkeep-users` holds common
+// data. The identity pool hands AWS credentials to admins only. Each door reads
+// the groups from the ID token's `cognito:groups` claim, and `request-scope.ts`
+// decides about them.
 
 export const ADMINS_GROUP = "starkeep-admins";
 /** Shared with the devices, which check it at sign-in. */
 export { DATA_GROUP };
-
-/**
- * Whether a user may reach data: any account in the data group, admin or not.
- *
- * Every request acts for one user, and every row and object it reaches is that
- * user's: the database through the user-scoped compiler, S3 through the
- * session's `starkeep:userId` tag. Being an admin grants nothing here; an
- * admin with no data library has no data to reach.
- */
-export function groupsMayUseData(groups: readonly string[]): boolean {
-  return groups.includes(DATA_GROUP);
-}
 
 async function loadAppHmacSecret(appId: string): Promise<string | null> {
   const cached = hmacSecretCache.get(appId);
@@ -1958,29 +1938,14 @@ async function platformClient(
   return client;
 }
 
-/**
- * Why the account may not use the app, or null. Every branch that admits an
- * app's request for a user asks, after its data group check. See account-apps.ts.
- */
-function refuseAppFor(
-  userId: string,
-  appId: string,
-  accountId: string,
-  toClose: Array<() => Promise<void>>,
-  options: AccountAppCheckOptions = {},
-): Promise<AccountAppRefusal | null> {
-  return askAsPlatform(accountId, toClose, (openClient) =>
-    refuseAccountApp(userId, appId, openClient, options),
-  );
-}
-
-/** {@link admit} for a caller whose proof opened no database connection. */
-function admitCaller(
-  caller: Caller,
-  accountId: string,
-  toClose: Array<() => Promise<void>>,
-): Promise<Admission> {
-  return askAsPlatform(accountId, toClose, (openClient) => admit(caller, openClient));
+/** The decision about a request (`request-scope.ts`), on a connection of the platform. */
+function deciderFor(accountId: string, toClose: Array<() => Promise<void>>): Decider {
+  return {
+    decide: (caller, options) =>
+      askAsPlatform(accountId, toClose, (openClient) => decide(caller, openClient, options)),
+    admit: (caller, options) =>
+      askAsPlatform(accountId, toClose, (openClient) => admit(caller, openClient, options)),
+  };
 }
 
 /** Run a check of an account's apps with at most one platform client, opened when it needs one. */
@@ -3949,13 +3914,7 @@ async function handleEvent(
             const cfg = await loadCloudFrontSigningConfig();
             return [...(cfg.hosts ?? [cfg.domain])];
           },
-          groupsMayUseData,
-          mayUseApp: (userId, appId, options) =>
-            askAsPlatform(accountId, toClose, (openClient) =>
-              mayUseApp(userId, appId, openClient, options),
-            ),
-          refuseApp: (userId, appId, options) =>
-            refuseAppFor(userId, appId, accountId, toClose, options),
+          ...deciderFor(accountId, toClose),
           publicHost: async () => (await loadCloudFrontSigningConfig()).domain,
           forgetDelegation: (id) => {
             delegationRowCache.delete(id);
@@ -3983,8 +3942,7 @@ async function handleEvent(
           ownAddress: async () =>
             ownAddressOfRequest(event.headers ?? {}, await loadCloudFrontSigningConfig()),
           isInstalled: async (appId) => (await loadAppHmacSecret(appId)) !== null,
-          refuseApp: (userId, appId, options) =>
-            refuseAppFor(userId, appId, getAccountId(context.invokedFunctionArn), toClose, options),
+          admit: deciderFor(getAccountId(context.invokedFunctionArn), toClose).admit,
           signingKey: loadDelegationSigningKey,
           db: () => platformClient(getAccountId(context.invokedFunctionArn), toClose),
         },
@@ -4082,30 +4040,26 @@ async function handleEvent(
       const accountId = getAccountId(context.invokedFunctionArn);
       const deps = { ssm: getSsmClient(), stackPrefix: process.env.STACK_PREFIX ?? "starkeep" };
       const proof: { key?: AttestedMobileKey } = {};
-      const admission = await admitCaller(
-        {
-          personId: claims.sub,
-          commonData: holdsCommonData(claims.groups),
-          // Only the attestation says which app asks.
-          app: async () => {
-            let parsedBody: unknown;
-            try {
-              parsedBody = JSON.parse(bodyBytes.toString("utf8"));
-            } catch {
-              return { status: 400, message: "Body is not valid JSON" };
-            }
-            const result = await attestMobileKey(userTokenHeader!, parsedBody, {
-              loadIdentities: () => loadMobileIdentities(accountId, claims.sub),
-              revoked: async () => revokedSerialsOverride ?? (await revokedSerials()),
-            });
-            if (!result.ok) return result.refusal;
-            proof.key = result.key;
-            return result.key.appId;
-          },
+      const admission = await deciderFor(accountId, toClose).admit({
+        personId: claims.sub,
+        commonData: holdsCommonData(claims.groups),
+        // Only the attestation says which app asks.
+        app: async () => {
+          let parsedBody: unknown;
+          try {
+            parsedBody = JSON.parse(bodyBytes.toString("utf8"));
+          } catch {
+            return { status: 400, message: "Body is not valid JSON" };
+          }
+          const result = await attestMobileKey(userTokenHeader!, parsedBody, {
+            loadIdentities: () => loadMobileIdentities(accountId, claims.sub),
+            revoked: async () => revokedSerialsOverride ?? (await revokedSerials()),
+          });
+          if (!result.ok) return result.refusal;
+          proof.key = result.key;
+          return result.key.appId;
         },
-        accountId,
-        toClose,
-      );
+      });
       if (!admission.ok) return clientErr(admission.message, admission.status, admission.code);
       const result = await storeMobileKey(admission.scope, proof.key!, deps);
       return result.ok
@@ -4383,7 +4337,7 @@ async function handleEvent(
       const { caller, openClient, onAdmitted } = proven;
       const admission = openClient
         ? await admit(caller, openClient)
-        : await admitCaller(caller, accountId, toClose);
+        : await deciderFor(accountId, toClose).admit(caller);
       if (!admission.ok) return clientErr(admission.message, admission.status, admission.code);
       scope = admission.scope;
       await onAdmitted?.();
@@ -4460,8 +4414,9 @@ async function handleEvent(
             // An app that the member may not use is left out, as its exchange
             // is refused.
             const { caller } = proven;
-            const decision = await askAsPlatform(accountId, toClose, (openClient) =>
-              decide({ ...caller, app: channel }, openClient, { waitMs: ACCOUNT_APPS_WAIT_MS }),
+            const decision = await deciderFor(accountId, toClose).decide(
+              { ...caller, app: channel },
+              { waitMs: ACCOUNT_APPS_WAIT_MS },
             );
             if (decision.ok) channels.push(channel);
             // The answer that a phone app and a browser copy get above. A device
@@ -7394,11 +7349,13 @@ async function openPublicShare(
     message: "This link does not exist or was turned off",
   } as const;
   if (!share || !(await appMayPublish(lookupClient, share.app_id))) return gone;
-  try {
-    const access = await mayUseApp(share.owner_user_id, share.app_id, async () => lookupClient);
-    if (access === "refused") return gone;
-  } catch (err) {
-    if (!(err instanceof AccountAppsUnavailable)) throw err;
+  const decision = await decide(
+    // No token names the owner's groups, so the link opens without this check.
+    { personId: share.owner_user_id, commonData: "unchecked", app: share.app_id },
+    async () => lookupClient,
+  );
+  if (!decision.ok) {
+    if (decision.reason !== "unavailable") return gone;
     // The check's own message speaks of an account, which is the owner's.
     return {
       ok: false,
@@ -7409,13 +7366,13 @@ async function openPublicShare(
   if (isExpired(share, Date.now())) {
     return { ok: false, status: 410, message: "This link has expired" };
   }
-  if (!USER_SEGMENT_PATTERN.test(share.owner_user_id)) return gone;
 
-  const creds = await getAppCreds(share.app_id, accountId, share.owner_user_id);
+  const { libraryId } = decision.scope;
+  const creds = await getAppCreds(share.app_id, accountId, libraryId);
   const { db, storage, clientFactory, auroraEndpoint, region } = makeAdapters(
     share.app_id,
     creds,
-    share.owner_user_id,
+    libraryId,
   );
   await db.init();
   toClose.push(() => db.close());
