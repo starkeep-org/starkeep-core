@@ -1,4 +1,5 @@
 ---
+"@starkeep/app-client": minor
 "@starkeep/common-data-api": minor
 "@starkeep/storage-adapter": minor
 "@starkeep/storage-aurora-dsql": minor

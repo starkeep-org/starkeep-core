@@ -955,6 +955,22 @@ describe("the common-record routes from the copy", () => {
     expect((await inCloud(recordId)).labels).toEqual(["faces=Ann"]);
   });
 
+  it("[SHARED-545] answers what changed, and counts no change of its own as waiting", async () => {
+    const c = await client();
+    await until(() => c.status === "offline-ready");
+    expect(await c.sync()).toBe("complete");
+    const ask = async (since: string | null) => {
+      const res = await post(c, "data/records/changes", { since, limit: 500 });
+      expect(res.status).toBe(200);
+      return (await res.json()) as { records: Array<{ id: string }>; next: string };
+    };
+    const { next } = await ask(null);
+    const recordId = await seeded();
+    expect(await c.sync()).toBe("complete");
+    expect((await ask(next)).records.map((r) => r.id)).toContain(recordId);
+    expect(c.pendingChanges()).toBe(0);
+  });
+
   it("refuses a label key the app did not declare, without queueing it", async () => {
     const recordId = await seeded();
     const c = await client();

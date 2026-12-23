@@ -710,11 +710,14 @@ Scenario: [SHARED-544] An app that follows changes learns nothing about files it
 Scenario: [SHARED-545] An app's page follows changes from its offline copy
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > [SHARED-545] answers what changed since a value, one item per original"
+  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > [SHARED-545] counts a question about changes as no write"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > [SHARED-545] answers what changed, and counts no change of its own as waiting"
   Given an app's page reads the member's records from its offline copy
   And the page holds its place in the changes
   When the copy receives a photo that a slow device sent late
   And the page asks what changed
   Then the page receives the photo
+  And the question adds no change that waits to be sent
 ```
 
 ```gherkin
