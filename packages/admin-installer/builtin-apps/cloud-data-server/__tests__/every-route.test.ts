@@ -1,13 +1,14 @@
 /**
  * Every route of the cloud data server that acts for a person, through every
- * door that reaches the route, as five accounts.
+ * door that reaches the route, as six accounts.
  *
  * - An **account** is one entry of `ACCOUNTS`: its groups, its stored apps and
  *   the answer that every route under `/apps/<appId>` gives it.
  * - A **door** is one way for a caller to prove who asks, such as the app's
  *   server or a phone.
- * - A **route** is one entry of `ROUTES`. It names the condition of
- *   `handleEvent` that it covers. The last test reads the conditions from the
+ * - A **route** is one entry of `ROUTES`. It states whether it asks for the
+ *   app or for common data, and names the condition of `handleEvent` that it
+ *   covers. The last test reads the conditions from the
  *   source and fails for one that no entry names (APP-DEV-516).
  *
  * The outcome of each route for a member stays with the route's own suite.
@@ -87,6 +88,11 @@ const ACCOUNTS = {
   "without common data": {
     groups: ["starkeep-admins"],
     apps: () => [],
+    refusal: refuses(403, NO_COMMON_DATA),
+  },
+  "without common data, with the app": {
+    groups: [],
+    apps: () => onlyApps(APP),
     refusal: refuses(403, NO_COMMON_DATA),
   },
   "without the app": {
@@ -399,8 +405,92 @@ const ofDelegation = (id: string) => ({
   expiresAtMs: Date.now() + 60_000,
 });
 
-/** A phone app syncs on Drive's channel, and manages its public links on its own. */
-const phoneChannel = (subPath: string) => (subPath.startsWith("/data/public-shares") ? APP : DRIVE);
+/** A phone app's request, on the channel that `channel` picks for the route. */
+const phoneDoor = (channel: (subPath: string) => string): Door => ({
+  reaches: (method, subPath) => mod.deviceMayCall(method, subPath),
+  channel,
+  proof: [],
+  send: async (request) => {
+    const key = newKey();
+    const on = channel(request.subPath);
+    parameters.set(
+      `/teststack/platform/mobile-keys/${key.keyId}`,
+      JSON.stringify({
+        keyId: key.keyId,
+        userId: person,
+        appId: APP,
+        publicKey: key.spki,
+        registeredAt: new Date().toISOString(),
+      }),
+    );
+    const ts = Date.now();
+    const message = protocol.mobileSignedMessage(
+      on,
+      request.method,
+      request.subPath,
+      ts,
+      Buffer.from(request.body ?? ""),
+    );
+    return send({
+      ...onApp(on, request),
+      headers: {
+        ...SYNC_HEADERS,
+        "X-Starkeep-User-Token": await idToken(CLIENTS.mobile),
+        "X-Starkeep-Key-Id": key.keyId,
+        "X-Starkeep-Key-Sig": sign("sha256", message, key.privateKey).toString("base64"),
+        "X-Starkeep-App-Ts": String(ts),
+      },
+    });
+  },
+});
+
+/** A browser copy's request on one channel, always under the app's own mount. */
+const browserDoor = (channel: string): Door => ({
+  reaches: (method, subPath) =>
+    method === "POST" && (subPath === "/sync/exchange" || subPath === "/push/ticket"),
+  channel: () => channel,
+  proof: [/^select .* from "platform"\."browser_keys"/],
+  send: async (request) => {
+    const key = newKey();
+    const now = Date.now();
+    db.on(/^select .* from "platform"\."browser_keys"/, [
+      {
+        key_id: key.keyId,
+        user_id: person,
+        app_id: APP,
+        public_key: key.spki,
+        created_at_ms: now,
+        // Due for a new idle time, which a refused request must not write.
+        last_used_at_ms: now - DAY_MS,
+      },
+    ]).on(/^update "platform"\."browser_keys"/, []);
+    const message = protocol.mobileSignedMessage(
+      channel,
+      request.method,
+      request.subPath,
+      now,
+      Buffer.from(request.body ?? ""),
+    );
+    return send({
+      ...onApp(APP, request),
+      headers: {
+        ...SYNC_HEADERS,
+        "x-starkeep-origin": ORIGIN_SECRET,
+        "x-starkeep-host-mode": "shared",
+        "x-starkeep-browser-key-id": key.keyId,
+        "x-starkeep-key-sig": sign("sha256", message, {
+          key: key.privateKey,
+          dsaEncoding: "ieee-p1363",
+        }).toString("base64"),
+        "x-starkeep-app-ts": String(now),
+        ...(channel === DRIVE ? { "x-starkeep-sync-channel": DRIVE } : {}),
+        "sec-fetch-site": "same-origin",
+        "sec-fetch-mode": "cors",
+      },
+      cookies: [`sk_token=${await idToken()}`],
+    });
+  },
+});
 
 const DOORS = {
   "the app's server": {
@@ -430,91 +520,12 @@ const DOORS = {
         headers: { ...SYNC_HEADERS, "X-Starkeep-User-Token": await idToken(CLIENTS.device) },
       }),
   },
-  // On Drive's channel, where the attested app counts and not Drive.
-  "a phone app": {
-    reaches: (method, subPath) => mod.deviceMayCall(method, subPath),
-    channel: phoneChannel,
-    proof: [],
-    send: async (request) => {
-      const key = newKey();
-      const channel = phoneChannel(request.subPath);
-      parameters.set(
-        `/teststack/platform/mobile-keys/${key.keyId}`,
-        JSON.stringify({
-          keyId: key.keyId,
-          userId: person,
-          appId: APP,
-          publicKey: key.spki,
-          registeredAt: new Date().toISOString(),
-        }),
-      );
-      const ts = Date.now();
-      const message = protocol.mobileSignedMessage(
-        channel,
-        request.method,
-        request.subPath,
-        ts,
-        Buffer.from(request.body ?? ""),
-      );
-      return send({
-        ...onApp(channel, request),
-        headers: {
-          ...SYNC_HEADERS,
-          "X-Starkeep-User-Token": await idToken(CLIENTS.mobile),
-          "X-Starkeep-Key-Id": key.keyId,
-          "X-Starkeep-Key-Sig": sign("sha256", message, key.privateKey).toString("base64"),
-          "X-Starkeep-App-Ts": String(ts),
-        },
-      });
-    },
-  },
-  // On Drive's channel too, under the app's own mount.
-  "a browser copy": {
-    reaches: (method, subPath) =>
-      method === "POST" && (subPath === "/sync/exchange" || subPath === "/push/ticket"),
-    channel: () => DRIVE,
-    proof: [/^select .* from "platform"\."browser_keys"/],
-    send: async (request) => {
-      const key = newKey();
-      const now = Date.now();
-      db.on(/^select .* from "platform"\."browser_keys"/, [
-        {
-          key_id: key.keyId,
-          user_id: person,
-          app_id: APP,
-          public_key: key.spki,
-          created_at_ms: now,
-          // Due for a new idle time, which a refused request must not write.
-          last_used_at_ms: now - DAY_MS,
-        },
-      ]).on(/^update "platform"\."browser_keys"/, []);
-      const message = protocol.mobileSignedMessage(
-        DRIVE,
-        request.method,
-        request.subPath,
-        now,
-        Buffer.from(request.body ?? ""),
-      );
-      return send({
-        ...onApp(APP, request),
-        headers: {
-          ...SYNC_HEADERS,
-          "x-starkeep-origin": ORIGIN_SECRET,
-          "x-starkeep-host-mode": "shared",
-          "x-starkeep-browser-key-id": key.keyId,
-          "x-starkeep-key-sig": sign("sha256", message, {
-            key: key.privateKey,
-            dsaEncoding: "ieee-p1363",
-          }).toString("base64"),
-          "x-starkeep-app-ts": String(now),
-          "x-starkeep-sync-channel": DRIVE,
-          "sec-fetch-site": "same-origin",
-          "sec-fetch-mode": "cors",
-        },
-        cookies: [`sk_token=${await idToken()}`],
-      });
-    },
-  },
+  // On Drive's channel the attested app counts, and not Drive. A phone app
+  // manages its public links on its own channel alone.
+  "a phone app": phoneDoor((subPath) => (subPath.startsWith("/data/public-shares") ? APP : DRIVE)),
+  "a phone app on its own channel": phoneDoor(() => APP),
+  "a browser copy": browserDoor(DRIVE),
+  "a browser copy on its own channel": browserDoor(APP),
   "an outside program": {
     reaches: (method, subPath) => delegatedMayCall("readwrite", method, subPath),
     channel: () => APP,
@@ -558,9 +569,17 @@ type DoorName = keyof typeof DOORS;
 // The routes of /apps/<appId>
 // ---------------------------------------------------------------------------
 
+/**
+ * What a route asks for on an app's own channel. A file route names its key
+ * only in the path or the body, so each one has an entry for either kind of key.
+ */
+type Asks = "app" | "common data" | "common data, by its key";
+
 interface Route {
   method: string;
+  /** `{person}` stands for the ID of the person who asks, here and in the body. */
   subPath: string;
+  asks: Asks;
   body?: unknown;
   /** The conditions of `handleEvent` that the route meets, as the source writes them. */
   conditions: readonly string[];
@@ -576,11 +595,13 @@ interface Route {
 const route = (
   method: string,
   subPath: string,
+  asks: Asks,
   conditions: string | readonly string[],
-  rest: Omit<Route, "method" | "subPath" | "conditions"> = {},
+  rest: Omit<Route, "method" | "subPath" | "asks" | "conditions"> = {},
 ): Route => ({
   method,
   subPath,
+  asks,
   conditions: typeof conditions === "string" ? [conditions] : conditions,
   ...rest,
 });
@@ -589,99 +610,161 @@ const is = (path: string) => `subPath === "${path}"`;
 const like = (pattern: RegExp) => `subPath.match(${pattern.toString()})`;
 const APP_DATA = `subPath.startsWith("/app-data/")`;
 
+/** Every file route, for one key. */
+const fileRoutes = (asks: Asks, key: string): Route[] => [
+  route("POST", "/files/presign", asks, is("/files/presign"), { body: { key } }),
+  route("POST", "/files/presign-batch", asks, is("/files/presign-batch"), {
+    body: { items: [{ key }] },
+  }),
+  route("POST", "/files/multipart/presign", asks, is("/files/multipart/presign"), {
+    body: { key },
+  }),
+  route("POST", "/files/multipart/complete", asks, is("/files/multipart/complete"), {
+    body: { key },
+  }),
+  route("GET", `/files/${key}/presign`, asks, like(/^\/files\/(.+)\/presign$/)),
+  route("GET", `/files/${key}/stat`, asks, like(/^\/files\/(.+)\/stat$/)),
+  route("HEAD", `/files/${key}`, asks, like(/^\/files\/(.+)$/)),
+  route("DELETE", `/files/${key}`, asks, like(/^\/files\/(.+)$/)),
+];
+
 const ROUTES: readonly Route[] = [
-  route("GET", "/health", is("/health"), {
+  route("GET", "/health", "app", is("/health"), {
     names_no_person: ["the app's server"],
-    platform: { "a computer": 200, "a phone app": 200 },
+    platform: { "a computer": 200, "a phone app": 200, "a phone app on its own channel": 200 },
   }),
-  route("GET", "/deployment/settings", "subPath === DEPLOYMENT_SETTINGS_ROUTE", {
+  route("GET", "/deployment/settings", "app", "subPath === DEPLOYMENT_SETTINGS_ROUTE", {
     // Only Drive's channel holds the settings, and only the phone asks there.
-    platform: { "the app's server": 404, "a computer": 404, "a phone app": 200 },
+    platform: {
+      "the app's server": 404,
+      "a computer": 404,
+      "a phone app": 200,
+      "a phone app on its own channel": 404,
+    },
   }),
-  route("POST", "/push/ticket", "subPath === PUSH_TICKET_ROUTE", {
+  route("POST", "/push/ticket", "app", "subPath === PUSH_TICKET_ROUTE", {
     body: { channels: [APP] },
     platform: {
       "the app's server": 403,
       "a computer": 200,
       "a phone app": 200,
+      "a phone app on its own channel": 200,
       "a browser copy": 200,
+      "a browser copy on its own channel": 200,
     },
   }),
-  route("GET", "/jobs", "jobRouteOf(method, subPath)", { platform: { "the app's server": 200 } }),
-  route("POST", "/jobs/digest/run", "jobRouteOf(method, subPath)", {
-    platform: { "the app's server": 409 },
-  }),
-  route("POST", "/browser/keys", "subPath === BROWSER_KEYS_ROUTE", {
-    platform: { "the app's server": 400 },
-  }),
-  route("GET", "/vault", "vaultRouteOf(method, subPath)", {
+  route("GET", "/jobs", "app", "jobRouteOf(method, subPath)", {
     platform: { "the app's server": 200 },
   }),
-  route("GET", "/vault/feed", "vaultRouteOf(method, subPath)", {
+  route("POST", "/jobs/digest/run", "app", "jobRouteOf(method, subPath)", {
+    platform: { "the app's server": 409 },
+  }),
+  route("POST", "/browser/keys", "app", "subPath === BROWSER_KEYS_ROUTE", {
+    platform: { "the app's server": 400 },
+  }),
+  route("GET", "/vault", "app", "vaultRouteOf(method, subPath)", {
+    platform: { "the app's server": 200 },
+  }),
+  route("GET", "/vault/feed", "app", "vaultRouteOf(method, subPath)", {
     platform: { "the app's server": 403, "a job's run": 404 },
   }),
-  route("PUT", "/vault/feed", "vaultRouteOf(method, subPath)", {
+  route("PUT", "/vault/feed", "app", "vaultRouteOf(method, subPath)", {
     body: { value: "secret" },
     platform: { "the app's server": 204, "a job's run": 204 },
   }),
-  route("DELETE", "/vault/feed", "vaultRouteOf(method, subPath)", {
+  route("DELETE", "/vault/feed", "app", "vaultRouteOf(method, subPath)", {
     platform: { "the app's server": 204 },
   }),
 
-  route("POST", "/sync/exchange", is("/sync/exchange")),
+  route("POST", "/sync/exchange", "app", is("/sync/exchange")),
 
-  route("GET", "/data/types", is("/data/types")),
-  route("GET", "/data/access", "subPath === APP_ACCESS_ROUTE"),
-  route("GET", "/data/records", is("/data/records")),
-  route("POST", "/data/records", is("/data/records")),
-  route("POST", "/data/files", is("/data/files")),
-  route("GET", "/data/label-keys", is("/data/label-keys")),
-  route("GET", "/data/labels", is("/data/labels")),
-  route("POST", "/data/labels", is("/data/labels")),
-  route("POST", "/data/labels/values", is("/data/labels/values")),
-  route("POST", "/data/labels/retract", is("/data/labels/retract")),
-  route("GET", "/data/public-shares", is("/data/public-shares")),
-  route("POST", "/data/public-shares", is("/data/public-shares")),
-  route("PATCH", "/data/public-shares/s1", `subPath.startsWith("/data/public-shares/")`),
-  route("DELETE", "/data/public-shares/s1", `subPath.startsWith("/data/public-shares/")`),
-  route("POST", "/data/records/file-urls", is("/data/records/file-urls")),
-  route("GET", "/data/stand-ins/backlog", is("/data/stand-ins/backlog")),
-  route("GET", "/data/trash", is("/data/trash")),
-  route("POST", "/data/reap", is("/data/reap")),
-  route("GET", "/data/metadata/image", like(/^\/data\/metadata\/([^/]+)$/)),
-  route("GET", "/data/records/r1", like(/^\/data\/records\/([^/]+)$/)),
-  route("DELETE", "/data/records/r1", like(/^\/data\/records\/([^/]+)$/)),
-  route("POST", "/data/records/r1/fidelity", like(/^\/data\/records\/([^/]+)\/fidelity$/)),
-  route("POST", "/data/records/r1/metadata", like(/^\/data\/records\/([^/]+)\/metadata$/)),
+  route("GET", "/data/types", "common data", is("/data/types")),
+  route("GET", "/data/access", "app", "subPath === APP_ACCESS_ROUTE"),
+  route("GET", "/data/records", "common data", is("/data/records")),
+  route("POST", "/data/records", "common data", is("/data/records")),
+  route("POST", "/data/files", "common data", is("/data/files")),
+  route("GET", "/data/label-keys", "common data", is("/data/label-keys")),
+  route("GET", "/data/labels", "common data", is("/data/labels")),
+  route("POST", "/data/labels", "common data", is("/data/labels")),
+  route("POST", "/data/labels/values", "common data", is("/data/labels/values")),
+  route("POST", "/data/labels/retract", "common data", is("/data/labels/retract")),
+  route("GET", "/data/public-shares", "common data", is("/data/public-shares")),
+  route("POST", "/data/public-shares", "common data", is("/data/public-shares")),
+  route(
+    "PATCH",
+    "/data/public-shares/s1",
+    "common data",
+    `subPath.startsWith("/data/public-shares/")`,
+  ),
+  route(
+    "DELETE",
+    "/data/public-shares/s1",
+    "common data",
+    `subPath.startsWith("/data/public-shares/")`,
+  ),
+  route("POST", "/data/records/file-urls", "common data", is("/data/records/file-urls")),
+  route("GET", "/data/stand-ins/backlog", "common data", is("/data/stand-ins/backlog")),
+  route("GET", "/data/trash", "common data", is("/data/trash")),
+  route("POST", "/data/reap", "common data", is("/data/reap")),
+  route("GET", "/data/metadata/image", "common data", like(/^\/data\/metadata\/([^/]+)$/)),
+  route("GET", "/data/records/r1", "common data", like(/^\/data\/records\/([^/]+)$/)),
+  route("DELETE", "/data/records/r1", "common data", like(/^\/data\/records\/([^/]+)$/)),
+  route(
+    "POST",
+    "/data/records/r1/fidelity",
+    "common data",
+    like(/^\/data\/records\/([^/]+)\/fidelity$/),
+  ),
+  route(
+    "POST",
+    "/data/records/r1/metadata",
+    "common data",
+    like(/^\/data\/records\/([^/]+)\/metadata$/),
+  ),
   route(
     "GET",
     "/data/records/r1/metadata/image",
+    "common data",
     like(/^\/data\/records\/([^/]+)\/metadata\/([^/]+)$/),
   ),
-  route("POST", "/data/records/r1/restore", like(/^\/data\/records\/([^/]+)\/restore$/)),
-  route("POST", "/data/records/r1/thaw-archive", like(/^\/data\/records\/([^/]+)\/thaw-archive$/)),
-  route("GET", "/data/records/r1/content-url", like(/^\/data\/records\/([^/]+)\/content-url$/)),
-  route("GET", "/data/records/r1/file-url", like(/^\/data\/records\/([^/]+)\/file-url$/)),
+  route(
+    "POST",
+    "/data/records/r1/restore",
+    "common data",
+    like(/^\/data\/records\/([^/]+)\/restore$/),
+  ),
+  route(
+    "POST",
+    "/data/records/r1/thaw-archive",
+    "common data",
+    like(/^\/data\/records\/([^/]+)\/thaw-archive$/),
+  ),
+  route(
+    "GET",
+    "/data/records/r1/content-url",
+    "common data",
+    like(/^\/data\/records\/([^/]+)\/content-url$/),
+  ),
+  route(
+    "GET",
+    "/data/records/r1/file-url",
+    "common data",
+    like(/^\/data\/records\/([^/]+)\/file-url$/),
+  ),
 
-  route("POST", "/files/presign", is("/files/presign")),
-  route("POST", "/files/presign-batch", is("/files/presign-batch")),
-  route("POST", "/files/multipart/presign", is("/files/multipart/presign")),
-  route("POST", "/files/multipart/complete", is("/files/multipart/complete")),
-  route("GET", "/files/k1/presign", like(/^\/files\/(.+)\/presign$/)),
-  route("GET", "/files/k1/stat", like(/^\/files\/(.+)\/stat$/)),
-  route("HEAD", "/files/k1", like(/^\/files\/(.+)$/)),
-  route("DELETE", "/files/k1", like(/^\/files\/(.+)$/)),
+  ...fileRoutes("app", `apps/${APP}/{person}/syncable/note`),
+  ...fileRoutes("common data, by its key", `common-data/{person}/image/ab/${"ab".repeat(32)}`),
 
-  route("GET", "/app-data/db/tasks", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
-  route("POST", "/app-data/db/tasks", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
-  route("PATCH", "/app-data/db/tasks", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
-  route("DELETE", "/app-data/db/tasks", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
-  route("GET", "/app-data/files", is("/app-data/files")),
-  route("POST", "/app-data/files/presign", is("/app-data/files/presign")),
-  route("POST", "/app-data/file-urls", is("/app-data/file-urls")),
-  route("POST", "/app-data/files/a/record", like(/^\/app-data\/files\/(.+)\/record$/)),
-  route("GET", "/app-data/files/a", like(/^\/app-data\/files\/(.+)$/)),
-  route("DELETE", "/app-data/files/a", like(/^\/app-data\/files\/(.+)$/)),
+  route("GET", "/app-data/db/tasks", "app", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
+  route("POST", "/app-data/db/tasks", "app", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
+  route("PATCH", "/app-data/db/tasks", "app", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
+  route("DELETE", "/app-data/db/tasks", "app", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
+  route("GET", "/app-data/files", "app", is("/app-data/files")),
+  route("POST", "/app-data/files/presign", "app", is("/app-data/files/presign")),
+  route("POST", "/app-data/file-urls", "app", is("/app-data/file-urls")),
+  route("POST", "/app-data/files/a/record", "app", like(/^\/app-data\/files\/(.+)\/record$/)),
+  route("GET", "/app-data/files/a", "app", like(/^\/app-data\/files\/(.+)$/)),
+  route("DELETE", "/app-data/files/a", "app", like(/^\/app-data\/files\/(.+)$/)),
 ];
 
 const doorsOf = ({ method, subPath, names_no_person }: Route): DoorName[] =>
@@ -689,12 +772,13 @@ const doorsOf = ({ method, subPath, names_no_person }: Route): DoorName[] =>
     (door) => DOORS[door].reaches(method, subPath) && !names_no_person?.includes(door),
   );
 
+const ofPerson = (text: string) => text.replaceAll("{person}", person);
+
 describe("a route of an app, through every door that reaches the route", () => {
-  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath}`, r] as const))(
+  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath}, for ${r.asks},`, r] as const))(
     "%s admits a member and refuses every other account alike (ACCESS-179, ACCESS-513)",
     async (_name, r) => {
-      const { method, subPath } = r;
-      const body = method === "GET" || method === "HEAD" ? undefined : JSON.stringify(r.body ?? {});
+      const { method } = r;
       const doors = doorsOf(r);
       expect(doors).not.toEqual([]);
       if (r.platform) expect(Object.keys(r.platform).sort()).toEqual([...doors].sort());
@@ -703,6 +787,11 @@ describe("a route of an app, through every door that reaches the route", () => {
         for (const who of ACCOUNT_NAMES) {
           const label = `${who}, through ${doorName}`;
           actAs(who);
+          const subPath = ofPerson(r.subPath);
+          const body =
+            method === "GET" || method === "HEAD"
+              ? undefined
+              : ofPerson(JSON.stringify(r.body ?? {}));
           const res = await door.send({ method, subPath, body });
           const refusal: Refusal | null = account.refusal;
           if (refusal) {
@@ -833,6 +922,7 @@ const PAGE_UNREADABLE: PageAnswer = { status: 503, holds: "check this account&#3
 const consentAnswers = (done: string): Record<AccountName, PageAnswer> => ({
   member: { status: 200, holds: done },
   "without common data": { ...PAGE_NO_COMMON_DATA, lacks: "<textarea" },
+  "without common data, with the app": { ...PAGE_NO_COMMON_DATA, lacks: "<textarea" },
   "without the app": PAGE_NOT_ALLOWED,
   "without common data and the app": { ...PAGE_NO_COMMON_DATA, lacks: "Planner" },
   "with an unreadable list": PAGE_UNREADABLE,
@@ -851,6 +941,7 @@ const LINK_ANSWERS: Record<AccountName, PageAnswer> = {
   // Past the decision, the database of this suite answers nothing more.
   member: { status: 500 },
   "without common data": { status: 500 },
+  "without common data, with the app": { status: 500 },
   "without the app": { status: 404, holds: "This link does not exist or was turned off" },
   "without common data and the app": { status: 404 },
   "with an unreadable list": {
@@ -878,6 +969,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     answers: {
       member: { status: 200, holds: `"appId":"${APP}"` },
       "without common data": { status: 403, holds: `{"error":"${NO_COMMON_DATA}"}` },
+      "without common data, with the app": { status: 403, holds: `{"error":"${NO_COMMON_DATA}"}` },
       "without the app": { status: 403, holds: `"code":"APP_NOT_ALLOWED"` },
       "without common data and the app": { status: 403, holds: `{"error":"${NO_COMMON_DATA}"}` },
       "with an unreadable list": { status: 503, holds: `"code":"ACCOUNT_APPS_UNAVAILABLE"` },
@@ -896,6 +988,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     answers: {
       member: SIGNED_IN,
       "without common data": SIGNED_IN,
+      "without common data, with the app": SIGNED_IN,
       "without the app": PAGE_NOT_ALLOWED,
       "without common data and the app": PAGE_NOT_ALLOWED,
       "with an unreadable list": SIGNED_IN,
@@ -936,6 +1029,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     answers: {
       member: { status: 302 },
       "without common data": PAGE_NO_COMMON_DATA,
+      "without common data, with the app": PAGE_NO_COMMON_DATA,
       "without the app": { status: 302 },
       "without common data and the app": PAGE_NO_COMMON_DATA,
       "with an unreadable list": { status: 302 },
@@ -958,12 +1052,19 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     answers: {
       member: { status: 303 },
       "without common data": { status: 303 },
+      "without common data, with the app": { status: 303 },
       "without the app": PAGE_NOT_ALLOWED,
       "without common data and the app": PAGE_NOT_ALLOWED,
       "with an unreadable list": PAGE_UNREADABLE,
     },
     // A refusal deletes the request.
-    goesOn: ["member", "without common data", "without the app", "without common data and the app"],
+    goesOn: [
+      "member",
+      "without common data",
+      "without common data, with the app",
+      "without the app",
+      "without common data and the app",
+    ],
     proof: [/^select .* from "delegation"\."authorizations"/],
   },
   "POST /connect/token, with a code": {
@@ -993,11 +1094,12 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     answers: {
       member: { status: 200, holds: "access_token" },
       "without common data": { status: 200, holds: "access_token" },
+      "without common data, with the app": { status: 200, holds: "access_token" },
       "without the app": { status: 400, holds: "invalid_grant", lacks: "access_token" },
       "without common data and the app": { status: 400, holds: NOT_ALLOWED },
       "with an unreadable list": { status: 503, holds: "temporarily_unavailable" },
     },
-    goesOn: ["member", "without common data"],
+    goesOn: ["member", "without common data", "without common data, with the app"],
   },
   "POST /connect/token, with a refresh token": {
     conditions: CONNECT,
@@ -1029,6 +1131,10 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
         holds: "This account may no longer use its data here",
         lacks: "access_token",
       },
+      "without common data, with the app": {
+        status: 400,
+        holds: "This account may no longer use its data here",
+      },
       "without the app": { status: 400, holds: NOT_ALLOWED },
       "without common data and the app": {
         status: 400,
@@ -1055,6 +1161,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     answers: {
       member: { status: 200, holds: "<td>Active</td>" },
       "without common data": { status: 302 },
+      "without common data, with the app": { status: 302 },
       "without the app": { status: 200, holds: "<td>No access</td>" },
       "without common data and the app": { status: 302 },
       "with an unreadable list": { status: 200, holds: "<td>Active</td>" },
@@ -1077,6 +1184,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     answers: {
       member: { status: 302 },
       "without common data": { status: 302 },
+      "without common data, with the app": { status: 302 },
       "without the app": { status: 302 },
       "without common data and the app": { status: 302 },
       "with an unreadable list": { status: 302 },
@@ -1095,6 +1203,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     answers: {
       member: { status: 302 },
       "without common data": { status: 302 },
+      "without common data, with the app": { status: 302 },
       "without the app": { status: 302 },
       "without common data and the app": { status: 302 },
       "with an unreadable list": { status: 302 },
@@ -1118,6 +1227,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     answers: {
       member: { status: 302 },
       "without common data": { status: 302 },
+      "without common data, with the app": { status: 302 },
       "without the app": { status: 302 },
       "without common data and the app": { status: 302 },
       "with an unreadable list": { status: 302 },
@@ -1129,14 +1239,14 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     send: openLink("items"),
     proof: LINK_PROOF,
     answers: LINK_ANSWERS,
-    goesOn: ["member", "without common data"],
+    goesOn: ["member", "without common data", "without common data, with the app"],
   },
   "GET /public-shares/<token>/file/<name>": {
     conditions: ["publicFileToken(rawPath)"],
     send: openLink("file/photo.jpg"),
     proof: LINK_PROOF,
     answers: LINK_ANSWERS,
-    goesOn: ["member", "without common data"],
+    goesOn: ["member", "without common data", "without common data, with the app"],
   },
 };
 
