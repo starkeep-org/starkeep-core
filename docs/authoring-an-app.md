@@ -1106,10 +1106,11 @@ API Gateway, and these limits apply to each one:
   Gateway answers each request over the limit with a 503. Limit how many
   requests your page sends at once, and retry a throttled request after a short
   wait. A 503 or 429 means the work never started, so a retry is safe even for
-  a write. The data server also answers 503, with a `Retry-After` header, when
-  its database does not answer and your request has written nothing. A 500, 502 or 504 can follow a write that already happened, so do
-  not retry those blindly. The example app's `web/src/browser/request-gate.ts`
-  does both.
+  a write. The data server also answers 503 when it cannot connect to its
+  database and your request has written nothing. That answer can carry a
+  `Retry-After` header. A 500, 502 or 504 can follow a write that already
+  happened, so do not retry those blindly. The example app's
+  `web/src/browser/request-gate.ts` does both.
 
 Keep large bytes off the Lambda path:
 
