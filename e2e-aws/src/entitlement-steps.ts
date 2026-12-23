@@ -39,6 +39,7 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import { afterAll, expect, it } from "vitest";
 import type { AppCredentials } from "@starkeep/app-client";
+import { refreshTokens } from "@starkeep/app-client/auth";
 import { solidPng, type LdsApp } from "@starkeep/e2e";
 import {
   APP_NOT_ALLOWED,
@@ -75,6 +76,8 @@ const MEMBER_EMAIL = "tier3-apps-member@starkeep.test";
 /** The cloud data server keeps an account's apps for two minutes per container. */
 const KEPT_ANSWER_MS = 130_000;
 const RUN = randomBytes(3).toString("hex");
+/** Renew a computer's token this long before it ends, as a slow request may outlive it. */
+const RENEW_AHEAD_MS = 60_000;
 
 export interface EntitlementStepsContext {
   readonly app: JourneyApp;
@@ -93,8 +96,8 @@ interface Member {
   readonly cookie: string;
   /** What the app's server sends to the cloud data server for the member. */
   readonly appToken: string;
-  /** What a signed-in computer sends. Cognito ends it after an hour. */
-  readonly deviceToken: string;
+  /** What a signed-in computer sends, renewed from its one sign-in as sync renews it. */
+  readonly deviceToken: () => Promise<string>;
   /** An outside program's token, made on the consent page. */
   readonly programToken: string;
   /** The photo in the member's library, by its file name. */
@@ -226,15 +229,37 @@ export function entitlementSteps(e: EntitlementStepsContext): {
     await page.context().close();
 
     const app = await cloudAppTokens(e.config(), MEMBER_EMAIL, password);
-    const device = await passwordSignIn(e.config(), e.config().deviceUserPoolClientId, who);
     return {
       ...who,
       userId,
       cookie: sessionCookieHeader(app),
       appToken: app.idToken,
-      deviceToken: device.idToken,
+      deviceToken: await signInComputer(who),
       programToken,
       photo,
+    };
+  }
+
+  /**
+   * One sign-in of a computer. The device client's token lives 15 minutes, and
+   * the steps run longer, so the sign-in's refresh token renews it.
+   */
+  async function signInComputer(
+    who: Pick<Member, "email" | "password">,
+  ): Promise<() => Promise<string>> {
+    const { userPoolId, deviceUserPoolClientId: userPoolClientId } = e.config();
+    const signedIn = await passwordSignIn(e.config(), userPoolClientId, who);
+    let token = signedIn.idToken;
+    let endsAt = Date.now() + signedIn.expiresIn * 1000;
+    return async () => {
+      if (Date.now() < endsAt - RENEW_AHEAD_MS) return token;
+      const renewed = await refreshTokens(
+        { region: REGION, userPoolId, userPoolClientId },
+        signedIn.refreshToken,
+      );
+      token = renewed.idToken;
+      endsAt = Date.now() + renewed.expiresIn * 1000;
+      return token;
     };
   }
 
@@ -247,13 +272,13 @@ export function entitlementSteps(e: EntitlementStepsContext): {
     callAppTool(`${edge()}/apps/${appId}${outsideClient!.mcpPath}`, m.programToken, "list_records");
 
   /** One round of a computer's sync that ships nothing. */
-  const exchange = (m: Member, channel: string) =>
+  const exchange = async (m: Member, channel: string) =>
     fetch(`${gateway()}/apps/${channel}/sync/exchange`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         [SYNC_VERSION_HEADER]: String(SYNC_PROTOCOL_VERSION),
-        [USER_TOKEN_HEADER]: m.deviceToken,
+        [USER_TOKEN_HEADER]: await m.deviceToken(),
       },
       body: JSON.stringify({ watermarks: {}, limit: 1 }),
     });
@@ -261,7 +286,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
   async function requestTicket(m: Member): Promise<PushTicketResponse> {
     const res = await fetch(`${gateway()}/apps/${DRIVE_CHANNEL_ID}/push/ticket`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", [USER_TOKEN_HEADER]: m.deviceToken },
+      headers: { "Content-Type": "application/json", [USER_TOKEN_HEADER]: await m.deviceToken() },
       body: JSON.stringify({ channels: [DRIVE_CHANNEL_ID, appId] }),
     });
     expect(res.status, await res.clone().text()).toBe(200);
@@ -314,6 +339,8 @@ export function entitlementSteps(e: EntitlementStepsContext): {
     // from memory. Two rounds make ten of each.
     type Window = { fromMs: number; toMs: number; statuses: number[] };
     const five = async (): Promise<Window> => {
+      // A renewal inside the window would spread the five requests.
+      await m.deviceToken();
       const fromMs = Date.now();
       const statuses = await Promise.all(
         Array.from({ length: 5 }, async () => (await exchange(m, appId)).status),
