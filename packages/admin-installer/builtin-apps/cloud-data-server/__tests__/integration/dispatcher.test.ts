@@ -13,7 +13,11 @@ import {
   verifyDelegationToken,
 } from "../../src/delegation-tokens.js";
 import { mayUseApp } from "../../src/account-apps.js";
-import type { UserCheck } from "../../src/delegation-user-check.js";
+import {
+  checkDelegationUser,
+  resetUserCheckCache,
+  type UserCheck,
+} from "../../src/delegation-user-check.js";
 import { dispatch, type DispatcherDeps, type InvokeResult } from "../../src/dispatcher.js";
 import {
   claimLease,
@@ -24,6 +28,13 @@ import {
 } from "../../src/job-store.js";
 import { makeDelegationKeyPem } from "../delegation-key.js";
 import { currentPlatformState } from "../platform-state-fixtures.js";
+import {
+  installUserTokenFixture,
+  mintTestUserToken,
+  TEST_CLIENT_ID,
+  TEST_POOL_ID,
+  TEST_REGION,
+} from "../user-token.js";
 import { createCloudSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 
@@ -83,7 +94,9 @@ async function install(jobs: unknown[] = [TICK], webApp = true) {
   );
 }
 
-async function enroll(over: Partial<JobRow> & { user_id?: string; job?: string } = {}) {
+async function enroll(
+  over: Partial<JobRow> & { user_id?: string; job?: string; refresh_token?: string } = {},
+) {
   const user = over.user_id ?? "user-a";
   const job = over.job ?? "tick";
   const id = enrollmentId(user, "probe", job);
@@ -97,7 +110,11 @@ async function enroll(over: Partial<JobRow> & { user_id?: string; job?: string }
       mode: over.mode ?? "readwrite",
       time_zone: over.time_zone ?? "UTC",
       time_of_day: over.time_of_day === undefined ? "06:00" : over.time_of_day,
-      cognito_refresh_ciphertext: sealRefreshToken(key.refreshKey, id, `refresh-${user}`),
+      cognito_refresh_ciphertext: sealRefreshToken(
+        key.refreshKey,
+        id,
+        over.refresh_token ?? `refresh-${user}`,
+      ),
       next_due_at_ms: over.next_due_at_ms === undefined ? NOW - 60_000 : over.next_due_at_ms,
     },
     NOW - 86_400_000,
@@ -375,6 +392,35 @@ describe("a tick", () => {
       expect(next.map((r) => r.outcome)).toEqual(["ok"]);
     },
   );
+
+  it("runs the job that a member turns on again after common data came back (APP-DATA-115)", async () => {
+    await installUserTokenFixture();
+    resetUserCheckCache();
+    let groups: string[] = [];
+    const cognito = async () =>
+      Response.json({
+        id_token: await mintTestUserToken({ sub: "user-a", "cognito:groups": groups }),
+      });
+    const real = deps({
+      checkUser: (id, userId, refreshToken) =>
+        checkDelegationUser(id, userId, refreshToken, {
+          pool: {
+            region: TEST_REGION,
+            userPoolId: TEST_POOL_ID,
+            userPoolClientId: TEST_CLIENT_ID,
+          },
+          cognitoDomain: "auth.example.com",
+          fetch: cognito,
+        }),
+    });
+    const id = await enroll();
+    expect((await dispatch({}, real)).map((r) => r.outcome)).toEqual(["stopped"]);
+
+    groups = ["starkeep-users"];
+    await enroll({ refresh_token: "refresh-of-the-new-consent" });
+    expect((await dispatch({}, real)).map((r) => r.outcome)).toEqual(["ok"]);
+    expect((await findEnrollment(client, id))!.attention).toBeNull();
+  });
 
   it("stops with needs-consent when the app drops the job or widens its mode", async () => {
     const dropped = await enroll();

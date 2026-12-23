@@ -1447,6 +1447,7 @@ Scenario: [APP-DATA-114] A job stops when the member signs out everywhere or a c
 Scenario: [APP-DATA-115] A job stops when the member loses common data
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › "a tick > stops the job of a member who lost common data, until the member turns it on again (APP-DATA-115)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › "a tick > runs the job that a member turns on again after common data came back (APP-DATA-115)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "the connections page's background jobs > says that a job stopped because the member lost common data (APP-DATA-115)"
   Given a member's "fetch-workouts" job is on
   And a cloud operator cleared the member's "Common data" box in admin-web before the job's time and checked it again afterwards
