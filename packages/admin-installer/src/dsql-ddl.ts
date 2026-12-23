@@ -51,7 +51,13 @@ import {
 import { createDsqlPool, DSQL_CONNECT_TIMEOUT_MS } from "./dsql-pool";
 import { kyselyRunner } from "./dsql-migrations/runner";
 import { requireAppDataMoved } from "./dsql-migrations/state";
-import { retryOnAccessDenied, retryOnTransientDbError } from "./retry-on-access-denied";
+import {
+  isAccessDeniedError,
+  retryingSession,
+  retryOnAccessDenied,
+  retryOnTransientDbError,
+} from "./retry-on-access-denied";
+import type { AwsCredentials } from "./session";
 import {
   NODE_WATERMARKS_TABLE,
   RECORD_WATERMARKS_TABLE,
@@ -198,6 +204,140 @@ async function platformTableExists(db: Kysely<DdlDb>, name: string): Promise<boo
 }
 
 /**
+ * DSQL-side IAM-to-PG mapping. CREATE ROLE LOGIN is not sufficient on its own:
+ * DSQL has its own authorization layer that decides which IAM ARN may log in
+ * as which PG role, separate from PG-level membership. Without this grant the
+ * app's runtime sts:DbConnect attempts fail with an opaque FATAL 28000 ("unable
+ * to accept connection, access denied", no hint).
+ *
+ * An existing row is rebound rather than trusted. A row proves only that some
+ * principal once held this ARN. Deleting the app's IAM role leaves the row
+ * behind (teardown-cloud-apps.sh does this). Recreating the role keeps the ARN
+ * but issues a new principal id, which DSQL refuses with 28000. The catalog
+ * exposes pg_role_name, arn and grantor_pg_role_name but no principal id, so
+ * the install asserts the binding instead of inspecting it, and
+ * {@link ensureAppSignIn} proves it.
+ *
+ * The probe stays because AWS IAM GRANT is not idempotent in DSQL: a present
+ * row needs the revoke first, and the revoke errors on an absent one. DSQL
+ * rejects the pair inside one transaction (0A000). In the gap between them a
+ * live session sees one retryable 40001/OC001 and new connections see FATAL
+ * 28000.
+ */
+async function bindAppRole(db: Kysely<DdlDb>, opts: DsqlDdlOptions, appId: string): Promise<void> {
+  const pgRole = appPgRole(opts.stackPrefix, appId);
+  const appRoleArn = `arn:aws:iam::${opts.accountId}:role/${opts.stackPrefix}-app-${appId}-role`;
+  const existingMapping = await sql<{ exists: boolean }>`
+      SELECT EXISTS (
+        SELECT 1 FROM sys.iam_pg_role_mappings
+        WHERE pg_role_name = ${pgRole} AND arn = ${appRoleArn}
+      ) AS exists
+    `.execute(db);
+  if (existingMapping.rows[0]?.exists) {
+    await sql.raw(`AWS IAM REVOKE "${pgRole}" FROM '${appRoleArn}'`).execute(db);
+  }
+  await sql.raw(`AWS IAM GRANT "${pgRole}" TO '${appRoleArn}'`).execute(db);
+}
+
+/**
+ * How long parts of DSQL can go on with the old mapping after a new binding.
+ * Until then, sign-ins succeed and fail in turn, so none of them proves anything.
+ */
+const BINDING_SETTLES_MS = 65_000;
+
+/** Sign-ins in a row, each on its own connection, that count as proof. */
+const SIGN_INS_IN_A_ROW = 10;
+
+/**
+ * Wait until the app's IAM role signs in to the database as the app's PG role,
+ * and bind it again when the mapping turns out to hold another role (STA-337).
+ *
+ * After an uninstall and a reinstall, AWS can answer for the deleted role for
+ * some seconds. A mapping can then hold the deleted role, and DSQL goes on
+ * refusing the new one with 28000, although the mapping's row looks right.
+ * The refusal does not end by itself. Only a new binding ends it, within
+ * {@link BINDING_SETTLES_MS}.
+ *
+ * A session of the deleted role proves nothing, and its sign-in can tie the
+ * mapping to the deleted role, so the check signs in only with a session that
+ * carries `roleId`, the id of the role as it exists now.
+ *
+ * Runs under the same install-DDL session as {@link runAppInstallDdl}. `open`
+ * should assume each hop once: the retry here bounds the wait.
+ */
+export async function ensureAppSignIn(
+  opts: DsqlDdlOptions,
+  appId: string,
+  role: { roleId: string; open: () => Promise<AwsCredentials> },
+): Promise<void> {
+  try {
+    await retryingSession(role.open)(
+      `dsql:DbConnect ${appId}`,
+      async (session) => {
+        if (session.roleId !== role.roleId) {
+          throw new Error(`Access denied: AWS still answers for the deleted role of ${appId}`);
+        }
+        try {
+          for (let n = 0; n < SIGN_INS_IN_A_ROW; n++) await signInOnce(opts, appId, session);
+        } catch (err) {
+          if ((err as { code?: string }).code === "28000") {
+            await retryOnTransientDbError(`bind the role of ${appId} again`, async () => {
+              const db = await makeDb(opts);
+              try {
+                await bindAppRole(db, opts, appId);
+              } finally {
+                await db.destroy().catch(() => {});
+              }
+            });
+            console.log(
+              `The cloud database refused the sign-in of ${appId}. Connected the two again; waiting a minute.`,
+            );
+            await new Promise((r) => setTimeout(r, BINDING_SETTLES_MS));
+          }
+          throw err;
+        }
+      },
+      { maxAttempts: 30, maxDelayMs: 10_000, maxElapsedMs: 240_000 },
+    );
+  } catch (err) {
+    if (!isAccessDeniedError(err)) throw err;
+    throw new Error(
+      `The cloud database still refuses the sign-in of ${appId}, so ${appId} cannot reach its data. ` +
+        `Run the install again. The database's error: ${(err as Error).message}`,
+      { cause: err },
+    );
+  }
+}
+
+/** One connection to the database as the app, on `credentials` of the app's IAM role. */
+async function signInOnce(
+  opts: DsqlDdlOptions,
+  appId: string,
+  credentials: AwsCredentials,
+): Promise<void> {
+  const signer = new DsqlSigner({ hostname: opts.hostname, region: opts.region, credentials });
+  const pool = createDsqlPool(
+    {
+      host: opts.hostname,
+      port: 5432,
+      database: "postgres",
+      user: appPgRole(opts.stackPrefix, appId),
+      password: await signer.getDbConnectAuthToken(),
+      ssl: { rejectUnauthorized: true },
+      max: 1,
+    },
+    { label: opts.hostname },
+  );
+  try {
+    // As in makeDb: pg reads `query_timeout` here, though its types omit it.
+    const probe = { text: "SELECT 1", query_timeout: DSQL_CONNECT_TIMEOUT_MS };
+    await pool.query(probe);
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
+/**
  * Per-app install DDL. Run under the app's STS-assumed session.
  * Creates the app's PG role, its tables in `app_data`, and its grants.
  */
@@ -227,36 +367,7 @@ export async function runAppInstallDdl(
         await sql.raw(`CREATE ROLE "${pgRole}" LOGIN`).execute(db);
       }
 
-      // DSQL-side IAM-to-PG mapping. CREATE ROLE LOGIN is not sufficient on its
-      // own: DSQL has its own authorization layer that decides which IAM ARN may
-      // log in as which PG role, separate from PG-level membership. Without this
-      // grant the app's runtime sts:DbConnect attempts fail with an opaque
-      // FATAL 28000 ("unable to accept connection, access denied", no hint).
-      //
-      // An existing row is rebound rather than trusted. A row proves only that
-      // some principal once held this ARN. Deleting the app's IAM role leaves
-      // the row behind (teardown-cloud-apps.sh does this). Recreating the role keeps the
-      // ARN but issues a new principal id, which DSQL refuses with 28000. The
-      // catalog exposes pg_role_name, arn and grantor_pg_role_name but no
-      // principal id, so the install asserts the binding instead of
-      // inspecting it.
-      //
-      // The probe stays because AWS IAM GRANT is not idempotent in DSQL: a
-      // present row needs the revoke first, and the revoke errors on an absent
-      // one. DSQL rejects the pair inside one transaction (0A000). In the gap
-      // between them a live session sees one retryable 40001/OC001 and new
-      // connections see FATAL 28000.
-      const appRoleArn = `arn:aws:iam::${opts.accountId}:role/${opts.stackPrefix}-app-${appId}-role`;
-      const existingMapping = await sql<{ exists: boolean }>`
-      SELECT EXISTS (
-        SELECT 1 FROM sys.iam_pg_role_mappings
-        WHERE pg_role_name = ${pgRole} AND arn = ${appRoleArn}
-      ) AS exists
-    `.execute(db);
-      if (existingMapping.rows[0]?.exists) {
-        await sql.raw(`AWS IAM REVOKE "${pgRole}" FROM '${appRoleArn}'`).execute(db);
-      }
-      await sql.raw(`AWS IAM GRANT "${pgRole}" TO '${appRoleArn}'`).execute(db);
+      await bindAppRole(db, opts, appId);
 
       // `app_data` holds every app's tables, and USAGE shows their names. The
       // role reaches only the tables granted to it below, one by one.

@@ -87,6 +87,7 @@ vi.mock("../src/iam", async (importOriginal) => {
   return {
     ...real,
     createAppRole: vi.fn(async () => "arn:fake"),
+    appRoleId: vi.fn(async () => "AROANEW"),
     createAppExecRole: vi.fn(async () => "arn:fake-exec"),
     attachTempInstallInfraPolicy: vi.fn(async () => {}),
     detachTempInstallInfraPolicy: vi.fn(async () => {}),
@@ -108,6 +109,7 @@ vi.mock("../src/app-creds", () => ({
 
 vi.mock("../src/dsql-ddl", () => ({
   runAppInstallDdl: vi.fn(async () => {}),
+  ensureAppSignIn: vi.fn(async () => {}),
   runAppUninstallDdl: vi.fn(async () => {}),
 }));
 
@@ -176,7 +178,7 @@ import {
   detachTempInstallDdlPolicy,
 } from "../src/iam";
 import { deleteAppCredsParameter, deleteAppVault, ensureAppCredsParameter } from "../src/app-creds";
-import { runAppInstallDdl, runAppUninstallDdl } from "../src/dsql-ddl";
+import { ensureAppSignIn, runAppInstallDdl, runAppUninstallDdl } from "../src/dsql-ddl";
 import {
   deleteAppArtifactsObjects,
   deleteAppFilesObjects,
@@ -409,6 +411,39 @@ describe("install", () => {
       expect.objectContaining({ appId: "photos", stackPrefix: "starkeep", region: "us-east-1" }),
     );
     expect(readdirSync(dataDir)).toEqual([]);
+  });
+
+  // STA-337. The check needs the rights that the detach takes away.
+  it("ends the database step only once the app's own role signed in, on a new session per call (APP-LIFE-511)", async () => {
+    const appRole = "arn:aws:iam::111122223333:role/starkeep-app-photos-role";
+    const install = () =>
+      installApp({
+        appId: "photos",
+        manifest: photosManifest,
+        zipBuffer: Buffer.from("zip"),
+        version: "0.1.0",
+        config,
+        registryCredentials,
+      });
+    vi.mocked(ensureAppSignIn).mockRejectedValueOnce(new Error("still refuses the sign-in"));
+    await expect(install()).rejects.toThrow("still refuses the sign-in");
+    expect(vi.mocked(detachTempInstallDdlPolicy)).not.toHaveBeenCalled();
+    expect(vi.mocked(installComputeStack)).not.toHaveBeenCalled();
+
+    vi.mocked(roleChain).mockClear();
+    vi.mocked(ensureAppSignIn).mockImplementationOnce(async (_opts, appId, role) => {
+      expect(appId).toBe("photos");
+      expect(role.roleId).toBe("AROANEW");
+      expect(vi.mocked(runAppInstallDdl)).toHaveBeenCalledTimes(2);
+      await role.open();
+      await role.open();
+      expect(vi.mocked(roleChain).mock.calls.filter(([arns]) => arns.at(-1) === appRole)).toEqual(
+        Array(2).fill([["arn:manager", appRole], { assumeAttempts: 1 }]),
+      );
+    });
+    await install();
+    expect(vi.mocked(ensureAppSignIn)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(detachTempInstallDdlPolicy)).toHaveBeenCalledTimes(1);
   });
 
   // STA-307: a reinstall creates the app's role again under the name the
