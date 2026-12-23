@@ -818,6 +818,25 @@ describe("against Drive's own routes and a fake data server", () => {
     }
   });
 
+  it("says Synced on a locally modified file once its change has reached the cloud, without a reload", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      writeCloudConfig();
+      lds.cloud = "signed-in";
+      lds.local = [fakeRecord({ id: "rec-1", original_filename: "photo.jpg", version: 2 })];
+      lds.cloudRecords = [fakeRecord({ id: "rec-1", original_filename: "photo.jpg" })];
+      render(<DrivePage />);
+      expect(await syncColumn("photo.jpg")).toBe("Modified locally");
+
+      // The change goes up. A finished push sends the page no event.
+      lds.cloudRecords[0]!.version = 2;
+      await vi.advanceTimersByTimeAsync(30_000);
+      await waitFor(async () => expect(await syncColumn("photo.jpg")).toBe("Synced"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says a file from another device is not in the cloud yet, and does not offer to share it (DRIVE-078)", async () => {
     writeCloudConfig();
     lds.cloud = "signed-in";
