@@ -6,7 +6,7 @@
  *
  * Fake timers run the retry's backoff without real delay.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import {
   GetBucketAccelerateConfigurationCommand,
@@ -17,19 +17,25 @@ import {
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 
 const pulumi = vi.hoisted(() => {
+  const destroy = vi.fn(async () => {});
+  const removeStack = vi.fn(async () => {});
+  const exportStack = vi.fn(async () => ({ deployment: {} }));
+  const up = vi.fn(async () => ({ outputs: {} }));
   const stack = {
     setConfig: async () => {},
     refresh: async () => {},
-    up: async () => ({ outputs: {} }),
-    destroy: async () => {},
-    workspace: { removeStack: async () => {} },
+    exportStack,
+    up,
+    destroy,
+    workspace: { removeStack },
   };
-  return { start: vi.fn(async () => stack) };
+  return { start: vi.fn(async () => stack), destroy, removeStack, exportStack, up };
 });
 
 vi.mock("@pulumi/pulumi/automation/index.js", () => ({
   PulumiCommand: { get: async () => ({}) },
   LocalWorkspace: { createOrSelectStack: pulumi.start, selectStack: pulumi.start },
+  StackNotFoundError: class extends Error {},
 }));
 
 import { pulumiDestroyInline, pulumiUpInline } from "../src/compute-stack";
@@ -71,6 +77,11 @@ function answerReads(...answers: Array<"denied" | "missing" | "ok">): void {
   });
 }
 
+/** S3 allows the installer's own reads, whatever it then answers Pulumi. */
+function answerReadsAlways(): void {
+  s3.on(GetObjectCommand).resolves({});
+}
+
 async function settle(operation: () => Promise<unknown>): Promise<unknown> {
   const outcome = operation().then(
     () => "done",
@@ -83,7 +94,7 @@ async function settle(operation: () => Promise<unknown>): Promise<unknown> {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(console, "log").mockImplementation(() => {});
-  pulumi.start.mockClear();
+  for (const call of Object.values(pulumi)) call.mockClear();
   s3.reset();
   ssm.reset();
   ssm.on(GetParameterCommand).resolves({ Parameter: { Value: "passphrase" } });
@@ -132,5 +143,70 @@ describe("the wait for the right to read Pulumi's state (STA-481)", () => {
     answerReads("denied");
     expect(await settle(up)).toMatchObject({ name: "AccessDenied" });
     expect(pulumi.start).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * What Pulumi's command reports when AWS refuses it. S3's refusal of the state
+ * names no "AccessDenied", and a resource's refusal does.
+ */
+const STATE_REFUSED = new Error(
+  "code: -2\n stderr: Command failed with exit code 1: pulumi stack select\n" +
+    'error: failed to load checkpoint: blob (key ".pulumi/stacks/starkeep-apps/starkeep-app-dice.json") ' +
+    "(code=Unknown): Forbidden: Forbidden\n\tstatus code: 403, request id: 92DH",
+);
+const ROUTE_REFUSED = new Error(
+  "code: -2\n stderr: deleting API Gateway v2 Route (q3zyjw7): operation error ApiGatewayV2: DeleteRoute, " +
+    "https response error StatusCode: 403, AccessDeniedException: User is not authorized to perform: apigateway:DELETE",
+);
+
+// APP-LIFE-512. The rights of the install that ended a moment before still
+// answer the installer's own reads, and lapse before the uninstall's arrive.
+describe("Pulumi's work while AWS changes the installer's rights (STA-481)", () => {
+  beforeEach(() => answerReadsAlways());
+
+  it("opens the stack again after S3 refused its state, and then removes it", async () => {
+    pulumi.start.mockRejectedValueOnce(STATE_REFUSED).mockRejectedValueOnce(STATE_REFUSED);
+    expect(await settle(destroy)).toBe("done");
+    expect(pulumi.start).toHaveBeenCalledTimes(3);
+    expect(pulumi.destroy).toHaveBeenCalledTimes(1);
+    expect(pulumi.removeStack).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on with a teardown that AWS refused midway", async () => {
+    pulumi.destroy.mockRejectedValueOnce(ROUTE_REFUSED);
+    pulumi.removeStack.mockRejectedValueOnce(STATE_REFUSED);
+    expect(await settle(destroy)).toBe("done");
+    expect(pulumi.destroy).toHaveBeenCalledTimes(3);
+    expect(pulumi.removeStack).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens an install's stack again after S3 refused its state", async () => {
+    pulumi.start.mockRejectedValueOnce(STATE_REFUSED);
+    pulumi.exportStack.mockRejectedValueOnce(STATE_REFUSED);
+    const preflight = vi.fn(async () => {});
+    expect(await settle(() => pulumiUpInline({ ...run, program: async () => {}, preflight }))).toBe(
+      "done",
+    );
+    expect(pulumi.start).toHaveBeenCalledTimes(3);
+    expect(preflight).toHaveBeenCalledTimes(1);
+    expect(pulumi.up).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails with AWS's refusal within seven minutes when the right never arrives", async () => {
+    const opens = pulumi.start.getMockImplementation()!;
+    pulumi.start.mockRejectedValue(STATE_REFUSED);
+    onTestFinished(() => void pulumi.start.mockImplementation(opens));
+    const start = Date.now();
+    const outcome = (await settle(destroy)) as Error;
+    expect(outcome.message).toMatch(/^Pulumi could not open the stack starkeep-app-dice\b/);
+    expect(outcome.message).toContain("status code: 403");
+    expect(Date.now() - start).toBeLessThanOrEqual(7 * 60_000);
+  });
+
+  it("stops at once on any other failure", async () => {
+    pulumi.destroy.mockRejectedValueOnce(new Error("the stack is currently locked by 1 lock(s)"));
+    expect(await settle(destroy)).toMatchObject({ message: expect.stringContaining("locked") });
+    expect(pulumi.destroy).toHaveBeenCalledTimes(1);
   });
 });

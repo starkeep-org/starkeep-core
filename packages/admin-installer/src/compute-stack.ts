@@ -12,7 +12,7 @@ import * as pulumi from "@pulumi/pulumi/automation/index.js";
 import type { AppManifest } from "@starkeep/admin-manifest";
 import type { AwsCredentials } from "./session";
 import { buildPulumiProgram, plannedRouteResourceNames } from "./pulumi-program";
-import { retryOnAccessDenied } from "./retry-on-access-denied";
+import { retryOnAccessDenied, retryOnPulumiRefusal } from "./retry-on-access-denied";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 import {
   S3Client,
@@ -352,35 +352,38 @@ export async function pulumiUpInline(opts: {
     }),
   ]);
 
-  const stack = await pulumi.LocalWorkspace.createOrSelectStack(
-    {
-      stackName: opts.stackName,
-      projectName: opts.projectName,
-      program: opts.program,
-    },
-    {
-      pulumiCommand,
-      workDir: undefined,
-      envVars: {
-        AWS_ACCESS_KEY_ID: opts.awsCreds.accessKeyId,
-        AWS_SECRET_ACCESS_KEY: opts.awsCreds.secretAccessKey,
-        AWS_SESSION_TOKEN: opts.awsCreds.sessionToken,
-        AWS_REGION: opts.region,
-        PULUMI_CONFIG_PASSPHRASE: passphrase,
-        PULUMI_BACKEND_URL: `s3://${opts.pulumiStateBucket}`,
-      },
+  // Every pre-`up` hook reads the same state snapshot, so export it once.
+  const { stack, stateResources } = await retryOnPulumiRefusal(
+    `pulumi open ${opts.stackName}`,
+    async () => {
+      const stack = await pulumi.LocalWorkspace.createOrSelectStack(
+        {
+          stackName: opts.stackName,
+          projectName: opts.projectName,
+          program: opts.program,
+        },
+        {
+          pulumiCommand,
+          workDir: undefined,
+          envVars: {
+            AWS_ACCESS_KEY_ID: opts.awsCreds.accessKeyId,
+            AWS_SECRET_ACCESS_KEY: opts.awsCreds.secretAccessKey,
+            AWS_SESSION_TOKEN: opts.awsCreds.sessionToken,
+            AWS_REGION: opts.region,
+            PULUMI_CONFIG_PASSPHRASE: passphrase,
+            PULUMI_BACKEND_URL: `s3://${opts.pulumiStateBucket}`,
+          },
+        },
+      );
+      await stack.setConfig("aws:region", { value: opts.region });
+      if (!opts.preflight && !opts.preCleanupOrphans && !opts.pruneBeforeUp) {
+        return { stack, stateResources: [] };
+      }
+      const { deployment } = await stack.exportStack();
+      const resources = (deployment as { resources?: StateResource[] } | undefined)?.resources;
+      return { stack, stateResources: resources ?? [] };
     },
   );
-
-  await stack.setConfig("aws:region", { value: opts.region });
-
-  // Every pre-`up` hook reads the same state snapshot, so export it once.
-  let stateResources: StateResource[] = [];
-  if (opts.preflight || opts.preCleanupOrphans || opts.pruneBeforeUp) {
-    const deployment = await stack.exportStack();
-    stateResources =
-      (deployment.deployment as { resources?: StateResource[] } | undefined)?.resources ?? [];
-  }
 
   if (opts.preflight) await opts.preflight(stateResources);
 
@@ -450,41 +453,44 @@ export async function pulumiDestroyInline(opts: {
     }),
   ]);
 
-  let stack: pulumi.Stack;
-  try {
-    stack = await pulumi.LocalWorkspace.selectStack(
-      {
-        stackName: opts.stackName,
-        projectName: opts.projectName,
-        program: async () => {},
-      },
-      {
-        pulumiCommand,
-        workDir: undefined,
-        envVars: {
-          AWS_ACCESS_KEY_ID: opts.awsCreds.accessKeyId,
-          AWS_SECRET_ACCESS_KEY: opts.awsCreds.secretAccessKey,
-          AWS_SESSION_TOKEN: opts.awsCreds.sessionToken,
-          AWS_REGION: opts.region,
-          PULUMI_CONFIG_PASSPHRASE: passphrase,
-          PULUMI_BACKEND_URL: `s3://${opts.pulumiStateBucket}`,
+  // Each part is safe to repeat: a part that is done finds nothing left to do.
+  await retryOnPulumiRefusal(`pulumi destroy ${opts.stackName}`, async () => {
+    let stack: pulumi.Stack;
+    try {
+      stack = await pulumi.LocalWorkspace.selectStack(
+        {
+          stackName: opts.stackName,
+          projectName: opts.projectName,
+          program: async () => {},
         },
-      },
-    );
-  } catch (err) {
-    // Already torn down, or never created. Every other error, such as S3
-    // refusing the state, leaves open whether the stack exists (STA-484).
-    if (err instanceof pulumi.StackNotFoundError) return;
-    throw new Error(
-      `Pulumi could not open the stack ${opts.stackName}, so nothing of it was removed. ` +
-        `Run the uninstall again to finish it. Pulumi's error: ` +
-        (err instanceof Error ? err.message : String(err)),
-      { cause: err },
-    );
-  }
+        {
+          pulumiCommand,
+          workDir: undefined,
+          envVars: {
+            AWS_ACCESS_KEY_ID: opts.awsCreds.accessKeyId,
+            AWS_SECRET_ACCESS_KEY: opts.awsCreds.secretAccessKey,
+            AWS_SESSION_TOKEN: opts.awsCreds.sessionToken,
+            AWS_REGION: opts.region,
+            PULUMI_CONFIG_PASSPHRASE: passphrase,
+            PULUMI_BACKEND_URL: `s3://${opts.pulumiStateBucket}`,
+          },
+        },
+      );
+    } catch (err) {
+      // Already torn down, or never created. Every other error, such as S3
+      // refusing the state, leaves open whether the stack exists (STA-484).
+      if (err instanceof pulumi.StackNotFoundError) return;
+      throw new Error(
+        `Pulumi could not open the stack ${opts.stackName}, so nothing of it was removed. ` +
+          `Run the uninstall again to finish it. Pulumi's error: ` +
+          (err instanceof Error ? err.message : String(err)),
+        { cause: err },
+      );
+    }
 
-  await stack.destroy({ onOutput: console.log });
-  await stack.workspace.removeStack(opts.stackName);
+    await stack.destroy({ onOutput: console.log });
+    await stack.workspace.removeStack(opts.stackName);
+  });
 }
 
 /**

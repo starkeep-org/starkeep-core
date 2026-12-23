@@ -2261,6 +2261,7 @@ Scenario: [APP-LIFE-501] A cloud operator's install waits, and then finishes, wh
   # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "the wait for the right to read Pulumi's state (STA-481) > starts an install's Pulumi run only once S3 allows the read of an object that exists"
   # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "the wait for the right to read Pulumi's state (STA-481) > goes on at once when the bucket holds no state yet"
   # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "the wait for the right to read Pulumi's state (STA-481) > tells a refusal from a missing object in a bucket that holds no state yet"
+  # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "Pulumi's work while AWS changes the installer's rights (STA-481) > opens an install's stack again after S3 refused its state"
   # Coverage: partial. The tests stop at the start of the deploy, with stand-ins for AWS and for Pulumi.
   # Note: The wait ends after about seven minutes, and the install then fails with AWS's refusal.
   Given the cloud is set up
@@ -3744,19 +3745,35 @@ Scenario: [APP-LIFE-319] A cloud operator's uninstall finishes when one database
 
 ```gherkin
 @cloud
-Scenario: [APP-LIFE-505] A cloud operator's uninstall stops while AWS refuses the app's deployment record, and a repeat finishes it
+Scenario: [APP-LIFE-505] A cloud operator's uninstall stops when AWS goes on refusing the app's deployment record, and a repeat finishes it
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/pulumi-destroy.test.ts › "the teardown of an app's Pulumi stack (STA-484) > fails while S3 refuses the state, and a repeat then removes the stack"
+  # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "Pulumi's work while AWS changes the installer's rights (STA-481) > fails with AWS's refusal within seven minutes when the right never arrives"
   # Test: packages/admin-installer/__tests__/integration/pulumi-destroy.test.ts › "the teardown of an app's Pulumi stack (STA-484) > counts a stack that was never made as torn down"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > keeps the app registered while its compute stack cannot be removed, and a repeat finishes"
-  # Coverage: partial. The first two tests run the real Pulumi against a stand-in for S3 and a local folder, and the third uses stand-ins for AWS. No test runs the command.
+  # Coverage: partial. The tests of the teardown run the real Pulumi against a stand-in for S3 and a local folder, and the others use stand-ins for AWS. No test runs the command.
   # Note: An app with no deployment record, such as one that is only a public site, has nothing to remove there, and its uninstall goes on.
   Given "dice" is installed in the cloud
-  And AWS refuses the uninstall the record of what the install deployed
+  And AWS refuses the uninstall the record of what the install deployed, for longer than the uninstall waits
   When the cloud operator runs "starkeep uninstall dice --cloud"
   Then the command fails with AWS's refusal and says "Run the uninstall again to finish it."
   And "starkeep list" still shows "dice" in the CLOUD column
   And the same command removes "dice" once AWS allows the read
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-512] A cloud operator can uninstall an app right after an install, with one command
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/pulumi-destroy.test.ts › "the teardown of an app's Pulumi stack (STA-484) > goes on by itself once S3 allows the state"
+  # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "Pulumi's work while AWS changes the installer's rights (STA-481) > opens the stack again after S3 refused its state, and then removes it"
+  # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "Pulumi's work while AWS changes the installer's rights (STA-481) > goes on with a teardown that AWS refused midway"
+  # Coverage: partial. The first test runs the real Pulumi against a stand-in for S3 and a local folder, and the others use stand-ins for AWS and for Pulumi.
+  # Note: For some seconds AWS still answers on the rights of the install, takes them away, and only then gives the uninstall its own. The output shows each refusal and the wait. The wait ends after about seven minutes (APP-LIFE-505).
+  Given the cloud operator installed "dice" in the cloud a moment ago
+  When the cloud operator runs "starkeep uninstall dice --cloud"
+  Then the uninstall waits while AWS refuses it, and goes on by itself
+  And the output ends with "dice cloud uninstall complete. Its data stays in the cloud, and reinstalling dice gets it back. To delete it: starkeep uninstall dice --cloud --delete-data."
 ```
 
 ```gherkin
