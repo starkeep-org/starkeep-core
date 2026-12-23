@@ -780,6 +780,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       await addNote(member.appToken, memberRow);
       await saveApps(member, [appId], appId);
       await setCommonData(member, false);
+      const clearedAt = Date.now();
       expect(await userCommand("apps", member.email)).toContain(appId);
       await sleep(KEPT_ANSWER_MS);
 
@@ -799,14 +800,11 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       expect(kept).toContain(memberRow);
       expect(kept).not.toContain(appOnlyRow);
 
-      // The cloud keeps a program's rights for up to fifteen minutes. The notes
-      // prove nothing until the cloud refuses the program the member's records.
-      const deadline = Date.now() + PROGRAM_RIGHTS_MS;
-      let records = await listFromProgram(member);
-      while (records.status !== 403 && Date.now() < deadline) {
-        await sleep(30_000);
-        records = await listFromProgram(member);
-      }
+      // Each container keeps a program's rights for up to fifteen minutes, so one
+      // refusal says nothing about the next answer. After the wait, no container
+      // still holds the rights from before the change.
+      await sleep(Math.max(0, clearedAt + PROGRAM_RIGHTS_MS - Date.now()));
+      const records = await listFromProgram(member);
       expect(records.status, JSON.stringify(records.body)).toBe(403);
       expect(records.body).toMatchObject({ code: NO_COMMON_DATA });
       const program = await callAppTool(
