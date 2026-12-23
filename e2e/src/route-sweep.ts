@@ -251,7 +251,19 @@ export async function sweepAppRoutes(
 
   // A delete, the reconcile that finds it, and the restore that takes it back.
   const since = new Date(Date.now() - 60_000).toISOString();
+  const changes = async (value: unknown) =>
+    ok(
+      await send("POST", "/data/records/changes", { since: value, limit: 500 }),
+      route("POST /data/records/changes"),
+    );
+  const before = await changes(null);
+  assert.equal(typeof before["next"], "string", "the changes route answered no value");
   ok(await send("DELETE", `/data/records/${b}`), route("DELETE /data/records/:id"));
+  const afterDelete = await changes(before["next"]);
+  assert.ok(
+    (afterDelete["deleted"] as string[]).includes(b),
+    "the changes since the value did not hold the deletion",
+  );
   const deleted = ok(
     await send("GET", `/data/records${q({ deleted: "only", updated_after: since, limit: 100 })}`),
     route("GET /data/records?deleted=only&updated_after"),
@@ -261,6 +273,11 @@ export async function sweepAppRoutes(
     "the reconcile did not find the deleted record",
   );
   ok(await send("POST", `/data/records/${b}/restore`, {}), route("POST /data/records/:id/restore"));
+  const afterRestore = await changes(afterDelete["next"]);
+  assert.ok(
+    (afterRestore["records"] as { id: string }[]).some((r) => r.id === b),
+    "the changes since the value did not hold the restored record",
+  );
   ok(await send("GET", `/data/records/${b}`), route("GET /data/records/:id"));
 
   // The trash window and the types the app reads.
