@@ -720,11 +720,13 @@ describe("against Drive's own routes and a fake data server", () => {
     const asked = vi.mocked(fetch);
     asked.mockClear();
     for (let i = 0; i < 10; i++) opened[0]!.kick();
-    const refreshes = () =>
-      asked.mock.calls.filter(([url]) => url === "/api/records/refresh").length;
+    const requests = (path: string) => asked.mock.calls.filter(([url]) => url === path).length;
+    const refreshes = () => requests("/api/records/refresh");
     await waitFor(() => expect(refreshes()).toBeGreaterThan(0));
     await new Promise((done) => setTimeout(done, 100));
     expect(refreshes()).toBeLessThanOrEqual(2);
+    // Each count of the types is a request to the cloud as well.
+    expect(requests("/api/types")).toBe(2);
   });
 
   it.fails(

@@ -96,13 +96,25 @@ export function App() {
       );
   }, []);
 
+  /** Count the types. Calls that arrive during a count share one more count after it. */
+  const typesCount = useRef<"idle" | "running" | "again">("idle");
   const loadTypes = useCallback(() => {
+    if (typesCount.current !== "idle") {
+      typesCount.current = "again";
+      return;
+    }
+    typesCount.current = "running";
     fetch("/api/types")
       .then((r) => r.json())
       .then((d: { types?: DriveTypeSummary[]; error?: string }) => {
         if (d.types) setTypes(d.types);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        const again = typesCount.current === "again";
+        typesCount.current = "idle";
+        if (again) loadTypes();
+      });
   }, []);
 
   /**
