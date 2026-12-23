@@ -181,10 +181,12 @@ export function UsersSection() {
       return null;
     } catch (err) {
       if (err instanceof NotSignedInError) return err.message;
+      // An app that was uninstalled meanwhile leaves the dialog. After a lost
+      // answer the save may stand, so the row must show what the cloud holds.
+      const reloaded = reload();
       if (!(err instanceof RequestFailed) || ![400, 409].includes(err.status))
         return "Could not save apps.";
-      // An app that was uninstalled meanwhile leaves the dialog.
-      await reload();
+      await reloaded;
       return err.message;
     } finally {
       setBusy(false);
