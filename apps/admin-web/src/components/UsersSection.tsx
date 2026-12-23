@@ -183,11 +183,11 @@ export function UsersSection() {
       if (err instanceof NotSignedInError) return err.message;
       // An app that was uninstalled meanwhile leaves the dialog. After a lost
       // answer the save may stand, so the row must show what the cloud holds.
-      const reloaded = reload();
-      if (!(err instanceof RequestFailed) || ![400, 409].includes(err.status))
-        return "Could not save apps.";
-      await reloaded;
-      return err.message;
+      // The next save waits for this list, which would else replace its result.
+      await reload();
+      return err instanceof RequestFailed && [400, 409].includes(err.status)
+        ? err.message
+        : "Could not save apps.";
     } finally {
       setBusy(false);
     }
