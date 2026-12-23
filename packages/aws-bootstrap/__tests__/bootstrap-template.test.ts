@@ -241,6 +241,14 @@ describe("the email address setting (STA-474)", () => {
       const scopes = resources[name]!.Properties.AllowedOAuthScopes;
       expect(scopes, name).toBeInstanceOf(Array);
       expect(scopes, name).not.toContain("aws.cognito.signin.user.admin");
+      // A sign-in through the password API gets the scope whatever the client's
+      // list says, so only the flow that needs AWS credentials may be on. A
+      // client that names no flows gets AWS's defaults, which include another.
+      const flows = resources[name]!.Properties.ExplicitAuthFlows as string[];
+      expect([...flows].sort(), name).toEqual([
+        "ALLOW_ADMIN_USER_PASSWORD_AUTH",
+        "ALLOW_REFRESH_TOKEN_AUTH",
+      ]);
     }
   });
 });

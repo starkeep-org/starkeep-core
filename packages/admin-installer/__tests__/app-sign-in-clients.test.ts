@@ -18,6 +18,7 @@ import {
   ResourceNotFoundException,
   UpdateManagedLoginBrandingCommand,
   UpdateUserPoolClientCommand,
+  type ExplicitAuthFlowsType,
   type UserPoolClientType,
 } from "@aws-sdk/client-cognito-identity-provider";
 import {
@@ -144,6 +145,12 @@ describe("findOrCreateAppSignInClients", () => {
 
 describe("the scope that lets people change their own email address (STA-474)", () => {
   const SCOPE = "aws.cognito.signin.user.admin";
+  // A sign-in through the password API gets the scope whatever the client's
+  // list says, so only the flow that needs AWS credentials may be on.
+  const FLOWS: ExplicitAuthFlowsType[] = [
+    "ALLOW_ADMIN_USER_PASSWORD_AUTH",
+    "ALLOW_REFRESH_TOKEN_AUTH",
+  ];
 
   it("reaches no client the installer creates or updates, and leaves a client that has it", async () => {
     const ids = { cloud: "sk-cloud-apps", mobile: "sk-mobile-apps", conn: "sk-connectors" };
@@ -159,6 +166,7 @@ describe("the scope that lets people change their own email address (STA-474)", 
           ClientName,
           CallbackURLs: ["photos-mobile://auth/callback"],
           AllowedOAuthScopes: ["openid", "email", SCOPE],
+          ExplicitAuthFlows: [...FLOWS, "ALLOW_USER_PASSWORD_AUTH"],
         },
       });
     }
@@ -182,11 +190,13 @@ describe("the scope that lets people change their own email address (STA-474)", 
     expect(new Set(updated.map((u) => u.ClientId))).toEqual(new Set(Object.keys(ids)));
     for (const input of created) {
       expect(input.AllowedOAuthScopes ?? [], input.ClientName).not.toContain(SCOPE);
+      expect([...input.ExplicitAuthFlows!].sort(), input.ClientName).toEqual(FLOWS);
     }
     for (const input of updated) {
       // An update without the list would keep what the client has.
       expect(input.AllowedOAuthScopes, input.ClientId).toBeInstanceOf(Array);
       expect(input.AllowedOAuthScopes, input.ClientId).not.toContain(SCOPE);
+      expect([...input.ExplicitAuthFlows!].sort(), input.ClientId).toEqual(FLOWS);
     }
   });
 });
