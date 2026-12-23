@@ -312,7 +312,7 @@ Scenario: [ACCESS-263] A member whom a cloud operator gave an app again uses it 
 ```gherkin
 @cloud
 Scenario: [ACCESS-278] A member whose account a cloud operator created outside admin-web and the terminal uses every cloud app
-  # Intent: unclear
+  # Intent: confirmed
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a member whose account an operator made outside admin-web uses the app (ACCESS-278)"
   # Coverage: partial. The member uses Probe alone, and no test opens the Cloud Users section for the account.
   # Note: The account comes from the AWS console's Cognito pages, the recovery path that "Accounts and groups" in docs/data-roles-and-permissions.md names.
@@ -1906,7 +1906,7 @@ Scenario: [ACCESS-267] A member's computer keeps an app's changes while the memb
 ```gherkin
 @local @cloud
 Scenario: [ACCESS-279] A member who may use only Photos keeps syncing every file of the library on a computer
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "a device whose member may not use every app > syncs the member's files with no apps at all, and with no check"
   # Test: apps/local-data-server/__tests__/integration/app-not-allowed.test.ts › "a computer whose member may not use every app > [ACCESS-279] keeps syncing a file of a type that none of the member's apps handles"
   Given a member's account may use Photos only
@@ -3237,7 +3237,7 @@ Scenario: [ACCESS-148] A member keeps an outside client's token through an outag
 ```gherkin
 @cloud
 Scenario: [ACCESS-272] A member's token for an app the member lost stops working within fifteen minutes and stays on the connections page
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/delegation-routes.test.ts › "the delegated branch, on real SQL > stops while the member may not use the app, and works again with the same token (ACCESS-272)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "an account that may not use every app > keeps a lost app's token on the connections page with its status and Revoke (ACCESS-272)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the app's server, the computer, the token and the public link get no data (ACCESS-266, ACCESS-272, SHARED-240)"
