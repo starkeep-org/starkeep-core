@@ -77,6 +77,7 @@ import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
 import { offlineApp, offlineManifest, type OfflineManifest } from "./manifest.js";
 import { rememberMember, rememberedMember, wipeCount, type SyncUpstream } from "./store.js";
 import type { OfflineAnswer, OfflineRequest } from "./handler.js";
+import { writes } from "./writes.js";
 import type { SyncOutcome, WorkerCommand, WorkerEvent } from "./worker.js";
 
 export type OfflineStatus =
@@ -720,7 +721,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     if (leader && worker) {
       const event = await ask({ type: "request", id: nextId++, request });
       const answer = event.type === "answer" ? event.answer : null;
-      if (answer && request.method !== "GET" && answer.status < 300) soon();
+      if (answer && writes(request) && answer.status < 300) soon();
       return answer;
     }
     // A follower relays while a leader holds the copy, whatever its rounds

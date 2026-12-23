@@ -127,8 +127,3 @@ async function answerCommonRecords(
     throw err;
   }
 }
-
-/** Whether a request writes, so the node schedules a round after it. */
-export function writes(req: Pick<OfflineRequest, "method">): boolean {
-  return req.method.toUpperCase() !== "GET";
-}

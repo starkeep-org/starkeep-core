@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
 import { answerFromReplica } from "../src/browser/handler.js";
 import { createBrowserNode } from "../src/browser/node.js";
+import { writes } from "../src/browser/writes.js";
 import type { OfflineRequest } from "../src/browser/handler.js";
 
 const declaration = {
@@ -235,6 +236,13 @@ describe("the common-record routes from the replica", () => {
     await n.adapter.delete(late.id, phone.now());
     expect((await ask({ since: answer.next })).deleted).toEqual([late.id]);
     await n.close();
+  });
+
+  it("[SHARED-545] counts a question about changes as no write", () => {
+    expect(writes({ method: "POST", path: "data/records/changes" })).toBe(false);
+    expect(writes({ method: "GET", path: "data/records" })).toBe(false);
+    expect(writes({ method: "POST", path: "data/labels" })).toBe(true);
+    expect(writes({ method: "DELETE", path: "data/records/changes" })).toBe(true);
   });
 
   it("reads and writes records, metadata and labels under the app's declared access", async () => {

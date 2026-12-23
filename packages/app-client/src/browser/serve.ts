@@ -31,7 +31,8 @@ import {
   type SahPool,
 } from "@starkeep/storage-sqlite/browser";
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
-import { answerFromReplica, writes, type OfflineAnswer, type OfflineRequest } from "./handler.js";
+import { answerFromReplica, type OfflineAnswer, type OfflineRequest } from "./handler.js";
+import { writes } from "./writes.js";
 import {
   deleteKey,
   exchangeHeaders,
