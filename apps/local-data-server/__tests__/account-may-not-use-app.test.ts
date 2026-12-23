@@ -19,7 +19,10 @@ describe("accountMayNotUseApp", () => {
 
   it("claims no other failure, so each of those is still logged in full", () => {
     for (const message of [
-      failed("403 Forbidden", { error: "This account has no common data on this cloud" }),
+      failed("403 Forbidden", {
+        error: "This account has no common data on this cloud",
+        code: "NO_COMMON_DATA",
+      }),
       failed("503 Service Unavailable", {
         error: ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
         code: ACCOUNT_APPS_UNAVAILABLE,
