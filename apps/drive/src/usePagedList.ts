@@ -18,7 +18,7 @@ export interface ListState<Row, More> {
 
 export interface PagedSource<Row, More> {
   first(): Promise<ListState<Row, More>>;
-  /** The list with its next page. */
+  /** The list with its next page. The same list at its end, which a step before may have reached. */
   next(list: ListState<Row, More>): Promise<ListState<Row, More>>;
   /** The list as far as it is loaded, brought up to date. */
   refresh(list: ListState<Row, More>): Promise<ListState<Row, More>>;
