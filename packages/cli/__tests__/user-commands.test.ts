@@ -213,7 +213,7 @@ describe("starkeep user", () => {
   it("signs a member out of every device and keeps the account", async () => {
     const { out } = await run("user", "sign-out", "sam@example.com");
     expect(out).toContain(
-      "Signed sam@example.com out of every device. Each one stops syncing within 15 minutes and asks them to sign in again.",
+      "Signed sam@example.com out of every device. Each one stops syncing within 15 minutes, or within an hour in a browser, and asks them to sign in again.",
     );
     expect(cognito.commandCalls(AdminDisableUserCommand)).toHaveLength(0);
   });

@@ -258,7 +258,7 @@ Scenario: [ACCESS-016] A cloud operator can remove cloud operator rights from a 
 
 ### Choosing an account's apps
 
-An account with common data may use all cloud apps or a list of apps that a cloud operator chose. Such an account may use all apps until a cloud operator limits it. An account without common data may use the apps on its list, and no app without a list. The choice limits what the cloud serves and syncs, and never what a computer runs. A change takes effect everywhere within fifteen minutes, with two exceptions: change notices, which hold no content, end within seventeen minutes (ACCESS-275), and a link to a single file that an app already holds lasts until it expires (SHARED-241).
+An account with common data may use all cloud apps or a list of apps that a cloud operator chose. Such an account may use all apps until a cloud operator limits it. An account without common data may use the apps on its list, and no app without a list. The choice limits what the cloud serves and syncs, and never what a computer runs. A change of the choice takes effect everywhere within fifteen minutes, with two exceptions: change notices, which hold no content, end within seventeen minutes (ACCESS-275), and a link to a single file that an app already holds lasts until it expires (SHARED-241). A change of the "Common data" box takes effect within fifteen minutes on computers, on phones and for outside clients, and within an hour for an app in a browser.
 
 ```gherkin
 @local @cloud
@@ -400,7 +400,7 @@ Scenario: [ACCESS-527] A member who loses common data keeps the chosen apps
   Given a member's account may use Photos and Planner only
   And the member's outside program uses a token for Planner
   When a cloud operator clears the member's "Common data" box
-  Then within fifteen minutes Photos shows none of the member's photos
+  Then within an hour Photos in a browser shows none of the member's photos
   And Planner and the outside program still reach the member's tasks
 ```
 
@@ -414,10 +414,10 @@ Scenario: [ACCESS-528] A cloud operator who clears and ticks "Common data" of a 
   Given a member's row in the Cloud Users section shows "All apps"
   When the cloud operator clears the member's "Common data" box
   Then the member's row shows "No apps"
-  And within fifteen minutes no cloud app shows the member's data
+  And within an hour no cloud app shows the member's data
   When the cloud operator ticks the box again
   Then the member's row shows "All apps"
-  And within fifteen minutes the cloud apps show the member's data again
+  And within an hour the cloud apps show the member's data again
 ```
 
 ### Disabling and enabling
@@ -430,7 +430,8 @@ Scenario: [ACCESS-017] A disabled member loses access to cloud data on every dev
   Given a member is signed in on a computer, in a cloud app, and on a phone
   And a cloud operator chose "Disable" for the member
   When the member keeps using each device and the cloud app
-  Then within fifteen minutes the member gets no more data from the cloud on any device or cloud app
+  Then within fifteen minutes the member gets no more data from the cloud on the computer or the phone
+  And within an hour the member gets no more data from the cloud in the cloud app
   And each device asks the member to sign in again, an offline device when it next reaches the cloud
 ```
 
@@ -505,7 +506,8 @@ Scenario: [ACCESS-022] A member whom a cloud operator signed out of all devices 
   Given a member is signed in on a computer, in a cloud app, on a phone, and through an outside-client token
   And a cloud operator chose "Sign out all devices" for the member
   When the member keeps using each device, the cloud app, and the outside client
-  Then within fifteen minutes the member gets no more data from the cloud on any device, cloud app, or outside client
+  Then within fifteen minutes the member gets no more data from the cloud on the computer, on the phone, or through the outside client
+  And within an hour the member gets no more data from the cloud in the cloud app
   And each device asks the member to sign in again, an offline device when it next reaches the cloud
   And the member can sign in again at once with the same password
 ```
@@ -516,7 +518,7 @@ Scenario: [ACCESS-184] A cloud operator signs a member out of all devices and le
   # Intent: confirmed
   Given a cloud operator is signed in to admin-web
   When the cloud operator chooses "Sign out all devices" for a member
-  Then admin-web shows "Signed <email> out of every device and app. Each one stops reaching the cloud within 15 minutes and asks them to sign in again."
+  Then admin-web shows "Signed <email> out of every device and app. Each one stops reaching the cloud within 15 minutes, or within an hour in a browser, and asks them to sign in again."
   And the account carries no "Disabled" mark
 ```
 
@@ -733,7 +735,7 @@ Scenario: [ACCESS-224] A cloud operator signs a member out of every device from 
   # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > signs a member out of every device and keeps the account"
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user signs a member out of every device and keeps the account" (unit, Cognito stubbed).
   When the cloud operator runs "starkeep user sign-out sam@example.com"
-  Then the output says "Signed sam@example.com out of every device. Each one stops syncing within 15 minutes and asks them to sign in again."
+  Then the output says "Signed sam@example.com out of every device. Each one stops syncing within 15 minutes, or within an hour in a browser, and asks them to sign in again."
   And "starkeep user list" still shows the account as active
 ```
 
@@ -1176,7 +1178,7 @@ Scenario: [ACCESS-513] An app developer reads about common data first for a memb
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/request-scope.test.ts › "the order of the questions > answers about common data before it proves the app or reads anything (ACCESS-512, ACCESS-513)"
   Given a cloud operator removed an app developer's app from a member's apps
   And the cloud operator cleared the member's "Common data" box
-  When the app's server asks the data server for the member's records fifteen minutes later
+  When the app's server asks the data server for the member's records an hour later
   Then the app receives a forbidden answer that says "This account has no common data on this cloud"
   And the answer does not name the app
 ```
@@ -2500,7 +2502,7 @@ Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operat
   Given a member uses an offline-ready app in a browser
   And a cloud operator chose "Disable" or "Sign out all devices" for the member
   When the member keeps using the app in the browser
-  Then within fifteen minutes the member gets no more data from the cloud in the app, and the member's changes there no longer reach the cloud
+  Then within an hour the member gets no more data from the cloud in the app, and the member's changes there no longer reach the cloud
   And the app asks the member to sign in again at its next sync
 ```
 
@@ -2513,7 +2515,7 @@ Scenario: [ACCESS-512] An app developer's offline copy reports a refusal, and no
   # Note: ACCESS-244 states what happens when a cloud operator disables the member or signs the member out of all devices.
   Given an app developer's offline-ready app holds a member's change that waits for the cloud
   And a cloud operator cleared the member's "Common data" box in admin-web's Users section
-  When the copy syncs fifteen minutes later
+  When the copy syncs an hour later
   Then the app receives the status "refused"
   And the change still waits in the copy
 ```

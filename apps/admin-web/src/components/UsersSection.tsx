@@ -214,7 +214,7 @@ export function UsersSection() {
       { username: user.username },
       () =>
         `Signed ${user.email ?? user.username} out of every device. Each one stops syncing within ` +
-        "15 minutes and asks them to sign in again.",
+        "15 minutes, or within an hour in a browser, and asks them to sign in again.",
     );
 
   const resetPassword = (user: UserView) =>
