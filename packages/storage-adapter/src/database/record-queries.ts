@@ -361,9 +361,8 @@ function applyFilters(qb: Qb, dialect: RecordDialect, query: Query, qualified: b
 /**
  * Join the metadata tables an ordering key reads from.
  *
- * Only when something asks for them. A grid ordered by `created_at` — every
- * caller before the phone's library — compiles to exactly the SQL it did
- * before, with no joins and no extra selected columns.
+ * Only when something asks for them. A grid ordered by `created_at` compiles to
+ * plain SQL over the records table, with no joins.
  */
 function applyOrderJoins(
   qb: Qb,

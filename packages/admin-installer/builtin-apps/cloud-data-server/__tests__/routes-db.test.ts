@@ -3848,8 +3848,7 @@ describe("the query grammar on /data/records", () => {
 
   it("joins the metadata tables for a capture-ordered page", async () => {
     // The ordering key is not a column of `common_data.records`, and this is the
-    // join `record-queries.ts` builds to answer it. Nothing reached it before,
-    // because no route passed an ordering.
+    // join `record-queries.ts` builds to answer it.
     const db = fakeDsqlWithGrants([...grants, { type_id: "video/mp4", access: "read" }]).on(
       RECORDS_CAPTURE_ORDER,
       [],
