@@ -110,7 +110,7 @@ export const LOGICAL_COLUMN_TYPES = [
  *
  * Everything but `blob` and `boolean`. Byte-string ordering is defined in SQL
  * and means nothing an app asked for. A flag has two values and no order worth
- * asking for either: `min(suspended)` and `order=suspended.asc` answer
+ * asking for either: `min(done)` and `order=done.asc` answer
  * questions nobody posed, and `is`, equality and `ne` cover every real one.
  *
  * `boolean` used to be admitted here while `predicateFor` rejected

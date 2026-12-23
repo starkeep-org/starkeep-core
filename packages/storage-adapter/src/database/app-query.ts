@@ -591,9 +591,8 @@ export function stripOrderKeys(row: Record<string, unknown>): Record<string, unk
  * returning a short page. 4 MB leaves margin for the envelope and for base64 on
  * the API Gateway path, and turns that failure into a short page with a cursor.
  *
- * It is a rare-path guard rather than the primary bound. At realistic widths —
- * Memo's widest table is about 670 bytes per row — 500 rows is around 1 MB and
- * this never engages.
+ * It is a rare-path guard rather than the primary bound. At realistic widths
+ * this never engages: 500 rows of 2 KB each are about 1 MB.
  *
  * It applies on both servers at the same threshold. The local server has no
  * payload ceiling and needs no protection, but a budget that engaged only in

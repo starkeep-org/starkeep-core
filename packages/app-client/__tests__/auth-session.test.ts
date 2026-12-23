@@ -51,7 +51,7 @@ function request(cookie?: string, hostMode?: string): MinimalRequest {
   if (hostMode !== undefined) headers[HOST_MODE_HEADER] = hostMode;
   return {
     method: "GET",
-    url: "https://cdn.example.com/apps/memo/api/local-data/app-data/db/decks",
+    url: "https://cdn.example.com/apps/notes/api/local-data/app-data/db/projects",
     headers: { get: (n: string) => headers[n.toLowerCase()] ?? null },
     text: async () => "",
     arrayBuffer: async () => new ArrayBuffer(0),
@@ -85,11 +85,11 @@ afterEach(() => {
 
 describe("cookie serialization", () => {
   it("scopes the session cookie to the app and marks it unreadable from script", () => {
-    const header = sessionCookie("memo", "refresh-token-value", 3600);
+    const header = sessionCookie("notes", "refresh-token-value", 3600);
     expect(header).toContain("HttpOnly");
     expect(header).toContain("Secure");
     expect(header).toContain("SameSite=Lax");
-    expect(header).toContain("Path=/apps/memo");
+    expect(header).toContain("Path=/apps/notes");
     expect(header).toContain("Max-Age=3600");
     expect(header.startsWith(`${SESSION_COOKIE}=refresh-token-value`)).toBe(true);
   });
@@ -103,7 +103,7 @@ describe("cookie serialization", () => {
   });
 
   it("scopes by app id so two apps on one distribution cannot see each other", () => {
-    expect(cookiePath("memo")).toBe("/apps/memo");
+    expect(cookiePath("notes")).toBe("/apps/notes");
     expect(cookiePath("photos")).toBe("/apps/photos");
   });
 
@@ -112,13 +112,13 @@ describe("cookie serialization", () => {
   });
 
   it("sign-out emits a clearing cookie for both", () => {
-    const cookies = clearCookies("memo");
+    const cookies = clearCookies("notes");
     expect(cookies).toHaveLength(2);
     expect(cookies.some((c) => c.startsWith(`${SESSION_COOKIE}=`))).toBe(true);
     expect(cookies.some((c) => c.startsWith(`${TOKEN_COOKIE}=`))).toBe(true);
     for (const c of cookies) {
       expect(c).toContain("Max-Age=0");
-      expect(c).toContain("Path=/apps/memo");
+      expect(c).toContain("Path=/apps/notes");
     }
   });
 });
@@ -145,7 +145,7 @@ describe("cookie parsing", () => {
 describe("mintIdToken", () => {
   it("uses a live sk_token without going to Cognito", async () => {
     const token = await signJwt(key, idClaims());
-    const minted = await mintIdToken(request(`${TOKEN_COOKIE}=${token}`), "memo");
+    const minted = await mintIdToken(request(`${TOKEN_COOKIE}=${token}`), "notes");
     expect(minted?.claims.sub).toBe("user-1");
     expect(minted?.setCookie).toBeUndefined();
     expect(fetchMock.mock.calls.every(([u]) => String(u).includes("jwks.json"))).toBe(true);
@@ -168,15 +168,15 @@ describe("mintIdToken", () => {
 
     const minted = await mintIdToken(
       request(`${TOKEN_COOKIE}=${nearlyDead}; ${SESSION_COOKIE}=refresh-me`),
-      "memo",
+      "notes",
     );
     expect(minted?.token).toBe(fresh);
     expect(minted?.setCookie).toContain(`${TOKEN_COOKIE}=`);
-    expect(minted?.setCookie).toContain("Path=/apps/memo");
+    expect(minted?.setCookie).toContain("Path=/apps/notes");
   });
 
   it("returns null with no cookies at all", async () => {
-    expect(await mintIdToken(request(), "memo")).toBeNull();
+    expect(await mintIdToken(request(), "notes")).toBeNull();
     expect(await requireSession(request())).toBeNull();
   });
 
@@ -187,13 +187,13 @@ describe("mintIdToken", () => {
       }
       return new Response(JSON.stringify({ __type: "NotAuthorizedException" }), { status: 400 });
     });
-    await expect(mintIdToken(request(`${SESSION_COOKIE}=spent`), "memo")).resolves.toBeNull();
+    await expect(mintIdToken(request(`${SESSION_COOKIE}=spent`), "notes")).resolves.toBeNull();
   });
 
   it("returns null when the deployment has no user pool configured", async () => {
     delete process.env.STARKEEP_USER_POOL_ID;
     const token = await signJwt(key, idClaims());
-    expect(await mintIdToken(request(`${TOKEN_COOKIE}=${token}`), "memo")).toBeNull();
+    expect(await mintIdToken(request(`${TOKEN_COOKIE}=${token}`), "notes")).toBeNull();
   });
 
   it("does not accept a token signed for a different pool client", async () => {
@@ -209,7 +209,7 @@ describe("the platform's sign-in addresses", () => {
     expect(signInAddress("photos", "/apps/photos/album/1?x=y")).toBe(
       "/auth/start?app=photos&return=%2Fapps%2Fphotos%2Falbum%2F1%3Fx%3Dy",
     );
-    expect(signOutAddress("memo")).toBe("/auth/sign-out?app=memo");
+    expect(signOutAddress("notes")).toBe("/auth/sign-out?app=notes");
   });
 });
 

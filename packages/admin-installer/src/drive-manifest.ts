@@ -27,8 +27,8 @@ export function drivePackageDir(): string {
  * User-Data-Owner boundary. It simply has no Lambda, so it has no anonymous
  * surface for anyone to reach.
  *
- * If Drive ever gains compute it becomes structurally identical to Photos and
- * Memo, and worse: an unauthenticated Drive leaks everything the user owns
+ * If Drive ever gains compute it becomes structurally identical to
+ * Photos, and worse: an unauthenticated Drive leaks everything the user owns
  * rather than one library. That manifest change is an event requiring the
  * reachability pass in `docs/reachability-review-requirement.md`, not a routine edit.
  * `__tests__/drive-manifest.test.ts` fails the day the flag flips, so this is

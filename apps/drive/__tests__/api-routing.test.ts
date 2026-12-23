@@ -2,11 +2,9 @@
  * The route table: which path and method reaches which handler.
  *
  * Every other file in this suite calls a handler directly, which says nothing
- * about whether a request can get to it. That used to be the directory tree's
- * job and is now `src/api.ts`'s, and a router change is exactly the kind of
- * thing that silently reroutes a path — Memo already hit the percent-encoding
- * case, where every deck reported "Deck not found" because a dynamic segment
- * arrived encoded.
+ * about whether a request can get to it. `src/api.ts` decides that, and a change
+ * to it can silently reroute a path, or hand a handler a dynamic segment that is
+ * still percent-encoded and so matches no id.
  *
  * The handlers are replaced by spies. What is under test is the dispatch, and a
  * real handler would open a SQLite registry and talk to the data server for
@@ -107,9 +105,8 @@ describe("every declared route reaches its handler", () => {
 
 describe("the dynamic segment", () => {
   it("reaches the handler as its own argument, decoded", () => {
-    // A record id is signed and looked up as itself. The framework this
-    // replaced handed the id through encoded, and Memo's workaround for it is
-    // still in that tree.
+    // A record id is signed and looked up as itself, so an id that stays
+    // encoded names no record.
     return call("GET", "/api/records/rec%2Fwith%2Fslashes/file").then(() => {
       expect(seen[0].id).toBe("rec/with/slashes");
     });

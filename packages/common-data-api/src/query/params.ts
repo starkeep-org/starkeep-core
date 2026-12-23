@@ -3,10 +3,9 @@
  *
  * Every top-level parameter name is reserved by construction, which is what
  * lets the filters live under `where` with no sigil to keep them apart from
- * column names. That only holds if an unrecognized name is an error: the
- * grammar this replaces read *every* query parameter as an equality filter, so
- * `?deck_id=d1` meant something then and would mean nothing now. Silently
- * ignoring it would answer the whole table to a caller that asked for one deck.
+ * column names. That only holds if an unrecognized name is an error: silently
+ * ignoring `?project_id=p1` would answer the whole table to a caller that asked
+ * for one project.
  */
 
 import { QueryParseError, type QueryParams } from "./types.js";

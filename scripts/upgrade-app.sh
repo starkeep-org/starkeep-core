@@ -22,8 +22,8 @@
 # and this script cannot apply it.
 #
 # Usage:
-#   scripts/upgrade-app.sh --diff memo        # what is stale, no writes
-#   scripts/upgrade-app.sh memo               # apply, and report what moved
+#   scripts/upgrade-app.sh --diff example-app # what is stale, no writes
+#   scripts/upgrade-app.sh example-app        # apply, and report what moved
 #   scripts/upgrade-app.sh --diff             # every installed app
 #   STARKEEP_PORT=9821 scripts/upgrade-app.sh photos
 #

@@ -2805,11 +2805,11 @@ async function main() {
         // which mirrors /data/records/file-urls on the common plane.
         //
         // Exists because the per-file shape costs one request per file, and a
-        // client that needs N of them at once — a study screen prefetching the
-        // next few cards' audio, a gallery opening — spends N round trips to
-        // learn N URLs. In the cloud each of those is a Lambda invocation on
-        // the app's proxy *and* one here, so a six-file prefetch demands twelve
-        // concurrent slots. That is what silently dropped memo's study audio.
+        // client that needs N of them at once, such as a gallery that opens,
+        // spends N round trips to learn N URLs. In the cloud each of those is a
+        // Lambda invocation on the app's proxy *and* one here, so a six-file
+        // prefetch demands twelve concurrent slots, which can exceed the
+        // account's concurrency ceiling.
         //
         // A subKey the app may not address (files not enabled, wrong prefix)
         // still fails the whole request: "this file does not exist" is a

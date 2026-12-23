@@ -12,10 +12,9 @@
  *   6. Answer with `immutable` for content-addressed assets and
  *      `must-revalidate` for everything else.
  *
- * Memo, Photos and Probe each wrote their own copy of that list, and the copies
- * diverged: no two of the three handled `Set-Cookie`, a path escape or a cache
- * header identically, and none of the differences was a decision anyone made.
- * This module is the one copy, so a fix reaches every app that adopts it.
+ * This module is the one copy of that list, so every app that adopts it handles
+ * `Set-Cookie`, a path escape and a cache header the same way, and a fix reaches
+ * all of them.
  *
  * What stays with the app is the short list the boundary in
  * `docs/authoring-an-app.md` was reaching for: which framework, the build command
@@ -93,7 +92,7 @@ export type RequestUpstreamHandler = (
 
 interface CommonOptions {
   /**
-   * The platform mount prefix, e.g. `/apps/memo`. Empty when the app owns its
+   * The platform mount prefix, e.g. `/apps/photos`. Empty when the app owns its
    * origin. Both the bare prefix and its trailing-slash spelling resolve to the
    * app root: API Gateway cannot register a route key holding an empty trailing
    * segment, so the bare prefix is the only spelling the platform can make
@@ -130,7 +129,7 @@ interface CommonOptions {
   /**
    * The app's **client routes** — paths a bundler-built SPA answers with its
    * shell rather than with a file of its own, e.g. `["/", "/settings",
-   * "/study/*"]`.
+   * "/projects/*"]`.
    *
    * Declared rather than inferred, and taken from the manifest like
    * `staticPaths` is, for the same reason: the shell is served from disk ahead
@@ -287,7 +286,7 @@ export async function toResult(res: Response): Promise<ApiGatewayV2Result> {
  *   assetsDir: new URL("./assets/", import.meta.url),
  *   staticPaths: shell.staticAssetPaths,
  *   immutablePaths: ["/_immutable/*"],
- *   shellPaths: ["/", "/settings", "/study/*"],
+ *   shellPaths: ["/", "/settings", "/projects/*"],
  *   requestUpstream: import("./app.js").then((m) => ({ handler: honoUpstream(m.app) })),
  * });
  * ```

@@ -181,8 +181,8 @@ describe('auth: "session" — publicPaths become real routes', () => {
    */
   function sessionManifest(publicPaths: string[]) {
     return appManifestSchema.parse({
-      id: "memo",
-      name: "Memo",
+      id: "notes",
+      name: "Notes",
       version: "0.1.0",
       tier: "official",
       infraRequirements: {
@@ -240,7 +240,7 @@ describe('auth: "session" — publicPaths become real routes', () => {
   it("leaves an undeclared path gated, which is the whole point", () => {
     const handler = sessionManifest(DEFAULTS).infraRequirements.compute.handlers[0]!;
     const routes = resolveHandlerRoutes(handler);
-    expect(matchRoute(routes, "GET", "/api/local-data/app-data/db/decks")?.auth).toBe("session");
+    expect(matchRoute(routes, "GET", "/api/local-data/app-data/db/projects")?.auth).toBe("session");
     expect(matchRoute(routes, "POST", "/api/local-data/data/records")?.auth).toBe("session");
     expect(matchRoute(routes, "GET", "/browse")?.auth).toBe("session");
   });
@@ -265,14 +265,14 @@ describe('auth: "session" — publicPaths become real routes', () => {
       {
         handlerName: "static",
         declared: "/",
-        routeKey: "ANY /apps/memo",
+        routeKey: "ANY /apps/notes",
         catchAll: false,
         derived: true,
       },
       {
         handlerName: "static",
         declared: "/sign-in",
-        routeKey: "ANY /apps/memo/sign-in",
+        routeKey: "ANY /apps/notes/sign-in",
         catchAll: false,
         derived: true,
       },
@@ -290,7 +290,7 @@ describe('auth: "session" — publicPaths become real routes', () => {
       {
         handlerName: "static",
         declared: "/api/session/*",
-        routeKey: "ANY /apps/memo/api/session/{proxy+}",
+        routeKey: "ANY /apps/notes/api/session/{proxy+}",
         catchAll: true,
         derived: true,
       },

@@ -356,18 +356,18 @@ describe("install DDL for the photos manifest", () => {
   it("creates the indexes a manifest declares, and names them from the columns", async () => {
     await runAppInstallDdl(
       opts,
-      "memo",
+      "notes",
       [],
       false,
       [
         {
-          name: "card_state",
+          name: "tasks",
           columns: [
             { name: "id", type: "text", notNull: true, primaryKey: true },
-            { name: "deck_id", type: "text", notNull: false, primaryKey: false },
+            { name: "project_id", type: "text", notNull: false, primaryKey: false },
             { name: "due", type: "timestamp", notNull: false, primaryKey: false },
           ],
-          indexes: [{ columns: ["deck_id", "due"] }],
+          indexes: [{ columns: ["project_id", "due"] }],
         },
       ],
       false,
@@ -376,10 +376,10 @@ describe("install DDL for the photos manifest", () => {
     // ASYNC because DSQL builds the index in the background; IF NOT EXISTS
     // because install is re-runnable. No USING — DSQL refuses the access
     // method outright.
-    const created = s.find((t) => t.includes('"memo__card_state$user_id$deck_id$due"'));
+    const created = s.find((t) => t.includes('"notes__tasks$user_id$project_id$due"'));
     expect(created).toBeDefined();
     expect(created).toContain("CREATE INDEX ASYNC IF NOT EXISTS");
-    expect(created).toContain('ON app_data."memo__card_state"("user_id", "deck_id", "due")');
+    expect(created).toContain('ON app_data."notes__tasks"("user_id", "project_id", "due")');
     expect(created).not.toContain("USING");
     expect(created).not.toContain("UNIQUE");
   });

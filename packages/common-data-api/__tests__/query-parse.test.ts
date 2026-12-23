@@ -26,16 +26,16 @@ import {
 import { planFindByLabel } from "@starkeep/storage-adapter";
 import { SYSTEM_COLUMNS } from "../src/app-syncable/columns.js";
 
-const CARD_STATE: QueryTableSchema = {
-  name: "card_state",
+const TASKS: QueryTableSchema = {
+  name: "tasks",
   pkColumns: ["id"],
   columns: [
     { name: "id", type: "text", notNull: true, primaryKey: true },
-    { name: "deck_id", type: "text", notNull: false, primaryKey: false },
+    { name: "project_id", type: "text", notNull: false, primaryKey: false },
     { name: "due", type: "timestamp", notNull: false, primaryKey: false },
-    { name: "suspended", type: "boolean", notNull: false, primaryKey: false },
-    { name: "reps", type: "integer", notNull: false, primaryKey: false },
-    { name: "strength", type: "real", notNull: false, primaryKey: false },
+    { name: "done", type: "boolean", notNull: false, primaryKey: false },
+    { name: "minutes", type: "integer", notNull: false, primaryKey: false },
+    { name: "estimate", type: "real", notNull: false, primaryKey: false },
     { name: "payload", type: "blob", notNull: false, primaryKey: false },
     ...SYSTEM_COLUMNS,
   ],
@@ -46,28 +46,28 @@ const CARD_STATE: QueryTableSchema = {
 const TS = "2026-09-09T00:00:00.000Z";
 
 function rows(params: Parameters<typeof parseQuery>[1]): RowQuery {
-  const parsed = parseQuery(CARD_STATE, params);
+  const parsed = parseQuery(TASKS, params);
   if (parsed.mode !== "rows") throw new Error("expected a row query");
   return parsed;
 }
 
 function groups(params: Parameters<typeof parseQuery>[1]): AggregateQuery {
-  const parsed = parseQuery(CARD_STATE, params);
+  const parsed = parseQuery(TASKS, params);
   if (parsed.mode !== "aggregate") throw new Error("expected an aggregate query");
   return parsed;
 }
 
 function rejects(params: Parameters<typeof parseQuery>[1], match: RegExp): void {
-  expect(() => parseQuery(CARD_STATE, params)).toThrow(QueryParseError);
-  expect(() => parseQuery(CARD_STATE, params)).toThrow(match);
+  expect(() => parseQuery(TASKS, params)).toThrow(QueryParseError);
+  expect(() => parseQuery(TASKS, params)).toThrow(match);
 }
 
 describe("where", () => {
   it("reads a scalar as equality and an object as operators", () => {
-    const q = rows({ where: JSON.stringify({ deck_id: "d1", reps: { gte: 3 } }) });
+    const q = rows({ where: JSON.stringify({ project_id: "d1", minutes: { gte: 3 } }) });
     expect(q.where).toEqual([
-      { column: "deck_id", predicate: { op: "eq", value: "d1" } },
-      { column: "reps", predicate: { op: "gte", value: 3 } },
+      { column: "project_id", predicate: { op: "eq", value: "d1" } },
+      { column: "minutes", predicate: { op: "gte", value: 3 } },
     ]);
   });
 
@@ -77,21 +77,21 @@ describe("where", () => {
   });
 
   it("refuses a column the table does not declare", () => {
-    rejects({ where: JSON.stringify({ nope: 1 }) }, /not a column of "card_state"/);
+    rejects({ where: JSON.stringify({ nope: 1 }) }, /not a column of "tasks"/);
   });
 
   it("refuses JavaScript object notation rather than evaluating it", () => {
-    rejects({ where: "{deck_id: 'd1'}" }, /where must be JSON/);
+    rejects({ where: "{project_id: 'd1'}" }, /where must be JSON/);
   });
 
   it("refuses an unknown operator", () => {
-    rejects({ where: JSON.stringify({ reps: { matches: "x" } }) }, /not an operator/);
+    rejects({ where: JSON.stringify({ minutes: { matches: "x" } }) }, /not an operator/);
   });
 
   it("checks a value against the column's declared type", () => {
-    rejects({ where: JSON.stringify({ reps: "3" }) }, /declared integer/);
-    rejects({ where: JSON.stringify({ deck_id: 3 }) }, /declared text/);
-    rejects({ where: JSON.stringify({ reps: 1.5 }) }, /whole number/);
+    rejects({ where: JSON.stringify({ minutes: "3" }) }, /declared integer/);
+    rejects({ where: JSON.stringify({ project_id: 3 }) }, /declared text/);
+    rejects({ where: JSON.stringify({ minutes: 1.5 }) }, /whole number/);
   });
 
   it("accepts only canonical ISO-8601 for a timestamp column", () => {
@@ -101,19 +101,19 @@ describe("where", () => {
   });
 
   it("normalizes a boolean column's 0 and 1 to a real boolean", () => {
-    const q = rows({ where: JSON.stringify({ suspended: 0 }) });
+    const q = rows({ where: JSON.stringify({ done: 0 }) });
     expect(q.where[0]!.predicate).toEqual({ op: "eq", value: false });
-    expect(rows({ where: JSON.stringify({ suspended: 1 }) }).where[0]!.predicate).toEqual({
+    expect(rows({ where: JSON.stringify({ done: 1 }) }).where[0]!.predicate).toEqual({
       op: "eq",
       value: true,
     });
     // The spellings a JSON caller would reach for first, unchanged.
-    expect(rows({ where: JSON.stringify({ suspended: true }) }).where[0]!.predicate).toEqual({
+    expect(rows({ where: JSON.stringify({ done: true }) }).where[0]!.predicate).toEqual({
       op: "eq",
       value: true,
     });
-    rejects({ where: JSON.stringify({ suspended: 2 }) }, /expected true, false, 0 or 1/);
-    rejects({ where: JSON.stringify({ suspended: "true" }) }, /expected true, false, 0 or 1/);
+    rejects({ where: JSON.stringify({ done: 2 }) }, /expected true, false, 0 or 1/);
+    rejects({ where: JSON.stringify({ done: "true" }) }, /expected true, false, 0 or 1/);
   });
 
   it("refuses an ordered comparison against a boolean column", () => {
@@ -121,8 +121,8 @@ describe("where", () => {
     // orderable type, so this is refused by the column's declaration rather
     // than by the JavaScript type of the value it normalized to — which is what
     // also gets `order` and `min`/`max` below.
-    rejects({ where: JSON.stringify({ suspended: { gt: false } }) }, /has no ordering/);
-    rejects({ where: JSON.stringify({ suspended: { lte: 1 } }) }, /has no ordering/);
+    rejects({ where: JSON.stringify({ done: { gt: false } }) }, /has no ordering/);
+    rejects({ where: JSON.stringify({ done: { lte: 1 } }) }, /has no ordering/);
   });
 
   it("takes null, true and false through `is`, and nothing else", () => {
@@ -130,9 +130,10 @@ describe("where", () => {
       op: "is",
       value: null,
     });
-    expect(
-      rows({ where: JSON.stringify({ suspended: { is: true } }) }).where[0]!.predicate,
-    ).toEqual({ op: "is", value: true });
+    expect(rows({ where: JSON.stringify({ done: { is: true } }) }).where[0]!.predicate).toEqual({
+      op: "is",
+      value: true,
+    });
     rejects({ where: JSON.stringify({ due: { is: "yes" } }) }, /is takes null, true or false/);
     // `is null` on a NOT NULL column matches nothing, which is a mistake rather
     // than a question.
@@ -140,10 +141,10 @@ describe("where", () => {
   });
 
   it("takes an `in` list as a JSON array, so nothing needs comma-escaping", () => {
-    const q = rows({ where: JSON.stringify({ deck_id: { in: ["a,b", "c"] } }) });
+    const q = rows({ where: JSON.stringify({ project_id: { in: ["a,b", "c"] } }) });
     expect(q.where[0]!.predicate).toEqual({ op: "in", values: ["a,b", "c"] });
-    rejects({ where: JSON.stringify({ deck_id: { in: "a,b" } }) }, /in takes a JSON array/);
-    rejects({ where: JSON.stringify({ deck_id: { in: [] } }) }, /matches nothing/);
+    rejects({ where: JSON.stringify({ project_id: { in: "a,b" } }) }, /in takes a JSON array/);
+    rejects({ where: JSON.stringify({ project_id: { in: [] } }) }, /matches nothing/);
   });
 
   it("refuses ordered comparison against null, and points at `is`", () => {
@@ -183,14 +184,14 @@ describe("where", () => {
 
 describe("prefix", () => {
   it("compiles to a half-open range rather than a pattern", () => {
-    const q = rows({ where: JSON.stringify({ deck_id: { prefix: "photo-" } }) });
+    const q = rows({ where: JSON.stringify({ project_id: { prefix: "photo-" } }) });
     expect(q.where[0]!.predicate).toEqual({ op: "prefix", lower: "photo-", upper: "photo." });
   });
 
   it("carries a wildcard character through as a literal", () => {
     // The value is a literal, so `%` and `_` in app data mean nothing and
     // nothing needs escaping — which is the classic LIKE bug this avoids.
-    const q = rows({ where: JSON.stringify({ deck_id: { prefix: "100%_" } }) });
+    const q = rows({ where: JSON.stringify({ project_id: { prefix: "100%_" } }) });
     expect(q.where[0]!.predicate).toMatchObject({ lower: "100%_" });
   });
 
@@ -207,7 +208,7 @@ describe("prefix", () => {
   });
 
   it("applies to text and timestamp columns only", () => {
-    rejects({ where: JSON.stringify({ reps: { prefix: "1" } }) }, /prefix applies to a text/);
+    rejects({ where: JSON.stringify({ minutes: { prefix: "1" } }) }, /prefix applies to a text/);
   });
 });
 
@@ -247,7 +248,7 @@ describe("like", () => {
   });
 
   it("applies to text and timestamp columns only", () => {
-    rejects({ where: JSON.stringify({ reps: { like: "1%" } }) }, /like applies to a text/);
+    rejects({ where: JSON.stringify({ minutes: { like: "1%" } }) }, /like applies to a text/);
   });
 });
 
@@ -282,7 +283,7 @@ describe("select, order and limit", () => {
     // The case a value-shaped guard never caught: `order` carries no value to
     // inspect, so before `boolean` left the orderable types this parsed and a
     // page token ended up keyed on a column with two possible values.
-    rejects({ order: "suspended.asc" }, /has no ordering/);
+    rejects({ order: "done.asc" }, /has no ordering/);
   });
 
   it("refuses an unknown order modifier", () => {
@@ -298,7 +299,7 @@ describe("select, order and limit", () => {
   });
 
   it("refuses an include the table has no relation for", () => {
-    rejects({ include: "metadata" }, /not a relation of "card_state"/);
+    rejects({ include: "metadata" }, /not a relation of "tasks"/);
   });
 });
 
@@ -335,10 +336,10 @@ describe("page_token", () => {
 describe("aggregate", () => {
   it("makes select the GROUP BY list", () => {
     const q = groups({
-      select: "deck_id",
+      select: "project_id",
       aggregate: JSON.stringify({ due_count: { fn: "count" } }),
     });
-    expect(q.groupBy).toEqual(["deck_id"]);
+    expect(q.groupBy).toEqual(["project_id"]);
     expect(q.aggregates).toEqual([{ name: "due_count", fn: "count", col: null, distinct: false }]);
   });
 
@@ -348,13 +349,13 @@ describe("aggregate", () => {
 
   it("carries all seven forms", () => {
     const q = groups({
-      select: "deck_id",
+      select: "project_id",
       aggregate: JSON.stringify({
         row_count: { fn: "count" },
         value_count: { fn: "count", col: "due" },
-        distinct_count: { fn: "count", distinct: "deck_id" },
-        total: { fn: "sum", col: "reps" },
-        mean: { fn: "avg", col: "strength" },
+        distinct_count: { fn: "count", distinct: "project_id" },
+        total: { fn: "sum", col: "minutes" },
+        mean: { fn: "avg", col: "estimate" },
         lowest: { fn: "min", col: "due" },
         highest: { fn: "max", col: "due" },
       }),
@@ -365,21 +366,20 @@ describe("aggregate", () => {
 
   it("refuses min and max over a boolean column", () => {
     // Same rule as the comparison operators, reached through the aggregate
-    // path. `count(distinct suspended)` stays legal — counting the two values
+    // path. `count(distinct done)` stays legal — counting the two values
     // is a question; asking which is smaller is not.
     rejects(
-      { aggregate: JSON.stringify({ lo: { fn: "min", col: "suspended" } }) },
+      { aggregate: JSON.stringify({ lo: { fn: "min", col: "done" } }) },
       /needs an orderable column/,
     );
     expect(
-      groups({ aggregate: JSON.stringify({ n: { fn: "count", distinct: "suspended" } }) })
-        .aggregates,
-    ).toEqual([{ name: "n", fn: "count", col: "suspended", distinct: true }]);
+      groups({ aggregate: JSON.stringify({ n: { fn: "count", distinct: "done" } }) }).aggregates,
+    ).toEqual([{ name: "n", fn: "count", col: "done", distinct: true }]);
   });
 
   it("refuses sum and avg over a non-numeric column", () => {
     rejects(
-      { aggregate: JSON.stringify({ t: { fn: "sum", col: "deck_id" } }) },
+      { aggregate: JSON.stringify({ t: { fn: "sum", col: "project_id" } }) },
       /sum needs a numeric column/,
     );
     rejects(
@@ -395,13 +395,17 @@ describe("aggregate", () => {
   it("lets order name a grouping column or an aggregate output, and nothing else", () => {
     expect(
       groups({
-        select: "deck_id",
+        select: "project_id",
         aggregate: JSON.stringify({ n: { fn: "count" } }),
         order: "n.desc",
       }).order[0],
     ).toMatchObject({ column: "n", direction: "desc" });
     rejects(
-      { select: "deck_id", aggregate: JSON.stringify({ n: { fn: "count" } }), order: "reps.asc" },
+      {
+        select: "project_id",
+        aggregate: JSON.stringify({ n: { fn: "count" } }),
+        order: "minutes.asc",
+      },
       /grouping column or an aggregate output/,
     );
   });
@@ -415,7 +419,7 @@ describe("aggregate", () => {
 
   it("refuses distinct outside count", () => {
     rejects(
-      { aggregate: JSON.stringify({ t: { fn: "sum", distinct: "reps" } }) },
+      { aggregate: JSON.stringify({ t: { fn: "sum", distinct: "minutes" } }) },
       /distinct applies to count only/,
     );
   });

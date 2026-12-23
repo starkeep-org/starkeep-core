@@ -131,8 +131,8 @@ describe("appSyncableObjectKey", () => {
 describe("the user segment", () => {
   it("is read from either namespace, and not from anything else", () => {
     expect(userIdFromObjectKey(dataRecordObjectKey(USER, "image/jpeg", hash))).toBe(USER);
-    expect(userIdFromObjectKey(appSyncableObjectKey("memo", USER, "media/a.mp3"))).toBe(USER);
-    expect(userIdFromObjectKey(`apps/memo/.keep`)).toBeNull();
+    expect(userIdFromObjectKey(appSyncableObjectKey("notes", USER, "media/a.mp3"))).toBe(USER);
+    expect(userIdFromObjectKey(`apps/notes/.keep`)).toBeNull();
     expect(userIdFromObjectKey(`_starkeep/inventory/x`)).toBeNull();
     expect(userIdFromObjectKey(`common-data/`)).toBeNull();
   });
@@ -141,7 +141,7 @@ describe("the user segment", () => {
     expect(categoryFromCommonDataObjectKey(dataRecordObjectKey(USER, "video/mp4", hash))).toBe(
       "video",
     );
-    expect(categoryFromCommonDataObjectKey(appSyncableObjectKey("memo", USER, "a"))).toBeNull();
+    expect(categoryFromCommonDataObjectKey(appSyncableObjectKey("notes", USER, "a"))).toBeNull();
   });
 
   it("is renamed by binding, in both namespaces, and nothing else changes", () => {
@@ -149,9 +149,9 @@ describe("the user segment", () => {
     expect(rebindObjectKey(commonDataKey, USER)).toBe(
       dataRecordObjectKey(USER, "image/jpeg", hash),
     );
-    const app = appSyncableObjectKey("memo", LOCAL_USER_SEGMENT, "media/a.mp3");
-    expect(rebindObjectKey(app, USER)).toBe(appSyncableObjectKey("memo", USER, "media/a.mp3"));
-    expect(rebindObjectKey("apps/memo/.keep", USER)).toBe("apps/memo/.keep");
+    const app = appSyncableObjectKey("notes", LOCAL_USER_SEGMENT, "media/a.mp3");
+    expect(rebindObjectKey(app, USER)).toBe(appSyncableObjectKey("notes", USER, "media/a.mp3"));
+    expect(rebindObjectKey("apps/notes/.keep", USER)).toBe("apps/notes/.keep");
     expect(commonDataObjectPrefix(USER)).toBe(`common-data/${USER}/`);
   });
 });

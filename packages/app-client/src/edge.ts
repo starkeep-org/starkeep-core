@@ -33,7 +33,7 @@ export interface AuthGateOptions {
   publicPaths: string[];
   /** App-relative, e.g. `/sign-in`. */
   signInPath: string;
-  /** e.g. `/apps/memo`; empty when the app is served at the root. */
+  /** e.g. `/apps/photos`; empty when the app is served at the root. */
   basePath?: string;
   /**
    * Cookie whose mere presence lets a request through. The middleware does not

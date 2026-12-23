@@ -11,7 +11,7 @@
  * saying what depends on it. This test carries it instead. If it fails, the
  * change is not a routine manifest edit — it is an event requiring the
  * reachability pass in `docs/reachability-review-requirement.md`, because a Drive with
- * compute is structurally identical to Photos and Memo except that an
+ * compute is structurally identical to Photos except that an
  * unauthenticated one leaks everything the user owns rather than one library.
  */
 import { describe, it, expect } from "vitest";

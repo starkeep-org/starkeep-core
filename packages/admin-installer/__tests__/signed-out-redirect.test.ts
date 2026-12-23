@@ -65,10 +65,10 @@ function isRedirect(result: CfResult): result is CfResponse {
 
 describe("redirects", () => {
   it("an anonymous document load of an app page", async () => {
-    const res = await handler({ request: req("/apps/memo/browse", { dest: "document" }) });
+    const res = await handler({ request: req("/apps/notes/browse", { dest: "document" }) });
     expect(isRedirect(res)).toBe(true);
     expect((res as CfResponse).statusCode).toBe(302);
-    expect((res as CfResponse).headers!.location.value).toBe("/apps/memo/sign-in");
+    expect((res as CfResponse).headers!.location.value).toBe("/apps/notes/sign-in");
   });
 
   it("to the right app's sign-in page", async () => {
@@ -89,7 +89,7 @@ describe("redirects", () => {
   });
 
   it("with no-store, because the answer depends on a cookie", async () => {
-    const res = await handler({ request: req("/apps/memo/browse", { dest: "document" }) });
+    const res = await handler({ request: req("/apps/notes/browse", { dest: "document" }) });
     expect((res as CfResponse).headers!["cache-control"].value).toBe("no-store");
   });
 });
@@ -100,31 +100,37 @@ describe("passes through", () => {
     // function receives cookies only in `request.cookies`; reading
     // `headers.cookie` finds nothing for everyone, so every document navigation
     // redirects and a signed-in person can never load the app at all.
-    const r = req("/apps/memo/browse", { dest: "document", cookieHeader: "sk_token=abc" });
+    const r = req("/apps/notes/browse", { dest: "document", cookieHeader: "sk_token=abc" });
     expect(isRedirect(await handler({ request: r }))).toBe(true);
   });
 
   it("a viewer holding the token the gateway authorizer verifies", async () => {
-    const r = req("/apps/memo/browse", { dest: "document", token: "abc" });
+    const r = req("/apps/notes/browse", { dest: "document", token: "abc" });
     expect(await handler({ request: r })).toBe(r);
   });
 
   it("the sign-in page itself, or the redirect would loop", async () => {
-    const r = req("/apps/memo/sign-in", { dest: "document" });
+    const r = req("/apps/notes/sign-in", { dest: "document" });
     expect(await handler({ request: r })).toBe(r);
   });
 
   it("the reserved data plane — a device signs these and holds no cookie", async () => {
     // Not a preference. A signed-in handset presents its device token and no
     // cookie at all, so redirecting these would break device sync outright.
-    for (const sub of ["data/records", "files/x", "sync/exchange", "app-data/db/decks", "health"]) {
+    for (const sub of [
+      "data/records",
+      "files/x",
+      "sync/exchange",
+      "app-data/db/projects",
+      "health",
+    ]) {
       const r = req(`/apps/photos/${sub}`, { dest: "document" });
       expect(await handler({ request: r }), sub).toBe(r);
     }
   });
 
   it("the runtime config, which sign-in needs before it can render", async () => {
-    const r = req("/apps/memo/starkeep-runtime-config", { dest: "document" });
+    const r = req("/apps/notes/starkeep-runtime-config", { dest: "document" });
     expect(await handler({ request: r })).toBe(r);
   });
 
@@ -142,7 +148,7 @@ describe("passes through", () => {
     // An expired data call handed a sign-in page parses it as a corrupt
     // response instead of as "you are signed out".
     for (const dest of ["empty", "script", "style", "image", undefined]) {
-      const r = req("/apps/memo/api/local-data/x", dest ? { dest } : {});
+      const r = req("/apps/notes/api/local-data/x", dest ? { dest } : {});
       expect(await handler({ request: r }), String(dest)).toBe(r);
     }
   });
@@ -166,7 +172,7 @@ describe("passes through", () => {
     // behavior, never with /apps/*/_immutable/*, which forwards no cookies
     // and must keep its cache. If it were ever attached there, this case says
     // what should happen.
-    const r = req("/apps/memo/_immutable/chunks/main.js", { dest: "script" });
+    const r = req("/apps/notes/_immutable/chunks/main.js", { dest: "script" });
     expect(await handler({ request: r })).toBe(r);
   });
 });

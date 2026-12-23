@@ -33,8 +33,8 @@ export const api = new Hono().basePath("/api");
 api.get("/events", (c) => events.GET(c.req.raw));
 api.get("/records", (c) => records.GET(c.req.raw));
 // The dynamic segment arrives decoded from Hono, which is what the handler
-// needs: a record id is signed and looked up as itself, and the framework this
-// replaced handed Memo an encoded one — every deck reported "Deck not found".
+// needs: a record id is signed and looked up as itself, so an encoded one names
+// no record.
 api.get("/records/:id/file", (c) => recordFile.GET(c.req.raw, c.req.param("id")));
 api.get("/types", () => types.GET());
 // The Trash, and the one write Drive has: a restore. The id arrives decoded from

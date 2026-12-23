@@ -38,7 +38,7 @@ function scripted(...answers: Array<Response | Error>) {
 describe("runInstallStream", () => {
   it("returns the done payload and passes every line on", async () => {
     const { fetchImpl } = scripted(
-      streamOf(line("one"), line("two"), event("done", { appId: "memo" })),
+      streamOf(line("one"), line("two"), event("done", { appId: "notes" })),
     );
     const seen: string[] = [];
     const outcome = await runInstallStream(
@@ -46,7 +46,7 @@ describe("runInstallStream", () => {
       { a: 1 },
       { onLine: (l) => seen.push(l), fetchImpl },
     );
-    expect(outcome).toEqual({ kind: "done", data: JSON.stringify({ appId: "memo" }) });
+    expect(outcome).toEqual({ kind: "done", data: JSON.stringify({ appId: "notes" }) });
     expect(seen).toEqual(["one", "two"]);
   });
 

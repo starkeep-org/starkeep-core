@@ -310,7 +310,7 @@ describe("the end-user gate", () => {
    *
    * "Gate passed" is a 500 from pg connect, as everywhere else in this file.
    */
-  const DATA_PATHS = ["/data/records", "/files/x", "/sync/exchange", "/app-data/db/decks"];
+  const DATA_PATHS = ["/data/records", "/files/x", "/sync/exchange", "/app-data/db/projects"];
 
   function signedFor(appId: string, subPath: string, method = "GET") {
     return signRequest({ appId, hmacSecret: `secret-${appId}`, method, path: subPath });

@@ -44,8 +44,6 @@ import {
  * request rather than during INIT: the cost then lands in the billed,
  * timeout-bounded invocation while `Init Duration` still reads healthy, so
  * nothing in CloudWatch says the handler is one slow cold start from a 502.
- * Memo shipped that defect and would have read 8.0 s against a 10 s timeout on
- * the day it shipped.
  *
  * Measured rather than inspected. A static check for `import()` outside module
  * scope was considered and rejected — legitimate lazy imports exist, so it

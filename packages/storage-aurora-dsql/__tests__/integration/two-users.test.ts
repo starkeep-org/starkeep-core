@@ -29,8 +29,8 @@ import { guardSingleFlight } from "../../src/single-flight.js";
 
 const A = "user-a";
 const B = "user-b";
-const APP = "memo";
-const APP_TABLES = "app_data.memo__";
+const APP = "notes";
+const APP_TABLES = "app_data.notes__";
 
 let pg: PGlite;
 
@@ -64,9 +64,9 @@ const namespaces: AppSyncableNamespaceStore = {
     appId === APP
       ? {
           appId: APP,
-          tables: [{ name: "cards", pkColumns: ["id"] }],
+          tables: [{ name: "tasks", pkColumns: ["id"] }],
           filesEnabled: false,
-          tableNames: ["cards"],
+          tableNames: ["tasks"],
         }
       : null,
   list: () => [],
@@ -87,10 +87,10 @@ beforeEach(async () => {
   await createCloudSchema(pg);
   await pg.exec(`
     CREATE SCHEMA app_data;
-    CREATE TABLE ${APP_TABLES}cards (
+    CREATE TABLE ${APP_TABLES}tasks (
       user_id text NOT NULL,
       id text NOT NULL,
-      front text,
+      title text,
       updated_at text NOT NULL,
       node_id text NOT NULL,
       deleted_at text,
@@ -237,12 +237,12 @@ describe("labels, metadata and availability", () => {
 
 describe("app-specific rows", () => {
   const hlc = (n: number, node = "node-a") => `${n.toString(16).padStart(12, "0")}:0000:${node}`;
-  const insert = (front: string, n: number) => ({
+  const insert = (title: string, n: number) => ({
     timestamp: { wallTime: n, counter: 0, nodeId: "node-a" },
     appId: APP,
-    table: "cards",
+    table: "tasks",
     op: "insert" as const,
-    row: { id: "c1", front, updated_at: hlc(n) },
+    row: { id: "c1", title, updated_at: hlc(n) },
   });
 
   it("keeps rows with one fixed id apart, in scans, digests and queries", async () => {
@@ -251,17 +251,17 @@ describe("app-specific rows", () => {
     await a.apply(insert("from A", 1));
     await b.apply(insert("from B", 2));
 
-    const scanA = await a.scanSince(APP, "cards", {}, 100);
-    expect(scanA.rows.map((r) => r.row?.["front"])).toEqual(["from A"]);
+    const scanA = await a.scanSince(APP, "tasks", {}, 100);
+    expect(scanA.rows.map((r) => r.row?.["title"])).toEqual(["from A"]);
     expect(scanA.rows[0]!.row).not.toHaveProperty("user_id");
-    expect((await b.scanSince(APP, "cards", {}, 100)).rows.map((r) => r.row?.["front"])).toEqual([
+    expect((await b.scanSince(APP, "tasks", {}, 100)).rows.map((r) => r.row?.["title"])).toEqual([
       "from B",
     ]);
-    expect(Object.keys(await a.getNodeWatermarks(APP, "cards"))).toEqual(["node-a"]);
+    expect(Object.keys(await a.getNodeWatermarks(APP, "tasks"))).toEqual(["node-a"]);
 
-    const query = await b.runQuery(APP, "cards", {
+    const query = await b.runQuery(APP, "tasks", {
       mode: "rows",
-      table: "cards",
+      table: "tasks",
       select: null,
       joins: [],
       where: [],
@@ -271,7 +271,7 @@ describe("app-specific rows", () => {
       include: [],
     } as never);
     if (query.mode !== "rows") throw new Error("expected rows");
-    expect(query.rows).toEqual([expect.objectContaining({ front: "from B" })]);
+    expect(query.rows).toEqual([expect.objectContaining({ title: "from B" })]);
     expect(query.rows[0]).not.toHaveProperty("user_id");
   });
 
@@ -283,22 +283,22 @@ describe("app-specific rows", () => {
     await b.apply({
       timestamp: { wallTime: 9, counter: 0, nodeId: "node-b" },
       appId: APP,
-      table: "cards",
+      table: "tasks",
       op: "update",
-      row: { front: "rewritten", updated_at: hlc(9, "node-b") },
+      row: { title: "rewritten", updated_at: hlc(9, "node-b") },
       where: { id: "c1", user_id: A },
     });
     await b.apply({
       timestamp: { wallTime: 9, counter: 0, nodeId: "node-b" },
       appId: APP,
-      table: "cards",
+      table: "tasks",
       op: "delete",
       where: { id: "c1" },
     });
 
-    const scan = await a.scanSince(APP, "cards", {}, 100);
+    const scan = await a.scanSince(APP, "tasks", {}, 100);
     expect(scan.rows).toEqual([
-      expect.objectContaining({ op: "insert", row: expect.objectContaining({ front: "from A" }) }),
+      expect.objectContaining({ op: "insert", row: expect.objectContaining({ title: "from A" }) }),
     ]);
   });
 

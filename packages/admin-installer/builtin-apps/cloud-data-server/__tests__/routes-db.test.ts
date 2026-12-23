@@ -1674,8 +1674,8 @@ describe("sync exchange channel split", () => {
 });
 
 describe("exchangeKeyRefusal", () => {
-  const own = `apps/memo/${TEST_USER_ID}/syncable/media/a.mp3`;
-  const foreign = "apps/memo/someone-else/syncable/media/a.mp3";
+  const own = `apps/notes/${TEST_USER_ID}/syncable/media/a.mp3`;
+  const foreign = "apps/notes/someone-else/syncable/media/a.mp3";
   const fileRow = (id: string) => ({
     table: "_starkeep_sync_records",
     row: { id, object_storage_key: id },
@@ -1689,7 +1689,7 @@ describe("exchangeKeyRefusal", () => {
             { objectStorageKey: dataRecordObjectKey(TEST_USER_ID, "image/jpeg", VALID_HASH) },
             { objectStorageKey: null },
           ],
-          appSyncableRows: [fileRow(own), { table: "cards", row: { id: "card-1" } }],
+          appSyncableRows: [fileRow(own), { table: "tasks", row: { id: "task-1" } }],
         },
         TEST_USER_ID,
       ),
@@ -2472,8 +2472,8 @@ describe("/app-data routes", () => {
   //
   // The per-file GET above costs one request per file. A client that needs
   // several at once spends a Lambda slot per file on its own proxy while it
-  // waits for one here, which is what exhausted the concurrency ceiling and
-  // silently dropped memo's study audio.
+  // waits for one here, so a few parallel requests can exhaust the concurrency
+  // ceiling.
   describe("POST /app-data/file-urls", () => {
     const backRow = { ...fileRow, id: "apps/appdata1/test-user/syncable/back" };
     /** Index rows keyed by the id the applier binds into the select. */

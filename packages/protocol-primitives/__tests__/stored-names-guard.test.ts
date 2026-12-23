@@ -36,7 +36,7 @@ const OLD_APP_SCHEMAS: typeof OLD_NAMES = [
   [`[^A-Za-z0-9_]app_[$][{]`, "`app_${appId}`"],
   [`(^|[^A-Za-z0-9_])app_<(appId|id|app)>`, "app_<appId>"],
   [
-    `(^|[^A-Za-z0-9_./])"?app_(photos|notes|memo|planner|probe|example|starkeep_drive)"?\\."?[a-z_]`,
+    `(^|[^A-Za-z0-9_./])"?app_(photos|notes|planner|probe|example|starkeep_drive)"?\\."?[a-z_]`,
     'SELECT 1 FROM "app_photos"."captions"',
   ],
 ];

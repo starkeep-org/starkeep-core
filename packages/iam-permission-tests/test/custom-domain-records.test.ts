@@ -30,7 +30,7 @@ async function verdict(contextName: string, names: string[]) {
 describe("install-cloud-data-server-custom-domain", () => {
   test.each([
     ["the parent zone's apex", ["starkeep.app"]],
-    ["a sibling", ["memo.starkeep.app"]],
+    ["a sibling", ["notes.starkeep.app"]],
     ["a deeper name that is not a validation record", [`www.${CUSTOM_DOMAIN}`]],
     ["a batch mixing the domain with another name", [CUSTOM_DOMAIN, "starkeep.app"]],
   ])("refuses %s", async (_label, names) => {

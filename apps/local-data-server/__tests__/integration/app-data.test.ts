@@ -271,8 +271,7 @@ describe("per-app file namespace", () => {
   it("batches playback URLs, omitting subKeys with no index row", async () => {
     // One request for N files. The per-file GET costs a round trip each, and
     // in the cloud a Lambda slot on the calling app's proxy plus one on the
-    // data server — which is what exhausted the concurrency ceiling and left
-    // memo's study cards silent.
+    // data server, so a few parallel GETs can exhaust the concurrency ceiling.
     await putAppFile(appA, "clips/one.bin", "clip-one");
     await putAppFile(appA, "clips/two.bin", "clip-two");
 

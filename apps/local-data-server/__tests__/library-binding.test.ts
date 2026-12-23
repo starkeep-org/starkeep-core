@@ -25,7 +25,7 @@ import {
 } from "../library-binding.js";
 
 const USER = "8f1c2d3e-0000-4000-8000-000000000001";
-const FILE_INDEX = "memo_syncable__starkeep_sync_records";
+const FILE_INDEX = "notes_syncable__starkeep_sync_records";
 
 interface Library {
   readonly db: RawDatabase;
@@ -60,10 +60,10 @@ beforeEach(async () => {
   lib = { db, objectsDir, sdk };
 });
 
-/** Write a Memo-style app file under the current segment: bytes and index row. */
+/** Write an app file under the current segment: bytes and index row. */
 async function putAppFile(name: string): Promise<string> {
-  const key = `apps/memo/${segment}/syncable/media/${name}`;
-  await mkdir(join(lib.objectsDir, "apps", "memo", segment, "syncable", "media"), {
+  const key = `apps/notes/${segment}/syncable/media/${name}`;
+  await mkdir(join(lib.objectsDir, "apps", "notes", segment, "syncable", "media"), {
     recursive: true,
   });
   await writeFile(join(lib.objectsDir, key), name);
@@ -109,7 +109,7 @@ describe("bindLibrary", () => {
     expect(existsSync(join(lib.objectsDir, "common-data", LOCAL_USER_SEGMENT))).toBe(false);
     expect(indexKeys()).toEqual([appKey.replace("/local/", `/${USER}/`)]);
     expect(
-      existsSync(join(lib.objectsDir, "apps", "memo", USER, "syncable", "media", "one.mp3")),
+      existsSync(join(lib.objectsDir, "apps", "notes", USER, "syncable", "media", "one.mp3")),
     ).toBe(true);
   });
 
@@ -124,13 +124,13 @@ describe("bindLibrary", () => {
     bindLibrary(lib.db, lib.objectsDir, USER);
 
     expect(indexKeys()).toEqual([
-      `apps/memo/${USER}/syncable/media/early.mp3`,
-      `apps/memo/${USER}/syncable/media/late.mp3`,
+      `apps/notes/${USER}/syncable/media/early.mp3`,
+      `apps/notes/${USER}/syncable/media/late.mp3`,
     ]);
     expect(
-      existsSync(join(lib.objectsDir, "apps", "memo", USER, "syncable", "media", "late.mp3")),
+      existsSync(join(lib.objectsDir, "apps", "notes", USER, "syncable", "media", "late.mp3")),
     ).toBe(true);
-    expect(existsSync(join(lib.objectsDir, "apps", "memo", LOCAL_USER_SEGMENT))).toBe(false);
+    expect(existsSync(join(lib.objectsDir, "apps", "notes", LOCAL_USER_SEGMENT))).toBe(false);
   });
 
   it("drops a local row whose key already exists under the user, instead of failing", async () => {
@@ -141,16 +141,16 @@ describe("bindLibrary", () => {
     await putAppFile("dup.mp3");
 
     expect(() => bindLibrary(lib.db, lib.objectsDir, USER)).not.toThrow();
-    expect(indexKeys()).toEqual([`apps/memo/${USER}/syncable/media/dup.mp3`]);
+    expect(indexKeys()).toEqual([`apps/notes/${USER}/syncable/media/dup.mp3`]);
   });
 
   it("rewrites the uploader's entries of files under local", () => {
     lib.db.exec(`CREATE TABLE upload_queue (channel TEXT, key TEXT, file_hash TEXT,
                    PRIMARY KEY (channel, key))`);
-    const key = `apps/memo/${LOCAL_USER_SEGMENT}/syncable/media/one.mp3`;
-    lib.db.prepare("INSERT INTO upload_queue VALUES ('app:memo', ?, ?)").run(key, key);
+    const key = `apps/notes/${LOCAL_USER_SEGMENT}/syncable/media/one.mp3`;
+    lib.db.prepare("INSERT INTO upload_queue VALUES ('app:notes', ?, ?)").run(key, key);
     bindLibrary(lib.db, lib.objectsDir, USER);
-    const bound = `apps/memo/${USER}/syncable/media/one.mp3`;
+    const bound = `apps/notes/${USER}/syncable/media/one.mp3`;
     expect(lib.db.prepare("SELECT key, file_hash FROM upload_queue").all()).toEqual([
       { key: bound, file_hash: bound },
     ]);

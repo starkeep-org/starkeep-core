@@ -481,7 +481,7 @@ and show only the originals. Guidance:
     file carries `sub_key`, `size_bytes`, `mime_type`, `original_filename` and
     `created_at`.
 - `indexes[]` on a table — an ordered column list, e.g.
-  `{"columns": ["deck_id", "due"]}`. Declare one for every filter and grouping
+  `{"columns": ["project_id", "due"]}`. Declare one for every filter and grouping
   your app actually issues. Without a matching index a filter is a full scan
   whatever the query looks like, which moves the cost rather than removing it.
   No uniqueness, no partial indexes: uniqueness is the primary key's job.
@@ -512,9 +512,9 @@ sigil to keep them apart from column names — an unrecognized parameter is a
 400 rather than being ignored.
 
 ```
-GET /app-data/db/card_state
-  ?where={"deck_id":"d1","suspended":0,"due":{"lte":"2026-09-09T00:00:00.000Z"}}
-  &select=id,due,strength
+GET /app-data/db/tasks
+  ?where={"project_id":"p1","done":0,"due":{"lte":"2026-09-09T00:00:00.000Z"}}
+  &select=id,due,estimate
   &order=[{"col":"due"},{"col":"id"}]
   &limit=200
   &page_token=<opaque>
@@ -645,8 +645,8 @@ README's "Joins and subqueries" section names the function for each one.
 1. `sum` and `avg` return `null` over zero matching rows, not `0`. A coalesced
    result cannot tell an empty match from a zero total, so the server does not
    coalesce.
-2. A grouped aggregate **omits empty groups entirely**. A deck with nothing due
-   produces no row rather than a row holding zero; fill the gap from your own
+2. A grouped aggregate **omits empty groups entirely**. A project with nothing
+   due produces no row rather than a row holding zero; fill the gap from your own
    list.
 3. `page_token` is opaque. Do not parse it — its shape is the server's to
    change.
@@ -911,9 +911,8 @@ invocation timeout. A handler that defers the load into the first request pays
 for the same work in the billed, timeout-bounded invocation instead. The
 telemetry hides the trade: `Init Duration` still reads healthy, because the
 entry module itself loaded quickly, and the seconds sit inside the request where
-nothing labels them. Memo shipped that defect, reported `Init Duration` of
-120–171 ms with 7766–8015 ms in the handler, and touched its ten-second timeout
-before anyone looked.
+nothing labels them. A handler with this defect can report an `Init Duration`
+under 200 ms and still spend eight seconds of a ten-second timeout on the load.
 
 Get the guarantee from the platform rather than by remembering it:
 

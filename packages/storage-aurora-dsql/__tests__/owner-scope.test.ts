@@ -17,8 +17,8 @@ describe("which tables are owned", () => {
     expect(isOwnedTable("common_data", "record_labels")).toBe(true);
     expect(isOwnedTable("common_data", "object_availability")).toBe(true);
     expect(isOwnedTable("common_data", "record_image_metadata")).toBe(true);
-    expect(isOwnedTable("app_data", "memo__cards")).toBe(true);
-    expect(isOwnedTable("app_data", "memo___starkeep_node_watermarks")).toBe(true);
+    expect(isOwnedTable("app_data", "notes__tasks")).toBe(true);
+    expect(isOwnedTable("app_data", "notes___starkeep_node_watermarks")).toBe(true);
   });
 
   it("leaves the deployment's own tables alone", () => {
@@ -113,7 +113,7 @@ describe("writes", () => {
 
   it("overrides an owner the row names itself", () => {
     const q = qb
-      .insertInto("app_data.memo__cards")
+      .insertInto("app_data.notes__tasks")
       .values([
         { id: "c1", user_id: "user-b" },
         { id: "c2", user_id: "user-b" },
@@ -143,17 +143,17 @@ describe("writes", () => {
 
   it("drops the owner from an upsert's update set", () => {
     const q = qb
-      .insertInto("app_data.memo__cards")
-      .values({ id: "c1", front: "x" })
+      .insertInto("app_data.notes__tasks")
+      .values({ id: "c1", title: "x" })
       .onConflict((oc) =>
         oc.column("id").doUpdateSet((eb) => ({
-          front: eb.ref("excluded.front"),
+          title: eb.ref("excluded.title"),
           user_id: eb.ref("excluded.user_id"),
         })),
       )
       .compile();
     expect(q.sql).toContain(
-      'on conflict ("user_id", "id") do update set "front" = "excluded"."front"',
+      'on conflict ("user_id", "id") do update set "title" = "excluded"."title"',
     );
     expect(q.sql).not.toContain('"user_id" = "excluded"."user_id"');
   });
@@ -171,7 +171,7 @@ describe("the tripwire", () => {
       assertOwnerScoped(compiler.selectFrom("common_data.records").selectAll().compile().sql),
     ).toThrow(/unscoped statement/);
     expect(() =>
-      assertOwnerScoped(compiler.selectFrom("app_data.memo__cards").selectAll().compile().sql),
+      assertOwnerScoped(compiler.selectFrom("app_data.notes__tasks").selectAll().compile().sql),
     ).toThrow();
   });
 

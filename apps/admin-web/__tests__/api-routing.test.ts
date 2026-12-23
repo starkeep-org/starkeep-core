@@ -2,11 +2,9 @@
  * The route table: which path and method reaches which handler.
  *
  * Every other file in this suite calls a handler directly, which says nothing
- * about whether a request can get to it. That used to be the directory tree's
- * job and is now `src/api.ts`'s, and a router change is exactly the kind of
- * thing that silently reroutes a path — Memo already hit the percent-encoding
- * case, where every deck reported "Deck not found" because a dynamic segment
- * arrived encoded.
+ * about whether a request can get to it. `src/api.ts` decides that, and a change
+ * to it can silently reroute a path, or hand a handler a dynamic segment that is
+ * still percent-encoded and so matches no id.
  *
  * The handlers are replaced by spies. What is under test is the dispatch, and a
  * real handler would drag in the filesystem, AWS and child processes for
@@ -196,12 +194,12 @@ describe("paths that must not collide", () => {
 
 describe("the dynamic segment", () => {
   it("hands the handler the app id from the path", async () => {
-    await call("POST", "/api/apps/memo/cloud-install");
-    expect(await (seen[0]!.params as Promise<{ appId: string }>)).toEqual({ appId: "memo" });
+    await call("POST", "/api/apps/notes/cloud-install");
+    expect(await (seen[0]!.params as Promise<{ appId: string }>)).toEqual({ appId: "notes" });
   });
 
   it("decodes a percent-encoded id", async () => {
-    // The case Memo hit: an id arriving encoded and never matching anything.
+    // An id that stays encoded matches no app.
     await call("GET", `/api/apps/${encodeURIComponent("my app")}/install-status`);
     expect(await (seen[0]!.params as Promise<{ appId: string }>)).toEqual({ appId: "my app" });
   });

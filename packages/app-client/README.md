@@ -91,8 +91,9 @@ Nothing here is a breaking change; the old names are aliases.
 pnpm add @starkeep/app-client
 ```
 
-Published to npm. Apps inside `starkeep-core` take it as `workspace:*`;
-`starkeep-apps` and `memo` pin a released version.
+Published to npm. The apps in the `starkeep-core` workspace take it as
+`workspace:*`. An app outside the workspace, such as Photos in `starkeep-apps`,
+pins a released version.
 
 ## The HMAC contract
 

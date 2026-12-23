@@ -42,7 +42,7 @@ const MOBILE: UserPoolClientType = {
   TokenValidityUnits: { IdToken: "minutes", AccessToken: "minutes", RefreshToken: "days" },
   ExplicitAuthFlows: ["ALLOW_REFRESH_TOKEN_AUTH", "ALLOW_ADMIN_USER_PASSWORD_AUTH"],
   SupportedIdentityProviders: ["COGNITO"],
-  CallbackURLs: ["memo-mobile://auth/callback"],
+  CallbackURLs: ["notes-mobile://auth/callback"],
   AllowedOAuthFlows: ["code"],
   AllowedOAuthScopes: ["openid", "email"],
   AllowedOAuthFlowsUserPoolClient: true,
@@ -181,7 +181,7 @@ describe("configureAppSignInClients", () => {
       RefreshTokenValidity: 30,
     });
     // The mobile-apps client keeps the callbacks app installs registered.
-    expect(mobile!.CallbackURLs).toEqual(["memo-mobile://auth/callback"]);
+    expect(mobile!.CallbackURLs).toEqual(["notes-mobile://auth/callback"]);
   });
 
   it("gives the connectors client its callback on the gateway's own hostname alone", async () => {
@@ -409,7 +409,7 @@ describe("setMobileAppCallback", () => {
 
     const update = lastUpdate();
     expect(update.CallbackURLs).toEqual([
-      "memo-mobile://auth/callback",
+      "notes-mobile://auth/callback",
       "starkeep-photos://auth/callback",
     ]);
     // Settings this call has no business changing come back unchanged.
@@ -426,20 +426,20 @@ describe("setMobileAppCallback", () => {
     cognito.on(DescribeUserPoolClientCommand).resolves({
       UserPoolClient: {
         ...MOBILE,
-        CallbackURLs: ["memo-mobile://auth/callback", "starkeep-photos://auth/callback"],
+        CallbackURLs: ["notes-mobile://auth/callback", "starkeep-photos://auth/callback"],
       },
     });
 
     await setMobileAppCallback(pool, "starkeep-photos", false);
 
-    expect(lastUpdate().CallbackURLs).toEqual(["memo-mobile://auth/callback"]);
+    expect(lastUpdate().CallbackURLs).toEqual(["notes-mobile://auth/callback"]);
     expect(lastUpdate().AllowedOAuthFlowsUserPoolClient).toBe(true);
   });
 
   it("turns the code flow off when the last callback goes, which Cognito requires", async () => {
     cognito.on(DescribeUserPoolClientCommand).resolves({ UserPoolClient: MOBILE });
 
-    await setMobileAppCallback(pool, "memo-mobile", false);
+    await setMobileAppCallback(pool, "notes-mobile", false);
 
     expect(lastUpdate()).toMatchObject({
       CallbackURLs: [],

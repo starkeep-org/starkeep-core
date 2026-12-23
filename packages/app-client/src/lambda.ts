@@ -9,13 +9,6 @@
  * hides the trade: `Init Duration` still reads healthy because the entry module
  * itself loaded quickly.
  *
- * Memo is the worked example. Its wrapper deferred an `import()` into the
- * handler and reported `Init Duration: 120-171 ms` with 7766-8015 ms inside the
- * request, against a ten-second timeout it had already touched once. Photos
- * ships the same wrapper with the import at module scope and reports
- * `Init Duration: 981-1066 ms` with 570-609 ms in the handler, on a larger
- * bundle.
- *
  * `upstream` therefore takes a **promise, not a thunk**, and that is the whole
  * design. A thunk can be called at any time, so a thunk-shaped API permits
  * exactly the defect this fixes. A promise handed to a top-level `await` has
