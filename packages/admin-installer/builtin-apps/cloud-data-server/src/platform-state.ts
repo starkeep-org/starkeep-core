@@ -66,12 +66,11 @@ export interface PlatformStateCache {
 }
 
 /**
- * The platform state, read at most once per cache period per container
- * (plan F10). A failed read keeps the last state and waits out the period
- * like a successful one, so a database fault costs one failed read per
- * period, not one per request. A container that never read the state
- * serves as before (decision "the cloud serves as before when it cannot read
- * its platform state").
+ * The platform state, read at most once per cache period per container. A
+ * failed read keeps the last state and waits out the period like a successful
+ * one, so a database fault costs one failed read per period, not one per
+ * request. A container that never read the state gives null, and its requests
+ * are served without the checks that need the state.
  */
 export function createPlatformStateCache(options: {
   read: () => Promise<PlatformState>;

@@ -3733,9 +3733,9 @@ export async function handler(
   const response = await notingWrites(() => handleEvent(event, context, extraHeaders, notices));
   notices.settle(response.statusCode);
   // The request's change notices go out after the route has its answer, so
-  // every write they announce has committed (R5), and before the function
-  // returns, because a Lambda freezes after its response (R10). A failed or
-  // slow publish logs and leaves the answer as it is.
+  // every write they announce has committed, and before the function returns,
+  // because a Lambda freezes after its response. A failed or slow publish logs
+  // and leaves the answer as it is.
   const push = notices.size > 0 ? pushConfig() : null;
   if (push) {
     await publishNotices(notices, { prefix: push.prefix, publish: iotPublisher(push.endpoint) });
