@@ -57,7 +57,7 @@ if [[ -f "$DB_FILE" ]]; then
   if [[ -n "$PIDS" ]]; then
     USERS=""
     for pid in $PIDS; do
-      USERS="${USERS:+$USERS, }pid $pid ($(ps -o comm= -p "$pid" || true))"
+      USERS="${USERS:+$USERS, }pid $pid ($(ps -o command= -p "$pid" || true))"
     done
     echo "Deleted nothing. $DB_FILE is in use by $USERS. Stop the data server first: run \`starkeep stop data-server\`. If another program uses the file, close the program, or run \`kill ${PIDS//$'\n'/ }\`." >&2
     exit 1
