@@ -160,6 +160,17 @@ Two questions separate them:
 
 The corollary: putting an app's private state in a label doesn't just waste quota, it publishes it. And putting a genuinely cross-app assertion in app-specific data makes it unreachable by the apps that need it, which is the gap labels were added to close.
 
+### Timestamps
+
+**Invariant: every persisted timestamp is in UTC. Time zones apply only in the interface.** The rule covers common data, app-specific data and platform tables, on every node.
+
+- **Store the moment.** A `timestamp` column holds canonical ISO-8601 in UTC with milliseconds. Some platform tables hold milliseconds since 1970 instead, which name the same moment. No column stores a local time as a moment.
+- **Convert at the display.** The interface turns the moment into the viewer's time zone, and takes the day, the hour and any day heading from the converted value. Never cut a date out of the stored text: `2026-11-24T02:30:00.000Z` is the evening of 23 November in New York.
+- **Convert once at the import when a source gives local time.** EXIF records the camera's local time, and older files name no time zone. An importer uses the offset in the file. When the file has none, the importer uses one assumed offset that is the same on every device, so that every device derives the same moment from the same file.
+- **Treat a wrong day or hour as a display defect first.** A change to persisted timestamps, such as a migration, a new derivation or a different assumed offset for existing files, needs approval from `amkoller` first.
+
+A schedule is not a moment. A job that runs "every day at 07:15" stores that time together with a named time zone, and stores the next run as a moment.
+
 ### Per-record residency (a derived state, not a column)
 
 Rows that carry a blob exist in one of six residency states on a given side. Two kinds of row carry a blob: common records (every `kind:"data"` record is blob-backed), and the file-bearing app-syncable rows that live in the reserved `_starkeep_sync_records` table. **These states are derived at read time from facts already on disk, not stored in a status column.** This is non-obvious enough to be worth stating explicitly, because the absence of a `sync_status` column has historically misled both humans and code-reading agents into thinking the state isn't tracked.
