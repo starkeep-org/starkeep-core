@@ -164,23 +164,28 @@ describe("the teardown of an app's Pulumi stack (STA-484)", () => {
     expect(await deployed.workspace.listStacks()).toEqual([]);
   });
 
-  /** Refuse the next teardown at its end, and leave a lock that `owner` made, if any. */
-  function refuseMidway(owner?: string): void {
+  /** Refuse the next teardown at its end, and leave a lock of each computer in `owners`. */
+  function refuseMidway(owners: string[], timestamp?: Date): void {
     pulumi.afterDestroy = () => {
       pulumi.afterDestroy = () => {};
-      if (owner) {
-        const locks = join(
-          pulumi.backend.replace("file://", ""),
-          ".pulumi/locks/organization",
-          stack.projectName,
-          stack.stackName,
-        );
-        mkdirSync(locks, { recursive: true });
+      const locks = join(
+        pulumi.backend.replace("file://", ""),
+        ".pulumi/locks/organization",
+        stack.projectName,
+        stack.stackName,
+      );
+      mkdirSync(locks, { recursive: true });
+      owners.forEach((owner, n) =>
         writeFileSync(
-          join(locks, "left.json"),
-          JSON.stringify({ pid: 1, username: "op", hostname: owner, timestamp: new Date() }),
-        );
-      }
+          join(locks, `left-${n}.json`),
+          JSON.stringify({
+            pid: 1,
+            username: "op",
+            hostname: owner,
+            timestamp: timestamp ?? new Date(),
+          }),
+        ),
+      );
       throw new Error("error: deleting the lock: AccessDenied: Access Denied, status code: 403");
     };
   }
@@ -195,16 +200,30 @@ describe("the teardown of an app's Pulumi stack (STA-484)", () => {
 
   // Pulumi locks the state while it works, and deletes the lock at its end.
   it("goes on after a refusal in the middle that left Pulumi's lock behind", () =>
-    goesOnAfter(() => refuseMidway(hostname())));
+    goesOnAfter(() => refuseMidway([hostname()])));
 
   it("goes on after a refusal in the middle that left no lock", () =>
-    goesOnAfter(() => refuseMidway()));
+    goesOnAfter(() => refuseMidway([])));
 
-  it("leaves the lock of another computer that works on the same app (APP-LIFE-514)", async () => {
+  async function stopsAt(lock: RegExp): Promise<void> {
     const deployed = await deployStack();
-    refuseMidway("another-computer");
-    await expect(destroy()).rejects.toThrow(/currently locked[^]*op@another-computer/);
+    await expect(destroy()).rejects.toThrow(lock);
     expect(await deployed.workspace.listStacks()).toHaveLength(1);
+  }
+
+  it("leaves the lock of another computer that works on the same app (APP-LIFE-514)", () => {
+    refuseMidway(["another-computer"]);
+    return stopsAt(/currently locked[^]*op@another-computer/);
+  });
+
+  it("leaves a lock with this computer's name that is older than the uninstall (APP-LIFE-514)", () => {
+    refuseMidway([hostname()], new Date(Date.now() - 60_000));
+    return stopsAt(/currently locked[^]*created by op@/);
+  });
+
+  it("leaves a lock whose owner it cannot read, beside its own (APP-LIFE-514)", () => {
+    refuseMidway([hostname(), "Another Mac"]);
+    return stopsAt(/currently locked by 2 lock[^]*op@Another Mac/);
   });
 
   it("fails while S3 refuses the state, and a repeat then removes the stack", async () => {

@@ -216,4 +216,18 @@ describe("the wait for an app's sign-in to the cloud database (STA-337)", () => 
     );
     expect(seconds).toBeLessThan(300);
   });
+
+  it("names the app and the next step when the database never answers the sign-in", async () => {
+    cloud.refusals = Array.from(
+      { length: 100 },
+      () => new Error("timeout exceeded when trying to connect"),
+    );
+    const { outcome, seconds } = await signIn("new");
+    expect((outcome as Error).message).toBe(
+      "The cloud database did not finish the sign-in of dice, so dice cannot reach its data. " +
+        "Run the install again. The error: timeout exceeded when trying to connect",
+    );
+    expect(seconds).toBeLessThan(300);
+    expect(bindings()).toEqual([]);
+  });
 });
