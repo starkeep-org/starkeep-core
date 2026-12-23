@@ -1774,6 +1774,19 @@ Scenario: [LDS-180] A local operator keeps the local data when the computer cann
 
 ```gherkin
 @local
+Scenario: [LDS-181] A local operator whose data server cannot start again after a stopped reset sees both problems
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "reset-local --apply > says why the reset deleted nothing when the data server cannot start again (LDS-181)"
+  Given the data server runs, and cannot start again after a stop
+  And another program, such as a database viewer, has the library's database open
+  When the local operator runs "starkeep reset-local --apply"
+  Then the output says "Could not start data-server:" with the reason
+  And the output ends with "Deleted nothing." and names the program and its process
+  And the command exits with status 1
+```
+
+```gherkin
+@local
 Scenario: [LDS-182] A local operator whose reset cannot delete every file finds no library that lists deleted files
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > leaves no library that lists deleted files when a file cannot go (LDS-182)"
