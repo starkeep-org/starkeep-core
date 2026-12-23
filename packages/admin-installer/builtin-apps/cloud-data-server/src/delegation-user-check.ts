@@ -10,8 +10,8 @@
  *
  * Cognito owns account state this way. "Sign out all devices" revokes every
  * refresh token, "Disable" stops refreshes, and group removal shows in the
- * next ID token, so each existing path reaches outside clients with no new
- * code. A refused refresh is final: the caller marks the delegation revoked.
+ * next ID token, so each of the three reaches outside clients too. A refused
+ * refresh is final: the caller marks the delegation revoked.
  */
 import { holdsCommonData } from "./request-scope.js";
 import { verifyUserToken, type PoolConfig } from "./verify-user-token.js";

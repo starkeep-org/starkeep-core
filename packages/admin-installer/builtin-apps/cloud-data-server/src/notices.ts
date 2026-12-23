@@ -97,8 +97,7 @@ export class NoticeBatch {
   /**
    * Records one row that an exchange applied. The row's author is the
    * notice's origin: that node already holds the row, so it may skip the
-   * notice (plan decision "An exchange notice's origin is the applied rows'
-   * one author").
+   * notice.
    */
   rowApplied(libraryId: LibraryId, channelId: string, stamp: HLCTimestamp): void {
     this.add(libraryId, channelId, "rows", stamp, stamp.nodeId);
