@@ -13,10 +13,11 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { accessSync, constants, existsSync } from "node:fs";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startLocalDataServer, type LocalDataServer } from "@starkeep/testkit";
 import { builtinAppCreds, eventually, listRecords } from "../helpers.js";
@@ -43,6 +44,23 @@ function runScript(env: Record<string, string>, args: string[], answer?: string)
     child.once("close", (code) => done({ code, output }));
     child.stdin.end(answer ?? "");
   });
+}
+
+/** A PATH folder with the system's programs that the script runs, and no lsof. */
+async function pathWithoutLsof(): Promise<string> {
+  const bin = await tempFolder("bin");
+  for (const tool of ["bash", "dirname", "ps", "rm", "sort"]) {
+    const real = (process.env.PATH ?? "").split(delimiter).find((dir) => {
+      try {
+        accessSync(join(dir, tool), constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    await symlink(join(real!, tool), join(bin, tool));
+  }
+  return bin;
 }
 
 let server: LocalDataServer | undefined;
@@ -120,6 +138,42 @@ describe("scripts/reset-local-data.sh", () => {
       await restarted.stop();
       await rm(dataDir, { recursive: true, force: true });
       server = undefined;
+    }
+  });
+
+  it("sees the process that uses the library when PATH holds no lsof (LDS-096)", async () => {
+    const dataDir = await tempFolder("data");
+    const database = join(dataDir, "data.db");
+    await writeFile(database, "library");
+    const holder = spawn(
+      process.execPath,
+      [
+        "-e",
+        `require("fs").openSync(${JSON.stringify(database)}); console.log("open"); setInterval(() => {}, 1000)`,
+      ],
+      { stdio: ["ignore", "pipe", "ignore"] },
+    );
+    try {
+      await once(holder.stdout, "data");
+      const env = {
+        PATH: await pathWithoutLsof(),
+        STARKEEP_DIR: dataDir,
+        STARKEEP_ENV_DIR: await tempFolder("envdir"),
+        HOME: await tempFolder("home"),
+      };
+      const run = await runScript(env, ["--yes"]);
+      expect(run.code, run.output).toBe(1);
+      expect(run.output).toContain(`in use by pid ${holder.pid} (`);
+      expect(existsSync(database)).toBe(true);
+
+      const exit = once(holder, "exit");
+      holder.kill();
+      await exit;
+      const again = await runScript(env, ["--yes"]);
+      expect(again.code, again.output).toBe(0);
+      expect(existsSync(database)).toBe(false);
+    } finally {
+      holder.kill();
     }
   });
 });

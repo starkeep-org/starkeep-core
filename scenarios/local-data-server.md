@@ -1688,6 +1688,7 @@ Scenario: [LDS-095] A local operator who runs the reset script is asked to confi
 Scenario: [LDS-096] A local operator cannot run the reset script while the data server runs
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > refuses while the data server runs, says to stop it first, and leaves the library unchanged (LDS-096)"
+  # Test: apps/local-data-server/__tests__/integration/reset-local-data-script.test.ts › "scripts/reset-local-data.sh > sees the process that uses the library when PATH holds no lsof (LDS-096)"
   Given the data server runs
   When the local operator runs `scripts/reset-local-data.sh --yes`
   Then the local operator sees the script refuse, with a message to stop the data server first
