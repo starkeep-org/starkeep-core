@@ -94,6 +94,7 @@ import {
   SETTINGS_TYPE_ID,
   OTHER_TYPE_ID,
   ACCOUNT_APPS_UNAVAILABLE,
+  ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
   DEPLOYMENT_SETTINGS_ROUTE,
   PUSH_TICKET_ROUTE,
   MAX_TICKET_CHANNELS,
@@ -305,11 +306,12 @@ import {
 } from "./public-shares.js";
 import { handleSignInRoute, isSignInRoute, type OwnAddress } from "./sign-in-routes.js";
 import {
+  attestMobileKey,
   loadMobileKey,
-  registerMobileKey,
   revokedSerials,
+  storeMobileKey,
   verifyMobileSignature,
-  type MobileKeyRecord,
+  type AttestedMobileKey,
 } from "./mobile-keys.js";
 import type { MobileIdentity } from "./mobile-attestation.js";
 import {
@@ -338,6 +340,15 @@ import {
   type AccountAppRefusal,
   type OpenPlatformClient,
 } from "./account-apps.js";
+import {
+  admit,
+  decide,
+  holdsCommonData,
+  type Admission,
+  type Caller,
+  type CallerRefusal,
+  type RequestScope,
+} from "./request-scope.js";
 
 // `pg` keeps its type parsers in module state, so this runs once, at import,
 // before any client on this module issues a query. Without it the driver turns
@@ -1963,6 +1974,15 @@ function refuseAppFor(
   );
 }
 
+/** {@link admit} for a caller whose proof opened no database connection. */
+function admitCaller(
+  caller: Caller,
+  accountId: string,
+  toClose: Array<() => Promise<void>>,
+): Promise<Admission> {
+  return askAsPlatform(accountId, toClose, (openClient) => admit(caller, openClient));
+}
+
 /** Run a check of an account's apps with at most one platform client, opened when it needs one. */
 async function askAsPlatform<T>(
   accountId: string,
@@ -2073,7 +2093,6 @@ export function dispatcherDeps(
       return await checkDelegationUser(enrollmentId, userId, refreshToken, {
         pool,
         cognitoDomain,
-        groupsMayUseData,
       });
     },
     invoke: invokeForJob,
@@ -3409,17 +3428,30 @@ function eventKindOf(eventName: string): AvailabilityEventKind | null {
 }
 
 /**
- * Admit a browser's exchange signed with a registered browser key (STA-95),
+ * What a door of `/apps/{appId}` hands to {@link admit}: its caller, and what
+ * belongs to the door's own proof.
+ */
+interface Proven {
+  readonly caller: Caller;
+  /** The connection of the proof, so the check of the account's apps opens no second one. */
+  readonly openClient: OpenPlatformClient;
+  /** A write that only an admitted request makes, such as a "last used" time. */
+  readonly onAdmitted?: () => Promise<void>;
+}
+
+/**
+ * Verify a browser's exchange signed with a registered browser key (STA-95),
  * or say why not. The member comes from the app's session cookie, never from
  * a header; the key must belong to that member and to the app whose mount
  * the request names. Returns the channel the exchange runs on: the app's own,
- * or Drive's when `X-Starkeep-Sync-Channel` names it.
+ * or Drive's when `X-Starkeep-Sync-Channel` names it. The key's app is the
+ * caller's app on either channel.
  *
  * The cookie's name depends on the host mode the edge set, which the broker
  * trusts only on a request that carries the origin secret, so the branch
  * refuses every request that skipped CloudFront.
  */
-async function admitBrowserKey(req: {
+async function verifyBrowserKey(req: {
   keyId: string;
   pathAppId: string;
   method: string;
@@ -3429,10 +3461,7 @@ async function admitBrowserKey(req: {
   body: Buffer;
   accountId: string;
   toClose: Array<() => Promise<void>>;
-}): Promise<
-  | { userId: string; key: BrowserKeyRecord; channel: string; exp: number }
-  | { status: number; message: string; code?: string }
-> {
+}): Promise<(Proven & { channel: string; exp: number }) | CallerRefusal> {
   // The exchange, and its notice ticket (STA-353). The signature covers the
   // sub-path, so a signed exchange cannot become a ticket request.
   if (
@@ -3466,83 +3495,92 @@ async function admitBrowserKey(req: {
   );
   const claims = token ? await verifyUserToken(token, pool) : null;
   if (!claims) return { status: 401, message: "Not signed in" };
-  if (!USER_SEGMENT_PATTERN.test(claims.sub)) {
-    return { status: 401, message: "This request names no user" };
-  }
-  if (!groupsMayUseData(claims.groups)) {
-    return { status: 403, message: "This account has no data library on this cloud" };
-  }
-
-  const client = await platformClient(req.accountId, req.toClose);
+  let client: Promise<DatabaseClient> | null = null;
+  const openClient = () => (client ??= platformClient(req.accountId, req.toClose));
   const nowMs = Date.now();
-  const key = await loadBrowserKey(client, req.keyId, nowMs);
-  // One answer for "no such key" and "someone else's key", so a caller
-  // learns nothing about other members' keys.
-  if (!key || key.userId !== claims.sub) {
-    return { status: 401, message: "Unknown key for this session" };
-  }
-  // The member's own key, registered by another app: forbidden (ACCESS-242).
-  // The answer tells the member only about the member's own key.
-  if (key.appId !== req.pathAppId) {
-    return { status: 403, message: "This key belongs to another app" };
-  }
-  const tsMs = Number(req.headers["x-starkeep-app-ts"]);
-  if (!Number.isFinite(tsMs) || Math.abs(nowMs - tsMs) > APP_SIG_MAX_SKEW_MS) {
-    return { status: 401, message: "Stale or invalid signature timestamp" };
-  }
-  const signature = req.headers["x-starkeep-key-sig"];
-  if (
-    !signature ||
-    !verifyBrowserSignature(key, {
-      channel,
-      method: req.method,
-      subPath: req.subPath,
-      timestampMs: tsMs,
-      body: req.body,
-      signature,
-    })
-  ) {
-    return { status: 401, message: "Invalid key signature" };
-  }
-  const writeRefusal = deviceWriteRefusal(req.method, req.subPath, req.body);
-  if (writeRefusal) return { status: 403, message: writeRefusal };
-  if (channel !== DRIVE_APP_ID) {
-    const appChannelRefusal = appChannelPushRefusal(req.method, req.subPath, req.body);
-    if (appChannelRefusal) return { status: 403, message: appChannelRefusal };
-  }
-  // The key's app on either channel, as the grants below are.
-  const appRefusal = await refuseAccountApp(claims.sub, key.appId, async () => client);
-  if (appRefusal) return appRefusal;
-  try {
-    await touchBrowserKey(client, key, nowMs);
-  } catch (err) {
-    // A missed touch only shortens the key's idle clock by an hour.
-    console.warn("[browser-key] renewing the key's idle clock failed:", err);
-  }
-  return { userId: claims.sub, key, channel, exp: claims.exp };
+  let verified: BrowserKeyRecord | null = null;
+  /** The rest of the proof, which names the app: the key and its signature. */
+  const appOfKey = async (): Promise<string | CallerRefusal> => {
+    const key = await loadBrowserKey(await openClient(), req.keyId, nowMs);
+    // One answer for "no such key" and "someone else's key", so a caller
+    // learns nothing about other members' keys.
+    if (!key || key.userId !== claims.sub) {
+      return { status: 401, message: "Unknown key for this session" };
+    }
+    // The member's own key, registered by another app: forbidden (ACCESS-242).
+    // The answer tells the member only about the member's own key.
+    if (key.appId !== req.pathAppId) {
+      return { status: 403, message: "This key belongs to another app" };
+    }
+    const tsMs = Number(req.headers["x-starkeep-app-ts"]);
+    if (!Number.isFinite(tsMs) || Math.abs(nowMs - tsMs) > APP_SIG_MAX_SKEW_MS) {
+      return { status: 401, message: "Stale or invalid signature timestamp" };
+    }
+    const signature = req.headers["x-starkeep-key-sig"];
+    if (
+      !signature ||
+      !verifyBrowserSignature(key, {
+        channel,
+        method: req.method,
+        subPath: req.subPath,
+        timestampMs: tsMs,
+        body: req.body,
+        signature,
+      })
+    ) {
+      return { status: 401, message: "Invalid key signature" };
+    }
+    const writeRefusal = deviceWriteRefusal(req.method, req.subPath, req.body);
+    if (writeRefusal) return { status: 403, message: writeRefusal };
+    if (channel !== DRIVE_APP_ID) {
+      const appChannelRefusal = appChannelPushRefusal(req.method, req.subPath, req.body);
+      if (appChannelRefusal) return { status: 403, message: appChannelRefusal };
+    }
+    verified = key;
+    return key.appId;
+  };
+  return {
+    caller: {
+      personId: claims.sub,
+      commonData: holdsCommonData(claims.groups),
+      app: appOfKey,
+    },
+    openClient,
+    channel,
+    exp: claims.exp,
+    async onAdmitted() {
+      if (!verified) return;
+      try {
+        await touchBrowserKey(await openClient(), verified, nowMs);
+      } catch (err) {
+        // A missed touch only shortens the key's idle clock by an hour.
+        console.warn("[browser-key] renewing the key's idle clock failed:", err);
+      }
+    },
+  };
 }
 
 /**
- * The delegated branch's admission checks:
+ * The proof of the delegated branch:
  *
  * 1. The token verifies, and its `aud` names the path's app.
  * 2. The row exists, is live, and names the same user, app and mode.
  * 3. The app's signature verifies for the same app. Both channels this cloud
  *    serves, `app` and `job`, reach the data server through the app's own
  *    code, which signs every call.
- * 4. The stored refresh token mints an ID token whose groups may use data.
- * 5. The route sits on the mode's allowlist.
- * 6. The user's account may use the app.
+ * 4. The route sits on the mode's allowlist.
+ * 5. The stored refresh token mints an ID token, whose groups say whether the
+ *    account holds common data.
  *
  * On the `job` channel, the row is a job enrollment in `delegation.jobs`
  * rather than a delegation, and it must also name the token's job and hold a
  * live lease whose id is the token's run. A token copied out of one run
  * therefore stops working when that run ends.
  *
- * Past this, the request runs as the app for the delegation's user, and the
- * app's grants apply as on any app call.
+ * Past the admission, the request runs as the app for the delegation's user,
+ * and the app's grants apply as on any app call.
  */
-async function admitDelegation(req: {
+async function verifyDelegation(req: {
   token: string;
   appId: string;
   method: string;
@@ -3551,9 +3589,7 @@ async function admitDelegation(req: {
   body: Buffer;
   accountId: string;
   toClose: Array<() => Promise<void>>;
-}): Promise<
-  { userId: string; channel: "app" | "job" } | { status: number; message: string; code?: string }
-> {
+}): Promise<(Proven & { channel: "app" | "job" }) | CallerRefusal> {
   const key = await loadDelegationSigningKey();
   const pool = connectorsPoolConfig();
   const cognitoDomain = process.env.STARKEEP_COGNITO_DOMAIN;
@@ -3600,7 +3636,7 @@ async function admitDelegation(req: {
   let client: DatabaseClient | null = null;
   const db = async () => (client ??= await platformClient(req.accountId, req.toClose));
   const userCheck = (id: string, userId: string, refresh: string) =>
-    checkDelegationUser(id, userId, refresh, { pool, cognitoDomain, groupsMayUseData });
+    checkDelegationUser(id, userId, refresh, { pool, cognitoDomain });
 
   if (claims.sk_channel === "job") {
     let cached = jobRowCache.get(claims.sk_dlg);
@@ -3629,9 +3665,6 @@ async function admitDelegation(req: {
     ) {
       return { status: 401, message: "This job run has ended or was turned off" };
     }
-    if (!USER_SEGMENT_PATTERN.test(row.user_id)) {
-      return { status: 401, message: "This request names no user" };
-    }
     const refresh = openRefreshToken(key.refreshKey, row.id, row.cognito_refresh_ciphertext);
     if (!refresh) return { status: 401, message: "This job run has ended or was turned off" };
     const check = await userCheck(row.id, row.user_id, refresh);
@@ -3645,15 +3678,14 @@ async function admitDelegation(req: {
         );
         return { status: 401, message: "This job run has ended or was turned off" };
       }
-      if (check.reason === "no-library") {
-        return { status: 403, message: "This account has no data library on this cloud" };
-      }
       return { status: 503, message: "Sign-in is unavailable right now. Try again." };
     }
-    // The run ends here. The dispatcher stops the job itself at its next time.
-    const refusal = await refuseAccountApp(row.user_id, row.app_id, db);
-    if (refusal) return refusal;
-    return { userId: row.user_id, channel: "job" };
+    // A refusal ends the run. The dispatcher stops the job itself at its next time.
+    return {
+      caller: { personId: row.user_id, commonData: check.commonData, app: row.app_id },
+      openClient: db,
+      channel: "job",
+    };
   }
 
   let cached = delegationRowCache.get(claims.sk_dlg);
@@ -3675,9 +3707,6 @@ async function admitDelegation(req: {
   ) {
     return { status: 401, message: "This delegation was revoked or has expired" };
   }
-  if (!USER_SEGMENT_PATTERN.test(row.user_id)) {
-    return { status: 401, message: "This request names no user" };
-  }
 
   const refresh = openRefreshToken(key.refreshKey, row.id, row.cognito_refresh_ciphertext);
   if (!refresh) return { status: 401, message: "This delegation was revoked or has expired" };
@@ -3691,34 +3720,34 @@ async function admitDelegation(req: {
       );
       return { status: 401, message: "This delegation was revoked or has expired" };
     }
-    if (check.reason === "no-library") {
-      return { status: 403, message: "This account has no data library on this cloud" };
-    }
     return { status: 503, message: "Sign-in is unavailable right now. Try again." };
   }
 
-  // The row stays, so the token works again once the cloud operator gives the
-  // app back.
-  const refusal = await refuseAccountApp(row.user_id, row.app_id, db);
-  if (refusal) return refusal;
-
-  // Bounded to one write an hour per column, and never fatal: a missed
-  // "last used" stamp must not refuse a call that passed every check.
-  const wrote = isDelegatedWrite(req.method, req.subPath);
-  const stale = (at: number | null) => at === null || now - at >= 60 * 60 * 1000;
-  if (stale(row.last_used_at_ms) || (wrote && stale(row.last_write_at_ms))) {
-    try {
-      await touchDelegation(await db(), row, wrote, now);
-      cached.row = {
-        ...row,
-        last_used_at_ms: now,
-        ...(wrote ? { last_write_at_ms: now } : {}),
-      };
-    } catch (err) {
-      console.warn("[delegation] recording use failed:", err);
-    }
-  }
-  return { userId: row.user_id, channel: "app" };
+  const current = cached;
+  return {
+    // A refused app leaves the row, so the token works again once the cloud
+    // operator gives the app back.
+    caller: { personId: row.user_id, commonData: check.commonData, app: row.app_id },
+    openClient: db,
+    channel: "app",
+    async onAdmitted() {
+      // Bounded to one write an hour per column, and never fatal: a missed
+      // "last used" stamp must not refuse a call that passed every check.
+      const wrote = isDelegatedWrite(req.method, req.subPath);
+      const stale = (at: number | null) => at === null || now - at >= 60 * 60 * 1000;
+      if (!stale(row.last_used_at_ms) && !(wrote && stale(row.last_write_at_ms))) return;
+      try {
+        await touchDelegation(await db(), row, wrote, now);
+        current.row = {
+          ...row,
+          last_used_at_ms: now,
+          ...(wrote ? { last_write_at_ms: now } : {}),
+        };
+      } catch (err) {
+        console.warn("[delegation] recording use failed:", err);
+      }
+    },
+  };
 }
 
 /** One window per library and channel for this instance's bytes notices. */
@@ -4050,28 +4079,38 @@ async function handleEvent(
       if (!pool) return clientErr("Mobile sign-in is not set up on this cloud", 503);
       const claims = userTokenHeader ? await verifyUserToken(userTokenHeader, pool) : null;
       if (!claims) return clientErr("Invalid or expired mobile token", 401);
-      if (!groupsMayUseData(claims.groups)) {
-        return clientErr("This account has no data library on this cloud", 403);
-      }
-      if (!USER_SEGMENT_PATTERN.test(claims.sub))
-        return clientErr("This request names no user", 401);
-      let parsedBody: unknown;
-      try {
-        parsedBody = JSON.parse(bodyBytes.toString("utf8"));
-      } catch {
-        return clientErr("Body is not valid JSON", 400);
-      }
       const accountId = getAccountId(context.invokedFunctionArn);
-      const result = await registerMobileKey(claims.sub, userTokenHeader!, parsedBody, {
-        ssm: getSsmClient(),
-        stackPrefix: process.env.STACK_PREFIX ?? "starkeep",
-        loadIdentities: () => loadMobileIdentities(accountId, claims.sub),
-        revoked: async () => revokedSerialsOverride ?? (await revokedSerials()),
-        refuseApp: (attestedAppId) => refuseAppFor(claims.sub, attestedAppId, accountId, toClose),
-      });
+      const deps = { ssm: getSsmClient(), stackPrefix: process.env.STACK_PREFIX ?? "starkeep" };
+      const proof: { key?: AttestedMobileKey } = {};
+      const admission = await admitCaller(
+        {
+          personId: claims.sub,
+          commonData: holdsCommonData(claims.groups),
+          // Only the attestation says which app asks.
+          app: async () => {
+            let parsedBody: unknown;
+            try {
+              parsedBody = JSON.parse(bodyBytes.toString("utf8"));
+            } catch {
+              return { status: 400, message: "Body is not valid JSON" };
+            }
+            const result = await attestMobileKey(userTokenHeader!, parsedBody, {
+              loadIdentities: () => loadMobileIdentities(accountId, claims.sub),
+              revoked: async () => revokedSerialsOverride ?? (await revokedSerials()),
+            });
+            if (!result.ok) return result.refusal;
+            proof.key = result.key;
+            return result.key.appId;
+          },
+        },
+        accountId,
+        toClose,
+      );
+      if (!admission.ok) return clientErr(admission.message, admission.status, admission.code);
+      const result = await storeMobileKey(admission.scope, proof.key!, deps);
       return result.ok
         ? ok({ keyId: result.keyId, appId: result.appId })
-        : clientErr(result.message, result.status, result.code);
+        : clientErr(result.message, result.status);
     }
 
     // Three callers. A *mobile app* presents a mobile-apps token and a
@@ -4094,20 +4133,24 @@ async function handleEvent(
       browserKeyId === undefined &&
       !!userTokenHeader &&
       !normalizedHeaders["x-starkeep-app-sig"];
-    /** The attested key a mobile request signed with; its app's grants apply. */
-    let mobileKey: MobileKeyRecord | null = null;
-    /** The browser key an offline copy's exchange signed with; its app's grants apply. */
-    let browserKey: BrowserKeyRecord | null = null;
+    /**
+     * The device that signed the request with a key of one app: a phone's app or
+     * a browser copy. The grants of the key's app apply, `scope.appId`, also on
+     * Drive's channel.
+     */
+    let keyHolder: "phone" | "browser" | null = null;
     /**
      * When the credential the request presented ends, epoch seconds, on the
      * device, mobile and browser branches. A notice ticket never outlives it.
      */
     let credentialExp: number | null = null;
     /**
-     * The user the request acts for: the token's `sub`. Null only for the
-     * app-scoped health check, which needs no token.
+     * What the branch proved. Each branch below sets it or answers its own
+     * refusal, and leaves common data and the account's apps to the one
+     * admission after the chain. Null only for the app-scoped health check,
+     * which needs no token.
      */
-    let subjectUserId: string | null = null;
+    let proven: ({ readonly caller: Caller } & Partial<Proven>) | null = null;
     /**
      * True only on the server branch with a verified user: the app's own
      * server, acting for its signed-in user. The job routes answer no other
@@ -4118,7 +4161,7 @@ async function handleEvent(
     /** True on the delegated branch for a scheduled job's run. */
     let jobRun = false;
     if (delegationToken !== undefined) {
-      const refusal = await admitDelegation({
+      const proof = await verifyDelegation({
         token: delegationToken,
         appId,
         method,
@@ -4128,9 +4171,9 @@ async function handleEvent(
         accountId: getAccountId(context.invokedFunctionArn),
         toClose,
       });
-      if ("status" in refusal) return clientErr(refusal.message, refusal.status, refusal.code);
-      subjectUserId = refusal.userId;
-      jobRun = refusal.channel === "job";
+      if ("status" in proof) return clientErr(proof.message, proof.status, proof.code);
+      proven = proof;
+      jobRun = proof.channel === "job";
     } else if (mobileKeyId) {
       // A mobile app. The token says who; the attested key says which app,
       // and the app's manifest grants then bound what the request may do.
@@ -4188,21 +4231,17 @@ async function handleEvent(
         const appChannelRefusal = appChannelPushRefusal(method, subPath, bodyBytes);
         if (appChannelRefusal) return clientErr(appChannelRefusal, 403);
       }
-      if (!groupsMayUseData(claims.groups)) {
-        return clientErr("This account has no data library on this cloud", 403);
-      }
       // The attested app on either channel: on Drive's channel too, the phone
       // reads and writes common data as that app.
-      const refusal = await refuseAppFor(
-        claims.sub,
-        record.appId,
-        getAccountId(context.invokedFunctionArn),
-        toClose,
-      );
-      if (refusal) return clientErr(refusal.message, refusal.status, refusal.code);
-      subjectUserId = claims.sub;
+      proven = {
+        caller: {
+          personId: claims.sub,
+          commonData: holdsCommonData(claims.groups),
+          app: record.appId,
+        },
+      };
       credentialExp = claims.exp;
-      mobileKey = record;
+      keyHolder = "phone";
     } else if (browserKeyId !== undefined) {
       // A browser's offline copy of an app (STA-95). The session cookie says
       // who; the registered key says which app, and the app's manifest grants
@@ -4214,7 +4253,7 @@ async function handleEvent(
       // exchange to Drive's channel, scoped to the app's types as for a phone;
       // without it the exchange runs on the app's own channel. The signature
       // names the channel, so a signed request cannot be moved to the other.
-      const refusal = await admitBrowserKey({
+      const proof = await verifyBrowserKey({
         keyId: browserKeyId,
         pathAppId: appId,
         method,
@@ -4225,11 +4264,11 @@ async function handleEvent(
         accountId: getAccountId(context.invokedFunctionArn),
         toClose,
       });
-      if ("status" in refusal) return clientErr(refusal.message, refusal.status, refusal.code);
-      subjectUserId = refusal.userId;
-      credentialExp = refusal.exp;
-      browserKey = refusal.key;
-      appId = refusal.channel;
+      if ("status" in proof) return clientErr(proof.message, proof.status, proof.code);
+      proven = proof;
+      credentialExp = proof.exp;
+      keyHolder = "browser";
+      appId = proof.channel;
     } else if (signedInDevice) {
       // A signed-in desktop or phone: an ID token alone, with no app signature.
       //
@@ -4262,17 +4301,9 @@ async function handleEvent(
       // The 15-minute ID token carries the groups, so removing a user from the
       // data group stops their devices within one token lifetime, with no
       // lookup here.
-      if (!groupsMayUseData(claims.groups)) {
-        return clientErr("This account has no data library on this cloud", 403);
-      }
-      const refusal = await refuseAppFor(
-        claims.sub,
-        appId,
-        getAccountId(context.invokedFunctionArn),
-        toClose,
-      );
-      if (refusal) return clientErr(refusal.message, refusal.status, refusal.code);
-      subjectUserId = claims.sub;
+      proven = {
+        caller: { personId: claims.sub, commonData: holdsCommonData(claims.groups), app: appId },
+      };
       credentialExp = claims.exp;
     } else {
       const hmacSecret = await loadAppHmacSecret(appId);
@@ -4336,19 +4367,26 @@ async function handleEvent(
         if (!claims) {
           return clientErr("Invalid or expired end-user token", 401);
         }
-        if (!groupsMayUseData(claims.groups)) {
-          return clientErr("This account has no data library on this cloud", 403);
-        }
-        const refusal = await refuseAppFor(
-          claims.sub,
-          appId,
-          getAccountId(context.invokedFunctionArn),
-          toClose,
-        );
-        if (refusal) return clientErr(refusal.message, refusal.status, refusal.code);
-        subjectUserId = claims.sub;
+        proven = {
+          caller: { personId: claims.sub, commonData: holdsCommonData(claims.groups), app: appId },
+        };
         serverForUser = true;
       }
+    }
+
+    const accountId = getAccountId(context.invokedFunctionArn);
+
+    // The one decision about the person, for every branch above (STA-460).
+    // Below this line, a route reaches a person's data only through `scope`.
+    let scope: RequestScope | null = null;
+    if (proven) {
+      const { caller, openClient, onAdmitted } = proven;
+      const admission = openClient
+        ? await admit(caller, openClient)
+        : await admitCaller(caller, accountId, toClose);
+      if (!admission.ok) return clientErr(admission.message, admission.status, admission.code);
+      scope = admission.scope;
+      await onAdmitted?.();
     }
 
     // GET /apps/starkeep-drive/deployment/settings — the deployment's
@@ -4374,9 +4412,9 @@ async function handleEvent(
     }
 
     // POST /apps/{appId}/push/ticket — a device's notice ticket (STA-353).
-    // Answered after the branch's own admission, which refuses a ticket exactly
-    // as it refuses an exchange, and before any app role is assumed: the route
-    // reads only SSM and the environment.
+    // Answered after the admission, which refuses a ticket exactly as it refuses
+    // an exchange, and before any app role is assumed: the route reads only SSM
+    // and the environment.
     //
     // - A computer names the channels it syncs; the ticket keeps those the
     //   device branch's per-channel checks admit (ACCESS-275, ACCESS-411).
@@ -4390,22 +4428,22 @@ async function handleEvent(
     if (method === "POST" && subPath === PUSH_TICKET_ROUTE) {
       const push = pushConfig();
       if (!push) return clientErr("Not found", 404);
-      if (credentialExp === null || subjectUserId === null) {
+      if (credentialExp === null || scope === null || proven === null) {
         return clientErr("Notice tickets are for devices", 403);
       }
-      const subject = { sub: subjectUserId };
+      const subject = { sub: scope.personId };
       let channels: string[];
       try {
-        if (mobileKey) {
+        if (keyHolder === "phone") {
           channels = [DRIVE_APP_ID];
           if (
-            mobileKey.appId !== DRIVE_APP_ID &&
-            (await deviceChannelRefusal(subject, mobileKey.appId)) === null
+            scope.appId !== DRIVE_APP_ID &&
+            (await deviceChannelRefusal(subject, scope.appId)) === null
           ) {
-            channels.push(mobileKey.appId);
+            channels.push(scope.appId);
           }
-        } else if (browserKey) {
-          channels = [...new Set([DRIVE_APP_ID, browserKey.appId])];
+        } else if (keyHolder === "browser") {
+          channels = [...new Set([DRIVE_APP_ID, scope.appId])];
         } else {
           const requested = requestedChannels(bodyBytes);
           if (requested === null) {
@@ -4421,36 +4459,32 @@ async function handleEvent(
             if ((await deviceChannelRefusal(subject, channel)) !== null) continue;
             // An app that the member may not use is left out, as its exchange
             // is refused.
-            const access = await askAsPlatform(
-              getAccountId(context.invokedFunctionArn),
-              toClose,
-              (openClient) =>
-                mayUseApp(subject.sub, channel, openClient, { waitMs: ACCOUNT_APPS_WAIT_MS }),
+            const { caller } = proven;
+            const decision = await askAsPlatform(accountId, toClose, (openClient) =>
+              decide({ ...caller, app: channel }, openClient, { waitMs: ACCOUNT_APPS_WAIT_MS }),
             );
-            if (access === "allowed") channels.push(channel);
+            if (decision.ok) channels.push(channel);
+            // The answer that a phone app and a browser copy get above. A device
+            // keeps the notice connection it has, and asks again.
+            else if (decision.reason === "unavailable") {
+              return clientErr(ACCOUNT_APPS_UNAVAILABLE_MESSAGE, 503, ACCOUNT_APPS_UNAVAILABLE);
+            }
           }
         }
       } catch (err) {
-        // The answer that a phone app and a browser copy get above. A device
-        // keeps the notice connection it has, and asks again.
-        if (err instanceof AccountAppsUnavailable) {
-          return clientErr(err.message, 503, ACCOUNT_APPS_UNAVAILABLE);
-        }
         if (!isThrottled(err)) throw err;
         console.warn("[push-ticket] the channel check was throttled:", err);
         const busy = clientErr("The cloud is busy; ask again shortly", 503);
         return { ...busy, headers: { ...busy.headers, "Retry-After": "5" } };
       }
       const outcome = issueTicket(push, {
-        libraryId: subjectUserId,
+        libraryId: scope.libraryId,
         channels,
         credentialExp,
         nowSeconds: Math.floor(Date.now() / 1000),
       });
       return outcome.ok ? ok(outcome.answer) : clientErr(outcome.message, outcome.status);
     }
-
-    const accountId = getAccountId(context.invokedFunctionArn);
 
     // GET /apps/{appId}/health — app-scoped health check. It reads no one's
     // data, so it runs before the user is required, on a session that names
@@ -4459,12 +4493,10 @@ async function handleEvent(
       return ok(await checkAppHealth(appId, await getAppCreds(appId, accountId, null)));
     }
 
-    // Every route past the health check reads or writes one user's data. The
-    // gate set the user on both branches, so a null here is a gate that let a
-    // tokenless request through, and the request is refused.
-    if (subjectUserId === null || !USER_SEGMENT_PATTERN.test(subjectUserId)) {
-      return clientErr("This request names no user", 401);
-    }
+    // Every route past the health check reads or writes one user's data. Every
+    // branch but the health check's proved a caller, so a null here is a gate
+    // that let a tokenless request through, and the request is refused.
+    if (scope === null) return clientErr("This request names no user", 401);
     // GET /apps/{appId}/jobs and POST /apps/{appId}/jobs/{name}/run — the
     // app's scheduled jobs for this user. They read and write the platform's
     // enrollment table, not the user's data, so they run before any app role
@@ -4474,7 +4506,7 @@ async function handleEvent(
       if (!serverForUser) {
         return clientErr("Only the app's own server, for its signed-in user, reaches jobs", 403);
       }
-      const answer = await handleJobRoute(jobRoute, appId, subjectUserId, {
+      const answer = await handleJobRoute(jobRoute, appId, scope.personId, {
         db: () => platformClient(accountId, toClose),
         gatewayHost: event.requestContext.domainName ?? "",
         startManualRun,
@@ -4510,7 +4542,7 @@ async function handleEvent(
         return clientErr("Body is not valid JSON", 400);
       }
       const result = await registerBrowserKey(platform, {
-        userId: subjectUserId,
+        userId: scope.personId,
         appId,
         body: parsedBody,
         nowMs: Date.now(),
@@ -4531,7 +4563,7 @@ async function handleEvent(
           ssm: getSsmClient(),
           stackPrefix: process.env.STACK_PREFIX ?? "starkeep",
           appId,
-          userId: subjectUserId,
+          userId: scope.personId,
         },
         bodyBytes,
       );
@@ -4543,7 +4575,7 @@ async function handleEvent(
       };
     }
 
-    const subject: BrokerSubject = { appId, userId: subjectUserId };
+    const subject: BrokerSubject = { appId, userId: scope.libraryId };
     const creds = await getAppCreds(appId, accountId, subject.userId);
 
     // Every database read and write below is this user's alone: the adapter,
@@ -4595,12 +4627,12 @@ async function handleEvent(
     // below checks types and categories against these, so the app reaches
     // only what its manifest declared. Its mobile app must still be
     // installed; removing it stops its keys at once, on either channel.
-    if (mobileKey && !(await mobileAppRegistered(grantClient, mobileKey.appId))) {
-      return clientErr(`${mobileKey.appId}'s mobile app is no longer registered`, 403);
+    if (keyHolder === "phone" && !(await mobileAppRegistered(grantClient, scope.appId))) {
+      return clientErr(`${scope.appId}'s mobile app is no longer registered`, 403);
     }
     // A browser key likewise acts with its own app's grants on either channel.
-    const keyAppId = mobileKey?.appId ?? browserKey?.appId ?? null;
-    const grants: AccessGrants = await loadAccessGrants(grantClient, keyAppId ?? appId);
+    const keyAppId = keyHolder ? scope.appId : null;
+    const grants: AccessGrants = await loadAccessGrants(grantClient, scope.appId);
     const clock: HLCClock = await makeCloudClock(grantClient, subject.userId);
     // A successful write through `/data/*` or `/app-data/*` sends one rows
     // notice for its channel, on every branch, a scheduled job's run on the
@@ -4716,9 +4748,7 @@ async function handleEvent(
     // checks its common-record writes against them before it queues one. Like
     // `/data/label-keys`, the answer is the app's schema, not user data.
     if (method === "GET" && subPath === APP_ACCESS_ROUTE) {
-      return ok(
-        appAccessAnswer(grants, await loadDeclaredLabelKeys(grantClient, keyAppId ?? appId)),
-      );
+      return ok(appAccessAnswer(grants, await loadDeclaredLabelKeys(grantClient, scope.appId)));
     }
 
     // GET /apps/{appId}/data/records — the query grammar over common_data.records,
@@ -5951,11 +5981,12 @@ async function handleEvent(
         JSON.stringify({
           event: "upload-batch",
           appId,
-          caller: mobileKey
-            ? { mobile: mobileKey.appId, user: subject.userId }
-            : signedInDevice
-              ? { device: subject.userId }
-              : { app: appId },
+          caller:
+            keyHolder === "phone"
+              ? { mobile: scope.appId, user: subject.userId }
+              : signedInDevice
+                ? { device: subject.userId }
+                : { app: appId },
           items: items.length,
           answered: counts,
           bytesSigned: items.reduce(
@@ -7203,13 +7234,14 @@ async function handleEvent(
         JSON.stringify({
           event: "sync-exchange",
           appId,
-          caller: mobileKey
-            ? { mobile: mobileKey.appId, user: subject.userId }
-            : browserKey
-              ? { browser: browserKey.appId, user: subject.userId }
-              : signedInDevice
-                ? { device: subject.userId }
-                : { app: appId },
+          caller:
+            keyHolder === "phone"
+              ? { mobile: scope.appId, user: subject.userId }
+              : keyHolder === "browser"
+                ? { browser: scope.appId, user: subject.userId }
+                : signedInDevice
+                  ? { device: subject.userId }
+                  : { app: appId },
           in: {
             records: body.records?.length ?? 0,
             labels: body.labels?.length ?? 0,

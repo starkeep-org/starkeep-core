@@ -1168,8 +1168,8 @@ const OTHER_USES: Record<string, string> = {
   "isHealthRoute(method, rawPath)": "Lets the health checks answer during an update.",
   "parseAppPath(rawPath)": "Splits the path into the app and the route.",
   "isSyncClientRequest(…, subPath, syncVersion)": "Refuses a sync client of another version.",
-  "admitDelegation({ subPath })": "Proves an outside program or a job's run.",
-  "admitBrowserKey({ subPath })": "Proves a browser copy.",
+  "verifyDelegation({ subPath })": "Proves an outside program or a job's run.",
+  "verifyBrowserKey({ subPath })": "Proves a browser copy.",
   "verifyMobileSignature({ subPath })": "Proves a phone app.",
   "validateAppHmac(appId, method, subPath, normalizedHeaders, bodyBytes, hmacSecret)":
     "Proves an app's server.",

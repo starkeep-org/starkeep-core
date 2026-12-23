@@ -238,6 +238,9 @@ async function exchangeCode(
   return await issueTokens(deps, key, grant, now);
 }
 
+/** One answer for an account that signed out and for one without common data. */
+const NO_DATA_HERE = "This account may no longer use its data here";
+
 async function refresh(
   form: URLSearchParams,
   deps: ConnectDeps,
@@ -277,7 +280,6 @@ async function refresh(
   const check = await checkDelegationUser(grant.id, grant.user_id, cognitoRefresh, {
     pool: deps.pool!,
     cognitoDomain: deps.cognitoDomain!,
-    groupsMayUseData: deps.groupsMayUseData,
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
     ...(deps.now ? { now: deps.now } : {}),
   });
@@ -289,8 +291,9 @@ async function refresh(
       // Signed out everywhere, disabled or deleted: the access ends.
       await endGrant(deps, key, grant, now);
     }
-    return oauthError("invalid_grant", "This account may no longer use its data here");
+    return oauthError("invalid_grant", NO_DATA_HERE);
   }
+  if (!check.commonData) return oauthError("invalid_grant", NO_DATA_HERE);
 
   const refused = await refuseApp(deps, grant.user_id, grant.app_id);
   if (refused) return refused;

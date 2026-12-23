@@ -1,5 +1,5 @@
 /**
- * Whether the user behind a delegation may still use data.
+ * Whether the user behind a delegation is still signed in, and holds common data.
  *
  * A cloud app's ID token carries `cognito:groups` and dies in fifteen
  * minutes, which is how the other branches notice a disabled or removed
@@ -13,15 +13,15 @@
  * next ID token, so each existing path reaches outside clients with no new
  * code. A refused refresh is final: the caller marks the delegation revoked.
  */
+import { holdsCommonData } from "./request-scope.js";
 import { verifyUserToken, type PoolConfig } from "./verify-user-token.js";
 
 /** The cached answer ends this long before the ID token it came from. */
 const EXPIRY_SKEW_MS = 30_000;
 
 export type UserCheck =
-  | { ok: true }
-  /** The user is signed in but holds no data library here. */
-  | { ok: false; reason: "no-library" }
+  /** The user is signed in. `commonData` is what the admission asks for first. */
+  | { ok: true; commonData: boolean }
   /** Cognito refused the refresh token: signed out, disabled or deleted. */
   | { ok: false; reason: "refused" }
   /** Cognito did not answer. Neither admit nor revoke. */
@@ -42,7 +42,6 @@ export function resetUserCheckCache(): void {
 export interface UserCheckDeps {
   pool: PoolConfig;
   cognitoDomain: string;
-  groupsMayUseData(groups: readonly string[]): boolean;
   fetch?: typeof globalThis.fetch;
   now?: () => number;
 }
@@ -104,9 +103,7 @@ export async function checkDelegationUser(
   // the sealing's associated data already prevents. Refuse it all the same.
   if (claims.sub !== userId) return { ok: false, reason: "refused" };
 
-  const result: UserCheck = deps.groupsMayUseData(claims.groups)
-    ? { ok: true }
-    : { ok: false, reason: "no-library" };
+  const result: UserCheck = { ok: true, commonData: holdsCommonData(claims.groups) };
   cache.set(delegationId, {
     until: claims.exp * 1000 - EXPIRY_SKEW_MS,
     result,
