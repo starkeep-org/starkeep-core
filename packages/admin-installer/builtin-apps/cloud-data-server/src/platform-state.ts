@@ -68,8 +68,8 @@ export interface PlatformStateCache {
 /**
  * The platform state, read at most once per cache period per container
  * (plan F10). A failed read keeps the last state and waits out the period
- * like a successful one, so a database fault costs one connection attempt
- * per period, not one per request. A container that never read the state
+ * like a successful one, so a database fault costs one failed read per
+ * period, not one per request. A container that never read the state
  * serves as before (decision "the cloud serves as before when it cannot read
  * its platform state").
  */

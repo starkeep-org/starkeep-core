@@ -28,8 +28,8 @@ export const ACCOUNT_APPS_TTL_MS = 120_000;
 
 /**
  * How long a caller that must answer soon, checked or not, waits for the
- * check, as `waitMs`. A connection to the database has no time limit of its
- * own, and its retries can take longer than the function may run.
+ * check, as `waitMs`. Opening a connection to the database can take two limits
+ * of `CONNECT_LIMIT_MS`, and a statement has no limit of its own.
  */
 export const ACCOUNT_APPS_WAIT_MS = 3_000;
 
@@ -98,7 +98,7 @@ export interface AccountAppCheckOptions {
 }
 
 /** `work`, or an error once `waitMs` passed. The work itself goes on. */
-async function within<T>(work: Promise<T>, waitMs: number | undefined): Promise<T> {
+export async function within<T>(work: Promise<T>, waitMs: number | undefined): Promise<T> {
   if (waitMs === undefined) return work;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {

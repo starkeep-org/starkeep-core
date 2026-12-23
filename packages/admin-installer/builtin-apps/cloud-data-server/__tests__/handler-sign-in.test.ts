@@ -19,6 +19,7 @@ import {
 import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand, ParameterNotFound } from "@aws-sdk/client-ssm";
 import { ACCOUNT_APPS_WAIT_MS, refuseAccountApp } from "../src/account-apps.js";
+import { DatabaseNotReached } from "../src/database-connection.js";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import {
   handleSignInRoute,
@@ -532,6 +533,18 @@ describe("on an app's own address", () => {
     deps.signingKey = async () => other;
     expect((await get("/auth/callback", { code: "c", state })).statusCode).toBe(400);
     expect(tokenRequests).toEqual([]);
+  });
+
+  it("asks for a new sign-in, not a repeat, when no database connection opens after the code is spent", async () => {
+    deps.db = async () => {
+      throw new DatabaseNotReached(new Error("connect ETIMEDOUT"));
+    };
+    const { callback } = await signInToCallback();
+    expect(tokenRequests).toHaveLength(1);
+    expect(callback.statusCode).toBe(500);
+    expect(callback.headers).not.toHaveProperty("Retry-After");
+    expect(callback.body).toContain("The cloud isn&#39;t answering. Start the sign-in again.");
+    expect(callback.body).toContain('href="https://photos.example.com/apps/photos/"');
   });
 
   it("refuses an expired state (ACCESS-250)", async () => {

@@ -194,7 +194,7 @@ function registerEvent(appId: string): APIGatewayEvent {
 
 /** Run `request` to its end, with the connect retry's waits on fake timers. */
 async function withoutWaits<T>(request: () => Promise<T>): Promise<T> {
-  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     const pending = request();
     await vi.advanceTimersByTimeAsync(60_000);
@@ -371,8 +371,9 @@ describe("a cached app session that the database refuses (STA-305)", () => {
     db.connectError = Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:5432"), {
       code: "ECONNREFUSED",
     });
-    expect((await handler(event, context)).statusCode).toBe(500);
+    // One new attempt follows the one that did not open (STA-492).
+    expect((await handler(event, context)).statusCode).toBe(503);
     expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(1);
-    expect(db.connects).toEqual(["kept-session", "kept-session"]);
+    expect(db.connects).toEqual(["kept-session", "kept-session", "kept-session"]);
   });
 });
