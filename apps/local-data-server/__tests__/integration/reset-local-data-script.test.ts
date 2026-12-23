@@ -15,7 +15,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { accessSync, constants, existsSync } from "node:fs";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -174,6 +174,54 @@ describe("scripts/reset-local-data.sh", () => {
       expect(existsSync(database)).toBe(false);
     } finally {
       holder.kill();
+    }
+  });
+
+  // Linux reads /proc and asks no lsof.
+  it.skipIf(existsSync("/proc/self/fd"))(
+    "deletes nothing when lsof cannot answer, and says so (LDS-180)",
+    async () => {
+      const dataDir = await tempFolder("data");
+      const database = join(dataDir, "data.db");
+      await writeFile(database, "library");
+      const bin = await pathWithoutLsof();
+      const env = {
+        PATH: bin,
+        STARKEEP_DIR: dataDir,
+        STARKEEP_ENV_DIR: await tempFolder("envdir"),
+        HOME: await tempFolder("home"),
+      };
+      for (const failure of ['echo "lsof: no process table" >&2; exit 1', "kill -9 $$"]) {
+        await writeFile(join(bin, "lsof"), `#!/bin/bash\n${failure}\n`, { mode: 0o755 });
+        const run = await runScript(env, ["--yes"]);
+        expect(run.code, run.output).toBe(1);
+        expect(run.output).toContain("Deleted nothing. lsof could not say whether a program uses");
+        expect(existsSync(database)).toBe(true);
+      }
+    },
+  );
+
+  it("leaves no library that lists deleted files when a file cannot go (LDS-182)", async () => {
+    const dataDir = await tempFolder("data");
+    const locked = join(dataDir, "objects", "locked");
+    await mkdir(locked, { recursive: true });
+    await writeFile(join(locked, "a.jpg"), "a");
+    await writeFile(join(dataDir, "objects", "b.jpg"), "b");
+    await writeFile(join(dataDir, "data.db"), "library");
+    await chmod(locked, 0o555);
+    try {
+      const env = {
+        STARKEEP_DIR: dataDir,
+        STARKEEP_ENV_DIR: await tempFolder("envdir"),
+        HOME: await tempFolder("home"),
+      };
+      const run = await runScript(env, ["--yes"]);
+      expect(run.code, run.output).toBe(1);
+      expect(run.output).toContain(join(locked, "a.jpg"));
+      expect(existsSync(join(dataDir, "objects", "b.jpg"))).toBe(false);
+      expect(existsSync(join(dataDir, "data.db"))).toBe(false);
+    } finally {
+      await chmod(locked, 0o755);
     }
   });
 });
