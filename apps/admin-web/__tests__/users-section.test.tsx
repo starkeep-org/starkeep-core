@@ -295,6 +295,30 @@ describe("an account's apps", () => {
     expect(await (await rowOf("sam@example.com")).findByText("2 apps")).toBeTruthy();
   });
 
+  it("cannot be saved again before the list after a failed save arrived, so an old list never covers a new save", async () => {
+    const { user, dialog } = await editApps("sam@example.com");
+    const answer = globalThis.fetch;
+    let arrive!: () => void;
+    const listed = new Promise<void>((resolve) => (arrive = resolve));
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const res = await answer(url, init);
+      if (url === "/api/users/list") await listed;
+      return res;
+    });
+    await user.click(dialog.getByLabelText("Probe"));
+    refusal = { url: "/api/users/apps", status: 500, error: "read ECONNRESET" };
+    const save = dialog.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    await user.click(save);
+    await vi.waitFor(() => expect(calls.at(-1)!.url).toBe("/api/users/list"));
+    refusal = null;
+    expect(save.disabled).toBe(true);
+    arrive();
+    await dialog.findByRole("alert");
+    await user.click(save);
+    expect(await screen.findByText("Updated sam@example.com.")).toBeTruthy();
+    expect((await rowOf("sam@example.com")).getByText("2 apps")).toBeTruthy();
+  });
+
   it("drop an app that was uninstalled while the dialog was open", async () => {
     const { user, dialog } = await editApps("sam@example.com");
     await user.click(dialog.getByLabelText("Probe"));
