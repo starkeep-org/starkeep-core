@@ -394,12 +394,11 @@ export async function pulumiUpInline(opts: {
     await opts.preCleanupOrphans(new Set(stateResources.map((r) => r.urn)));
   }
 
-  // iam-permission-tests POC: forward pulumi's stderr to our own stderr so
+  // With PULUMI_VERBOSE_TRACE, forward pulumi's stderr to our own stderr so
   // PULUMI_OPTION_LOGTOSTDERR=true + -v=9 traces (which include the AWS
   // provider's HTTP requests/responses) reach the install log-tee in
   // admin-web. Without onError, automation API buffers stderr internally
-  // and only surfaces it on failure. Gated by PULUMI_VERBOSE_TRACE so it
-  // can be flipped back on when we need the traces again.
+  // and only surfaces it on failure.
   const onError = PULUMI_VERBOSE_TRACE ? (line: string) => process.stderr.write(line) : undefined;
 
   // Prune before refresh: a pruned resource is gone from both AWS and state

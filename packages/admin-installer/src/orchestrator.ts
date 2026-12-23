@@ -371,7 +371,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // bootstrap stack predates the bucket reads as holding nothing.
   const usesAssetsBucket = web && manifestUsesAppAssetsBucket(manifest);
   // Before the first change: an install that the cloud's database cannot hold
-  // would stop halfway through its tables (R54).
+  // would stop halfway through its tables.
   const refusal = appTablesRefusal(
     { appId, stackPrefix: config.stackPrefix, tables: tablesOfApp(ir.appSpecificSyncable) },
     await registry.cloudTables(),
@@ -413,7 +413,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // /${stackPrefix}/app-creds/${appId}, once. The app's own Lambdas sign with
   // it and the cloud-data-server verifier checks against it; nothing on the
   // operator's machine does — the desktop's sync supervisor presents the device
-  // token (2b2cb94a) — so the cloud install needs nothing from a local install.
+  // token — so the cloud install needs nothing from a local install.
   //
   // Every surface gets it, not just the web app: the cloud-data-server reads the
   // parameter's existence as "this app is installed" (the signed-in-device
@@ -488,11 +488,11 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
 
   // alwaysRun on attach, DDL and detach: a redeploy applies the manifest's
   // schema, so a table, index, grant or label key added since the first install
-  // reaches an installed app (the bytes-watermark table did not, 2026-10-15).
+  // reaches an installed app.
   // Every statement runAppInstallDdl issues is idempotent. The DDL needs the
   // temp policy, which the detach below removes at the end of every run, so the
-  // three re-run together; re-running the DDL alone retries AccessDenied
-  // indefinitely (plan-app-upgrade-path-2026-09-10.md).
+  // three re-run together; the DDL alone would meet AccessDenied until its
+  // retry budget ends.
   await runStep(
     registry,
     appId,
