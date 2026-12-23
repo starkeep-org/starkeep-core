@@ -3700,6 +3700,35 @@ Scenario: [APP-LIFE-505] A cloud operator's uninstall stops while AWS refuses th
   And the same command removes "dice" once AWS allows the read
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-LIFE-506] A cloud operator can uninstall an app whose first cloud install failed
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > uninstalls an app whose first cloud install failed (APP-LIFE-506)"
+  # Test: packages/operator/__tests__/cloud-unfinished-steps.test.ts › "an app's unfinished cloud steps > asks for the app's install steps and for its uninstall steps that are not done"
+  # Test: packages/admin-installer/__tests__/create-app-role.test.ts › "deleteAppRoleWithPolicies > counts a role that a failed install never made as removed"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the uninstall of an app whose first install stopped before its database setup > finishes without the app's database role, and records no kept data"
+  # Coverage: partial. Each test covers one part with stand-ins for AWS. No test uninstalls after a failed install on a real cloud.
+  # Note: The cloud records an app's manifest only when an install completes, so this uninstall needs the app's folder. The same command finishes an uninstall that stopped after the cloud dropped the app from its list.
+  Given the first cloud install of "dice" failed part-way
+  And a discovery folder on this computer holds "dice"
+  When the cloud operator runs "starkeep uninstall dice --cloud"
+  Then the output says "The cloud registry holds no manifest for this app; using its source folder."
+  And the output ends with "dice cloud uninstall complete. Its data stays in the cloud, and reinstalling dice gets it back. To delete it: starkeep uninstall dice --cloud --delete-data."
+  And the AWS console lists no role, function or signing secret of "dice"
+```
+
+```gherkin
+@cloud @mobile
+Scenario: [APP-LIFE-507] A cloud operator cannot remove one surface of an app whose first cloud install failed
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > refuses to remove one surface of an app whose first cloud install failed (APP-LIFE-507)"
+  Given the first cloud install of "dice" failed part-way
+  When the cloud operator runs "starkeep uninstall dice --web"
+  Then the command says "The last install or uninstall of dice in the cloud did not finish. Remove the whole app: starkeep uninstall dice --cloud"
+  And the command exits with status 1 and changes nothing in the cloud
+```
+
 ### Deleting kept data in the cloud
 
 ```gherkin

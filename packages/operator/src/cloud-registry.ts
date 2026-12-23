@@ -179,3 +179,25 @@ export async function listCloudApps(
     return { ...registryApp(r), ...behindFolder(r, now, deployment), folder: folder?.dir ?? null };
   });
 }
+
+/**
+ * Whether the installer's step ledger shows an install or uninstall of `appId`
+ * that never finished. Asked for an app with no registry row: only a completed
+ * install writes the row, and an uninstall deletes it before its last steps
+ * (STA-487).
+ *
+ * An app with no row keeps install steps only from an install that failed. Its
+ * uninstall steps count only while one is not done, because uninstalls from
+ * before 2026-11-15 left their finished steps behind.
+ */
+export async function hasUnfinishedCloudSteps(pool: pg.Pool, appId: string): Promise<boolean> {
+  const query = compiler
+    .selectFrom(CLOUD_TABLES.appInstallSteps)
+    .select("step")
+    .where("app_id", "=", appId)
+    .where((eb) => eb.or([eb("operation", "=", "install"), eb("status", "<>", "done")]))
+    .limit(1)
+    .compile();
+  const result = await pool.query(query.sql, [...query.parameters]);
+  return result.rows.length > 0;
+}

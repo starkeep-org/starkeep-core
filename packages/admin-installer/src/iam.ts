@@ -633,21 +633,7 @@ export async function deleteAppExecRoleWithPolicies(
   appId: string,
   managerCreds: AwsCredentials,
 ): Promise<void> {
-  const iam = makeIamClient(managerCreds);
-  const roleName = appExecRoleName(stackPrefix, appId);
-  try {
-    const { PolicyNames = [] } = await iam.send(
-      new ListRolePoliciesCommand({ RoleName: roleName }),
-    );
-    for (const policyName of PolicyNames) {
-      await iam.send(new DeleteRolePolicyCommand({ RoleName: roleName, PolicyName: policyName }));
-    }
-    await iam.send(new DeleteRoleCommand({ RoleName: roleName }));
-  } catch (err) {
-    // An app installed before the role split has no exec role to delete, and
-    // an uninstall must not fail on its absence.
-    if ((err as { name?: string }).name !== "NoSuchEntityException") throw err;
-  }
+  await deleteRoleWithPolicies(managerCreds, appExecRoleName(stackPrefix, appId));
 }
 
 /**
@@ -660,15 +646,29 @@ export async function deleteAppRoleWithPolicies(
   appId: string,
   managerCreds: AwsCredentials,
 ): Promise<void> {
+  await deleteRoleWithPolicies(managerCreds, `${stackPrefix}-app-${appId}-role`);
+}
+
+/**
+ * A role that does not exist counts as deleted: an app installed before the
+ * role split has no exec role, and a failed install may have made neither role.
+ */
+async function deleteRoleWithPolicies(
+  managerCreds: AwsCredentials,
+  roleName: string,
+): Promise<void> {
   const iam = makeIamClient(managerCreds);
-  const roleName = `${stackPrefix}-app-${appId}-role`;
-
-  const { PolicyNames = [] } = await iam.send(new ListRolePoliciesCommand({ RoleName: roleName }));
-  for (const policyName of PolicyNames) {
-    await iam.send(new DeleteRolePolicyCommand({ RoleName: roleName, PolicyName: policyName }));
+  try {
+    const { PolicyNames = [] } = await iam.send(
+      new ListRolePoliciesCommand({ RoleName: roleName }),
+    );
+    for (const policyName of PolicyNames) {
+      await iam.send(new DeleteRolePolicyCommand({ RoleName: roleName, PolicyName: policyName }));
+    }
+    await iam.send(new DeleteRoleCommand({ RoleName: roleName }));
+  } catch (err) {
+    if ((err as { name?: string }).name !== "NoSuchEntityException") throw err;
   }
-
-  await iam.send(new DeleteRoleCommand({ RoleName: roleName }));
 }
 
 /** Returns a canonical, key-sorted JSON string for deterministic comparison. */

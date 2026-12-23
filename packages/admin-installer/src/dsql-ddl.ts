@@ -211,10 +211,7 @@ export async function runAppInstallDdl(
       // in two statements: probe pg_roles, then CREATE ROLE only if absent.
       // Concurrent installs of the same appId can't happen — the orchestrator
       // is serialized per app — so there's no race to defend against here.
-      const existingRole = await sql<{ exists: boolean }>`
-      SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${pgRole}) AS exists
-    `.execute(db);
-      if (!existingRole.rows[0]?.exists) {
+      if (!(await pgRoleExists(db, pgRole))) {
         await sql.raw(`CREATE ROLE "${pgRole}" LOGIN`).execute(db);
       }
 
@@ -574,22 +571,28 @@ export async function runAppUninstallDdl(
   await retryOnTransientDbError(`uninstall DDL ${appId}`, async () => {
     const db = await makeDb(opts);
     try {
-      await sql`REVOKE ALL ON ${sql.raw(CLOUD_TABLES.records)} FROM ${sql.raw(pgRole)}`.execute(db);
-      await sql`REVOKE ALL ON ${sql.raw(RECORD_WATERMARKS_TABLE)} FROM ${sql.raw(pgRole)}`.execute(
-        db,
-      );
+      // A failed first install may have stopped before it made the role, and a
+      // REVOKE from a role that does not exist fails.
+      if (await pgRoleExists(db, pgRole)) {
+        await sql`REVOKE ALL ON ${sql.raw(CLOUD_TABLES.records)} FROM ${sql.raw(pgRole)}`.execute(
+          db,
+        );
+        await sql`REVOKE ALL ON ${sql.raw(RECORD_WATERMARKS_TABLE)} FROM ${sql.raw(pgRole)}`.execute(
+          db,
+        );
 
-      const categoryGrants = categoriesFromGrants(flattenFileAccess(fileAccess), fileAccessAll);
-      for (const cg of categoryGrants) {
-        const metaTable = pgMetadataTableName(cg.category);
-        await sql`REVOKE ALL ON ${sql.raw(metaTable)} FROM ${sql.raw(pgRole)}`.execute(db);
+        const categoryGrants = categoriesFromGrants(flattenFileAccess(fileAccess), fileAccessAll);
+        for (const cg of categoryGrants) {
+          const metaTable = pgMetadataTableName(cg.category);
+          await sql`REVOKE ALL ON ${sql.raw(metaTable)} FROM ${sql.raw(pgRole)}`.execute(db);
+        }
+
+        // Schema-level USAGE on `common_data` is granted on install. The install
+        // grants it again, so revoking it here costs a reinstall nothing.
+        await sql`REVOKE USAGE ON SCHEMA ${sql.raw(COMMON_DATA_SCHEMA)} FROM ${sql.raw(pgRole)}`.execute(
+          db,
+        );
       }
-
-      // Schema-level USAGE on `common_data` is granted on install. The install
-      // grants it again, so revoking it here costs a reinstall nothing.
-      await sql`REVOKE USAGE ON SCHEMA ${sql.raw(COMMON_DATA_SCHEMA)} FROM ${sql.raw(pgRole)}`.execute(
-        db,
-      );
 
       await db.deleteFrom(CLOUD_TABLES.accessGrants).where("app_id", "=", appId).execute();
       // Declarations only. The app's rows in common_data.record_labels are common
@@ -681,10 +684,7 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
       // DROP ROLE fails while any AWS IAM GRANT still references the role.
       await revokeMapping(db, opts, appId);
       // DSQL doesn't support DO blocks — same pattern as install: probe then act.
-      const existingRole = await sql<{ exists: boolean }>`
-        SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${pgRole}) AS exists
-      `.execute(db);
-      if (existingRole.rows[0]?.exists) {
+      if (await pgRoleExists(db, pgRole)) {
         // DROP ROLE also fails while the role holds a grant.
         await sql.raw(`REVOKE ALL ON SCHEMA ${APP_DATA_SCHEMA} FROM "${pgRole}"`).execute(db);
         await sql.raw(`DROP ROLE "${pgRole}"`).execute(db);
@@ -786,6 +786,13 @@ async function readAppTables(db: Kysely<DdlDb>) {
   await requireAppDataMoved(kyselyRunner(db as never));
   const { rows } = await sql.raw<Record<string, unknown>>(APP_TABLES_SQL).execute(db);
   return cloudAppTablesFrom(rows);
+}
+
+async function pgRoleExists(db: Kysely<DdlDb>, pgRole: string): Promise<boolean> {
+  const found = await sql<{ exists: boolean }>`
+    SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${pgRole}) AS exists
+  `.execute(db);
+  return found.rows[0]?.exists === true;
 }
 
 /**

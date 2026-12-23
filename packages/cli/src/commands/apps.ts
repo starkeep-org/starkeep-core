@@ -37,7 +37,7 @@ import {
   type ResolvedApp,
 } from "../app-steps";
 import { startOne } from "./services";
-import { cloudInstalled, readCloudApps, runCloud } from "../cloud";
+import { cloudInstalled, cloudStepsUnfinished, readCloudApps, runCloud } from "../cloud";
 import type { CloudApp } from "@starkeep/operator/cloud-registry";
 import { readDomainConfig } from "./domain-state";
 
@@ -222,8 +222,8 @@ export const sourceCommand: Command = {
 /**
  * Ask for `appId` typed back before an uninstall that deletes data changes
  * anything. A preview of what the cloud deletion removes comes first when the
- * app is already gone from the cloud; the cloud cannot count an installed
- * app's data.
+ * app is already gone from the cloud; the cloud cannot count the data of an
+ * app that it still holds, whole or in part.
  */
 async function confirmDeletion(
   io: Io,
@@ -238,7 +238,7 @@ async function confirmDeletion(
   let inCloud = false;
   if (targets.cloud) {
     inCloud = (await readCloudApps(io, { signIn: true }))?.some((a) => a.appId === appId) ?? false;
-    if (!inCloud) {
+    if (!inCloud && !(await cloudStepsUnfinished(io, appId))) {
       await runCloud(io, {
         name: "delete-app-data",
         input: { appId, preview: true },
@@ -267,13 +267,25 @@ async function uninstallFromCloud(
 ): Promise<void> {
   const installed = await readCloudApps(io, { signIn: true });
   const row = installed?.find((a) => a.appId === appId);
-  if (!row && !deleteData) throw new CliError(`${appId} is not installed in the cloud.`);
-  if (row) {
+  // An app whose first install failed has parts in the cloud and no row.
+  const unfinished = !row && (await cloudStepsUnfinished(io, appId));
+  if (!row && !unfinished && !deleteData) {
+    throw new CliError(`${appId} is not installed in the cloud.`);
+  }
+  // Removing one surface keeps the data side and forgets the steps, after
+  // which nothing would say that the rest exists.
+  if (unfinished && cloud !== "all") {
+    throw new CliError(
+      `The last install or uninstall of ${appId} in the cloud did not finish. ` +
+        `Remove the whole app: starkeep uninstall ${appId} --cloud`,
+    );
+  }
+  if (row || unfinished) {
     await runCloud(io, {
       name: "uninstall-cloud-app",
       input: {
         appId,
-        ...(row.folder ? { appDir: row.folder } : {}),
+        ...(row?.folder ? { appDir: row.folder } : {}),
         ...(cloud === "all" ? {} : { surfaces: cloud }),
       },
       owner: `${appId} (uninstall ${cloud === "all" ? "every surface" : cloud.join(", ")})`,

@@ -31,6 +31,8 @@ interface Run {
 
 const cloud = vi.hoisted(() => ({
   apps: [] as Array<Record<string, unknown>>,
+  /** The apps outside `apps` whose last cloud install or uninstall did not finish. */
+  unfinished: [] as string[],
   runs: [] as Run[],
   /** The run name that fails, if any. */
   fail: null as string | null,
@@ -74,6 +76,7 @@ vi.mock("../../src/cloud", async (original) => {
     ...real,
     cloudInstalled: () => true,
     readCloudApps: async () => (cloud.signedIn ? cloud.apps : null),
+    cloudStepsUnfinished: async (_io: unknown, appId: string) => cloud.unfinished.includes(appId),
     runCloud: async (io: { event: (e: unknown) => void }, run: Run) => {
       cloud.runs.push(run);
       cloud.timeline.push(`cloud:${run.name}`);
@@ -161,6 +164,7 @@ afterAll(() => {
 
 beforeEach(() => {
   cloud.apps = [];
+  cloud.unfinished = [];
   cloud.runs = [];
   cloud.fail = null;
   cloud.timeline = [];
@@ -496,6 +500,32 @@ describe("uninstall with a cloud target", () => {
     expect(run.code).toBe(1);
     expect(run.err).toContain("notes is not installed in the cloud.");
     expect(cloud.runs).toHaveLength(0);
+  });
+
+  it("uninstalls an app whose first cloud install failed (APP-LIFE-506)", async () => {
+    cloud.unfinished = ["notes"];
+    const run = await quietly(["uninstall", "notes", "--cloud"]);
+    expect(run.code, run.err).toBe(0);
+    expect(cloud.runs.map((r) => [r.name, r.input])).toEqual([
+      ["uninstall-cloud-app", { appId: "notes" }],
+    ]);
+  });
+
+  it("refuses to remove one surface of an app whose first cloud install failed (APP-LIFE-507)", async () => {
+    cloud.unfinished = ["notes"];
+    const run = await quietly(["uninstall", "notes", "--web"]);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain(
+      "The last install or uninstall of notes in the cloud did not finish. Remove the whole app: starkeep uninstall notes --cloud",
+    );
+    expect(cloud.runs).toHaveLength(0);
+  });
+
+  it("uninstalls a half-installed app before it deletes the data", async () => {
+    cloud.unfinished = ["notes"];
+    const run = await answering(["uninstall", "notes", "--cloud", "--delete-data"], ["notes"]);
+    expect(run.code, run.err).toBe(0);
+    expect(cloud.runs.map((r) => r.name)).toEqual(["uninstall-cloud-app", "delete-app-data"]);
   });
 
   it("removes the app from the cloud and keeps its data (APP-LIFE-153)", async () => {
