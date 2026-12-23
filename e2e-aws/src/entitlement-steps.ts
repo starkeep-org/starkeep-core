@@ -15,6 +15,10 @@
  *   APP-DATA-180, SHARED-240). Only the job waits to be turned on again.
  * - A computer's open notice connection ends after a removal (ACCESS-275). The
  *   step logs the minutes.
+ * - An account without common data keeps the app's own rows, and gets a
+ *   forbidden answer for records and files of common data (ACCESS-521,
+ *   ACCESS-522, ACCESS-523). A member who loses common data keeps the chosen app
+ *   and its outside program (ACCESS-527), and has the photo again afterwards.
  *
  * What they measure, with no threshold, as `[tier3] account-apps` JSON lines:
  * the durations of a computer's exchanges right after the kept answers ran out
@@ -44,6 +48,7 @@ import { solidPng, type LdsApp } from "@starkeep/e2e";
 import {
   APP_NOT_ALLOWED,
   DRIVE_CHANNEL_ID,
+  NO_COMMON_DATA,
   SYNC_PROTOCOL_VERSION,
   SYNC_VERSION_HEADER,
   USER_TOKEN_HEADER,
@@ -73,6 +78,8 @@ import type { AdminCredentials, RunPaths, TestStackConfig } from "./run-state.js
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MEMBER_EMAIL = "tier3-apps-member@starkeep.test";
+/** An account that never has common data. */
+const APP_ONLY_EMAIL = "tier3-app-only@starkeep.test";
 /** The cloud data server keeps an account's apps for two minutes per container. */
 const KEPT_ANSWER_MS = 130_000;
 const RUN = randomBytes(3).toString("hex");
@@ -110,6 +117,8 @@ export function entitlementSteps(e: EntitlementStepsContext): {
   defineBeforeUpdate(): void;
   defineAfterUpdate(): void;
   defineRemoval(): void;
+  /** After {@link defineRemoval}, whose member these steps go on with. */
+  defineWithoutCommonData(): void;
 } {
   const { appId, browser: surface, outsideClient, job = "" } = e.app;
   if (!surface || !outsideClient || !job || !e.app.publicSharing) {
@@ -134,6 +143,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
   let member: Member | undefined;
   /** Set before Cognito makes the account, so a step that fails halfway leaves none behind. */
   let accountMade = false;
+  let appOnlyAccountMade = false;
   let notices: Awaited<ReturnType<typeof connectNotices>> | undefined;
   /** Set once this run found the app on the stack and gave a member a session there. */
   let usedBeforeUpdate = false;
@@ -143,21 +153,35 @@ export function entitlementSteps(e: EntitlementStepsContext): {
     try {
       await browser?.close();
     } finally {
-      if (accountMade) await deleteMember();
+      if (accountMade) await deleteAccount(MEMBER_EMAIL);
+      if (appOnlyAccountMade) await deleteAccount(APP_ONLY_EMAIL);
     }
   });
 
-  async function deleteMember(): Promise<void> {
+  async function deleteAccount(email: string): Promise<void> {
     try {
       await cognito.send(
         new AdminDeleteUserCommand({
           UserPoolId: e.config().userPoolId,
-          Username: MEMBER_EMAIL,
+          Username: email,
         }),
       );
     } catch (err) {
       if ((err as { name?: string }).name !== "UserNotFoundException") throw err;
     }
+  }
+
+  const newPassword = () => `Tier3-${randomBytes(12).toString("base64url")}!a1`;
+
+  async function setPassword(email: string, password: string): Promise<void> {
+    await cognito.send(
+      new AdminSetUserPasswordCommand({
+        UserPoolId: e.config().userPoolId,
+        Username: email,
+        Password: password,
+        Permanent: true,
+      }),
+    );
   }
 
   /** The app in a browser of its own, signed in as the member. */
@@ -181,10 +205,10 @@ export function entitlementSteps(e: EntitlementStepsContext): {
    * choice of apps for it.
    */
   async function createMember(): Promise<Member> {
-    await deleteMember();
+    await deleteAccount(MEMBER_EMAIL);
     const UserPoolId = e.config().userPoolId;
     const Username = MEMBER_EMAIL;
-    const password = `Tier3-${randomBytes(12).toString("base64url")}!a1`;
+    const password = newPassword();
     accountMade = true;
     const created = await cognito.send(
       new AdminCreateUserCommand({
@@ -198,14 +222,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       }),
     );
     const userId = created.User!.Attributes!.find((a) => a.Name === "sub")!.Value!;
-    await cognito.send(
-      new AdminSetUserPasswordCommand({
-        UserPoolId,
-        Username,
-        Password: password,
-        Permanent: true,
-      }),
-    );
+    await setPassword(Username, password);
     await cognito.send(
       new AdminAddUserToGroupCommand({ UserPoolId, Username, GroupName: "starkeep-users" }),
     );
@@ -228,13 +245,10 @@ export function entitlementSteps(e: EntitlementStepsContext): {
     });
     await page.context().close();
 
-    const app = await cloudAppTokens(e.config(), MEMBER_EMAIL, password);
     return {
       ...who,
       userId,
-      cookie: sessionCookieHeader(app),
-      appToken: app.idToken,
-      deviceToken: await signInComputer(who),
+      ...(await signInAgain(who)),
       programToken,
       photo,
     };
@@ -302,21 +316,48 @@ export function entitlementSteps(e: EntitlementStepsContext): {
     return page;
   }
 
-  /** Save the member's apps in admin-web, and read them back with the CLI. */
-  async function saveApps(m: Member, apps: "all" | string[], shown: string): Promise<void> {
-    const saved = await callUsersRoute(e.paths, "SET_APPS", { username: m.userId, apps });
-    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+  /** The lines that `starkeep user <args>` prints for the signed-in admin. */
+  async function userCommand(...args: string[]): Promise<string[]> {
     const printed = await runCliProcess(
       "pnpm",
-      ["tsx", "../packages/cli/src/bin.ts", "user", "apps", m.email],
+      ["tsx", "../packages/cli/src/bin.ts", "user", ...args],
       {
-        label: "starkeep user apps",
+        label: `starkeep user ${args[0]}`,
         timeoutMs: 120_000,
         cwd: resolve(REPO_ROOT, "e2e-aws"),
         env: { ...process.env, STARKEEP_DIR: e.paths.dataDir },
       },
     );
-    expect(printed.split("\n").map((l) => l.trim())).toContain(shown);
+    return printed.split("\n").map((l) => l.trim());
+  }
+
+  /** Save the member's apps in admin-web, and read them back with the CLI. */
+  async function saveApps(m: Member, apps: "all" | string[], shown: string): Promise<void> {
+    const saved = await callUsersRoute(e.paths, "SET_APPS", { username: m.userId, apps });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(await userCommand("apps", m.email)).toContain(shown);
+  }
+
+  /** Tick or clear the member's "Common data" box in admin-web. */
+  async function setCommonData(m: Member, member: boolean): Promise<void> {
+    const saved = await callUsersRoute(e.paths, "SET_GROUP", {
+      username: m.userId,
+      group: "starkeep-users",
+      member,
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+  }
+
+  /** The app's server and a computer, signed in now, with tokens that name the account's groups of now. */
+  async function signInAgain(
+    who: Pick<Member, "email" | "password">,
+  ): Promise<Pick<Member, "cookie" | "appToken" | "deviceToken">> {
+    const tokens = await cloudAppTokens(e.config(), who.email, who.password);
+    return {
+      cookie: sessionCookieHeader(tokens),
+      appToken: tokens.idToken,
+      deviceToken: await signInComputer(who),
+    };
   }
 
   /** How often each status came. */
@@ -660,5 +701,114 @@ export function entitlementSteps(e: EntitlementStepsContext): {
     defineLinkAnswers("the member's public link answers again after the restore (SHARED-240)");
   }
 
-  return { defineBeforeUpdate, defineAfterUpdate, defineRemoval };
+  function defineWithoutCommonData(): void {
+    const NO_DATA = {
+      error: "This account has no common data on this cloud",
+      code: NO_COMMON_DATA,
+    };
+    const { name: table, row } = e.app.appTable;
+    const rowsPath = `/app-data/db/${table}`;
+    const asJson = (body: unknown) => ({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const as = (appToken: string) => e.cloudAppAs({ appId }, () => appToken);
+    /** The key of the row that each of the two accounts writes. */
+    const rowId = `none-${RUN}`;
+    const addNote = async (appToken: string) => {
+      const added = await as(appToken).fetch(rowsPath, asJson({ row: row(rowId) }));
+      expect(added.ok, await added.clone().text()).toBe(true);
+    };
+    const notes = async (appToken: string) => {
+      const res = await as(appToken).fetch(rowsPath);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return JSON.stringify(await res.json());
+    };
+    /** Records, label keys and an upload of a photo, as the app's server asks for them. */
+    const expectNoCommonData = async (appToken: string) => {
+      const asked: Array<[string, ReturnType<typeof asJson>?]> = [
+        ["/data/records?limit=1"],
+        ["/data/label-keys"],
+        [
+          "/files/presign",
+          asJson({
+            type: "image/png",
+            contentHash: "0".repeat(64),
+            contentType: "image/png",
+            intent: "instant",
+          }),
+        ],
+      ];
+      for (const [path, init] of asked) {
+        const res = await as(appToken).fetch(path, init);
+        expect(res.status, path).toBe(403);
+        expect(await res.json(), path).toEqual(NO_DATA);
+      }
+    };
+    let appOnly: { email: string; password: string };
+
+    it("an account with the app alone, invited from the terminal, keeps a note of its own (ACCESS-521, ACCESS-522)", async () => {
+      await deleteAccount(APP_ONLY_EMAIL);
+      appOnlyAccountMade = true;
+      await userCommand("add", APP_ONLY_EMAIL, "--apps", appId);
+      expect(await userCommand("apps", APP_ONLY_EMAIL)).toContain(appId);
+      appOnly = { email: APP_ONLY_EMAIL, password: newPassword() };
+      await setPassword(appOnly.email, appOnly.password);
+
+      const page = await openApp(appOnly);
+      await page.getByText(NO_DATA.error).waitFor({ timeout: 60_000 });
+      await page.context().close();
+
+      await addNote((await signInAgain(appOnly)).appToken);
+      // A second session, as another browser holds it.
+      expect(await notes((await signInAgain(appOnly)).appToken)).toContain(rowId);
+    });
+
+    it("the same account gets a forbidden answer for records and files of common data (ACCESS-523)", async () => {
+      await expectNoCommonData((await signInAgain(appOnly)).appToken);
+    });
+
+    it("a member who loses common data keeps the chosen app and its program (ACCESS-527)", async () => {
+      member = { ...member!, ...(await signInAgain(member!)) };
+      await addNote(member.appToken);
+      await saveApps(member, [appId], appId);
+      await setCommonData(member, false);
+      expect(await userCommand("apps", member.email)).toContain(appId);
+      await sleep(KEPT_ANSWER_MS);
+
+      // A new sign-in stands in for the fifteen minutes that an ID token of a
+      // computer lives. A page's own session ends its old token within the hour.
+      member = { ...member, ...(await signInAgain(member)) };
+      await expectNoCommonData(member.appToken);
+      const synced = await exchange(member, DRIVE_CHANNEL_ID);
+      expect(synced.status).toBe(403);
+      expect(await synced.json()).toMatchObject({ code: NO_COMMON_DATA });
+      const page = await openApp(member);
+      await page.getByText(NO_DATA.error).waitFor({ timeout: 60_000 });
+      expect(await page.getByAltText(member.photo).count()).toBe(0);
+      await page.context().close();
+
+      expect(await notes(member.appToken)).toContain(rowId);
+      const program = await callAppTool(
+        `${edge()}/apps/${appId}${outsideClient!.mcpPath}`,
+        member.programToken,
+        "list_notes",
+      );
+      expect(program.status, JSON.stringify(program.body)).toBe(200);
+      expect(JSON.stringify(program.body)).toContain(rowId);
+    });
+
+    it("the member sees the photo again once common data is back", async () => {
+      await setCommonData(member!, true);
+      member = { ...member!, ...(await signInAgain(member!)) };
+      const page = await openApp(member);
+      await page.getByAltText(member.photo).waitFor({ timeout: 60_000 });
+      await page.context().close();
+      expect((await exchange(member, DRIVE_CHANNEL_ID)).status).toBe(200);
+      expect(await notes(member.appToken)).toContain(rowId);
+    });
+  }
+
+  return { defineBeforeUpdate, defineAfterUpdate, defineRemoval, defineWithoutCommonData };
 }

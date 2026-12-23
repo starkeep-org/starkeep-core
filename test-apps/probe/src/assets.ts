@@ -67,9 +67,10 @@ async function render() {
   const res = await fetch(api + "/data/records?limit=200&include=metadata");
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    // The cloud operator took Probe away from the member's account. The page
-    // stays open, so it says why and shows none of the member's photos.
-    if (body.code === "APP_NOT_ALLOWED") {
+    // The cloud operator took Probe or common data away from the member's
+    // account. The page stays open, so it says why and shows none of the
+    // member's photos.
+    if (body.code === "APP_NOT_ALLOWED" || body.code === "NO_COMMON_DATA") {
       grid.replaceChildren();
       statusEl.textContent = body.error;
       return false;

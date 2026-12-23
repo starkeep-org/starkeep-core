@@ -3099,6 +3099,8 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
 
       // The app goes from a member's account and comes back, on every path.
       entitlements?.defineRemoval();
+      // Accounts without common data, which use the app's own rows alone.
+      entitlements?.defineWithoutCommonData();
 
       // The admin's AWS credentials end after an hour, and a run from a cold
       // stack reaches the uninstall later than that.

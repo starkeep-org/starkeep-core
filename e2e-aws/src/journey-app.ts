@@ -156,8 +156,8 @@ export interface JourneyApp {
    * Whether the journey takes the app away from a member's account and gives it
    * back (see entitlement-steps.ts). The app then needs `browser`,
    * `outsideClient`, `job` and `publicSharing`, and its page shows the cloud's
-   * sentence and none of the member's files on an `APP_NOT_ALLOWED` answer, as
-   * Probe's does.
+   * sentence and none of the member's files on an `APP_NOT_ALLOWED` or a
+   * `NO_COMMON_DATA` answer, as Probe's does.
    */
   readonly accountApps?: boolean;
   /**
