@@ -176,6 +176,16 @@ describe("the wait for an app's sign-in to the cloud database (STA-337)", () => 
     expect(bindings()).toEqual([]);
   });
 
+  it("signs in again, and binds nothing, after a conflict with another schema change", async () => {
+    cloud.refusals = [
+      Object.assign(new Error("schema has been updated by another transaction (OC001)"), {
+        code: "40001",
+      }),
+    ];
+    expect((await signIn("new")).outcome).toBe("signed in");
+    expect(bindings()).toEqual([]);
+  });
+
   it("gives a new binding a minute before it binds once more", async () => {
     cloud.mapped = "deleted";
     cloud.binds = "deleted";

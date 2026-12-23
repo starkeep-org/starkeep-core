@@ -3655,6 +3655,7 @@ Scenario: [APP-LIFE-511] A cloud operator's reinstall ends only when the app can
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > does not take one sign-in for proof"
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > counts no session of the deleted role, although the database takes it"
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > checks a binding that it made at the end of the wait, too"
+  # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > signs in again, and binds nothing, after a conflict with another schema change"
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > fails with a clear sentence within five minutes when the database never takes the role"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > ends the database step only once the app's own role signed in, on a new session per call (APP-LIFE-511)"
   # Coverage: partial. The tests use stand-ins for AWS and for the cloud's database.
