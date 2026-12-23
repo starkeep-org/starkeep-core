@@ -356,9 +356,7 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
     redirect_host: null,
   };
   await insertDelegation(await deps.db(), row);
-  const token = signDelegationToken(key, {
-    userId: row.user_id,
-    appId: row.app_id,
+  const token = signDelegationToken(key, admission.scope, {
     delegationId: id,
     mode: row.mode,
     channel: row.channel,

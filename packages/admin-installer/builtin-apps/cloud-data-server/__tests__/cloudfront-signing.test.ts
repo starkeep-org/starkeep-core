@@ -14,10 +14,11 @@ import { mockClient } from "aws-sdk-client-mock";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 import type { AccessGrants } from "../src/access-enforcer.js";
 import type { BrokerSubject } from "../src/api-handler.js";
+import { testScope } from "./test-scope.js";
 
 /** A subject acting for user `u1`. */
 function as(appId: string): BrokerSubject {
-  return { appId, userId: "u1" };
+  return { appId, libraryId: testScope(appId, "u1").libraryId };
 }
 
 const ssmMock = mockClient(SSMClient);

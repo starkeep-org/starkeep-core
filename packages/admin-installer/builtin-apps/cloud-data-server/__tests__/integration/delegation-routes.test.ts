@@ -16,11 +16,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { signRequest } from "@starkeep/app-client";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
-import {
-  delegationSigningKeyFromPem,
-  sealRefreshToken,
-  signDelegationToken,
-} from "../../src/delegation-tokens.js";
+import { delegationSigningKeyFromPem, sealRefreshToken } from "../../src/delegation-tokens.js";
 import { ACCOUNT_APPS_TTL_MS } from "../../src/account-apps.js";
 import {
   findDelegation,
@@ -40,6 +36,7 @@ import {
   createCloudSchema,
 } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
+import { signTestToken } from "../test-scope.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -191,7 +188,7 @@ async function delegate(
     ...over,
   };
   await insertDelegation(client, row);
-  const token = signDelegationToken(key, {
+  const token = signTestToken(key, {
     userId,
     appId: APP,
     delegationId: id,
@@ -311,7 +308,7 @@ describe("the delegated branch, on real SQL", () => {
 
   it("refuses a token whose row names another user", async () => {
     const { row } = await delegate(B, "read");
-    const forged = signDelegationToken(key, {
+    const forged = signTestToken(key, {
       userId: A,
       appId: APP,
       delegationId: row.id,

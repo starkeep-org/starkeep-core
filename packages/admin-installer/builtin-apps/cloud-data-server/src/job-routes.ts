@@ -31,6 +31,7 @@ import {
   type JobRow,
   type JobStatus,
 } from "./job-store.js";
+import type { RequestScope } from "./request-scope.js";
 
 const RUN_PATH = /^\/jobs\/([a-z][a-z0-9-]{0,31})\/run$/;
 
@@ -117,13 +118,13 @@ function viewOf(
   };
 }
 
-/** Answer one job route for `userId` on `appId`. Call only when {@link jobRouteOf} matched. */
+/** Answer one job route for the person and the app of `scope`. Call only when {@link jobRouteOf} matched. */
 export async function handleJobRoute(
   route: NonNullable<ReturnType<typeof jobRouteOf>>,
-  appId: string,
-  userId: string,
+  scope: RequestScope,
   deps: JobRouteDeps,
 ): Promise<Answer> {
+  const { appId, personId: userId } = scope;
   const now = (deps.now ?? Date.now)();
   const db = await deps.db();
   const app = await loadJobApp(db, appId);

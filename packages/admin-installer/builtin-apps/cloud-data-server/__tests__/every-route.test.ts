@@ -30,11 +30,7 @@ import { signRequest } from "@starkeep/app-client";
 import * as protocol from "@starkeep/protocol-primitives";
 import { __resetAccountAppsForTests } from "../src/account-apps.js";
 import { isConnectRoute } from "../src/connect-routes.js";
-import {
-  delegationSigningKeyFromPem,
-  sealRefreshToken,
-  signDelegationToken,
-} from "../src/delegation-tokens.js";
+import { delegationSigningKeyFromPem, sealRefreshToken } from "../src/delegation-tokens.js";
 import { delegatedMayCall, jobMayCall } from "../src/delegation-policy.js";
 import { genuinePhone, type PhoneProof } from "../src/genuine-phone.js";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
@@ -52,6 +48,7 @@ import { PUSH_ENV } from "./notice-harness.js";
 import { pathUses, type PathUse } from "./route-conditions.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
+import { signTestToken } from "./test-scope.js";
 
 const proofs = vi.hoisted((): PhoneProof[] => []);
 vi.mock("../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
@@ -300,17 +297,10 @@ const parametersOfPerson = () =>
 const DECIDING = [ACCOUNT_APPS, /^select "name" from "platform"\."app_registry"/];
 
 /** Nothing of the person was read or changed on the way to a refusal. */
-function expectNothingReached(
-  label: string,
-  proof: readonly RegExp[],
-  sessions: readonly string[] = [],
-): void {
+function expectNothingReached(label: string, proof: readonly RegExp[]): void {
   const beyond = (q: LoggedQuery) => ![...DECIDING, ...proof].some((r) => r.test(q.text));
   expect(db.log.filter(beyond), label).toEqual([]);
-  expect(
-    sessionsOfPerson().filter((app) => !sessions.includes(app)),
-    label,
-  ).toEqual([]);
+  expect(sessionsOfPerson(), label).toEqual([]);
   expect(parametersOfPerson(), label).toEqual([]);
   expect(s3Mock.calls(), label).toHaveLength(0);
 }
@@ -535,7 +525,7 @@ const DOORS = {
         /^update "delegation"\."grants"/,
         [],
       );
-      const token = signDelegationToken(signingKey, { ...ofDelegation(id), channel: "app" });
+      const token = signTestToken(signingKey, { ...ofDelegation(id), channel: "app" });
       return send({
         ...onApp(APP, request),
         headers: { ...SYNC_HEADERS, ...appHeaders(request), "X-Starkeep-Delegation": token },
@@ -549,7 +539,7 @@ const DOORS = {
     send: (request) => {
       const id = `job-of-${person}`;
       db.on(/^select .* from "delegation"\."jobs"/, [jobRow(id)]);
-      const token = signDelegationToken(signingKey, {
+      const token = signTestToken(signingKey, {
         ...ofDelegation(id),
         channel: "job",
         job: { name: "digest", runId: `run-of-${id}` },
@@ -751,8 +741,6 @@ interface DecidingRequest {
   /** The statements before the decision, each one a read. */
   proof?: readonly RegExp[];
   answers: Record<AccountName, PageAnswer>;
-  /** The apps whose session of the person the proof opens. */
-  proofSessions?: readonly string[];
   /**
    * The accounts whose request may go on past the decision. Every other
    * account's request must reach nothing of the person.
@@ -887,8 +875,6 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
       });
     },
     proof: [/^select .* from "platform"\."app_mobile_identities"/],
-    // The read of the registered phone apps, a table of the platform.
-    proofSessions: [DRIVE],
     answers: {
       member: { status: 200, holds: `"appId":"${APP}"` },
       "without common data": { status: 403, holds: `{"error":"${NO_COMMON_DATA}"}` },
@@ -1143,7 +1129,7 @@ describe("a request outside the apps' routes that decides about an account", () 
         if (holds) expect(res.body, who).toContain(holds);
         if (lacks) expect(res.body, who).not.toContain(lacks);
         if (request.goesOn.includes(who)) continue;
-        expectNothingReached(who, request.proof ?? [], request.proofSessions);
+        expectNothingReached(who, request.proof ?? []);
       }
     },
   );

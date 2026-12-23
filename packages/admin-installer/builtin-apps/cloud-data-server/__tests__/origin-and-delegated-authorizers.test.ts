@@ -10,9 +10,10 @@ import {
   handler as delegated,
   resetPublicKeyCache,
 } from "../src/delegated-authorizer.js";
-import { delegationSigningKeyFromPem, signDelegationToken } from "../src/delegation-tokens.js";
+import { delegationSigningKeyFromPem } from "../src/delegation-tokens.js";
 import { handler as origin } from "../src/origin-authorizer.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
+import { signTestToken } from "./test-scope.js";
 
 const ORIGIN_SECRET = "s".repeat(43);
 const pem = makeDelegationKeyPem();
@@ -32,7 +33,7 @@ afterEach(() => {
 });
 
 function token(appId = "probe", expiresAtMs = Date.now() + 60_000) {
-  return signDelegationToken(key, {
+  return signTestToken(key, {
     userId: "user-1",
     appId,
     delegationId: "dlg-1",
@@ -96,7 +97,7 @@ describe("delegated authorizer", () => {
   });
 
   it("fails with Unauthorized for a job token, which never opens a gateway route", async () => {
-    const job = signDelegationToken(key, {
+    const job = signTestToken(key, {
       userId: "user-1",
       appId: "probe",
       delegationId: "e-1",
@@ -110,7 +111,7 @@ describe("delegated authorizer", () => {
 
   it("fails with Unauthorized for a token signed by another key", async () => {
     const other = delegationSigningKeyFromPem(makeDelegationKeyPem().privateKeyPem);
-    const forged = signDelegationToken(other, {
+    const forged = signTestToken(other, {
       userId: "user-1",
       appId: "probe",
       delegationId: "dlg-1",

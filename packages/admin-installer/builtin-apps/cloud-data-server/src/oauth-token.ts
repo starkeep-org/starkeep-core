@@ -110,14 +110,13 @@ async function endGrant(
 async function issueTokens(
   deps: ConnectDeps,
   key: DelegationSigningKey,
+  scope: RequestScope,
   grant: DelegationRow,
   now: number,
   replaces?: string,
 ): Promise<ConnectResponse> {
   const expiresAtMs = Math.min(now + OAUTH_ACCESS_TOKEN_TTL_S * 1000, grant.expires_at_ms);
-  const accessToken = signDelegationToken(key, {
-    userId: grant.user_id,
-    appId: grant.app_id,
+  const accessToken = signDelegationToken(key, scope, {
     delegationId: grant.id,
     mode: grant.mode,
     channel: grant.channel,
@@ -248,7 +247,7 @@ async function exchangeCode(
     redirect_host: new URL(row.redirect_uri).host,
   };
   await insertDelegation(db, grant);
-  return await issueTokens(deps, key, grant, now);
+  return await issueTokens(deps, key, admission.scope, grant, now);
 }
 
 async function refresh(
@@ -310,7 +309,7 @@ async function refresh(
   });
   if (!admission.ok) return admission.answer;
 
-  return await issueTokens(deps, key, grant, now, token.token_hash);
+  return await issueTokens(deps, key, admission.scope, grant, now, token.token_hash);
 }
 
 /** `POST /connect/token`. */

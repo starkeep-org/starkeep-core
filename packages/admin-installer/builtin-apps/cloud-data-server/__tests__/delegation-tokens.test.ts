@@ -11,18 +11,18 @@ import {
   delegationSigningKeyFromPem,
   openRefreshToken,
   sealRefreshToken,
-  signDelegationToken,
   verifyDelegationToken,
 } from "../src/delegation-tokens.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
+import { signTestToken, type TestToken } from "./test-scope.js";
 
 const pem = makeDelegationKeyPem();
 const key = delegationSigningKeyFromPem(pem.privateKeyPem);
 const publicKey = delegationPublicKeyFromPem(pem.publicKeyPem);
 const NOW = 1_800_000_000_000;
 
-function token(over: Partial<Parameters<typeof signDelegationToken>[1]> = {}) {
-  return signDelegationToken(key, {
+function token(over: Partial<TestToken> = {}) {
+  return signTestToken(key, {
     userId: "user-1",
     appId: "probe",
     delegationId: "dlg-1",
@@ -57,7 +57,7 @@ describe("delegation tokens", () => {
 
   it("refuses a token another key signed", () => {
     const other = delegationSigningKeyFromPem(makeDelegationKeyPem().privateKeyPem);
-    const forged = signDelegationToken(other, {
+    const forged = signTestToken(other, {
       userId: "user-1",
       appId: "probe",
       delegationId: "dlg-1",

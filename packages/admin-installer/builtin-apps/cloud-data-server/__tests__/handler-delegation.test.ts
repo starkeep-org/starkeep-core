@@ -16,11 +16,7 @@ import { SSMClient, GetParameterCommand, ParameterNotFound } from "@aws-sdk/clie
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
 import { signRequest } from "@starkeep/app-client";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
-import {
-  delegationSigningKeyFromPem,
-  sealRefreshToken,
-  signDelegationToken,
-} from "../src/delegation-tokens.js";
+import { delegationSigningKeyFromPem, sealRefreshToken } from "../src/delegation-tokens.js";
 import { resetUserCheckCache } from "../src/delegation-user-check.js";
 import { resetKeySetCache } from "../src/verify-user-token.js";
 import type { DelegationRow } from "../src/delegation-store.js";
@@ -31,6 +27,7 @@ import { NS_SELECT, PUSH_ENV, notesNamespace, recordPublishes } from "./notice-h
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import { installUserTokenFixture, mintTestUserToken, TEST_USER_ID } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
+import { signTestToken, type TestToken } from "./test-scope.js";
 
 type HandlerModule = typeof import("../src/api-handler.js");
 
@@ -77,8 +74,8 @@ function row(over: Partial<DelegationRow> = {}): DelegationRow {
   };
 }
 
-function token(over: Partial<Parameters<typeof signDelegationToken>[1]> = {}): string {
-  return signDelegationToken(key, {
+function token(over: Partial<TestToken> = {}): string {
+  return signTestToken(key, {
     userId: TEST_USER_ID,
     appId: APP,
     delegationId: "dlg-1",
@@ -591,7 +588,7 @@ describe("the job channel", () => {
     };
     return row as unknown as Record<string, unknown>;
   }
-  function jobToken(over: Partial<Parameters<typeof signDelegationToken>[1]> = {}): string {
+  function jobToken(over: Partial<TestToken> = {}): string {
     return token({
       delegationId: ENROLLMENT,
       channel: "job",

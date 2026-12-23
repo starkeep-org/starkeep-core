@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { parseAppPath, parseObjectKey } from "../src/api-handler.js";
 import type { BrokerSubject } from "../src/api-handler.js";
 import type { AccessGrants } from "../src/access-enforcer.js";
+import { testScope } from "./test-scope.js";
 
 /** A subject acting for user `u1`. */
 function as(appId: string, userId = "u1"): BrokerSubject {
-  return { appId, userId };
+  return { appId, libraryId: testScope(appId, userId).libraryId };
 }
 
 function grants(

@@ -38,6 +38,7 @@ import {
   type DelegationClaims,
   type DelegationMode,
 } from "@starkeep/protocol-primitives";
+import type { RequestScope } from "./request-scope.js";
 
 export interface DelegationPublicKey {
   readonly publicKey: KeyObject;
@@ -78,8 +79,6 @@ function b64url(value: unknown): string {
 }
 
 export interface NewDelegationToken {
-  userId: string;
-  appId: string;
   delegationId: string;
   mode: DelegationMode;
   channel: DelegationChannel;
@@ -90,15 +89,19 @@ export interface NewDelegationToken {
   job?: { name: string; runId: string };
 }
 
-/** Issue a token for one delegation. */
-export function signDelegationToken(key: DelegationSigningKey, t: NewDelegationToken): string {
+/** Issue a token for one delegation, for the person and the app of `scope`. */
+export function signDelegationToken(
+  key: DelegationSigningKey,
+  scope: RequestScope,
+  t: NewDelegationToken,
+): string {
   if ((t.channel === "job") !== (t.job !== undefined)) {
     throw new Error("A job token, and only a job token, names its job and run");
   }
   const iat = Math.floor((t.nowMs ?? Date.now()) / 1000);
   const claims: DelegationClaims = {
-    sub: t.userId,
-    aud: t.appId,
+    sub: scope.personId,
+    aud: scope.appId,
     sk_dlg: t.delegationId,
     sk_mode: t.mode,
     sk_channel: t.channel,

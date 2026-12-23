@@ -23,6 +23,7 @@ import {
   secretValueRefusal,
   type VaultTarget,
 } from "./vault.js";
+import type { RequestScope } from "./request-scope.js";
 
 /** Who is calling, as the data server's gate established it. */
 export type VaultCaller = "user" | "job" | "other";
@@ -58,13 +59,15 @@ interface Answer {
   body: unknown;
 }
 
-/** Answer one vault route for the caller. The caller already passed the data server's gate. */
+/** Answer one vault route for the caller: the vault of the person and the app of `scope`. */
 export async function handleVaultRoute(
   route: VaultRoute,
   caller: VaultCaller,
-  target: VaultTarget,
+  scope: RequestScope,
+  vault: Pick<VaultTarget, "ssm" | "stackPrefix">,
   body: Buffer,
 ): Promise<Answer> {
+  const target: VaultTarget = { ...vault, appId: scope.appId, userId: scope.personId };
   if (route.kind === "unknown") return { status: 404, body: { error: "Not found" } };
   if (!admits(route, caller)) {
     return {

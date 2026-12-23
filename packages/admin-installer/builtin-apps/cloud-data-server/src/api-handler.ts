@@ -335,9 +335,11 @@ import {
   admit,
   decide,
   holdsCommonData,
+  libraryOfStoredKey,
   type Caller,
   type CallerRefusal,
   type Decider,
+  type LibraryId,
   type RequestScope,
 } from "./request-scope.js";
 
@@ -353,11 +355,11 @@ applyPgTypeParsers(pg);
 // Per-app credential cache (STS sessions ~15 min, refreshed at 14 min)
 // ---------------------------------------------------------------------------
 
-/** The app role and the user a session was assumed for. */
+/** The app role and the library a session was assumed for. */
 interface AppSessionKey {
   readonly appId: string;
   readonly accountId: string;
-  readonly userId: string | null;
+  readonly libraryId: LibraryId | null;
 }
 
 /**
@@ -939,9 +941,9 @@ export function validateAppHmac(
 async function getAppCreds(
   appId: string,
   accountId: string,
-  userId: string | null,
+  libraryId: LibraryId | null,
 ): Promise<CachedCreds> {
-  const cacheKey = credentialCacheKey(appId, userId);
+  const cacheKey = credentialCacheKey(appId, libraryId);
   const cached = credentialCache.get(cacheKey);
   if (cached && cached.expiresAt - Date.now() > CRED_REFRESH_BUFFER_MS) {
     return cached;
@@ -964,7 +966,7 @@ async function getAppCreds(
       RoleArn: appRoleArn,
       RoleSessionName: `lambda-app-${appId}-${Date.now()}`,
       DurationSeconds: 900,
-      ...(userId !== null ? { Tags: [{ Key: SESSION_USER_TAG, Value: userId }] } : {}),
+      ...(libraryId !== null ? { Tags: [{ Key: SESSION_USER_TAG, Value: libraryId }] } : {}),
     }),
   );
   const ac = appResult.Credentials;
@@ -977,14 +979,14 @@ async function getAppCreds(
     secretAccessKey: ac.SecretAccessKey,
     sessionToken: ac.SessionToken,
     expiresAt: ac.Expiration.getTime(),
-    session: { appId, accountId, userId },
+    session: { appId, accountId, libraryId },
   };
   credentialCache.set(cacheKey, creds);
   return creds;
 }
 
-function credentialCacheKey(appId: string, userId: string | null): string {
-  return `${appId}\u0000${userId ?? ""}`;
+function credentialCacheKey(appId: string, libraryId: LibraryId | null): string {
+  return `${appId}\u0000${libraryId ?? ""}`;
 }
 
 /**
@@ -1000,12 +1002,12 @@ function credentialCacheKey(appId: string, userId: string | null): string {
  */
 async function renewAppCreds(creds: CachedCreds, refusedToken: string): Promise<void> {
   if (creds.sessionToken !== refusedToken) return;
-  const { appId, accountId, userId } = creds.session;
-  const cacheKey = credentialCacheKey(appId, userId);
+  const { appId, accountId, libraryId } = creds.session;
+  const cacheKey = credentialCacheKey(appId, libraryId);
   if (credentialCache.get(cacheKey)?.sessionToken === refusedToken) {
     credentialCache.delete(cacheKey);
   }
-  const fresh = await getAppCreds(appId, accountId, userId);
+  const fresh = await getAppCreds(appId, accountId, libraryId);
   if (creds.sessionToken !== refusedToken) return;
   creds.accessKeyId = fresh.accessKeyId;
   creds.secretAccessKey = fresh.secretAccessKey;
@@ -1252,9 +1254,12 @@ export function __setRevokedSerialsForTests(revoked: Set<string> | null): void {
   revokedSerialsOverride = revoked;
 }
 
-/** Every app with a registered Android build, read as Starkeep Drive. */
-async function loadMobileIdentities(accountId: string, userId: string): Promise<MobileIdentity[]> {
-  const creds = await getAppCreds(DRIVE_APP_ID, accountId, userId);
+/**
+ * Every app with a registered Android build, read as Starkeep Drive. A phone's
+ * key registration asks before its admission, so the session names no user.
+ */
+async function loadMobileIdentities(accountId: string): Promise<MobileIdentity[]> {
+  const creds = await getAppCreds(DRIVE_APP_ID, accountId, null);
   const { clientFactory, auroraEndpoint, region } = makeConnection(DRIVE_APP_ID, creds);
   const client = await clientFactory.createClient({ hostname: auroraEndpoint, region });
   try {
@@ -1450,14 +1455,14 @@ function makeConnection(appId: string, creds: CachedCreds) {
 
 /**
  * The adapters for one request: one app's role, acting for one user. The
- * database adapter reads and writes only `userId`'s rows.
+ * database adapter reads and writes only `libraryId`'s rows.
  */
-function makeAdapters(appId: string, creds: CachedCreds, userId: string) {
+function makeAdapters(appId: string, creds: CachedCreds, libraryId: LibraryId) {
   const { clientFactory, auroraEndpoint, region } = makeConnection(appId, creds);
   const db = new AuroraDsqlDatabaseAdapter(
     { hostname: auroraEndpoint, region },
     clientFactory,
-    userId,
+    libraryId,
   );
   const storage = makeStorage(creds);
   return { db, storage, clientFactory, auroraEndpoint, region };
@@ -1617,9 +1622,9 @@ const cloudLibrarySettings = createLibrarySettings({
  */
 let cloudClockPromise: Promise<HLCClock> | null = null;
 
-function makeCloudClock(client: DatabaseClient, userId: string): Promise<HLCClock> {
+function makeCloudClock(client: DatabaseClient, libraryId: LibraryId): Promise<HLCClock> {
   if (!cloudClockPromise) {
-    cloudClockPromise = seedCloudClock(client, userId).catch((err: unknown) => {
+    cloudClockPromise = seedCloudClock(client, libraryId).catch((err: unknown) => {
       cloudClockPromise = null;
       throw err;
     });
@@ -1659,10 +1664,10 @@ function makeCloudClock(client: DatabaseClient, userId: string): Promise<HLCCloc
 //
 // The seed reads the first caller's user's records only, the same bound again:
 // the clock is one per container, and every user's rows are stamped by it.
-async function seedCloudClock(client: DatabaseClient, userId: string): Promise<HLCClock> {
+async function seedCloudClock(client: DatabaseClient, libraryId: LibraryId): Promise<HLCClock> {
   let highest: string | undefined;
   for (const table of [RECORD_WATERMARKS_TABLE, LABEL_WATERMARKS_TABLE]) {
-    const seedQuery = ownerScopedCompiler(userId)
+    const seedQuery = ownerScopedCompiler(libraryId)
       .selectFrom(table)
       .select("updated_at")
       .where("node_id", "like", "cloud-%")
@@ -1727,13 +1732,13 @@ export function parseAppPath(rawPath: string): { appId: string; subPath: string 
 }
 
 /**
- * Who a request acts for: the app that signed it and the user behind it. The
- * user is the ID token's `sub` on both branches. Every key a request builds or
- * names carries this user's segment.
+ * What a request reaches files as: the app of its channel, and the library that
+ * the admission opened. Every key a request builds or names carries the
+ * library's segment.
  */
 export interface BrokerSubject {
   readonly appId: string;
-  readonly userId: string;
+  readonly libraryId: LibraryId;
 }
 
 // Authorize an object-storage key against the caller's grants. Keys live in
@@ -1770,7 +1775,7 @@ export function parseObjectKey(
       /^common-data\/([A-Za-z0-9_-]+)\/([a-z0-9_-]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/,
     );
     if (!m) return { ok: false, status: 400, message: "Invalid common-data key" };
-    if (m[1] !== subject.userId)
+    if (m[1] !== subject.libraryId)
       return { ok: false, status: 403, message: "Forbidden (another user's key)" };
     const category = m[2]!;
     const allowed =
@@ -1792,7 +1797,7 @@ export function parseObjectKey(
     if (segments[1] !== subject.appId) {
       return { ok: false, status: 403, message: "Forbidden (cross-app syncable key)" };
     }
-    if (segments[2] !== subject.userId) {
+    if (segments[2] !== subject.libraryId) {
       return { ok: false, status: 403, message: "Forbidden (another user's key)" };
     }
     return { ok: true };
@@ -2138,7 +2143,7 @@ export async function signCommonDataCloudFrontUrl(
   // (3) Redundant user and category re-checks. parseObjectKey already did
   // both for the common-data/ branch, but this is the load-bearing defense line, so
   // assert them explicitly here rather than trusting the call above.
-  if (userIdFromObjectKey(key) !== subject.userId) {
+  if (userIdFromObjectKey(key) !== subject.libraryId) {
     return { ok: false, status: 403, message: "Forbidden (another user's key)" };
   }
   const category = categoryFromCommonDataObjectKey(key);
@@ -3107,7 +3112,7 @@ export async function handleS3Availability(
    * whose key it describes, so each record is written through its own user's
    * adapter.
    */
-  dbFor: (userId: string) => Promise<DatabaseAdapter>,
+  dbFor: (libraryId: LibraryId) => Promise<DatabaseAdapter>,
   // For the inventory reconcile; STA-80 connects it.
   storage?: ObjectStorageAdapter,
   /**
@@ -3165,12 +3170,12 @@ export async function handleS3Availability(
         continue;
       }
       // A key outside both namespaces describes nobody's data.
-      const userId = userIdFromObjectKey(objectStorageKey);
-      if (userId === null) {
+      const libraryId = libraryOfStoredKey(objectStorageKey);
+      if (libraryId === null) {
         skipped += 1;
         continue;
       }
-      const db = await dbFor(userId);
+      const db = await dbFor(libraryId);
 
       const expiry = record.glacierEventData?.restoreEventData?.lifecycleRestorationExpiryTime;
       const observation = observationFor({
@@ -3772,12 +3777,12 @@ async function handleEvent(
     // One adapter per user the batch names: an availability row belongs to
     // the user whose key it describes.
     const dbs = new Map<string, Promise<AuroraDsqlDatabaseAdapter>>();
-    const dbFor = (userId: string): Promise<DatabaseAdapter> => {
-      let db = dbs.get(userId);
+    const dbFor = (libraryId: LibraryId): Promise<DatabaseAdapter> => {
+      let db = dbs.get(libraryId);
       if (!db) {
-        const adapter = makeAdapters(DRIVE_APP_ID, creds, userId).db;
+        const adapter = makeAdapters(DRIVE_APP_ID, creds, libraryId).db;
         db = adapter.init().then(() => adapter);
-        dbs.set(userId, db);
+        dbs.set(libraryId, db);
       }
       return db;
     };
@@ -4052,7 +4057,7 @@ async function handleEvent(
             return { status: 400, message: "Body is not valid JSON" };
           }
           const result = await attestMobileKey(userTokenHeader!, parsedBody, {
-            loadIdentities: () => loadMobileIdentities(accountId, claims.sub),
+            loadIdentities: () => loadMobileIdentities(accountId),
             revoked: async () => revokedSerialsOverride ?? (await revokedSerials()),
           });
           if (!result.ok) return result.refusal;
@@ -4461,7 +4466,7 @@ async function handleEvent(
       if (!serverForUser) {
         return clientErr("Only the app's own server, for its signed-in user, reaches jobs", 403);
       }
-      const answer = await handleJobRoute(jobRoute, appId, scope.personId, {
+      const answer = await handleJobRoute(jobRoute, scope, {
         db: () => platformClient(accountId, toClose),
         gatewayHost: event.requestContext.domainName ?? "",
         startManualRun,
@@ -4496,9 +4501,7 @@ async function handleEvent(
       } catch {
         return clientErr("Body is not valid JSON", 400);
       }
-      const result = await registerBrowserKey(platform, {
-        userId: scope.personId,
-        appId,
+      const result = await registerBrowserKey(platform, scope, {
         body: parsedBody,
         nowMs: Date.now(),
       });
@@ -4514,12 +4517,8 @@ async function handleEvent(
       const answer = await handleVaultRoute(
         vaultRoute,
         serverForUser ? "user" : jobRun ? "job" : "other",
-        {
-          ssm: getSsmClient(),
-          stackPrefix: process.env.STACK_PREFIX ?? "starkeep",
-          appId,
-          userId: scope.personId,
-        },
+        scope,
+        { ssm: getSsmClient(), stackPrefix: process.env.STACK_PREFIX ?? "starkeep" },
         bodyBytes,
       );
       if (answer.status === 204) return { statusCode: 204, body: "" };
@@ -4530,8 +4529,8 @@ async function handleEvent(
       };
     }
 
-    const subject: BrokerSubject = { appId, userId: scope.libraryId };
-    const creds = await getAppCreds(appId, accountId, subject.userId);
+    const subject: BrokerSubject = { appId, libraryId: scope.libraryId };
+    const creds = await getAppCreds(appId, accountId, subject.libraryId);
 
     // Every database read and write below is this user's alone: the adapter,
     // the app-syncable source and the byte watermark all compile through a
@@ -4539,7 +4538,7 @@ async function handleEvent(
     const { db, storage, clientFactory, auroraEndpoint, region } = makeAdapters(
       appId,
       creds,
-      subject.userId,
+      subject.libraryId,
     );
     // Storage as Starkeep Drive, for the platform's own acts on common-data blobs —
     // archiving. Built only when an event needs it, and reused within the
@@ -4548,7 +4547,7 @@ async function handleEvent(
     const platformStorage = (): Promise<ObjectStorageAdapter> =>
       appId === DRIVE_APP_ID
         ? Promise.resolve(storage)
-        : (platformStoragePromise ??= getAppCreds(DRIVE_APP_ID, accountId, subject.userId).then(
+        : (platformStoragePromise ??= getAppCreds(DRIVE_APP_ID, accountId, subject.libraryId).then(
             makeStorage,
           ));
 
@@ -4588,12 +4587,12 @@ async function handleEvent(
     // A browser key likewise acts with its own app's grants on either channel.
     const keyAppId = keyHolder ? scope.appId : null;
     const grants: AccessGrants = await loadAccessGrants(grantClient, scope.appId);
-    const clock: HLCClock = await makeCloudClock(grantClient, subject.userId);
+    const clock: HLCClock = await makeCloudClock(grantClient, subject.libraryId);
     // A successful write through `/data/*` or `/app-data/*` sends one rows
     // notice for its channel, on every branch, a scheduled job's run on the
     // delegated branch included. `handler` settles it by the answer.
     const writeChannel = writeNoticeChannel(method, subPath, appId);
-    if (writeChannel) notices.expectWrite(subject.userId, writeChannel, () => clock.now());
+    if (writeChannel) notices.expectWrite(subject.libraryId, writeChannel, () => clock.now());
 
     // The deployment's settings, read by the request that needs them through
     // the minute-long parameter cache above, so a change made in admin-web
@@ -4637,7 +4636,7 @@ async function handleEvent(
           clientFactory,
           auroraEndpoint,
           region,
-          subject.userId,
+          subject.libraryId,
         );
         toClose.push(() => appSyncableSource!.client.end());
       }
@@ -4661,7 +4660,7 @@ async function handleEvent(
         applier: source.applier,
         fileStorage: storage,
         clock,
-        userId: () => subject.userId,
+        userId: () => subject.libraryId,
       });
       appSpecificView = factory({ subjectType: "app", subjectId: appId });
       return appSpecificView;
@@ -5138,7 +5137,7 @@ async function handleEvent(
     // install (for Drive, the admin-web switch); listing and deleting do not,
     // so an app that lost it can still be cleaned up after.
     if (subPath === "/data/public-shares" || subPath.startsWith("/data/public-shares/")) {
-      const owner = { appId, userId: subject.userId };
+      const owner = { appId, userId: subject.libraryId };
       const shareId = subPath.slice("/data/public-shares/".length) || null;
       if (shareId !== null && !/^[0-9a-f-]{36}$/.test(shareId)) {
         return clientErr("Not found", 404);
@@ -5236,7 +5235,7 @@ async function handleEvent(
         const expiry = expiresAtFor(body.lifetime ?? DEFAULT_PUBLIC_SHARE_LIFETIME, nowMs);
         if (!expiry.ok) return clientErr("lifetime must be one of 1d, 7d, 30d, 1y, never", 400);
         const share = newShare({
-          ownerUserId: subject.userId,
+          ownerUserId: subject.libraryId,
           appId,
           source,
           serves,
@@ -5407,7 +5406,7 @@ async function handleEvent(
       if (isStandInWrite || originalFidelity.fidelity !== null) await readLibrarySettings();
 
       const contentHash = body.contentHash;
-      const objectStorageKey = dataRecordObjectKey(subject.userId, body.type, contentHash);
+      const objectStorageKey = dataRecordObjectKey(subject.libraryId, body.type, contentHash);
       const sizeBytes = body.sizeBytes;
       const exists = await storage.has(objectStorageKey);
       if (!exists) {
@@ -5659,7 +5658,7 @@ async function handleEvent(
       if (fileBuffer.length === 0) return clientErr("Request body must not be empty", 400);
       if (fileBuffer.length > 20_000_000) return clientErr("File too large (20 MB limit)", 413);
       const hex = createHash("sha256").update(fileBuffer).digest("hex");
-      const key = dataRecordObjectKey(subject.userId, typeId, hex);
+      const key = dataRecordObjectKey(subject.libraryId, typeId, hex);
       // Same refusal as the presign path. Both are blob-write entry points, and
       // guarding only the one the sync engine happens to use would leave the
       // constraint enforceable by convention rather than by the server.
@@ -5729,7 +5728,7 @@ async function handleEvent(
       if (!key && body.type && body.contentHash) {
         if (!isSha256Hex(body.contentHash))
           return refuseUpload("contentHash must be a lowercase hex SHA-256", 400);
-        key = dataRecordObjectKey(subject.userId, body.type, body.contentHash);
+        key = dataRecordObjectKey(subject.libraryId, body.type, body.contentHash);
       }
       if (!key) return refuseUpload("key, or type and contentHash, is required", 400);
       const check = parseObjectKey(subject, key, grants, "write");
@@ -5938,9 +5937,9 @@ async function handleEvent(
           appId,
           caller:
             keyHolder === "phone"
-              ? { mobile: scope.appId, user: subject.userId }
+              ? { mobile: scope.appId, user: scope.personId }
               : signedInDevice
-                ? { device: subject.userId }
+                ? { device: scope.personId }
                 : { app: appId },
           items: items.length,
           answered: counts,
@@ -6845,7 +6844,7 @@ async function handleEvent(
           if (!body.contentHash || !isSha256Hex(body.contentHash)) {
             return clientErr("contentHash (a lowercase hex SHA-256 of the bytes) is required", 400);
           }
-          const key = appSyncableObjectKey(appId, subject.userId, body.subKey);
+          const key = appSyncableObjectKey(appId, subject.libraryId, body.subKey);
           const checksumSha256 = sha256HexToBase64(body.contentHash);
           const url = await storage.getSignedPutUrl!(key, {
             expiresIn: clampPresignExpiresIn(3600),
@@ -6940,7 +6939,7 @@ async function handleEvent(
             const stat = await view.statFile(subKey);
             if (!stat) continue;
             urls[subKey] = await storage.getSignedUrl(
-              appSyncableObjectKey(appId, subject.userId, subKey),
+              appSyncableObjectKey(appId, subject.libraryId, subKey),
               {
                 expiresIn,
               },
@@ -6988,7 +6987,7 @@ async function handleEvent(
             if (!stat) return clientErr("File not found", 404);
             const requested = parseInt(query["expiresIn"] ?? "3600", 10);
             const expiresIn = clampPresignExpiresIn(Number.isFinite(requested) ? requested : 3600);
-            const objectKey = appSyncableObjectKey(appId, subject.userId, subKey);
+            const objectKey = appSyncableObjectKey(appId, subject.libraryId, subKey);
             const url = await storage.getSignedUrl(objectKey, { expiresIn });
             return ok({ url, expiresIn });
           }
@@ -7027,7 +7026,7 @@ async function handleEvent(
         if (err instanceof SyntaxError) return clientErr("Body is not valid JSON", 400);
         throw err;
       }
-      const keyRefusal = exchangeKeyRefusal(body, subject.userId);
+      const keyRefusal = exchangeKeyRefusal(body, subject.libraryId);
       if (keyRefusal) return clientErr(keyRefusal, 403);
 
       // A mobile app's exchange on Drive's channel sees only its app's
@@ -7049,7 +7048,7 @@ async function handleEvent(
             declaredKeys: await loadDeclaredLabelKeys(grantClient, keyAppId),
           },
           async (ids) => {
-            const q = ownerScopedCompiler(subject.userId)
+            const q = ownerScopedCompiler(subject.libraryId)
               .selectFrom(CLOUD_TABLES.records)
               .select(["id", "type"])
               .where("id", "in", ids)
@@ -7065,7 +7064,7 @@ async function handleEvent(
         const scoped = new AuroraDsqlDatabaseAdapter(
           { hostname: auroraEndpoint, region },
           clientFactory,
-          subject.userId,
+          subject.libraryId,
           [...grants.readableTypes],
         );
         await scoped.init();
@@ -7131,7 +7130,7 @@ async function handleEvent(
           onApplied: async ({ records, labels }) => {
             // The rows this exchange applied, for Drive's rows notice.
             for (const row of [...records, ...labels]) {
-              notices.rowApplied(subject.userId, DRIVE_APP_ID, row.updatedAt);
+              notices.rowApplied(subject.libraryId, DRIVE_APP_ID, row.updatedAt);
             }
             const stamped = await stampUnstampedOriginals(
               db,
@@ -7168,14 +7167,14 @@ async function handleEvent(
             // applier itself counts the rows that changed for the app's
             // rows notice.
             applier: countingApplier(source.applier, (entry) =>
-              notices.rowApplied(subject.userId, appId, entry.timestamp),
+              notices.rowApplied(subject.libraryId, appId, entry.timestamp),
             ),
           },
           objectStorage: storage,
           syncCommonRecords: false,
           // In this app's own table, under this app's role, over the same
           // connection the applier uses.
-          byteCoverage: createDsqlByteCoverageStore(source.client, appId, subject.userId),
+          byteCoverage: createDsqlByteCoverageStore(source.client, appId, subject.libraryId),
           onWalk,
         });
       }
@@ -7191,11 +7190,11 @@ async function handleEvent(
           appId,
           caller:
             keyHolder === "phone"
-              ? { mobile: scope.appId, user: subject.userId }
+              ? { mobile: scope.appId, user: scope.personId }
               : keyHolder === "browser"
-                ? { browser: scope.appId, user: subject.userId }
+                ? { browser: scope.appId, user: scope.personId }
                 : signedInDevice
-                  ? { device: subject.userId }
+                  ? { device: scope.personId }
                   : { app: appId },
           in: {
             records: body.records?.length ?? 0,
@@ -7578,7 +7577,7 @@ async function buildAppSyncableSource(
   clientFactory: DatabaseClientFactory,
   hostname: string,
   region: string,
-  userId: string,
+  libraryId: LibraryId,
 ): Promise<{
   namespaces: DsqlAppSyncableNamespaceStore;
   applier: DsqlAppSyncableApplier;
@@ -7587,7 +7586,7 @@ async function buildAppSyncableSource(
   const client = await clientFactory.createClient({ hostname, region });
   const namespaces = new DsqlAppSyncableNamespaceStore(client);
   await namespaces.load();
-  const applier = new DsqlAppSyncableApplier(client, namespaces, userId);
+  const applier = new DsqlAppSyncableApplier(client, namespaces, libraryId);
   return { namespaces, applier, client };
 }
 

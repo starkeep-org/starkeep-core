@@ -53,6 +53,7 @@ import {
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
 import type { AppSyncableApplier, AppSyncableRowEntry } from "@starkeep/sync-engine";
+import type { LibraryId } from "./request-scope.js";
 
 /** The longest a request waits for its publishes (plan decision "Publisher uses the IoT data-plane SDK client with a 500 ms bound"). */
 export const PUBLISH_TIMEOUT_MS = 500;
@@ -104,7 +105,8 @@ export class NoticeBatch {
     this.add(libraryId, channelId, "rows", stamp, stamp.nodeId);
   }
 
-  private write: { libraryId: string; channelId: string; stamp: () => HLCTimestamp } | null = null;
+  private write: { libraryId: LibraryId; channelId: string; stamp: () => HLCTimestamp } | null =
+    null;
 
   /**
    * Notes that the request may write on `channelId` of `libraryId`. The
@@ -112,7 +114,7 @@ export class NoticeBatch {
    * refused write sends none. `stamp` gives the cloud clock's stamp after the
    * write.
    */
-  expectWrite(libraryId: string, channelId: string, stamp: () => HLCTimestamp): void {
+  expectWrite(libraryId: LibraryId, channelId: string, stamp: () => HLCTimestamp): void {
     this.write = { libraryId, channelId, stamp };
   }
 
