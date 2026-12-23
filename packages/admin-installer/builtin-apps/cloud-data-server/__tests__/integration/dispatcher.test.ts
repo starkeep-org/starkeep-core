@@ -422,6 +422,52 @@ describe("a tick", () => {
     expect((await findEnrollment(client, id))!.attention).toBeNull();
   });
 
+  it.each<[string, () => Promise<void>, UserCheck]>([
+    ["the app", () => allowOnly("user-a", "photos"), { ok: true, commonData: true }],
+    ["common data", async () => {}, { ok: true, commonData: false }],
+  ])(
+    "starts no job of a member who lost %s when the database fails after the decision",
+    async (_lost, lose, check) => {
+      await enroll();
+      await lose();
+      userCheck = check;
+      const failing: DatabaseClient = {
+        ...client,
+        query: async (text, values) => {
+          if (values?.includes("stopped")) throw new Error("connection lost");
+          return client.query(text, values);
+        },
+      };
+      await dispatch({}, deps({ db: async () => failing }));
+      expect(invokes).toEqual([]);
+
+      // The next firing decides again, and stops the job.
+      const next = await dispatch({}, deps({ now: () => NOW + 86_400_000 }));
+      expect(next.map((r) => r.outcome)).toEqual(["stopped"]);
+      expect(invokes).toEqual([]);
+    },
+  );
+
+  it("finishes one member's run when the database fails another member's", async () => {
+    await enroll({ user_id: "user-a", next_due_at_ms: NOW - 2000 });
+    const other = await enroll({ user_id: "user-b", next_due_at_ms: NOW - 1000 });
+    let claims = 0;
+    const failing: DatabaseClient = {
+      ...client,
+      query: async (text, values) => {
+        if (text.includes('set "lease_id"') && ++claims === 1) throw new Error("connection lost");
+        return client.query(text, values);
+      },
+    };
+    await expect(dispatch({}, deps({ db: async () => failing }))).rejects.toThrow(
+      "connection lost",
+    );
+    expect(await findEnrollment(client, other)).toMatchObject({
+      last_status: "ok",
+      lease_id: null,
+    });
+  });
+
   it("stops with needs-consent when the app drops the job or widens its mode", async () => {
     const dropped = await enroll();
     await install([]);
