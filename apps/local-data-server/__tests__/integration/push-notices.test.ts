@@ -7,7 +7,7 @@
  * shows up in the cloud's exchange log at once.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
+import { NOTICE_TIMING, SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
 import {
   startFakeCloud,
   startFakeNoticeBroker,
@@ -28,8 +28,17 @@ const KEY = "integration-ticket-key";
 const PREFIX = "sktest";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+interface Computer {
+  server: LocalDataServer;
+  app: InstalledApp;
+}
+
 /** A local data server on `cloud`, with notices through `broker` when given. */
-async function computer(cloud: FakeCloud, broker: FakeNoticeBroker | null, nodeId?: string) {
+async function computer(
+  cloud: FakeCloud,
+  broker: FakeNoticeBroker | null,
+  nodeId?: string,
+): Promise<Computer> {
   const server = await startLocalDataServer({
     config: {
       apiGatewayUrl: cloud.url,
@@ -54,16 +63,89 @@ async function recordIds(app: InstalledApp): Promise<string[]> {
 const driveExchanges = (cloud: FakeCloud) =>
   cloud.exchangeLog.filter((e) => e.appId === "starkeep-drive");
 
-async function updateRequired(app: InstalledApp): Promise<string | null> {
-  const res = await app.fetch("/sync/status");
-  return ((await res.json()) as { updateRequired: string | null }).updateRequired;
+interface SyncStatus {
+  updateRequired: string | null;
+  /** The channels the computer's open notice connection covers. */
+  noticeChannels: string[];
+  perApp: Array<{ appId: string; lastExchangeAt: string | null }>;
+}
+
+async function syncStatus(app: InstalledApp): Promise<SyncStatus> {
+  return (await (await app.fetch("/sync/status")).json()) as SyncStatus;
+}
+
+const CHANNELS = ["starkeep-drive", "testapp"];
+
+/**
+ * Waits until a computer's notice connection covers both channels and the
+ * catch-up of that connection has run, so only a notice, a renewal or a
+ * channel's own timer starts a later exchange.
+ *
+ * An open connection alone says too little. The random start-up delay can end
+ * before the app's install. That connection covers Drive's channel only, and
+ * the computer renews it two seconds later for the app's channel, with one
+ * more catch-up three seconds after that.
+ */
+async function noticesSettled({ app }: Computer): Promise<void> {
+  // The catch-up runs a fixed time after the connection covers its channels,
+  // so it ends later than that time after the last look that found one
+  // uncovered. A timer's exchange from before the coverage ends earlier.
+  let lastUncovered = Date.now();
+  await eventually(
+    async () => {
+      const asked = Date.now();
+      const covered = (await syncStatus(app)).noticeChannels.sort();
+      if (covered.length < CHANNELS.length) lastUncovered = asked;
+      expect(covered).toEqual(CHANNELS);
+    },
+    { timeoutMs: 30_000 },
+  );
+  await eventually(async () => {
+    const { perApp } = await syncStatus(app);
+    for (const channel of CHANNELS) {
+      const last = perApp.find((e) => e.appId === channel)?.lastExchangeAt;
+      expect(Date.parse(last ?? "")).toBeGreaterThanOrEqual(
+        lastUncovered + NOTICE_TIMING.catchUpAfterSubackMs,
+      );
+    }
+  });
+}
+
+/** The product's window for the first reconnect after a drop. Each failure since doubles it. */
+const FIRST_RECONNECT_WINDOW_MS = 30_000;
+
+/**
+ * Waits until a computer's notice connection covers both channels again, and
+ * fails once the computer's current reconnect window has passed, with ten
+ * seconds for a slow runner. The computer draws each wait at random from a
+ * window that doubles with each failure, and its log tells the failures. So a
+ * computer that the broker refused once has sixty seconds, not thirty.
+ */
+async function reconnectsInItsWindow({ server, app }: Computer): Promise<void> {
+  let failures = 0;
+  let deadline = 0;
+  for (;;) {
+    const { noticeChannels } = await syncStatus(app);
+    if (noticeChannels.length === CHANNELS.length) return;
+    const logged =
+      server.logs().match(/\[notices\] the notice connection (closed|could not open)/g)?.length ??
+      0;
+    if (logged !== failures) {
+      failures = logged;
+      deadline = Date.now() + FIRST_RECONNECT_WINDOW_MS * 2 ** (failures - 1) + 10_000;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`no notice connection in the window after ${failures} failure(s)`);
+    }
+    await sleep(500);
+  }
 }
 
 describe("two computers with change notices", () => {
   let cloud: FakeCloud;
   let broker: FakeNoticeBroker;
-  let first: { server: LocalDataServer; app: InstalledApp };
-  let second: { server: LocalDataServer; app: InstalledApp };
+  let first: Computer;
+  let second: Computer;
 
   beforeAll(async () => {
     broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
@@ -71,11 +153,9 @@ describe("two computers with change notices", () => {
     // Sixty-second tickets renew about every thirty seconds.
     cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 60 });
     first = await computer(cloud, broker);
+    await noticesSettled(first);
     second = await computer(cloud, broker);
-    // Each computer connects within ten seconds of start-up and runs its
-    // catch-up three seconds after SUBACK.
-    await eventually(() => expect(broker.connectedCount()).toBe(2), { timeoutMs: 30_000 });
-    await sleep(3_500);
+    await noticesSettled(second);
   }, 90_000);
 
   afterAll(async () => {
@@ -88,10 +168,7 @@ describe("two computers with change notices", () => {
   it("asks for a ticket naming the channels each computer syncs, and reports them covered", async () => {
     expect(cloud.ticketRequests.length).toBeGreaterThanOrEqual(2);
     for (const channels of cloud.ticketRequests) expect(channels).toContain("starkeep-drive");
-    const status = (await (await first.app.fetch("/sync/status")).json()) as {
-      noticeChannels: string[];
-    };
-    expect(status.noticeChannels.sort()).toEqual(["starkeep-drive", "testapp"]);
+    expect((await syncStatus(first.app)).noticeChannels.sort()).toEqual(CHANNELS);
   });
 
   it("makes no timed exchange while the notice connection holds (SYNC-401)", async () => {
@@ -161,19 +238,19 @@ describe("two computers with change notices", () => {
     } finally {
       broker.setRefuseConnects(false);
     }
-    // The computers reconnect within the first reconnect's thirty seconds.
-    await eventually(() => expect(broker.connectedCount()).toBe(2), {
-      timeoutMs: 40_000,
-      intervalMs: 500,
-    });
-  }, 60_000);
+    // Each computer by itself: one computer's renewal holds two connections
+    // for a moment, so a count of two can hide a computer without one.
+    await Promise.all([reconnectsInItsWindow(first), reconnectsInItsWindow(second)]);
+    expect(broker.connectedCount()).toBeGreaterThanOrEqual(2);
+    // Room for a computer that the broker refused twice: a window of 120 seconds.
+  }, 150_000);
 });
 
 describe("a computer and a notice of its own change (R3)", () => {
   const NODE = "own-node";
   let cloud: FakeCloud;
   let broker: FakeNoticeBroker;
-  let only: { server: LocalDataServer; app: InstalledApp };
+  let only: Computer;
 
   beforeAll(async () => {
     broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
@@ -181,8 +258,7 @@ describe("a computer and a notice of its own change (R3)", () => {
     // Fifteen-minute tickets, so no renewal's catch-up lands in the test.
     cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 900 });
     only = await computer(cloud, broker, NODE);
-    await eventually(() => expect(broker.connectedCount()).toBe(1), { timeoutMs: 30_000 });
-    await sleep(3_500);
+    await noticesSettled(only);
   }, 90_000);
 
   afterAll(async () => {
@@ -206,7 +282,7 @@ describe("a computer and a notice of its own change (R3)", () => {
 describe("a computer whose notice connection holds on fifteen-minute tickets", () => {
   let cloud: FakeCloud;
   let broker: FakeNoticeBroker;
-  let only: { server: LocalDataServer; app: InstalledApp };
+  let only: Computer;
 
   beforeAll(async () => {
     broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
@@ -215,8 +291,7 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     // channel's own timer starts an exchange.
     cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 900 });
     only = await computer(cloud, broker);
-    await eventually(() => expect(broker.connectedCount()).toBe(1), { timeoutMs: 30_000 });
-    await sleep(3_500);
+    await noticesSettled(only);
   }, 90_000);
 
   afterAll(async () => {
@@ -287,9 +362,12 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION - 1;
     try {
       await cloud.publishNotice("starkeep-drive", "rows", "another-node");
-      await eventually(async () => expect(await updateRequired(only.app)).toBe("cloud"), {
-        timeoutMs: 10_000,
-      });
+      await eventually(
+        async () => expect((await syncStatus(only.app)).updateRequired).toBe("cloud"),
+        {
+          timeoutMs: 10_000,
+        },
+      );
     } finally {
       cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION;
     }
@@ -300,7 +378,7 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
       timeoutMs: 75_000,
       intervalMs: 500,
     });
-    expect(await updateRequired(only.app)).toBeNull();
+    expect((await syncStatus(only.app)).updateRequired).toBeNull();
     // Open again, the covered channel waits for notices instead of its timer.
     await sleep(1_500);
     cloud.clearExchangeLog();
@@ -316,7 +394,7 @@ describe.each([
 ] as const)("a computer with %s", (_label, situation) => {
   let cloud: FakeCloud;
   let broker: FakeNoticeBroker | null = null;
-  let only: { server: LocalDataServer; app: InstalledApp };
+  let only: Computer;
 
   beforeAll(async () => {
     cloud = await startFakeCloud();
