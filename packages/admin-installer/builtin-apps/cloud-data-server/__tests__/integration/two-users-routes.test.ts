@@ -383,6 +383,84 @@ describe("two users through the broker", () => {
   });
 });
 
+describe("a file of a type no app recognizes", () => {
+  type SyncedRecord = Record<string, unknown> & {
+    id: string;
+    updatedAt: HLCTimestamp;
+    deletedAt: HLCTimestamp | null;
+    version: number;
+  };
+
+  async function aWritesAnUnknownFile(): Promise<string> {
+    const res = await call(A, "POST", "/data/records", {
+      type: "other/other",
+      contentType: "application/octet-stream",
+      contentHash: HASH,
+      sizeBytes: 3,
+      fileName: "notes.xyz",
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    return (res.body["record"] as { id: string }).id;
+  }
+
+  const ids = async (deleted: "exclude" | "only") => {
+    const event = { ...as(A, "GET", "/data/records"), queryStringParameters: { deleted } };
+    const res = await handler(event, context);
+    expect(res.statusCode, res.body).toBe(200);
+    return (JSON.parse(res.body!) as { records: Array<{ id: string }> }).records.map((r) => r.id);
+  };
+
+  /** What a computer that holds nothing yet pulls for this record. */
+  async function pulled(id: string): Promise<SyncedRecord> {
+    const res = await callAsDevice(A, "POST", "/sync/exchange", { watermarks: {} });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const record = (res.body["records"] as SyncedRecord[]).find((r) => r.id === id);
+    expect(record).toBeDefined();
+    return record!;
+  }
+
+  it("goes to the Trash and back in the cloud, and a computer pulls both changes", async () => {
+    const id = await aWritesAnUnknownFile();
+
+    const deleted = await call(A, "DELETE", `/data/records/${id}`);
+    expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+    expect(await ids("exclude")).toEqual([]);
+    expect(await ids("only")).toEqual([id]);
+    expect((await pulled(id)).deletedAt).not.toBeNull();
+
+    const restored = await call(A, "POST", `/data/records/${id}/restore`);
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    expect(await ids("exclude")).toEqual([id]);
+    expect(await ids("only")).toEqual([]);
+    expect((await pulled(id)).deletedAt).toBeNull();
+  });
+
+  it("leaves the cloud's library when a computer's delete syncs, and returns when its restore does", async () => {
+    const id = await aWritesAnUnknownFile();
+    const live = await pulled(id);
+    const push = async (record: SyncedRecord) => {
+      const res = await callAsDevice(A, "POST", "/sync/exchange", {
+        watermarks: {},
+        records: [record],
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    };
+    const at = (counter: number): HLCTimestamp => ({
+      wallTime: live.updatedAt.wallTime + 1,
+      counter,
+      nodeId: "computer-a",
+    });
+
+    await push({ ...live, updatedAt: at(0), deletedAt: at(0), version: live.version + 1 });
+    expect(await ids("exclude")).toEqual([]);
+    expect(await ids("only")).toEqual([id]);
+
+    await push({ ...live, updatedAt: at(1), deletedAt: null, version: live.version + 2 });
+    expect(await ids("exclude")).toEqual([id]);
+    expect(await ids("only")).toEqual([]);
+  });
+});
+
 describe("a mobile app through the broker", () => {
   const PHOTOS = "photos";
 

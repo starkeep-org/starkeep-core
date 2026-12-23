@@ -389,6 +389,40 @@ describe("common records across the wire", () => {
     },
   );
 
+  it(
+    "a delete and a restore of a file of a type no app recognizes reach the cloud and the other computer",
+    { timeout: 60_000 },
+    async () => {
+      const { record } = await createGenericRecord(driveA, {
+        type: "other/other",
+        contentType: "application/octet-stream",
+        bytes: "deleted-unknown-type",
+        fileName: "deleted.xyz",
+      });
+      const ids = async (app: InstalledApp, path: string) => {
+        const res = await app.fetch(path);
+        expect(res.status).toBe(200);
+        return ((await res.json()) as { records: Array<{ id: string }> }).records.map((r) => r.id);
+      };
+      await converge();
+      expect(await ids(driveB, "/data/records?limit=1000")).toContain(record.id);
+
+      const deleted = await driveA.fetch(`/data/records/${record.id}`, { method: "DELETE" });
+      expect(deleted.status, await deleted.clone().text()).toBe(200);
+      await converge();
+      expect(await ids(driveA, "/cloud/data/records?limit=1000")).not.toContain(record.id);
+      expect(await ids(driveB, "/data/records?limit=1000")).not.toContain(record.id);
+      expect(await ids(driveB, "/data/records?limit=1000&deleted=only")).toContain(record.id);
+
+      const restored = await driveB.fetch(`/data/records/${record.id}/restore`, { method: "POST" });
+      expect(restored.status, await restored.clone().text()).toBe(200);
+      await converge();
+      expect(await ids(driveB, "/cloud/data/records?limit=1000")).toContain(record.id);
+      expect(await ids(driveA, "/data/records?limit=1000")).toContain(record.id);
+      expect(await fetchBytes(driveA, record.id)).toBe("deleted-unknown-type");
+    },
+  );
+
   // STA-192: the watcher skips the 6 GB video, which exceeds the 3 GiB watch limit,
   // so the video never joins the library and this test never reaches upload.
   it.fails(
