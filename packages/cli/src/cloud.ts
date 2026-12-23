@@ -28,7 +28,12 @@ import {
   type SlotOperation,
 } from "@starkeep/operator/operation-runs";
 import { runLogPath, runStatus } from "@starkeep/operator/runs";
-import { listCloudApps, installerPool, type CloudApp } from "@starkeep/operator/cloud-registry";
+import {
+  hasUnfinishedCloudSteps,
+  listCloudApps,
+  installerPool,
+  type CloudApp,
+} from "@starkeep/operator/cloud-registry";
 import { CliError, EXIT_FAILED, EXIT_NEEDS_INPUT } from "./errors";
 import type { Io } from "./io";
 import { loginAdmin } from "./commands/account";
@@ -201,6 +206,29 @@ export async function readCloudAppsAs(
   io: Io,
   options: CloudReadOptions,
 ): Promise<{ apps: CloudApp[]; admin: AdminCredentials } | null> {
+  return withCloudDatabase(io, options, async (pool, admin) => ({
+    apps: await listCloudApps(pool, readConfig() ?? {}),
+    admin,
+  }));
+}
+
+/**
+ * Whether an install or uninstall of `appId`, an app that {@link readCloudApps}
+ * does not list, started in the cloud and never finished.
+ */
+export async function cloudStepsUnfinished(io: Io, appId: string): Promise<boolean> {
+  const unfinished = await withCloudDatabase(io, { signIn: true }, (pool) =>
+    hasUnfinishedCloudSteps(pool, appId),
+  );
+  return unfinished ?? false;
+}
+
+/** Run `read` on the cloud database as the admin. Null as {@link readCloudApps} says. */
+async function withCloudDatabase<T>(
+  io: Io,
+  options: CloudReadOptions,
+  read: (pool: Awaited<ReturnType<typeof installerPool>>, admin: AdminCredentials) => Promise<T>,
+): Promise<T | null> {
   const config = readConfig() ?? {};
   const hostname = config.auroraEndpoint;
   const stackPrefix = config.stackPrefix;
@@ -221,7 +249,7 @@ export async function readCloudAppsAs(
     credentials: admin.stsCredentials,
   });
   try {
-    return { apps: await listCloudApps(pool, config), admin };
+    return await read(pool, admin);
   } finally {
     await pool.end().catch(() => {});
   }

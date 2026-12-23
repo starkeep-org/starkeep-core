@@ -6,8 +6,12 @@ import {
   PutRolePolicyCommand,
   UpdateAssumeRolePolicyCommand,
   EntityAlreadyExistsException,
+  DeleteRoleCommand,
+  DeleteRolePolicyCommand,
+  ListRolePoliciesCommand,
+  NoSuchEntityException,
 } from "@aws-sdk/client-iam";
-import { createAppRole, type CreateAppRoleInput } from "../src/iam";
+import { createAppRole, deleteAppRoleWithPolicies, type CreateAppRoleInput } from "../src/iam";
 
 const iamMock = mockClient(IAMClient);
 
@@ -151,5 +155,35 @@ describe("inline policies", () => {
       Action: "sts:TagSession",
       Condition: { "ForAllValues:StringEquals": { "aws:TagKeys": ["starkeep:userId"] } },
     });
+  });
+});
+
+describe("deleteAppRoleWithPolicies", () => {
+  const remove = () => deleteAppRoleWithPolicies("starkeep", "photos", input().managerCreds);
+
+  it("removes the role's inline policies, then the role", async () => {
+    iamMock.on(ListRolePoliciesCommand).resolves({ PolicyNames: ["runtime"] });
+    await remove();
+    const RoleName = "starkeep-app-photos-role";
+    expect(iamMock.commandCalls(DeleteRolePolicyCommand)[0]!.args[0].input).toEqual({
+      RoleName,
+      PolicyName: "runtime",
+    });
+    expect(iamMock.commandCalls(DeleteRoleCommand)[0]!.args[0].input).toEqual({ RoleName });
+  });
+
+  // APP-LIFE-506, STA-487
+  it("counts a role that a failed install never made as removed", async () => {
+    iamMock
+      .on(ListRolePoliciesCommand)
+      .rejects(new NoSuchEntityException({ message: "cannot be found", $metadata: {} }));
+    await expect(remove()).resolves.toBeUndefined();
+  });
+
+  it("passes every other refusal on", async () => {
+    iamMock
+      .on(DeleteRoleCommand)
+      .rejects(Object.assign(new Error("not authorized"), { name: "AccessDenied" }));
+    await expect(remove()).rejects.toThrow("not authorized");
   });
 });

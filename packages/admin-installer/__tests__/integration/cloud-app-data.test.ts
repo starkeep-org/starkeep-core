@@ -120,6 +120,17 @@ beforeEach(async () => {
   await initializeCloudSchema({ ...opts, migrate: { allowBreaking: true } });
 });
 
+// APP-LIFE-506, STA-487
+describe("the uninstall of an app whose first install stopped before its database setup", () => {
+  it("finishes without the app's database role, and records no kept data", async () => {
+    const fileAccess = [
+      { types: ["image/png"], access: "read" as const, metadataWrite: false, rationale: "t" },
+    ];
+    await runAppUninstallDdl(opts, "planner", "Planner", fileAccess, false);
+    expect(await countRetainedAppDataDsql(opts, "planner")).toBeNull();
+  });
+});
+
 describe("what an app's database role reaches in app_data", () => {
   beforeEach(async () => {
     await install("planner");
