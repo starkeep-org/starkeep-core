@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fileLinkHref } from "@/lib/file-link";
+import { fileLinkHref, type SyncStatus } from "@/lib/file-link";
 import {
   LinksView,
   ShareLinkDialog,
@@ -7,8 +7,6 @@ import {
   type CloudAvailability,
   type PublicLinksState,
 } from "@/PublicLinks";
-
-type SyncStatus = "local-only" | "synced" | "modified-locally" | "cloud-only";
 
 interface DriveRecord {
   id: string;
@@ -21,6 +19,7 @@ interface DriveRecord {
   mime_type?: string | null;
   object_storage_key?: string | null;
   sync_status: SyncStatus;
+  known_here: boolean;
   cloud_availability?: CloudAvailability | null;
 }
 
@@ -30,6 +29,7 @@ interface DriveTypeSummary {
 }
 
 interface CloudInfo {
+  configured: boolean;
   available: boolean;
   error?: string | null;
 }
@@ -51,10 +51,31 @@ type View = "library" | "trash" | "links";
 
 const SYNC_LABEL: Record<SyncStatus, string> = {
   "local-only": "Local only",
+  "not-in-cloud-yet": "Not in the cloud yet",
   synced: "Synced",
   "modified-locally": "Modified locally",
   "cloud-only": "Cloud only",
+  unknown: "Unknown",
 };
+
+/** The states that a finished upload, or a cloud that answers again, changes. */
+const WAITING: ReadonlySet<SyncStatus> = new Set(["local-only", "not-in-cloud-yet", "unknown"]);
+
+/** How often an open page asks the cloud again about waiting files on screen. */
+const RECHECK_MS = 30_000;
+
+/** The server's limit of files per question about their states. */
+const STATES_LIMIT = 100;
+
+/** The files whose rows are on screen now. */
+function idsOnScreen(): string[] {
+  return [...document.querySelectorAll<HTMLElement>("tr[data-record-id]")]
+    .filter((tr) => {
+      const { top, bottom } = tr.getBoundingClientRect();
+      return bottom >= 0 && top <= window.innerHeight;
+    })
+    .map((tr) => tr.dataset["recordId"]!);
+}
 
 /** The cloud's archive state, beside the sync status, when the original is not readable now. */
 const ARCHIVE_LABEL: Partial<Record<CloudAvailability, string>> = {
@@ -92,6 +113,9 @@ export function App() {
   const [links, setLinks] = useState<PublicLinksState | null>(null);
   const [sharing, setSharing] = useState<DriveRecord | null>(null);
 
+  /** Whether the list was built without the cloud's files, so a cloud that answers again changes it. */
+  const listMissedCloud = useRef(false);
+
   const loadLinks = useCallback(() => {
     fetch("/api/public-links")
       .then((r) => r.json())
@@ -128,12 +152,41 @@ export function App() {
           if (!r.ok) throw new Error(d.error ?? `${r.status}`);
           setRecords(d.records ?? []);
           setCloud(d.cloud ?? null);
+          listMissedCloud.current = d.cloud?.available === false;
         })
         .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
         .finally(() => setLoading(false));
     },
     [activeType],
   );
+
+  /** Ask the cloud again about the files on screen that wait for their upload. */
+  const recheckWaiting = useCallback(() => {
+    if (!cloud?.configured || document.visibilityState === "hidden") return;
+    const waiting = new Set(records.filter((r) => WAITING.has(r.sync_status)).map((r) => r.id));
+    const ids = idsOnScreen()
+      .filter((id) => waiting.has(id))
+      .slice(0, STATES_LIMIT);
+    if (ids.length === 0) return;
+    fetch("/api/records/states", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    })
+      .then(async (r) => {
+        if (!r.ok) return;
+        const d = (await r.json()) as { records: DriveRecord[]; cloud: CloudInfo };
+        if (d.cloud.available && listMissedCloud.current) {
+          loadRecords({ silent: true });
+          return;
+        }
+        const fresh = new Map(d.records.map((row) => [row.id, row]));
+        setRecords((rows) => rows.map((row) => fresh.get(row.id) ?? row));
+        setCloud(d.cloud);
+      })
+      // The next round asks again.
+      .catch(() => {});
+  }, [cloud, records, loadRecords]);
 
   const loadTrash = useCallback((opts?: { silent?: boolean }) => {
     if (!opts?.silent) setLoading(true);
@@ -199,6 +252,13 @@ export function App() {
   loadRecordsRef.current = loadRecords;
   loadTrashRef.current = loadTrash;
   viewRef.current = view;
+
+  const recheckRef = useRef(recheckWaiting);
+  recheckRef.current = recheckWaiting;
+  useEffect(() => {
+    const timer = setInterval(() => recheckRef.current(), RECHECK_MS);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const es = new EventSource("/api/events");
@@ -326,7 +386,7 @@ export function App() {
                 : undefined;
               const blocked = links && !links.available ? links.reason : shareBlockedReason(r);
               return (
-                <tr key={r.id}>
+                <tr key={r.id} data-record-id={r.id}>
                   <td>
                     <span className={`badge ${r.sync_status}`}>{SYNC_LABEL[r.sync_status]}</span>
                     {archive && <span className="badge archived">{archive}</span>}

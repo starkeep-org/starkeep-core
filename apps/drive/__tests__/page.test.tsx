@@ -35,6 +35,7 @@ interface Row {
   original_filename?: string | null;
   object_storage_key?: string | null;
   sync_status: string;
+  known_here?: boolean;
   cloud_availability?: string | null;
   has_stand_in?: boolean;
 }
@@ -101,6 +102,7 @@ function row(over: Partial<Row> = {}): Row {
     original_filename: "holiday.png",
     object_storage_key: "obj/abc",
     sync_status: "synced",
+    known_here: true,
     has_stand_in: true,
     ...over,
   };
@@ -171,7 +173,9 @@ describe("the records table", () => {
 
   it("leaves a cloud-only row unlinked, because its bytes are not here", async () => {
     recordsBody = {
-      records: [row({ sync_status: "cloud-only", original_filename: "remote.png" })],
+      records: [
+        row({ sync_status: "cloud-only", known_here: false, original_filename: "remote.png" }),
+      ],
       cloud: { available: true },
     };
     render(<DrivePage />);
@@ -185,7 +189,9 @@ describe("the records table", () => {
     async () => {
       // STA-180: the name is plain text with no explanation.
       recordsBody = {
-        records: [row({ sync_status: "cloud-only", original_filename: "plan.md" })],
+        records: [
+          row({ sync_status: "cloud-only", known_here: false, original_filename: "plan.md" }),
+        ],
         cloud: { available: true },
       };
       render(<DrivePage />);
@@ -364,12 +370,15 @@ describe("sharing a link", () => {
     return screen.findByRole("dialog", { name: "Share link" });
   }
 
-  it("is offered for a synced or cloud-only row, and not for a local-only one", async () => {
+  it("is offered for a synced or cloud-only row, and for no other", async () => {
     recordsBody = {
       records: [
         row({ id: "a", original_filename: "here.png", sync_status: "synced" }),
         row({ id: "b", original_filename: "away.png", sync_status: "cloud-only" }),
         row({ id: "c", original_filename: "local.png", sync_status: "local-only" }),
+        row({ id: "d", original_filename: "coming.png", sync_status: "not-in-cloud-yet" }),
+        row({ id: "e", original_filename: "unsure.png", sync_status: "unknown" }),
+        row({ id: "f", original_filename: "changed.png", sync_status: "modified-locally" }),
       ],
       cloud: { available: true },
     };
@@ -383,6 +392,15 @@ describe("sharing a link", () => {
     const local = await button(/local\.png/);
     expect(local.disabled).toBe(true);
     expect(local.title).toBe("This file is not in the cloud yet.");
+    const coming = await button(/coming\.png/);
+    expect(coming.disabled).toBe(true);
+    expect(coming.title).toBe("This file is not in the cloud yet.");
+    const changed = await button(/changed\.png/);
+    expect(changed.disabled).toBe(true);
+    expect(changed.title).toBe("This file has changes that are not in the cloud yet.");
+    const unsure = await button(/unsure\.png/);
+    expect(unsure.disabled).toBe(true);
+    expect(unsure.title).toBe("Drive does not know whether the cloud holds this file.");
   });
 
   it("shares a photo's stand-in by default, and says what a visitor sees", async () => {
@@ -645,29 +663,106 @@ describe("against Drive's own routes and a fake data server", () => {
     },
   );
 
-  it.fails(
-    "says each file's cloud state is unknown while the cloud cannot be reached (DRIVE-030)",
-    async () => {
-      // STA-178: every row shows "Local only", including files the cloud holds.
+  /** A file on this computer whose entry the cloud lists. */
+  function fileOnBothSides(name: string): void {
+    const record = fakeRecord({ id: `rec-${name}`, original_filename: name });
+    lds.local.push(record);
+    lds.bytesHere.add(record.id);
+    lds.cloudRecords.push(record);
+  }
+
+  /** The words in the Sync column of a file's row. */
+  async function syncColumn(name: string): Promise<string> {
+    const tr = await screen.findByRole("row", { name: new RegExp(name.replace(".", "\\.")) });
+    return tr.querySelector("td")!.textContent ?? "";
+  }
+
+  it("says each file's cloud state is unknown while the cloud cannot be reached (DRIVE-030)", async () => {
+    writeCloudConfig();
+    lds.cloud = "unreachable";
+    fileOnBothSides("report.pdf");
+    render(<DrivePage />);
+
+    expect(await syncColumn("report.pdf")).toBe("Unknown");
+    expect(pageText()).toMatch(/Showing local data only — cloud view unavailable: \S/);
+  });
+
+  it("never says Synced on a file whose upload has not finished, and says it once the upload has (DRIVE-077)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      writeCloudConfig();
+      lds.cloud = "signed-in";
+      fileOnBothSides("holiday.mp4");
+      fileOnBothSides("done.mp4");
+      lds.cloudFiles.set("rec-holiday.mp4", "awaiting-upload");
+      render(<DrivePage />);
+      expect(await syncColumn("holiday.mp4")).toBe("Local only");
+      expect(await syncColumn("done.mp4")).toBe("Synced");
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await syncColumn("holiday.mp4")).toBe("Local only");
+      const asked = lds.cloudRequests.at(-1)!.searchParams.get("where");
+      expect(asked).toBe(JSON.stringify({ id: { in: ["rec-holiday.mp4"] } }));
+
+      // The upload finishes. No event reaches the page, and nobody reloads it.
+      lds.cloudFiles.delete("rec-holiday.mp4");
+      await vi.advanceTimersByTimeAsync(30_000);
+      await waitFor(async () => expect(await syncColumn("holiday.mp4")).toBe("Synced"));
+
+      // Nothing waits any more, so the page leaves the cloud alone.
+      const requests = lds.cloudRequests.length;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(lds.cloudRequests).toHaveLength(requests);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says a file from another device is not in the cloud yet, and does not offer to share it (DRIVE-078)", async () => {
+    writeCloudConfig();
+    lds.cloud = "signed-in";
+    const record = fakeRecord({ id: "rec-1", original_filename: "beach.jpg" });
+    lds.local = [record];
+    lds.cloudRecords = [record];
+    lds.cloudFiles.set("rec-1", "awaiting-upload");
+    render(<DrivePage />);
+
+    expect(await syncColumn("beach.jpg")).toBe("Not in the cloud yet");
+    const share = screen.getByRole("button", { name: "Share link…" }) as HTMLButtonElement;
+    expect(share.disabled).toBe(true);
+    await waitFor(() => expect(share.title).toBe("This file is not in the cloud yet."));
+  });
+
+  it("says Unknown on a file that the cloud could not check (DRIVE-079)", async () => {
+    writeCloudConfig();
+    lds.cloud = "signed-in";
+    fileOnBothSides("report.pdf");
+    lds.cloudFiles.set("rec-report.pdf", "check-fails");
+    render(<DrivePage />);
+
+    expect(await syncColumn("report.pdf")).toBe("Unknown");
+    expect(pageText()).not.toContain("cloud view unavailable");
+  });
+
+  it("lists the cloud's files and drops the warning once the cloud answers again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
       writeCloudConfig();
       lds.cloud = "unreachable";
-      lds.local = [
-        fakeRecord({
-          id: "rec-1",
-          type: "document/pdf",
-          category: "document",
-          original_filename: "report.pdf",
-        }),
-      ];
-      lds.cloudRecords = [...lds.local];
+      fileOnBothSides("report.pdf");
+      lds.cloudRecords.push(fakeRecord({ id: "rec-away", original_filename: "away.pdf" }));
       render(<DrivePage />);
-      const tr = await screen.findByRole("row", { name: /report\.pdf/ });
+      expect(await syncColumn("report.pdf")).toBe("Unknown");
 
-      expect(pageText()).toMatch(/Showing local data only — cloud view unavailable: \S/);
-      expect(tr.textContent).not.toContain("Local only");
-      expect(tr.textContent).toMatch(/unknown/i);
-    },
-  );
+      lds.cloud = "signed-in";
+      await vi.advanceTimersByTimeAsync(30_000);
+      await waitFor(async () => expect(await syncColumn("away.pdf")).toBe("Cloud only"));
+      expect(await syncColumn("report.pdf")).toBe("Synced");
+      expect(pageText()).not.toContain("cloud view unavailable");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it.fails(
     "says why a refused restore failed, and keeps the Trash on screen (DRIVE-044)",

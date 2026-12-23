@@ -32,6 +32,7 @@ export const api = new Hono().basePath("/api");
 
 api.get("/events", (c) => events.GET(c.req.raw));
 api.get("/records", (c) => records.GET(c.req.raw));
+api.post("/records/states", (c) => records.STATES(c.req.raw));
 // The dynamic segment arrives decoded from Hono, which is what the handler
 // needs: a record id is signed and looked up as itself, so an encoded one names
 // no record.

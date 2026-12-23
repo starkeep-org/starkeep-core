@@ -26,8 +26,14 @@
 
 /** Whether a node can serve these bytes, and if not, what it would take. */
 export type RecordAvailability =
-  /** Readable now, at normal latency. */
-  | { readonly state: "instant" }
+  /**
+   * Readable now, at normal latency.
+   *
+   * `unchecked` marks an answer that rests on no check: the node looked for the
+   * file in its storage and the look failed. A read may still try. A reader
+   * that promises the file is safe must not promise it from this answer.
+   */
+  | { readonly state: "instant"; readonly unchecked?: true }
   /** A restore is in flight. `readyAt` is an ISO timestamp, or null if unknown. */
   | { readonly state: "restoring"; readonly readyAt: string | null }
   /**

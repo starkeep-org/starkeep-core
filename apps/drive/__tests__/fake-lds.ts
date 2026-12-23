@@ -10,7 +10,7 @@
  *
  * The fake answers the way `apps/local-data-server/server.ts` answers, for the
  * routes Drive calls: a page of at most 500 records in id order with a cursor,
- * the cloud proxy's refusals word for word, the restore refusal, the file-url
+ * the state of each file's bytes on either side, the cloud proxy's refusals word for word, the restore refusal, the file-url
  * refusal and the public-share forwarding. It checks no signature.
  *
  * `installDriveRegistry()` writes the one registry row Drive reads, so the
@@ -71,7 +71,7 @@ export function fakeRecord(over: Partial<FakeRecord> & { id: string }): FakeReco
     updated_at: "2026-01-01T00:00:00.000Z",
     version: 1,
     content_hash: "h",
-    object_storage_key: `obj/${over.id}`,
+    object_storage_key: `common-data/u/image/${over.id}`,
     mime_type: null,
     size_bytes: 1000,
     original_filename: `${over.id}.png`,
@@ -108,6 +108,14 @@ export class FakeLds {
   mayPublish = true;
   /** Records whose bytes are on this computer; the rest need the cloud. */
   bytesHere = new Set<string>();
+  /**
+   * What the cloud finds when it looks for a file in its storage. A file not
+   * named here is there. Only a request with `include=stand-in-urls` looks: the
+   * plain list says "instant" for every file, as the real one does.
+   */
+  cloudFiles = new Map<string, "awaiting-upload" | "check-fails" | "archived">();
+  /** Every request the data server passed on to the cloud, as path and query. */
+  cloudRequests: URL[] = [];
 
   async handle(input: string, init?: RequestInit): Promise<Response> {
     // What undici throws when nothing listens on the port.
@@ -119,8 +127,11 @@ export class FakeLds {
     if (path === "/data/records" && method === "GET") {
       const deleted = url.searchParams.get("deleted");
       return this.page(
-        this.local.filter((r) => (deleted === "only" ? r.deleted_at : !r.deleted_at)),
+        this.local.filter((r) =>
+          deleted === "include" ? true : deleted === "only" ? r.deleted_at : !r.deleted_at,
+        ),
         url,
+        (r) => ({ state: this.bytesHere.has(r.id) ? "instant" : "absent" }),
       );
     }
     if (path === "/data/types" && method === "GET") {
@@ -209,11 +220,22 @@ export class FakeLds {
         { status: 502, statusText: "Bad Gateway" },
       );
     }
+    this.cloudRequests.push(url);
     return this.cloudAnswer(cloudPath, method, url, init);
   }
 
   private cloudAnswer(path: string, method: string, url: URL, init?: RequestInit): Response {
-    if (path === "/data/records") return this.page(this.cloudRecords, url);
+    if (path === "/data/records") {
+      const looks = (url.searchParams.get("include") ?? "").split(",").includes("stand-in-urls");
+      return this.page(this.cloudRecords, url, (r) => {
+        const found = this.cloudFiles.get(r.id);
+        if (found === "archived") return { state: "archived" };
+        if (!looks || found === undefined) return { state: "instant" };
+        return found === "check-fails"
+          ? { state: "instant", unchecked: true }
+          : { state: "awaiting-upload" };
+      });
+    }
     if (path === "/data/types") return Response.json(typesOf(this.cloudRecords));
     if (path === "/data/public-shares" && method === "GET") {
       return Response.json({ publicShares: this.shares, mayPublish: this.mayPublish });
@@ -246,19 +268,28 @@ export class FakeLds {
    * `order` means id order, `limit` is clamped to {@link LDS_MAX_LIMIT}, and
    * `page_token` is the last id of the page before.
    */
-  private page(records: FakeRecord[], url: URL): Response {
-    const where = url.searchParams.get("where");
-    const type = where ? (JSON.parse(where) as { type?: string }).type : undefined;
+  private page(
+    records: FakeRecord[],
+    url: URL,
+    availability: (r: FakeRecord) => { state: string; unchecked?: true },
+  ): Response {
+    const where = JSON.parse(url.searchParams.get("where") ?? "{}") as {
+      type?: string;
+      id?: { in: string[] };
+    };
+    const { type } = where;
+    const ids = where.id ? new Set(where.id.in) : null;
     const limit = Math.min(Number(url.searchParams.get("limit") ?? "30"), LDS_MAX_LIMIT);
     const after = url.searchParams.get("page_token");
     const matching = records
       .filter((r) => type === undefined || r.type === type)
+      .filter((r) => ids === null || ids.has(r.id))
       .filter((r) => after === null || r.id > after)
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const page = matching.slice(0, limit);
     const hasMore = matching.length > limit;
     return Response.json({
-      records: page,
+      records: page.map((r) => ({ ...r, availability: availability(r) })),
       hasMore,
       nextCursor: hasMore ? page[page.length - 1]!.id : null,
     });

@@ -17,6 +17,7 @@
  */
 
 import { useState } from "react";
+import type { SyncStatus } from "@/lib/file-link";
 
 /** The fields of a library row the dialog and the Links view read. */
 export interface ShareableRecord {
@@ -24,7 +25,7 @@ export interface ShareableRecord {
   category?: string;
   size_bytes?: number | null;
   original_filename?: string | null;
-  sync_status: "local-only" | "synced" | "modified-locally" | "cloud-only";
+  sync_status: SyncStatus;
   cloud_availability?: CloudAvailability | null;
   has_stand_in?: boolean;
 }
@@ -74,6 +75,9 @@ export function shareBlockedReason(record: ShareableRecord): string | null {
   if (record.sync_status === "synced" || record.sync_status === "cloud-only") return null;
   if (record.sync_status === "modified-locally") {
     return "This file has changes that are not in the cloud yet.";
+  }
+  if (record.sync_status === "unknown") {
+    return "Drive does not know whether the cloud holds this file.";
   }
   return "This file is not in the cloud yet.";
 }

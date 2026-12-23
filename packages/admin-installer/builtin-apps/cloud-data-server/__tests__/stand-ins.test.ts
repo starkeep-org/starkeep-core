@@ -1261,6 +1261,24 @@ describe("reads of a file not uploaded yet", () => {
     expect(JSON.parse(res.body).records[0].availability).toEqual({ state: "awaiting-upload" });
   });
 
+  it("marks an original whose check failed as unchecked, and leaves the mark off a checked one", async () => {
+    const { parent, small, parentKey } = pair("b7");
+    const refusing = (key: string) =>
+      s3Mock.on(HeadObjectCommand).callsFake(async (input: { Key?: string }) => {
+        if (input.Key === key) throw Object.assign(new Error("SlowDown"), { name: "SlowDown" });
+        return {};
+      });
+    const answer = async (id: string) => {
+      setDbFactory(fakeDsqlWithGrants(GRANTS).on(STAND_INS_OF_PAGE, [small]).on(LISTING, [parent]));
+      const res = await handler(request(id, "GET", "/data/records", LAZY), context);
+      return JSON.parse(res.body).records[0].availability;
+    };
+    refusing(parentKey);
+    expect(await answer("bp10")).toEqual({ state: "instant", unchecked: true });
+    refusing("none");
+    expect(await answer("bp11")).toEqual({ state: "instant" });
+  });
+
   it("signs a size above the watermark once S3 holds it", async () => {
     const { parent, small, parentKey, smallKey } = pair("a2");
     s3Holds([parentKey, smallKey]);

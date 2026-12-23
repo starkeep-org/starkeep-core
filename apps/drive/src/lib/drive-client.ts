@@ -140,6 +140,8 @@ export interface DriveRecord {
   parent_id: string | null;
   /** Null on a live record; the moment of deletion on a tombstone. */
   deleted_at?: string | null;
+  /** Whether this computer holds the file: "instant" when it does. */
+  availability?: { state: CloudAvailabilityState };
 }
 
 export interface DriveTypeSummary {
@@ -154,6 +156,28 @@ export async function listRecords(type?: string): Promise<DriveRecord[]> {
   // grammar answers both data planes, and a record type is an ordinary
   // equality over a column of `common_data.records`.
   if (type) qs.set("where", JSON.stringify({ type }));
+  const { records } = await ldsGet<{ records: DriveRecord[] }>(`/data/records?${qs.toString()}`);
+  return records;
+}
+
+/**
+ * How many records one request names. The IDs travel in the address, whose
+ * length the cloud limits, and the cloud checks its storage for each of them.
+ */
+export const ID_BATCH = 100;
+
+function byIds(ids: readonly string[]): URLSearchParams {
+  return new URLSearchParams({
+    limit: String(ID_BATCH),
+    where: JSON.stringify({ id: { in: ids } }),
+  });
+}
+
+/** At most {@link ID_BATCH} records of this computer, deleted ones included. */
+export async function localRecordsByIds(ids: readonly string[]): Promise<DriveRecord[]> {
+  if (ids.length === 0) return [];
+  const qs = byIds(ids);
+  qs.set("deleted", "include");
   const { records } = await ldsGet<{ records: DriveRecord[] }>(`/data/records?${qs.toString()}`);
   return records;
 }
@@ -393,9 +417,10 @@ export type CloudRecord = Pick<
 > & {
   /**
    * Whether the cloud can serve the bytes now. The cloud's listing carries it
-   * for every record; absent means readable now.
+   * for every record. `unchecked` marks an answer whose check failed. The plain
+   * list never checks: only {@link cloudRecordsByIds} does.
    */
-  availability?: { state: CloudAvailabilityState };
+  availability?: { state: CloudAvailabilityState; unchecked?: true };
   /**
    * The original's sizes, on a photo or a video. A size with a record that is
    * not the original's own is a stand-in the cloud holds.
@@ -447,6 +472,21 @@ async function ldsGetCloud<T>(path: string): Promise<T> {
 export async function listCloudRecords(type?: string): Promise<CloudRecord[]> {
   const qs = new URLSearchParams({ limit: "1000" });
   if (type) qs.set("where", JSON.stringify({ type }));
+  const { records } = await ldsGetCloud<{ records: CloudRecord[] }>(
+    `/cloud/data/records?${qs.toString()}`,
+  );
+  return records;
+}
+
+/**
+ * At most {@link ID_BATCH} records of the cloud, after the cloud checked that it
+ * holds each file. The check comes with the stand-ins' addresses, which Drive
+ * does not use.
+ */
+export async function cloudRecordsByIds(ids: readonly string[]): Promise<CloudRecord[]> {
+  if (ids.length === 0) return [];
+  const qs = byIds(ids);
+  qs.set("include", "stand-in-urls");
   const { records } = await ldsGetCloud<{ records: CloudRecord[] }>(
     `/cloud/data/records?${qs.toString()}`,
   );

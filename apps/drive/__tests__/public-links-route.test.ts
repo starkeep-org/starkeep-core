@@ -32,7 +32,8 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("../src/lib/drive-client", () => mocks);
 
-import { cloudBaseUrl, DELETE, GET, linkFileName, PATCH, POST } from "../src/routes/public-links";
+import { cloudBaseUrl } from "../src/lib/cloud-address";
+import { DELETE, GET, linkFileName, PATCH, POST } from "../src/routes/public-links";
 
 const SHARE_ID = "0b9c7c58-6a43-4b37-9f6e-0f5f1a7c2a11";
 
