@@ -56,6 +56,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { contentDisposition } from "@starkeep/app-client/content-disposition";
 import {
   canRead,
+  canReadCategory,
   isStandInOriginal,
   isStarkeepId,
   typeCategory,
@@ -864,10 +865,12 @@ export async function loadPublicSharePage(
     return "cloud";
   });
   const videos = members.filter((r) => typeCategory(r.type) === "video");
-  const candidates = await loadVariantCandidatesForPage(db, videos, {
-    appId: share.app_id,
-    key: DERIVED_KEY,
-  });
+  const candidates = await loadVariantCandidatesForPage(
+    db,
+    videos,
+    { appId: share.app_id, key: DERIVED_KEY },
+    (category) => canReadCategory(grants, category),
+  );
   const posters = new Map<StarkeepId, VariantCandidate[]>();
   for (const [id, list] of candidates) {
     const stills = list.filter(

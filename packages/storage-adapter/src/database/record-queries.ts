@@ -34,7 +34,7 @@ import type {
   RawBuilder,
   SelectQueryBuilder,
 } from "kysely";
-import type { StarkeepId } from "@starkeep/protocol-primitives";
+import { typeCategory, type StarkeepId } from "@starkeep/protocol-primitives";
 import { sql } from "kysely";
 import type { Query } from "./types.js";
 import { predicateExpression } from "./app-query.js";
@@ -107,7 +107,8 @@ function mapField(field: string): string {
  * It reads from both the image and the video metadata tables because a library
  * grid holds both, and a record lives in exactly one of them, so the `COALESCE`
  * picks whichever exists without either join multiplying a row: `record_id` is
- * the primary key of both tables.
+ * the primary key of both tables. A query pinned to the types of one of them
+ * reads that one alone (see {@link captureCategoriesOf}).
  *
  * Deliberately **not** coalesced onto `created_at` as a final fallback, even
  * though that is the obvious way to give every record a position. The two are
@@ -198,14 +199,49 @@ function columnRef(
   return sql.ref(qualified ? `${dialect.records}.${column}` : column);
 }
 
+/** The categories whose metadata table holds a capture time. */
+const CAPTURE_CATEGORIES = ["image", "video"] as const;
+type CaptureCategory = (typeof CAPTURE_CATEGORIES)[number];
+
+/** The alias one category's metadata table joins under. */
+function captureAlias(category: CaptureCategory): string {
+  return `__om_${category}`;
+}
+
+/**
+ * The categories a `capturedAt` ordering of this query has to read.
+ *
+ * An app's database role may read the metadata table of its own categories
+ * alone, and Postgres refuses a whole statement that names one table too many.
+ * The routes AND the caller's grant into `where` as `type IN (…)`, and no row
+ * of a category outside that list comes back, so leaving its join out changes
+ * no answer. A query with no such clause, as Drive's, reads both tables.
+ */
+function captureCategoriesOf(query: Query): readonly CaptureCategory[] {
+  let categories: readonly CaptureCategory[] = CAPTURE_CATEGORIES;
+  for (const { column, predicate } of query.where ?? []) {
+    if (column !== "type") continue;
+    if (predicate.op !== "eq" && predicate.op !== "in") continue;
+    const types = predicate.op === "eq" ? [predicate.value] : predicate.values;
+    const named = new Set<string>(types.map((type) => typeCategory(String(type))));
+    categories = categories.filter((category) => named.has(category));
+  }
+  return categories;
+}
+
 /** The SQL expression one ordering key compiles to. */
 function orderExpression(
   dialect: RecordDialect,
   field: string,
   qualified: boolean,
+  captured: readonly CaptureCategory[],
 ): RawBuilder<unknown> {
   if (field === "capturedAt") {
-    return sql`coalesce(${sql.ref("__om_image.captured_at")}, ${sql.ref("__om_video.captured_at")})`;
+    const columns = captured.map((category) => sql.ref(`${captureAlias(category)}.captured_at`));
+    // SQLite refuses a `coalesce` of one argument. Postgres refuses a bare NULL
+    // in an ORDER BY, and the cast makes it an expression.
+    if (columns.length === 0) return sql`cast(null as text)`;
+    return columns.length === 1 ? columns[0]! : sql`coalesce(${sql.join(columns)})`;
   }
   return columnRef(dialect, mapField(field), qualified);
 }
@@ -329,28 +365,32 @@ function applyFilters(qb: Qb, dialect: RecordDialect, query: Query, qualified: b
  * caller before the phone's library — compiles to exactly the SQL it did
  * before, with no joins and no extra selected columns.
  */
-function applyOrderJoins(qb: Qb, dialect: RecordDialect, keys: readonly OrderKey[]): Qb {
-  if (!keys.some((k) => k.field === "capturedAt")) return qb;
-  // Cast through a minimal join signature. Kysely infers a join's shape from a
-  // literal table name, and the table here is the dialect's to choose over a
-  // schema type that is dynamic by design — so the inference has nothing to
-  // work from and collapses. The runtime call is an ordinary `LEFT JOIN`; what
-  // the cast gives up is compile-time column checking that this module never
-  // had, since `RecordDb` declares no columns.
-  const joinable = qb as unknown as {
-    leftJoin(table: string, k1: string, k2: string): Qb;
-  };
-  return joinable
-    .leftJoin(
-      `${dialect.metadataTable("image")} as __om_image`,
-      "__om_image.record_id",
-      `${dialect.records}.id`,
-    )
-    .leftJoin(
-      `${dialect.metadataTable("video")} as __om_video`,
-      "__om_video.record_id",
+function applyOrderJoins(
+  qb: Qb,
+  dialect: RecordDialect,
+  keys: readonly OrderKey[],
+  captured: readonly CaptureCategory[],
+): Qb {
+  if (!needsJoins(keys)) return qb;
+  let out = qb;
+  for (const category of captured) {
+    // Cast through a minimal join signature. Kysely infers a join's shape from a
+    // literal table name, and the table here is the dialect's to choose over a
+    // schema type that is dynamic by design — so the inference has nothing to
+    // work from and collapses. The runtime call is an ordinary `LEFT JOIN`; what
+    // the cast gives up is compile-time column checking that this module never
+    // had, since `RecordDb` declares no columns.
+    const joinable = out as unknown as {
+      leftJoin(table: string, k1: string, k2: string): Qb;
+    };
+    const alias = captureAlias(category);
+    out = joinable.leftJoin(
+      `${dialect.metadataTable(category)} as ${alias}`,
+      `${alias}.record_id`,
       `${dialect.records}.id`,
     );
+  }
+  return out;
 }
 
 function applyOrderBy(
@@ -359,10 +399,11 @@ function applyOrderBy(
   keys: readonly OrderKey[],
   idDirection: "asc" | "desc",
   qualified: boolean,
+  captured: readonly CaptureCategory[],
 ): Qb {
   let out = qb;
   for (const key of keys) {
-    const expr = orderExpression(dialect, key.field, qualified);
+    const expr = orderExpression(dialect, key.field, qualified, captured);
     // Nulls last in both dialects, whatever the key's direction. Emitted as a
     // leading boolean rather than as `NULLS LAST`, which SQLite only learned in
     // 3.30 and which the two backends default differently on — see
@@ -392,12 +433,13 @@ function applyCursor(
   idDirection: "asc" | "desc",
   cursor: QueryCursor,
   qualified: boolean,
+  captured: readonly CaptureCategory[],
 ): Qb {
   return qb.where((eb: ExpressionBuilder<RecordDb, string>) => {
     const after = (index: number) => {
       const key = keys[index];
       const value = cursor.keys[index];
-      const expr = orderExpression(dialect, key.field, qualified);
+      const expr = orderExpression(dialect, key.field, qualified, captured);
       const op = key.direction === "desc" ? "<" : ">";
       if (value.isNull) {
         // The cursor sits in the null bucket, which sorts last. Nothing is after
@@ -411,7 +453,7 @@ function applyCursor(
     const equal = (index: number) => {
       const key = keys[index];
       const value = cursor.keys[index];
-      const expr = orderExpression(dialect, key.field, qualified);
+      const expr = orderExpression(dialect, key.field, qualified, captured);
       return value.isNull
         ? sql<boolean>`${expr} is null`
         : sql<boolean>`(${expr} is not null and ${expr} = ${value.value})`;
@@ -443,6 +485,7 @@ export function buildRecordSelect(
 ): CompiledQuery {
   const ordering = orderingFor(query);
   const qualified = needsJoins(ordering.keys);
+  const captured = captureCategoriesOf(query);
 
   // `selectAll(table)` under a join, plain `selectAll()` without one. The two
   // are equivalent when there is one table, and the plain form is the SQL every
@@ -453,14 +496,16 @@ export function buildRecordSelect(
       : k.selectFrom(dialect.records as never).selectAll()
   ) as Qb;
 
-  qb = applyOrderJoins(qb, dialect, ordering.keys);
+  qb = applyOrderJoins(qb, dialect, ordering.keys, captured);
 
   // The ordering values ride back with the page, under a reserved alias, so the
   // adapter can cut the next cursor from the last row without re-deriving what
   // `capturedAt` resolved to. `rowToRecord` reads named columns, so the extra
   // ones are inert.
   ordering.keys.forEach((key, index) => {
-    qb = qb.select(orderExpression(dialect, key.field, qualified).as(orderValueAlias(index))) as Qb;
+    qb = qb.select(
+      orderExpression(dialect, key.field, qualified, captured).as(orderValueAlias(index)),
+    ) as Qb;
   });
 
   qb = applyFilters(qb, dialect, query, qualified);
@@ -474,12 +519,20 @@ export function buildRecordSelect(
       // is dropped rather than honoured — the caller gets the first page. See
       // `query-cursor.ts` for why that beats both throwing and pretending.
       if (cursor && cursor.keys.length === ordering.keys.length) {
-        qb = applyCursor(qb, dialect, ordering.keys, ordering.idDirection, cursor, qualified);
+        qb = applyCursor(
+          qb,
+          dialect,
+          ordering.keys,
+          ordering.idDirection,
+          cursor,
+          qualified,
+          captured,
+        );
       }
     }
   }
 
-  qb = applyOrderBy(qb, dialect, ordering.keys, ordering.idDirection, qualified);
+  qb = applyOrderBy(qb, dialect, ordering.keys, ordering.idDirection, qualified, captured);
 
   if (query.limit) {
     qb = qb.limit(query.limit + 1) as Qb;

@@ -167,6 +167,42 @@ describe("paging a sorted query", () => {
     expect(await pageThrough(query, 4)).toEqual(all);
   });
 
+  it("pages by capture time when the query names the types of one media category, or of none", async () => {
+    // Each query reads only the metadata tables that its types live in.
+    for (const [index, type] of [
+      "image/jpeg",
+      "video/mp4",
+      "document/pdf",
+      "video/mp4",
+      "image/jpeg",
+      "document/pdf",
+      "image/jpeg",
+    ].entries()) {
+      const clock = createHLCClock({ nodeId: "test", wallClockFunction: () => 1000 + index });
+      const record = createDataRecord(baseInput({ type }), clock);
+      await adapter.put(record);
+      if (type === "document/pdf") continue;
+      await adapter.putMetadata(type, {
+        recordId: record.id,
+        captured_at: `2026-01-0${index + 1}T12:00:00`,
+      });
+    }
+    const byCapture = async (types: string[]) => {
+      const query: Query = {
+        where: [{ column: "type", predicate: { op: "in", values: types } }],
+        sort: [{ field: "capturedAt", direction: "desc" }],
+      };
+      const all = await unpaged(query);
+      expect(await pageThrough(query, 1)).toEqual(all);
+      return Promise.all(all.map(async (id) => (await adapter.get(id))!.createdAt.wallTime));
+    };
+
+    expect(await byCapture(["image/jpeg"])).toEqual([1006, 1004, 1000]);
+    expect(await byCapture(["video/mp4"])).toEqual([1003, 1001]);
+    expect(await byCapture(["image/jpeg", "video/mp4"])).toEqual([1006, 1004, 1003, 1001, 1000]);
+    expect((await byCapture(["document/pdf"])).sort()).toEqual([1002, 1005]);
+  });
+
   it("puts records with no capture time after every record that has one", async () => {
     const records = await seed(6);
     for (const [index, record] of records.entries()) {

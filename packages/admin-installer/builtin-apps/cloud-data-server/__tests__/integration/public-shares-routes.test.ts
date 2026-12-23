@@ -26,6 +26,13 @@ import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
 import { HeadObjectCommand, RestoreObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { PGlite } from "@electric-sql/pglite";
 import { signRequest } from "@starkeep/app-client";
+import {
+  CATEGORIES,
+  hasMetadataTable,
+  pgMetadataTableName,
+  typeCategory,
+} from "@starkeep/protocol-primitives";
+import { PG_RAW_PARSERS } from "@starkeep/storage-aurora-dsql";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
 import {
@@ -121,7 +128,9 @@ beforeEach(async () => {
   setDbFactory({
     createClient: async () => ({
       async query(text, values) {
-        const result = await pg.query(text, values as unknown[] | undefined);
+        const result = await pg.query(text, values as unknown[] | undefined, {
+          parsers: PG_RAW_PARSERS,
+        });
         return { rows: result.rows as Record<string, unknown>[] };
       },
       async end() {},
@@ -1010,5 +1019,156 @@ describe("a record share", () => {
     const file = await visitFile(created.linkToken);
     expect(file.status).toBe(410);
     expect(file.raw).toContain("This link has expired.");
+  });
+});
+
+/**
+ * An app's database role holds rights to the metadata tables of its own
+ * categories alone (`runAppInstallDdl` in `admin-installer/src/dsql-ddl.ts`).
+ * PGlite's own user passes every rights check, so these tests answer each
+ * request as a role that holds the same rights to those tables as an install
+ * gives.
+ */
+describe("an app that may read some media types only (STA-477)", () => {
+  const ROLE = "sktest_app_photos";
+  const SCHEMAS = "common_data, platform, public_sharing, app_data";
+  const HASH = { early: "71", late: "72", standIn: "73", clip: "74", poster: "75" } as const;
+  const hash = (name: keyof typeof HASH) => HASH[name].repeat(32);
+
+  beforeAll(async () => {
+    await pg.exec(`CREATE ROLE ${ROLE}`);
+  });
+
+  /** Reinstall Photos with `types` alone: its grant rows, and its role's rights. */
+  async function reinstallWith(types: string[]): Promise<void> {
+    await pg.query("DELETE FROM platform.access_grants WHERE app_id = $1", [PHOTOS]);
+    for (const type of types) {
+      await pg.query(
+        "INSERT INTO platform.access_grants (app_id, type_id, access) VALUES ($1, $2, 'read')",
+        [PHOTOS, type],
+      );
+    }
+    await pg.exec(`
+      GRANT USAGE ON SCHEMA ${SCHEMAS} TO ${ROLE};
+      GRANT SELECT ON ALL TABLES IN SCHEMA ${SCHEMAS} TO ${ROLE};
+    `);
+    const granted = new Set<string>(types.map(typeCategory));
+    for (const { id } of CATEGORIES.filter((c) => hasMetadataTable(c.id) && !granted.has(c.id))) {
+      await pg.exec(`REVOKE ALL ON ${pgMetadataTableName(id)} FROM ${ROLE}`);
+    }
+  }
+
+  async function asPhotosRole<T>(request: () => Promise<T>): Promise<T> {
+    await pg.exec(`SET ROLE ${ROLE}`);
+    try {
+      return await request();
+    } finally {
+      await pg.exec("RESET ROLE");
+    }
+  }
+
+  /** Two photos registered against capture order, a video with its poster, and a PDF. */
+  async function library() {
+    const photo = (name: "early" | "late", capturedAt: string) =>
+      register(A, {
+        type: "image/jpeg",
+        contentType: "image/jpeg",
+        contentHash: hash(name),
+        sizeBytes: 3_000_000,
+        fileName: `${name}.jpg`,
+        fidelity: 4000,
+        metadata: { width: 4000, height: 3000, captured_at: capturedAt },
+      });
+    const late = await photo("late", "2026-09-02T12:00:00.000Z");
+    const early = await photo("early", "2026-09-01T12:00:00.000Z");
+    await register(A, {
+      type: "image/avif",
+      contentType: "image/avif",
+      contentHash: hash("standIn"),
+      sizeBytes: 300_000,
+      fileName: "late-2560.avif",
+      parentId: late,
+      standIn: { role: "smaller", fidelity: 2560 },
+    });
+    const clip = await videoWithPoster({ video: hash("clip"), poster: hash("poster") });
+    const document = await pdf();
+    for (const id of [late, early, clip]) await label(A, id);
+    return { late, early, clip, document };
+  }
+
+  /** The originals of the app's list by capture time, read one per page. */
+  async function listByCaptureTime(extra = ""): Promise<string[]> {
+    const where = encodeURIComponent(JSON.stringify({ parent_id: null }));
+    const ids: string[] = [];
+    let token = "";
+    for (let page = 0; page < 10; page += 1) {
+      const res = await asPhotosRole(() =>
+        call(
+          A,
+          "GET",
+          `/data/records?where=${where}&order=captured_at.desc&limit=1${extra}${token}`,
+        ),
+      );
+      expect(res.status, res.raw).toBe(200);
+      ids.push(...(res.body["records"] as Array<{ id: string }>).map((r) => r.id));
+      if (!res.body["nextCursor"]) return ids;
+      token = `&page_token=${encodeURIComponent(res.body["nextCursor"] as string)}`;
+    }
+    throw new Error("paging did not end");
+  }
+
+  type Item = { sizes: { url: string }[] };
+  async function itemsOf(linkToken: string): Promise<Item[]> {
+    const page = await asPhotosRole(() => visit(linkToken));
+    expect(page.status, page.raw).toBe(200);
+    return page.body["items"] as Item[];
+  }
+
+  it("answers its links and its list by capture time when it may read images alone", async () => {
+    const { late, early } = await library();
+    const album = await share();
+    const photo = made(await shareRecord(PHOTOS, late));
+    await reinstallWith(["image/jpeg", "image/avif"]);
+
+    for (const linkToken of [album.linkToken, photo.linkToken]) {
+      const items = await itemsOf(linkToken);
+      expect(items).toHaveLength(1);
+      expect(items[0]!.sizes[0]!.url).toContain(hash("standIn"));
+    }
+    const file = await asPhotosRole(() => visitFile(photo.linkToken));
+    expect(file.status, file.raw).toBe(302);
+    expect(file.headers["Location"]).toContain(hash("standIn"));
+    expect(await listByCaptureTime()).toEqual([late, early]);
+  });
+
+  it("answers its links and its list by capture time when it may read videos alone", async () => {
+    const { clip } = await library();
+    const album = await share();
+    const video = made(await shareRecord(PHOTOS, clip));
+    await reinstallWith(["video/mp4"]);
+
+    for (const { linkToken } of [album, video]) {
+      expect(JSON.stringify(await itemsOf(linkToken))).not.toContain(hash("poster"));
+    }
+    const file = await asPhotosRole(() => visitFile(video.linkToken));
+    expect(file.status, file.raw).toBe(302);
+    expect(file.headers["Location"]).toContain(hash("clip"));
+    expect(await listByCaptureTime()).toEqual([clip]);
+    // The poster is an image, so the app's list leaves it out.
+    expect(await listByCaptureTime(`&variant=${PHOTOS}/derived`)).toEqual([clip]);
+  });
+
+  it("answers its links and its list by capture time when it may read neither", async () => {
+    const { late, document } = await library();
+    const other = await pdf(A, "76".repeat(32));
+    const album = await share();
+    const photo = made(await shareRecord(PHOTOS, late));
+    await reinstallWith(["document/pdf"]);
+
+    expect(await itemsOf(album.linkToken)).toEqual([]);
+    expect(await itemsOf(photo.linkToken)).toEqual([]);
+    const file = await asPhotosRole(() => visitFile(photo.linkToken));
+    expect(file.status, file.raw).toBe(404);
+    expect((await listByCaptureTime()).sort()).toEqual([document, other].sort());
   });
 });
