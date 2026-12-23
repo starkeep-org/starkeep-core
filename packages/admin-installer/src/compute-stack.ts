@@ -236,12 +236,11 @@ async function probePulumiStateBucket(opts: {
     },
   });
 
-  // S3's authz cache propagation after PutRolePolicy is observed to take
-  // multiple minutes in some accounts/regions. Which service is the long-pole
-  // is not fixed — S3 has been seen still denying at 85s+ while SSM resolved in
-  // 15–35s, and the reverse (SSM still denying at 256s while S3 went live at
-  // 246s) on an uninstall. Budget ~415s (45 attempts) here so we wait through
-  // the slow case for either side without aborting.
+  // S3's authz cache propagation after PutRolePolicy can take multiple minutes
+  // in some accounts/regions. Which service is the long-pole is not fixed: S3
+  // can still deny after SSM allows, and the reverse, and either can take more
+  // than four minutes. Budget ~415s (45 attempts) here so we wait through the
+  // slow case for either side without aborting.
   const existingKey = await retryOnAccessDenied(
     `s3:ListBucket ${opts.pulumiStateBucket}`,
     async () => {
