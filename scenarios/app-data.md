@@ -1444,15 +1444,16 @@ Scenario: [APP-DATA-114] A job stops when the member signs out everywhere or a c
 
 ```gherkin
 @cloud
-Scenario: [APP-DATA-115] A job stops when the member loses common data
+Scenario: [APP-DATA-115] A job stops when a member with all apps loses common data
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › "a tick > stops the job of a member who lost common data, until the member turns it on again (APP-DATA-115)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › "a tick > stops the job of a member with all apps who lost common data, until the member turns it on again (APP-DATA-115)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › "a tick > runs the job that a member turns on again after common data came back (APP-DATA-115)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "the connections page's background jobs > says that a job stopped because the member lost common data (APP-DATA-115)"
-  Given a member's "fetch-workouts" job is on
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "the connections page's background jobs > names the app of a job that stopped because the member may not use it (APP-DATA-180)"
+  # Note: APP-DATA-530 states what happens to a job of an app that a cloud operator chose for the member.
+  Given a member's account may use all apps, and the member's Planner job "fetch-workouts" is on
   And a cloud operator cleared the member's "Common data" box in admin-web before the job's time and checked it again afterwards
   When the member opens the connections page after the job's next time
-  Then the row reads "Your account has no common data on this cloud, so the job cannot reach your data." with "Turn it on again"
+  Then the row reads "Your account cannot use Planner on this cloud, so the job cannot run." with "Turn it on again"
   And the job does not run again until the member turns it on again
 ```
 
@@ -1794,6 +1795,18 @@ Scenario: [APP-DATA-181] A member who turns on a job of an app the account may n
   When the member opens Planner's job consent page for "fetch-workouts", chooses a time and signs in
   Then the browser shows "This account cannot use Planner on this cloud."
   And the connections page lists no Planner job for the member
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-530] A member's job of a chosen app keeps running after the member lost common data
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › "a tick > runs the job of a member who lost common data and keeps the app on a list (APP-DATA-530)"
+  # Coverage: partial. No test opens the connections page after the run.
+  Given a member's account may use Planner only, and the member's Planner job "fetch-workouts" is on
+  And a cloud operator cleared the member's "Common data" box
+  When the member opens the connections page after the job's next time
+  Then the row's last run reads "Succeeded on <time>"
 ```
 
 ### Jobs on a computer

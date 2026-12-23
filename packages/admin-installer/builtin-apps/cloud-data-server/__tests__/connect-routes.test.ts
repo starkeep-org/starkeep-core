@@ -470,12 +470,17 @@ describe("the connections list", () => {
     return jar(back, jar(start));
   }
 
-  it.each([
-    ["with common data", ["starkeep-users"], "Active"],
-    // Nobody chose an app for the account, so the page still opens and the token still ends.
-    ["without common data and without an app (ACCESS-533)", [], "No access"],
-  ])("lists a member's rows and revokes one, %s", async (_account, g, status) => {
-    groups = g;
+  it("lists the user's rows and revokes one at the database and at Cognito", async () => {
+    await listsAndRevokes("Active");
+  });
+
+  // Nobody chose an app for the account, so the page still opens and the token still ends.
+  it("lists and revokes for an account without common data and without an app (ACCESS-533)", async () => {
+    groups = [];
+    await listsAndRevokes("No access");
+  });
+
+  async function listsAndRevokes(status: string): Promise<void> {
     const cookies = await signedIn();
     const live = {
       id: "dlg-1",
@@ -525,7 +530,7 @@ describe("the connections list", () => {
     expect(db.calls(/update "delegation"\."refresh_tokens"/)[0]!.values).toContain("dlg-1");
     const revokes = cognitoCalls.filter((c) => c.url.endsWith("/oauth2/revoke"));
     expect(revokes.at(-1)!.body.get("token")).toBe("refresh-dlg-1");
-  });
+  }
 
   // STA-153: the page shows a run's message only after a failed run.
   it.fails("shows a successful run's message beside the run (APP-DATA-157)", async () => {

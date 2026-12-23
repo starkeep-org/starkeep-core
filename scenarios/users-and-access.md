@@ -12,9 +12,9 @@ Related files:
 - [app-data.md](app-data.md): app rows, scheduled-job tokens, and the credential vault.
 - [app-development.md](app-development.md): the app client and SDK as a whole.
 
-## Roles and the data library
+## Roles and common data
 
-An account can hold cloud operator rights, belong to the data group, or both. Cloud operator rights let the account sign in to admin-web's cloud sections and manage accounts. The data group gives an account a data library of its own. Every account with cloud operator rights also holds a library of its own.
+An account can hold cloud operator rights, common data, both or neither. Cloud operator rights let the account sign in to admin-web's cloud sections and manage accounts, and open no data. Common data gives an account a library of its own. An account without common data uses exactly the apps that a cloud operator ticked for the account.
 
 ### Cloud operators and members
 
@@ -73,13 +73,17 @@ Scenario: [ACCESS-178] A cloud operator receives AWS credentials from a sign-in 
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-004] A member whose account has cloud operator rights and no data group membership sees the member's own library in a cloud app
+Scenario: [ACCESS-004] A member whose account has cloud operator rights and no common data uses only the apps chosen for the account
   # Intent: confirmed
-  # Note: The developer-operator decided on 2026-11-24 that every account with cloud operator rights holds a library. `docs/data-roles-and-permissions.md` › "Accounts and groups" still states the older rule that cloud operator rights grant no data.
-  Given the member's account has cloud operator rights and does not belong to the data group
-  When the member signs in to a cloud app in a browser
-  Then the app shows the member's own records
-  And the member sees no other member's records through the app
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "an account that may not use the app > without common data > an admin is refused for an app outside the list (ACCESS-004)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "an account that may not use the app > without common data > an admin signs in to a chosen app (ACCESS-004)"
+  # Coverage: partial. No test reads the member's rows in the app after the sign-in.
+  Given a member's account has cloud operator rights and no common data
+  And a cloud operator chose only Planner for the account
+  When the member signs in to Photos in a browser
+  Then the browser shows "This account cannot use Photos on this cloud."
+  When the member signs in to Planner instead
+  Then Planner shows the member's own tasks
 ```
 
 ```gherkin
@@ -109,21 +113,23 @@ Scenario: [ACCESS-006] A local operator whose account belongs to no group cannot
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-007] A member whose account belongs to no group sees no data in a cloud app
+Scenario: [ACCESS-007] A member whose account belongs to no group and has no chosen apps cannot sign in to a cloud app
   # Intent: confirmed
-  Given a member's account belongs to no group
-  When the member signs in to a cloud app and opens a page that lists the member's records
-  Then the member sees no records in the app
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "an account that may not use the app > without common data > a person whom nobody gave an app is refused (ACCESS-007)"
+  Given a member's account belongs to no group, and no cloud operator chose apps for it
+  When the member signs in to Planner in a browser
+  Then the browser shows "This account cannot use Planner on this cloud."
+  And the member stays signed out of Planner
 ```
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-179] An app developer gets a forbidden answer for a signed-in account that belongs to no group
+Scenario: [ACCESS-179] An app developer gets a forbidden answer to a request for the records of an account without common data
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "the end-user gate > refuses an account in no group, and an admin outside the data group, before any role assumption (ACCESS-179)"
-  Given an account that belongs to no group is signed in to an app developer's cloud app
+  Given an account that belongs to no group may use an app developer's cloud app
   When the app asks the data server for the account's records
-  Then the app receives a forbidden answer
+  Then the app receives a forbidden answer with the code "NO_COMMON_DATA"
   And the answer says "This account has no common data on this cloud"
 ```
 
@@ -252,7 +258,7 @@ Scenario: [ACCESS-016] A cloud operator can remove cloud operator rights from a 
 
 ### Choosing an account's apps
 
-An account may use all cloud apps or a list of apps that a cloud operator chose. An account that no cloud operator limited may use all apps. The choice limits what the cloud serves and syncs, and never what a computer runs. A change takes effect everywhere within fifteen minutes, with two exceptions: change notices, which hold no content, end within seventeen minutes (ACCESS-275), and a link to a single file that an app already holds lasts until it expires (SHARED-241).
+An account with common data may use all cloud apps or a list of apps that a cloud operator chose. Such an account may use all apps until a cloud operator limits it. An account without common data may use the apps on its list, and no app without a list. The choice limits what the cloud serves and syncs, and never what a computer runs. A change takes effect everywhere within fifteen minutes, with two exceptions: change notices, which hold no content, end within seventeen minutes (ACCESS-275), and a link to a single file that an app already holds lasts until it expires (SHARED-241).
 
 ```gherkin
 @local @cloud
@@ -299,6 +305,21 @@ Scenario: [ACCESS-262] A cloud operator invites a person who may use only the ap
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [ACCESS-521] A cloud operator invites a person without common data who may use one app
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "an account's apps > [ACCESS-521] are ticked one by one for a new account without common data"
+  # Test: apps/admin-web/__tests__/user-apps.test.ts › "an account without common data > is created with its apps and in no group (ACCESS-521)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "an account that may not use the app > without common data > a person signs in to a chosen app (ACCESS-521)"
+  Given Photos and Planner are installed in the cloud
+  When the cloud operator enters an email in the add form and clears "Common data"
+  Then the form's "Apps" control shows "none"
+  When the cloud operator opens "Apps", ticks Planner and chooses "Add user"
+  Then the new account's row shows "Common data" clear and "1 app"
+  And the invited person can sign in to Planner and to no other cloud app
+```
+
+```gherkin
 @cloud
 Scenario: [ACCESS-263] A member whom a cloud operator gave an app again uses it within fifteen minutes
   # Intent: confirmed
@@ -322,6 +343,79 @@ Scenario: [ACCESS-278] A member whose account a cloud operator created outside a
   When the member signs in to Photos and to Probe in a browser
   Then each app shows the member's own data
   And the member's row in the Cloud Users section shows "All apps"
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-524] A cloud operator sees which apps use common data while choosing apps for an account without it
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "an account's apps > [ACCESS-524] name the ones that use common data for an account without it"
+  # Test: packages/operator/__tests__/integration/account-apps.test.ts › "the apps an operator can choose > [APP-LIFE-322] are the installed ones by name, phone-only ones included, without the platform's own"
+  Given Photos and Planner are installed in the cloud
+  And a member's account has no common data
+  When the cloud operator chooses "Edit apps" on the member's row
+  Then the dialog shows "Uses common data" beside Photos and no note beside Planner
+  And the dialog offers no "All apps"
+  When the cloud operator ticks Photos and chooses "Save"
+  Then the member's row shows "1 app"
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-525] A member without common data and without chosen apps gains no app through the cloud's update
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/request-scope.test.ts › "an account without common data > gains no app through the update, with no stored choice or all apps (ACCESS-525)"
+  # Coverage: partial. The test decides about each stored choice; no test updates a cloud.
+  # Note: The same holds for an account whose stored choice is all apps.
+  Given a member's account has no common data, and no cloud operator ever chose its apps
+  When the cloud operator updates the cloud to the first version that lets such an account use apps
+  Then the member's row shows "No apps"
+  And the member can sign in to no cloud app
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-526] A member without common data gets the apps back that a cloud operator chose before the cloud's update
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/request-scope.test.ts › "an account without common data > gets the listed app back through the update, and no other (ACCESS-526)"
+  # Coverage: partial. The test decides about each stored choice; no test updates a cloud.
+  # Note: The release notes of the update tell cloud operators about this change.
+  Given a cloud operator chose only Planner for a member and then cleared the member's "Common data" box
+  When the cloud operator updates the cloud to the first version that lets such an account use apps
+  Then the member's row shows "1 app"
+  And the member can sign in to Planner and to no other cloud app
+  And Planner shows the member's own tasks
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-527] A member who loses common data keeps the chosen apps
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > refuses every way to common data and serves the app's own rows (ACCESS-522, ACCESS-523)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/delegation-routes.test.ts › "the delegated branch, on real SQL > follows the list of apps once the member lost common data (ACCESS-147, ACCESS-527)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/oauth-flow.test.ts › "the refresh > refuses a member with all apps who lost common data, and serves a chosen app again (ACCESS-514, ACCESS-527)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > of a member who lost common data, with the key kept > passes on the app's own channel alone for a chosen app (ACCESS-527)"
+  Given a member's account may use Photos and Planner only
+  And the member's outside program uses a token for Planner
+  When a cloud operator clears the member's "Common data" box
+  Then within fifteen minutes Photos shows none of the member's photos
+  And Planner and the outside program still reach the member's tasks
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-528] A cloud operator who clears and ticks "Common data" of a member with all apps takes every app away and brings it back
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "an account's apps > [ACCESS-528] go with common data and come back with it"
+  # Test: apps/admin-web/__tests__/user-apps.test.ts › "an account without common data > carries its ticked apps alone, and every app again once it has common data (ACCESS-528)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > finds everything again once the member has common data again (ACCESS-528)"
+  Given a member's row in the Cloud Users section shows "All apps"
+  When the cloud operator clears the member's "Common data" box
+  Then the member's row shows "No apps"
+  And within fifteen minutes no cloud app shows the member's data
+  When the cloud operator ticks the box again
+  Then the member's row shows "All apps"
+  And within fifteen minutes the cloud apps show the member's data again
 ```
 
 ### Disabling and enabling
@@ -555,13 +649,13 @@ Scenario: [ACCESS-232] A cloud operator who invites an email that already has an
 
 ```gherkin
 @local @cloud
-Scenario: [ACCESS-233] A cloud operator who invites a person into no group is told to name one, and no account is made
+Scenario: [ACCESS-233] A cloud operator who invites a person and names nothing that the account may use is told so, and no account is made
   # Intent: confirmed
-  # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > refuses an account in no group, before it creates anything"
+  # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > refuses an account that may use nothing, before it creates anything"
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user refuses an account in no group, before it creates anything" (unit, Cognito stubbed).
-  # Note: An account in no group can neither sync a library (ACCESS-006) nor manage the cloud (ACCESS-007).
-  When the cloud operator runs "starkeep user add lee@example.com" with neither "--admin" nor "--data"
-  Then the output says "Name the group: starkeep user add <email> --admin (cloud operator rights) or --data (a synced library)."
+  # Note: ACCESS-529 states what "--apps" alone does.
+  When the cloud operator runs "starkeep user add lee@example.com" without "--admin", "--data" and "--apps"
+  Then the output says "Name what the account may use: --admin, --data or --apps <id>,..."
   And the command exits with status 2, and no account exists for lee@example.com
 ```
 
@@ -696,6 +790,21 @@ Scenario: [ACCESS-277] A cloud operator who names an app that is not installed i
   Then the output says "No app called notes is installed in the cloud."
   And the command exits with status 2
   And "starkeep user apps lee@example.com" still prints "all"
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-529] A cloud operator manages an account without common data from the terminal
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > [ACCESS-529] invites a person with one app and no common data, and refuses every app for them"
+  Given Photos and Planner are installed in the cloud
+  When the cloud operator runs "starkeep user add kim@example.com --apps planner"
+  Then the output says "Created kim@example.com. Cognito has emailed a temporary password."
+  And "starkeep user apps kim@example.com" prints "planner"
+  When the cloud operator runs "starkeep user apps kim@example.com --all"
+  Then the output says "This account has no common data. Name its apps with --only."
+  And the command exits with status 1
+  And "starkeep user apps kim@example.com" still prints "planner"
 ```
 
 ## Signing in to cloud apps
@@ -1068,6 +1177,29 @@ Scenario: [ACCESS-513] An app developer reads about common data first for a memb
   When the app's server asks the data server for the member's records fifteen minutes later
   Then the app receives a forbidden answer that says "This account has no common data on this cloud"
   And the answer does not name the app
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-522] A member without common data keeps an app's own data in the cloud
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > refuses every way to common data and serves the app's own rows (ACCESS-522, ACCESS-523)"
+  Given a member's account has no common data and may use Planner
+  When the member adds a task in Planner in one browser and opens Planner in another browser
+  Then the member sees the task there
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-523] An app developer's app keeps its own data for a member without common data and gets a clear refusal for photos
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > refuses every way to common data and serves the app's own rows (ACCESS-522, ACCESS-523)"
+  Given an app developer's app keeps notes of its own and also shows photos
+  And a member's account has no common data and may use the app
+  When the member opens the app
+  Then the app reads and saves the member's notes
+  And the app's requests for photo records, photo files and a photo upload each get a forbidden answer with the code "NO_COMMON_DATA"
+  And no answer shows an empty photo library
 ```
 
 ### An app's own address
@@ -2264,7 +2396,7 @@ Scenario: [ACCESS-241] An app developer registers a browser's key for the signed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > refuses a key that another member or another app holds"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > refuses a key that is not an ECDSA P-256 public key"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > refuses a request without the app's signature"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > refuses a member outside starkeep-users"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > asks an account without common data for the app alone"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > registers no key for Drive"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "registering a browser key > sweeps the member's expired keys for the app"
   # Test: packages/app-client/__tests__/browser-keys.test.ts › "POST /api/session/browser-key > forwards the key with the signed-in member's token"
@@ -2372,7 +2504,7 @@ Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operat
 @cloud
 Scenario: [ACCESS-512] An app developer's offline copy reports a refusal, and no sign-out, for a member who lost common data
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > forbids a member who lost common data and the key with it (ACCESS-512)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > of a member who lost common data, with the key kept > is forbidden on either channel for an app that nobody chose (ACCESS-512)"
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
   # Note: ACCESS-244 states what happens when a cloud operator disables the member or signs the member out of all devices.
   Given an app developer's offline-ready app holds a member's change that waits for the cloud
@@ -2613,9 +2745,10 @@ Scenario Outline: [ACCESS-419] An app developer's computer and phone app stop re
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the ticket's life (ACCESS-419) > refuses an expired token, as the exchange does"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-push-ticket.test.ts › "the ticket's life (ACCESS-419) > refuses an account outside the data group, as the exchange does"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > never outlives the phone's token (ACCESS-419)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > is refused once the member leaves the data group, as the exchange is (ACCESS-419)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > is refused once a member with all apps loses common data, as the exchange is (ACCESS-419)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/push-authorizer.test.ts › "the notice authorizer admits a valid ticket > ends the connection at the ticket's end when less than fifteen minutes remain"
   # Coverage: partial. The unit tests model each action as the expired or narrowed token it leaves the devices with; no test yet ends a member's access in a cloud and watches an open connection end at tier 3.
+  # Note: ACCESS-531 states the notices that a member with chosen apps keeps without common data.
   # Note: A ticket lasts at most fifteen minutes and never outlives the sign-in it came from. ACCESS-008, ACCESS-017 and ACCESS-022 state the same limit for sync. A browser copy follows ACCESS-420.
   Given a member's computer and phone app hold notice connections
   And a cloud operator <action>
@@ -2643,6 +2776,24 @@ Scenario: [ACCESS-420] An app developer's browser copy stops receiving change no
   When the copy's next sync exchange is refused
   Then the copy receives no further notice for the member's library
   And the cloud refuses the copy's next request for a notice ticket
+```
+
+```gherkin
+@mobile @cloud
+Scenario Outline: [ACCESS-531] An app developer's device receives notices of the app's own channel alone for a member without common data
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-mobile-key.test.ts › "a phone app's notice ticket > leaves Drive's channel out for a member without common data (ACCESS-531)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser copy's notice ticket > leaves Drive's channel out for a member without common data (ACCESS-531)"
+  # Note: A notice holds no content.
+  Given a member's account has no common data and may use an app developer's app
+  When <device> asks the cloud for a notice ticket
+  Then the ticket names the app's own channel
+  And the ticket does not name Drive's channel
+
+  Examples:
+    | device                               |
+    | the app on the member's phone        |
+    | the app's offline copy in a browser  |
 ```
 
 ```gherkin
@@ -3086,17 +3237,6 @@ Scenario: [ACCESS-131] A member gets no token from a cross-site post or a post w
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-132] A member whose account has cloud operator rights and no data group membership creates a token for the member's own library on the consent page
-  # Intent: confirmed
-  # Note: Follows ACCESS-004's decision (2026-11-24): every account with cloud operator rights holds a library.
-  Given the member's account has cloud operator rights and does not belong to the data group
-  When the member signs in on the consent page and submits the form
-  Then the consent page shows the new token once
-  And the member's connections page lists the token
-```
-
-```gherkin
-@cloud
 Scenario: [ACCESS-133] A member gets no token for an app uninstalled while the member signed in
   # Intent: confirmed
   # Note: A callback whose state does not match the browser's creates nothing either.
@@ -3120,13 +3260,27 @@ Scenario: [ACCESS-134] A member opens the consent and connections pages only on 
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-511] A member without common data gets no token on the consent page and reads why
+Scenario: [ACCESS-511] A member without common data gets no token on the consent page for an app that nobody chose for the account
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > refuses an account without common data and ends its refresh token (ACCESS-511)"
-  Given a cloud operator cleared the member's "Common data" box in admin-web's Users section
-  When the member picks an app on the consent page and signs in
-  Then the browser shows "This account has no common data on this cloud."
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > of an account without common data > refuses an app that nobody chose, and ends the refresh token (ACCESS-511)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-authorize.test.ts › "the consent page > refuses an account without common data for an app that nobody chose, and ends its refresh token (ACCESS-511)"
+  Given a member's account may use all apps
+  And a cloud operator cleared the member's "Common data" box in admin-web's Users section
+  When the member picks Planner on the consent page and signs in
+  Then the browser shows "This account cannot use Planner on this cloud."
   And the page shows no token
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-532] A member without common data creates a token for a chosen app
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > of an account without common data > creates a token for a chosen app (ACCESS-532)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/delegation-routes.test.ts › "the delegated branch, on real SQL > follows the list of apps once the member lost common data (ACCESS-147, ACCESS-527)"
+  Given a member's account has no common data and may use Planner
+  When the member picks Planner on the consent page, signs in and submits the form
+  Then the consent page shows the new token once
+  And an outside program reads the member's tasks with the token
 ```
 
 ```gherkin
@@ -3268,10 +3422,12 @@ Scenario: [ACCESS-146] A member whom a cloud operator signed out of all devices 
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-147] A member removed from the data group loses every token's access
+Scenario: [ACCESS-147] A member with all apps who loses common data loses every token's access
   # Intent: confirmed
-  Given a member's outside client uses a token
-  And a cloud operator removed the member from the data group
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/delegation-routes.test.ts › "the delegated branch, on real SQL > follows the list of apps once the member lost common data (ACCESS-147, ACCESS-527)"
+  # Note: ACCESS-527 states what a member with chosen apps keeps.
+  Given a member's account may use all apps, and the member's outside client uses a token
+  And a cloud operator cleared the member's "Common data" box
   When the member keeps using the outside client
   Then within fifteen minutes the client's calls fail as forbidden
 ```
@@ -3304,6 +3460,18 @@ Scenario: [ACCESS-272] A member's token for an app the member lost stops working
   And the connections page lists the token with the status "No access" and "Revoke"
   When the cloud operator adds Planner to the member's apps again
   Then the program reaches the member's Planner data again with the same token within fifteen minutes
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-533] A member who lost common data and every app still revokes a token on the connections page
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the connections list > lists and revokes for an account without common data and without an app (ACCESS-533)"
+  Given a member created a token for Planner
+  And a cloud operator cleared the member's "Common data" box and left the member no app
+  When the member signs in to the connections page
+  Then the page lists the token with the status "No access" and "Revoke"
+  And the member can revoke the token
 ```
 
 ### OAuth for MCP clients
@@ -3466,11 +3634,11 @@ Scenario: [ACCESS-162] An app developer loses the connection on a refresh for a 
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-514] A member's MCP client gets no new token after the member lost common data
+Scenario: [ACCESS-514] A member's MCP client gets no new token after a member with all apps lost common data
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/oauth-flow.test.ts › "the refresh > refuses a member who lost common data, before it asks for the app (ACCESS-514)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/oauth-flow.test.ts › "the refresh > refuses a member with all apps who lost common data, and serves a chosen app again (ACCESS-514, ACCESS-527)"
   # Note: ACCESS-147 states the answer to a call with a token that the client still holds.
-  Given a member connected an MCP client to an app
+  Given a member whose account may use all apps connected an MCP client to an app
   And a cloud operator cleared the member's "Common data" box in admin-web's Users section
   When the client asks for a new token fifteen minutes later
   Then the client receives no token

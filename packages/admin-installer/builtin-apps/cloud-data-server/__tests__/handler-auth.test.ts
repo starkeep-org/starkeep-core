@@ -365,7 +365,10 @@ describe("the end-user gate", () => {
         context,
       );
       expect(res.statusCode).toBe(403);
-      expect(errorOf(res)).toBe("This account has no common data on this cloud");
+      expect(JSON.parse(res.body as string)).toMatchObject({
+        error: "This account has no common data on this cloud",
+        code: "NO_COMMON_DATA",
+      });
       expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(0);
     }
   });
