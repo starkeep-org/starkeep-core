@@ -1,0 +1,1273 @@
+/**
+ * Every route of the cloud data server that acts for a person, through every
+ * door that reaches the route, as five accounts.
+ *
+ * - An **account** is one entry of `ACCOUNTS`: its groups, its stored apps and
+ *   the answer that every route under `/apps/<appId>` gives it.
+ * - A **door** is one way for a caller to prove who asks, such as the app's
+ *   server or a phone.
+ * - A **route** is one entry of `ROUTES`. It names the condition of
+ *   `handleEvent` that it covers. The last test reads the conditions from the
+ *   source and fails for one that no entry names (APP-DEV-516).
+ *
+ * The outcome of each route for a member stays with the route's own suite.
+ * Here a member's request only has to pass the admission.
+ */
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockClient } from "aws-sdk-client-mock";
+import {
+  GetParameterCommand,
+  GetParametersByPathCommand,
+  ParameterNotFound,
+  PutParameterCommand,
+  SSMClient,
+} from "@aws-sdk/client-ssm";
+import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
+import { S3Client } from "@aws-sdk/client-s3";
+import { signRequest } from "@starkeep/app-client";
+import * as protocol from "@starkeep/protocol-primitives";
+import { __resetAccountAppsForTests } from "../src/account-apps.js";
+import { isConnectRoute } from "../src/connect-routes.js";
+import {
+  delegationSigningKeyFromPem,
+  sealRefreshToken,
+  signDelegationToken,
+} from "../src/delegation-tokens.js";
+import { delegatedMayCall, jobMayCall } from "../src/delegation-policy.js";
+import { genuinePhone, type PhoneProof } from "../src/genuine-phone.js";
+import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
+import { hashCode } from "../src/oauth-authorize.js";
+import { isSignInRoute, pkceChallenge } from "../src/sign-in-routes.js";
+import {
+  TEST_CERT_DIGEST,
+  TEST_PACKAGE,
+  testAuthority,
+  type TestAuthority,
+} from "./attestation-chain.js";
+import { makeDelegationKeyPem } from "./delegation-key.js";
+import { ACCOUNT_APPS, FakeDsql, onlyApps, type LoggedQuery } from "./fake-dsql.js";
+import { PUSH_ENV } from "./notice-harness.js";
+import { pathUses, type PathUse } from "./route-conditions.js";
+import { SYNC_HEADERS } from "./sync-headers.js";
+import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
+
+const proofs = vi.hoisted((): PhoneProof[] => []);
+vi.mock("../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
+
+// ---------------------------------------------------------------------------
+// The accounts
+// ---------------------------------------------------------------------------
+
+const APP = "planner";
+const DRIVE = "starkeep-drive";
+
+const NO_COMMON_DATA = "This account has no data library on this cloud";
+const NOT_ALLOWED = "This account cannot use Planner on this cloud.";
+const UNREADABLE = "The cloud could not check this account's apps. Try again.";
+
+interface Refusal {
+  status: number;
+  body: { error: string; code?: string };
+}
+
+interface Account {
+  groups: string[];
+  /** The stored choice of apps, as the read of the account's apps answers it. */
+  apps: () => Record<string, unknown>[];
+  /** What every route under `/apps/<appId>` answers, or null for a member. */
+  refusal: Refusal | null;
+}
+
+const refuses = (status: number, error: string, code?: string): Refusal => ({
+  status,
+  body: { error, ...(code ? { code } : {}) },
+});
+
+const ACCOUNTS = {
+  member: { groups: ["starkeep-users"], apps: () => onlyApps(APP), refusal: null },
+  "without common data": {
+    groups: ["starkeep-admins"],
+    apps: () => [],
+    refusal: refuses(403, NO_COMMON_DATA),
+  },
+  "without the app": {
+    groups: ["starkeep-users"],
+    apps: () => onlyApps("photos"),
+    refusal: refuses(403, NOT_ALLOWED, "APP_NOT_ALLOWED"),
+  },
+  // ACCESS-513: the account hears about common data, and the answer names no app.
+  "without common data and the app": {
+    groups: [],
+    apps: () => onlyApps("photos"),
+    refusal: refuses(403, NO_COMMON_DATA),
+  },
+  "with an unreadable list": {
+    groups: ["starkeep-users"],
+    apps: () => {
+      throw new Error("too many connections");
+    },
+    refusal: refuses(503, UNREADABLE, "ACCOUNT_APPS_UNAVAILABLE"),
+  },
+} satisfies Record<string, Account>;
+
+type AccountName = keyof typeof ACCOUNTS;
+const ACCOUNT_NAMES = Object.keys(ACCOUNTS) as AccountName[];
+
+// ---------------------------------------------------------------------------
+// The cloud around the handler
+// ---------------------------------------------------------------------------
+
+const COGNITO = "teststack.auth.us-east-1.amazoncognito.com";
+const GATEWAY = "abc123.execute-api.us-east-1.amazonaws.com";
+const ORIGIN_SECRET = "o".repeat(40);
+const CLIENTS = { device: "device-client", mobile: "mobile-client", connectors: "connectors" };
+const DAY_MS = 86_400_000;
+
+const MANIFEST = JSON.stringify({
+  infraRequirements: {
+    offline: { replica: true },
+    compute: {
+      enabled: true,
+      handlers: [{ name: "web", routes: [{ route: "ANY /mcp", auth: "delegated" }] }],
+    },
+    jobs: [{ name: "digest", handler: "web", mode: "read" }],
+  },
+});
+
+const context: LambdaContext = {
+  invokedFunctionArn: "arn:aws:lambda:us-east-1:123456789012:function:teststack-cds",
+};
+const ssmMock = mockClient(SSMClient);
+const stsMock = mockClient(STSClient);
+const s3Mock = mockClient(S3Client);
+const signingKey = delegationSigningKeyFromPem(makeDelegationKeyPem().privateKeyPem);
+let authority: TestAuthority;
+
+type HandlerModule = typeof import("../src/api-handler.js");
+let mod: HandlerModule;
+let db: FakeDsql;
+/** Whose requests the current step sends, and the person's ID, new for each request. */
+let account: Account;
+let person = "";
+let people = 0;
+/** SSM parameters beside the apps' secrets, by name. */
+let parameters: Map<string, string>;
+
+beforeAll(async () => {
+  Object.assign(process.env, {
+    STACK_PREFIX: "teststack",
+    AURORA_ENDPOINT: "fake.test",
+    S3_BUCKET: "fake-bucket",
+    HMAC_CACHE_TTL_MS: "0",
+    STARKEEP_ORIGIN_SECRET: ORIGIN_SECRET,
+    STARKEEP_COGNITO_DOMAIN: COGNITO,
+    CLOUDFRONT_SIGNING_PARAM: "/teststack/platform/cloudfront-signing",
+    ...PUSH_ENV,
+  });
+  for (const method of ["error", "warn", "log"] as const) {
+    vi.spyOn(console, method).mockImplementation(() => {});
+  }
+  await installUserTokenFixture();
+  process.env.STARKEEP_DEVICE_USER_POOL_CLIENT_ID = CLIENTS.device;
+  process.env.STARKEEP_MOBILE_USER_POOL_CLIENT_ID = CLIENTS.mobile;
+  process.env.STARKEEP_CONNECTORS_USER_POOL_CLIENT_ID = CLIENTS.connectors;
+  authority = testAuthority();
+  proofs.push(genuinePhone([authority.rootPem]));
+
+  const withKeys = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = String(input);
+    if (url === `https://${COGNITO}/oauth2/revoke`) return new Response("", { status: 200 });
+    if (url !== `https://${COGNITO}/oauth2/token`) return withKeys(input, init);
+    // Cognito answers for the client that asks: the sign-in, or the pages and
+    // the check of the person behind a delegation.
+    const aud = new URLSearchParams(String(init?.body)).get("client_id")!;
+    return new Response(
+      JSON.stringify({ id_token: await idToken(aud), refresh_token: "refresh", expires_in: 900 }),
+      { status: 200 },
+    );
+  });
+
+  mod = await import("../src/api-handler.js");
+  mod.__setDelegationSigningKeyForTests(signingKey);
+  mod.__setRevokedSerialsForTests(new Set());
+});
+
+beforeEach(() => {
+  ssmMock.reset();
+  s3Mock.reset();
+  stsMock.reset();
+  stsMock.on(AssumeRoleCommand).resolves({
+    Credentials: {
+      AccessKeyId: "AKIAFAKE",
+      SecretAccessKey: "fake-secret",
+      SessionToken: "fake-token",
+      Expiration: new Date(Date.now() + 900_000),
+    },
+  });
+  parameters = new Map([
+    [
+      "/teststack/platform/cloudfront-signing",
+      JSON.stringify({ keyPairId: "K1", domain: "cloud.example.com", privateKey: "unused" }),
+    ],
+  ]);
+  ssmMock.on(GetParameterCommand).callsFake(async ({ Name }: { Name: string }) => {
+    const secret = /^\/teststack\/app-creds\/([a-z-]+)$/.exec(Name)?.[1];
+    const value = secret
+      ? JSON.stringify({ hmacSecret: `${secret}-secret` })
+      : parameters.get(Name);
+    if (value === undefined) throw new ParameterNotFound({ message: "none", $metadata: {} });
+    return { Parameter: { Value: value } };
+  });
+  ssmMock.on(GetParametersByPathCommand).resolves({ Parameters: [] });
+  ssmMock.on(PutParameterCommand).resolves({});
+});
+
+/** Start one request as `name`: a new person, and an empty log of what the request reaches. */
+function actAs(name: AccountName): void {
+  account = ACCOUNTS[name];
+  person = `person-${++people}`;
+  __resetAccountAppsForTests();
+  stsMock.resetHistory();
+  ssmMock.resetHistory();
+  s3Mock.resetHistory();
+  db = new FakeDsql()
+    .on(ACCOUNT_APPS, () => account.apps())
+    .on(/^select "name" from "platform"\."app_registry"/, [{ name: "Planner" }])
+    .on(/from "platform"\."app_registry"/, [
+      { app_id: APP, name: "Planner", manifest: MANIFEST, web_app: true },
+    ])
+    .on(/select .*"android_package".* from "platform"\."app_mobile_identities"/, [
+      {
+        app_id: APP,
+        android_package: TEST_PACKAGE,
+        android_cert_digests: JSON.stringify([TEST_CERT_DIGEST]),
+      },
+    ]);
+  mod.__setDatabaseClientFactoryForTests(db);
+}
+
+const idToken = (aud?: string) =>
+  mintTestUserToken({ sub: person, "cognito:groups": account.groups, ...(aud ? { aud } : {}) });
+
+async function send(event: {
+  method: string;
+  path: string;
+  headers?: Record<string, string>;
+  cookies?: string[];
+  query?: Record<string, string>;
+  body?: string;
+}) {
+  return await mod.handler(
+    {
+      rawPath: event.path,
+      requestContext: { http: { method: event.method }, domainName: GATEWAY },
+      headers: event.headers ?? {},
+      ...(event.cookies ? { cookies: event.cookies } : {}),
+      ...(event.query ? { queryStringParameters: event.query } : {}),
+      ...(event.body !== undefined ? { body: event.body } : {}),
+    } as APIGatewayEvent,
+    context,
+  );
+}
+
+/** The sessions that name the person, by the app whose role each one took. */
+const sessionsOfPerson = () =>
+  stsMock
+    .commandCalls(AssumeRoleCommand)
+    .map((call) => call.args[0].input)
+    .filter((input) => input.Tags?.some((tag) => tag.Value === person))
+    .map((input) => /teststack-app-(.+)-role$/.exec(input.RoleArn!)![1]!);
+
+/** The parameters the request read or wrote, without the doors' own keys and the cloud's address. */
+const parametersOfPerson = () =>
+  ssmMock
+    .calls()
+    .map((call) => {
+      const input = call.args[0].input as { Name?: string; Path?: string };
+      return input.Name ?? input.Path ?? "";
+    })
+    .filter(
+      (name) =>
+        !/^\/teststack\/(app-creds\/[a-z-]+|platform\/(mobile-keys\/\w+|cloudfront-signing))$/.test(
+          name,
+        ),
+    );
+
+/** The reads that every refusal may cost: the account's apps and the app's name. */
+const DECIDING = [ACCOUNT_APPS, /^select "name" from "platform"\."app_registry"/];
+
+/** Nothing of the person was read or changed on the way to a refusal. */
+function expectNothingReached(
+  label: string,
+  proof: readonly RegExp[],
+  sessions: readonly string[] = [],
+): void {
+  const beyond = (q: LoggedQuery) => ![...DECIDING, ...proof].some((r) => r.test(q.text));
+  expect(db.log.filter(beyond), label).toEqual([]);
+  expect(
+    sessionsOfPerson().filter((app) => !sessions.includes(app)),
+    label,
+  ).toEqual([]);
+  expect(parametersOfPerson(), label).toEqual([]);
+  expect(s3Mock.calls(), label).toHaveLength(0);
+}
+
+// ---------------------------------------------------------------------------
+// The doors of /apps/<appId>
+// ---------------------------------------------------------------------------
+
+interface Request {
+  method: string;
+  subPath: string;
+  body: string | undefined;
+}
+
+interface Door {
+  /** Whether the door lets its caller name the route at all. */
+  reaches(method: string, subPath: string): boolean;
+  /** The app whose role a member's session takes. */
+  channel(subPath: string): string;
+  /** The statements of the door's own proof, each one a read. */
+  proof: readonly RegExp[];
+  send(request: Request): ReturnType<typeof send>;
+}
+
+const appHeaders = ({ method, subPath, body }: Request) =>
+  signRequest({
+    appId: APP,
+    hmacSecret: `${APP}-secret`,
+    method,
+    path: subPath,
+    ...(body !== undefined ? { body } : {}),
+  });
+
+const onApp = (appId: string, { method, subPath, body }: Request) => ({
+  method,
+  path: `/apps/${appId}${subPath}`,
+  ...(body !== undefined ? { body } : {}),
+});
+
+function newKey() {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const der = publicKey.export({ type: "spki", format: "der" });
+  return {
+    privateKey,
+    spki: der.toString("base64"),
+    keyId: createHash("sha256").update(der).digest("hex"),
+  };
+}
+
+const delegationRow = (id: string) => ({
+  id,
+  user_id: person,
+  app_id: APP,
+  channel: "app",
+  mode: "readwrite",
+  client_name: "A program",
+  cognito_refresh_ciphertext: sealRefreshToken(signingKey.refreshKey, id, "refresh"),
+  created_at_ms: Date.now() - 1000,
+  expires_at_ms: Date.now() + DAY_MS,
+  revoked_at_ms: null,
+  // Due for a new "last used" time, which a refused request must not write.
+  last_used_at_ms: null,
+  last_write_at_ms: null,
+  client_id: "https://client.example/metadata.json",
+  redirect_host: "client.example",
+});
+
+const jobRow = (id: string) => ({
+  id,
+  user_id: person,
+  app_id: APP,
+  job: "digest",
+  mode: "readwrite",
+  time_zone: "UTC",
+  time_of_day: null,
+  cognito_refresh_ciphertext: sealRefreshToken(signingKey.refreshKey, id, "refresh"),
+  created_at_ms: Date.now() - 1000,
+  updated_at_ms: Date.now() - 1000,
+  revoked_at_ms: null,
+  next_due_at_ms: null,
+  lease_id: `run-of-${id}`,
+  lease_until_ms: Date.now() + 60_000,
+  last_started_at_ms: null,
+  last_finished_at_ms: null,
+  last_status: null,
+  last_message: null,
+  attention: null,
+  failures: 0,
+});
+
+const ofDelegation = (id: string) => ({
+  userId: person,
+  appId: APP,
+  delegationId: id,
+  mode: "readwrite" as const,
+  expiresAtMs: Date.now() + 60_000,
+});
+
+/** A phone app syncs on Drive's channel, and manages its public links on its own. */
+const phoneChannel = (subPath: string) => (subPath.startsWith("/data/public-shares") ? APP : DRIVE);
+
+const DOORS = {
+  "the app's server": {
+    reaches: () => true,
+    channel: () => APP,
+    proof: [],
+    send: async (request) => {
+      // The person has no job on.
+      db.on(/^select .* from "delegation"\."jobs"/, []);
+      return send({
+        ...onApp(APP, request),
+        headers: {
+          ...SYNC_HEADERS,
+          ...appHeaders(request),
+          "X-Starkeep-User-Token": await idToken(),
+        },
+      });
+    },
+  },
+  "a computer": {
+    reaches: (method, subPath) => mod.deviceMayCall(method, subPath),
+    channel: () => APP,
+    proof: [],
+    send: async (request) =>
+      send({
+        ...onApp(APP, request),
+        headers: { ...SYNC_HEADERS, "X-Starkeep-User-Token": await idToken(CLIENTS.device) },
+      }),
+  },
+  // On Drive's channel, where the attested app counts and not Drive.
+  "a phone app": {
+    reaches: (method, subPath) => mod.deviceMayCall(method, subPath),
+    channel: phoneChannel,
+    proof: [],
+    send: async (request) => {
+      const key = newKey();
+      const channel = phoneChannel(request.subPath);
+      parameters.set(
+        `/teststack/platform/mobile-keys/${key.keyId}`,
+        JSON.stringify({
+          keyId: key.keyId,
+          userId: person,
+          appId: APP,
+          publicKey: key.spki,
+          registeredAt: new Date().toISOString(),
+        }),
+      );
+      const ts = Date.now();
+      const message = protocol.mobileSignedMessage(
+        channel,
+        request.method,
+        request.subPath,
+        ts,
+        Buffer.from(request.body ?? ""),
+      );
+      return send({
+        ...onApp(channel, request),
+        headers: {
+          ...SYNC_HEADERS,
+          "X-Starkeep-User-Token": await idToken(CLIENTS.mobile),
+          "X-Starkeep-Key-Id": key.keyId,
+          "X-Starkeep-Key-Sig": sign("sha256", message, key.privateKey).toString("base64"),
+          "X-Starkeep-App-Ts": String(ts),
+        },
+      });
+    },
+  },
+  // On Drive's channel too, under the app's own mount.
+  "a browser copy": {
+    reaches: (method, subPath) =>
+      method === "POST" && (subPath === "/sync/exchange" || subPath === "/push/ticket"),
+    channel: () => DRIVE,
+    proof: [/^select .* from "platform"\."browser_keys"/],
+    send: async (request) => {
+      const key = newKey();
+      const now = Date.now();
+      db.on(/^select .* from "platform"\."browser_keys"/, [
+        {
+          key_id: key.keyId,
+          user_id: person,
+          app_id: APP,
+          public_key: key.spki,
+          created_at_ms: now,
+          // Due for a new idle time, which a refused request must not write.
+          last_used_at_ms: now - DAY_MS,
+        },
+      ]).on(/^update "platform"\."browser_keys"/, []);
+      const message = protocol.mobileSignedMessage(
+        DRIVE,
+        request.method,
+        request.subPath,
+        now,
+        Buffer.from(request.body ?? ""),
+      );
+      return send({
+        ...onApp(APP, request),
+        headers: {
+          ...SYNC_HEADERS,
+          "x-starkeep-origin": ORIGIN_SECRET,
+          "x-starkeep-host-mode": "shared",
+          "x-starkeep-browser-key-id": key.keyId,
+          "x-starkeep-key-sig": sign("sha256", message, {
+            key: key.privateKey,
+            dsaEncoding: "ieee-p1363",
+          }).toString("base64"),
+          "x-starkeep-app-ts": String(now),
+          "x-starkeep-sync-channel": DRIVE,
+          "sec-fetch-site": "same-origin",
+          "sec-fetch-mode": "cors",
+        },
+        cookies: [`sk_token=${await idToken()}`],
+      });
+    },
+  },
+  "an outside program": {
+    reaches: (method, subPath) => delegatedMayCall("readwrite", method, subPath),
+    channel: () => APP,
+    proof: [/^select .* from "delegation"\."grants"/],
+    send: (request) => {
+      const id = `grant-of-${person}`;
+      db.on(/^select .* from "delegation"\."grants"/, [delegationRow(id)]).on(
+        /^update "delegation"\."grants"/,
+        [],
+      );
+      const token = signDelegationToken(signingKey, { ...ofDelegation(id), channel: "app" });
+      return send({
+        ...onApp(APP, request),
+        headers: { ...SYNC_HEADERS, ...appHeaders(request), "X-Starkeep-Delegation": token },
+      });
+    },
+  },
+  "a job's run": {
+    reaches: (method, subPath) => jobMayCall("readwrite", method, subPath),
+    channel: () => APP,
+    proof: [/^select .* from "delegation"\."jobs"/],
+    send: (request) => {
+      const id = `job-of-${person}`;
+      db.on(/^select .* from "delegation"\."jobs"/, [jobRow(id)]);
+      const token = signDelegationToken(signingKey, {
+        ...ofDelegation(id),
+        channel: "job",
+        job: { name: "digest", runId: `run-of-${id}` },
+      });
+      return send({
+        ...onApp(APP, request),
+        headers: { ...SYNC_HEADERS, ...appHeaders(request), "X-Starkeep-Delegation": token },
+      });
+    },
+  },
+} satisfies Record<string, Door>;
+
+type DoorName = keyof typeof DOORS;
+
+// ---------------------------------------------------------------------------
+// The routes of /apps/<appId>
+// ---------------------------------------------------------------------------
+
+interface Route {
+  method: string;
+  subPath: string;
+  body?: unknown;
+  /** The conditions of `handleEvent` that the route meets, as the source writes them. */
+  conditions: readonly string[];
+  /**
+   * The status a member gets, by door, on a route that the platform answers
+   * without a session of the person. Without it, a member's request opens one.
+   */
+  platform?: Partial<Record<DoorName, number>>;
+  /** Doors that reach the route and name no person there. */
+  names_no_person?: readonly DoorName[];
+}
+
+const route = (
+  method: string,
+  subPath: string,
+  conditions: string | readonly string[],
+  rest: Omit<Route, "method" | "subPath" | "conditions"> = {},
+): Route => ({
+  method,
+  subPath,
+  conditions: typeof conditions === "string" ? [conditions] : conditions,
+  ...rest,
+});
+
+const is = (path: string) => `subPath === "${path}"`;
+const like = (pattern: RegExp) => `subPath.match(${pattern.toString()})`;
+const APP_DATA = `subPath.startsWith("/app-data/")`;
+
+const ROUTES: readonly Route[] = [
+  route("GET", "/health", is("/health"), {
+    names_no_person: ["the app's server"],
+    platform: { "a computer": 200, "a phone app": 200 },
+  }),
+  route("GET", "/deployment/settings", "subPath === DEPLOYMENT_SETTINGS_ROUTE", {
+    // Only Drive's channel holds the settings, and only the phone asks there.
+    platform: { "the app's server": 404, "a computer": 404, "a phone app": 200 },
+  }),
+  route("POST", "/push/ticket", "subPath === PUSH_TICKET_ROUTE", {
+    body: { channels: [APP] },
+    platform: {
+      "the app's server": 403,
+      "a computer": 200,
+      "a phone app": 200,
+      "a browser copy": 200,
+    },
+  }),
+  route("GET", "/jobs", "jobRouteOf(method, subPath)", { platform: { "the app's server": 200 } }),
+  route("POST", "/jobs/digest/run", "jobRouteOf(method, subPath)", {
+    platform: { "the app's server": 409 },
+  }),
+  route("POST", "/browser/keys", "subPath === BROWSER_KEYS_ROUTE", {
+    platform: { "the app's server": 400 },
+  }),
+  route("GET", "/vault", "vaultRouteOf(method, subPath)", {
+    platform: { "the app's server": 200 },
+  }),
+  route("GET", "/vault/feed", "vaultRouteOf(method, subPath)", {
+    platform: { "the app's server": 403, "a job's run": 404 },
+  }),
+  route("PUT", "/vault/feed", "vaultRouteOf(method, subPath)", {
+    body: { value: "secret" },
+    platform: { "the app's server": 204, "a job's run": 204 },
+  }),
+  route("DELETE", "/vault/feed", "vaultRouteOf(method, subPath)", {
+    platform: { "the app's server": 204 },
+  }),
+
+  route("POST", "/sync/exchange", is("/sync/exchange")),
+
+  route("GET", "/data/types", is("/data/types")),
+  route("GET", "/data/access", "subPath === APP_ACCESS_ROUTE"),
+  route("GET", "/data/records", is("/data/records")),
+  route("POST", "/data/records", is("/data/records")),
+  route("POST", "/data/files", is("/data/files")),
+  route("GET", "/data/label-keys", is("/data/label-keys")),
+  route("GET", "/data/labels", is("/data/labels")),
+  route("POST", "/data/labels", is("/data/labels")),
+  route("POST", "/data/labels/values", is("/data/labels/values")),
+  route("POST", "/data/labels/retract", is("/data/labels/retract")),
+  route("GET", "/data/public-shares", is("/data/public-shares")),
+  route("POST", "/data/public-shares", is("/data/public-shares")),
+  route("PATCH", "/data/public-shares/s1", `subPath.startsWith("/data/public-shares/")`),
+  route("DELETE", "/data/public-shares/s1", `subPath.startsWith("/data/public-shares/")`),
+  route("POST", "/data/records/file-urls", is("/data/records/file-urls")),
+  route("GET", "/data/stand-ins/backlog", is("/data/stand-ins/backlog")),
+  route("GET", "/data/trash", is("/data/trash")),
+  route("POST", "/data/reap", is("/data/reap")),
+  route("GET", "/data/metadata/image", like(/^\/data\/metadata\/([^/]+)$/)),
+  route("GET", "/data/records/r1", like(/^\/data\/records\/([^/]+)$/)),
+  route("DELETE", "/data/records/r1", like(/^\/data\/records\/([^/]+)$/)),
+  route("POST", "/data/records/r1/fidelity", like(/^\/data\/records\/([^/]+)\/fidelity$/)),
+  route("POST", "/data/records/r1/metadata", like(/^\/data\/records\/([^/]+)\/metadata$/)),
+  route(
+    "GET",
+    "/data/records/r1/metadata/image",
+    like(/^\/data\/records\/([^/]+)\/metadata\/([^/]+)$/),
+  ),
+  route("POST", "/data/records/r1/restore", like(/^\/data\/records\/([^/]+)\/restore$/)),
+  route("POST", "/data/records/r1/thaw-archive", like(/^\/data\/records\/([^/]+)\/thaw-archive$/)),
+  route("GET", "/data/records/r1/content-url", like(/^\/data\/records\/([^/]+)\/content-url$/)),
+  route("GET", "/data/records/r1/file-url", like(/^\/data\/records\/([^/]+)\/file-url$/)),
+
+  route("POST", "/files/presign", is("/files/presign")),
+  route("POST", "/files/presign-batch", is("/files/presign-batch")),
+  route("POST", "/files/multipart/presign", is("/files/multipart/presign")),
+  route("POST", "/files/multipart/complete", is("/files/multipart/complete")),
+  route("GET", "/files/k1/presign", like(/^\/files\/(.+)\/presign$/)),
+  route("GET", "/files/k1/stat", like(/^\/files\/(.+)\/stat$/)),
+  route("HEAD", "/files/k1", like(/^\/files\/(.+)$/)),
+  route("DELETE", "/files/k1", like(/^\/files\/(.+)$/)),
+
+  route("GET", "/app-data/db/tasks", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
+  route("POST", "/app-data/db/tasks", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
+  route("PATCH", "/app-data/db/tasks", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
+  route("DELETE", "/app-data/db/tasks", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
+  route("GET", "/app-data/files", is("/app-data/files")),
+  route("POST", "/app-data/files/presign", is("/app-data/files/presign")),
+  route("POST", "/app-data/file-urls", is("/app-data/file-urls")),
+  route("POST", "/app-data/files/a/record", like(/^\/app-data\/files\/(.+)\/record$/)),
+  route("GET", "/app-data/files/a", like(/^\/app-data\/files\/(.+)$/)),
+  route("DELETE", "/app-data/files/a", like(/^\/app-data\/files\/(.+)$/)),
+];
+
+const doorsOf = ({ method, subPath, names_no_person }: Route): DoorName[] =>
+  (Object.keys(DOORS) as DoorName[]).filter(
+    (door) => DOORS[door].reaches(method, subPath) && !names_no_person?.includes(door),
+  );
+
+describe("a route of an app, through every door that reaches the route", () => {
+  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath}`, r] as const))(
+    "%s admits a member and refuses every other account alike (ACCESS-179, ACCESS-513)",
+    async (_name, r) => {
+      const { method, subPath } = r;
+      const body = method === "GET" || method === "HEAD" ? undefined : JSON.stringify(r.body ?? {});
+      const doors = doorsOf(r);
+      expect(doors).not.toEqual([]);
+      if (r.platform) expect(Object.keys(r.platform).sort()).toEqual([...doors].sort());
+      for (const doorName of doors) {
+        const door: Door = DOORS[doorName];
+        for (const who of ACCOUNT_NAMES) {
+          const label = `${who}, through ${doorName}`;
+          actAs(who);
+          const res = await door.send({ method, subPath, body });
+          const refusal: Refusal | null = account.refusal;
+          if (refusal) {
+            expect(
+              { status: res.statusCode, body: JSON.parse(res.body) as unknown },
+              label,
+            ).toEqual(refusal);
+            expectNothingReached(label, door.proof);
+          } else if (r.platform) {
+            expect(res.statusCode, `${label}: ${res.body}`).toBe(r.platform[doorName]);
+          } else {
+            expect(sessionsOfPerson(), `${label}: ${res.body}`).toContain(door.channel(subPath));
+          }
+        }
+      }
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The doors outside /apps/<appId>, and the phone's key registration
+// ---------------------------------------------------------------------------
+
+interface PageAnswer {
+  status: number;
+  /** Text the answer holds. */
+  holds?: string;
+  /** Text the answer must not hold. */
+  lacks?: string;
+}
+
+interface DecidingRequest {
+  /** The conditions of `handleEvent` that lead to the request's code. */
+  conditions: readonly string[];
+  send(): ReturnType<typeof send>;
+  /** The statements before the decision, each one a read. */
+  proof?: readonly RegExp[];
+  answers: Record<AccountName, PageAnswer>;
+  /** The apps whose session of the person the proof opens. */
+  proofSessions?: readonly string[];
+  /**
+   * The accounts whose request may go on past the decision. Every other
+   * account's request must reach nothing of the person.
+   */
+  goesOn: readonly AccountName[];
+}
+
+const pendingCookie = (name: string, value: Record<string, unknown>) =>
+  `${name}=${Buffer.from(JSON.stringify(value)).toString("base64url")}`;
+
+const PENDING = { state: "the-state", verifier: "v".repeat(43) };
+
+/** The return from the managed login page to the consent and connections pages. */
+const connectCallback = (pending: Record<string, unknown>) =>
+  send({
+    method: "GET",
+    path: "/connect/callback",
+    query: { state: PENDING.state, code: "the-code" },
+    cookies: [pendingCookie("sk_connect", { ...PENDING, ...pending })],
+  });
+
+const formPost = (path: string, form: Record<string, string>, cookies: string[] = []) =>
+  send({
+    method: "POST",
+    path,
+    headers: {
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    cookies,
+    body: new URLSearchParams(form).toString(),
+  });
+
+const CSRF = "c".repeat(32);
+
+const authorizationRow = (over: Record<string, unknown>) => {
+  const id = `request-of-${person}`;
+  return {
+    id,
+    user_id: person,
+    user_email: "",
+    app_id: APP,
+    resource: `https://cloud.example.com/apps/${APP}/mcp`,
+    client_id: "https://client.example/metadata.json",
+    client_name: "A program",
+    redirect_uri: "https://client.example/callback",
+    state: "s",
+    code_challenge: pkceChallenge(PENDING.verifier),
+    requested_scope: "read",
+    mode: null,
+    days: null,
+    cognito_refresh_ciphertext: sealRefreshToken(signingKey.refreshKey, id, "refresh"),
+    code_hash: null,
+    code_expires_at_ms: null,
+    created_at_ms: Date.now(),
+    expires_at_ms: Date.now() + 600_000,
+    used_at_ms: null,
+    ...over,
+  };
+};
+
+const linkToken = () => createHash("sha256").update(person).digest("base64url").slice(0, 22);
+
+const openLink = (leaf: string) => () => {
+  db.on(/from "public_sharing"\."public_shares"/, [
+    {
+      id: "s1",
+      link_token: linkToken(),
+      owner_user_id: person,
+      app_id: APP,
+      source_kind: "record",
+      label_key: null,
+      label_value: null,
+      record_id: "r1",
+      serves: "display",
+      title: "A photo",
+      item_id_salt: "ab",
+      created_at_ms: Date.now(),
+      expires_at_ms: null,
+    },
+  ]).on(/from "public_sharing"\."app_capabilities"/, [{ app_id: APP }]);
+  return send({ method: "GET", path: `/public-shares/${linkToken()}/${leaf}` });
+};
+
+const PAGE_NO_COMMON_DATA: PageAnswer = { status: 403, holds: `${NO_COMMON_DATA}.` };
+const PAGE_NOT_ALLOWED: PageAnswer = { status: 403, holds: NOT_ALLOWED };
+const PAGE_UNREADABLE: PageAnswer = { status: 503, holds: "check this account&#39;s apps" };
+
+/** The callback's answers for a page that names an app. */
+const consentAnswers = (done: string): Record<AccountName, PageAnswer> => ({
+  member: { status: 200, holds: done },
+  "without common data": { ...PAGE_NO_COMMON_DATA, lacks: "<textarea" },
+  "without the app": PAGE_NOT_ALLOWED,
+  "without common data and the app": { ...PAGE_NO_COMMON_DATA, lacks: "Planner" },
+  "with an unreadable list": PAGE_UNREADABLE,
+});
+
+/** A sign-in redirects home, also when nobody could check the account's apps. */
+const SIGNED_IN: PageAnswer = { status: 302 };
+const CONNECT = [
+  "isConnectPath(rawPath)",
+  "isConnectRoute(method, rawPath)",
+  "handleConnectRoute({ rawPath })",
+];
+
+/** A public link asks for no common data, because no token names the owner's groups. */
+const LINK_ANSWERS: Record<AccountName, PageAnswer> = {
+  // Past the decision, the database of this suite answers nothing more.
+  member: { status: 500 },
+  "without common data": { status: 500 },
+  "without the app": { status: 404, holds: "This link does not exist or was turned off" },
+  "without common data and the app": { status: 404 },
+  "with an unreadable list": {
+    status: 503,
+    holds: "This link is unavailable right now. Try again",
+  },
+};
+const LINK_PROOF = [/^select .* from "public_sharing"\."(public_shares|app_capabilities)"/];
+
+const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
+  "POST /apps/starkeep-drive/mobile/keys": {
+    conditions: ["subPath === MOBILE_KEYS_ROUTE"],
+    send: async () => {
+      const token = await idToken(CLIENTS.mobile);
+      const challenge = createHash("sha256").update(token).digest();
+      const { chain } = authority.chain({ challenge });
+      return send({
+        method: "POST",
+        path: `/apps/${DRIVE}/mobile/keys`,
+        headers: { ...SYNC_HEADERS, "X-Starkeep-User-Token": token },
+        body: JSON.stringify({ chain: chain.map((c) => c.toString("base64")) }),
+      });
+    },
+    proof: [/^select .* from "platform"\."app_mobile_identities"/],
+    // The read of the registered phone apps, a table of the platform.
+    proofSessions: [DRIVE],
+    answers: {
+      member: { status: 200, holds: `"appId":"${APP}"` },
+      "without common data": { status: 403, holds: `{"error":"${NO_COMMON_DATA}"}` },
+      "without the app": { status: 403, holds: `"code":"APP_NOT_ALLOWED"` },
+      "without common data and the app": { status: 403, holds: `{"error":"${NO_COMMON_DATA}"}` },
+      "with an unreadable list": { status: 503, holds: `"code":"ACCOUNT_APPS_UNAVAILABLE"` },
+    },
+    goesOn: ["member"],
+  },
+  "GET /auth/callback": {
+    conditions: ["isSignInRoute(method, rawPath)", "handleSignInRoute({ rawPath })"],
+    send: () =>
+      send({
+        method: "GET",
+        path: "/auth/callback",
+        query: { state: PENDING.state, code: "the-code" },
+        cookies: [pendingCookie("sk_sign_in", { ...PENDING, app: APP, return: `/apps/${APP}/` })],
+      }),
+    answers: {
+      member: SIGNED_IN,
+      "without common data": SIGNED_IN,
+      "without the app": PAGE_NOT_ALLOWED,
+      "without common data and the app": PAGE_NOT_ALLOWED,
+      "with an unreadable list": SIGNED_IN,
+    },
+    goesOn: [],
+  },
+  "GET /connect/callback, for a token": {
+    conditions: CONNECT,
+    send: () => {
+      db.on(/^insert into "delegation"\."grants"/, []);
+      return connectCallback({ kind: "consent", app: APP, mode: "read", days: 90, client: "x" });
+    },
+    proof: [/from "platform"\."app_registry"/],
+    answers: consentAnswers("Token created"),
+    goesOn: ["member"],
+  },
+  "GET /connect/callback, for a job": {
+    conditions: CONNECT,
+    send: () => {
+      db.on(/^select .* from "delegation"\."jobs"/, []).on(/^insert into "delegation"\."jobs"/, []);
+      return connectCallback({
+        kind: "job",
+        app: APP,
+        job: "digest",
+        timeOfDay: null,
+        timeZone: "UTC",
+        returnTo: `/apps/${APP}/`,
+      });
+    },
+    proof: [/from "platform"\."app_registry"/],
+    answers: consentAnswers("Background job on"),
+    goesOn: ["member"],
+  },
+  // The list names no app, so only common data counts.
+  "GET /connect/callback, for the connections page": {
+    conditions: CONNECT,
+    send: () => connectCallback({ kind: "list" }),
+    answers: {
+      member: { status: 302 },
+      "without common data": PAGE_NO_COMMON_DATA,
+      "without the app": { status: 302 },
+      "without common data and the app": PAGE_NO_COMMON_DATA,
+      "with an unreadable list": { status: 302 },
+    },
+    goesOn: [],
+  },
+  "POST /connect/authorize/approve": {
+    conditions: CONNECT,
+    send: () => {
+      const row = authorizationRow({});
+      db.on(/^select .* from "delegation"\."authorizations"/, [row])
+        .on(/^update "delegation"\."authorizations"/, [row])
+        .on(/^delete from "delegation"\."authorizations"/, [row]);
+      return formPost(
+        "/connect/authorize/approve",
+        { csrf: CSRF, authorization: row.id, decision: "approve", mode: "read", days: "90" },
+        [`sk_connect_csrf=${CSRF}`, `sk_oauth_authz=${row.id}`],
+      );
+    },
+    answers: {
+      member: { status: 303 },
+      "without common data": { status: 303 },
+      "without the app": PAGE_NOT_ALLOWED,
+      "without common data and the app": PAGE_NOT_ALLOWED,
+      "with an unreadable list": PAGE_UNREADABLE,
+    },
+    // A refusal deletes the request.
+    goesOn: ["member", "without common data", "without the app", "without common data and the app"],
+    proof: [/^select .* from "delegation"\."authorizations"/],
+  },
+  "POST /connect/token, with a code": {
+    conditions: CONNECT,
+    send: () => {
+      const row = authorizationRow({
+        mode: "read",
+        days: 90,
+        code_hash: hashCode(`code-of-${person}`),
+        code_expires_at_ms: Date.now() + 60_000,
+      });
+      db.on(/^select .* from "delegation"\."authorizations"/, [row])
+        .on(/^update "delegation"\."authorizations"/, [row])
+        .on(/^insert into "delegation"\."(grants|refresh_tokens)"/, []);
+      return formPost("/connect/token", {
+        grant_type: "authorization_code",
+        code: `code-of-${person}`,
+        client_id: row.client_id,
+        redirect_uri: row.redirect_uri,
+        code_verifier: PENDING.verifier,
+      });
+    },
+    proof: [
+      /^select .* from "delegation"\."authorizations"/,
+      /^select .* from "platform"\."app_registry"/,
+    ],
+    answers: {
+      member: { status: 200, holds: "access_token" },
+      "without common data": { status: 200, holds: "access_token" },
+      "without the app": { status: 400, holds: "invalid_grant", lacks: "access_token" },
+      "without common data and the app": { status: 400, holds: NOT_ALLOWED },
+      "with an unreadable list": { status: 503, holds: "temporarily_unavailable" },
+    },
+    goesOn: ["member", "without common data"],
+  },
+  "POST /connect/token, with a refresh token": {
+    conditions: CONNECT,
+    send: () => {
+      const row = delegationRow(`oauth-of-${person}`);
+      const token = {
+        token_hash: "h",
+        grant_id: row.id,
+        app_id: APP,
+        created_at_ms: Date.now(),
+        expires_at_ms: row.expires_at_ms,
+        rotated_at_ms: null,
+      };
+      db.on(/^select .* from "delegation"\."refresh_tokens"/, [token])
+        .on(/^select .* from "delegation"\."grants"/, [row])
+        .on(/^insert into "delegation"\."refresh_tokens"/, [])
+        .on(/^update "delegation"\."refresh_tokens"/, [token]);
+      return formPost("/connect/token", {
+        grant_type: "refresh_token",
+        refresh_token: "presented",
+        client_id: row.client_id,
+      });
+    },
+    proof: [/^select .* from "delegation"\."(refresh_tokens|grants)"/],
+    answers: {
+      member: { status: 200, holds: "access_token" },
+      "without common data": {
+        status: 400,
+        holds: "This account may no longer use its data here",
+        lacks: "access_token",
+      },
+      "without the app": { status: 400, holds: NOT_ALLOWED },
+      "without common data and the app": {
+        status: 400,
+        holds: "This account may no longer use its data here",
+      },
+      "with an unreadable list": { status: 503, holds: "temporarily_unavailable" },
+    },
+    goesOn: ["member"],
+  },
+  // The page lists every token, also of an app that the account lost.
+  "GET /connections": {
+    conditions: CONNECT,
+    send: async () => {
+      db.on(/^select .* from "delegation"\."grants"/, [delegationRow("listed")]).on(
+        /^select .* from "delegation"\."jobs"/,
+        [],
+      );
+      return send({
+        method: "GET",
+        path: "/connections",
+        cookies: [`sk_connections=${await idToken(CLIENTS.connectors)}`],
+      });
+    },
+    answers: {
+      member: { status: 200, holds: "<td>Active</td>" },
+      "without common data": { status: 302 },
+      "without the app": { status: 200, holds: "<td>No access</td>" },
+      "without common data and the app": { status: 302 },
+      "with an unreadable list": { status: 200, holds: "<td>Active</td>" },
+    },
+    goesOn: ["member", "without the app", "with an unreadable list"],
+  },
+  // Ending an access asks for common data alone, as the page does.
+  "POST /connections/<id>/revoke": {
+    conditions: CONNECT,
+    send: async () => {
+      db.on(/^update "delegation"\."grants"/, [delegationRow("revoked")]).on(
+        /^update "delegation"\."refresh_tokens"/,
+        [],
+      );
+      return formPost("/connections/revoked/revoke", { csrf: CSRF }, [
+        `sk_connect_csrf=${CSRF}`,
+        `sk_connections=${await idToken(CLIENTS.connectors)}`,
+      ]);
+    },
+    answers: {
+      member: { status: 302 },
+      "without common data": { status: 302 },
+      "without the app": { status: 302 },
+      "without common data and the app": { status: 302 },
+      "with an unreadable list": { status: 302 },
+    },
+    goesOn: ["member", "without the app", "with an unreadable list"],
+  },
+  "POST /connections/jobs/<id>/revoke": {
+    conditions: CONNECT,
+    send: async () => {
+      db.on(/^update "delegation"\."jobs"/, [jobRow("ended")]);
+      return formPost("/connections/jobs/ended/revoke", { csrf: CSRF }, [
+        `sk_connect_csrf=${CSRF}`,
+        `sk_connections=${await idToken(CLIENTS.connectors)}`,
+      ]);
+    },
+    answers: {
+      member: { status: 302 },
+      "without common data": { status: 302 },
+      "without the app": { status: 302 },
+      "without common data and the app": { status: 302 },
+      "with an unreadable list": { status: 302 },
+    },
+    goesOn: ["member", "without the app", "with an unreadable list"],
+  },
+  "GET /public-shares/<token>/items": {
+    conditions: ["publicItemsToken(rawPath)"],
+    send: openLink("items"),
+    proof: LINK_PROOF,
+    answers: LINK_ANSWERS,
+    goesOn: ["member", "without common data"],
+  },
+  "GET /public-shares/<token>/file/<name>": {
+    conditions: ["publicFileToken(rawPath)"],
+    send: openLink("file/photo.jpg"),
+    proof: LINK_PROOF,
+    answers: LINK_ANSWERS,
+    goesOn: ["member", "without common data"],
+  },
+};
+
+describe("a request outside the apps' routes that decides about an account", () => {
+  it.each(Object.entries(DECIDING_REQUESTS))(
+    "%s answers each account as it must",
+    async (_name, request) => {
+      for (const who of ACCOUNT_NAMES) {
+        actAs(who);
+        const res = await request.send();
+        const { status, holds, lacks } = request.answers[who];
+        expect(res.statusCode, `${who}: ${res.body}`).toBe(status);
+        if (holds) expect(res.body, who).toContain(holds);
+        if (lacks) expect(res.body, who).not.toContain(lacks);
+        if (request.goesOn.includes(who)) continue;
+        expectNothingReached(who, request.proof ?? [], request.proofSessions);
+      }
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Every route has an entry
+// ---------------------------------------------------------------------------
+
+/** Conditions of `handleEvent` whose routes decide nothing, with the reason. */
+const DECIDES_NOTHING: Record<string, string> = {
+  'rawPath === "/health"': "The cloud's health check names no person.",
+  "rawPath === AUTH_CONFIG_ROUTE": "The answer is public and the same for everybody.",
+  "isOAuthMetadataPath(rawPath)": "The answer is public and the same for everybody.",
+  "handleOAuthMetadata(rawPath, …)": "The answer is public and the same for everybody.",
+  'subPath === "/_starkeep"': "The path belongs to the platform and always answers 404.",
+  'subPath.startsWith("/_starkeep/")': "The path belongs to the platform and always answers 404.",
+};
+
+/** Uses of the path that select no route, with what each one does. */
+const OTHER_USES: Record<string, string> = {
+  "isHealthRoute(method, rawPath)": "Lets the health checks answer during an update.",
+  "parseAppPath(rawPath)": "Splits the path into the app and the route.",
+  "isSyncClientRequest(…, subPath, syncVersion)": "Refuses a sync client of another version.",
+  "admitDelegation({ subPath })": "Proves an outside program or a job's run.",
+  "admitBrowserKey({ subPath })": "Proves a browser copy.",
+  "verifyMobileSignature({ subPath })": "Proves a phone app.",
+  "validateAppHmac(appId, method, subPath, normalizedHeaders, bodyBytes, hmacSecret)":
+    "Proves an app's server.",
+  "deviceMayCall(method, subPath)": "Refuses a route that a device may not call.",
+  "isPublicSharesPath(subPath)": "Keeps a phone app to its own public links.",
+  "deviceWriteRefusal(method, subPath, bodyBytes)": "Refuses a device's write of platform files.",
+  "appChannelPushRefusal(method, subPath, bodyBytes)": "Refuses common data on an app's channel.",
+  "writeNoticeChannel(method, subPath, appId)": "Names the channel of a write's notice.",
+  'subPath.slice("/data/public-shares/".length)': "Reads the ID from a path that matched.",
+  "text with subPath": "Names the path in a message.",
+};
+
+/** The routes outside `/apps` whose requests decide about no account, with the reason. */
+const PAGES_WITHOUT_A_DECISION: ReadonlyArray<[method: string, path: string, reason: string]> = [
+  ["GET", "/auth/start", "Nobody has signed in yet."],
+  ["GET", "/auth/complete", "The callback decided before it stored the handoff."],
+  ["GET", "/auth/sign-out", "Everybody may sign out."],
+  ["GET", "/auth/signed-out", "Everybody may sign out."],
+  ["GET", "/connect", "Nobody has signed in yet."],
+  ["POST", "/connect/approve", "Nobody has signed in yet."],
+  ["GET", "/connect/authorize", "Nobody has signed in yet."],
+  ["GET", "/connect/job", "Nobody has signed in yet."],
+  ["POST", "/connect/job/approve", "Nobody has signed in yet."],
+  ["GET", "/connect/jwks.json", "The answer is public and the same for everybody."],
+];
+
+interface Named {
+  condition: string;
+  method?: string;
+  path?: string;
+}
+
+const NAMED: readonly Named[] = [
+  ...ROUTES.flatMap((r) =>
+    r.conditions.map((condition) => ({ condition, method: r.method, path: r.subPath })),
+  ),
+  ...Object.values(DECIDING_REQUESTS).flatMap((r) =>
+    r.conditions.map((condition) => ({ condition })),
+  ),
+  ...Object.keys({ ...DECIDES_NOTHING, ...OTHER_USES }).map((condition) => ({ condition })),
+];
+
+/** Whether an entry names the use, with a method and a path that meet the condition. */
+const covers = (named: Named, use: PathUse) =>
+  named.condition === use.text &&
+  (!named.method || !use.method || named.method === use.method) &&
+  (!named.path || !use.matches || use.matches(named.path));
+
+const uncovered = (source: string) =>
+  pathUses(source)
+    .filter((use) => !NAMED.some((named) => covers(named, use)))
+    .map((use) => `line ${use.line}: ${use.method ?? "any method"} ${use.text}`);
+
+const SOURCE = readFileSync(new URL("../src/api-handler.ts", import.meta.url), "utf8");
+
+describe("the list of routes (APP-DEV-516)", () => {
+  it("names every condition on the path in handleEvent", () => {
+    expect(uncovered(SOURCE)).toEqual([]);
+  });
+
+  it("names no condition that handleEvent lacks", () => {
+    const uses = pathUses(SOURCE);
+    const stale = NAMED.filter((named) => !uses.some((use) => covers(named, use)));
+    expect(stale).toEqual([]);
+  });
+
+  it.each([
+    ['method === "GET" && subPath === "/data/secrets"', 'GET subPath === "/data/secrets"'],
+    // The same path with another method is another route.
+    ['subPath === "/data/labels" && method === "PATCH"', 'PATCH subPath === "/data/labels"'],
+    [
+      "subPath.match(/^\\/data\\/albums\\/([^/]+)$/)",
+      "any method subPath.match(/^\\/data\\/albums\\/([^/]+)$/)",
+    ],
+    ['rawPath.startsWith("/exports/")', 'any method rawPath.startsWith("/exports/")'],
+    ["albumRouteOf(method, subPath)", "any method albumRouteOf(method, subPath)"],
+  ])("fails for a new route: %s", (condition, named) => {
+    const anchor = 'if (method === "GET" && subPath === "/data/types") {';
+    expect(SOURCE).toContain(anchor);
+    const source = SOURCE.replace(anchor, () => `if (${condition}) return ok({});\n${anchor}`);
+    expect(uncovered(source)).toEqual([expect.stringMatching(/^line \d+: /)]);
+    expect(uncovered(source)[0]).toContain(named);
+  });
+
+  // A page has its path as a constant of the protocol package.
+  it("gives each sign-in and consent page a request or a reason", () => {
+    const pages = Object.entries(protocol)
+      .filter(([name]) => /^(AUTH|CONNECT|CONNECTIONS)_.*ROUTE$/.test(name))
+      .flatMap(([, path]) =>
+        ["GET", "POST"]
+          .filter((m) => isConnectRoute(m, String(path)) || isSignInRoute(m, String(path)))
+          .map((m) => `${m} ${String(path)}`),
+      );
+    const named = [
+      ...Object.keys(DECIDING_REQUESTS).map((name) => name.split(", ")[0]!),
+      ...PAGES_WITHOUT_A_DECISION.map(([method, path]) => `${method} ${path}`),
+    ];
+    expect(pages).toHaveLength(15);
+    expect(pages.filter((page) => !named.includes(page))).toEqual([]);
+  });
+});
