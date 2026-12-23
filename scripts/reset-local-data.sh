@@ -33,13 +33,33 @@ if [[ "$YES" != "true" ]]; then
   fi
 fi
 
+# The processes that have the database open. Linux lists every open file in
+# /proc, so a Linux computer without lsof gets the same answer. macOS keeps lsof
+# in /usr/sbin, which a short PATH leaves out.
+database_users() {
+  if [[ -d /proc/self/fd ]]; then
+    local fd
+    for fd in /proc/[0-9]*/fd/*; do
+      if [[ "$fd" -ef "$DB_FILE" ]]; then
+        fd="${fd#/proc/}"
+        echo "${fd%%/*}"
+      fi
+    done | sort -un
+  else
+    PATH="$PATH:/usr/sbin" lsof -t "$DB_FILE" 2>/dev/null || true # exits 1 when there is none
+  fi
+}
+
 # Any process that has the database open is using these files, whichever port it
-# serves on and whichever checkout it runs from. lsof exits 1 when none has.
+# serves on and whichever checkout it runs from.
 if [[ -f "$DB_FILE" ]]; then
-  HOLDERS="$(lsof -t "$DB_FILE" 2>/dev/null | tr '\n' ' ' || true)"
-  if [[ -n "$HOLDERS" ]]; then
-    HOLDERS="${HOLDERS% }"
-    echo "Deleted nothing. $DB_FILE is in use by pid $HOLDERS. Stop the data server first: run \`starkeep stop data-server\`, or \`kill $HOLDERS\`." >&2
+  PIDS="$(database_users)"
+  if [[ -n "$PIDS" ]]; then
+    USERS=""
+    for pid in $PIDS; do
+      USERS="${USERS:+$USERS, }pid $pid ($(ps -o comm= -p "$pid" || true))"
+    done
+    echo "Deleted nothing. $DB_FILE is in use by $USERS. Stop the data server first: run \`starkeep stop data-server\`. If another program uses the file, close the program, or run \`kill ${PIDS//$'\n'/ }\`." >&2
     exit 1
   fi
 fi

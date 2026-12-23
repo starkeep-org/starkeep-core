@@ -1102,7 +1102,7 @@ describe("with the data server stopped", () => {
       const run = starkeep(["reset-local", "--apply"]);
       expect(run.code).toBe(1);
       expect(run.err).toContain("Deleted nothing.");
-      expect(run.err).toContain(`in use by pid ${other.pid}.`);
+      expect(run.err).toMatch(new RegExp(`in use by pid ${other.pid} \\(.*node.*\\)`));
       expect(existsSync(database)).toBe(true);
       expect(existsSync(join(dataDir, "objects"))).toBe(objects);
       expect(await served(port)).toBe("other");
