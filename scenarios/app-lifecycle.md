@@ -3657,8 +3657,9 @@ Scenario Outline: [APP-LIFE-159] A cloud operator who uninstalls a reinstalled a
 @cloud
 Scenario: [APP-LIFE-503] A cloud operator who uninstalls an app finds no temporary rights left from an install that failed
   # Intent: confirmed
+  # Review: The command refuses an app whose first install failed as "not installed in the cloud", because only a completed install records the app.
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes the temporary rights that a failed install left, after the teardown"
-  # Coverage: partial. The test uses stand-ins for AWS and checks the role that deploys the app, not the role that sets up the app's tables.
+  # Coverage: partial. The test uses stand-ins for AWS and checks the role that deploys the app, not the role that sets up the app's tables. It calls the installer, not the command.
   # Note: Until then, the rights of the failed install stay, so an install that the cloud operator repeats at once finds them already in effect. The repeated install removes them when it completes.
   Given a cloud install of "dice" failed part-way
   When the cloud operator runs "starkeep uninstall dice --cloud" and waits for it to finish
