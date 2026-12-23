@@ -76,8 +76,8 @@ const MEMBER_EMAIL = "tier3-apps-member@starkeep.test";
 /** The cloud data server keeps an account's apps for two minutes per container. */
 const KEPT_ANSWER_MS = 130_000;
 const RUN = randomBytes(3).toString("hex");
-/** Renew a computer's token this long before it ends, as a slow request may outlive it. */
-const RENEW_AHEAD_MS = 60_000;
+/** The cloud gives no notice ticket on a token that ends in under five minutes, so renew earlier. */
+const RENEW_AHEAD_MS = 6 * 60_000;
 
 export interface EntitlementStepsContext {
   readonly app: JourneyApp;
