@@ -37,7 +37,7 @@ describe("the apps of an account", () => {
     expect(await of("every")).toEqual({ kind: "all" });
     expect(await of("some")).toEqual({ kind: "list", apps: new Set(["photos", "planner"]) });
     expect(await of("none")).toEqual({ kind: "list", apps: new Set() });
-    // A list without an account's row limits nobody (F95).
+    // A list without an account's row limits nobody.
     expect(await of("unknown")).toEqual({ kind: "all" });
     expect(await of("nobody")).toEqual({ kind: "all" });
   });

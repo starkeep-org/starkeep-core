@@ -1,5 +1,5 @@
 /**
- * The platform's sign-in pages for cloud apps (todo #66).
+ * The platform's sign-in pages for cloud apps.
  *
  * These routes exist so that no app's code ever receives a password. What they
  * must get right is narrow: a sign-in returns only to the app that started it,
