@@ -521,9 +521,17 @@ describe("uninstall with a cloud target", () => {
     expect(cloud.runs).toHaveLength(0);
   });
 
-  it("uninstalls a half-installed app before it deletes the data", async () => {
+  it("uninstalls a half-installed app before it deletes the data, and says first that earlier data goes too (APP-LIFE-509)", async () => {
     cloud.unfinished = ["notes"];
-    const run = await answering(["uninstall", "notes", "--cloud", "--delete-data"], ["notes"]);
+    const argv = ["uninstall", "notes", "--cloud", "--delete-data"];
+    const refused = await answering(argv, ["nope"]);
+    expect(refused.code).toBe(1);
+    expect(refused.out + refused.err).toContain(
+      "The deletion also removes any data kept from an earlier install of notes.",
+    );
+    expect(cloud.runs).toHaveLength(0);
+
+    const run = await answering(argv, ["notes"]);
     expect(run.code, run.err).toBe(0);
     expect(cloud.runs.map((r) => r.name)).toEqual(["uninstall-cloud-app", "delete-app-data"]);
   });

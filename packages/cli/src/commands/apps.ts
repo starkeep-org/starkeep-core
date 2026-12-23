@@ -238,7 +238,12 @@ async function confirmDeletion(
   let inCloud = false;
   if (targets.cloud) {
     inCloud = (await readCloudApps(io, { signIn: true }))?.some((a) => a.appId === appId) ?? false;
-    if (!inCloud && !(await cloudStepsUnfinished(io, appId))) {
+    if (!inCloud && (await cloudStepsUnfinished(io, appId))) {
+      io.event({
+        type: "progress",
+        message: `The cloud cannot count ${appId}'s data yet. The deletion also removes any data kept from an earlier install of ${appId}.`,
+      });
+    } else if (!inCloud) {
       await runCloud(io, {
         name: "delete-app-data",
         input: { appId, preview: true },

@@ -3743,6 +3743,32 @@ Scenario: [APP-LIFE-508] A cloud operator's uninstall that was cut off while it 
   And "starkeep list" no longer shows "dice" in the CLOUD column
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-LIFE-509] A cloud operator who deletes the data of a half-installed app learns first that data from an earlier install goes too
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "uninstall with a cloud target > uninstalls a half-installed app before it deletes the data, and says first that earlier data goes too (APP-LIFE-509)"
+  # Note: The cloud counts only the data of an app that is gone from it, so the rows and files appear after the uninstall, right before the deletion.
+  Given an earlier uninstall kept "dice"'s data in the cloud
+  And a new cloud install of "dice" failed part-way
+  When the cloud operator runs "starkeep uninstall dice --cloud --delete-data" in a terminal
+  Then the output says "The cloud cannot count dice's data yet. The deletion also removes any data kept from an earlier install of dice."
+  And the command asks "Type dice to delete its data in the cloud:" before any change
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-510] A cloud operator who uninstalls after a failed reinstall keeps the data of the earlier install
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "an app's data after its uninstall > stays kept when a reinstall fails and the app is uninstalled again (APP-LIFE-510)"
+  # Coverage: partial. The test covers the app's rows, in a local stand-in for the cloud database. No test covers the app's files.
+  Given an earlier uninstall kept "dice"'s data in the cloud
+  And a new cloud install of "dice" failed part-way
+  When the cloud operator runs "starkeep uninstall dice --cloud"
+  Then the cloud still keeps the data of the earlier install
+  And a later "starkeep install dice --cloud" gets the data back
+```
+
 ### Deleting kept data in the cloud
 
 ```gherkin
