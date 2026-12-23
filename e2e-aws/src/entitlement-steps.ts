@@ -129,12 +129,19 @@ export function entitlementSteps(e: EntitlementStepsContext): {
 
   let browser: Browser | undefined;
   let member: Member | undefined;
+  /** Set before Cognito makes the account, so a step that fails halfway leaves none behind. */
+  let accountMade = false;
+  let notices: Awaited<ReturnType<typeof connectNotices>> | undefined;
   /** Set once this run found the app on the stack and gave a member a session there. */
   let usedBeforeUpdate = false;
 
   afterAll(async () => {
-    await browser?.close();
-    if (member) await deleteMember();
+    notices?.subscriber.close();
+    try {
+      await browser?.close();
+    } finally {
+      if (accountMade) await deleteMember();
+    }
   });
 
   async function deleteMember(): Promise<void> {
@@ -175,6 +182,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
     const UserPoolId = e.config().userPoolId;
     const Username = MEMBER_EMAIL;
     const password = `Tier3-${randomBytes(12).toString("base64url")}!a1`;
+    accountMade = true;
     const created = await cognito.send(
       new AdminCreateUserCommand({
         UserPoolId,
@@ -400,7 +408,6 @@ export function entitlementSteps(e: EntitlementStepsContext): {
     let page: Page;
     let linkToken = "";
     let ticket: PushTicketResponse;
-    let notices: Awaited<ReturnType<typeof connectNotices>>;
     let noticesEndedAt = 0;
     let removedAt = 0;
     let jobDueAt = 0;
@@ -538,7 +545,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
 
     it("the computer's open notice connection ends, and its next ticket leaves the app out (ACCESS-275)", async () => {
       const left = Math.max(0, ticket.exp * 1000 - Date.now());
-      expect(await within(notices.closed, left + 60_000)).not.toBe("open");
+      expect(await within(notices!.closed, left + 60_000)).not.toBe("open");
       const minutes = ((noticesEndedAt - removedAt) / 60_000).toFixed(1);
       console.log(`[tier3] the notice connection ended ${minutes} min after the removal`);
       expect((await requestTicket(member!)).channels).toEqual([DRIVE_CHANNEL_ID]);
