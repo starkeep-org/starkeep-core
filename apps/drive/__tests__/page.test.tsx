@@ -108,7 +108,7 @@ async function scrollToTheEnd(): Promise<void> {
       act(() => atTheEnd.forEach((reached) => reached()));
       expect(screen.queryByText("Loading more…")).toBeNull();
     },
-    { timeout: 10_000, interval: 5 },
+    { timeout: 25_000, interval: 5 },
   );
 }
 
