@@ -33,10 +33,15 @@ function spy(moduleName: string) {
 vi.mock("../src/routes/events", () => spy("events"));
 vi.mock("../src/routes/records", () => ({
   ...spy("records"),
-  STATES: (req: Request) => {
-    seen.push({ module: "records:states", url: req.url });
-    return Response.json({});
-  },
+  ...Object.fromEntries(
+    ["MORE", "REFRESH", "STATES"].map((name) => [
+      name,
+      (req: Request) => {
+        seen.push({ module: `records:${name.toLowerCase()}`, url: req.url });
+        return Response.json({});
+      },
+    ]),
+  ),
 }));
 vi.mock("../src/routes/record-file", () => spy("record-file"));
 vi.mock("../src/routes/types", () => spy("types"));
@@ -76,6 +81,8 @@ beforeEach(() => {
 const ROUTES: Array<[string, string, string]> = [
   ["GET", "/api/events", "events"],
   ["GET", "/api/records", "records"],
+  ["POST", "/api/records/more", "records:more"],
+  ["POST", "/api/records/refresh", "records:refresh"],
   ["POST", "/api/records/states", "records:states"],
   ["GET", "/api/records/rec-1/file", "record-file"],
   ["GET", "/api/types", "types"],

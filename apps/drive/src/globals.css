@@ -172,6 +172,17 @@ td a:hover {
   background: #152130;
 }
 
+/* The end of a list that still has rows to load. */
+.more-rows {
+  padding: 16px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.more-rows.error {
+  color: #f0a8b0;
+}
+
 /* A small action inside a table row — the Trash's restore. */
 .row-action {
   background: var(--panel);

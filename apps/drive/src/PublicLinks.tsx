@@ -35,6 +35,8 @@ export type CloudAvailability = "instant" | "restoring" | "archived" | "absent" 
 export interface PublicLink {
   id: string;
   recordId: string | null;
+  /** The file's name, or null when this computer does not know the file. */
+  fileName: string | null;
   serves: "stand-in" | "original";
   title: string;
   /** The direct link, or null on a machine that does not know the cloud's address. */
@@ -346,7 +348,7 @@ export function LinksView({
             {state.links.map((link) => (
               <tr key={link.id}>
                 <td title={link.title}>{link.title}</td>
-                <td>{link.recordId ? (names.get(link.recordId) ?? "—") : "—"}</td>
+                <td>{link.fileName ?? names.get(link.recordId ?? "") ?? "—"}</td>
                 <td>{link.serves === "original" ? "Original" : "Stand-in"}</td>
                 <td>
                   {state.mayPublish ? (

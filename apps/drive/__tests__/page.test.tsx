@@ -10,7 +10,7 @@
  * component's own behaviour rather than the server's.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { App as DrivePage } from "../src/App";
 import { api } from "../src/api";
@@ -79,6 +79,33 @@ class StubEventSource extends EventTarget {
   }
 }
 
+/** The observers that wait for the end of a list to come near the screen. */
+let atTheEnd = new Set<() => void>();
+
+class StubIntersectionObserver {
+  private readonly reached: () => void;
+  constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+    this.reached = () => callback([{ isIntersecting: true }]);
+  }
+  observe(): void {
+    atTheEnd.add(this.reached);
+  }
+  disconnect(): void {
+    atTheEnd.delete(this.reached);
+  }
+}
+
+/** Scroll to the end of what is loaded, as often as the list grows. */
+async function scrollToTheEnd(): Promise<void> {
+  await waitFor(
+    () => {
+      act(() => atTheEnd.forEach((reached) => reached()));
+      expect(screen.queryByText("Loading more…")).toBeNull();
+    },
+    { timeout: 10_000, interval: 5 },
+  );
+}
+
 /** What each route answers. Reassigned per test. */
 let typesBody: unknown;
 let recordsBody: unknown;
@@ -129,7 +156,9 @@ beforeEach(() => {
     },
   };
 
+  atTheEnd = new Set();
   vi.stubGlobal("EventSource", StubEventSource);
+  vi.stubGlobal("IntersectionObserver", StubIntersectionObserver);
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -144,7 +173,8 @@ beforeEach(() => {
         return Response.json(createBody, { status: createStatus });
       }
       recordsCalls.push(input);
-      return Response.json(recordsBody, { status: recordsStatus });
+      const changes = input === "/api/records/refresh" ? { gone: [], next: null } : {};
+      return Response.json({ ...changes, ...(recordsBody as object) }, { status: recordsStatus });
     }),
   );
 });
@@ -602,30 +632,100 @@ describe("against Drive's own routes and a fake data server", () => {
     await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
   }
 
-  it.fails(
-    "lets the member reach every one of 800 files, the most recently changed first (DRIVE-017)",
-    async () => {
-      // STA-174: Drive shows at most 500 files, the data server's first page in id order.
-      // The most recently changed files carry the highest ids, as files made last do.
-      lds.local = Array.from({ length: 800 }, (_, i) =>
-        fakeRecord({
-          id: `rec-${String(i).padStart(4, "0")}`,
-          original_filename: `file-${i}.png`,
-          updated_at: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString(),
-        }),
-      );
-      render(<DrivePage />);
-      await screen.findByRole("table");
+  /** The names in the first rows of the table. */
+  const firstNames = (n: number) =>
+    tableRows()
+      .slice(0, n)
+      .map((r) => r.match(/file-\d+\.png/)?.[0]);
 
-      const rows = tableRows();
-      expect(rows).toHaveLength(800);
-      expect(rows.slice(0, 3).map((r) => r.match(/file-\d+\.png/)?.[0])).toEqual([
-        "file-799.png",
-        "file-798.png",
-        "file-797.png",
-      ]);
-    },
-  );
+  /** 800 files, `file-799.png` changed last. Their ids run the other way. */
+  function eightHundredFiles() {
+    return Array.from({ length: 800 }, (_, i) =>
+      fakeRecord({
+        id: `rec-${String(800 - i).padStart(4, "0")}`,
+        original_filename: `file-${i}.png`,
+        updated_at: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString(),
+      }),
+    );
+  }
+
+  it("lets the member reach every one of 800 files, the most recently changed first (DRIVE-017)", async () => {
+    lds.local = eightHundredFiles();
+    render(<DrivePage />);
+    await screen.findByRole("table");
+    expect(tableRows()).toHaveLength(100);
+    expect(firstNames(3)).toEqual(["file-799.png", "file-798.png", "file-797.png"]);
+
+    await scrollToTheEnd();
+    const names = tableRows().map((r) => r.match(/file-\d+\.png/)?.[0]);
+    expect(names).toEqual(Array.from({ length: 800 }, (_, i) => `file-${799 - i}.png`));
+  });
+
+  it("shows the right sync state on every one of 800 rows (DRIVE-080)", async () => {
+    writeCloudConfig();
+    lds.cloud = "signed-in";
+    lds.local = eightHundredFiles();
+    lds.cloudRecords = [...lds.local];
+    render(<DrivePage />);
+    await screen.findByRole("table");
+    await scrollToTheEnd();
+    const states = [...document.querySelectorAll("tbody tr td:first-child")].map(
+      (td) => td.textContent,
+    );
+    expect(states).toEqual(Array.from({ length: 800 }, () => "Synced"));
+  });
+
+  it("misses no other file when one is deleted while the member scrolls (DRIVE-081)", async () => {
+    lds.local = eightHundredFiles();
+    render(<DrivePage />);
+    await screen.findByRole("table");
+    act(() => atTheEnd.forEach((reached) => reached()));
+    await waitFor(() => expect(tableRows()).toHaveLength(200));
+
+    const deleted = lds.local.find((r) => r.original_filename === "file-750.png")!;
+    deleted.deleted_at = deleted.updated_at = "2026-06-01T00:00:00.000Z";
+    opened[0]!.kick();
+    await waitFor(() => expect(tableRows()).toHaveLength(199));
+
+    await scrollToTheEnd();
+    const names = tableRows().map((r) => r.match(/file-\d+\.png/)?.[0]);
+    expect(names).toEqual(
+      Array.from({ length: 800 }, (_, i) => `file-${799 - i}.png`).filter(
+        (name) => name !== "file-750.png",
+      ),
+    );
+  });
+
+  it("keeps the loaded files when the next ones fail to load, and loads them on Try again (DRIVE-082)", async () => {
+    lds.local = eightHundredFiles();
+    render(<DrivePage />);
+    await screen.findByRole("table");
+
+    lds.running = false;
+    act(() => atTheEnd.forEach((reached) => reached()));
+    expect(await screen.findByText("Couldn't load more.")).toBeDefined();
+    expect(tableRows()).toHaveLength(100);
+
+    lds.running = true;
+    screen.getByRole("button", { name: "Try again" }).click();
+    await waitFor(() => expect(tableRows()).toHaveLength(200));
+    await scrollToTheEnd();
+    expect(tableRows()).toHaveLength(800);
+  });
+
+  it("refreshes once more, and not more often, for the changes that arrive during a refresh", async () => {
+    lds.local = eightHundredFiles();
+    render(<DrivePage />);
+    await screen.findByRole("table");
+    const asked = vi.mocked(fetch);
+    asked.mockClear();
+    for (let i = 0; i < 10; i++) opened[0]!.kick();
+    const refreshes = () =>
+      asked.mock.calls.filter(([url]) => url === "/api/records/refresh").length;
+    await waitFor(() => expect(refreshes()).toBeGreaterThan(0));
+    await new Promise((done) => setTimeout(done, 100));
+    expect(refreshes()).toBeLessThanOrEqual(2);
+  });
 
   it.fails(
     "says the data server is not running and names its card in admin-web, with no table (DRIVE-021)",
@@ -796,31 +896,31 @@ describe("against Drive's own routes and a fake data server", () => {
     },
   );
 
-  it.fails(
-    "lets the member reach every one of 800 deleted files, the most recent deletions first (DRIVE-045)",
-    async () => {
-      // STA-174: the Trash shows at most 500 deleted files, picked by record id.
-      lds.local = Array.from({ length: 800 }, (_, i) =>
-        fakeRecord({
-          id: `rec-${String(i).padStart(4, "0")}`,
-          original_filename: `file-${i}.png`,
-          deleted_at: new Date(Date.UTC(2026, 11, 1) + i * 60_000).toISOString(),
-        }),
-      );
-      render(<DrivePage />);
-      await loaded();
-      screen.getByRole("button", { name: "Trash" }).click();
-      await screen.findByRole("table");
+  it("lets the member reach every one of 800 deleted files, the most recent deletions first (DRIVE-045)", async () => {
+    // A deletion is a record's last change, so both carry one moment.
+    lds.local = eightHundredFiles().map((r) => ({ ...r, deleted_at: r.updated_at }));
+    render(<DrivePage />);
+    await loaded();
+    screen.getByRole("button", { name: "Trash" }).click();
+    await screen.findByRole("table");
+    expect(tableRows()).toHaveLength(100);
+    expect(firstNames(3)).toEqual(["file-799.png", "file-798.png", "file-797.png"]);
 
-      const rows = tableRows();
-      expect(rows).toHaveLength(800);
-      expect(rows.slice(0, 3).map((r) => r.match(/file-\d+\.png/)?.[0])).toEqual([
-        "file-799.png",
-        "file-798.png",
-        "file-797.png",
-      ]);
-    },
-  );
+    // One is restored in another app while the member scrolls.
+    act(() => atTheEnd.forEach((reached) => reached()));
+    await waitFor(() => expect(tableRows()).toHaveLength(200));
+    lds.local.find((r) => r.original_filename === "file-750.png")!.deleted_at = null;
+    opened[0]!.kick();
+    await waitFor(() => expect(tableRows()).toHaveLength(199));
+
+    await scrollToTheEnd();
+    const names = tableRows().map((r) => r.match(/file-\d+\.png/)?.[0]);
+    expect(names).toEqual(
+      Array.from({ length: 800 }, (_, i) => `file-${799 - i}.png`).filter(
+        (name) => name !== "file-750.png",
+      ),
+    );
+  });
 
   describe("public links", () => {
     const SHARE_A = "0b9c7c58-6a43-4b37-9f6e-0f5f1a7c2a11";
@@ -896,22 +996,18 @@ describe("against Drive's own routes and a fake data server", () => {
       },
     );
 
-    it.fails(
-      "shows each link's file name after the library was filtered by type (DRIVE-070)",
-      async () => {
-        // STA-185: a link to a file outside the filtered library shows "—".
-        signedInWithTwoFiles();
-        render(<DrivePage />);
-        await screen.findByRole("row", { name: /report\.pdf/ });
-        (await screen.findByRole("button", { name: "image/jpeg (1)" })).click();
-        await waitFor(() => expect(tableRows().join(" | ")).not.toContain("report.pdf"));
-        screen.getByRole("button", { name: "Links" }).click();
+    it("shows each link's file name after the library was filtered by type (DRIVE-070)", async () => {
+      signedInWithTwoFiles();
+      render(<DrivePage />);
+      await screen.findByRole("row", { name: /report\.pdf/ });
+      (await screen.findByRole("button", { name: "image/jpeg (1)" })).click();
+      await waitFor(() => expect(tableRows().join(" | ")).not.toContain("report.pdf"));
+      screen.getByRole("button", { name: "Links" }).click();
 
-        const a = await screen.findByRole("row", { name: /Link A/ });
-        const b = screen.getByRole("row", { name: /Link B/ });
-        expect(a.textContent).toContain("report.pdf");
-        expect(b.textContent).toContain("beach.jpg");
-      },
-    );
+      const a = await screen.findByRole("row", { name: /Link A/ });
+      const b = screen.getByRole("row", { name: /Link B/ });
+      expect(a.textContent).toContain("report.pdf");
+      expect(b.textContent).toContain("beach.jpg");
+    });
   });
 });

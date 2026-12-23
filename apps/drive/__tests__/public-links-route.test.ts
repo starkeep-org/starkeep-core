@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => {
     createPublicShare: vi.fn(),
     updatePublicShare: vi.fn(),
     deletePublicShare: vi.fn(),
+    localRecordsByIds: vi.fn(),
+    ID_BATCH: 100,
     DriveNotInstalledError,
     LdsResponseError,
   };
@@ -67,6 +69,8 @@ beforeEach(() => {
   ]) {
     fn.mockReset();
   }
+  mocks.localRecordsByIds.mockReset();
+  mocks.localRecordsByIds.mockResolvedValue([]);
 });
 
 describe("cloudBaseUrl", () => {
@@ -87,6 +91,21 @@ describe("cloudBaseUrl", () => {
 });
 
 describe("GET /api/public-links", () => {
+  it("names each link's file, and leaves out the name of a file this computer does not know", async () => {
+    mocks.listPublicShares.mockResolvedValue({
+      mayPublish: true,
+      publicShares: ["rec-1", "rec-2", "rec-3"].map((recordId) =>
+        share({ id: recordId, source: { kind: "record", recordId } }),
+      ),
+    });
+    mocks.localRecordsByIds.mockResolvedValue([
+      { id: "rec-1", original_filename: "notes.txt" },
+      { id: "rec-2", original_filename: null },
+    ]);
+    const { links } = (await (await GET()).json()) as { links: Array<{ fileName: string | null }> };
+    expect(links.map((l) => l.fileName)).toEqual(["notes.txt", "rec-2", null]);
+  });
+
   it("lists record links only, with the switch's state", async () => {
     mocks.listPublicShares.mockResolvedValue({
       mayPublish: false,

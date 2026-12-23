@@ -9,7 +9,8 @@
  * this fake instead.
  *
  * The fake answers the way `apps/local-data-server/server.ts` answers, for the
- * routes Drive calls: a page of at most 500 records in id order with a cursor,
+ * routes Drive calls: a page of at most 500 records with a cursor, in id order
+ * or by last change, the count per type,
  * the state of each file's bytes on either side, the cloud proxy's refusals word for word, the restore refusal, the file-url
  * refusal and the public-share forwarding. It checks no signature.
  *
@@ -134,9 +135,6 @@ export class FakeLds {
         (r) => ({ state: this.bytesHere.has(r.id) ? "instant" : "absent" }),
       );
     }
-    if (path === "/data/types" && method === "GET") {
-      return Response.json(typesOf(this.local.filter((r) => !r.deleted_at)));
-    }
     if (path === "/data/trash" && method === "GET") {
       return Response.json({
         retention_days: 30,
@@ -197,7 +195,7 @@ export class FakeLds {
 
     // Everything below goes to the cloud through the data server's proxy.
     const cloudPath =
-      path === "/cloud/data/records" || path === "/cloud/data/types"
+      path === "/cloud/data/records"
         ? path.slice("/cloud".length)
         : path === "/data/public-shares" || /^\/data\/public-shares\/[^/]+$/.test(path)
           ? path
@@ -236,7 +234,6 @@ export class FakeLds {
           : { state: "awaiting-upload" };
       });
     }
-    if (path === "/data/types") return Response.json(typesOf(this.cloudRecords));
     if (path === "/data/public-shares" && method === "GET") {
       return Response.json({ publicShares: this.shares, mayPublish: this.mayPublish });
     }
@@ -266,7 +263,7 @@ export class FakeLds {
   /**
    * One page of `/data/records`, cut the way the data server cuts it: no
    * `order` means id order, `limit` is clamped to {@link LDS_MAX_LIMIT}, and
-   * `page_token` is the last id of the page before.
+   * `page_token` names the place of the last record of the page before.
    */
   private page(
     records: FakeRecord[],
@@ -277,37 +274,40 @@ export class FakeLds {
       type?: string;
       id?: { in: string[] };
     };
+    if (url.searchParams.get("select") === "type") {
+      const counts = new Map<string, number>();
+      for (const r of records) counts.set(r.type, (counts.get(r.type) ?? 0) + 1);
+      return Response.json({
+        groups: [...counts].map(([type, count]) => ({ type, count })),
+        truncated: false,
+      });
+    }
     const { type } = where;
     const ids = where.id ? new Set(where.id.in) : null;
     const limit = Math.min(Number(url.searchParams.get("limit") ?? "30"), LDS_MAX_LIMIT);
     const after = url.searchParams.get("page_token");
+    const order = url.searchParams.get("order");
+    if (order !== null && order !== '[{"col":"updated_at","dir":"desc"}]') {
+      return Response.json({ error: `fake data server: no order ${order}` }, { status: 400 });
+    }
+    // Ascending in place for either order, so one comparison cuts every page.
+    const place = (r: FakeRecord) =>
+      order === null
+        ? r.id
+        : `${String(9e15 - Date.parse(r.updated_at)).padStart(16, "0")} ${r.id}`;
     const matching = records
       .filter((r) => type === undefined || r.type === type)
       .filter((r) => ids === null || ids.has(r.id))
-      .filter((r) => after === null || r.id > after)
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      .filter((r) => after === null || place(r) > after)
+      .sort((a, b) => (place(a) < place(b) ? -1 : 1));
     const page = matching.slice(0, limit);
     const hasMore = matching.length > limit;
     return Response.json({
       records: page.map((r) => ({ ...r, availability: availability(r) })),
       hasMore,
-      nextCursor: hasMore ? page[page.length - 1]!.id : null,
+      nextCursor: hasMore ? place(page[page.length - 1]!) : null,
     });
   }
-}
-
-function typesOf(records: FakeRecord[]) {
-  const counts = new Map<string, { count: number; latest_updated: string }>();
-  for (const r of records) {
-    const seen = counts.get(r.type);
-    counts.set(r.type, {
-      count: (seen?.count ?? 0) + 1,
-      latest_updated:
-        seen && seen.latest_updated > r.updated_at ? seen.latest_updated : r.updated_at,
-    });
-  }
-  const types = [...counts].map(([record_type, v]) => ({ record_type, ...v }));
-  return { types, total: records.length };
 }
 
 /** Write the registry row Drive reads its secret from, as an installed data server holds it. */
