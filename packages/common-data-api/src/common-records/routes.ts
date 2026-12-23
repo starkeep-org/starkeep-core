@@ -246,9 +246,8 @@ async function listRecords(
     plan = planRecordQuery(
       ctx.grants(),
       (name) => params.get(name) ?? undefined,
-      // 100 rather than the grammar's 30: this route has answered 100 since
-      // before the grammar existed, and a caller that never sent `limit`
-      // should not find its page size changed by a refactor.
+      // 100 rather than the grammar's 30: callers that send no `limit` rely on
+      // this route's own page size.
       { defaultLimit: 100 },
     );
   } catch (err) {
@@ -310,9 +309,8 @@ async function listRecords(
           { field: "id", operator: "in", value: ids },
           { field: "deletedAt", operator: "isNull" },
         ],
-        // Combinable with the label filter, per the plan: "which rendition of
-        // *this* record" is one query, not a label scan followed by a
-        // client-side parent check.
+        // Combinable with the label filter: "which rendition of *this* record"
+        // is one query, not a label scan followed by a client-side parent check.
         where: plan.query.where,
         limit: ids.length,
         ...(plan.query.excludeLabel ? { excludeLabel: plan.query.excludeLabel } : {}),
@@ -473,10 +471,10 @@ async function listRecords(
       fidelity: r.fidelity,
       canonical_threshold: r.canonicalThreshold,
       self_canonical: r.selfCanonical,
-      // Null on a live record, which is every record this route answered
-      // before `?deleted=` existed. A Trash view reads it, and so does an
-      // app's delete feed: `deleted=only&updated_after=<hlc>` is the whole
-      // mechanism, over the path every other read already takes.
+      // Null on a live record, which is every record this route answers
+      // without `?deleted=`. A Trash view reads it, and so does an app's delete
+      // feed: `deleted=only&updated_after=<hlc>` is the whole mechanism, over
+      // the path every other read already takes.
       deleted_at: r.deletedAt ? new Date(r.deletedAt.wallTime).toISOString() : null,
       availability: availabilityByRecord.get(r.id) ?? { state: "instant" },
       path: r.objectStorageKey ? await ctx.files.resolvePath(r.objectStorageKey) : null,

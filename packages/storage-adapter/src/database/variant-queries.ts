@@ -62,8 +62,8 @@ export async function loadVariantCandidatesForPage(
   if (children.records.length === 0) return out;
 
   // Only children carrying the variant label are candidates. A crop has a
-  // parent too, and serving someone's crop when they asked for a 400 px tile
-  // is the bug that reading `parent_id` alone always had.
+  // parent too, and reading `parent_id` alone would serve someone's crop when
+  // they asked for a 400 px tile.
   const labelsByChild = await db.getLabelsByRecordIds(children.records.map((c) => c.id));
   const labelValueByChild = new Map<StarkeepId, string>();
   const candidates = children.records.filter((c) => {

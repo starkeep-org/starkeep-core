@@ -3717,8 +3717,8 @@ async function handleEvent(
   // Track every DB client opened during this request so we can close them in
   // the finally below. Leaving clients open across Lambda freeze/thaw causes
   // their underlying TCP socket to fire 'error' on a later invocation, which
-  // — combined with pg.Client's emit-or-throw default — has killed workers
-  // mid-handler and made API Gateway return a default 500.
+  // — combined with pg.Client's emit-or-throw default — can kill a worker
+  // mid-handler and make API Gateway return a default 500.
   const toClose: Array<() => Promise<void>> = [];
   try {
     const method = event.requestContext.http.method.toUpperCase();
@@ -4436,7 +4436,7 @@ async function handleEvent(
     //
     // The client is request-scoped, not scoped to these two loads: the label
     // paths below (`/data/label-keys`, and `loadDeclaredLabelKeys` on the
-    // write path) query it too. Closing it here instead left every one of
+    // write path) query it too. Closing it here would leave every one of
     // those querying a closed client — "Client was closed and is not
     // queryable", a 500 on the whole cloud label plane, invisible to suites
     // whose fake client keeps answering after `end()`.
@@ -4542,14 +4542,12 @@ async function handleEvent(
 
     // GET /apps/{appId}/data/types
     //
-    // One `GROUP BY type` rather than a page counted in JavaScript. The old
-    // shape materialized up to 10,000 records and answered
-    // `total: result.records.length`, so a library of 12,000 reported 10,000 —
-    // wrong rather than merely slow, and silently so.
+    // One `GROUP BY type` rather than a page counted in JavaScript, whose total
+    // could never exceed the page's limit: a larger library would report too
+    // few records, and silently so.
     //
-    // The grant was already a query predicate here, so nothing about
-    // authorization changes: `type IN (…)` rides into the aggregate exactly as
-    // it rode into the page.
+    // The grant is a query predicate here: `type IN (…)` rides into the
+    // aggregate exactly as it rides into a page of records.
     if (method === "GET" && subPath === "/data/types") {
       if (!grants.allAccess && grants.readableTypes.size === 0) return ok({ types: [], total: 0 });
       const filters: Filter[] = [{ field: "deletedAt", operator: "isNull" }];
@@ -4590,9 +4588,8 @@ async function handleEvent(
       try {
         assertRecordParams(Object.keys(query));
         plan = planRecordQuery(grants, (name) => query[name], {
-          // 50 rather than the grammar's 30: this handler has answered 50
-          // since before the grammar existed, and a caller that never sent
-          // `limit` should not find its page size changed by a refactor.
+          // 50 rather than the grammar's 30: callers that send no `limit`
+          // rely on this handler's own page size.
           defaultLimit: 50,
         });
       } catch (err) {
@@ -4653,9 +4650,9 @@ async function handleEvent(
               { field: "id", operator: "in", value: ids },
               { field: "deletedAt", operator: "isNull" },
             ],
-            // Combinable with the label filter, per the plan: "which rendition
-            // of *this* record" is one query, not a label scan followed by a
-            // client-side parent check.
+            // Combinable with the label filter: "which rendition of *this*
+            // record" is one query, not a label scan followed by a client-side
+            // parent check.
             where: plan.query.where,
             limit: ids.length,
             ...(plan.query.excludeLabel ? { excludeLabel: plan.query.excludeLabel } : {}),
@@ -4851,7 +4848,7 @@ async function handleEvent(
     // The set-valued write: upserts the listed values and tombstones the rest of
     // that key's values on that record, atomically per entry. An empty `values`
     // clears the key. This is what a **single-valued** key uses to update, since
-    // a plain add no longer overwrites — "set the count to 4" written as an add
+    // a plain add never overwrites — "set the count to 4" written as an add
     // leaves `count=3` beside it.
     if (method === "POST" && subPath === "/data/labels/values") {
       const rawBody =
@@ -5074,10 +5071,10 @@ async function handleEvent(
           if (isFileType(record.type)) {
             serves = "original";
           } else if (askedServes === "original") {
-            // Decision 4 of the plan: only a Drive link may be created to serve
-            // a photo's or a video's original. Every other app's link is
-            // created to serve stand-ins, and a visit may still play a video's
-            // original as {@link PublicFileGrant.forPlayback} allows.
+            // Only a Drive link may be created to serve a photo's or a video's
+            // original. Every other app's link is created to serve stand-ins,
+            // and a visit may still play a video's original as
+            // {@link PublicFileGrant.forPlayback} allows.
             if (appId !== DRIVE_APP_ID) {
               return clientErr(`${appId} may share stand-ins only`, 403);
             }
@@ -5216,10 +5213,10 @@ async function handleEvent(
       // which a record is visible to sync without its metadata; it does not
       // widen who may write it.
       //
-      // The layering rule is unchanged. The platform declares *which* columns a
-      // category has and validates against that declaration; it does not
-      // extract, and must not learn how. Extraction stays with an app holding a
-      // `metadataWrite` grant and a decoder for the format.
+      // The platform declares *which* columns a category has and validates
+      // against that declaration; it does not extract, and must not learn how.
+      // Extraction stays with an app holding a `metadataWrite` grant and a
+      // decoder for the format.
       const inlineMetadata = body.metadata;
       if (inlineMetadata !== undefined) {
         if (
@@ -6098,7 +6095,7 @@ async function handleEvent(
     //
     // The record's `type` decides both the grant check and which metadata table
     // answers, which leaves the path segment carrying nothing. It stays in the
-    // URL because existing callers send it, and it is now ignored.
+    // URL because existing callers send it, and the route ignores it.
     const metadataReadMatch = subPath.match(/^\/data\/records\/([^/]+)\/metadata\/([^/]+)$/);
     if (metadataReadMatch && method === "GET") {
       const recordId = decodeURIComponent(metadataReadMatch[1]!) as StarkeepId;
@@ -6114,12 +6111,12 @@ async function handleEvent(
     // GET /apps/{appId}/data/metadata/:category — the query grammar over one
     // category's per-category metadata table.
     //
-    // The first route that lets a metadata column appear in predicate position.
-    // It exists because `record_type` now sits on every metadata row: the
-    // caller's grant compiles to `record_type IN (…)` on a leading index
-    // column, so the gate rides inside the access path rather than filtering
-    // what a scan returned. Without that column there was a ceiling and no
-    // gate, and no predicate could be answered safely at all.
+    // A metadata column may appear in predicate position here, because
+    // `record_type` sits on every metadata row: the caller's grant compiles to
+    // `record_type IN (…)` on a leading index column, so the gate rides inside
+    // the access path rather than filtering what a scan returned. Without that
+    // column there would be a ceiling and no gate, and no predicate could be
+    // answered safely at all.
     const metadataQueryMatch = subPath.match(/^\/data\/metadata\/([^/]+)$/);
     if (metadataQueryMatch && method === "GET") {
       const category = decodeURIComponent(metadataQueryMatch[1]!);
@@ -6167,8 +6164,8 @@ async function handleEvent(
       }
       const ids = [...new Set(body.ids)] as StarkeepId[];
       // Common-data bytes are CloudFront-signed with a flat expiry — CloudFront
-      // key-pair signatures don't die with the STS session, so the historical
-      // STS clamp doesn't apply. The (defensive) S3-presign fallback for any
+      // key-pair signatures don't die with the STS session, so the STS clamp
+      // doesn't apply. The (defensive) S3-presign fallback for any
       // non-common-data key still clamps, since those URLs do die with the session.
       // A file link works for anyone who holds it, so its lifetime is clamped
       // to between a minute and six hours (SHARED-443).
@@ -6410,8 +6407,8 @@ async function handleEvent(
     // than an app write, and the identity that holds custody of common records is
     // the only one that may ask for it.
     //
-    // Manual at first, so the first version is observable: a dry run says what
-    // would go and the report names every refusal with its reason.
+    // Manual, so each reap is observable: a dry run says what would go, and the
+    // report names every refusal with its reason.
     if (method === "POST" && subPath === "/data/reap") {
       if (!grants.allAccess) return clientErr("Forbidden", 403);
       const body = event.body ? (JSON.parse(event.body) as { dryRun?: unknown }) : {};
@@ -6550,8 +6547,8 @@ async function handleEvent(
         if (!canRead(grants, record.type)) return clientErr("Forbidden", 403);
         // Same `include` vocabulary as the list route. Asking about one record
         // is the cheapest possible form of "is this record a rendition", and
-        // without it the only way to answer that was to list the library and
-        // look — which is O(library) to learn one bit.
+        // without it the only way to answer that would be to list the library
+        // and look — which is O(library) to learn one bit.
         const detailInclude = (query["include"] ?? "").split(",").map((s) => s.trim());
         const detailLabels = detailInclude.includes("labels")
           ? await loadLabelsForPage(db, [record], query["labelApps"])
@@ -6671,9 +6668,8 @@ async function handleEvent(
           //
           // Every top-level parameter name is reserved, which is what lets the
           // filters live under `where` with no sigil. The parser is shared with
-          // the local handler, so the two cannot drift the way the hand-written
-          // grammars did: this one defaulted to limit=50 capped at 500 while
-          // the local one defaulted to 100 with no cap.
+          // the local handler, so the two cannot drift, for example on the
+          // default and the cap of `limit`.
           if (method === "GET") {
             const result = await view.query(table, queryParamsFrom(query));
             return ok(
@@ -6768,13 +6764,13 @@ async function handleEvent(
       // index row is omitted from the response instead of failing the batch,
       // which mirrors /data/records/file-urls on the common plane.
       //
-      // Exists because the per-file shape costs one request per file, and this
-      // account's Lambda concurrency ceiling is small enough that a client
+      // Exists because the per-file shape costs one request per file, and an
+      // account's Lambda concurrency ceiling can be small enough that a client
       // prefetching a handful of files saturates it: each browser request holds
       // a slot on the app's own proxy function while it waits on a slot here,
       // so a six-file prefetch demands twelve. Throttles and multi-second
-      // queueing followed, and memo's study audio went silent on scattered
-      // cards with every layer of the data intact.
+      // queueing follow, and some files fail to play with every layer of the
+      // data intact.
       //
       // A subKey the app may not address (files not enabled, wrong prefix)
       // still fails the whole request: "this file does not exist" is a per-item
@@ -6876,8 +6872,8 @@ async function handleEvent(
 
     // POST /apps/{appId}/sync/exchange — version-vector exchange.
     // Body: SyncExchangeRequest. Writes go under the calling channel's
-    // identity; PG GRANTs gate which types this channel can write. No
-    // originAppId-grouping (deprecated under the exchange protocol).
+    // identity; PG GRANTs gate which types this channel can write. The
+    // exchange protocol groups nothing by originAppId.
     if (method === "POST" && subPath === "/sync/exchange") {
       const rawBody =
         event.isBase64Encoded && event.body
@@ -7051,8 +7047,9 @@ async function handleEvent(
       const exchangeStartedAt = Date.now();
       const response = await transport.exchange(body);
       // One structured line per exchange. Without it the cloud leg of a sync
-      // was invisible: S3 `LastModified` dates a blob, but nothing dated a row's
-      // arrival, and nothing said which node sent it. CloudWatch stamps the time.
+      // would be invisible: S3 `LastModified` dates a blob, but nothing else
+      // dates a row's arrival or says which node sent it. CloudWatch stamps the
+      // time.
       console.log(
         JSON.stringify({
           event: "sync-exchange",
