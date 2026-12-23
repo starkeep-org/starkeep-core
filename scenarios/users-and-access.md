@@ -311,6 +311,7 @@ Scenario: [ACCESS-521] A cloud operator invites a person without common data who
   # Test: apps/admin-web/__tests__/users-section.test.tsx › "an account's apps > [ACCESS-521] are ticked one by one for a new account without common data"
   # Test: apps/admin-web/__tests__/user-apps.test.ts › "an account without common data > is created with its apps and in no group (ACCESS-521)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "an account that may not use the app > without common data > a person signs in to a chosen app (ACCESS-521)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > an account with the app alone, invited from the terminal, keeps a note of its own (ACCESS-521, ACCESS-522)"
   Given Photos and Planner are installed in the cloud
   When the cloud operator enters an email in the add form and clears "Common data"
   Then the form's "Apps" control shows "none"
@@ -395,6 +396,7 @@ Scenario: [ACCESS-527] A member who loses common data keeps the chosen apps
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/delegation-routes.test.ts › "the delegated branch, on real SQL > follows the list of apps once the member lost common data (ACCESS-147, ACCESS-527)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/oauth-flow.test.ts › "the refresh > refuses a member with all apps who lost common data, and serves a chosen app again (ACCESS-514, ACCESS-527)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > of a member who lost common data, with the key kept > passes on the app's own channel alone for a chosen app (ACCESS-527)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > a member who loses common data keeps the chosen app and its program (ACCESS-527)"
   Given a member's account may use Photos and Planner only
   And the member's outside program uses a token for Planner
   When a cloud operator clears the member's "Common data" box
@@ -1184,6 +1186,7 @@ Scenario: [ACCESS-513] An app developer reads about common data first for a memb
 Scenario: [ACCESS-522] A member without common data keeps an app's own data in the cloud
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > refuses every way to common data and serves the app's own rows (ACCESS-522, ACCESS-523)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > an account with the app alone, invited from the terminal, keeps a note of its own (ACCESS-521, ACCESS-522)"
   Given a member's account has no common data and may use Planner
   When the member adds a task in Planner in one browser and opens Planner in another browser
   Then the member sees the task there
@@ -1194,6 +1197,7 @@ Scenario: [ACCESS-522] A member without common data keeps an app's own data in t
 Scenario: [ACCESS-523] An app developer's app keeps its own data for a member without common data and gets a clear refusal for photos
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > whose member loses common data and keeps the app on a list > refuses every way to common data and serves the app's own rows (ACCESS-522, ACCESS-523)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the same account gets a forbidden answer for records and files of common data (ACCESS-523)"
   Given an app developer's app keeps notes of its own and also shows photos
   And a member's account has no common data and may use the app
   When the member opens the app

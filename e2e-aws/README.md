@@ -209,7 +209,8 @@ Without `STARKEEP_AWS_TESTS=1` it makes no AWS call and exits 1.
 21. The app's own steps (`extraSteps`), if it has any.
     - **The apps an account may use** (`src/entitlement-steps.ts`), for an app
       that declares `accountApps`: an operator takes the app from a member and
-      gives it back. See the section below.
+      gives it back, and then takes and gives back common data. See the section
+      below.
 22. A public site over its whole life, for an app that declares one: a
     site-only app is installed with no Lambda, turns its sandbox off and on
     again, changes and drops pages, loses its web app, gains and drops compute,
@@ -226,8 +227,13 @@ Without `STARKEEP_AWS_TESTS=1` it makes no AWS call and exits 1.
 An operator takes Probe from a member's account. The member's sign-in, open
 page, app server, computer, token, job and public link must then be refused,
 and all but the job must work again after the operator gives Probe back. The
-steps take about 25 minutes, mostly to wait out the two minutes that each
+steps take about 30 minutes, mostly to wait out the two minutes that each
 container keeps an account's apps.
+
+The steps then invite an account with Probe alone, and clear and tick the
+member's "Common data" box. Such an account must keep Probe's own notes, also
+through the member's outside program, and get the code `NO_COMMON_DATA` for
+records and files of common data.
 
 Two steps check the update of a cloud that already has members. They run only on
 a kept-up stack that has Probe installed, and skip on any other. To compare the
