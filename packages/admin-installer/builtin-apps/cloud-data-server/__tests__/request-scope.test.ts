@@ -211,7 +211,7 @@ describe("an account without common data", () => {
     },
   );
 
-  // The rows of the update that the release notes speak of.
+  // The choices that an account can bring from an older cloud.
   it("gains no app through the update, with no stored choice or all apps (ACCESS-525)", async () => {
     for (const rows of [[], ALL_APPS]) {
       stored(rows);

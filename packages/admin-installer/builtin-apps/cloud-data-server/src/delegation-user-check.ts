@@ -1,9 +1,9 @@
 /**
  * Whether the user behind a delegation is still signed in, and holds common data.
  *
- * A cloud app's ID token carries `cognito:groups` and dies in fifteen
- * minutes, which is how the other branches notice a disabled or removed
- * user. A delegation token lives for months, so it cannot carry that answer.
+ * An ID token carries `cognito:groups` and dies in fifteen minutes, or in an
+ * hour for a cloud app, which is how the other branches notice a disabled or
+ * removed user. A delegation token lives for months, so it cannot carry that answer.
  * Instead each delegation keeps a refresh token from the connectors client,
  * and the broker mints a fifteen-minute ID token from it and reads the groups
  * there, caching the answer for the ID token's life.

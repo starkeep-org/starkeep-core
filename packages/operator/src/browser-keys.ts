@@ -3,9 +3,9 @@
  * of an app signs its sync exchanges with.
  *
  * A browser key works only beside the member's live session cookie, so a
- * revoked session stops it within the hour its ID token lasts. Deleting the
- * keys on "Disable" and "Sign out all devices" stops it at once, and makes
- * every browser register a new key at the member's next sign-in.
+ * revoked session stops it within the hour its ID token lasts. "Disable" and
+ * "Sign out all devices" delete the keys. An open copy registers its key again
+ * while the ID token lives, and every other browser at the next sign-in.
  *
  * The delete runs as `<stackPrefix>_installer`, the Postgres role the admin
  * role maps to. The table holds public keys only.
