@@ -258,7 +258,7 @@ async function probePulumiStateBucket(opts: {
   );
 
   // Also probe s3:GetObject, which `pulumi stack export` needs and does not
-  // retry: S3 has refused it with 403 after the list already worked (STA-481).
+  // retry (STA-481): S3 can refuse the read while it already allows the list.
   // The probe reads an object the list just named, not the app's own state
   // file, because an app's first install has no state file and only an object
   // that exists shows for certain that the read is allowed. A bucket with no
