@@ -78,6 +78,7 @@ import {
   type AccountAppRefusal,
 } from "./account-apps.js";
 import { revokeAtCognito } from "./connect-pages.js";
+import { DatabaseNotReached } from "./database-connection.js";
 import { secretsEqual, type DelegationSigningKey } from "./delegation-tokens.js";
 import {
   HANDOFF_TTL_MS,
@@ -620,7 +621,16 @@ async function callbackForOwnAddress(
   );
   if (refused) return refused;
 
-  const db = await deps.db();
+  let db: DatabaseClient;
+  try {
+    db = await deps.db();
+  } catch (err) {
+    // The one-time code is spent, so a reload of this address cannot succeed:
+    // the way on is a new sign-in, never the 503 that invites a repeat.
+    if (!(err instanceof DatabaseNotReached)) throw err;
+    console.error("[sign-in] the handoff reached no database:", err);
+    return page(500, "The cloud isn't answering. Start the sign-in again.", backTo);
+  }
   const now = nowMs(deps);
   await sweepExpiredHandoffs(db, now);
   const handoff = newHandoffCode();

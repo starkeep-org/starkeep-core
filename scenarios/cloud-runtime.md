@@ -724,6 +724,63 @@ Scenario: [CLOUD-RUN-029] An app that calls a path the cloud does not have gets 
   Then the app receives a 404 answer whose body is {"error": "Not found"}
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-101] A member's upload succeeds when one database connection does not open
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/database-connection.test.ts › "a database connection that does not open > is replaced by a new one, and the write lands once (CLOUD-RUN-101)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/silent-database.test.ts › "a database that accepts connections and goes silent > costs a request one connection of 5 seconds when the next one opens (CLOUD-RUN-101)"
+  # Coverage: partial. The tests stand in for the database; no test holds a connection of a real cloud.
+  Given a member uses an app in the cloud
+  And the cloud's next database connection does not open, and the one after it does
+  When the member uploads a photo in the app
+  Then the upload succeeds after a wait of about five seconds
+  And the member's library holds the photo once
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-102] An app hears "try again" when no database connection opens
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/database-connection.test.ts › "a database connection that does not open > gives a 503 that asks for a repeat when the new one does not open either, and stores nothing (CLOUD-RUN-102)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-delegation.test.ts › "while no further database connection opens > answers 503 to a call that wrote nothing (CLOUD-RUN-102)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/silent-database.test.ts › "a database that accepts connections and goes silent > costs a request two connections of 5 seconds, before and inside TLS, and ends in a 503 (CLOUD-RUN-102)"
+  # Note: The body is {"error": "The cloud isn't answering. Try again."} with a `Retry-After` of 5 seconds. When the cloud fails to read which apps the account may use, the body is that check's own, with the code `ACCOUNT_APPS_UNAVAILABLE`.
+  Given an app developer's app is installed in the cloud
+  And no connection to the cloud's database opens
+  When the app sends a data request
+  Then the app receives a 503 answer within 20 seconds
+  And the answer asks the app to try again
+  And the request has stored nothing
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-103] An app hears no "try again" after its request may have stored something
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/database-connection.test.ts › "a failure after the request reached the database > answers 500 when the database stops answering after it received a write (CLOUD-RUN-103)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/database-connection.test.ts › "a failure after the request reached the database > answers 500 when a connection that had opened cannot be replaced (CLOUD-RUN-103)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-delegation.test.ts › "while no further database connection opens > answers 500 once the call recorded the delegation's use (CLOUD-RUN-103)"
+  # Note: `docs/authoring-an-app.md` › "Limits on what your Lambda can return" promises that a 503 means the work never started.
+  Given an app developer's app is installed in the cloud
+  And the database stops answering after it received a write of the app's request
+  When the cloud answers the app's request
+  Then the app does not receive a 503 answer
+```
+
+```gherkin
+@cloud @mobile
+Scenario: [CLOUD-RUN-104] A member's phone learns how to sign in while the cloud's database is silent
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/database-connection.test.ts › "the check for a cloud upgrade > gives up after 5 seconds on a connection that hangs, and closes it once it opens (CLOUD-RUN-104)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/database-connection.test.ts › "the check for a cloud upgrade > gives up after 5 seconds on a statement that hangs, and closes the connection (CLOUD-RUN-104)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/silent-database.test.ts › "a database that accepts connections and goes silent > holds the sign-in configuration for 5 seconds, and leaves no connection open (CLOUD-RUN-104)"
+  # Coverage: partial. The tests read the cloud's answer to the phone; no test drives a phone against a silent database.
+  Given the cloud's database accepts connections and answers nothing
+  When a member enters the cloud's address in the phone app
+  Then the phone opens the sign-in page within 10 seconds
+```
+
 ## The cloud's logs
 
 The cloud operator reads the cloud's logs in CloudWatch, in the AWS console. The cloud data server runs as several functions, each with its own log group named `/aws/lambda/<prefix>-app-cloud-data-server-<function>`.

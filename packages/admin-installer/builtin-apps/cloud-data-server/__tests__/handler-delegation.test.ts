@@ -25,6 +25,7 @@ import { resetUserCheckCache } from "../src/delegation-user-check.js";
 import { resetKeySetCache } from "../src/verify-user-token.js";
 import type { DelegationRow } from "../src/delegation-store.js";
 import type { JobRow } from "../src/job-store.js";
+import { DatabaseNotReached } from "../src/database-connection.js";
 import { ACCOUNT_APPS, FakeDsql, fakeDsqlWithGrants, onlyApps } from "./fake-dsql.js";
 import { NS_SELECT, PUSH_ENV, notesNamespace, recordPublishes } from "./notice-harness.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
@@ -221,6 +222,39 @@ describe("admits", () => {
     await call({ method: "GET", subPath: "/app-data/db/probe_notes", delegation: token() });
     await call({ method: "GET", subPath: "/app-data/db/probe_notes", delegation: token() });
     expect(refreshCalls).toBe(1);
+  });
+});
+
+describe("while no further database connection opens", () => {
+  /** The first connection serves the delegation's checks, and none opens after it. */
+  function openOnce() {
+    let opened = false;
+    setDbFactory({
+      async createClient(options) {
+        if (opened) throw new DatabaseNotReached(new Error("connect ETIMEDOUT"));
+        opened = true;
+        return db.createClient(options);
+      },
+    });
+  }
+  const read = () =>
+    call({ method: "GET", subPath: "/app-data/db/probe_notes", delegation: token() });
+
+  it("answers 503 to a call that wrote nothing (CLOUD-RUN-102)", async () => {
+    openOnce();
+    expect((await read()).statusCode).toBe(503);
+    expect(db.calls(/^update/)).toEqual([]);
+  });
+
+  it("answers 500 once the call recorded the delegation's use (CLOUD-RUN-103)", async () => {
+    db = new FakeDsql();
+    db.on(/from "delegation"\."grants"/, [
+      row({ last_used_at_ms: null }) as unknown as Record<string, unknown>,
+    ]);
+    db.on(/update "delegation"\."grants"/, []);
+    openOnce();
+    expect((await read()).statusCode).toBe(500);
+    expect(db.calls(/^update/)).toHaveLength(1);
   });
 });
 

@@ -49,6 +49,15 @@ import {
   syncVersionRefusalFor,
   type PlatformState,
 } from "./platform-state.js";
+import {
+  CONNECT_LIMIT_MS,
+  DatabaseNotReached,
+  closeClient,
+  databaseNotReachedAnswer,
+  noteStatement,
+  notingWrites,
+  withNewAttempt,
+} from "./database-connection.js";
 import { S3ObjectStorageAdapter } from "@starkeep/storage-s3";
 import {
   createDataRecord,
@@ -324,6 +333,7 @@ import {
   AccountAppsUnavailable,
   mayUseApp,
   refuseAccountApp,
+  within,
   type AccountAppCheckOptions,
   type AccountAppRefusal,
   type OpenPlatformClient,
@@ -1094,6 +1104,7 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
         user: pgUser,
         password: token,
         ssl: { rejectUnauthorized: true },
+        connectionTimeoutMillis: CONNECT_LIMIT_MS,
       });
       // Without an 'error' listener, an async socket failure (DSQL token
       // expiry, idle timeout, network blip) emits 'error' on the Client with
@@ -1110,7 +1121,7 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
         // connect() rejected — the client owns a half-open socket; close it so a
         // failed attempt doesn't leak an fd or a dangling 'error' emitter before
         // the retry mints a fresh client.
-        await client.end().catch(() => {});
+        await closeClient(client).catch(() => {});
         throw err;
       }
       return client;
@@ -1136,6 +1147,10 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
     // covers a recreated role whose mapping DSQL has not yet propagated. A
     // renewal that STS denies, because the recreated role's trust policy has
     // not yet propagated, takes the same bounded retry and renews again.
+    //
+    // A connection that did not open, because the network failed or the
+    // database stayed silent, gets one new attempt at once (STA-492). The
+    // attempt counts apart from the refusals above, once per call.
     const createPgClient = async (): Promise<pg.Client> => {
       const maxAttempts = 6;
       const maxDelayMs = 4000;
@@ -1147,6 +1162,7 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
         await new Promise((r) => setTimeout(r, delay));
         delay = Math.min(delay * 2, maxDelayMs);
       };
+      const connect = withNewAttempt(`[cds] dsql connect for ${this.appId}`, connectOnce);
       for (let attempt = 1; ; attempt++) {
         if (refusedToken !== undefined) {
           try {
@@ -1165,7 +1181,7 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
         }
         const sessionToken = creds.sessionToken;
         try {
-          const client = await connectOnce();
+          const client = await connect();
           if (attempt > 1) {
             const elapsed = ((Date.now() - start) / 1000).toFixed(1);
             console.log(
@@ -1195,6 +1211,7 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
     };
 
     let inner = await createPgClient();
+    let ended = false;
 
     return {
       async query(text, values) {
@@ -1204,8 +1221,14 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
         } catch (err: unknown) {
           const code = (err as { code?: string })?.code;
           if (code === "28000" || code === "28P01") {
-            await inner.end().catch(() => {});
-            inner = await createPgClient();
+            await closeClient(inner).catch(() => {});
+            // The request already had a connection, so a failure here never
+            // means that its work did not start.
+            inner = await createPgClient().catch((failure: unknown) => {
+              throw failure instanceof DatabaseNotReached ? failure.cause : failure;
+            });
+            // The caller may have stopped waiting and closed the client.
+            if (ended) await closeClient(inner);
             const result = await inner.query(text, values);
             return { rows: result.rows };
           }
@@ -1213,7 +1236,8 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
         }
       },
       async end() {
-        await inner.end();
+        ended = true;
+        await closeClient(inner);
       },
     };
   }
@@ -1368,7 +1392,8 @@ export function __takeOverlapRefusalsForTests(): string[] {
  * the tripwire for code that goes around it. Each client also flags a
  * statement that starts while another is running on it. See
  * storage-aurora-dsql's `owner-scope.ts`, `node-watermarks.ts` and
- * `single-flight.ts`.
+ * `single-flight.ts`. Each statement also goes into the request's note of its
+ * writes (`database-connection.ts`).
  *
  * A test's factory runs under `"throw"` and records each refusal for
  * `__takeOverlapRefusalsForTests`, so a suite fails on an overlap even where a
@@ -1386,6 +1411,7 @@ function ownerGuardedFactory(
         guardNodeWatermarks({
           query(text, values) {
             assertOwnerScoped(text);
+            noteStatement(text);
             return client.query(text, values);
           },
           end: () => client.end(),
@@ -1474,16 +1500,30 @@ async function checkAppHealth(appId: string, creds: CachedCreds) {
   };
 }
 
+/**
+ * How long the read of the platform's state may take in all: the connection,
+ * the statements and the close. Every request but a health check waits for it,
+ * so a silent database would otherwise hold them all (STA-449).
+ */
+const PLATFORM_READ_LIMIT_MS = 5_000;
+
 // The maintenance flag and the ledger, read as Drive (the grant is PUBLIC)
 // and cached per container; see platform-state.ts.
 function platformStateFor(accountId: string): Promise<PlatformState | null> {
   return cachedPlatformState(async () => {
-    const closers: Array<() => Promise<void>> = [];
+    const startedAt = Date.now();
+    const opening = platformClient(accountId, []);
     try {
-      const client = await platformClient(accountId, closers);
-      return await readPlatformState((text, values) => client.query(text, values));
+      const read = opening.then((client) =>
+        readPlatformState((text, values) => client.query(text, values)),
+      );
+      return await within(read, PLATFORM_READ_LIMIT_MS);
     } finally {
-      await Promise.allSettled(closers.map((close) => close()));
+      // Runs in the background once the limit passed, and closes a connection
+      // that opens later too.
+      const closed = opening.then((client) => client.end());
+      const left = Math.max(0, startedAt + PLATFORM_READ_LIMIT_MS - Date.now());
+      await within(closed, left).catch(() => {});
     }
   });
 }
@@ -3690,7 +3730,7 @@ export async function handler(
 ): Promise<APIGatewayResponse> {
   const extraHeaders: Record<string, string> = {};
   const notices = new NoticeBatch();
-  const response = await handleEvent(event, context, extraHeaders, notices);
+  const response = await notingWrites(() => handleEvent(event, context, extraHeaders, notices));
   notices.settle(response.statusCode);
   // The request's change notices go out after the route has its answer, so
   // every write they announce has committed (R5), and before the function
@@ -7206,6 +7246,8 @@ async function handleEvent(
       return clientErr("AccessDenied", 403);
     }
     console.error("Handler error:", e);
+    const notReached = databaseNotReachedAnswer(e);
+    if (notReached) return notReached;
     return {
       statusCode: 500,
       headers: { "Content-Type": "application/json" },
