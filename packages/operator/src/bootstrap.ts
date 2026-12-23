@@ -36,6 +36,7 @@ import {
   bootstrapVersionForUpdate,
   generateBootstrapTemplate,
   inlineTemplateBody,
+  storedStackParameters,
   type BootstrapVersion,
 } from "@starkeep/aws-bootstrap";
 
@@ -189,6 +190,7 @@ export async function createBootstrapStack(
       stackPrefix: input.stackPrefix,
       deploymentName: input.deploymentName,
       adminEmail: input.adminEmail,
+      emailCanChange: true,
       version: BOOTSTRAP_VERSION.commonDataOnly,
     }),
   );
@@ -199,6 +201,7 @@ export async function createBootstrapStack(
       Parameters: [
         { ParameterKey: "StackPrefix", ParameterValue: input.stackPrefix },
         { ParameterKey: "AdminEmail", ParameterValue: input.adminEmail },
+        { ParameterKey: "EmailCanChange", ParameterValue: "yes" },
       ],
       Capabilities: ["CAPABILITY_NAMED_IAM"],
       Tags: [{ Key: "starkeep:managed", Value: "true" }],
@@ -293,8 +296,8 @@ function stamp(): string {
 
 /**
  * Preview an update of the bootstrap stack as a change set. Every parameter
- * the live stack has keeps its previous value, so the update never touches
- * AdminEmail and never replaces the first admin.
+ * the live stack has keeps its previous value, so the update never replaces
+ * the first admin and never asks Cognito to change the pool's email setting.
  *
  * Leaves the change set in place when it holds changes, so the caller can
  * apply it or delete it. Deletes it when it holds none.
@@ -325,10 +328,7 @@ export async function previewBootstrapUpdate(
       ChangeSetName: changeSetName,
       ChangeSetType: "UPDATE",
       TemplateBody: template,
-      Parameters: (stack.Parameters ?? []).map((p) => ({
-        ParameterKey: p.ParameterKey,
-        UsePreviousValue: true,
-      })),
+      Parameters: storedStackParameters(stack.Parameters),
       Capabilities: ["CAPABILITY_NAMED_IAM"],
     }),
   );

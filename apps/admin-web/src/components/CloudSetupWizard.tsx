@@ -206,6 +206,9 @@ function Step1Bootstrap({
   const canContinue = !!region.trim() && !!stackPrefix.trim() && !deploymentNameInvalid;
   const adminEmailInvalid = !hasDeployment && !isEmail(adminEmail);
   const canDownload = canContinue && !adminEmailInvalid;
+  // Another prefix names another stack, so the template is for a new cloud even
+  // when the config still holds the old one.
+  const forNewCloud = !hasDeployment || stackPrefix !== initialStackPrefix;
   const continueWith = () =>
     onContinue(stackPrefix, name, region, hasDeployment || adminEmailInvalid ? null : adminEmail);
 
@@ -214,6 +217,7 @@ function Step1Bootstrap({
       stackPrefix,
       deploymentName: name,
       adminEmail: hasDeployment ? undefined : adminEmail,
+      emailCanChange: forNewCloud,
       version: hasDeployment
         ? bootstrapVersionForUpdate(bootstrapVersion)
         : BOOTSTRAP_VERSION.commonDataOnly,

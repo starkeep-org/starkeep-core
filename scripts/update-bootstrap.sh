@@ -6,8 +6,8 @@
 # CloudFormation change set. Without --apply, the script deletes the change set
 # and changes nothing. With --apply, it applies the previewed change set after
 # confirmation. Every parameter the live stack already has keeps its previous
-# value, so the update never touches AdminEmail and never replaces the first
-# admin.
+# value, so the update never replaces the first admin and never changes whether
+# an account's email address can change, which AWS fixes at the first deploy.
 #
 # The template bakes the deployment name into the invitation email as literal
 # text, so the render takes the name from config.json. A name that differs

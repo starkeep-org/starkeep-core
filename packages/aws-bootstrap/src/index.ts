@@ -15,6 +15,7 @@ export {
   normalizeDeploymentName,
   MAX_INLINE_TEMPLATE_BYTES,
   inlineTemplateBody,
+  storedStackParameters,
   LOCAL_CALLBACK_URLS,
   BOOTSTRAP_VERSION,
   bootstrapVersionForUpdate,

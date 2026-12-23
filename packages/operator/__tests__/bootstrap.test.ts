@@ -91,6 +91,11 @@ describe("the bootstrap stack", () => {
       ParameterKey: "AdminEmail",
       ParameterValue: "me@example.com",
     });
+    // A new cloud's addresses can change, whatever a later update renders (STA-474).
+    expect(create.input.Parameters).toContainEqual({
+      ParameterKey: "EmailCanChange",
+      ParameterValue: "yes",
+    });
     // A new cloud holds nothing under the old prefix (STA-295, R44).
     expect(create.input.TemplateBody).toContain("/common-data/");
     expect(create.input.TemplateBody).not.toContain("/shared/");

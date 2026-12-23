@@ -138,7 +138,10 @@ Without `STARKEEP_AWS_TESTS=1` it makes no AWS call and exits 1.
 1. Create-if-missing the bootstrap CloudFormation stack; read its outputs. Then
    run `scripts/update-bootstrap.sh` in preview mode and require it to find
    nothing to change, so the operator's update script renders the template the
-   suite deploys.
+   suite deploys. A stack that the suite creates is a new cloud, so its
+   `EmailCanChange` parameter is `yes`. A stack from an older checkout keeps
+   `no`. A checkout from before the parameter cannot update a stack that holds
+   `yes`: AWS refuses, and the stack rolls back.
 2. Create-if-missing a Cognito admin user (per-run password) and sign in through
    the real Cognito + Identity Pool chain.
 3. Install cloud-data-server via `cli-install-cloud-data-server` (real Pulumi up:
