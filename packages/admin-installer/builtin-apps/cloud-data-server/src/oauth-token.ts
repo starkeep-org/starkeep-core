@@ -223,6 +223,7 @@ async function exchangeCode(
     personId: row.user_id,
     // A code names no groups. The first request with the token checks them.
     commonData: "unchecked",
+    asks: "common-data",
     app: row.app_id,
   });
   if (!admission.ok) return admission.answer;
@@ -305,6 +306,7 @@ async function refresh(
   const admission = await admitTokenRequest(deps, {
     personId: grant.user_id,
     commonData: check.commonData,
+    asks: "common-data",
     app: grant.app_id,
   });
   if (!admission.ok) return admission.answer;

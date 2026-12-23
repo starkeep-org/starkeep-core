@@ -700,7 +700,7 @@ describe("a phone app's notice ticket", () => {
     expect((JSON.parse(res.body) as { exp: number }).exp).toBe(tokenExp);
   });
 
-  it("is refused once the member leaves the data group, as the exchange is (ACCESS-419)", async () => {
+  it("is refused once a member with all apps loses common data, as the exchange is (ACCESS-419)", async () => {
     const { keyId, key } = await registered();
     const outside = await mobileToken({ "cognito:groups": ["other"] });
     const ticket = await ask(signed(outside, keyId, key, TICKET));
@@ -708,7 +708,24 @@ describe("a phone app's notice ticket", () => {
       signed(outside, keyId, key, { method: "POST", subPath: "/sync/exchange", body: "{}" }),
     );
     expect(ticket.statusCode).toBe(403);
-    expect(errorOf(ticket)).toBe(errorOf(sync));
+    expect(JSON.parse(ticket.body)).toMatchObject({ code: "APP_NOT_ALLOWED" });
+    expect(sync.statusCode).toBe(403);
+    expect(JSON.parse(sync.body)).toMatchObject({ code: "NO_COMMON_DATA" });
+  });
+
+  it("leaves Drive's channel out for a member without common data (ACCESS-531)", async () => {
+    const { keyId, key } = await registered();
+    accountApps = () => onlyApps("photos");
+    __resetAccountAppsForTests();
+    const token = await mobileToken({ "cognito:groups": [] });
+    for (const appId of ["starkeep-drive", "photos"]) {
+      const res = await ask(signed(token, keyId, key, { ...TICKET, appId }), appId);
+      expect(res.statusCode, res.body).toBe(200);
+      const answer = JSON.parse(res.body) as { channels: string[]; ticket: string };
+      expect(answer.channels).toEqual(["photos"]);
+      const payload = Buffer.from(answer.ticket.split(".")[0]!, "base64url").toString("utf8");
+      expect(JSON.parse(payload)).toMatchObject({ ch: ["photos"] });
+    }
   });
 
   it("no longer names the app's channel once the cloud no longer holds the app (ACCESS-421)", async () => {

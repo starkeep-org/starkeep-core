@@ -506,7 +506,7 @@ async function refuseAccount(
   const admission = await deps.admit(
     // The session opens no data itself: each request with it asks for common
     // data, and the app's page tells the account.
-    { personId: tokens.userId, commonData: "unchecked", app: appId },
+    { personId: tokens.userId, commonData: "unchecked", asks: "common-data", app: appId },
     { waitMs: ACCOUNT_APPS_WAIT_MS },
   );
   if (admission.ok) return null;

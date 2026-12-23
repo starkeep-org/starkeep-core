@@ -2,7 +2,9 @@
  * Which apps an account may use (STA-351). The cloud operator's choice lives
  * in `platform.accounts` and `platform.app_entitlements`. Only the decision in
  * `request-scope.ts` asks here, for every door of the broker. An account with
- * no row may use every app, so an account that nobody limited loses nothing.
+ * common data and no row may use every app, so an account that nobody limited
+ * loses nothing. An account without common data may use the apps on its list
+ * and no other.
  *
  * The broker reads the choice as Starkeep Drive on a session that names no
  * user. A read that fails is never a refusal: the caller answers 503, and the
@@ -108,19 +110,28 @@ export async function within<T>(work: Promise<T>, waitMs: number | undefined): P
  * Whether the account may use the app. Throws {@link AccountAppsUnavailable}
  * when the cloud cannot tell.
  *
- * Starkeep Drive is always allowed. Drive's devices and outside clients
- * hold a member's whole library, and the data group decides about the library.
+ * `everyAppCounts` says whether "every app" is a yes, which it is only for an
+ * account with common data. The group comes with each token, so the cache keeps
+ * the stored choice and not the verdict.
+ *
+ * Starkeep Drive holds a member's whole library, so common data alone decides
+ * about Drive, and no list does.
  */
 export async function mayUseApp(
   userId: string,
   appId: string,
+  everyAppCounts: boolean,
   openClient: OpenPlatformClient,
   { waitMs, confirmRefusal = false }: AccountAppCheckOptions = {},
 ): Promise<"allowed" | "refused"> {
-  if (appId === USER_DATA_OWNER_APP_ID) return "allowed";
+  if (appId === USER_DATA_OWNER_APP_ID) return everyAppCounts ? "allowed" : "refused";
   const askedAt = Date.now();
   let cached = accountAppsCache.get(userId);
-  if (!cached || askedAt >= cached.until || (confirmRefusal && !allows(cached.answer, appId))) {
+  if (
+    !cached ||
+    askedAt >= cached.until ||
+    (confirmRefusal && !allows(cached.answer, appId, everyAppCounts))
+  ) {
     try {
       const read = async () => loadAccountApps(await openClient(), userId);
       const answer = await within(read(), waitMs);
@@ -132,11 +143,11 @@ export async function mayUseApp(
     }
     accountAppsCache.set(userId, cached);
   }
-  return allows(cached.answer, appId) ? "allowed" : "refused";
+  return allows(cached.answer, appId, everyAppCounts) ? "allowed" : "refused";
 }
 
-function allows(answer: AccountApps, appId: string): boolean {
-  return answer.kind === "all" || answer.apps.has(appId);
+function allows(answer: AccountApps, appId: string, everyAppCounts: boolean): boolean {
+  return answer.kind === "all" ? everyAppCounts : answer.apps.has(appId);
 }
 
 /** The app's name for a member, or its ID when the registry holds no name or does not answer. */

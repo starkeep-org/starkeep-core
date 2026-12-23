@@ -17,7 +17,7 @@ import { signRequest } from "@starkeep/app-client";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { delegationSigningKeyFromPem, sealRefreshToken } from "../../src/delegation-tokens.js";
-import { ACCOUNT_APPS_TTL_MS } from "../../src/account-apps.js";
+import { __resetAccountAppsForTests, ACCOUNT_APPS_TTL_MS } from "../../src/account-apps.js";
 import {
   findDelegation,
   insertDelegation,
@@ -57,6 +57,8 @@ let setKey: HandlerModule["__setDelegationSigningKeyForTests"];
 let pg: PGlite;
 let client: DatabaseClient;
 let seq = 0;
+/** The groups in the ID token that Cognito mints for a delegation's user. */
+let groups: string[];
 
 beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
@@ -79,7 +81,7 @@ beforeAll(async () => {
           id_token: await mintTestUserToken({
             sub,
             aud: CONNECTORS,
-            "cognito:groups": ["starkeep-users"],
+            "cognito:groups": groups,
           }),
         }),
       );
@@ -107,6 +109,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  groups = ["starkeep-users"];
+  __resetAccountAppsForTests();
   await dropAllUserSchemas(pg);
   await createCloudSchema(pg);
   await pg.exec(`DELETE FROM delegation.grants; DELETE FROM platform.app_registry;`);
@@ -304,6 +308,41 @@ describe("the delegated branch, on real SQL", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("follows the list of apps once the member lost common data (ACCESS-147, ACCESS-527)", async () => {
+    const { row, token } = await delegate(A, "read");
+    await pg.exec(`
+      INSERT INTO app_data.probe__probe_notes VALUES ('${A}', 'a-1', 'A''s note', '0000000000000-0000-n', 'n', null);
+      INSERT INTO platform.app_registry (app_id, version, name, web_app, manifest) VALUES ('probe', '1', 'Probe', true, '{}');
+      INSERT INTO platform.accounts VALUES ('${A}', true);
+    `);
+    const notes = () => call(token, "GET", "/app-data/db/probe_notes");
+    expect((await notes()).status).toBe(200);
+
+    groups = [];
+    resetUserCheckCache();
+    expect(await notes()).toEqual({
+      status: 403,
+      body: { error: "This account cannot use Probe on this cloud.", code: "APP_NOT_ALLOWED" },
+    });
+    expect((await findDelegation(client, row.id))!.revoked_at_ms).toBeNull();
+
+    await pg.exec(`
+      UPDATE platform.accounts SET all_apps = false WHERE user_id = '${A}';
+      INSERT INTO platform.app_entitlements VALUES ('${A}', 'probe');
+    `);
+    __resetAccountAppsForTests();
+    const kept = await notes();
+    expect(kept.status, JSON.stringify(kept.body)).toBe(200);
+    expect(JSON.stringify(kept.body)).toContain("A's note");
+    expect(await call(token, "GET", "/data/records")).toEqual({
+      status: 403,
+      body: {
+        error: "This account has no common data on this cloud",
+        code: "NO_COMMON_DATA",
+      },
+    });
   });
 
   it("refuses a token whose row names another user", async () => {

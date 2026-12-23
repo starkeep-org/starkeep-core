@@ -50,8 +50,9 @@ function saysOfCommonData(node: ts.Node, source: ts.SourceFile): string | null {
   return name === "commonData" ? node.initializer.getText(source) : null;
 }
 
-/** A value that comes from the groups of a verified token. */
-const FROM_GROUPS = /^(?:holdsCommonData\((?:claims|tokens)\.groups\)|check\.commonData)$/;
+/** A value that comes from the groups of a verified token, or from the decision about them. */
+const FROM_GROUPS =
+  /^(?:holdsCommonData\((?:claims|tokens)\.groups\)|(?:check|scope)\.commonData)$/;
 
 describe("the source around the admission", () => {
   it("casts nothing to a scope or a library outside request-scope.ts", () => {
@@ -86,7 +87,8 @@ describe("the source around the admission", () => {
       const says = saysOfCommonData(node, source);
       return says !== null && !FROM_GROUPS.test(says);
     };
-    const unchecked = filesWith(isUnasked);
+    // The decision writes its own answer into the scope.
+    const unchecked = filesWith(isUnasked).filter((file) => file !== "request-scope.ts");
     expect(unchecked).toEqual([
       "api-handler.ts", // A public link: no token names the owner's groups.
       "oauth-authorize.ts", // The approval: the callback asked before it.

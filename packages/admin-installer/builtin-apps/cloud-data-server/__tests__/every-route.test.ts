@@ -3,7 +3,8 @@
  * door that reaches the route, as six accounts.
  *
  * - An **account** is one entry of `ACCOUNTS`: its groups, its stored apps and
- *   the answer that every route under `/apps/<appId>` gives it.
+ *   what each route under `/apps/<appId>` answers it, for a request for the app
+ *   and for one for common data.
  * - A **door** is one way for a caller to prove who asks, such as the app's
  *   server or a phone.
  * - A **route** is one entry of `ROUTES`. It states whether it asks for the
@@ -74,8 +75,10 @@ interface Account {
   groups: string[];
   /** The stored choice of apps, as the read of the account's apps answers it. */
   apps: () => Record<string, unknown>[];
-  /** What every route under `/apps/<appId>` answers, or null for a member. */
-  refusal: Refusal | null;
+  /** What a request under `/apps/<appId>` for the app answers, or null when it passes. */
+  app: Refusal | null;
+  /** The same for a request for common data. */
+  commonData: Refusal | null;
 }
 
 const refuses = (status: number, error: string, code?: string): Refusal => ({
@@ -83,35 +86,45 @@ const refuses = (status: number, error: string, code?: string): Refusal => ({
   body: { error, ...(code ? { code } : {}) },
 });
 
+const WITHOUT_COMMON_DATA = refuses(403, NO_COMMON_DATA, "NO_COMMON_DATA");
+const WITHOUT_THE_APP = refuses(403, NOT_ALLOWED, "APP_NOT_ALLOWED");
+const WITHOUT_AN_ANSWER = refuses(503, UNREADABLE, "ACCOUNT_APPS_UNAVAILABLE");
+
 const ACCOUNTS = {
-  member: { groups: ["starkeep-users"], apps: () => onlyApps(APP), refusal: null },
+  member: { groups: ["starkeep-users"], apps: () => onlyApps(APP), app: null, commonData: null },
   "without common data": {
     groups: ["starkeep-admins"],
+    // Nobody chose its apps, which means every app only with common data.
     apps: () => [],
-    refusal: refuses(403, NO_COMMON_DATA),
+    app: WITHOUT_THE_APP,
+    commonData: WITHOUT_COMMON_DATA,
   },
   "without common data, with the app": {
     groups: [],
     apps: () => onlyApps(APP),
-    refusal: refuses(403, NO_COMMON_DATA),
+    app: null,
+    commonData: WITHOUT_COMMON_DATA,
   },
   "without the app": {
     groups: ["starkeep-users"],
     apps: () => onlyApps("photos"),
-    refusal: refuses(403, NOT_ALLOWED, "APP_NOT_ALLOWED"),
+    app: WITHOUT_THE_APP,
+    commonData: WITHOUT_THE_APP,
   },
   // ACCESS-513: the account hears about common data, and the answer names no app.
   "without common data and the app": {
     groups: [],
     apps: () => onlyApps("photos"),
-    refusal: refuses(403, NO_COMMON_DATA),
+    app: WITHOUT_THE_APP,
+    commonData: WITHOUT_COMMON_DATA,
   },
   "with an unreadable list": {
     groups: ["starkeep-users"],
     apps: () => {
       throw new Error("too many connections");
     },
-    refusal: refuses(503, UNREADABLE, "ACCOUNT_APPS_UNAVAILABLE"),
+    app: WITHOUT_AN_ANSWER,
+    commonData: WITHOUT_AN_ANSWER,
   },
 } satisfies Record<string, Account>;
 
@@ -147,6 +160,9 @@ const stsMock = mockClient(STSClient);
 const s3Mock = mockClient(S3Client);
 const signingKey = delegationSigningKeyFromPem(makeDelegationKeyPem().privateKeyPem);
 let authority: TestAuthority;
+
+/** The clock's first read: the highest cloud timestamp of the person's own rows. */
+const CLOCK_READ = /^select "updated_at" from "common_data"\."node_watermarks_(records|labels)"/;
 
 type HandlerModule = typeof import("../src/api-handler.js");
 let mod: HandlerModule;
@@ -238,6 +254,8 @@ function actAs(name: AccountName): void {
   s3Mock.resetHistory();
   db = new FakeDsql()
     .on(ACCOUNT_APPS, () => account.apps())
+    .on(CLOCK_READ, [])
+    .on(/^select "app_id" from "platform"\."app_mobile_identities"/, [{ app_id: APP }])
     .on(/^select "name" from "platform"\."app_registry"/, [{ name: "Planner" }])
     .on(/from "platform"\."app_registry"/, [
       { app_id: APP, name: "Planner", manifest: MANIFEST, web_app: true },
@@ -326,6 +344,8 @@ interface Door {
   reaches(method: string, subPath: string): boolean;
   /** The app whose role a member's session takes. */
   channel(subPath: string): string;
+  /** Whether every request of the door asks for common data. */
+  always_common_data?: boolean;
   /** The statements of the door's own proof, each one a read. */
   proof: readonly RegExp[];
   send(request: Request): ReturnType<typeof send>;
@@ -513,6 +533,7 @@ const DOORS = {
   "a computer": {
     reaches: (method, subPath) => mod.deviceMayCall(method, subPath),
     channel: () => APP,
+    always_common_data: true,
     proof: [],
     send: async (request) =>
       send({
@@ -572,6 +593,8 @@ type DoorName = keyof typeof DOORS;
 /**
  * What a route asks for on an app's own channel. A file route names its key
  * only in the path or the body, so each one has an entry for either kind of key.
+ * An account without common data passes the decision with a key of common data,
+ * and the route refuses the key.
  */
 type Asks = "app" | "common data" | "common data, by its key";
 
@@ -629,7 +652,8 @@ const fileRoutes = (asks: Asks, key: string): Route[] => [
 ];
 
 const ROUTES: readonly Route[] = [
-  route("GET", "/health", "app", is("/health"), {
+  // No list names the health check, so a device asks for common data with it.
+  route("GET", "/health", "common data", is("/health"), {
     names_no_person: ["the app's server"],
     platform: { "a computer": 200, "a phone app": 200, "a phone app on its own channel": 200 },
   }),
@@ -772,11 +796,39 @@ const doorsOf = ({ method, subPath, names_no_person }: Route): DoorName[] =>
     (door) => DOORS[door].reaches(method, subPath) && !names_no_person?.includes(door),
   );
 
+/** The routes that ask for the app on Drive's channel too. */
+const APP_ON_ANY_CHANNEL = ["/deployment/settings", "/push/ticket"];
+
+/** What the route asks for through one door. Drive's channel carries common data. */
+function asksThrough(door: Door, r: Route): Asks {
+  if (door.always_common_data) return "common data";
+  return door.channel(r.subPath) === DRIVE && !APP_ON_ANY_CHANNEL.includes(r.subPath)
+    ? "common data"
+    : r.asks;
+}
+
+/** What a request of an account without common data may never reach. */
+const OF_COMMON_DATA = /"common_data"|"public_sharing"|"access_grants"/;
+
+/** The answer to a key of common data, in the form that the route gives it. */
+function expectKeyRefused(label: string, r: Route, res: Awaited<ReturnType<typeof send>>): void {
+  const refusal = WITHOUT_COMMON_DATA;
+  if (r.subPath === "/files/presign-batch") {
+    // A batch answers each of its files.
+    const { answers } = JSON.parse(res.body) as { answers: unknown[] };
+    expect(answers, label).toMatchObject([{ status: "error", ...refusal.body }]);
+  } else {
+    expect(res.statusCode, label).toBe(refusal.status);
+    if (r.method !== "HEAD") expect(JSON.parse(res.body), label).toEqual(refusal.body);
+  }
+  expect(s3Mock.calls(), label).toHaveLength(0);
+}
+
 const ofPerson = (text: string) => text.replaceAll("{person}", person);
 
 describe("a route of an app, through every door that reaches the route", () => {
-  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath}, for ${r.asks},`, r] as const))(
-    "%s admits a member and refuses every other account alike (ACCESS-179, ACCESS-513)",
+  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
+    "%s answers each account by what the route asks for (ACCESS-179, ACCESS-513, ACCESS-523)",
     async (_name, r) => {
       const { method } = r;
       const doors = doorsOf(r);
@@ -793,13 +845,25 @@ describe("a route of an app, through every door that reaches the route", () => {
               ? undefined
               : ofPerson(JSON.stringify(r.body ?? {}));
           const res = await door.send({ method, subPath, body });
-          const refusal: Refusal | null = account.refusal;
+          const asks = asksThrough(door, r);
+          const refusal = asks === "common data" ? account.commonData : account.app;
           if (refusal) {
             expect(
               { status: res.statusCode, body: JSON.parse(res.body) as unknown },
               label,
             ).toEqual(refusal);
             expectNothingReached(label, door.proof);
+            continue;
+          }
+          if (account.commonData) {
+            const reached = db.log.filter((q) => OF_COMMON_DATA.test(q.text));
+            expect(
+              reached.filter((q) => !CLOCK_READ.test(q.text)),
+              label,
+            ).toEqual([]);
+          }
+          if (asks === "common data, by its key" && account.commonData) {
+            expectKeyRefused(label, r, res);
           } else if (r.platform) {
             expect(res.statusCode, `${label}: ${res.body}`).toBe(r.platform[doorName]);
           } else {
@@ -968,13 +1032,13 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     proof: [/^select .* from "platform"\."app_mobile_identities"/],
     answers: {
       member: { status: 200, holds: `"appId":"${APP}"` },
-      "without common data": { status: 403, holds: `{"error":"${NO_COMMON_DATA}"}` },
-      "without common data, with the app": { status: 403, holds: `{"error":"${NO_COMMON_DATA}"}` },
+      "without common data": { status: 403, holds: `"code":"APP_NOT_ALLOWED"` },
+      "without common data, with the app": { status: 200, holds: `"appId":"${APP}"` },
       "without the app": { status: 403, holds: `"code":"APP_NOT_ALLOWED"` },
-      "without common data and the app": { status: 403, holds: `{"error":"${NO_COMMON_DATA}"}` },
+      "without common data and the app": { status: 403, holds: `"code":"APP_NOT_ALLOWED"` },
       "with an unreadable list": { status: 503, holds: `"code":"ACCOUNT_APPS_UNAVAILABLE"` },
     },
-    goesOn: ["member"],
+    goesOn: ["member", "without common data, with the app"],
   },
   "GET /auth/callback": {
     conditions: ["isSignInRoute(method, rawPath)", "handleSignInRoute({ rawPath })"],
@@ -1293,6 +1357,7 @@ const OTHER_USES: Record<string, string> = {
   "validateAppHmac(appId, method, subPath, normalizedHeaders, bodyBytes, hmacSecret)":
     "Proves an app's server.",
   "deviceMayCall(method, subPath)": "Refuses a route that a device may not call.",
+  "asksFor(appId, subPath)": "Says whether the request asks for the app or for common data.",
   "isPublicSharesPath(subPath)": "Keeps a phone app to its own public links.",
   "deviceWriteRefusal(method, subPath, bodyBytes)": "Refuses a device's write of platform files.",
   "appChannelPushRefusal(method, subPath, bodyBytes)": "Refuses common data on an app's channel.",
@@ -1304,8 +1369,9 @@ const OTHER_USES: Record<string, string> = {
   "!parsed": "Refuses a path outside every app.",
 };
 
-/** The uses that `handleEvent` holds more than once: each door asks the first two for itself. */
+/** The uses that `handleEvent` holds more than once: each door asks the first three for itself. */
 const REPEATED: ReadonlySet<string> = new Set([
+  "asksFor(appId, subPath)",
   "deviceMayCall(method, subPath)",
   "deviceWriteRefusal(method, subPath, bodyBytes)",
   "message with subPath",

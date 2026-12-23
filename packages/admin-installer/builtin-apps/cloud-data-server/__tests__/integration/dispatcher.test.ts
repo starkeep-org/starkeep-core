@@ -359,7 +359,7 @@ describe("a tick", () => {
   it("runs the job when the app came back since this dispatcher last read the account's apps", async () => {
     const id = await enroll();
     await allowOnly("user-a", "photos");
-    expect(await mayUseApp("user-a", "probe", async () => client)).toBe("refused");
+    expect(await mayUseApp("user-a", "probe", true, async () => client)).toBe("refused");
     await allowOnly("user-a", "photos", "probe");
     const reports = await dispatch({}, deps());
     expect(reports.map((r) => r.outcome)).toEqual(["ok"]);

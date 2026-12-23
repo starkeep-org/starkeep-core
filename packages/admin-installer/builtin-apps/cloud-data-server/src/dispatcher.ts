@@ -350,7 +350,12 @@ class Dispatcher {
       }
 
       const decision = await decide(
-        { personId: row.user_id, commonData: check.commonData, app: row.app_id },
+        {
+          personId: row.user_id,
+          commonData: check.commonData,
+          asks: "common-data",
+          app: row.app_id,
+        },
         () => this.db(),
         { confirmRefusal: true },
       );

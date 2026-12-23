@@ -156,6 +156,11 @@ function newKey(): { privateKey: KeyObject; spki: string; keyId: string } {
   };
 }
 
+const NO_COMMON_DATA = {
+  error: "This account has no common data on this cloud",
+  code: "NO_COMMON_DATA",
+};
+
 function errorOf(res: { body: string }): string {
   return (JSON.parse(res.body) as { error: string }).error;
 }
@@ -281,13 +286,15 @@ describe("registering a browser key", () => {
     expect(keys.size).toBe(0);
   });
 
-  it("refuses a member outside starkeep-users", async () => {
-    const res = await register(
-      "photos",
-      await memberToken({ "cognito:groups": [] }),
-      newKey().spki,
-    );
-    expect(res.statusCode).toBe(403);
+  it("asks an account without common data for the app alone", async () => {
+    const token = await memberToken({ "cognito:groups": [] });
+    const refused = await register("photos", token, newKey().spki);
+    expect(refused.statusCode).toBe(403);
+    expect(errorOf(refused)).toBe("This account cannot use Photos on this cloud.");
+    expect(keys.size).toBe(0);
+    accountApps = () => onlyApps("photos");
+    __resetAccountAppsForTests();
+    expect((await register("photos", token, newKey().spki)).statusCode).toBe(200);
   });
 
   it("refuses a key for an app whose installed manifest asks for no offline copy (ACCESS-258)", async () => {
@@ -377,21 +384,49 @@ describe("a browser's signed exchange", () => {
     expect((await exchange(key, expired)).statusCode).toBe(401);
   });
 
-  it("refuses a member outside starkeep-users", async () => {
-    const { key } = await registered();
-    const res = await exchange(key, await memberToken({ "cognito:groups": [] }));
-    expect(res.statusCode).toBe(403);
-    expect(errorOf(res)).toBe("This account has no common data on this cloud");
-  });
+  describe("of a member who lost common data, with the key kept", () => {
+    const lost = () => memberToken({ "cognito:groups": [] });
+    /** The cloud operator's choice, made before the box was cleared. */
+    const choose = (...apps: string[]) => {
+      accountApps = () => onlyApps(...apps);
+      __resetAccountAppsForTests();
+    };
 
-  // Clearing "Common data" in admin-web also deletes the member's keys. A copy
-  // that got a 401 here would report a sign-out in place of a refusal.
-  it("forbids a member who lost common data and the key with it (ACCESS-512)", async () => {
-    const { key } = await registered();
-    keys.clear();
-    const res = await exchange(key, await memberToken({ "cognito:groups": [] }));
-    expect(res.statusCode).toBe(403);
-    expect(errorOf(res)).toBe("This account has no common data on this cloud");
+    it("is forbidden on either channel for an app that nobody chose (ACCESS-512)", async () => {
+      const { key } = await registered();
+      const own = await exchange(key, await lost());
+      expect(own.statusCode).toBe(403);
+      expect(JSON.parse(own.body)).toEqual({
+        error: "This account cannot use Photos on this cloud.",
+        code: "APP_NOT_ALLOWED",
+      });
+      const drive = await exchange(key, await lost(), { channel: "starkeep-drive" });
+      expect(drive.statusCode).toBe(403);
+      expect(JSON.parse(drive.body)).toEqual(NO_COMMON_DATA);
+      expect(pastGate).toEqual([]);
+    });
+
+    it("passes on the app's own channel alone for a chosen app (ACCESS-527)", async () => {
+      const { key } = await registered();
+      choose("photos");
+      await exchange(key, await lost());
+      expect(pastGate).not.toEqual([]);
+      pastGate = [];
+      const drive = await exchange(key, await lost(), { channel: "starkeep-drive" });
+      expect(drive.statusCode).toBe(403);
+      expect(JSON.parse(drive.body)).toEqual(NO_COMMON_DATA);
+      expect(pastGate).toEqual([]);
+    });
+
+    // An older admin-web deletes the member's keys when it clears the box. A
+    // copy that got a 401 on Drive's channel would report a sign-out.
+    it("is forbidden on Drive's channel also without the key (ACCESS-512)", async () => {
+      const { key } = await registered();
+      keys.clear();
+      const res = await exchange(key, await lost(), { channel: "starkeep-drive" });
+      expect(res.statusCode).toBe(403);
+      expect(JSON.parse(res.body)).toEqual(NO_COMMON_DATA);
+    });
   });
 
   it("refuses common records and labels on the app's own channel", async () => {
@@ -602,6 +637,20 @@ describe("a browser copy's notice ticket", () => {
     expect(ticket.statusCode).toBeGreaterThanOrEqual(400);
     expect(ticket.statusCode).toBe(sync.statusCode);
     expect(errorOf(ticket)).toBe(errorOf(sync));
+  });
+
+  it("leaves Drive's channel out for a member without common data (ACCESS-531)", async () => {
+    const { key } = await registered();
+    accountApps = () => onlyApps("photos");
+    __resetAccountAppsForTests();
+    const token = await memberToken({ "cognito:groups": [] });
+    for (const opts of [TICKET, { ...TICKET, channel: "starkeep-drive" }]) {
+      const res = await exchange(key, token, opts);
+      expect(res.statusCode, res.body).toBe(200);
+      const answer = JSON.parse(res.body) as { channels: string[]; ticket: string };
+      expect(answer.channels).toEqual(["photos"]);
+      expect(payloadOf(answer.ticket).ch).toEqual(["photos"]);
+    }
   });
 
   it("cannot turn a signed exchange into a ticket request", async () => {

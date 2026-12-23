@@ -42,7 +42,7 @@ async function ask(
   openClient: OpenPlatformClient = open,
   options: AccountAppCheckOptions = {},
 ) {
-  const caller = { personId: userId, commonData: true, app: appId };
+  const caller = { personId: userId, commonData: true, asks: "app", app: appId } as const;
   const admission = await admit(caller, openClient, options);
   if (admission.ok) return null;
   const { status, message, code } = admission;
@@ -123,7 +123,7 @@ describe("how long an answer lives", () => {
       vi.setSystemTime(Date.now() + 10_000);
       return open();
     };
-    await mayUseApp("u1", "planner", slow);
+    await mayUseApp("u1", "planner", true, slow);
     rows = [row(false)];
     vi.setSystemTime(Date.now() + ACCOUNT_APPS_TTL_MS - 10_000);
     expect(await ask()).toEqual(REFUSED);
@@ -166,7 +166,7 @@ describe("a read that fails", () => {
       throw Object.assign(new Error("Rate exceeded"), { name: "ThrottlingException" });
     };
     expect(await ask("planner", "u1", throttled)).toEqual(UNAVAILABLE);
-    await expect(mayUseApp("u1", "planner", throttled)).rejects.toBeInstanceOf(
+    await expect(mayUseApp("u1", "planner", true, throttled)).rejects.toBeInstanceOf(
       AccountAppsUnavailable,
     );
   });
