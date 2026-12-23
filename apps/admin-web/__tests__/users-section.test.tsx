@@ -284,6 +284,17 @@ describe("an account's apps", () => {
     expect(saved().at(-1)).toEqual({ username: "sub-sam", apps: ["photos", "probe"] });
   });
 
+  it("show what the cloud holds after a save whose answer got lost", async () => {
+    const { user, dialog } = await editApps("sam@example.com");
+    await user.click(dialog.getByLabelText("Probe"));
+    refusal = { url: "/api/users/apps", status: 500, error: "read ECONNRESET" };
+    users = users.map((u) => (u.username === "sub-sam" ? { ...u, apps: ["photos", "probe"] } : u));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe("Could not save apps.");
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(await (await rowOf("sam@example.com")).findByText("2 apps")).toBeTruthy();
+  });
+
   it("drop an app that was uninstalled while the dialog was open", async () => {
     const { user, dialog } = await editApps("sam@example.com");
     await user.click(dialog.getByLabelText("Probe"));
