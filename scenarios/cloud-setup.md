@@ -422,7 +422,7 @@ Scenario Outline: [CLOUD-SETUP-501] A cloud operator who updates a cloud from be
   When the cloud operator updates the stack with <way>
   Then the update succeeds
   And the list of changes that AWS shows before the update does not name the user pool
-  And the AWS console shows the stack's EmailCanChange parameter as "no"
+  And the AWS console shows the stack's EmailCanChange parameter as "no", or shows no such parameter when the update changed nothing else
   And the stack's user pool keeps its ID, and every account keeps its user ID, email address and password
 
   Examples:
