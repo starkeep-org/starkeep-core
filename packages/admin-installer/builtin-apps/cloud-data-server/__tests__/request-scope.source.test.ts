@@ -1,7 +1,7 @@
 /**
- * The two gaps that the compiler leaves around the admission: a cast to its
- * types, and a door that skips the question about common data. This suite reads
- * the source for both.
+ * The gaps that the compiler leaves around the admission: a cast to its types
+ * or to a type that fits everywhere, a library made from a key, and a door that
+ * skips the question about common data. This suite reads the source for each.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import ts from "typescript";
@@ -34,33 +34,61 @@ function matchesIn(
   return files;
 }
 
-/** A cast to a type that only the decision makes. */
+/** A cast, or a type guard, to a type that only the decision makes or that fits in its place. */
 const isCast = (node: ts.Node, source: ts.SourceFile): boolean =>
-  (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) &&
-  /\b(?:LibraryId|RequestScope|BrokerSubject|Admission|Decision)\b/.test(node.type.getText(source));
+  (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) || ts.isTypePredicateNode(node)) &&
+  /\b(?:LibraryId|RequestScope|BrokerSubject|Admission|Decision|any|never)\b/.test(
+    node.type?.getText(source) ?? "",
+  );
+
+/** What a door says about common data, as the source writes it. */
+function saysOfCommonData(node: ts.Node, source: ts.SourceFile): string | null {
+  if (ts.isShorthandPropertyAssignment(node) && node.name.text === "commonData")
+    return node.name.text;
+  if (!ts.isPropertyAssignment(node)) return null;
+  const name = ts.isStringLiteralLike(node.name) ? node.name.text : node.name.getText(source);
+  return name === "commonData" ? node.initializer.getText(source) : null;
+}
+
+/** A value that comes from the groups of a verified token. */
+const FROM_GROUPS = /^(?:holdsCommonData\((?:claims|tokens)\.groups\)|check\.commonData)$/;
 
 describe("the source around the admission", () => {
   it("casts nothing to a scope or a library outside request-scope.ts", () => {
     expect([...new Set(filesWith(isCast))]).toEqual(["request-scope.ts"]);
-    // The search sees a cast in both spellings and through `unknown`.
+    // The search sees each spelling, and the casts that the compiler takes for any type.
     const made =
-      "const a = id as LibraryId; const b = <RequestScope>x; c(y as unknown as LibraryId);";
-    expect(matchesIn("made.ts", made, isCast)).toHaveLength(3);
+      "const a = id as LibraryId; const b = <RequestScope>x; c(y as unknown as LibraryId);" +
+      "d(y as any); e(y as never); function f(x: string): x is LibraryId { return true; }";
+    expect(matchesIn("made.ts", made, isCast)).toHaveLength(6);
+  });
+
+  it("takes a library from a stored key for the S3 event only", () => {
+    const takes = filesWith(
+      (node, source) =>
+        ts.isCallExpression(node) && node.expression.getText(source) === "libraryOfStoredKey",
+    );
+    // The record of the stored bytes, and the notice about them.
+    expect(takes).toEqual(["api-handler.ts", "notices.ts"]);
   });
 
   it("leaves common data unasked at four doors only", () => {
-    const unchecked = filesWith(
-      (node, source) =>
-        ts.isPropertyAssignment(node) &&
-        node.name.getText(source) === "commonData" &&
-        /unchecked/.test(node.initializer.getText(source)),
-    );
+    const isUnasked = (node: ts.Node, source: ts.SourceFile): boolean => {
+      const says = saysOfCommonData(node, source);
+      return says !== null && !FROM_GROUPS.test(says);
+    };
+    const unchecked = filesWith(isUnasked);
     expect(unchecked).toEqual([
       "api-handler.ts", // A public link: no token names the owner's groups.
       "oauth-authorize.ts", // The approval: the callback asked before it.
       "oauth-token.ts", // The code: the first request with the token asks.
       "sign-in-routes.ts", // The sign-in: each request with the session asks.
     ]);
+    // A door that answers the question itself, or hides the word, counts too.
+    const made =
+      'a({ commonData: true }); b({ "commonData": skip }); c({ commonData });' +
+      "d({ commonData: holdsCommonData(claims.groups) || admin });";
+    expect(matchesIn("made.ts", made, isUnasked)).toHaveLength(4);
   });
 
   it("asks for an account's apps in the decision only", () => {

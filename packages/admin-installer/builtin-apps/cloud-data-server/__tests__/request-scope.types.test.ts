@@ -7,6 +7,7 @@ import { expect, it } from "vitest";
 import type { BrokerSubject } from "../src/api-handler.js";
 import { signDelegationToken, type NewDelegationToken } from "../src/delegation-tokens.js";
 import type { DelegationSigningKey } from "../src/delegation-tokens.js";
+import type { NoticeBatch } from "../src/notices.js";
 import type { LibraryId } from "../src/request-scope.js";
 
 /** Never called. Only the compiler reads these lines. */
@@ -15,6 +16,7 @@ function _unadmitted(
   token: NewDelegationToken,
   personId: string,
   libraryId: LibraryId,
+  notices: NoticeBatch,
 ): void {
   // @ts-expect-error A person's ID is not a library.
   const subject: BrokerSubject = { appId: "photos", libraryId: personId };
@@ -22,6 +24,8 @@ function _unadmitted(
   signDelegationToken(key, { appId: "photos", personId, libraryId }, token);
   // @ts-expect-error A token needs a scope.
   signDelegationToken(key, token);
+  // @ts-expect-error A notice names a library, too.
+  notices.add(personId, "photos", "rows", null, null);
   void subject;
 }
 
