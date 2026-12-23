@@ -95,6 +95,12 @@ class StubIntersectionObserver {
   }
 }
 
+/** Bring the end of the list near the screen once. The page watches for it just after it shows the rows. */
+async function comeNearTheEnd(): Promise<void> {
+  await waitFor(() => expect(atTheEnd.size).toBeGreaterThan(0));
+  act(() => atTheEnd.forEach((reached) => reached()));
+}
+
 /** Scroll to the end of what is loaded, as often as the list grows. */
 async function scrollToTheEnd(): Promise<void> {
   await waitFor(
@@ -679,7 +685,7 @@ describe("against Drive's own routes and a fake data server", () => {
     lds.local = eightHundredFiles();
     render(<DrivePage />);
     await screen.findByRole("table");
-    act(() => atTheEnd.forEach((reached) => reached()));
+    await comeNearTheEnd();
     await waitFor(() => expect(tableRows()).toHaveLength(200));
 
     const deleted = lds.local.find((r) => r.original_filename === "file-750.png")!;
@@ -702,7 +708,7 @@ describe("against Drive's own routes and a fake data server", () => {
     await screen.findByRole("table");
 
     lds.running = false;
-    act(() => atTheEnd.forEach((reached) => reached()));
+    await comeNearTheEnd();
     expect(await screen.findByText("Couldn't load more.")).toBeDefined();
     expect(tableRows()).toHaveLength(100);
 
@@ -711,6 +717,29 @@ describe("against Drive's own routes and a fake data server", () => {
     await waitFor(() => expect(tableRows()).toHaveLength(200));
     await scrollToTheEnd();
     expect(tableRows()).toHaveLength(800);
+  });
+
+  it.each(["Library", "Trash"])("asks for no page after the last one (%s)", async (view) => {
+    const deleted = view === "Trash";
+    lds.local = eightHundredFiles()
+      .slice(0, 150)
+      .map((r) => ({ ...r, deleted_at: deleted ? r.updated_at : null }));
+    render(<DrivePage />);
+    await loaded();
+    screen.getByRole("button", { name: view }).click();
+    await waitFor(() => expect(tableRows()).toHaveLength(100));
+
+    const asked = vi.mocked(fetch);
+    asked.mockClear();
+    // The end of the list comes near the screen again while the last page loads.
+    await comeNearTheEnd();
+    act(() => atTheEnd.forEach((reached) => reached()));
+    await waitFor(() => expect(tableRows()).toHaveLength(150));
+    await new Promise((done) => setTimeout(done, 50));
+    const pages = asked.mock.calls.filter(([url]) =>
+      /^\/api\/(records\/more|trash\?page_token=)/.test(url as string),
+    );
+    expect(pages).toHaveLength(1);
   });
 
   it("refreshes once more, and not more often, for the changes that arrive during a refresh", async () => {
@@ -938,7 +967,7 @@ describe("against Drive's own routes and a fake data server", () => {
     expect(firstNames(3)).toEqual(["file-799.png", "file-798.png", "file-797.png"]);
 
     // One is restored in another app while the member scrolls.
-    act(() => atTheEnd.forEach((reached) => reached()));
+    await comeNearTheEnd();
     await waitFor(() => expect(tableRows()).toHaveLength(200));
     lds.local.find((r) => r.original_filename === "file-750.png")!.deleted_at = null;
     opened[0]!.kick();

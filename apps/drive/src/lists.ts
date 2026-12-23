@@ -91,6 +91,7 @@ export function librarySource(type: string | null): PagedSource<DriveRecord, Lib
       return { rows: d.records ?? [], more: more(d) };
     },
     async next(list) {
+      if (list.more.next === null) return list;
       const d = await read<LibraryPage>("/api/records/more", { ...filter, next: list.more.next });
       const loaded = new Set(list.rows.map((r) => r.id));
       return {
@@ -169,7 +170,8 @@ export interface TrashMore {
 export const trashSource: PagedSource<TrashedRecord, TrashMore> = {
   first: () => trashPage(""),
   async next(list) {
-    const page = await trashPage(`?${new URLSearchParams({ page_token: list.more.next! })}`);
+    if (list.more.next === null) return list;
+    const page = await trashPage(`?${new URLSearchParams({ page_token: list.more.next })}`);
     const loaded = new Set(list.rows.map((r) => r.id));
     return { ...page, rows: [...list.rows, ...page.rows.filter((r) => !loaded.has(r.id))] };
   },
