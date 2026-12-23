@@ -227,8 +227,9 @@ Without `STARKEEP_AWS_TESTS=1` it makes no AWS call and exits 1.
 An operator takes Probe from a member's account. The member's sign-in, open
 page, app server, computer, token, job and public link must then be refused,
 and all but the job must work again after the operator gives Probe back. The
-steps take about 30 minutes, mostly to wait out the two minutes that each
-container keeps an account's apps.
+steps take up to 45 minutes, mostly to wait out the two minutes that each
+container keeps an account's apps, and once the fifteen minutes that the cloud
+keeps a program's rights.
 
 The steps then invite an account with Probe alone, and clear and tick the
 member's "Common data" box. Such an account must keep Probe's own notes, also
