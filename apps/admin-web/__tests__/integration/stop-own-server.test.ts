@@ -137,7 +137,7 @@ describe("Stop ends its own server when the recorded pid is stale", () => {
 
   it("in a worktree that no longer exists", async () => {
     const worktree = join(root, "worktree");
-    const server = await serve(join(worktree, DATA_SERVER));
+    const server = await serve(join(worktree, DATA_SERVER), join(dataDir, "local-data-server.log"));
     rmSync(worktree, { recursive: true });
     recordDeadLauncher("local-data-server");
     await expectStopped("local-data-server", server);
