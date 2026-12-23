@@ -14,7 +14,10 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { CATEGORIES, hasMetadataTable, pgMetadataDdl } from "@starkeep/protocol-primitives";
 
-/** The cloud's schemas as the code reads them: the baseline, then `0002_common_data`'s renames and `0005_account_apps`'s tables. */
+/**
+ * The cloud's schemas as the code reads them: the baseline, then
+ * `0002_common_data`'s renames and `0005_account_apps`'s tables.
+ */
 export async function createCloudSchema(pg: PGlite): Promise<void> {
   await createReleaseOneSchema(pg);
   await pg.exec(`
