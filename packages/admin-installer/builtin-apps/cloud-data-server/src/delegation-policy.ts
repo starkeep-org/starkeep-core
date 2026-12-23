@@ -42,6 +42,7 @@ const READS: readonly Rule[] = [
   rule("GET", `/data/records/${SEG}/metadata/${SEG}`),
   rule("GET", `/data/records/${SEG}/file-url`),
   rule("GET", `/data/records/${SEG}/content-url`),
+  rule("POST", "/data/records/changes"),
   rule("POST", "/data/records/file-urls"),
   rule("GET", `/files/${KEY}/presign`),
   rule("GET", `/files/${KEY}/stat`),

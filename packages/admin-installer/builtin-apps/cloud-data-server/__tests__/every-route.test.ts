@@ -735,6 +735,7 @@ const ROUTES: readonly Route[] = [
     "common data",
     `subPath.startsWith("/data/public-shares/")`,
   ),
+  route("POST", "/data/records/changes", "common data", is("/data/records/changes")),
   route("POST", "/data/records/file-urls", "common data", is("/data/records/file-urls")),
   route("GET", "/data/stand-ins/backlog", "common data", is("/data/stand-ins/backlog")),
   route("GET", "/data/trash", "common data", is("/data/trash")),

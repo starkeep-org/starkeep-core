@@ -177,6 +177,7 @@ describe("writeNoticeChannel", () => {
     for (const [method, path] of [
       ["GET", "/data/records"],
       ["HEAD", "/app-data/db/notes"],
+      ["POST", "/data/records/changes"],
       ["POST", "/data/records/file-urls"],
       ["POST", "/app-data/file-urls"],
       ["POST", "/app-data/files/presign"],
