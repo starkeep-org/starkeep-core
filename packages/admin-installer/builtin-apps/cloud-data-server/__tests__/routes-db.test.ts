@@ -3789,7 +3789,7 @@ describe("the common-plane query routes", () => {
  */
 describe("the query grammar on /data/records", () => {
   const grants = [{ type_id: "image/jpeg", access: "readwrite" as const }];
-  /** The capture-ordered shape, which joins both metadata tables. */
+  /** The capture-ordered shape, which joins the metadata table of each granted media category. */
   const RECORDS_CAPTURE_ORDER =
     /from "common_data"\."records" left join "common_data"\."record_image_metadata"/;
   const RECORDS_COUNT = /select count\(\*\).*from "common_data"\."records"/;
@@ -3850,7 +3850,10 @@ describe("the query grammar on /data/records", () => {
     // The ordering key is not a column of `common_data.records`, and this is the
     // join `record-queries.ts` builds to answer it. Nothing reached it before,
     // because no route passed an ordering.
-    const db = fakeDsqlWithGrants(grants).on(RECORDS_CAPTURE_ORDER, []);
+    const db = fakeDsqlWithGrants([...grants, { type_id: "video/mp4", access: "read" }]).on(
+      RECORDS_CAPTURE_ORDER,
+      [],
+    );
     setDbFactory(db);
     const res = await handler(
       signedEvent({

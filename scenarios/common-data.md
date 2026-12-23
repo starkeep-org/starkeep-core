@@ -523,7 +523,7 @@ Scenario: [SHARED-035] An app orders the library by capture time, and records wi
   # Test: apps/local-data-server/__tests__/integration/records-grammar.test.ts › "what the grammar reaches that the parameter set never could > orders the library by capture time, newest first"
   # Test: packages/storage-sqlite/__tests__/sorted-paging.test.ts › "paging a sorted query > puts records with no capture time after every record that has one"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "the query grammar on /data/records > joins the metadata tables for a capture-ordered page"
-  # Coverage: partial. Cloud: `routes-db.test.ts` › "the query grammar on /data/records joins the metadata tables for a capture-ordered page" (unit with a fake database) asserts the nulls-last ordering in the statement text only; no cloud test reads a capture-ordered page.
+  # Coverage: partial. Cloud: `routes-db.test.ts` › "the query grammar on /data/records joins the metadata tables for a capture-ordered page" (unit with a fake database) asserts the nulls-last ordering in the statement text only; no cloud test reads a page that mixes records with and without a capture time.
   Given a member's library holds photos with capture times and renditions with none
   When an app lists records ordered by capture time, newest first
   Then the app receives the photos newest first
@@ -542,6 +542,27 @@ Scenario: [SHARED-036] An app that pages by a sort key receives records that tie
   Given a member's library holds many records that share one capture time
   When an app pages through the library ordered by capture time
   Then the app receives every record exactly once
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [SHARED-220] An app orders its library by capture time whichever media types it may read
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "an app that may read some media types only (STA-477) > answers its links and its list by capture time when it may read images alone"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "an app that may read some media types only (STA-477) > answers its links and its list by capture time when it may read videos alone"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "an app that may read some media types only (STA-477) > answers its links and its list by capture time when it may read neither"
+  # Test: packages/storage-sqlite/__tests__/sorted-paging.test.ts › "paging a sorted query > pages by capture time when the query names the types of one media category, or of none"
+  Given a member's library holds photos, videos and documents
+  And an app may read only <types>
+  When the app pages through the library ordered by capture time, newest first
+  Then the app receives every one of the <types> once, and nothing else
+  And the photos or videos come newest first
+
+  Examples:
+    | types     |
+    | photos    |
+    | videos    |
+    | documents |
 ```
 
 ```gherkin
@@ -2603,6 +2624,29 @@ Scenario: [SHARED-152] A visitor of an album of photos sees their stand-ins and 
   Then the visitor sees each photo's stand-ins
   And the page carries no record id, label, caption, date, or metadata beyond each photo's display size
   And no URL on the page reaches an original
+```
+
+```gherkin
+@cloud
+Scenario: [SHARED-221] A visitor sees the photos on the links of an app that may read photos and no videos
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "an app that may read some media types only (STA-477) > answers its links and its list by capture time when it may read images alone"
+  Given an app may read photos and no videos
+  And a member made public links in the app to an album and to one photo
+  When a visitor opens each link
+  Then the visitor sees the photo's stand-ins on each page
+  And the photo's direct link opens its largest stand-in
+```
+
+```gherkin
+@cloud
+Scenario: [SHARED-222] A visitor plays a video from the direct link of an app that may read videos and no photos
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "an app that may read some media types only (STA-477) > answers its links and its list by capture time when it may read videos alone"
+  Given an app may read videos and no photos
+  And a member made a public link in the app to a video with no playable stand-in
+  When a visitor opens the video's direct link
+  Then the video's original plays
 ```
 
 ```gherkin
