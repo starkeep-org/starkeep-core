@@ -238,9 +238,10 @@ describe("install DDL for the photos manifest", () => {
     expect(stmts().some((t) => t.startsWith("CREATE ROLE"))).toBe(false);
   });
 
-  // A new binding cuts a working app off for seconds, and an update runs this
-  // DDL while members use the app. `ensureAppSignIn` binds again when the
-  // mapping turns out to hold a deleted role.
+  // Right after a new binding, the database can refuse a new sign-in for a
+  // moment, and an update runs this DDL while members use the app.
+  // `ensureAppSignIn` binds again when the mapping turns out to hold a deleted
+  // role.
   it("leaves an existing IAM mapping alone (APP-LIFE-513)", async () => {
     state.pgRoleExists = true;
     state.iamMappingExists = true;
