@@ -1150,6 +1150,23 @@ describe("reset-local --apply", () => {
     expect(existsSync(join(dataDir, "app-creds"))).toBe(creds);
   });
 
+  it("starts the data server again when another program keeps the reset from deleting (LDS-178)", async () => {
+    const port = Number(process.env.STARKEEP_PORT);
+    const database = join(dataDir, "data.db");
+    expect(portOf("data-server")).toBe(port);
+    const viewer = await otherCheckoutServer(port + 5, database);
+    try {
+      const run = starkeep(["reset-local", "--apply"]);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain("Deleted nothing.");
+      expect(run.err).toMatch(new RegExp(`in use by pid ${viewer.pid} \\(.*node.*\\)`));
+      expect(existsSync(database)).toBe(true);
+      expect(portOf("data-server")).toBe(port);
+    } finally {
+      viewer.kill();
+    }
+  });
+
   it("resets the library while a server that does not use it holds the port (LDS-176)", async () => {
     expect(starkeep(["stop", "data-server"]).code).toBe(0);
     expect(existsSync(join(dataDir, "data.db"))).toBe(true);
