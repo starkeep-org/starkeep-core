@@ -358,6 +358,20 @@ function applyFilters(qb: Qb, dialect: RecordDialect, query: Query, qualified: b
   return out;
 }
 
+/** Every column of the records a query's filters select, unordered. */
+export function buildFilteredRecordScan(
+  k: Kysely<RecordDb>,
+  dialect: RecordDialect,
+  query: Pick<Query, "filters" | "where" | "excludeLabel">,
+): Qb {
+  return applyFilters(
+    k.selectFrom(dialect.records as never).selectAll() as Qb,
+    dialect,
+    query,
+    false,
+  );
+}
+
 /**
  * Join the metadata tables an ordering key reads from.
  *

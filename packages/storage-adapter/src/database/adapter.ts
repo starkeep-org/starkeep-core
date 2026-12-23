@@ -19,6 +19,7 @@ import type {
   RecordTypeCount,
 } from "./types.js";
 import type { DigestBucket } from "./digest-queries.js";
+import type { ChangeMarks, ChangeScope, ChangesPage } from "./change-queries.js";
 import type { SincePage } from "./since-queries.js";
 import type {
   ParsedQuery,
@@ -153,6 +154,16 @@ export interface DatabaseAdapter {
     peerWatermarks: Record<string, HLCTimestamp>,
     limit: number,
   ): Promise<SincePage<DataRecord>>;
+
+  /**
+   * Records in `scope` that changed since `since`, tombstones included, and
+   * the marks the next question starts from. `since` null returns the current
+   * marks and no records.
+   *
+   * The reader's counterpart to {@link querySince}, which serves a sync peer
+   * and applies no predicate. See `change-queries.ts`.
+   */
+  queryChanges(since: ChangeMarks | null, limit: number, scope: ChangeScope): Promise<ChangesPage>;
 
   batch(operations: BatchOperation[]): Promise<void>;
   transaction<T>(callback: (transaction: Transaction) => Promise<T>): Promise<T>;

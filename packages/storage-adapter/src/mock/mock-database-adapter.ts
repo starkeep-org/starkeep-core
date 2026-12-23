@@ -21,6 +21,13 @@ import {
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
 } from "../database/digest-queries.js";
+import {
+  changeScopeClauses,
+  collectChanges,
+  type ChangeMarks,
+  type ChangeScope,
+  type ChangesPage,
+} from "../database/change-queries.js";
 import { trimToHlcBoundary, type SincePage } from "../database/since-queries.js";
 import {
   compareOrderKey,
@@ -131,19 +138,7 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   async getNodeWatermarks(): Promise<Record<string, HLCTimestamp>> {
     // In-memory reference fold — the behavior SQL adapters implement with the
     // node_id column + (node_id, updated_at) index.
-    const out: Record<string, HLCTimestamp> = {};
-    for (const record of this.store.values()) {
-      const hlc = record.updatedAt;
-      const existing = out[hlc.nodeId];
-      if (
-        !existing ||
-        hlc.wallTime > existing.wallTime ||
-        (hlc.wallTime === existing.wallTime && hlc.counter > existing.counter)
-      ) {
-        out[hlc.nodeId] = hlc;
-      }
-    }
-    return out;
+    return newestByNode(this.store.values());
   }
 
   /**
@@ -160,6 +155,31 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   ): Promise<SincePage<DataRecord>> {
     const owed = Array.from(this.store.values()).filter((r) => isOwed(r.updatedAt, peerWatermarks));
     return pageByNode<DataRecord>(owed, (r) => r.updatedAt, limit);
+  }
+
+  async queryChanges(
+    since: ChangeMarks | null,
+    limit: number,
+    scope: ChangeScope,
+  ): Promise<ChangesPage> {
+    const readable = [...this.store.values()].filter(
+      (r) => scope.types === null || scope.types.includes(r.type),
+    );
+    const { records } = await this.query({
+      where: changeScopeClauses(scope),
+      ...(scope.excludeLabel ? { excludeLabel: scope.excludeLabel } : {}),
+    });
+    return collectChanges(
+      since,
+      limit,
+      async () => newestByNode(readable),
+      async (scan, remaining) =>
+        records
+          .filter((r) => r.updatedAt.nodeId === scan.nodeId)
+          .filter((r) => scan.since === null || serializeHLC(r.updatedAt) > scan.since)
+          .sort((a, b) => compareHLC(a.updatedAt, b.updatedAt))
+          .slice(0, remaining + 1),
+    );
   }
 
   async queryLabelsSince(
@@ -798,6 +818,15 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
 }
 
 /** `hlc > peerWatermarks[hlc.nodeId]`, with an absent entry meaning "owed". */
+function newestByNode(records: Iterable<DataRecord>): Record<string, HLCTimestamp> {
+  const out: Record<string, HLCTimestamp> = {};
+  for (const { updatedAt } of records) {
+    const existing = out[updatedAt.nodeId];
+    if (!existing || compareHLC(updatedAt, existing) > 0) out[updatedAt.nodeId] = updatedAt;
+  }
+  return out;
+}
+
 function isOwed(hlc: HLCTimestamp, peerWatermarks: Record<string, HLCTimestamp>): boolean {
   const peer = peerWatermarks[hlc.nodeId];
   return !peer || compareHLC(hlc, peer) > 0;
