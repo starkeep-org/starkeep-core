@@ -1249,6 +1249,7 @@ describe("uninstall", () => {
       "delete_s3_artifacts",
       "delete_static_assets",
       "detach_temp_uninstall_infra_policy",
+      "detach_temp_install_infra_policy",
       "attach_temp_install_ddl_policy",
       "run_dsql_uninstall_ddl",
       "detach_temp_install_ddl_policy",
@@ -1261,6 +1262,38 @@ describe("uninstall", () => {
     expect(fakeRegistry.deleteAppRegistryEntry).toHaveBeenCalledWith("photos");
     expect(deleteAppVault).toHaveBeenCalledWith(
       expect.objectContaining({ stackPrefix: config.stackPrefix, appId: "photos" }),
+    );
+  });
+
+  // APP-LIFE-503, STA-482
+  it("removes the temporary rights that a failed install left, after the teardown", async () => {
+    vi.mocked(installComputeStack).mockRejectedValueOnce(new Error("pulumi down"));
+    await expect(
+      installApp({
+        appId: "photos",
+        manifest: photosManifest,
+        zipBuffer: Buffer.from("zip"),
+        version: "0.1.0",
+        config,
+        registryCredentials,
+      }),
+    ).rejects.toThrow("pulumi down");
+    expect(detachTempInstallInfraPolicy).not.toHaveBeenCalled();
+
+    vi.mocked(uninstallComputeStack).mockImplementationOnce(async () => {
+      expect(detachTempInstallInfraPolicy).not.toHaveBeenCalled();
+    });
+    await uninstallApp({
+      appId: "photos",
+      manifest: photosManifest,
+      config,
+      registryCredentials,
+    });
+    expect(uninstallComputeStack).toHaveBeenCalledTimes(1);
+    expect(detachTempInstallInfraPolicy).toHaveBeenCalledExactlyOnceWith(
+      config.stackPrefix,
+      "photos",
+      expect.anything(),
     );
   });
 
@@ -1420,7 +1453,7 @@ describe("uninstall", () => {
       registryCredentials,
     });
     // Uninstall ran fully even though install's ledger was complete.
-    expect(doneSteps("uninstall")).toHaveLength(13);
+    expect(doneSteps("uninstall")).toHaveLength(14);
   });
 
   it("forgets both ledgers once it completes", async () => {

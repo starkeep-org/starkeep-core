@@ -1118,6 +1118,12 @@ async function removeComputeSteps(
   await step("detach_temp_uninstall_infra_policy", () =>
     detachTempUninstallInfraPolicy(config.stackPrefix, appId, managerCreds),
   );
+
+  // An install that failed keeps its policy for its rerun (STA-482). After the
+  // teardown, whose probes could otherwise pass on rights about to lapse.
+  await step("detach_temp_install_infra_policy", () =>
+    detachTempInstallInfraPolicy(config.stackPrefix, appId, managerCreds),
+  );
 }
 
 /**
