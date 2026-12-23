@@ -1748,6 +1748,19 @@ Scenario: [LDS-176] A local operator resets local data while a server that does 
 
 ```gherkin
 @local
+Scenario: [LDS-178] A local operator whose reset stops at another program that uses the library finds the data server running again
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "reset-local --apply > starts the data server again when another program keeps the reset from deleting (LDS-178)"
+  Given the data server runs
+  And another program, such as a database viewer, has the library's database open
+  When the local operator runs "starkeep reset-local --apply"
+  Then the output says "Deleted nothing." and names the program and its process
+  And the command exits with status 1
+  And the local operator finds the library unchanged and the data server running
+```
+
+```gherkin
+@local
 Scenario: [LDS-118] A local operator with no local data to reset is told there is nothing to delete
   # Intent: confirmed
   # Test: packages/cli/__tests__/main.test.ts › "reset-local > says there is nothing to delete in an empty folder (LDS-118)"

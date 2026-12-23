@@ -348,6 +348,7 @@ export const resetLocalCommand: Command = {
     for (const line of (result.stdout ?? "").split("\n"))
       if (line.trim()) io.event({ type: "log", line });
     if (result.status !== 0) {
+      if (wasRunning) await startOne(io, "local-data-server");
       throw new CliError(`reset-local-data.sh failed: ${(result.stderr ?? "").trim()}`);
     }
     io.event({ type: "progress", message: `Deleted ${targets.length} item(s) in ${dir}.` });
