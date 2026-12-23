@@ -1269,7 +1269,8 @@ const started = await runJobNow("my-app", "sync", { userToken });
 and `code: "not-enabled"` until the user turns the job on. A job's
 `attention` says why it needs the user: `failed` after a failed run,
 `signed-out`, `no-library`, `no-app-access` or `needs-consent`. `no-app-access`
-means that the cloud operator took the app away from the user's account.
+means that the user's account may not use the app. `no-library` comes from an
+earlier version of the cloud and means that the account had no common data.
 `needs-consent` means that your app dropped the job or asked for a wider mode
 since the user turned it on. A stopped job waits until the user turns it on
 again.
@@ -1650,6 +1651,20 @@ answer. The data comes back within a few minutes after the operator gives the
 app back. `503` with the code `ACCOUNT_APPS_UNAVAILABLE` means that the cloud
 could not check, so try again later. Probe does this in
 `test-apps/probe/src/assets.ts`.
+
+**An account may use your app without common data.** Your app's own tables,
+files, jobs and secrets then work as for any other account. Every request for
+common data, such as records, labels and files of common data, answers `403`
+with this body:
+
+```json
+{ "error": "This account has no common data on this cloud", "code": "NO_COMMON_DATA" }
+```
+
+Compare `code`, show the sentence in `error` where the common data would stand,
+and keep the rest of your app working. An empty list would tell the user that
+the photos are gone. `POST /files/presign-batch` answers `200` and carries the
+code on each refused item.
 
 Keep no user's data in your server between requests. The data server checks the
 account on each request, and an answer from your server's own memory would skip

@@ -385,32 +385,42 @@ describe("an account that may not use the app", () => {
       return await get("/auth/callback", { code: "c", state }, cookie);
     };
 
-    it.each([
-      ["an admin", ["starkeep-admins"], () => onlyApps("planner")],
-      ["an admin whom nobody limited", ["starkeep-admins"], () => []],
-      ["a person whom nobody limited", [], () => []],
-    ])(
-      "is refused for an app that nobody chose: %s (ACCESS-004, ACCESS-007)",
-      async (_, g, rows) => {
-        accountApps = rows;
-        const res = await signInWith(g);
-        expect(res.statusCode).toBe(403);
-        expect(res.body).toContain("<p>This account cannot use Photos on this cloud.</p>");
-        expect(res.cookies!.map((c) => c.split("=")[0])).toEqual(["sk_sign_in"]);
-        expect(revoked()).toEqual([["refresh-1", TEST_CLIENT_ID]]);
-      },
-    );
+    const expectRefused = async (groups: string[]) => {
+      const res = await signInWith(groups);
+      expect(res.statusCode).toBe(403);
+      expect(res.body).toContain("<p>This account cannot use Photos on this cloud.</p>");
+      expect(res.cookies!.map((c) => c.split("=")[0])).toEqual(["sk_sign_in"]);
+      expect(revoked()).toEqual([["refresh-1", TEST_CLIENT_ID]]);
+    };
+    const expectSignedIn = async (groups: string[]) => {
+      const res = await signInWith(groups);
+      expect(res.statusCode, res.body).toBe(302);
+      expect(res.headers.Location).toBe("/apps/photos/");
+      expect(revoked()).toEqual([]);
+    };
 
-    it.each([[["starkeep-admins"]], [[]]])(
-      "signs in to a chosen app, with the groups %j (ACCESS-004, ACCESS-521)",
-      async (g) => {
-        accountApps = () => onlyApps("photos");
-        const res = await signInWith(g);
-        expect(res.statusCode, res.body).toBe(302);
-        expect(res.headers.Location).toBe("/apps/photos/");
-        expect(revoked()).toEqual([]);
-      },
-    );
+    it("an admin is refused for an app outside the list (ACCESS-004)", async () => {
+      accountApps = () => onlyApps("planner");
+      await expectRefused(["starkeep-admins"]);
+    });
+
+    it("an admin whom nobody limited is refused", async () => {
+      await expectRefused(["starkeep-admins"]);
+    });
+
+    it("an admin signs in to a chosen app (ACCESS-004)", async () => {
+      accountApps = () => onlyApps("photos");
+      await expectSignedIn(["starkeep-admins"]);
+    });
+
+    it("a person whom nobody gave an app is refused (ACCESS-007)", async () => {
+      await expectRefused([]);
+    });
+
+    it("a person signs in to a chosen app (ACCESS-521)", async () => {
+      accountApps = () => onlyApps("photos");
+      await expectSignedIn([]);
+    });
   });
 
   it("gets the refusal when it may use no app at all", async () => {

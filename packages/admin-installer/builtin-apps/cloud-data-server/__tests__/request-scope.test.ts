@@ -195,7 +195,7 @@ describe("an account without common data", () => {
     ["a list without the app", onlyApps("photos"), false, false],
     ["an empty list", EMPTY_LIST, false, false],
   ])(
-    "with %s: with common data %s, without it %s (ACCESS-525, ACCESS-526)",
+    "with %s: with common data %s, without it %s",
     async (_choice, rows, withData, withoutData) => {
       for (const groups of [[], ["starkeep-admins"]]) {
         stored(rows);
@@ -210,6 +210,22 @@ describe("an account without common data", () => {
       }
     },
   );
+
+  // The rows of the update that the release notes speak of.
+  it("gains no app through the update, with no stored choice or all apps (ACCESS-525)", async () => {
+    for (const rows of [[], ALL_APPS]) {
+      stored(rows);
+      expect(await decide(without(), open)).toMatchObject({ reason: "app-not-allowed" });
+    }
+  });
+
+  it("gets the listed app back through the update, and no other (ACCESS-526)", async () => {
+    stored(onlyApps("planner"));
+    expect((await decide(without(), open)).ok).toBe(true);
+    expect(await decide(without({ app: "photos" }), open)).toMatchObject({
+      reason: "app-not-allowed",
+    });
+  });
 
   it("gets a scope that reaches no common data", async () => {
     expect(await decide(without(), open)).toEqual({
