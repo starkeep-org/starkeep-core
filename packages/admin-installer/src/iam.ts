@@ -493,12 +493,17 @@ export async function detachTempUninstallInfraPolicy(
   managerCreds: AwsCredentials,
 ): Promise<void> {
   const iam = makeIamClient(managerCreds);
-  await iam.send(
-    new DeleteRolePolicyCommand({
-      RoleName: `${stackPrefix}-install-infra-role`,
-      PolicyName: `temp-uninstall-infra-${appId}`,
-    }),
-  );
+  try {
+    await iam.send(
+      new DeleteRolePolicyCommand({
+        RoleName: `${stackPrefix}-install-infra-role`,
+        PolicyName: `temp-uninstall-infra-${appId}`,
+      }),
+    );
+  } catch (err) {
+    // A run cut off right after its detach finds the policy gone on a repeat.
+    if (!isMissing(err)) throw err;
+  }
 }
 
 export async function attachTempInstallDdlPolicy(
@@ -522,12 +527,17 @@ export async function detachTempInstallDdlPolicy(
   managerCreds: AwsCredentials,
 ): Promise<void> {
   const iam = makeIamClient(managerCreds);
-  await iam.send(
-    new DeleteRolePolicyCommand({
-      RoleName: `${stackPrefix}-install-ddl-role`,
-      PolicyName: `temp-install-ddl-${appId}`,
-    }),
-  );
+  try {
+    await iam.send(
+      new DeleteRolePolicyCommand({
+        RoleName: `${stackPrefix}-install-ddl-role`,
+        PolicyName: `temp-install-ddl-${appId}`,
+      }),
+    );
+  } catch (err) {
+    // A run cut off right after its detach finds the policy gone on a repeat.
+    if (!isMissing(err)) throw err;
+  }
 }
 
 /**
