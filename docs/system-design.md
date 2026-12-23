@@ -162,14 +162,9 @@ The corollary: putting an app's private state in a label doesn't just waste quot
 
 ### Timestamps
 
-**Invariant: every persisted timestamp is in UTC. Time zones apply only in the interface.** The rule covers common data, app-specific data and platform tables, on every node.
+Every persisted timestamp is in UTC. Time zones apply only when the interface displays a time.
 
-- **Store the moment.** A `timestamp` column holds canonical ISO-8601 in UTC with milliseconds. Some platform tables hold milliseconds since 1970 instead, which name the same moment. No column stores a local time as a moment.
-- **Convert at the display.** The interface turns the moment into the viewer's time zone, and takes the day, the hour and any day heading from the converted value. Never cut a date out of the stored text: `2026-11-24T02:30:00.000Z` is the evening of 23 November in New York.
-- **Convert once at the import when a source gives local time.** EXIF records the camera's local time, and older files name no time zone. An importer uses the offset in the file. When the file has none, the importer uses one assumed offset that is the same on every device, so that every device derives the same moment from the same file.
-- **Treat a wrong day or hour as a display defect first.** A change to persisted timestamps, such as a migration, a new derivation or a different assumed offset for existing files, needs approval from `amkoller` first.
-
-A schedule is not a moment. A job that runs "every day at 07:15" stores that time together with a named time zone, and stores the next run as a moment.
+A source can give a local time without its time zone, as older EXIF data does. The import converts such a time to UTC with an assumed offset.
 
 ### Per-record residency (a derived state, not a column)
 
