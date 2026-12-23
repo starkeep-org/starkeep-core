@@ -226,8 +226,9 @@ Without `STARKEEP_AWS_TESTS=1` it makes no AWS call and exits 1.
 An operator takes Probe from a member's account. The member's sign-in, open
 page, app server, computer, token, job and public link must then be refused,
 and all but the job must work again after the operator gives Probe back. The
-steps take about 25 minutes, mostly to wait out the two minutes that each
-container keeps an account's apps.
+two checks that the link opens, before the removal and after the restore, fail
+as expected until STA-477 is fixed. The steps take about 25 minutes, mostly to
+wait out the two minutes that each container keeps an account's apps.
 
 Two steps check the update of a cloud that already has members. They run only on
 a kept-up stack that has Probe installed, and skip on any other. To compare the

@@ -12,7 +12,8 @@
  * - After a removal, a sign-in, an open page, the app's server, a computer, a
  *   token, a job and a public link are all refused, and after a restore each
  *   works again (ACCESS-263, ACCESS-264, ACCESS-265, ACCESS-272,
- *   APP-DATA-180, SHARED-240). Only the job waits to be turned on again.
+ *   APP-DATA-180, SHARED-240). Only the job waits to be turned on again. The
+ *   link does not open yet, before the removal or after it (STA-477).
  * - A computer's open notice connection ends after a removal (ACCESS-275). The
  *   step logs the minutes.
  *
@@ -447,16 +448,13 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       return { status: res.status, body: res.status === 302 ? "" : await res.text() };
     }
 
-    /**
-     * The link reaches its photo, which the refusal's 404 never does.
-     *
-     * Fails as expected: STA-477. A link of an app that may read images and no
-     * videos answers 500. The one assertion fails for a 500 alone, so a 404, or
-     * a cloud that does not answer, fails the run. The fix must also give the
-     * member's photo a stand-in and expect 302 here, because the link answers
-     * 409 without one.
-     */
+    /** The link reaches its photo, which the refusal's 404 never does. */
     function defineLinkAnswers(title: string): void {
+      // Fails as expected: STA-477. A link of an app that may read images and no
+      // videos answers 500. The one assertion fails for a 500 alone, so a 404, or
+      // a cloud that does not answer, fails the run. The fix must also give the
+      // member's photo a stand-in and expect 302 here, because the link answers
+      // 409 without one.
       it.fails(title, async () => {
         const { status } = await visit(linkToken).catch(() => ({ status: 0 }));
         console.log(`[tier3] ${title}: ${status}`);
