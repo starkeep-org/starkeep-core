@@ -1117,6 +1117,19 @@ describe("an app that may read some media types only (STA-477)", () => {
     throw new Error("paging did not end");
   }
 
+  const ALL = `where=${encodeURIComponent(JSON.stringify({ parent_id: null }))}`;
+  const BY_LABEL = `label=${PHOTOS}/album`;
+
+  /** The types of each listed original's derived copies. */
+  async function derivedCopies(list: string): Promise<string[][]> {
+    const res = await asPhotosRole(() =>
+      call(A, "GET", `/data/records?${list}&variant=${PHOTOS}/derived`),
+    );
+    expect(res.status, res.raw).toBe(200);
+    const records = res.body["records"] as Array<{ variant_candidates: { type: string }[] }>;
+    return records.map((r) => r.variant_candidates.map((c) => c.type));
+  }
+
   type Item = { sizes: { url: string }[] };
   async function itemsOf(linkToken: string): Promise<Item[]> {
     const page = await asPhotosRole(() => visit(linkToken));
@@ -1154,8 +1167,41 @@ describe("an app that may read some media types only (STA-477)", () => {
     expect(file.status, file.raw).toBe(302);
     expect(file.headers["Location"]).toContain(hash("clip"));
     expect(await listByCaptureTime()).toEqual([clip]);
-    // The poster is an image, so the app's list leaves it out.
+    // The poster is an image, so each list leaves it out.
     expect(await listByCaptureTime(`&variant=${PHOTOS}/derived`)).toEqual([clip]);
+    expect(await derivedCopies(ALL)).toEqual([[]]);
+    expect(await derivedCopies(BY_LABEL)).toEqual([[]]);
+  });
+
+  it("lists no derived copy of a type it may not read", async () => {
+    const photo = await register(A, {
+      type: "image/jpeg",
+      contentType: "image/jpeg",
+      contentHash: hash("late"),
+      sizeBytes: 3_000_000,
+      fileName: "late.jpg",
+      fidelity: 4000,
+    });
+    await label(A, photo);
+    for (const [type, name] of [
+      ["image/jpeg", "early"],
+      ["image/avif", "standIn"],
+    ] as const) {
+      await register(A, {
+        type,
+        contentType: type,
+        contentHash: hash(name),
+        sizeBytes: 90_000,
+        fileName: `${name}-small`,
+        parentId: photo,
+        labels: [{ key: "derived", value: name }],
+        metadata: { width: 400, height: 300 },
+      });
+    }
+    await reinstallWith(["image/jpeg"]);
+
+    expect(await derivedCopies(ALL)).toEqual([["image/jpeg"]]);
+    expect(await derivedCopies(BY_LABEL)).toEqual([["image/jpeg"]]);
   });
 
   it("answers its links and its list by capture time when it may read neither", async () => {

@@ -4682,8 +4682,8 @@ async function handleEvent(
           ? await signCandidatesForPage(
               subject,
               grants,
-              await loadVariantCandidatesForPage(db, labelled, variantLabel, (category) =>
-                canReadCategory(grants, category),
+              await loadVariantCandidatesForPage(db, labelled, variantLabel, (type) =>
+                canRead(grants, type),
               ),
               lazy,
             )
@@ -4734,8 +4734,8 @@ async function handleEvent(
         ? await signCandidatesForPage(
             subject,
             grants,
-            await loadVariantCandidatesForPage(db, records, variantLabel, (category) =>
-              canReadCategory(grants, category),
+            await loadVariantCandidatesForPage(db, records, variantLabel, (type) =>
+              canRead(grants, type),
             ),
             lazy,
           )

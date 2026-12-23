@@ -35,15 +35,16 @@ const MAX_CHILDREN_PER_PAGE = 10_000;
  * have, and how big is each one?* — and leaves the choice to the app that owns
  * the label.
  *
- * `canReadCategory` leaves out the children of a category the caller may not
- * read. The cloud passes it, because an app's database role is refused the
- * metadata table of such a category, and one refused read fails the whole page.
+ * `canReadType` leaves out the children of a type the caller may not read. Each
+ * child comes back with a URL to its file, so both data servers pass it. In the
+ * cloud, an app's database role is also refused the metadata table of a category
+ * the app reads no type of, and one refused read fails the whole page.
  */
 export async function loadVariantCandidatesForPage(
   db: DatabaseAdapter,
   records: readonly { id: StarkeepId }[],
   variantLabel: { appId: string; key: string },
-  canReadCategory: (category: string) => boolean = () => true,
+  canReadType: (type: string) => boolean = () => true,
 ): Promise<Map<StarkeepId, VariantCandidate[]>> {
   const out = new Map<StarkeepId, VariantCandidate[]>();
   if (records.length === 0) return out;
@@ -66,7 +67,7 @@ export async function loadVariantCandidatesForPage(
   const labelsByChild = await db.getLabelsByRecordIds(children.records.map((c) => c.id));
   const labelValueByChild = new Map<StarkeepId, string>();
   const candidates = children.records.filter((c) => {
-    if (!canReadCategory(typeCategory(c.type))) return false;
+    if (!canReadType(c.type)) return false;
     const label = (labelsByChild.get(c.id) ?? []).find(
       (l) => !l.deletedAt && l.appId === variantLabel.appId && l.key === variantLabel.key,
     );

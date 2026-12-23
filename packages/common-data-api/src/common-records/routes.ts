@@ -403,7 +403,9 @@ async function listRecords(
   // and the width/height columns, so this node never learns what any
   // particular derived kind is.
   const candidatesById = variantLabel
-    ? await loadVariantCandidatesForPage(db, readable, variantLabel)
+    ? await loadVariantCandidatesForPage(db, readable, variantLabel, (type) =>
+        canRead(ctx.grants(), type),
+      )
     : null;
   const candidateAvailability = new Map<string, boolean>();
   if (candidatesById) {

@@ -1351,6 +1351,20 @@ Scenario Outline: [SHARED-086] An app does not receive a derived child it cannot
 
 ```gherkin
 @local @cloud
+Scenario: [SHARED-223] An app that lists a record's derived copies receives none of a type it may not read
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/variant-candidates.test.ts › "asking for the whole set > omits a child of a type the app may not read"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "an app that may read some media types only (STA-477) > lists no derived copy of a type it may not read"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "an app that may read some media types only (STA-477) > answers its links and its list by capture time when it may read videos alone"
+  Given a photo has a JPEG and an AVIF derived copy, each labelled "derived"
+  And an app may read the photo's type and JPEG images, and no AVIF images
+  When the app lists the photo with its variants under the "derived" label
+  Then the app receives the JPEG copy
+  And the answer names neither the AVIF copy nor its file URL
+```
+
+```gherkin
+@local @cloud
 Scenario: [SHARED-087] An app that asks the variant listing to choose a size is refused
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/variant-candidates.test.ts › "choosing a size > is not a parameter of the listing any more"
