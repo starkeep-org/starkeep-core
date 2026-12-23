@@ -9,9 +9,9 @@
  *   a short-lived cookie and sends the browser to the managed login page.
  * - `GET /connect/callback` exchanges the code. For a consent, it refuses an
  *   account that may not use the app, creates the delegation, seals the fresh
- *   refresh token into the row, and shows the token once. For the connections list, it sets a short session cookie and
- *   returns to the list. For an OAuth request, it shows the OAuth consent
- *   page (`oauth-authorize.ts`).
+ *   refresh token into the row, and shows the token once. For the connections
+ *   list, it sets a short session cookie and returns to the list. For an OAuth
+ *   request, it shows the OAuth consent page (`oauth-authorize.ts`).
  * - `GET /connect/authorize` and `POST /connect/authorize/approve` serve an
  *   OAuth client's authorization request; see `oauth-authorize.ts`.
  * - `GET /connections` lists the user's delegations, and

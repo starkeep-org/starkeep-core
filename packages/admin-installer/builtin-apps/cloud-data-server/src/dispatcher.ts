@@ -16,9 +16,9 @@
  * For each enrollment, the dispatcher checks the app's manifest still offers
  * the job as the user approved it, claims the lease, checks the user through
  * the stored Cognito refresh token, checks that the user's account may use the
- * app, mints a token that expires with the lease, invokes `<prefix>-app-<appId>-<handler>` with
- * `POST /apps/<appId>/_starkeep/jobs/<job>`, records the outcome and
- * releases the lease.
+ * app, mints a token that expires with the lease, invokes
+ * `<prefix>-app-<appId>-<handler>` with `POST /apps/<appId>/_starkeep/jobs/<job>`,
+ * records the outcome and releases the lease.
  *
  * The dispatcher shares the data server's role and bundle. The role already
  * holds the delegation signing key, so invoking an app's function gives it

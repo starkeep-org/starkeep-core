@@ -421,8 +421,8 @@ export async function recordOutcome(
 /**
  * Stop one enrollment until the user turns it on again: the user signed out,
  * lost the data library or may no longer use the app, or the app's manifest no
- * longer offers the job as the user approved it. The row keeps its refresh token, stays listed
- * with the reason, and releases any lease.
+ * longer offers the job as the user approved it. The row keeps its refresh
+ * token, stays listed with the reason, and releases any lease.
  */
 export async function stopEnrollment(
   client: DatabaseClient,
