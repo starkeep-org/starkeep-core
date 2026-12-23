@@ -111,9 +111,6 @@ async function noticesSettled({ app }: Computer): Promise<void> {
   });
 }
 
-/** The product's window for the first reconnect after a drop. Each failure since doubles it. */
-const FIRST_RECONNECT_WINDOW_MS = 30_000;
-
 /**
  * Waits until a computer's notice connection covers both channels again, and
  * fails once the computer's current reconnect window has passed, with ten
@@ -132,7 +129,7 @@ async function reconnectsInItsWindow({ server, app }: Computer): Promise<void> {
       0;
     if (logged !== failures) {
       failures = logged;
-      deadline = Date.now() + FIRST_RECONNECT_WINDOW_MS * 2 ** (failures - 1) + 10_000;
+      deadline = Date.now() + NOTICE_TIMING.firstReconnectJitterMs * 2 ** (failures - 1) + 10_000;
     }
     if (Date.now() > deadline) {
       throw new Error(`no notice connection in the window after ${failures} failure(s)`);
