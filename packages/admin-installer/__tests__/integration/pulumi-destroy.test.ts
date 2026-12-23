@@ -29,7 +29,16 @@ const pulumi = vi.hoisted(() => ({
   /** Where Pulumi keeps the state, in place of the deployment's bucket. */
   backend: "",
   home: "",
+  /** Whether the teardown waits for AWS's rights, as it does outside a test of a lasting refusal. */
+  waits: true,
 }));
+
+vi.mock("../../src/retry-on-access-denied", async (original) => {
+  const real = await original<typeof import("../../src/retry-on-access-denied")>();
+  const retry: typeof real.retryOnPulumiRefusal = (label, fn) =>
+    pulumi.waits ? real.retryOnPulumiRefusal(label, fn) : fn();
+  return { ...real, retryOnPulumiRefusal: retry };
+});
 
 // The real automation library and CLI, pointed at the test's own state.
 vi.mock("@pulumi/pulumi/automation/index.js", async (original) => {
@@ -85,6 +94,18 @@ async function deployStack(): Promise<Automation.Stack> {
   return deployed;
 }
 
+/** The state address of an S3 that answers 403 and `body` to every request. */
+async function refusingS3(body: string): Promise<string> {
+  const refusing = http.createServer((_req, res) => {
+    res.writeHead(403, { "content-type": "application/xml" });
+    res.end(body);
+  });
+  await new Promise<void>((ready) => refusing.listen(0, "127.0.0.1", ready));
+  onTestFinished(() => void refusing.close());
+  const { port } = refusing.address() as AddressInfo;
+  return `s3://state?endpoint=http://127.0.0.1:${port}&s3ForcePathStyle=true&region=us-east-1`;
+}
+
 const folder = mkdtempSync(join(tmpdir(), "starkeep-pulumi-"));
 
 beforeAll(async () => {
@@ -99,6 +120,7 @@ beforeEach(() => {
   ssm.reset();
   s3.onAnyCommand().resolves({});
   ssm.on(GetParameterCommand).resolves({ Parameter: { Value: "passphrase" } });
+  pulumi.waits = true;
   pulumi.home = join(folder, "home");
   pulumi.backend = `file://${mkdtempSync(join(folder, "state-"))}`;
 });
@@ -116,19 +138,29 @@ describe("the teardown of an app's Pulumi stack (STA-484)", () => {
     await expect(destroy()).resolves.toBeUndefined();
   });
 
+  it("goes on by itself once S3 allows the state", async () => {
+    const deployed = await deployStack();
+    const readable = pulumi.backend;
+    // Without a body, as S3 refuses a HEAD request: Pulumi's error then names only the status.
+    pulumi.backend = await refusingS3("");
+    vi.mocked(console.log).mockImplementation((line: unknown) => {
+      if (String(line).includes("pulumi destroy")) pulumi.backend = readable;
+    });
+    await destroy();
+    expect(vi.mocked(console.log).mock.calls.flat()).toContainEqual(
+      expect.stringMatching(/pulumi destroy sktest-app-dice: attempt 1 AccessDenied/),
+    );
+    expect(await deployed.workspace.listStacks()).toEqual([]);
+  });
+
   it("fails while S3 refuses the state, and a repeat then removes the stack", async () => {
     const deployed = await deployStack();
     const readable = pulumi.backend;
 
-    const refusing = http.createServer((_req, res) => {
-      res.writeHead(403, { "content-type": "application/xml" });
-      res.end("<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>");
-    });
-    await new Promise<void>((ready) => refusing.listen(0, "127.0.0.1", ready));
-    onTestFinished(() => void refusing.close());
-    const { port } = refusing.address() as AddressInfo;
-    pulumi.backend =
-      `s3://state?endpoint=http://127.0.0.1:${port}` + "&s3ForcePathStyle=true&region=us-east-1";
+    pulumi.waits = false;
+    pulumi.backend = await refusingS3(
+      "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>",
+    );
 
     const refused = await destroy().then(
       () => "reported as torn down",

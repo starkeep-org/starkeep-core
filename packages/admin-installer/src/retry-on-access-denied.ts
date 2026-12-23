@@ -45,6 +45,8 @@
 export interface RetryOpts {
   maxAttempts?: number;
   maxDelayMs?: number;
+  /** Start no attempt later than this, for calls that take long themselves. Default: no limit. */
+  maxElapsedMs?: number;
 }
 
 export function isAccessDeniedError(err: unknown): boolean {
@@ -165,6 +167,7 @@ async function retryWhile<T>(
 ): Promise<T> {
   const maxAttempts = opts.maxAttempts ?? 24;
   const maxDelayMs = opts.maxDelayMs ?? 10_000;
+  const maxElapsedMs = opts.maxElapsedMs ?? Number.POSITIVE_INFINITY;
   let delay = 1000;
   const start = Date.now();
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -190,7 +193,7 @@ async function retryWhile<T>(
         );
         throw err;
       }
-      if (attempt === maxAttempts) {
+      if (attempt === maxAttempts || Date.now() - start + delay > maxElapsedMs) {
         console.log(
           `[diag] ${label}: gave up after ${attempt} attempts / ${elapsed}s (${errorCode(err)})`,
         );
@@ -218,6 +221,31 @@ export async function retryOnAccessDenied<T>(
     (err) => isAccessDeniedError(err) || isTransientConnectionError(err),
     fn,
     opts,
+  );
+}
+
+/**
+ * Retry a run of Pulumi's CLI that AWS refused. Pulumi itself stops at the
+ * first refusal, of its state in S3 or of a resource.
+ *
+ * A read that AWS allowed does not show that the next call is allowed. When an
+ * operation follows another within seconds, AWS still answers on the rights of
+ * the earlier one's temp policy. Those rights lapse, and only then do the new
+ * policy's rights arrive, so calls succeed, fail and succeed again.
+ *
+ * S3's refusal of the state can read `Forbidden` with the status code 403 and
+ * without an "AccessDenied". A socket error is not retried here, because the CLI's output
+ * can name a timeout that is no failure. `fn` must be safe to repeat.
+ */
+export async function retryOnPulumiRefusal<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  return retryWhile(
+    label,
+    () => "AccessDenied",
+    (err) =>
+      isAccessDeniedError(err) || /status ?code: 403/i.test((err as Error | null)?.message ?? ""),
+    fn,
+    // The budget of the reads that the installer makes before Pulumi starts.
+    { maxAttempts: 45, maxDelayMs: 10_000, maxElapsedMs: 415_000 },
   );
 }
 
