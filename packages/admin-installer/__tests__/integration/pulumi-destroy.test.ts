@@ -11,7 +11,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -164,32 +164,47 @@ describe("the teardown of an app's Pulumi stack (STA-484)", () => {
     expect(await deployed.workspace.listStacks()).toEqual([]);
   });
 
-  // Pulumi locks the state while it works, and deletes the lock at its end.
-  it.each([
-    ["left Pulumi's lock behind", true],
-    ["left no lock", false],
-  ])("goes on after a refusal in the middle that %s", async (_, leavesLock) => {
-    const deployed = await deployStack();
-    const locks = join(
-      pulumi.backend.replace("file://", ""),
-      ".pulumi/locks/organization",
-      stack.projectName,
-      stack.stackName,
-    );
+  /** Refuse the next teardown at its end, and leave a lock that `owner` made, if any. */
+  function refuseMidway(owner?: string): void {
     pulumi.afterDestroy = () => {
       pulumi.afterDestroy = () => {};
-      if (leavesLock) {
+      if (owner) {
+        const locks = join(
+          pulumi.backend.replace("file://", ""),
+          ".pulumi/locks/organization",
+          stack.projectName,
+          stack.stackName,
+        );
         mkdirSync(locks, { recursive: true });
         writeFileSync(
           join(locks, "left.json"),
-          JSON.stringify({ pid: 1, username: "op", hostname: "here", timestamp: new Date() }),
+          JSON.stringify({ pid: 1, username: "op", hostname: owner, timestamp: new Date() }),
         );
       }
       throw new Error("error: deleting the lock: AccessDenied: Access Denied, status code: 403");
     };
+  }
+
+  async function goesOnAfter(refuse: () => void): Promise<void> {
+    const deployed = await deployStack();
+    refuse();
     await destroy();
     expect(await deployed.workspace.listStacks()).toEqual([]);
     await expect(deployStack()).resolves.toBeDefined();
+  }
+
+  // Pulumi locks the state while it works, and deletes the lock at its end.
+  it("goes on after a refusal in the middle that left Pulumi's lock behind", () =>
+    goesOnAfter(() => refuseMidway(hostname())));
+
+  it("goes on after a refusal in the middle that left no lock", () =>
+    goesOnAfter(() => refuseMidway()));
+
+  it("leaves the lock of another computer that works on the same app (APP-LIFE-514)", async () => {
+    const deployed = await deployStack();
+    refuseMidway("another-computer");
+    await expect(destroy()).rejects.toThrow(/currently locked[^]*op@another-computer/);
+    expect(await deployed.workspace.listStacks()).toHaveLength(1);
   });
 
   it("fails while S3 refuses the state, and a repeat then removes the stack", async () => {
