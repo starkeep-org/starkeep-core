@@ -3655,6 +3655,18 @@ Scenario Outline: [APP-LIFE-159] A cloud operator who uninstalls a reinstalled a
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-503] A cloud operator who uninstalls an app finds no temporary rights left from an install that failed
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "uninstall > removes the temporary rights that a failed install left, after the teardown"
+  # Coverage: partial. The test uses stand-ins for AWS and checks the role that deploys the app, not the role that sets up the app's tables.
+  # Note: Until then, the rights of the failed install stay, so an install that the cloud operator repeats at once finds them already in effect. The repeated install removes them when it completes.
+  Given a cloud install of "dice" failed part-way
+  When the cloud operator runs "starkeep uninstall dice --cloud" and waits for it to finish
+  Then the deployment's two install roles in the AWS console list no temporary policy for "dice"
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-319] A cloud operator's uninstall finishes when one database connection stops answering
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/dsql-pool.test.ts › "createDsqlPool timeouts (STA-308) > fails a connect the server never answers within the connect timeout, as a retryable error (APP-LIFE-319)"
