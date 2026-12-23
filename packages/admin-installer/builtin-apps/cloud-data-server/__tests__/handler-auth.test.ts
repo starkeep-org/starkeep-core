@@ -302,11 +302,9 @@ describe("the end-user gate", () => {
   /**
    * The HMAC says which app is calling. This says a real person is behind it.
    *
-   * The 2026-06-11 decision that the data plane identifies the app and not the
-   * end user was right about authorization — the app's grants still decide
-   * what it may touch — and was read as licence to check nothing about the
-   * user at all. So an unauthenticated browser could drive an app's credential
-   * straight through this gate, which is what the 2026-08 exposure was.
+   * The app's grants decide what the app may touch. They do not replace a check
+   * of the user: without one, an unauthenticated browser could drive an app's
+   * credential straight through this gate.
    *
    * "Gate passed" is a 500 from pg connect, as everywhere else in this file.
    */
