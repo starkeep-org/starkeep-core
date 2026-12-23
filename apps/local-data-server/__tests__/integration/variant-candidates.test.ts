@@ -123,6 +123,45 @@ describe("asking for the whole set", () => {
     const record = await list(`variant=${encodeURIComponent(LABEL)}`);
     expect(record.variant_candidates?.map((c) => c.id)).not.toContain(unmeasured.id);
   }, 30_000);
+
+  it("omits a child of a type the app may not read", async () => {
+    const pngReader = await installApp(
+      server,
+      testAppManifest({
+        id: "pngreader",
+        infraRequirements: {
+          fileAccess: [
+            { types: ["image/png"], access: "read", rationale: "variant candidate test" },
+          ],
+        },
+      }),
+    );
+    const { record: original } = await createRecordWithBytes(app, {
+      type: "image/png",
+      contentType: "image/png",
+      bytes: Buffer.from("a png original"),
+      fileName: "original.png",
+    });
+    for (const type of ["image/png", "image/jpeg"]) {
+      await createRecordWithBytes(app, {
+        type,
+        contentType: type,
+        bytes: Buffer.from(`a small copy as ${type}`),
+        fileName: "small",
+        parentId: original.id,
+        labels: [{ key: "rendition", value: type }],
+        metadata: { width: 400, height: 300 },
+      });
+    }
+    const where = encodeURIComponent(JSON.stringify({ id: original.id }));
+    const res = await pngReader.fetch(
+      `/data/records?where=${where}&variant=${encodeURIComponent(LABEL)}`,
+    );
+    expect(res.status).toBe(200);
+    const [listed] = ((await res.json()) as { records: Array<{ variant_candidates: Candidate[] }> })
+      .records;
+    expect(listed!.variant_candidates.map((c) => c.label_value)).toEqual(["image/png"]);
+  }, 30_000);
 });
 
 describe("choosing a size", () => {
