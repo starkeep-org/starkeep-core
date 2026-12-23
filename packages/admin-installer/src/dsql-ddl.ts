@@ -387,9 +387,10 @@ export async function runAppInstallDdl(
         await sql.raw(`CREATE ROLE "${pgRole}" LOGIN`).execute(db);
       }
 
-      // An update runs this while members use the app, and a new binding cuts
-      // them off for some seconds, so a mapping that exists stays. When it
-      // holds a deleted role, `ensureAppSignIn` finds out and binds again.
+      // An update runs this while members use the app, and right after a new
+      // binding the database can refuse a new sign-in for a moment, so a
+      // mapping that exists stays. When it holds a deleted role,
+      // `ensureAppSignIn` finds out and binds again.
       if (!(await mappingExists(db, opts, appId))) await grantMapping(db, opts, appId);
 
       // `app_data` holds every app's tables, and USAGE shows their names. The

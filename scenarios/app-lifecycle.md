@@ -3659,7 +3659,7 @@ Scenario: [APP-LIFE-511] A cloud operator's reinstall ends only when the app can
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > fails with a clear sentence within five minutes when the database never takes the role"
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > names the app and the next step when the database never answers the sign-in"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > ends the database step only once the app's own role signed in, on a new session per call (APP-LIFE-511)"
-  # Coverage: partial. The tests use stand-ins for AWS and for the cloud's database.
+  # Coverage: partial. The tests use stand-ins for AWS and for the cloud's database. No test covers a cloud server that still holds a session of the app's deleted role from before the reinstall. A member's first request after the install can then fail once.
   # Note: AWS can take the app that was just removed for the new one for some seconds. The database then refuses the new app until an install connects the two again, and for about a minute after that it refuses some sign-ins and takes others. The wait ends after about five minutes, and the install then fails, says that the app cannot reach its data, and asks for the install again.
   Given the cloud operator uninstalled "dice", keeping its data
   And AWS still answers for the uninstalled "dice" for a few seconds
