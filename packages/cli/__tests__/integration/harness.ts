@@ -12,7 +12,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inject } from "vitest";
 import { NO_TERMINAL } from "../no-terminal";
-import { PORT_BANDS } from "./global-setup";
+import { BAND_SIZE } from "./global-setup";
 
 export const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const WRAPPER = join(CHECKOUT, "scripts", "starkeep.mjs");
@@ -23,21 +23,20 @@ export const dataDir = join(root, "dot-starkeep");
 mkdirSync(dataDir);
 
 /**
- * A band of 50 ports for this suite. Suites that run at the same time hold
- * different pool ids, so they never share a band. The run's random offset
- * keeps runs in other checkouts on this machine apart, though not always. The
- * bands end below 32768, where Linux starts handing out ephemeral ports.
+ * This suite's band of ports, on which nothing listened when the run began.
+ * Suites that run at the same time hold different pool ids, so they never
+ * share a band. A suite with no band stops here, because the CLI's default
+ * ports may belong to the Starkeep that the person at this computer uses.
  */
-const poolId = Number(process.env.VITEST_POOL_ID);
-if (!Number.isInteger(poolId)) {
-  throw new Error("The CLI integration harness needs VITEST_POOL_ID; run it under Vitest.");
+const base = inject("freeBands")[Number(process.env.VITEST_POOL_ID) - 1];
+if (base === undefined) {
+  throw new Error(`No free port band for Vitest worker ${process.env.VITEST_POOL_ID}.`);
 }
-const base = 21_000 + ((inject("portBandOffset") + poolId) % PORT_BANDS) * 50;
 process.env.STARKEEP_DIR = dataDir;
 process.env.STARKEEP_PORT = String(base);
 process.env.STARKEEP_DRIVE_PORT = String(base + 1);
 process.env.STARKEEP_ADMIN_PORT = String(base + 2);
-process.env.STARKEEP_APP_PORT_RANGE = `${base + 10}-${base + 49}`;
+process.env.STARKEEP_APP_PORT_RANGE = `${base + 10}-${base + BAND_SIZE - 1}`;
 delete process.env.STARKEEP_LOCAL_DATA_SERVER_URL;
 delete process.env.STARKEEP_DRIVE_URL;
 delete process.env.INIT_CWD;
