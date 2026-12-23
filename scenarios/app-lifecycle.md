@@ -2533,6 +2533,19 @@ Scenario: [APP-LIFE-124] A member keeps using a cloud app at the same address, w
 ```
 
 ```gherkin
+@cloud
+Scenario: [APP-LIFE-513] A member goes on reading and saving their data in a cloud app while the cloud operator updates it
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "install DDL for the photos manifest > leaves an existing IAM mapping alone (APP-LIFE-513)"
+  # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > changes nothing when the role signs in at once"
+  # Coverage: partial. The tests check, with stand-ins for the cloud's database, that an install leaves a working connection between the app and its data alone. No test uses an app during its update.
+  Given the member uses "dice" in the cloud
+  And the cloud operator runs "starkeep install dice --cloud" with a new version of "dice"
+  When the member saves a row in "dice" before the install ends
+  Then "dice" shows the saved row
+```
+
+```gherkin
 @local @cloud
 Scenario: [APP-LIFE-245] A cloud operator installs an app on this computer and in the cloud with one command and one consent
   # Intent: confirmed
@@ -3641,6 +3654,7 @@ Scenario: [APP-LIFE-511] A cloud operator's reinstall ends only when the app can
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > ends only when no part of the database holds the old mapping any more"
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > does not take one sign-in for proof"
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > counts no session of the deleted role, although the database takes it"
+  # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > checks a binding that it made at the end of the wait, too"
   # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > fails with a clear sentence within five minutes when the database never takes the role"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > ends the database step only once the app's own role signed in, on a new session per call (APP-LIFE-511)"
   # Coverage: partial. The tests use stand-ins for AWS and for the cloud's database.
