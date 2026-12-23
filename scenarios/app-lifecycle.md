@@ -3633,6 +3633,25 @@ Scenario: [APP-LIFE-155] A member finds their rows again after the cloud operato
 ```
 
 ```gherkin
+@cloud
+Scenario: [APP-LIFE-511] A cloud operator's reinstall ends only when the app can reach its data
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > binds the app's role again when the mapping holds the deleted role"
+  # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > ends only when no part of the database holds the old mapping any more"
+  # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > does not take one sign-in for proof"
+  # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > counts no session of the deleted role, although the database takes it"
+  # Test: packages/admin-installer/__tests__/app-database-sign-in.test.ts › "the wait for an app's sign-in to the cloud database (STA-337) > fails with a clear sentence within five minutes when the database never takes the role"
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > ends the database step only once the app's own role signed in, on a new session per call (APP-LIFE-511)"
+  # Coverage: partial. The tests use stand-ins for AWS and for the cloud's database.
+  # Note: AWS can take the app that was just removed for the new one for some seconds. The database then refuses the new app until an install connects the two again, and for about a minute after that it refuses some sign-ins and takes others. The wait ends after about five minutes, and the install then fails, says that the app cannot reach its data, and asks for the install again.
+  Given the cloud operator uninstalled "dice", keeping its data
+  And AWS still answers for the uninstalled "dice" for a few seconds
+  When the cloud operator runs "starkeep install dice --cloud" and approves the consent
+  Then the install goes on until the cloud's database accepts the new "dice"
+  And a member who opens "dice" right after the install finds their rows, with no second install
+```
+
+```gherkin
 @cloud @mobile
 Scenario: [APP-LIFE-156] A cloud operator who removes one surface with --web or --mobile keeps the data side and the other surface
   # Intent: confirmed

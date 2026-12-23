@@ -12,6 +12,8 @@ export interface AwsCredentials {
   secretAccessKey: string;
   sessionToken: string;
   expiration: Date;
+  /** IAM's id of the assumed role. A role that is created again under its old name has a new one. */
+  roleId?: string;
 }
 
 /**
@@ -68,6 +70,8 @@ async function assumeRoleWithRetry(
         secretAccessKey: c.SecretAccessKey,
         sessionToken: c.SessionToken,
         expiration: c.Expiration ?? new Date(Date.now() + 3600 * 1000),
+        // `<role id>:<session name>`
+        roleId: result.AssumedRoleUser?.AssumedRoleId?.split(":")[0],
       };
     } catch (err) {
       if (!isPropagationError(err) || attempt === maxAttempts) throw err;

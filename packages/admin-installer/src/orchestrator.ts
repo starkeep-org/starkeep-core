@@ -25,6 +25,7 @@ import { roleChain, type AwsCredentials } from "./session";
 import { sourceFingerprint } from "./app-discovery";
 import { sourceCommitOf } from "./deployed-source";
 import {
+  appRoleId,
   createAppRole,
   createAppExecRole,
   appExecRoleName,
@@ -47,7 +48,12 @@ import {
   ensureAppCredsParameter,
 } from "./app-creds";
 import { appTablesRefusal, tablesOfApp } from "./cloud-app-tables";
-import { runAppInstallDdl, runAppUninstallDdl, type DsqlDdlOptions } from "./dsql-ddl";
+import {
+  ensureAppSignIn,
+  runAppInstallDdl,
+  runAppUninstallDdl,
+  type DsqlDdlOptions,
+} from "./dsql-ddl";
 import { putAppKeepFile, uploadAppBundle, deleteAppArtifactsObjects } from "./s3";
 import {
   appAssetsBucketName,
@@ -522,6 +528,12 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
         ir.labelKeys,
         ir.publicSharing,
       );
+      // In this step, because binding the role again needs the DDL rights that
+      // the next step takes away.
+      await ensureAppSignIn(dsqlOpts, appId, {
+        roleId: await appRoleId(config.stackPrefix, appId, managerCreds),
+        open: () => roleChain([config.managerRoleArn, appRoleArn], { assumeAttempts: 1 }),
+      });
     },
     { alwaysRun: true },
   );

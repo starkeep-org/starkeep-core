@@ -414,6 +414,19 @@ export async function createAppRole(input: CreateAppRoleInput): Promise<string> 
   return `arn:aws:iam::${accountId}:role/${roleName}`;
 }
 
+/** IAM's id of the app's role as it exists now. */
+export async function appRoleId(
+  stackPrefix: string,
+  appId: string,
+  managerCreds: AwsCredentials,
+): Promise<string> {
+  const { Role } = await makeIamClient(managerCreds).send(
+    new GetRoleCommand({ RoleName: `${stackPrefix}-app-${appId}-role` }),
+  );
+  if (!Role?.RoleId) throw new Error(`IAM names no id for the role of ${appId}`);
+  return Role.RoleId;
+}
+
 /**
  * Attach the per-app temp policy to the install-infra-role. install-infra is
  * a centralized role; the policy name is keyed by appId so concurrent installs
