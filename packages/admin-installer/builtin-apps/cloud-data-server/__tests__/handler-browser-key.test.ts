@@ -384,6 +384,16 @@ describe("a browser's signed exchange", () => {
     expect(errorOf(res)).toBe("This account has no data library on this cloud");
   });
 
+  // Clearing "Common data" in admin-web also deletes the member's keys. A copy
+  // that got a 401 here would report a sign-out in place of a refusal.
+  it("forbids a member who lost common data and the key with it (ACCESS-512)", async () => {
+    const { key } = await registered();
+    keys.clear();
+    const res = await exchange(key, await memberToken({ "cognito:groups": [] }));
+    expect(res.statusCode).toBe(403);
+    expect(errorOf(res)).toBe("This account has no data library on this cloud");
+  });
+
   it("refuses common records and labels on the app's own channel", async () => {
     const { token, key } = await registered();
     for (const body of ['{"records":[{"id":"r1"}]}', '{"labels":[{"id":"l1"}]}']) {
