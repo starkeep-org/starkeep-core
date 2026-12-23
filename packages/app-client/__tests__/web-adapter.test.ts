@@ -319,7 +319,7 @@ describe("the SPA shell", () => {
       basePath: BASE,
       assetsDir,
       staticPaths: ["/_immutable/*", "/icon.png"],
-      shellPaths: ["/", "/settings", "/study/*"],
+      shellPaths: ["/", "/settings", "/projects/*"],
       requestUpstream: requestUpstream(),
       ...over,
     });
@@ -341,9 +341,10 @@ describe("the SPA shell", () => {
   });
 
   it("answers everything under a wildcard client route", async () => {
-    // Memo's deck ids contain colons, which is the case a hand-rolled matcher
-    // gets wrong: the shell has to answer the whole subtree, not one segment.
-    const res = await (await shellHandler())(event(`${BASE}/study/deck:abc/1`));
+    // A hand-rolled matcher gets an id that holds a colon wrong, and a path
+    // below the id too: the shell has to answer the whole subtree, not one
+    // segment.
+    const res = await (await shellHandler())(event(`${BASE}/projects/project:abc/1`));
     expect(res.body).toContain("<title>shell</title>");
   });
 
@@ -504,8 +505,8 @@ describe("the event upstream", () => {
         },
       }),
     });
-    const res = await handler(event(`${BASE}/deck/1`));
-    expect(seen?.rawPath).toBe(`${BASE}/deck/1`);
+    const res = await handler(event(`${BASE}/projects/1`));
+    expect(seen?.rawPath).toBe(`${BASE}/projects/1`);
     expect(res.body).toBe("from the event upstream");
   });
 

@@ -867,10 +867,9 @@ export const appSyncableQueryConformance: readonly QueryConformanceCase[] = [
     async run(h) {
       await seedQueryRows(h);
       // Postgres `real` is float4 and rounds this to 37.77493; SQLite's REAL is
-      // always 8-byte IEEE. The installer used to emit `real` on one engine and
-      // `double precision` on the other, so one value became two — and an app
-      // row carries whatever it got onto the sync wire verbatim, which is how a
-      // cloud round trip silently changed Memo's scheduler state.
+      // always 8-byte IEEE. An app row carries its value onto the sync wire
+      // verbatim, so a float4 column would silently change the value on a cloud
+      // round trip. A logical `real` is therefore `double precision` in Postgres.
       const precise = 37.774929496;
       await h.applier.apply({
         timestamp: hlc(9_000),

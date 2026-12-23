@@ -1065,8 +1065,8 @@ Scenario: [CLOUD-RUN-054] An app refuses a path that escapes its files with "Bad
 Scenario: [CLOUD-RUN-055] An app answers its client routes with the page shell, which is never cached forever
   # Intent: confirmed
   # Note: In the cloud the app root answers with the shell in both spellings, "/apps/<appId>" and "/apps/<appId>/".
-  Given an app developer's app declares "/", "/settings", and "/study/*" as client routes, and its build holds "index.html"
-  When the app developer's browser requests "/study/42"
+  Given an app developer's app declares "/", "/settings", and "/projects/*" as client routes, and its build holds "index.html"
+  When the app developer's browser requests "/projects/42"
   Then the browser receives "index.html" with "Cache-Control: public, max-age=0, must-revalidate"
   And the app's own routes never see the request
 ```

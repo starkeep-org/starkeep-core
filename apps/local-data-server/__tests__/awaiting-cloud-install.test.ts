@@ -8,10 +8,10 @@ import { awaitingCloudInstall } from "../sync-supervisor.js";
  * everything it claims is logged once instead of in full.
  */
 describe("awaitingCloudInstall", () => {
-  const REAL = `/sync/exchange failed: 401 Unauthorized {"error":"Unknown app: memo"}`;
+  const REAL = `/sync/exchange failed: 401 Unauthorized {"error":"Unknown app: notes"}`;
 
   it("recognizes the message the cloud data server actually sends", () => {
-    expect(awaitingCloudInstall(REAL, "memo")).toBe(true);
+    expect(awaitingCloudInstall(REAL, "notes")).toBe(true);
   });
 
   it("does not claim another app's absence", () => {
@@ -25,15 +25,15 @@ describe("awaitingCloudInstall", () => {
       `/sync/exchange failed: 401 Unauthorized {"error":"Unknown or revoked device"}`,
     ];
     for (const message of others) {
-      expect(awaitingCloudInstall(message, "memo")).toBe(false);
+      expect(awaitingCloudInstall(message, "notes")).toBe(false);
     }
   });
 
   it("does not claim failures that are not 401s", () => {
-    expect(awaitingCloudInstall("/sync/exchange failed: 500 Internal Server Error", "memo")).toBe(
+    expect(awaitingCloudInstall("/sync/exchange failed: 500 Internal Server Error", "notes")).toBe(
       false,
     );
-    expect(awaitingCloudInstall("fetch failed", "memo")).toBe(false);
-    expect(awaitingCloudInstall("", "memo")).toBe(false);
+    expect(awaitingCloudInstall("fetch failed", "notes")).toBe(false);
+    expect(awaitingCloudInstall("", "notes")).toBe(false);
   });
 });

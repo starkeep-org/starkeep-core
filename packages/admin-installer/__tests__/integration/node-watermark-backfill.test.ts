@@ -59,7 +59,7 @@ beforeEach(async () => {
       PRIMARY KEY (user_id, record_id, key)
     );
     CREATE SCHEMA IF NOT EXISTS app_data;
-    CREATE TABLE app_data.memo__cards (
+    CREATE TABLE app_data.notes__tasks (
       user_id text NOT NULL, id text NOT NULL, updated_at text NOT NULL, node_id text NOT NULL,
       PRIMARY KEY (user_id, id)
     );
@@ -68,9 +68,9 @@ beforeEach(async () => {
   await createNodeWatermarkTable(db, LABEL_WATERMARKS_TABLE, "record_type", "labels_wm_pkey");
   await createNodeWatermarkTable(
     db,
-    "app_data.memo___starkeep_node_watermarks",
+    "app_data.notes___starkeep_node_watermarks",
     "table_name",
-    "memo_wm_pkey",
+    "notes_wm_pkey",
   );
 });
 
@@ -160,7 +160,7 @@ describe("the node watermark backfill", () => {
       "INSERT INTO common_data.record_labels VALUES ('user-a', 'r1', 'k', 'image/jpeg', $1, 'laptop')",
       [stamp(4, "laptop")],
     );
-    await pg.query("INSERT INTO app_data.memo__cards VALUES ('user-a', 'c1', $1, 'cloud-1')", [
+    await pg.query("INSERT INTO app_data.notes__tasks VALUES ('user-a', 'c1', $1, 'cloud-1')", [
       stamp(6, "cloud-1"),
     ]);
     await backfillNodeWatermarks(db, LABEL_WATERMARKS_TABLE, "common_data.record_labels", {
@@ -168,17 +168,17 @@ describe("the node watermark backfill", () => {
     });
     await backfillNodeWatermarks(
       db,
-      "app_data.memo___starkeep_node_watermarks",
-      "app_data.memo__cards",
+      "app_data.notes___starkeep_node_watermarks",
+      "app_data.notes__tasks",
       {
-        tableName: "cards",
+        tableName: "tasks",
       },
     );
     expect(await entries(LABEL_WATERMARKS_TABLE, "record_type")).toEqual([
       { user_id: "user-a", key: "image/jpeg", node_id: "laptop", updated_at: stamp(4, "laptop") },
     ]);
-    expect(await entries("app_data.memo___starkeep_node_watermarks", "table_name")).toEqual([
-      { user_id: "user-a", key: "cards", node_id: "cloud-1", updated_at: stamp(6, "cloud-1") },
+    expect(await entries("app_data.notes___starkeep_node_watermarks", "table_name")).toEqual([
+      { user_id: "user-a", key: "tasks", node_id: "cloud-1", updated_at: stamp(6, "cloud-1") },
     ]);
   });
 });

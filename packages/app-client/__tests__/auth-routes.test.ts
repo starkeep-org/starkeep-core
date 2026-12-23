@@ -20,7 +20,7 @@ let key: TestKey;
 let idToken: string;
 let cognitoCalls: { target: string; body: Record<string, unknown> }[];
 const saved = { ...process.env };
-const routes = createSessionRoutes({ appId: "memo" });
+const routes = createSessionRoutes({ appId: "notes" });
 
 function idClaims(over: Record<string, unknown> = {}) {
   return {
@@ -52,7 +52,7 @@ function req(
   if (opts.hostMode) headers["x-starkeep-host-mode"] = opts.hostMode;
   return {
     method: opts.method ?? "POST",
-    url: opts.url ?? `${ORIGIN}/apps/memo/api/session/refresh`,
+    url: opts.url ?? `${ORIGIN}/apps/notes/api/session/refresh`,
     headers: { get: (n) => headers[n.toLowerCase()] ?? null },
     text: async () => (opts.body === undefined ? "" : JSON.stringify(opts.body)),
     arrayBuffer: async () => new ArrayBuffer(0),
@@ -200,7 +200,7 @@ describe("cross-origin with a custom domain", () => {
   // Behind CloudFront the Lambda sees the gateway URL, the baked base names the
   // cloudfront.net host, and the browser may be on either that host or the
   // custom domain. The distribution's function names the viewer's host.
-  const GATEWAY = "https://abc123.execute-api.us-east-2.amazonaws.com/apps/memo/api/session";
+  const GATEWAY = "https://abc123.execute-api.us-east-2.amazonaws.com/apps/notes/api/session";
   const BAKED = "https://d1.cloudfront.net";
   const CUSTOM = "https://photos.example.com";
 
@@ -295,7 +295,7 @@ describe("POST sign-out", () => {
     const res = await routes.POST(req({ cookie: `${SESSION_COOKIE}=x` }), ctx("sign-out"));
     expect(res.status).toBe(200);
     // The page visits it next, which ends the managed login session too.
-    expect(await res.json()).toEqual({ signedIn: false, signOutUrl: "/auth/sign-out?app=memo" });
+    expect(await res.json()).toEqual({ signedIn: false, signOutUrl: "/auth/sign-out?app=notes" });
     expect(cookiesOf(res)).toHaveLength(2);
     expect(cookiesOf(res).every((c) => c.includes("Max-Age=0"))).toBe(true);
   });
@@ -343,12 +343,12 @@ describe("unknown actions", () => {
 });
 
 describe("on an app's own address", () => {
-  const OWN_ORIGIN = "https://memo.cloud.example.com";
+  const OWN_ORIGIN = "https://notes.cloud.example.com";
   const own = (cookie: string) =>
     req({
       cookie,
       origin: OWN_ORIGIN,
-      viewerHost: "memo.cloud.example.com",
+      viewerHost: "notes.cloud.example.com",
       hostMode: "own",
     });
 

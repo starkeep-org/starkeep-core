@@ -48,7 +48,7 @@ function testApp() {
   const app = new Hono();
   app.get("/", (c) => c.text("shell"));
   app.get("/api/records", (c) => c.text(`records ${new URL(c.req.url).searchParams.get("limit")}`));
-  app.get("/study/:deckId", (c) => c.text(`deck ${c.req.param("deckId")}`));
+  app.get("/projects/:id", (c) => c.text(`project ${c.req.param("id")}`));
   app.post("/api/echo", async (c) => c.text(`echo ${await c.req.text()}`));
   app.notFound((c) => c.text(`no route for ${c.req.path}`, 404));
   return app;
@@ -99,12 +99,11 @@ describe("honoUpstream — the mount prefix never reaches app code", () => {
   });
 
   it("decodes a percent-encoded dynamic segment", async () => {
-    // Memo's deck ids contain colons, and every deck once reported "Deck not
-    // found" because the segment arrived encoded. Photos has four `[id]` routes
-    // exposed to the same class of bug.
+    // An id may hold a colon, which a client percent-encodes. A handler that
+    // receives the encoded segment finds nothing under that id.
     const handler = await handlerFor(testApp());
-    const res = await handler(event(`${BASE}/study/${encodeURIComponent("deck:abc")}`));
-    expect(res.body).toBe("deck deck:abc");
+    const res = await handler(event(`${BASE}/projects/${encodeURIComponent("project:abc")}`));
+    expect(res.body).toBe("project project:abc");
   });
 
   it("reports an unmatched path app-relative, not mount-relative", async () => {

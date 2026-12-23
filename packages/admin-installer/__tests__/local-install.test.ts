@@ -18,8 +18,8 @@ import { FILE_RECORDS_COLUMNS, FILE_RECORDS_TABLE } from "@starkeep/common-data-
 import { sqliteColumnType } from "@starkeep/protocol-primitives";
 
 const MANIFEST = {
-  id: "memo",
-  name: "Memo",
+  id: "notes",
+  name: "Notes",
   version: "1.0.0",
   tier: "community",
   infraRequirements: {
@@ -27,14 +27,14 @@ const MANIFEST = {
       files: false,
       tables: [
         {
-          name: "card_state",
+          name: "tasks",
           columns: [
             { name: "id", type: "text", primaryKey: true, notNull: true },
-            { name: "deck_id", type: "text" },
+            { name: "project_id", type: "text" },
             { name: "due", type: "timestamp" },
-            { name: "reps", type: "integer" },
+            { name: "minutes", type: "integer" },
           ],
-          indexes: [{ columns: ["deck_id", "due"] }],
+          indexes: [{ columns: ["project_id", "due"] }],
         },
       ],
     },
@@ -62,14 +62,14 @@ const MANIFEST_WITH_FILES = {
 describe("installLocal — app-syncable schema", () => {
   it("creates the index a manifest declares, over the columns it names", () => {
     const db = install();
-    const table = appSyncableTableName("memo", "card_state");
+    const table = appSyncableTableName("notes", "tasks");
     const indexes = (db as unknown as DatabaseSync)
       .prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ?`)
       .all(table) as Array<{ name: string; sql: string | null }>;
 
-    const declared = indexes.find((i) => i.name.endsWith("_deck_id_due"));
+    const declared = indexes.find((i) => i.name.endsWith("_project_id_due"));
     expect(declared, JSON.stringify(indexes.map((i) => i.name))).toBeDefined();
-    expect(declared!.sql).toContain('"deck_id"');
+    expect(declared!.sql).toContain('"project_id"');
     expect(declared!.sql).toContain('"due"');
     // No uniqueness: a unique index over existing duplicates fails or corrupts,
     // and nothing in the query grammar needs one.
@@ -81,7 +81,7 @@ describe("installLocal — app-syncable schema", () => {
 
   it("keeps the sync runtime's own indexes alongside the declared one", () => {
     const db = install();
-    const table = appSyncableTableName("memo", "card_state");
+    const table = appSyncableTableName("notes", "tasks");
     const names = (
       (db as unknown as DatabaseSync)
         .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ?`)
@@ -96,8 +96,8 @@ describe("installLocal — app-syncable schema", () => {
 
   it("records column types in the namespace registry, protocol columns included", () => {
     const db = install();
-    const ns = getAppSyncableNamespace(db, "memo");
-    const table = ns?.tables.find((t) => t.name === "card_state");
+    const ns = getAppSyncableNamespace(db, "notes");
+    const table = ns?.tables.find((t) => t.name === "tasks");
     expect(table?.pkColumns).toEqual(["id"]);
 
     const types = Object.fromEntries((table?.columns ?? []).map((c) => [c.name, c.type]));
@@ -106,9 +106,9 @@ describe("installLocal — app-syncable schema", () => {
     // the types from.
     expect(types).toMatchObject({
       id: "text",
-      deck_id: "text",
+      project_id: "text",
       due: "timestamp",
-      reps: "integer",
+      minutes: "integer",
     });
     // The protocol's own columns are described too, because `order=updated_at.desc`
     // is a question about a real column.
@@ -119,7 +119,7 @@ describe("installLocal — app-syncable schema", () => {
     const db = install(MANIFEST_WITH_FILES);
     const columns = (db as unknown as DatabaseSync)
       .prepare(`SELECT name, type FROM pragma_table_info(?)`)
-      .all(appSyncableTableName("memo", FILE_RECORDS_TABLE)) as Array<{
+      .all(appSyncableTableName("notes", FILE_RECORDS_TABLE)) as Array<{
       name: string;
       type: string;
     }>;
@@ -144,7 +144,7 @@ describe("installLocal — app-syncable schema", () => {
 
   it("stores a `timestamp` column as text, so no conversion layer exists", () => {
     const db = install();
-    const table = appSyncableTableName("memo", "card_state");
+    const table = appSyncableTableName("notes", "tasks");
     const columns = (db as unknown as DatabaseSync)
       .prepare(`SELECT name, type FROM pragma_table_info(?)`)
       .all(table) as Array<{ name: string; type: string }>;
@@ -160,34 +160,33 @@ describe("installLocal — app-syncable schema", () => {
  * Installing over an installed app, which is the only route a manifest change
  * has to reach one.
  *
- * `installLocal` used to return early on `status === "active"`, so a new column
- * type, a new index, a new label key or a new table was applied at first
- * install and never again. The registry rows for Memo and Photos drifted eight
- * days behind their manifests that way, and the only action that *would* have
- * applied them — Uninstall — then dropped the app's syncable tables.
+ * `installLocal` runs its schema steps again for an app that is already active,
+ * so a new index, a new table or a new label key reaches the app, and the
+ * registry row holds the manifest of the last install. The app's existing rows
+ * stay.
  */
 describe("reapplying an install upgrades it", () => {
   /** `MANIFEST` a version later: a new index, a new column, a new table. */
   const UPGRADED = {
     ...MANIFEST,
     version: "1.1.0",
-    name: "Memo Renamed",
+    name: "Notes Renamed",
     infraRequirements: {
       appSpecificSyncable: {
         files: false,
         tables: [
           {
-            name: "card_state",
+            name: "tasks",
             columns: [
               { name: "id", type: "text", primaryKey: true, notNull: true },
-              { name: "deck_id", type: "text" },
+              { name: "project_id", type: "text" },
               { name: "due", type: "timestamp" },
-              { name: "reps", type: "integer" },
+              { name: "minutes", type: "integer" },
             ],
-            indexes: [{ columns: ["deck_id", "due"] }, { columns: ["deck_id", "reps"] }],
+            indexes: [{ columns: ["project_id", "due"] }, { columns: ["project_id", "minutes"] }],
           },
           {
-            name: "review_log",
+            name: "task_log",
             columns: [{ name: "id", type: "text", primaryKey: true, notNull: true }],
           },
         ],
@@ -200,7 +199,7 @@ describe("reapplying an install upgrades it", () => {
     return db as DatabaseSync;
   }
 
-  function rowOf(db: DatabaseSync, appId = "memo") {
+  function rowOf(db: DatabaseSync, appId = "notes") {
     return db.prepare(`SELECT * FROM platform_app_registry WHERE app_id = ?`).get(appId) as Record<
       string,
       string
@@ -215,7 +214,7 @@ describe("reapplying an install upgrades it", () => {
 
     const row = rowOf(db);
     expect(row.version).toBe("1.1.0");
-    expect(row.name).toBe("Memo Renamed");
+    expect(row.name).toBe("Notes Renamed");
     expect(JSON.parse(row.manifest!).version).toBe("1.1.0");
   });
 
@@ -240,23 +239,23 @@ describe("reapplying an install upgrades it", () => {
 
   it("adds a newly declared index and a newly declared table", () => {
     const db = install() as unknown as DatabaseSync;
-    const cardState = appSyncableTableName("memo", "card_state");
+    const tasksTable = appSyncableTableName("notes", "tasks");
 
     const indexesBefore = db
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ?`)
-      .all(cardState) as Array<{ name: string }>;
-    expect(indexesBefore.map((i) => i.name)).not.toContain(`idx_${cardState}_deck_id_reps`);
+      .all(tasksTable) as Array<{ name: string }>;
+    expect(indexesBefore.map((i) => i.name)).not.toContain(`idx_${tasksTable}_project_id_minutes`);
 
     reapply(db);
 
     const indexesAfter = db
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ?`)
-      .all(cardState) as Array<{ name: string }>;
-    expect(indexesAfter.map((i) => i.name)).toContain(`idx_${cardState}_deck_id_reps`);
+      .all(tasksTable) as Array<{ name: string }>;
+    expect(indexesAfter.map((i) => i.name)).toContain(`idx_${tasksTable}_project_id_minutes`);
 
     const tables = db
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`)
-      .all(appSyncableTableName("memo", "review_log")) as Array<{ name: string }>;
+      .all(appSyncableTableName("notes", "task_log")) as Array<{ name: string }>;
     expect(tables).toHaveLength(1);
   });
 
@@ -264,33 +263,33 @@ describe("reapplying an install upgrades it", () => {
     const db = install() as unknown as DatabaseSync;
     reapply(db);
 
-    const ns = getAppSyncableNamespace(db as never, "memo");
-    expect(ns?.tableNames).toContain("review_log");
-    const cardState = ns?.tables.find((t) => t.name === "card_state");
-    expect(cardState?.columns?.find((c) => c.name === "due")?.type).toBe("timestamp");
+    const ns = getAppSyncableNamespace(db as never, "notes");
+    expect(ns?.tableNames).toContain("task_log");
+    const tasksTable = ns?.tables.find((t) => t.name === "tasks");
+    expect(tasksTable?.columns?.find((c) => c.name === "due")?.type).toBe("timestamp");
   });
 
   it("leaves every existing row alone", () => {
     const db = install() as unknown as DatabaseSync;
-    const table = appSyncableTableName("memo", "card_state");
+    const table = appSyncableTableName("notes", "tasks");
     db.prepare(
-      `INSERT INTO ${table} (id, deck_id, due, reps, updated_at, node_id)
+      `INSERT INTO ${table} (id, project_id, due, minutes, updated_at, node_id)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run("card-1", "deck-1", "2026-09-13T00:00:00Z", 3, "2026-09-13T00:00:00Z", "node-1");
+    ).run("task-1", "project-1", "2026-09-13T00:00:00Z", 3, "2026-09-13T00:00:00Z", "node-1");
 
     reapply(db);
 
-    const rows = db.prepare(`SELECT id, deck_id, reps FROM ${table}`).all() as Array<{
+    const rows = db.prepare(`SELECT id, project_id, minutes FROM ${table}`).all() as Array<{
       id: string;
-      deck_id: string;
-      reps: number;
+      project_id: string;
+      minutes: number;
     }>;
-    expect(rows).toEqual([{ id: "card-1", deck_id: "deck-1", reps: 3 }]);
+    expect(rows).toEqual([{ id: "task-1", project_id: "project-1", minutes: 3 }]);
   });
 
   it("is not a migration: a changed column type does not move", () => {
     const db = install() as unknown as DatabaseSync;
-    // `reps` goes integer → text. Both installers create `IF NOT EXISTS`, so
+    // `minutes` goes integer → text. Both installers create `IF NOT EXISTS`, so
     // the physical column keeps the type it was made with. An upgrade that
     // reported this as applied would be the failure the feature introduces.
     reapply(db, {
@@ -300,10 +299,10 @@ describe("reapplying an install upgrades it", () => {
           files: false,
           tables: [
             {
-              name: "card_state",
+              name: "tasks",
               columns: [
                 { name: "id", type: "text", primaryKey: true, notNull: true },
-                { name: "reps", type: "text" },
+                { name: "minutes", type: "text" },
               ],
             },
           ],
@@ -313,15 +312,15 @@ describe("reapplying an install upgrades it", () => {
 
     const columns = db
       .prepare(`SELECT name, type FROM pragma_table_info(?)`)
-      .all(appSyncableTableName("memo", "card_state")) as Array<{ name: string; type: string }>;
-    expect(columns.find((c) => c.name === "reps")?.type.toUpperCase()).toBe("INTEGER");
+      .all(appSyncableTableName("notes", "tasks")) as Array<{ name: string; type: string }>;
+    expect(columns.find((c) => c.name === "minutes")?.type.toUpperCase()).toBe("INTEGER");
   });
 });
 
 describe("the folder an app was installed from", () => {
   function sourceDirOf(db: DatabaseSync): string | null {
     return (
-      db.prepare(`SELECT source_dir FROM platform_app_registry WHERE app_id = 'memo'`).get() as {
+      db.prepare(`SELECT source_dir FROM platform_app_registry WHERE app_id = 'notes'`).get() as {
         source_dir: string | null;
       }
     ).source_dir;
@@ -330,8 +329,8 @@ describe("the folder an app was installed from", () => {
   it("is stored at install, and null when the caller names none", () => {
     const pinned = new DatabaseSync(":memory:");
     initializeLocalSchema(pinned as never);
-    installLocal(pinned as never, MANIFEST as never, { sourceDir: "/apps/memo" });
-    expect(sourceDirOf(pinned)).toBe("/apps/memo");
+    installLocal(pinned as never, MANIFEST as never, { sourceDir: "/apps/notes" });
+    expect(sourceDirOf(pinned)).toBe("/apps/notes");
 
     expect(sourceDirOf(install() as unknown as DatabaseSync)).toBeNull();
   });
@@ -339,12 +338,12 @@ describe("the folder an app was installed from", () => {
   it("moves when a reinstall names a folder, and stays when it names none", () => {
     const db = new DatabaseSync(":memory:");
     initializeLocalSchema(db as never);
-    installLocal(db as never, MANIFEST as never, { sourceDir: "/apps/memo" });
+    installLocal(db as never, MANIFEST as never, { sourceDir: "/apps/notes" });
 
     installLocal(db as never, MANIFEST as never);
-    expect(sourceDirOf(db)).toBe("/apps/memo");
+    expect(sourceDirOf(db)).toBe("/apps/notes");
 
-    installLocal(db as never, MANIFEST as never, { sourceDir: "/apps/memo-2" });
-    expect(sourceDirOf(db)).toBe("/apps/memo-2");
+    installLocal(db as never, MANIFEST as never, { sourceDir: "/apps/notes-2" });
+    expect(sourceDirOf(db)).toBe("/apps/notes-2");
   });
 });

@@ -124,7 +124,7 @@ function app(appId: string, name: string, offers: { web: boolean; mobile: boolea
 }
 
 const PHOTOS = app("photos", "Photos", { web: true, mobile: true });
-const MEMO = app("memo", "Memo", { web: true, mobile: false });
+const RECIPES = app("recipes", "Recipes", { web: true, mobile: false });
 const NOTES = app("notes", "Notes", { web: true, mobile: false });
 
 /** The tile named `name`. */
@@ -149,7 +149,7 @@ function tileNames(): string[] {
 
 async function renderWith(
   rows: typeof registry,
-  apps: LocalAppEntry[] = [PHOTOS, MEMO],
+  apps: LocalAppEntry[] = [PHOTOS, RECIPES],
   refreshApps: () => void = () => {},
 ) {
   registry = rows;
@@ -186,7 +186,7 @@ describe("tiles", () => {
   it("gives an app with compute and an Android build a web tile and a mobile tile", async () => {
     await renderWith([]);
     await tile("Photos Mobile");
-    expect(tileNames()).toEqual(["Photos", "Photos Mobile", "Memo"]);
+    expect(tileNames()).toEqual(["Photos", "Photos Mobile", "Recipes"]);
   });
 
   it("gives an app with an Android build and no compute only a mobile tile", async () => {
@@ -317,9 +317,9 @@ describe("an installed app whose folder no scanned folder holds", () => {
   const EXAMPLE = { appId: "example-app", name: "Example App", version: "0.2.0" };
 
   it("keeps a tile for each installed surface, from the registry row", async () => {
-    await renderWith([{ ...EXAMPLE, webApp: true, mobileApp: true }], [MEMO]);
+    await renderWith([{ ...EXAMPLE, webApp: true, mobileApp: true }], [RECIPES]);
     await tile("Example App Mobile");
-    expect(tileNames()).toEqual(["Memo", "Example App", "Example App Mobile"]);
+    expect(tileNames()).toEqual(["Recipes", "Example App", "Example App Mobile"]);
     const web = await tile("Example App");
     expect(within(web).getByText("Installed")).toBeTruthy();
     expect(within(web).getByText("v0.2.0")).toBeTruthy();
@@ -347,9 +347,9 @@ describe("an installed app whose folder no scanned folder holds", () => {
   });
 
   it("shows no tile for a surface the registry row does not have", async () => {
-    await renderWith([{ ...EXAMPLE, webApp: false, mobileApp: false }], [MEMO]);
-    await tile("Memo");
-    expect(tileNames()).toEqual(["Memo"]);
+    await renderWith([{ ...EXAMPLE, webApp: false, mobileApp: false }], [RECIPES]);
+    await tile("Recipes");
+    expect(tileNames()).toEqual(["Recipes"]);
   });
 
   it("names the tile by the app id when the row has no name", async () => {
@@ -425,9 +425,9 @@ describe("the surface each action asks for, and the dialog it opens", () => {
 describe("one run at a time", () => {
   it("disables every tile's actions while a run is in progress", async () => {
     const user = userEvent.setup();
-    await renderWith([{ appId: "memo", webApp: true, mobileApp: false }]);
+    await renderWith([{ appId: "recipes", webApp: true, mobileApp: false }]);
     await vi.waitFor(async () =>
-      expect(within(await tile("Memo")).getByText("Installed")).toBeTruthy(),
+      expect(within(await tile("Recipes")).getByText("Installed")).toBeTruthy(),
     );
     await user.click(
       await within(await tile("Photos")).findByRole("button", { name: "Install Photos in cloud" }),
@@ -726,7 +726,7 @@ describe("a cloud install the route refuses", () => {
 
   it("re-reads the app list, and keeps Retry, when another install is running", async () => {
     const refreshApps = await installRefused({
-      message: "Another cloud install is running (memo (web)). Try again once it ends.",
+      message: "Another cloud install is running (recipes (web)). Try again once it ends.",
       status: 409,
     });
     expect(refreshApps).toHaveBeenCalledTimes(1);

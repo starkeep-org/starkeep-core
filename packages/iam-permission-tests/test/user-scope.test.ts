@@ -153,11 +153,11 @@ describe("the app's own prefix", () => {
         "runtime-app",
         "user-a",
         "s3:GetObject",
-        `${BUCKET}/apps/memo/user-a/syncable/x`,
+        `${BUCKET}/apps/notes/user-a/syncable/x`,
       ),
     ).not.toBe("Allowed");
     expect(
-      await verdict("install-app-role", null, "s3:GetObject", `${BUCKET}/apps/memo/.keep`),
+      await verdict("install-app-role", null, "s3:GetObject", `${BUCKET}/apps/notes/.keep`),
     ).not.toBe("Allowed");
   });
 });

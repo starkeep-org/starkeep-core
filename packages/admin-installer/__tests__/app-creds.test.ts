@@ -74,7 +74,7 @@ describe("ensureAppCredsParameter", () => {
   it("mints a different secret on each create", async () => {
     ssm.on(PutParameterCommand).resolves({});
     await ensureAppCredsParameter(base);
-    await ensureAppCredsParameter({ ...base, appId: "memo" });
+    await ensureAppCredsParameter({ ...base, appId: "notes" });
     const [a, b] = putInputs().map(
       (i) => (JSON.parse(i.Value!) as { hmacSecret: string }).hmacSecret,
     );

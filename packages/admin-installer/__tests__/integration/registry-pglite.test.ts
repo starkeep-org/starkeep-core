@@ -413,11 +413,11 @@ describe("the registry's surfaces", () => {
   it("clears both step ledgers for one app and keeps another app's", async () => {
     await registry.recordStep("photos", "install", "install_compute_stack", "done");
     await registry.recordStep("photos", "uninstall", "uninstall_compute_stack", "done");
-    await registry.recordStep("memo", "install", "install_compute_stack", "done");
+    await registry.recordStep("notes", "install", "install_compute_stack", "done");
     await registry.clearSteps("photos");
     expect(await registry.getCompletedSteps("photos", "install")).toEqual(new Set());
     expect(await registry.getCompletedSteps("photos", "uninstall")).toEqual(new Set());
-    expect(await registry.getCompletedSteps("memo", "install")).toEqual(
+    expect(await registry.getCompletedSteps("notes", "install")).toEqual(
       new Set(["install_compute_stack"]),
     );
   });
@@ -481,11 +481,11 @@ describe("schema init on a registry that predates the surface columns", () => {
     await createOldRegistry(OLD_REGISTRY);
     await state.pg.exec(`
       INSERT INTO shared.app_registry (app_id, version) VALUES
-        ('photos', '1'), ('memo', '1'), ('photos-mobile-only', '1'),
+        ('photos', '1'), ('notes', '1'), ('photos-mobile-only', '1'),
         ('half-installed', '1'), ('starkeep-drive', '1');
       INSERT INTO shared.app_install_steps (app_id, operation, step, status) VALUES
         ('photos', 'install', 'install_compute_stack', 'done'),
-        ('memo', 'install', 'install_compute_stack', 'done'),
+        ('notes', 'install', 'install_compute_stack', 'done'),
         ('half-installed', 'install', 'install_compute_stack', 'failed'),
         ('starkeep-drive', 'uninstall', 'install_compute_stack', 'done'),
         ('starkeep-drive', 'install', 'register_app', 'done');
@@ -499,7 +499,7 @@ describe("schema init on a registry that predates the surface columns", () => {
     await initSchema();
     expect(await surfacesByApp()).toEqual({
       photos: { web_app: true, mobile_app: true },
-      memo: { web_app: true, mobile_app: false },
+      notes: { web_app: true, mobile_app: false },
       "photos-mobile-only": { web_app: false, mobile_app: true },
       // A failed stack is no web app, and neither is a step of another operation.
       "half-installed": { web_app: false, mobile_app: false },
@@ -524,8 +524,8 @@ describe("schema init on a registry that predates the surface columns", () => {
     await initSchema();
     const registry = createDsqlRegistry(connection);
     try {
-      await registry.registerApp(photos, "memo", ["mobile"]);
-      expect((await surfacesByApp())["memo"]).toEqual({ web_app: true, mobile_app: true });
+      await registry.registerApp(photos, "notes", ["mobile"]);
+      expect((await surfacesByApp())["notes"]).toEqual({ web_app: true, mobile_app: true });
     } finally {
       await registry.close();
     }

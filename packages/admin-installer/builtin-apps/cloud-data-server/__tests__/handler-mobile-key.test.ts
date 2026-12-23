@@ -350,7 +350,7 @@ describe("a signed request", () => {
 
   it("refuses every other app's channel", async () => {
     const { token, keyId, key } = await registered();
-    for (const appId of ["memo", "probe"]) {
+    for (const appId of ["notes", "probe"]) {
       const res = await handler(
         event({
           method: "POST",

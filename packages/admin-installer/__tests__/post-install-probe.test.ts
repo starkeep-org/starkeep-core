@@ -17,8 +17,8 @@ import {
 
 function manifest(publicPaths: string[] = ["/", "/sign-in"]): AppManifest {
   return appManifestSchema.parse({
-    id: "memo",
-    name: "Memo",
+    id: "notes",
+    name: "Notes",
     version: "0.1.0",
     tier: "official",
     infraRequirements: {
@@ -52,7 +52,7 @@ function fetchReturning(rules: [RegExp, number][]): typeof fetch {
 const HEALTHY: [RegExp, number][] = [
   [/\/(data|files|sync|app-data)\//, 401],
   [/\/sign-in\/?$/, 200],
-  [/\/apps\/memo\/?$/, 200],
+  [/\/apps\/notes\/?$/, 200],
 ];
 
 describe("a correctly gated install", () => {
@@ -73,10 +73,10 @@ describe("a correctly gated install", () => {
       fetchReturning(HEALTHY),
     );
     expect(report.dataPaths.map((r) => new URL(r.url).pathname).sort()).toEqual([
-      "/apps/memo/app-data/db/probe",
-      "/apps/memo/data/records",
-      "/apps/memo/files/probe",
-      "/apps/memo/sync/exchange",
+      "/apps/notes/app-data/db/probe",
+      "/apps/notes/data/records",
+      "/apps/notes/files/probe",
+      "/apps/notes/sync/exchange",
     ]);
   });
 
@@ -180,7 +180,7 @@ describe("declared public paths that do not answer", () => {
     );
     expect(report.exposed).toBe(false);
     expect(report.unreachablePublicPaths.map((r) => new URL(r.url).pathname)).toEqual([
-      "/apps/memo/sign-in",
+      "/apps/notes/sign-in",
     ]);
   });
 
@@ -195,7 +195,7 @@ describe("declared public paths that do not answer", () => {
       ]),
     );
     expect(report.unreachablePublicPaths.map((r) => new URL(r.url).pathname)).toEqual([
-      "/apps/memo/sign-in",
+      "/apps/notes/sign-in",
     ]);
     expect(formatProbeReport(report)).toContain("sign-in page does not answer");
   });
@@ -226,7 +226,7 @@ describe("declared public paths that do not answer", () => {
       "https://cdn.example.com",
       fetchReturning(HEALTHY),
     );
-    expect(report.publicPaths.map((r) => new URL(r.url).pathname)).toContain("/apps/memo/sign-in");
+    expect(report.publicPaths.map((r) => new URL(r.url).pathname)).toContain("/apps/notes/sign-in");
   });
 
   it("turn a wildcard declaration into a concrete path to ask about", async () => {
@@ -235,7 +235,7 @@ describe("declared public paths that do not answer", () => {
       "https://cdn.example.com",
       fetchReturning([[/./, 200]]),
     );
-    expect(report.publicPaths.map((r) => new URL(r.url).pathname)).toEqual(["/apps/memo/photo/x"]);
+    expect(report.publicPaths.map((r) => new URL(r.url).pathname)).toEqual(["/apps/notes/photo/x"]);
   });
 
   it("skips the prefixes CloudFront serves from S3, where a made-up file answers 403", async () => {
@@ -249,7 +249,7 @@ describe("declared public paths that do not answer", () => {
         [/./, 200],
       ]),
     );
-    expect(report.publicPaths.map((r) => new URL(r.url).pathname)).toEqual(["/apps/memo"]);
+    expect(report.publicPaths.map((r) => new URL(r.url).pathname)).toEqual(["/apps/notes"]);
     expect(report.unreachablePublicPaths).toEqual([]);
   });
 });
@@ -271,8 +271,8 @@ describe("the trailing-slash spelling of a declared public path", () => {
       fetchReturning([[/./, 200]]),
     );
     expect(report.trailingSlashPaths.map((r) => new URL(r.url).pathname)).toEqual([
-      "/apps/memo/",
-      "/apps/memo/sign-in/",
+      "/apps/notes/",
+      "/apps/notes/sign-in/",
     ]);
   });
 
@@ -284,15 +284,15 @@ describe("the trailing-slash spelling of a declared public path", () => {
       manifest(["/", "/sign-in"]),
       "https://cdn.example.com",
       fetchReturning([
-        [/\/apps\/memo\/$/, 403],
+        [/\/apps\/notes\/$/, 403],
         [/./, 200],
       ]),
     );
     expect(report.unreachablePublicPaths.map((r) => new URL(r.url).pathname)).toEqual([
-      "/apps/memo/",
+      "/apps/notes/",
     ]);
     expect(formatProbeReport(report)).toContain(
-      "/apps/memo/ -> 403  <- declared public but refused",
+      "/apps/notes/ -> 403  <- declared public but refused",
     );
   });
 
@@ -311,7 +311,7 @@ describe("the trailing-slash spelling of a declared public path", () => {
     );
     expect(report.unreachablePublicPaths).toEqual([]);
     const text = formatProbeReport(report);
-    expect(text).toContain("/apps/memo/sign-in/ -> 401  <- refused in this spelling only");
+    expect(text).toContain("/apps/notes/sign-in/ -> 401  <- refused in this spelling only");
     expect(text).toContain("answers without the trailing");
   });
 
@@ -338,7 +338,7 @@ describe("formatProbeReport", () => {
     );
     const text = formatProbeReport(report);
     expect(text).not.toContain("EXPOSED");
-    expect(text).toContain("/apps/memo/data/records -> 401");
+    expect(text).toContain("/apps/notes/data/records -> 401");
   });
 });
 
@@ -351,8 +351,8 @@ describe("the cold-start measurement", () => {
 
   function timedManifest(timeoutSeconds: number): AppManifest {
     return appManifestSchema.parse({
-      id: "memo",
-      name: "Memo",
+      id: "notes",
+      name: "Notes",
       version: "0.1.0",
       tier: "official",
       infraRequirements: {
@@ -382,7 +382,7 @@ describe("the cold-start measurement", () => {
     );
     expect(report.coldStart).toMatchObject({
       handlerName: "static",
-      url: "https://cdn.example.com/apps/memo",
+      url: "https://cdn.example.com/apps/notes",
       elapsedMs: 400,
       timeoutMs: 10_000,
       level: "ok",
@@ -401,9 +401,8 @@ describe("the cold-start measurement", () => {
     expect(formatProbeReport(report)).toContain("during INIT");
   });
 
-  it("marks the shape Memo shipped as a failure", async () => {
-    // 8.0 s against a 10 s timeout: the observed maximum on the day the lazy
-    // import shipped, and one slow container away from a 502.
+  it("fails at four fifths of the timeout", async () => {
+    // 8.0 s against a 10 s timeout is one slow container away from a 502.
     const report = await probeAnonymousSurface(
       timedManifest(10),
       "https://cdn.example.com",
@@ -426,8 +425,8 @@ describe("the cold-start measurement", () => {
 
   it("reports nothing for an app with no anonymous surface", async () => {
     const jwtOnly = appManifestSchema.parse({
-      id: "memo",
-      name: "Memo",
+      id: "notes",
+      name: "Notes",
       version: "0.1.0",
       tier: "official",
       infraRequirements: {

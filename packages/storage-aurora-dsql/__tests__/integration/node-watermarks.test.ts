@@ -46,14 +46,14 @@ import { dropAllUserSchemas } from "../pglite-reset.js";
 
 const A = "user-a";
 const B = "user-b";
-const MEMO = "memo";
+const NOTES = "notes";
 const DRIVE = "starkeep-drive";
-const APP_WATERMARKS = "app_data.memo___starkeep_node_watermarks";
+const APP_WATERMARKS = "app_data.notes___starkeep_node_watermarks";
 
 let pg: PGlite;
 /** Every statement any client sent, in order. */
 let statements: string[];
-let memoInstalled: boolean;
+let notesInstalled: boolean;
 
 /** A client under the broker's tripwires, as `ownerGuardedFactory` builds one. */
 function client(): DatabaseClient {
@@ -85,44 +85,44 @@ async function adapterFor(
   return adapter;
 }
 
-const memoNamespace = {
-  appId: MEMO,
-  tables: [{ name: "cards", pkColumns: ["id"] }],
+const notesNamespace = {
+  appId: NOTES,
+  tables: [{ name: "tasks", pkColumns: ["id"] }],
   filesEnabled: false,
-  tableNames: ["cards"],
+  tableNames: ["tasks"],
 };
 
 const namespaces: AppSyncableNamespaceStore = {
-  get: (appId) => (appId === MEMO && memoInstalled ? memoNamespace : null),
-  list: () => (memoInstalled ? [memoNamespace] : []),
+  get: (appId) => (appId === NOTES && notesInstalled ? notesNamespace : null),
+  list: () => (notesInstalled ? [notesNamespace] : []),
 } as never;
 
 function applierFor(userId: string): DsqlAppSyncableApplier {
   return new DsqlAppSyncableApplier(client(), namespaces, userId);
 }
 
-async function installMemo(): Promise<void> {
+async function installNotes(): Promise<void> {
   await pg.exec(`
     CREATE SCHEMA IF NOT EXISTS app_data;
-    CREATE TABLE app_data.memo__cards (
+    CREATE TABLE app_data.notes__tasks (
       user_id text NOT NULL,
       id text NOT NULL,
-      front text,
+      title text,
       updated_at text NOT NULL,
       node_id text NOT NULL,
       deleted_at text,
       PRIMARY KEY (user_id, id)
     );
   `);
-  await createAppNodeWatermarks(pg, "app_data.memo__");
-  memoInstalled = true;
+  await createAppNodeWatermarks(pg, "app_data.notes__");
+  notesInstalled = true;
 }
 
-async function uninstallMemo(): Promise<void> {
+async function uninstallNotes(): Promise<void> {
   await pg.exec(
-    `DROP TABLE IF EXISTS app_data.memo__cards, app_data.memo___starkeep_node_watermarks`,
+    `DROP TABLE IF EXISTS app_data.notes__tasks, app_data.notes___starkeep_node_watermarks`,
   );
-  memoInstalled = false;
+  notesInstalled = false;
 }
 
 // One PGlite per file; each test starts from dropAllUserSchemas + the DDL below.
@@ -149,7 +149,7 @@ beforeEach(async () => {
     );
   `);
   await createAppNodeWatermarks(pg, "app_data.starkeep_drive__");
-  await installMemo();
+  await installNotes();
 });
 
 /** A stamp by `nodeId` at wall time `wall`. */
@@ -190,25 +190,32 @@ async function entries(table: string, user = A): Promise<Record<string, string>>
   return Object.fromEntries(rows.map((r) => [`${r.k}/${r.node_id}`, r.updated_at]));
 }
 
-function cardEntry(
+function taskEntry(
   op: AppSyncableRowEntry["op"],
   id: string,
   hlc: HLCTimestamp,
-  front = "q",
+  title = "q",
 ): AppSyncableRowEntry {
   const stamp = serializeHLC(hlc);
   return op === "delete"
-    ? { timestamp: hlc, appId: MEMO, table: "cards", op, where: { id }, row: { updated_at: stamp } }
+    ? {
+        timestamp: hlc,
+        appId: NOTES,
+        table: "tasks",
+        op,
+        where: { id },
+        row: { updated_at: stamp },
+      }
     : op === "update"
       ? {
           timestamp: hlc,
-          appId: MEMO,
-          table: "cards",
+          appId: NOTES,
+          table: "tasks",
           op,
           where: { id },
-          row: { front, updated_at: stamp },
+          row: { title, updated_at: stamp },
         }
-      : { timestamp: hlc, appId: MEMO, table: "cards", op, row: { id, front, updated_at: stamp } };
+      : { timestamp: hlc, appId: NOTES, table: "tasks", op, row: { id, title, updated_at: stamp } };
 }
 
 const s = serializeHLC;
@@ -272,13 +279,13 @@ describe("every write path raises its entry", () => {
 
   it("app tables: apply with insert, update and delete", async () => {
     const applier = applierFor(A);
-    await applier.apply(cardEntry("insert", "c1", at("ins", 1)));
-    await applier.apply(cardEntry("update", "c1", at("upd", 2), "q2"));
-    await applier.apply(cardEntry("delete", "c1", at("del", 3)));
+    await applier.apply(taskEntry("insert", "c1", at("ins", 1)));
+    await applier.apply(taskEntry("update", "c1", at("upd", 2), "q2"));
+    await applier.apply(taskEntry("delete", "c1", at("del", 3)));
     expect(await entries(APP_WATERMARKS)).toEqual({
-      "cards/ins": s(at("ins", 1)),
-      "cards/upd": s(at("upd", 2)),
-      "cards/del": s(at("del", 3)),
+      "tasks/ins": s(at("ins", 1)),
+      "tasks/upd": s(at("upd", 2)),
+      "tasks/del": s(at("del", 3)),
     });
   });
 });
@@ -295,10 +302,10 @@ describe("what an entry records", () => {
 
   it("records nothing for an applier write that loses last-writer-wins", async () => {
     const applier = applierFor(A);
-    await applier.apply(cardEntry("insert", "c1", at("winner", 5)));
-    await applier.apply(cardEntry("insert", "c1", at("loser", 1)));
-    await applier.apply(cardEntry("update", "c1", at("loser-2", 2)));
-    expect(await entries(APP_WATERMARKS)).toEqual({ "cards/winner": s(at("winner", 5)) });
+    await applier.apply(taskEntry("insert", "c1", at("winner", 5)));
+    await applier.apply(taskEntry("insert", "c1", at("loser", 1)));
+    await applier.apply(taskEntry("update", "c1", at("loser-2", 2)));
+    expect(await entries(APP_WATERMARKS)).toEqual({ "tasks/winner": s(at("winner", 5)) });
   });
 
   it("takes its value from a row: a stamp no row carries, or another user's, records nothing", async () => {
@@ -330,9 +337,9 @@ describe("what an entry records", () => {
     const authors = ["n1", "n2", "n3"];
     const recs = [record(at("n1", 0)), record(at("n1", 0), "document/pdf")];
     const live = new Map<string, HLCTimestamp>(); // record id → stamp
-    const cards = new Map<string, string>(); // card id → stamp
+    const tasks = new Map<string, string>(); // task id → stamp
     const recordModel: Record<string, string> = {};
-    const cardModel: Record<string, string> = {};
+    const taskModel: Record<string, string> = {};
     const raiseModel = (model: Record<string, string>, key: string, stamp: string) => {
       if (!model[key] || stamp > model[key]) model[key] = stamp;
     };
@@ -352,18 +359,18 @@ describe("what an entry records", () => {
         if (live.has(r.id)) raiseModel(recordModel, `${r.type}/${hlc.nodeId}`, s(hlc));
       } else {
         const id = `c${rand(2)}`;
-        await applier.apply(cardEntry("insert", id, hlc));
+        await applier.apply(taskEntry("insert", id, hlc));
         // The applier's upsert lands only above the row it would replace.
-        const held = cards.get(id);
+        const held = tasks.get(id);
         if (held === undefined || s(hlc) > held) {
-          cards.set(id, s(hlc));
-          raiseModel(cardModel, `cards/${hlc.nodeId}`, s(hlc));
+          tasks.set(id, s(hlc));
+          raiseModel(taskModel, `tasks/${hlc.nodeId}`, s(hlc));
         }
       }
     }
 
     expect(await entries(RECORD_WATERMARKS_TABLE)).toEqual(recordModel);
-    expect(await entries(APP_WATERMARKS)).toEqual(cardModel);
+    expect(await entries(APP_WATERMARKS)).toEqual(taskModel);
     // And never below what the rows would say.
     const { rows } = await pg.query<{ node_id: string; m: string }>(
       `SELECT node_id, max(updated_at) AS m FROM common_data.records WHERE user_id = $1 GROUP BY node_id`,
@@ -414,9 +421,9 @@ describe("reads", () => {
 
   it("throw for an installed app without its watermark table, and answer {} for an uninstalled one", async () => {
     await pg.exec(`DROP TABLE ${APP_WATERMARKS}`);
-    await expect(applierFor(A).getNodeWatermarks(MEMO, "cards")).rejects.toThrow(/reinstall/);
-    await uninstallMemo();
-    expect(await applierFor(A).getNodeWatermarks(MEMO, "cards")).toEqual({});
+    await expect(applierFor(A).getNodeWatermarks(NOTES, "tasks")).rejects.toThrow(/reinstall/);
+    await uninstallNotes();
+    expect(await applierFor(A).getNodeWatermarks(NOTES, "tasks")).toEqual({});
   });
 
   it("read each table once until a write through the same instance", async () => {
@@ -437,14 +444,14 @@ describe("reads", () => {
     const applier = applierFor(A);
     const appReads = () =>
       statements.filter((t) =>
-        /^select .* from "app_data"\."memo___starkeep_node_watermarks"/.test(t),
+        /^select .* from "app_data"\."notes___starkeep_node_watermarks"/.test(t),
       ).length;
     const appBefore = appReads();
-    await applier.getNodeWatermarks(MEMO, "cards");
-    await applier.scanSince(MEMO, "cards", {}, 10);
+    await applier.getNodeWatermarks(NOTES, "tasks");
+    await applier.scanSince(NOTES, "tasks", {}, 10);
     expect(appReads() - appBefore).toBe(1);
-    await applier.apply(cardEntry("insert", "c1", at("card", 3)));
-    expect(await applier.getNodeWatermarks(MEMO, "cards")).toEqual({ card: at("card", 3) });
+    await applier.apply(taskEntry("insert", "c1", at("task", 3)));
+    expect(await applier.getNodeWatermarks(NOTES, "tasks")).toEqual({ task: at("task", 3) });
     expect(appReads() - appBefore).toBe(2);
   });
 });
@@ -495,19 +502,19 @@ describe("the guard", () => {
       qb.deleteFrom(APP_WATERMARKS).compile(),
       // The canonical raise for one table, pointed at another's entries.
       {
-        ...buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]),
-        sql: buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]).sql.replace(
-          '"app_data"."memo__cards"',
-          '"app_data"."memo___starkeep_byte_coverage"',
+        ...buildWatermarkRaise(qb, appSource(NOTES, "tasks"), "n", [stamp]),
+        sql: buildWatermarkRaise(qb, appSource(NOTES, "tasks"), "n", [stamp]).sql.replace(
+          '"app_data"."notes__tasks"',
+          '"app_data"."notes___starkeep_byte_coverage"',
         ),
       },
       // One app's entries raised from another app's rows. The two IDs have one
       // length, so the rest of the table's name is what the entry would name.
       {
-        ...buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]),
-        sql: buildWatermarkRaise(qb, appSource(MEMO, "cards"), "n", [stamp]).sql.replaceAll(
-          '"app_data"."memo__cards"',
-          '"app_data"."demo__cards"',
+        ...buildWatermarkRaise(qb, appSource(NOTES, "tasks"), "n", [stamp]),
+        sql: buildWatermarkRaise(qb, appSource(NOTES, "tasks"), "n", [stamp]).sql.replaceAll(
+          '"app_data"."notes__tasks"',
+          '"app_data"."demo__tasks"',
         ),
       },
     ];
@@ -553,7 +560,7 @@ describe("sync exchanges over the entries", () => {
     return { response: await transport.exchange(request), store };
   }
 
-  async function memoExchange(request: SyncExchangeRequest) {
+  async function notesExchange(request: SyncExchangeRequest) {
     const transport = createInProcessSyncTransport({
       databaseAdapter: await adapterFor(A),
       clock: createHLCClock({ nodeId: "cloud-1" }),
@@ -606,39 +613,39 @@ describe("sync exchanges over the entries", () => {
   });
 
   it("reads a per-app channel's watermarks in one statement on an idle tick", async () => {
-    await memoExchange({
+    await notesExchange({
       watermarks: {},
-      appSyncableRows: [cardEntry("insert", "c1", at("desk", 1))],
+      appSyncableRows: [taskEntry("insert", "c1", at("desk", 1))],
     });
     const statementsBefore = statements.length;
-    const response = await memoExchange({ watermarks: { desk: at("desk", 1) } });
+    const response = await notesExchange({ watermarks: { desk: at("desk", 1) } });
     expect(response.responderWatermarks).toEqual({ desk: at("desk", 1) });
     const idle = statements.slice(statementsBefore);
     expect(idle.filter((t) => /_starkeep_node_watermarks/.test(t))).toHaveLength(1);
   });
 
   it("empties coverage on an uninstall and reinstall without keep-data, and the next round ships again", async () => {
-    await memoExchange({
+    await notesExchange({
       watermarks: {},
-      appSyncableRows: [cardEntry("insert", "c1", at("desk", 1))],
+      appSyncableRows: [taskEntry("insert", "c1", at("desk", 1))],
     });
-    await uninstallMemo();
-    await installMemo();
+    await uninstallNotes();
+    await installNotes();
 
-    const wiped = await memoExchange({ watermarks: { desk: at("desk", 1) } });
+    const wiped = await notesExchange({ watermarks: { desk: at("desk", 1) } });
     expect(wiped.responderWatermarks).toEqual({});
     expect(wiped.coverageComplete).not.toBe(false);
 
-    const reshipped = await memoExchange({
+    const reshipped = await notesExchange({
       watermarks: {},
-      appSyncableRows: [cardEntry("insert", "c1", at("desk", 1))],
+      appSyncableRows: [taskEntry("insert", "c1", at("desk", 1))],
     });
     expect(reshipped.responderWatermarks).toEqual({ desk: at("desk", 1) });
   });
 
   it("reports incomplete coverage while an installed app lacks its watermark table", async () => {
     await pg.exec(`DROP TABLE ${APP_WATERMARKS}`);
-    const response = await memoExchange({ watermarks: { desk: at("desk", 1) } });
+    const response = await notesExchange({ watermarks: { desk: at("desk", 1) } });
     expect(response.coverageComplete).toBe(false);
   });
 });
