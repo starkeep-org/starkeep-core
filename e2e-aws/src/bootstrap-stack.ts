@@ -78,7 +78,7 @@ function outputsFromStack(stack: Stack, stackName: string): BootstrapOutputs {
 export interface EnsureBootstrapStackResult {
   outputs: BootstrapOutputs;
   created: boolean;
-  /** The stack's `EmailCanChange` value: "yes" on a cloud that was created with it. */
+  /** The stack's `EmailCanChange` value; undefined on a stack from before the parameter. */
   emailCanChange?: string | undefined;
 }
 

@@ -1167,11 +1167,11 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       });
 
       it("the sign-in pool matches the stack's email setting, and no client lets people change their own email address", async () => {
-        // A new cloud holds "yes", and a cloud from before the setting holds
-        // "no". A stack that says one while its pool does the other fails its
-        // next update.
+        // Only a cloud that was created with the setting holds "yes". A cloud
+        // from before it holds "no", or no value until an update changes a
+        // resource. A stack whose value differs from its pool fails its next
+        // update.
         const pool = await readSignInPool(outputs.userPoolId);
-        expect(["yes", "no"]).toContain(emailCanChange);
         expect(pool.emailCanChange).toBe(emailCanChange === "yes");
         // The bootstrap's two clients and the install's three.
         expect(Object.keys(pool.clientScopes).length).toBeGreaterThanOrEqual(5);
