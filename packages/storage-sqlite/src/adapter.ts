@@ -60,6 +60,12 @@ import {
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
   type SincePage,
+  buildChangeMarks,
+  buildChangeScan,
+  collectChanges,
+  type ChangeMarks,
+  type ChangeScope,
+  type ChangesPage,
   buildLabelRetraction,
   buildLabelValueReplacementTombstone,
   buildLabelSnapshotUpsert,
@@ -85,6 +91,7 @@ import {
   buildSelectQuery,
   buildTypeCountsQuery,
   compiler as qb,
+  RECORD_DIALECT,
 } from "./query-builder.js";
 import {
   migrateLocalStore,
@@ -168,6 +175,13 @@ function rowToAvailability(row: AvailabilityRow): StoredAvailability {
     restoredUntilMs: row.restored_until_ms,
     observedAtMs: row.observed_at_ms,
   };
+}
+
+/** The rows of a grouped `MAX(updated_at)` read, by writer. */
+function marksFromRows(
+  rows: ReadonlyArray<{ node_id: string; max_updated_at: string }>,
+): Record<string, HLCTimestamp> {
+  return Object.fromEntries(rows.map((r) => [r.node_id, deserializeHLC(r.max_updated_at)]));
 }
 
 const LABELS: LabelDialect = {
@@ -332,12 +346,7 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
   async getNodeWatermarks(): Promise<Record<string, HLCTimestamp>> {
     // Index-only on (node_id, updated_at). See `buildNodeWatermarks`.
     const watermarksQuery = buildNodeWatermarks(qb, RECORDS);
-    const rows = this.allRows<{ node_id: string; max_updated_at: string }>(watermarksQuery.sql);
-    const out: Record<string, HLCTimestamp> = {};
-    for (const row of rows) {
-      out[row.node_id] = deserializeHLC(row.max_updated_at);
-    }
-    return out;
+    return marksFromRows(this.allRows(watermarksQuery.sql));
   }
 
   async querySince(
@@ -355,6 +364,25 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
       (row) => deserializeHLC(row["updated_at"] as string),
     );
     return { rows: rows.map(rowToRecord), hasMore, truncated };
+  }
+
+  async queryChanges(
+    since: ChangeMarks | null,
+    limit: number,
+    scope: ChangeScope,
+  ): Promise<ChangesPage> {
+    return collectChanges(
+      since,
+      limit,
+      async () => {
+        const compiled = buildChangeMarks(qb, RECORDS, scope.types);
+        return marksFromRows(this.allRows(compiled.sql, ...compiled.parameters));
+      },
+      async (scan, remaining) => {
+        const compiled = buildChangeScan(qb, RECORD_DIALECT, scan, scope, remaining);
+        return this.allRows<SqliteRow>(compiled.sql, ...compiled.parameters).map(rowToRecord);
+      },
+    );
   }
 
   async queryLabelsSince(

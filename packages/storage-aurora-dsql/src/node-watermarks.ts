@@ -191,19 +191,21 @@ export function buildWatermarkRaises(
 
 /**
  * One user's per-author coverage of `common_data.records` or
- * `common_data.record_labels`. One statement; a type-scoped compiler narrows it to
- * the scope's types. Reads one row per type and author.
+ * `common_data.record_labels`. One statement; `types` narrows it to those types,
+ * and so does a type-scoped compiler. Reads one row per type and author.
  */
 export async function readCommonDataWatermarks(
   client: DatabaseClient,
   qb: PostgresCompiler,
   source: typeof RECORDS_SOURCE | typeof LABELS_SOURCE,
+  types: readonly string[] | null = null,
 ): Promise<Record<string, HLCTimestamp>> {
-  const q = qb
-    .selectFrom(layout(source).entries)
-    .select(({ fn }) => ["node_id", fn.max<string>("updated_at").as("max_updated_at")])
-    .groupBy("node_id")
-    .compile();
+  const { entries, keyColumn } = layout(source);
+  let query = qb
+    .selectFrom(entries)
+    .select(({ fn }) => ["node_id", fn.max<string>("updated_at").as("max_updated_at")]);
+  if (types !== null) query = query.where(keyColumn, "in", [...types]);
+  const q = query.groupBy("node_id").compile();
   const { rows } = await client.query(q.sql, [...q.parameters]);
   const out: Record<string, HLCTimestamp> = {};
   for (const row of rows)

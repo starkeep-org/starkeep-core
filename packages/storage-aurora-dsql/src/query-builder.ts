@@ -37,7 +37,7 @@ export const compiler = new Kysely<DB>({
  * one query, which is how both ended up compiling a pagination cursor that did
  * not match the ordering beside it.
  */
-const DIALECT: RecordDialect = {
+export const RECORD_DIALECT: RecordDialect = {
   records: CLOUD_TABLES.records,
   labels: CLOUD_TABLES.recordLabels,
   metadataTable: pgMetadataTableName,
@@ -73,7 +73,7 @@ export function buildPostgresQuery(
   query: Query,
   qb: PostgresCompiler = compiler,
 ): BuiltPostgresQuery {
-  const compiled = buildRecordSelect(qb, DIALECT, query);
+  const compiled = buildRecordSelect(qb, RECORD_DIALECT, query);
   return { text: compiled.sql, values: [...compiled.parameters] };
 }
 
@@ -81,7 +81,7 @@ export function buildPostgresCountQuery(
   query: Query,
   qb: PostgresCompiler = compiler,
 ): BuiltPostgresQuery {
-  const compiled = buildRecordCount(qb, DIALECT, query);
+  const compiled = buildRecordCount(qb, RECORD_DIALECT, query);
   return { text: compiled.sql, values: [...compiled.parameters] };
 }
 
@@ -89,6 +89,6 @@ export function buildPostgresTypeCountsQuery(
   query: Query,
   qb: PostgresCompiler = compiler,
 ): BuiltPostgresQuery {
-  const compiled = buildRecordTypeCounts(qb, DIALECT, query);
+  const compiled = buildRecordTypeCounts(qb, RECORD_DIALECT, query);
   return { text: compiled.sql, values: [...compiled.parameters] };
 }

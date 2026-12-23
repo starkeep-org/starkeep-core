@@ -35,7 +35,7 @@ export const compiler = new Kysely<DB>({
  * `record-queries.ts`, for the reason stated there: this file and its DSQL twin
  * held two copies of one query and drifted in the ways that mattered.
  */
-const DIALECT: RecordDialect = {
+export const RECORD_DIALECT: RecordDialect = {
   records: LOCAL_TABLES.records,
   labels: LOCAL_TABLES.recordLabels,
   metadataTable: sqliteMetadataTableName,
@@ -47,16 +47,16 @@ export interface BuiltQuery {
 }
 
 export function buildSelectQuery(query: Query): BuiltQuery {
-  const compiled = buildRecordSelect(compiler, DIALECT, query);
+  const compiled = buildRecordSelect(compiler, RECORD_DIALECT, query);
   return { sql: compiled.sql, params: [...compiled.parameters] };
 }
 
 export function buildCountQuery(query: Query): BuiltQuery {
-  const compiled = buildRecordCount(compiler, DIALECT, query);
+  const compiled = buildRecordCount(compiler, RECORD_DIALECT, query);
   return { sql: compiled.sql, params: [...compiled.parameters] };
 }
 
 export function buildTypeCountsQuery(query: Query): BuiltQuery {
-  const compiled = buildRecordTypeCounts(compiler, DIALECT, query);
+  const compiled = buildRecordTypeCounts(compiler, RECORD_DIALECT, query);
   return { sql: compiled.sql, params: [...compiled.parameters] };
 }

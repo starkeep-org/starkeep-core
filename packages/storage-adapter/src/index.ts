@@ -183,6 +183,16 @@ export {
 } from "./database/since-queries.js";
 
 export {
+  buildChangeMarks,
+  buildChangeScan,
+  changeScopeClauses,
+  collectChanges,
+  type ChangeMarks,
+  type ChangeScope,
+  type ChangesPage,
+} from "./database/change-queries.js";
+
+export {
   buildRowProbe,
   classifySkippedWrite,
   keyedWhereFor,

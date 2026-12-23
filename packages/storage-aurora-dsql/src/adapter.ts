@@ -69,6 +69,11 @@ import {
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
   type SincePage,
+  buildChangeScan,
+  collectChanges,
+  type ChangeMarks,
+  type ChangeScope,
+  type ChangesPage,
   buildTombstoneLabelsForRecord,
   buildRestoreLabelsForRecord,
   groupLabelsByRecordId,
@@ -100,6 +105,7 @@ import {
   ownerScopedCompiler,
   typeScopedCompiler,
   type PostgresCompiler,
+  RECORD_DIALECT,
 } from "./query-builder.js";
 import { withOccRetry, isRetryableDsqlConflict } from "./occ-retry.js";
 import { fromPgRows, pgConvertersFor, withAggregateOutputs } from "./pg-timestamps.js";
@@ -383,6 +389,28 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
       );
       return { rows: rows.map(rowToRecord), hasMore, truncated };
     });
+  }
+
+  // The marks come from the watermark table, so a question with no change to
+  // report reads one row per type and writer, and no record.
+  async queryChanges(
+    since: ChangeMarks | null,
+    limit: number,
+    scope: ChangeScope,
+  ): Promise<ChangesPage> {
+    return withOccRetry("queryChanges", () =>
+      collectChanges(
+        since,
+        limit,
+        () => readCommonDataWatermarks(this.getClient(), this.qb, RECORDS_SOURCE, scope.types),
+        async (scan, remaining) => {
+          const { rows } = await this.run(
+            buildChangeScan(this.qb, RECORD_DIALECT, scan, scope, remaining),
+          );
+          return (rows as unknown as PostgresRow[]).map(rowToRecord);
+        },
+      ),
+    );
   }
 
   async queryLabelsSince(
