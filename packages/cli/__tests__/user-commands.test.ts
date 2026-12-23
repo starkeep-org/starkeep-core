@@ -270,6 +270,12 @@ describe("starkeep user", () => {
     );
   });
 
+  it("names every group that the account still lacks after a failed group step", async () => {
+    cognito.on(AdminAddUserToGroupCommand).rejects(new Error("Rate exceeded"));
+    const { err } = await run("user", "add", "lee@example.com", "--admin", "--data");
+    expect(err).toContain("`starkeep user grant lee@example.com --admin --data`");
+  });
+
   it("[ACCESS-276] sets and reads an account's apps", async () => {
     const read = async (email: string) => (await run("user", "apps", email)).out;
     expect(await read("admin@example.com")).toBe("all\n");

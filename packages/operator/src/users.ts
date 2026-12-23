@@ -87,16 +87,17 @@ export interface UserView extends Account {
 
 /**
  * The account exists, but a group step after its creation failed, so it
- * lacks a group the caller asked for.
+ * lacks this group and each group after it.
  */
 export class GroupStepFailed extends Error {
   constructor(
     readonly email: string,
-    readonly group: Group,
+    /** The groups that the account still lacks, the one that failed first. */
+    readonly missing: readonly Group[],
     cause: unknown,
   ) {
     super(
-      `Created ${email}, but could not add it to the ${group} group: ${cause instanceof Error ? cause.message : String(cause)}`,
+      `Created ${email}, but could not add it to the ${missing[0]} group: ${cause instanceof Error ? cause.message : String(cause)}`,
     );
     this.name = "GroupStepFailed";
   }
@@ -391,7 +392,7 @@ export async function createUser(
     }
   }
   const username = created.User?.Username ?? email;
-  for (const group of groups) {
+  for (const [done, group] of groups.entries()) {
     try {
       await pool.client.send(
         new AdminAddUserToGroupCommand({
@@ -401,7 +402,7 @@ export async function createUser(
         }),
       );
     } catch (err) {
-      throw new GroupStepFailed(email, group, err);
+      throw new GroupStepFailed(email, groups.slice(done), err);
     }
   }
 }

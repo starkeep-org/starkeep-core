@@ -54,6 +54,10 @@ async function pool(io: Io): Promise<UserPool> {
   );
 }
 
+/** The flags that name the groups, each after a space. */
+const groupFlags = (groups: readonly Group[]) =>
+  groups.map((g) => (g === ADMINS_GROUP ? " --admin" : " --data")).join("");
+
 /**
  * Run `act`, turning a refusal or an unknown account into exit 1 and bad
  * input into exit 2.
@@ -65,15 +69,14 @@ async function acting<T>(act: () => Promise<T>): Promise<T> {
     if (err instanceof UserRefusal) throw new CliError(err.message, 1, "REFUSED");
     if (err instanceof UserNotFound) throw new CliError(err.message, 1, "NOT_FOUND");
     if (err instanceof GroupStepFailed) {
-      const flagName = err.group === ADMINS_GROUP ? "--admin" : "--data";
       throw new CliError(
-        `${err.message}\nThe account exists. Add the group with \`starkeep user grant ${err.email} ${flagName}\`.`,
+        `${err.message}\nThe account exists. Add the group with \`starkeep user grant ${err.email}${groupFlags(err.missing)}\`.`,
         1,
         "PARTIAL",
       );
     }
     if (err instanceof AppsStepFailed) {
-      const flags = err.groups.map((g) => (g === ADMINS_GROUP ? " --admin" : " --data")).join("");
+      const flags = groupFlags(err.groups);
       throw new CliError(
         `${err.message}\nFinish the account with these commands:\n` +
           `  starkeep user apps ${err.email} --only ${err.apps.join(",")}` +
