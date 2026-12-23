@@ -755,6 +755,23 @@ describe("the admin email on step 1", () => {
     expect(generatedFor.at(-1)).toMatchObject({ stackPrefix: "sktest", emailCanChange: false });
   });
 
+  it("lets addresses change in a new cloud in another region, and not when the region returns", async () => {
+    const user = userEvent.setup();
+    await renderAtDeployStep();
+    await user.click(screen.getByRole("button", { name: "Bootstrap stack" }));
+    const download = screen.getByRole("button", { name: "Download bootstrap template" });
+
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /us-west-2/ }));
+    await user.click(download);
+    expect(generatedFor.at(-1)).toMatchObject({ stackPrefix: "sktest", emailCanChange: true });
+
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /us-east-2/ }));
+    await user.click(download);
+    expect(generatedFor.at(-1)).toMatchObject({ stackPrefix: "sktest", emailCanChange: false });
+  });
+
   it("keeps the version that the config records for an existing stack", async () => {
     statefulConfig({ ...DEPLOYED_CONFIG, bootstrapVersion: "2" });
     const user = userEvent.setup();
