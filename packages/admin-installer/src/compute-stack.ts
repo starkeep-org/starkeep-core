@@ -453,11 +453,11 @@ export async function pulumiDestroyInline(opts: {
     }),
   ]);
 
+  let begun = false;
   // Each part is safe to repeat: a part that is done finds nothing left to do.
   await retryOnPulumiRefusal(`pulumi destroy ${opts.stackName}`, async () => {
-    let stack: pulumi.Stack;
     try {
-      stack = await pulumi.LocalWorkspace.selectStack(
+      const stack = await pulumi.LocalWorkspace.selectStack(
         {
           stackName: opts.stackName,
           projectName: opts.projectName,
@@ -476,20 +476,25 @@ export async function pulumiDestroyInline(opts: {
           },
         },
       );
+      // Pulumi locks the state while it works. A run that S3 refused midway
+      // could not delete its lock, and Pulumi then refuses every later run.
+      if (begun) await stack.cancel();
+      begun = true;
+      await stack.destroy({ onOutput: console.log });
+      await stack.workspace.removeStack(opts.stackName);
     } catch (err) {
       // Already torn down, or never created. Every other error, such as S3
       // refusing the state, leaves open whether the stack exists (STA-484).
       if (err instanceof pulumi.StackNotFoundError) return;
       throw new Error(
-        `Pulumi could not open the stack ${opts.stackName}, so nothing of it was removed. ` +
+        (begun
+          ? `Pulumi could not finish removing the stack ${opts.stackName}. `
+          : `Pulumi could not open the stack ${opts.stackName}, so nothing of it was removed. `) +
           `Run the uninstall again to finish it. Pulumi's error: ` +
           (err instanceof Error ? err.message : String(err)),
         { cause: err },
       );
     }
-
-    await stack.destroy({ onOutput: console.log });
-    await stack.workspace.removeStack(opts.stackName);
   });
 }
 
