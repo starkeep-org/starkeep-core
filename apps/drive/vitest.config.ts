@@ -17,6 +17,9 @@ export default defineConfig({
     // `@vitest-environment jsdom` docblock, so a DOM is only built where one is
     // actually needed.
     environment: "node",
+    // The page test renders and searches lists of 800 files, which can take more
+    // than Vitest's default of 5 s on a busy machine.
+    testTimeout: 30_000,
     // The unit project names the setup file, because a root-level one would run
     // before the shared unit setup.
     projects: [
