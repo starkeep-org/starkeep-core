@@ -6,7 +6,7 @@
 export const SIGNED_OUT_MESSAGE =
   "You signed out everywhere, or your account was disabled. Turn the job on again to resume it.";
 
-/** For a job that an earlier version of the cloud stopped. No version stops one with it any more. */
+/** For the stored row of a job that an older cloud stopped. This cloud stops no job with it. */
 export const NO_LIBRARY_MESSAGE =
   "Your account has no common data on this cloud, so the job cannot reach your data.";
 

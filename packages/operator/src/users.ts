@@ -446,17 +446,16 @@ export async function setGroup(
  * Sign an account out of every device, without disabling it.
  *
  * Revokes every refresh token the account holds, so each of its devices stops
- * syncing once its 15-minute ID token expires and asks for a new sign-in. A
- * lost phone is cut off this way: per-user, because the pool tracks no single
- * device's session. The account's browser keys are deleted too, so its
- * browsers' offline copies stop syncing at once.
+ * syncing once its ID token expires and asks for a new sign-in. The ID token
+ * lasts 15 minutes on a computer or a phone, and an hour in a browser. A lost
+ * phone is cut off this way: per-user, because the pool tracks no single
+ * device's session. The account's browser keys are deleted too.
  */
 export async function signOutEverywhere(pool: UserPool, username: string): Promise<void> {
   await pool.client.send(
     new AdminUserGlobalSignOutCommand({ UserPoolId: pool.poolId, Username: username }),
   );
-  // A browser's offline copy stops with its keys, at once rather than at its
-  // ID token's expiry.
+  // An open offline copy registers its key again until its ID token expires.
   await pool.forgetBrowserKeys?.(username);
 }
 
@@ -464,7 +463,7 @@ export async function signOutEverywhere(pool: UserPool, username: string): Promi
  * Disable an account, or enable it again.
  *
  * Disabling also signs the user out everywhere, which revokes their refresh
- * tokens, so their devices stop syncing once their 15-minute ID tokens expire.
+ * tokens, so their devices stop syncing once their ID tokens expire.
  * Enabling restores sign-in only; each device asks for a new sign-in.
  */
 export async function setEnabled(
