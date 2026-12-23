@@ -339,10 +339,9 @@ function consentPage(
 }
 
 /**
- * The callback's OAuth kind, after the sign-in and the groups check. Checks
- * the request again, because the app may have gone and the client's
- * document may have changed during the sign-in, then stores the request and
- * shows the consent page.
+ * The callback's OAuth kind, after the sign-in. Checks the request again,
+ * because the app may have gone and the client's document may have changed
+ * during the sign-in, then stores the request and shows the consent page.
  */
 export async function oauthCallback(
   req: ConnectRequest,
@@ -473,9 +472,9 @@ export async function approveAuthorization(
     return message(deps, 400, "Pick an access level and an expiry.");
   }
   const admission = await deps.admit(
-    // The callback checked common data when it stored this request, and the
-    // first request with the client's token checks it again.
-    { personId: row.user_id, commonData: "unchecked", asks: "common-data", app: row.app_id },
+    // The stored request names no groups. The callback read them when it stored
+    // the request, and the first request with the client's token reads them again.
+    { personId: row.user_id, commonData: "unchecked", asks: "app", app: row.app_id },
     { confirmRefusal: true },
   );
   if (!admission.ok) {

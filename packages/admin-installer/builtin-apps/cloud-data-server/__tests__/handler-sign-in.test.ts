@@ -375,6 +375,44 @@ describe("an account that may not use the app", () => {
     expect(revoked()).toEqual([["refresh-1", TEST_CLIENT_ID]]);
   });
 
+  describe("without common data", () => {
+    /** Sign in with a token of these groups. */
+    const signInWith = async (groups: string[]) => {
+      const idToken = await mintTestUserToken({ "cognito:groups": groups });
+      tokenAnswer = () =>
+        Response.json({ id_token: idToken, refresh_token: "refresh-1", expires_in: 900 });
+      const { cookie, state } = await started();
+      return await get("/auth/callback", { code: "c", state }, cookie);
+    };
+
+    it.each([
+      ["an admin", ["starkeep-admins"], () => onlyApps("planner")],
+      ["an admin whom nobody limited", ["starkeep-admins"], () => []],
+      ["a person whom nobody limited", [], () => []],
+    ])(
+      "is refused for an app that nobody chose: %s (ACCESS-004, ACCESS-007)",
+      async (_, g, rows) => {
+        accountApps = rows;
+        const res = await signInWith(g);
+        expect(res.statusCode).toBe(403);
+        expect(res.body).toContain("<p>This account cannot use Photos on this cloud.</p>");
+        expect(res.cookies!.map((c) => c.split("=")[0])).toEqual(["sk_sign_in"]);
+        expect(revoked()).toEqual([["refresh-1", TEST_CLIENT_ID]]);
+      },
+    );
+
+    it.each([[["starkeep-admins"]], [[]]])(
+      "signs in to a chosen app, with the groups %j (ACCESS-004, ACCESS-521)",
+      async (g) => {
+        accountApps = () => onlyApps("photos");
+        const res = await signInWith(g);
+        expect(res.statusCode, res.body).toBe(302);
+        expect(res.headers.Location).toBe("/apps/photos/");
+        expect(revoked()).toEqual([]);
+      },
+    );
+  });
+
   it("gets the refusal when it may use no app at all", async () => {
     accountApps = () => onlyApps();
     const { cookie, state } = await started();

@@ -182,7 +182,7 @@ export async function admitSignIn(
   const admission = await deps.admit({
     personId: tokens.userId,
     commonData: holdsCommonData(tokens.groups),
-    asks: "common-data",
+    asks: "app",
     app: appId,
   });
   if (admission.ok) return admission;

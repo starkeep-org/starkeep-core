@@ -978,17 +978,16 @@ const openLink = (leaf: string) => () => {
   return send({ method: "GET", path: `/public-shares/${linkToken()}/${leaf}` });
 };
 
-const PAGE_NO_COMMON_DATA: PageAnswer = { status: 403, holds: `${NO_COMMON_DATA}.` };
 const PAGE_NOT_ALLOWED: PageAnswer = { status: 403, holds: NOT_ALLOWED };
 const PAGE_UNREADABLE: PageAnswer = { status: 503, holds: "check this account&#39;s apps" };
 
 /** The callback's answers for a page that names an app. */
 const consentAnswers = (done: string): Record<AccountName, PageAnswer> => ({
   member: { status: 200, holds: done },
-  "without common data": { ...PAGE_NO_COMMON_DATA, lacks: "<textarea" },
-  "without common data, with the app": { ...PAGE_NO_COMMON_DATA, lacks: "<textarea" },
+  "without common data": { ...PAGE_NOT_ALLOWED, lacks: "<textarea" },
+  "without common data, with the app": { status: 200, holds: done },
   "without the app": PAGE_NOT_ALLOWED,
-  "without common data and the app": { ...PAGE_NO_COMMON_DATA, lacks: "Planner" },
+  "without common data and the app": PAGE_NOT_ALLOWED,
   "with an unreadable list": PAGE_UNREADABLE,
 });
 
@@ -1051,7 +1050,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
       }),
     answers: {
       member: SIGNED_IN,
-      "without common data": SIGNED_IN,
+      "without common data": PAGE_NOT_ALLOWED,
       "without common data, with the app": SIGNED_IN,
       "without the app": PAGE_NOT_ALLOWED,
       "without common data and the app": PAGE_NOT_ALLOWED,
@@ -1067,7 +1066,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     },
     proof: [/from "platform"\."app_registry"/],
     answers: consentAnswers("Token created"),
-    goesOn: ["member"],
+    goesOn: ["member", "without common data, with the app"],
   },
   "GET /connect/callback, for a job": {
     conditions: CONNECT,
@@ -1084,18 +1083,18 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     },
     proof: [/from "platform"\."app_registry"/],
     answers: consentAnswers("Background job on"),
-    goesOn: ["member"],
+    goesOn: ["member", "without common data, with the app"],
   },
-  // The list names no app, so only common data counts.
+  // The page names no app and shows no data, so it opens for every account.
   "GET /connect/callback, for the connections page": {
     conditions: CONNECT,
     send: () => connectCallback({ kind: "list" }),
     answers: {
       member: { status: 302 },
-      "without common data": PAGE_NO_COMMON_DATA,
-      "without common data, with the app": PAGE_NO_COMMON_DATA,
+      "without common data": { status: 302 },
+      "without common data, with the app": { status: 302 },
       "without the app": { status: 302 },
-      "without common data and the app": PAGE_NO_COMMON_DATA,
+      "without common data and the app": { status: 302 },
       "with an unreadable list": { status: 302 },
     },
     goesOn: [],
@@ -1190,23 +1189,13 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     proof: [/^select .* from "delegation"\."(refresh_tokens|grants)"/],
     answers: {
       member: { status: 200, holds: "access_token" },
-      "without common data": {
-        status: 400,
-        holds: "This account may no longer use its data here",
-        lacks: "access_token",
-      },
-      "without common data, with the app": {
-        status: 400,
-        holds: "This account may no longer use its data here",
-      },
+      "without common data": { status: 400, holds: NOT_ALLOWED, lacks: "access_token" },
+      "without common data, with the app": { status: 200, holds: "access_token" },
       "without the app": { status: 400, holds: NOT_ALLOWED },
-      "without common data and the app": {
-        status: 400,
-        holds: "This account may no longer use its data here",
-      },
+      "without common data and the app": { status: 400, holds: NOT_ALLOWED },
       "with an unreadable list": { status: 503, holds: "temporarily_unavailable" },
     },
-    goesOn: ["member"],
+    goesOn: ["member", "without common data, with the app"],
   },
   // The page lists every token, also of an app that the account lost.
   "GET /connections": {
@@ -1224,15 +1213,15 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     },
     answers: {
       member: { status: 200, holds: "<td>Active</td>" },
-      "without common data": { status: 302 },
-      "without common data, with the app": { status: 302 },
+      "without common data": { status: 200, holds: "<td>No access</td>" },
+      "without common data, with the app": { status: 200, holds: "<td>Active</td>" },
       "without the app": { status: 200, holds: "<td>No access</td>" },
-      "without common data and the app": { status: 302 },
+      "without common data and the app": { status: 200, holds: "<td>No access</td>" },
       "with an unreadable list": { status: 200, holds: "<td>Active</td>" },
     },
-    goesOn: ["member", "without the app", "with an unreadable list"],
+    goesOn: ACCOUNT_NAMES,
   },
-  // Ending an access asks for common data alone, as the page does.
+  // Everybody may end an access, as everybody may open the page.
   "POST /connections/<id>/revoke": {
     conditions: CONNECT,
     send: async () => {
@@ -1253,7 +1242,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
       "without common data and the app": { status: 302 },
       "with an unreadable list": { status: 302 },
     },
-    goesOn: ["member", "without the app", "with an unreadable list"],
+    goesOn: ACCOUNT_NAMES,
   },
   "POST /connections/jobs/<id>/revoke": {
     conditions: CONNECT,
@@ -1272,7 +1261,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
       "without common data and the app": { status: 302 },
       "with an unreadable list": { status: 302 },
     },
-    goesOn: ["member", "without the app", "with an unreadable list"],
+    goesOn: ACCOUNT_NAMES,
   },
   // A new time for a job, which the dispatcher still refuses for a missing app.
   "POST /connections/jobs/<id>/schedule": {
@@ -1296,7 +1285,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
       "without common data and the app": { status: 302 },
       "with an unreadable list": { status: 302 },
     },
-    goesOn: ["member", "without the app", "with an unreadable list"],
+    goesOn: ACCOUNT_NAMES,
   },
   "GET /public-shares/<token>/items": {
     conditions: ["publicItemsToken(rawPath)"],

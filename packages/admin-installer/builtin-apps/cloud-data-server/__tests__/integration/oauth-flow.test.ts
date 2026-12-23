@@ -571,20 +571,22 @@ describe("the refresh", () => {
     expect((await refresh(first.body.refresh_token)).status).toBe(200);
   });
 
-  it("refuses a member who lost common data, before it asks for the app (ACCESS-514)", async () => {
+  it("refuses a member with all apps who lost common data, and serves a chosen app again (ACCESS-514, ACCESS-527)", async () => {
     const first = await exchange(await approvedCode());
     resetUserCheckCache();
     groups = ["starkeep-admins"];
-    await storeOnlyApps(pg, TEST_USER_ID, "photos");
     expect(await refresh(first.body.refresh_token)).toMatchObject({
       status: 400,
       body: {
         error: "invalid_grant",
-        error_description: "This account may no longer use its data here",
+        error_description: "This account cannot use probe on this cloud.",
       },
     });
     const [grant] = await listDelegations(client, TEST_USER_ID);
     expect(grant!.revoked_at_ms).toBeNull();
+
+    await storeOnlyApps(pg, TEST_USER_ID, "probe");
+    expect((await refresh(first.body.refresh_token)).status).toBe(200);
   });
 
   it("refuses a refresh after the delegation's expiry", async () => {

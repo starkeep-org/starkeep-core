@@ -11,7 +11,6 @@ import {
   decide,
   holdsCommonData,
   libraryOfStoredKey,
-  refuseWithoutCommonData,
   type Caller,
 } from "../src/request-scope.js";
 import { __resetAccountAppsForTests } from "../src/account-apps.js";
@@ -377,11 +376,6 @@ describe("common data", () => {
       ...NO_COMMON_DATA,
     });
     expect(db.log).toEqual([]);
-  });
-
-  it("is a question of its own for a page that names no app", () => {
-    expect(refuseWithoutCommonData(true)).toBeNull();
-    expect(refuseWithoutCommonData(false)).toEqual(NO_COMMON_DATA);
   });
 });
 

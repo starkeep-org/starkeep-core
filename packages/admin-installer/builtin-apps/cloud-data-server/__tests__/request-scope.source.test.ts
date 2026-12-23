@@ -82,7 +82,7 @@ describe("the source around the admission", () => {
     expect(takes).toEqual(["api-handler.ts", "notices.ts"]);
   });
 
-  it("leaves common data unasked at four doors only", () => {
+  it("leaves common data unasked at three doors only", () => {
     const isUnasked = (node: ts.Node, source: ts.SourceFile): boolean => {
       const says = saysOfCommonData(node, source);
       return says !== null && !FROM_GROUPS.test(says);
@@ -91,9 +91,8 @@ describe("the source around the admission", () => {
     const unchecked = filesWith(isUnasked).filter((file) => file !== "request-scope.ts");
     expect(unchecked).toEqual([
       "api-handler.ts", // A public link: no token names the owner's groups.
-      "oauth-authorize.ts", // The approval: the callback asked before it.
-      "oauth-token.ts", // The code: the first request with the token asks.
-      "sign-in-routes.ts", // The sign-in: each request with the session asks.
+      "oauth-authorize.ts", // The approval: the callback read the groups before it.
+      "oauth-token.ts", // The code: the first request with the token reads them.
     ]);
     // A door that answers the question itself, or hides the word, counts too.
     const made =
