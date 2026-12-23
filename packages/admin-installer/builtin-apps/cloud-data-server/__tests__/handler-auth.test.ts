@@ -348,28 +348,26 @@ describe("the end-user gate", () => {
     expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(0);
   });
 
-  it.each([
-    ["an admin without a data library", ["starkeep-admins"]],
-    ["a user in no group", []],
-  ])("refuses %s with 403, before any role assumption", async (_who, groups) => {
-    // Data is per user, and the data group is what gives an account a
-    // library; being an admin gives none.
-    const appId = `app-groups-${groups.length}-${groups.join("-") || "none"}`;
-    scriptSecret(appId, `secret-${appId}`);
-    scriptAssumeRole();
-    const token = await mintTestUserToken({ "cognito:groups": groups });
-    const res = await handler(
-      makeEvent({
-        method: "GET",
-        path: `/apps/${appId}/data/records`,
-        headers: signedFor(appId, "/data/records"),
-        userToken: token,
-      }),
-      context,
-    );
-    expect(res.statusCode).toBe(403);
-    expect(errorOf(res)).toMatch(/no data library/);
-    expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(0);
+  // Only the data group gives an account common data. Being an admin gives none.
+  it("refuses an account in no group, and an admin outside the data group, before any role assumption (ACCESS-179)", async () => {
+    for (const groups of [[], ["starkeep-admins"]]) {
+      const appId = `app-groups-${groups.length}-${groups.join("-") || "none"}`;
+      scriptSecret(appId, `secret-${appId}`);
+      scriptAssumeRole();
+      const token = await mintTestUserToken({ "cognito:groups": groups });
+      const res = await handler(
+        makeEvent({
+          method: "GET",
+          path: `/apps/${appId}/data/records`,
+          headers: signedFor(appId, "/data/records"),
+          userToken: token,
+        }),
+        context,
+      );
+      expect(res.statusCode).toBe(403);
+      expect(errorOf(res)).toBe("This account has no common data on this cloud");
+      expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(0);
+    }
   });
 
   it("refuses on every data path, with no route carve-out", async () => {
@@ -604,11 +602,14 @@ describe("an app that the member's account may not use", () => {
     expect((await ask("GET", "/data/records")).statusCode).toBe(500);
   });
 
-  it("keeps the answer for an account with no data library", async () => {
+  it("answers about common data alone for an account that has neither common data nor the app (ACCESS-513)", async () => {
     limitTo();
     const token = await mintTestUserToken({ "cognito:groups": [] });
     const res = await ask("GET", "/data/records", "planner", token);
-    expect(errorOf(res)).toBe("This account has no data library on this cloud");
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body)).toEqual({
+      error: "This account has no common data on this cloud",
+    });
     expect(db.calls(ACCOUNT_APPS)).toEqual([]);
   });
 

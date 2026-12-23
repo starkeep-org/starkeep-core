@@ -1444,12 +1444,14 @@ Scenario: [APP-DATA-114] A job stops when the member signs out everywhere or a c
 
 ```gherkin
 @cloud
-Scenario: [APP-DATA-115] A job stops when the member loses the data library
+Scenario: [APP-DATA-115] A job stops when the member loses common data
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/dispatcher.test.ts › "a tick > stops the job of a member who lost common data, until the member turns it on again (APP-DATA-115)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "the connections page's background jobs > says that a job stopped because the member lost common data (APP-DATA-115)"
   Given a member's "fetch-workouts" job is on
   And a cloud operator cleared the member's "Common data" box in admin-web before the job's time and checked it again afterwards
   When the member opens the connections page after the job's next time
-  Then the row reads "Your account has no data library on this cloud, so the job cannot reach your data." with "Turn it on again"
+  Then the row reads "Your account has no common data on this cloud, so the job cannot reach your data." with "Turn it on again"
   And the job does not run again until the member turns it on again
 ```
 
@@ -1708,7 +1710,7 @@ Scenario: [APP-DATA-134] A run's token stops working once the run ends
 @cloud
 Scenario: [APP-DATA-135] A run under way when its member is signed out everywhere may finish, and the job then stops
   # Intent: confirmed
-  # Note: A member who lost the data library is refused as forbidden with "This account has no data library on this cloud". While the sign-in service does not answer, a call fails with status 503 and "Sign-in is unavailable right now. Try again."
+  # Note: A member who lost common data is refused as forbidden with "This account has no common data on this cloud". While the sign-in service does not answer, a call fails with status 503 and "Sign-in is unavailable right now. Try again."
   Given an app developer's app's run of "fetch-workouts" is under way for a member
   And a cloud operator chose "Sign out all devices" for the member
   When the app's job route makes its next data calls with the run's token

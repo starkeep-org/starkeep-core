@@ -860,7 +860,7 @@ describe("an emulator on a test cloud prepared for emulators (APP-DEV-461)", () 
       { claims: { certDigests: ["ab".repeat(32)] } },
     ],
     ["a token from a computer's sign-in", { token: { aud: "device-client" } }],
-    ["an account that has no data library on the test cloud", { token: { "cognito:groups": [] } }],
+    ["an account that has no common data on the test cloud", { token: { "cognito:groups": [] } }],
     [
       "a certificate chain from a root that the test cloud does not know",
       { from: testAuthority("Unknown Root") },

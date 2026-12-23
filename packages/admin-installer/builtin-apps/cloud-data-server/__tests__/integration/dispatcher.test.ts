@@ -275,7 +275,7 @@ describe("a tick", () => {
     expect(await findEnrollment(client, id)).toMatchObject({ lease_id: null, ...expected });
   });
 
-  it("stops a signed-out user's enrollment and a user without a library", async () => {
+  it("stops a signed-out user's enrollment", async () => {
     const id = await enroll();
     userCheck = { ok: false, reason: "refused" };
     await dispatch({}, deps());
@@ -285,10 +285,24 @@ describe("a tick", () => {
       next_due_at_ms: null,
       revoked_at_ms: null,
     });
-    const other = await enroll({ user_id: "user-b" });
+    expect(invokes).toEqual([]);
+  });
+
+  it("stops the job of a member who lost common data, until the member turns it on again (APP-DATA-115)", async () => {
+    const id = await enroll();
     userCheck = { ok: true, commonData: false };
     await dispatch({}, deps());
-    expect((await findEnrollment(client, other))!.attention).toBe("no-library");
+    expect(await findEnrollment(client, id)).toMatchObject({
+      attention: "no-library",
+      last_status: "stopped",
+      last_message:
+        "Your account has no common data on this cloud, so the job cannot reach your data.",
+      next_due_at_ms: null,
+    });
+
+    // Common data back starts nothing.
+    userCheck = { ok: true, commonData: true };
+    expect(await dispatch({}, deps({ now: () => NOW + 86_400_000 }))).toEqual([]);
     expect(invokes).toEqual([]);
   });
 

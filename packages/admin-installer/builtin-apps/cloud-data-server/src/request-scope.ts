@@ -20,6 +20,7 @@ import {
   APP_NOT_ALLOWED,
   appNotAllowedMessage,
   DATA_GROUP,
+  NO_COMMON_DATA_MESSAGE,
   USER_SEGMENT_PATTERN,
   userIdFromObjectKey,
 } from "@starkeep/protocol-primitives";
@@ -102,9 +103,7 @@ export function holdsCommonData(groups: readonly string[]): boolean {
  * Null for an account that holds common data.
  */
 export function refuseWithoutCommonData(commonData: boolean): CallerRefusal | null {
-  return commonData
-    ? null
-    : { status: 403, message: "This account has no data library on this cloud" };
+  return commonData ? null : { status: 403, message: NO_COMMON_DATA_MESSAGE };
 }
 
 /**

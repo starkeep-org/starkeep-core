@@ -59,6 +59,8 @@ let client: DatabaseClient;
 let now: number;
 /** What Cognito's token endpoint answers to a refresh-token grant. */
 let cognitoRefresh: "ok" | "refused" | "unavailable";
+/** The groups of the member's token at Cognito. */
+let groups: string[];
 let revoked: string[];
 /** The installed apps that serve outside clients. */
 let apps: ConnectableApp[];
@@ -109,7 +111,7 @@ function deps(): ConnectDeps {
         JSON.stringify({
           id_token: await mintTestUserToken({
             aud: CONNECTORS,
-            "cognito:groups": ["starkeep-users"],
+            "cognito:groups": groups,
             email: "ada@example.com",
           }),
           refresh_token: `cognito-refresh-${body.get("code")}`,
@@ -271,6 +273,7 @@ beforeEach(async () => {
   resetAuthorizationCleanup();
   resetUserCheckCache();
   now = Date.now();
+  groups = ["starkeep-users"];
   cognitoRefresh = "ok";
   revoked = [];
   apps = [{ appId: "probe", name: "Probe", delegatedPaths: ["/mcp"] }];
@@ -566,6 +569,22 @@ describe("the refresh", () => {
     // The same refresh token works once Cognito answers again.
     cognitoRefresh = "ok";
     expect((await refresh(first.body.refresh_token)).status).toBe(200);
+  });
+
+  it("refuses a member who lost common data, before it asks for the app (ACCESS-514)", async () => {
+    const first = await exchange(await approvedCode());
+    resetUserCheckCache();
+    groups = ["starkeep-admins"];
+    await storeOnlyApps(pg, TEST_USER_ID, "photos");
+    expect(await refresh(first.body.refresh_token)).toMatchObject({
+      status: 400,
+      body: {
+        error: "invalid_grant",
+        error_description: "This account may no longer use its data here",
+      },
+    });
+    const [grant] = await listDelegations(client, TEST_USER_ID);
+    expect(grant!.revoked_at_ms).toBeNull();
   });
 
   it("refuses a refresh after the delegation's expiry", async () => {

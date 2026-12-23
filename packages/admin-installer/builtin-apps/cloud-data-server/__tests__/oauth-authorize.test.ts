@@ -348,10 +348,11 @@ describe("the consent page", () => {
     expect(page.body).toMatch(/value="readwrite" checked/);
   });
 
-  it("refuses an account with no data library and ends its refresh token", async () => {
+  it("refuses an account without common data and ends its refresh token", async () => {
     groups = [];
     const { page } = await toConsent();
     expect(page.statusCode).toBe(403);
+    expect(page.body).toContain("This account has no common data on this cloud.");
     expect(rows.size).toBe(0);
     expect(cognitoCalls.some((c) => c.url.endsWith("/oauth2/revoke"))).toBe(true);
   });

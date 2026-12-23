@@ -496,7 +496,7 @@ Scenario Outline: [APP-DEV-461] A contributor's emulator on a prepared test clou
     | a package name that no registered phone app declares              |
     | a signing certificate that the app's manifest does not list       |
     | a token from a computer's sign-in                                 |
-    | an account that has no data library on the test cloud             |
+    | an account that has no common data on the test cloud              |
     | a certificate chain from a root that the test cloud does not know |
 ```
 
@@ -683,6 +683,32 @@ Scenario: [APP-DEV-033] An app developer whose bundle is broken sees the smoke c
   When the app developer runs `pnpm bundle:smoke <path>/dist.zip`
   Then the output reads "FAIL api.mjs exports handler: undefined"
   And the command exits with an error after "1 bundle check(s) failed."
+```
+
+## Changing the cloud data server
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-515] A contributor who opens a member's data without the access decision gets a failing type check
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/request-scope.types.test.ts › "refuses a plain ID, a scope written by hand and a missing scope, in the typecheck (APP-DEV-515)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/request-scope.source.test.ts › "the source around the admission > casts nothing to a scope or a library outside request-scope.ts"
+  # Note: A type cast passes the type check. The unit tests search for such a cast.
+  Given a contributor adds a route to the cloud data server
+  And the route opens a member's rows or files with the person's ID instead of the answer of the access decision
+  When the contributor runs the type check
+  Then the type check fails and names the line
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DEV-516] A contributor who adds a route without a test case gets a failing test that names the route
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "the list of routes (APP-DEV-516) > names every condition on the path in handleEvent"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "the list of routes (APP-DEV-516) > fails for a new route, and names its condition"
+  Given a contributor adds a route to the cloud data server and no case for it in the test over every route
+  When the contributor runs the unit tests
+  Then the test over every route fails and names the route's condition
 ```
 
 ## The example app as a reference
