@@ -468,6 +468,41 @@ describe("a tick", () => {
     });
   });
 
+  it("logs the error of every run at once, also while another run hangs", async () => {
+    const ids = [
+      await enroll({ user_id: "user-a", next_due_at_ms: NOW - 2000 }),
+      await enroll({ user_id: "user-b", next_due_at_ms: NOW - 1000 }),
+    ];
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = (hangs: boolean): DatabaseClient => {
+      let claims = 0;
+      return {
+        ...client,
+        query: async (text, values) => {
+          if (!text.includes('set "lease_id"')) return client.query(text, values);
+          claims += 1;
+          if (hangs && claims === 2) return new Promise<never>(() => {});
+          throw new Error(`connection ${claims} lost`);
+        },
+      };
+    };
+    try {
+      await expect(dispatch({}, deps({ db: async () => failing(false) }))).rejects.toThrow(
+        "connection 1 lost",
+      );
+      const logged = errors.mock.calls.map((call) => call.map(String).join(" "));
+      expect(logged).toHaveLength(2);
+      for (const id of ids) expect(logged.join("\n")).toContain(id);
+      expect(logged.join("\n")).toContain("connection 2 lost");
+
+      errors.mockClear();
+      void dispatch({}, deps({ db: async () => failing(true) }));
+      await vi.waitFor(() => expect(errors).toHaveBeenCalledTimes(1));
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("stops with needs-consent when the app drops the job or widens its mode", async () => {
     const dropped = await enroll();
     await install([]);

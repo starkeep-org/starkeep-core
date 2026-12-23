@@ -262,7 +262,16 @@ class Dispatcher {
     if (free <= 0) return [];
     // Each run ends before this event does, because the function stops with the
     // event. An error of one member's run then cuts off no other member's.
-    const runs = await Promise.allSettled(due.slice(0, free).map((row) => this.scheduled(row)));
+    // Each error is logged at once, because the event reports only the first one,
+    // and none when another run hangs until the function's timeout.
+    const runs = await Promise.allSettled(
+      due.slice(0, free).map((row) =>
+        this.scheduled(row).catch((err: unknown) => {
+          console.error(`[jobs] run ${row.id} ended with an error:`, err);
+          throw err;
+        }),
+      ),
+    );
     return runs.map((run) => {
       if (run.status === "rejected") throw run.reason;
       return run.value;
