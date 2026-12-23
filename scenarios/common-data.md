@@ -721,6 +721,18 @@ Scenario: [SHARED-545] An app's page follows changes from its offline copy
 ```
 
 ```gherkin
+@cloud
+Scenario: [SHARED-549] An app's page misses nothing when its offline copy opens after its first request
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser-handler.test.ts › "the common-record routes from the replica > [SHARED-549] a page whose first value came from the network misses nothing the copy receives later"
+  Given an app's page asked the cloud for its place in the changes
+  And the page then read its list from its offline copy, which lacks a photo that the cloud holds
+  When the copy receives the photo
+  And the page follows the changes from its offline copy
+  Then the page shows the photo
+```
+
+```gherkin
 @local @cloud
 Scenario: [SHARED-546] An app keeps a list up to date from its first request
   # Intent: confirmed

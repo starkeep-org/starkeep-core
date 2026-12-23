@@ -109,6 +109,8 @@ export interface CommonRecordRouteContext {
   clock: Pick<HLCClock, "now">;
   standards(): StandInStandards;
   files: CommonRecordFiles;
+  /** The id of a browser's offline copy. A data server leaves it out. */
+  copyId?: string;
   /** Told after a write with the records it touched, so the node can schedule sync. */
   onChange?(recordIds: StarkeepId[], timestamp: HLCTimestamp): void;
 }
@@ -347,7 +349,7 @@ async function listChanges(
 ): Promise<CommonRecordAnswer> {
   let plan;
   try {
-    plan = planChanges(ctx.grants(), body);
+    plan = planChanges(ctx.grants(), body, ctx.copyId);
   } catch (err) {
     return caught(err);
   }

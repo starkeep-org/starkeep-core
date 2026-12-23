@@ -29,6 +29,8 @@ import { boundedLimit, labelRef, type RecordHydration } from "./records-plan.js"
 
 /** What the caller asks, decided once for every server. */
 export interface ChangesPlan extends RecordHydration {
+  /** The browser's offline copy that answers, or null for a data server. */
+  readonly copyId: string | null;
   /** Null asks for the value that means "now", and for no records. */
   readonly since: ChangeMarks | null;
   readonly limit: number;
@@ -56,21 +58,29 @@ const refuse = (message: string): never => {
   throw new ApiError(message, 400);
 };
 
+/** The parts of a plan that a value belongs to. */
+type ValueOwner = Pick<ChangesPlan, "copyId"> & { readonly types: ChangeScope["types"] };
+
 /**
  * The readable types are part of the value. After the caller's access grew,
  * the marks say nothing about older records of the new types, so such a value
  * is refused and the caller reads its list again.
+ *
+ * So is the offline copy that answered. A copy can lag the network, and a page
+ * moves between the two. A page that took its value from the network and its
+ * list from the copy would never hear of the records the copy still lacks.
  */
-function encodeSince(types: ChangeScope["types"], marks: ChangeMarks): string {
+function encodeSince({ copyId, types }: ValueOwner, marks: ChangeMarks): string {
   const entries = Object.entries(marks).map(([writer, at]) => [
     writer,
     // The stamp without its writer, which the entry already names.
     serializeHLC({ ...at, nodeId: "" }).slice(0, -1),
   ]);
-  return base64UrlEncode(utf8Encode(JSON.stringify([LAYOUT, types, Object.fromEntries(entries)])));
+  const value = [LAYOUT, copyId, types, Object.fromEntries(entries)];
+  return base64UrlEncode(utf8Encode(JSON.stringify(value)));
 }
 
-function decodeSince(value: unknown, types: ChangeScope["types"]): ChangeMarks {
+function decodeSince(value: unknown, { copyId, types }: ValueOwner): ChangeMarks {
   const unusable = "since is not a value this server can continue from; read the records again";
   if (typeof value !== "string") return refuse(unusable);
   let parsed: unknown;
@@ -79,11 +89,9 @@ function decodeSince(value: unknown, types: ChangeScope["types"]): ChangeMarks {
   } catch {
     return refuse(unusable);
   }
-  if (!Array.isArray(parsed) || parsed.length !== 3) return refuse(unusable);
-  const [layout, valueTypes, entries] = parsed as unknown[];
-  if (layout !== LAYOUT || JSON.stringify(valueTypes) !== JSON.stringify(types)) {
-    return refuse(unusable);
-  }
+  if (!Array.isArray(parsed) || parsed.length !== 4) return refuse(unusable);
+  const entries: unknown = parsed.pop();
+  if (JSON.stringify(parsed) !== JSON.stringify([LAYOUT, copyId, types])) return refuse(unusable);
   if (typeof entries !== "object" || entries === null || Array.isArray(entries)) {
     return refuse(unusable);
   }
@@ -96,8 +104,15 @@ function decodeSince(value: unknown, types: ChangeScope["types"]): ChangeMarks {
   );
 }
 
-/** Plan one request from its body. Throws an {@link ApiError} for a body it cannot answer. */
-export function planChanges(grants: AccessGrants, bodyText: string): ChangesPlan {
+/**
+ * Plan one request from its body. Throws an {@link ApiError} for a body it
+ * cannot answer. A browser's offline copy passes its own id as `copyId`.
+ */
+export function planChanges(
+  grants: AccessGrants,
+  bodyText: string,
+  copyId: string | null = null,
+): ChangesPlan {
   let body: unknown;
   try {
     body = JSON.parse(bodyText);
@@ -125,7 +140,8 @@ export function planChanges(grants: AccessGrants, bodyText: string): ChangesPlan
 
   const types = grants.allAccess ? null : [...grants.readableTypes].sort();
   return {
-    since: since === null ? null : decodeSince(since, types),
+    copyId,
+    since: since === null ? null : decodeSince(since, { copyId, types }),
     limit: boundedLimit(limit === undefined ? undefined : String(limit), DEFAULT_LIMIT),
     scope: {
       types,
@@ -156,6 +172,6 @@ export async function readChanges(
     records: page.records.filter((r) => !r.deletedAt),
     deleted: page.records.filter((r) => r.deletedAt).map((r) => r.id),
     hasMore: page.hasMore,
-    next: encodeSince(types, page.marks),
+    next: encodeSince({ copyId: plan.copyId, types }, page.marks),
   };
 }

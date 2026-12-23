@@ -212,13 +212,13 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   let commonRecords: CommonRecordRouteContext | null = null;
   const setAccess = (access: AppAccess) => {
     writeFact(raw, ACCESS_FACT, JSON.stringify(access));
-    commonRecords = commonRecordContext(adapter, clock, o.appId, access);
+    commonRecords = commonRecordContext(adapter, clock, nodeId, o.appId, access);
   };
   if (o.access) setAccess(o.access);
   else {
     const cached = readFact(raw, ACCESS_FACT);
     const access = cached ? parseAppAccess(JSON.parse(cached)) : null;
-    if (access) commonRecords = commonRecordContext(adapter, clock, o.appId, access);
+    if (access) commonRecords = commonRecordContext(adapter, clock, nodeId, o.appId, access);
   }
 
   return {
@@ -243,6 +243,7 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
 function commonRecordContext(
   adapter: SqliteDatabaseAdapter,
   clock: ReturnType<typeof createHLCClock>,
+  copyId: string,
   appId: string,
   access: AppAccess,
 ): CommonRecordRouteContext {
@@ -250,6 +251,7 @@ function commonRecordContext(
   const keys = new Set(access.labelKeys);
   return {
     appId,
+    copyId,
     grants: () => grants,
     declaredLabelKeys: () => keys,
     database: adapter,

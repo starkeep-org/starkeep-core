@@ -160,7 +160,7 @@ describe("the common-record routes from the replica", () => {
     labelKeys: ["faces"],
   };
 
-  async function withRecord(withAccess: boolean, path = ":memory:") {
+  async function withRecord(withAccess: boolean, path = ":memory:", contentHash = "h1") {
     const { createDataRecord, createHLCClock } = await import("@starkeep/protocol-primitives");
     const n = await createBrowserNode({
       driver: nodeSqliteDriver,
@@ -175,8 +175,8 @@ describe("the common-record routes from the replica", () => {
       {
         type: "image/jpeg",
         originAppId: "photos",
-        contentHash: "h1",
-        objectStorageKey: "common-data/image/aa/h1",
+        contentHash,
+        objectStorageKey: `common-data/image/aa/${contentHash}`,
         sizeBytes: 10,
         originalFilename: "a.jpg",
       },
@@ -236,6 +236,45 @@ describe("the common-record routes from the replica", () => {
     await n.adapter.delete(late.id, phone.now());
     expect((await ask({ since: answer.next })).deleted).toEqual([late.id]);
     await n.close();
+  });
+
+  it("[SHARED-549] a page whose first value came from the network misses nothing the copy receives later", async () => {
+    const { buildAccessGrants } = await import("@starkeep/protocol-primitives");
+    const { planChanges, readChanges } = await import("@starkeep/common-data-api");
+    const { n } = await withRecord(true);
+    // The network already holds a record that the copy still lacks.
+    const { n: network, id: late } = await withRecord(true, ":memory:", "h2");
+    const grants = buildAccessGrants(
+      [{ typeId: "image/jpeg", access: "readwrite", metadataWrite: false }],
+      { allAccess: false },
+    );
+    let { next } = await readChanges(network.adapter, planChanges(grants, '{"since":null}'));
+
+    // From here on the copy answers, because it opened after the first request.
+    const ask = async (method: string, path: string, body?: unknown) =>
+      (await answerFromReplica(n.view, req(method, path, body), n.commonRecords))!;
+    const shown = new Set<string>();
+    const readList = async () => {
+      const { body } = await ask("GET", "data/records");
+      for (const { id } of (body as { records: Array<{ id: string }> }).records) shown.add(id);
+    };
+    await readList();
+    expect(shown).not.toContain(late);
+    await n.adapter.put((await network.adapter.get(late))!);
+
+    const change = async (since: string | null) => {
+      const { status, body } = await ask("POST", "data/records/changes", { since });
+      return { status, ...(body as { records: Array<{ id: string }>; next: string }) };
+    };
+    const first = await change(next);
+    if (first.status === 400) {
+      ({ next } = await change(null));
+      await readList();
+    } else for (const { id } of first.records) shown.add(id);
+    expect(shown).toContain(late);
+    expect(await change(next)).toMatchObject({ status: 200, records: [] });
+    await n.close();
+    await network.close();
   });
 
   it("[SHARED-545] counts a question about changes as no write", () => {
