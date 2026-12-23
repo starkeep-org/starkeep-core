@@ -210,6 +210,20 @@ describe("a library that changes between two pages", () => {
     expect(ids(list)).not.toContain("away");
   });
 
+  it("drops a file on screen that the cloud deleted, below the cloud's newest 500 files", async () => {
+    for (let i = 0; i < 600; i++) lds.cloudRecords.push(file(`away-${i}`, 1_000 + i));
+    let list = await toTheEnd(await source.first());
+    expect(ids(list)).toContain("away-5");
+    lds.cloudRecords = lds.cloudRecords.filter((r) => r.id !== "away-5");
+    document.body.innerHTML = '<table><tr data-record-id="away-5"></tr></table>';
+    try {
+      list = await source.refresh(list);
+    } finally {
+      document.body.innerHTML = "";
+    }
+    expect(ids(list)).not.toContain("away-5");
+  });
+
   it("asks the cloud about nothing but its newest files when nothing changed", async () => {
     const list = await toTheEnd(await source.first());
     lds.cloudRequests = [];
