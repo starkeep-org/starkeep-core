@@ -12,8 +12,7 @@
  * - After a removal, a sign-in, an open page, the app's server, a computer, a
  *   token, a job and a public link are all refused, and after a restore each
  *   works again (ACCESS-263, ACCESS-264, ACCESS-265, ACCESS-272,
- *   APP-DATA-180, SHARED-240). Only the job waits to be turned on again. The
- *   link does not open yet, before the removal or after it (STA-477).
+ *   APP-DATA-180, SHARED-240). Only the job waits to be turned on again.
  * - A computer's open notice connection ends after a removal (ACCESS-275). The
  *   step logs the minutes.
  *
@@ -435,35 +434,74 @@ export function entitlementSteps(e: EntitlementStepsContext): {
   function defineRemoval(): void {
     let page: Page;
     let linkToken = "";
+    /** The smaller copy of the member's photo, which the public link opens. */
+    const standInBytes = randomBytes(12_000);
     let ticket: PushTicketResponse;
     let noticesEndedAt = 0;
     let removedAt = 0;
     let jobDueAt = 0;
 
     /** The link's file, or its refusal, as anyone who holds the link gets it. */
-    async function visit(token: string): Promise<{ status: number; body: string }> {
+    async function visit(
+      token: string,
+    ): Promise<{ status: number; body: string; location: string | null }> {
       const res = await fetch(`${edge()}/public-shares/${token}/file/photo.png`, {
         redirect: "manual",
       });
-      return { status: res.status, body: res.status === 302 ? "" : await res.text() };
+      return {
+        status: res.status,
+        body: res.status === 302 ? "" : await res.text(),
+        location: res.headers.get("location"),
+      };
     }
 
-    /** The link reaches its photo, which the refusal's 404 never does. */
+    /** The link redirects to a signed URL, which returns the stand-in's bytes. */
     function defineLinkAnswers(title: string): void {
-      // Fails as expected: STA-477. A link of an app that may read images and no
-      // videos answers 500. The one assertion fails for a 500 alone, so a 404, or
-      // a cloud that does not answer, fails the run. The fix must also give the
-      // member's photo a stand-in and expect 302 here, because the link answers
-      // 409 without one.
-      it.fails(title, async () => {
-        const { status } = await visit(linkToken).catch(() => ({ status: 0 }));
-        console.log(`[tier3] ${title}: ${status}`);
-        expect(status).not.toBe(500);
+      it(title, async () => {
+        const { status, body, location } = await visit(linkToken);
+        expect(status, body).toBe(302);
+        const file = await fetch(location!);
+        const bytes = Buffer.from(await file.arrayBuffer());
+        expect(file.status, bytes.subarray(0, 300).toString()).toBe(200);
+        expect(bytes.equals(standInBytes), "the link opens another file").toBe(true);
       });
     }
 
     const server = () => e.cloudAppAs({ appId }, () => member!.appToken);
     const listFromServer = () => server().fetch("/data/records?limit=1000");
+
+    /**
+     * Give a photo its stand-in, because a public link of an app shows a
+     * photo's stand-in and never the original. The reported 480 px long edge
+     * lets the platform take a stand-in of 320 px.
+     */
+    async function addStandIn(originalId: string): Promise<void> {
+      const upload = await server().fetch("/data/files?type=image%2Favif", {
+        method: "POST",
+        headers: { "Content-Type": "image/avif" },
+        body: standInBytes,
+      });
+      expect(upload.status, await upload.clone().text()).toBe(200);
+      const { contentHash, sizeBytes } = (await upload.json()) as {
+        contentHash: string;
+        sizeBytes: number;
+      };
+      const written = await server().fetch("/data/records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "image/avif",
+          contentType: "image/avif",
+          contentHash,
+          sizeBytes,
+          fileName: `account-apps-${RUN}.avif`,
+          parentId: originalId,
+          parentFidelity: 480,
+          standIn: { role: "smaller", fidelity: 320 },
+        }),
+      });
+      expect(written.status, await written.clone().text()).toBe(201);
+    }
 
     it("a member whose account an operator made outside admin-web uses the app (ACCESS-278)", async () => {
       // A new member, because a token from before the update ends after an hour.
@@ -476,6 +514,7 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       };
       const record = listed.records.find((r) => r.original_filename === member!.photo);
       expect(record, "the app's server lists no photo of the member").toBeDefined();
+      await addStandIn(record!.id);
       const shared = await server().fetch("/data/public-shares", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
