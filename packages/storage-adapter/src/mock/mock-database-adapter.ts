@@ -817,7 +817,7 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   }
 }
 
-/** `hlc > peerWatermarks[hlc.nodeId]`, with an absent entry meaning "owed". */
+/** The newest change of each writer among `records`. */
 function newestByNode(records: Iterable<DataRecord>): Record<string, HLCTimestamp> {
   const out: Record<string, HLCTimestamp> = {};
   for (const { updatedAt } of records) {
@@ -827,6 +827,7 @@ function newestByNode(records: Iterable<DataRecord>): Record<string, HLCTimestam
   return out;
 }
 
+/** `hlc > peerWatermarks[hlc.nodeId]`, with an absent entry meaning "owed". */
 function isOwed(hlc: HLCTimestamp, peerWatermarks: Record<string, HLCTimestamp>): boolean {
   const peer = peerWatermarks[hlc.nodeId];
   return !peer || compareHLC(hlc, peer) > 0;

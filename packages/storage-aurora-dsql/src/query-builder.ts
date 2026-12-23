@@ -33,9 +33,8 @@ export const compiler = new Kysely<DB>({
  * What DSQL calls the tables the common record queries read.
  *
  * The queries themselves live in `@starkeep/storage-adapter`'s
- * `record-queries.ts`. This file and its SQLite twin used to hold two copies of
- * one query, which is how both ended up compiling a pagination cursor that did
- * not match the ordering beside it.
+ * `record-queries.ts`, once for this backend and SQLite, so the two cannot
+ * order or page one query differently.
  */
 export const RECORD_DIALECT: RecordDialect = {
   records: CLOUD_TABLES.records,

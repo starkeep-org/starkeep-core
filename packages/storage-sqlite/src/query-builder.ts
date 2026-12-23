@@ -32,8 +32,8 @@ export const compiler = new Kysely<DB>({
  * What SQLite calls the tables the common record queries read.
  *
  * The queries themselves live in `@starkeep/storage-adapter`'s
- * `record-queries.ts`, for the reason stated there: this file and its DSQL twin
- * held two copies of one query and drifted in the ways that mattered.
+ * `record-queries.ts`, once for this backend and Postgres, so the two cannot
+ * order or page one query differently.
  */
 export const RECORD_DIALECT: RecordDialect = {
   records: LOCAL_TABLES.records,
