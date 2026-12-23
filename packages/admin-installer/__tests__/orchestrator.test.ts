@@ -1587,6 +1587,21 @@ describe("uninstall", () => {
     expect(doneSteps("uninstall")).toEqual([]);
     expect(uninstallComputeStack).not.toHaveBeenCalled();
   });
+
+  // APP-LIFE-505, STA-484
+  it("keeps the app registered while its compute stack cannot be removed, and a repeat finishes", async () => {
+    const uninstall = () =>
+      uninstallApp({ appId: "photos", manifest: photosManifest, config, registryCredentials });
+    vi.mocked(uninstallComputeStack).mockRejectedValueOnce(new Error("could not open the stack"));
+    await expect(uninstall()).rejects.toThrow("could not open the stack");
+    expect(fakeRegistry.deleteAppRegistryEntry).not.toHaveBeenCalled();
+    expect(deleteAppCredsParameter).not.toHaveBeenCalled();
+
+    await uninstall();
+    expect(uninstallComputeStack).toHaveBeenCalledTimes(2);
+    expect(fakeRegistry.deleteAppRegistryEntry).toHaveBeenCalledTimes(1);
+    expect(ledger).toEqual([]);
+  });
 });
 
 describe("an app that ships a mobile build", () => {
