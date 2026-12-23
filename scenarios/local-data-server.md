@@ -321,6 +321,19 @@ Scenario: [LDS-109] A local operator restarts the data server from the terminal
 
 ```gherkin
 @local
+Scenario: [LDS-177] A local operator who restarts everything while another checkout's server holds Drive's port gets the other services back
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > starts the rest again when another checkout's server holds Drive's port (LDS-177)"
+  Given the data server and "dice" run, "dice" is marked to run, and this checkout's Drive does not run
+  And a server that the local operator started from another checkout, with another Starkeep folder, listens on Drive's port
+  When the local operator runs "starkeep restart"
+  Then the output says each of data-server and dice stopped and started again
+  And the output names the other server's process and folder
+  And the command exits with status 1
+```
+
+```gherkin
+@local
 Scenario: [LDS-124] A local operator who restarts with no names restarts the data server, Drive, and every app marked to run
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > restarts the platform and the marked apps with no names, and leaves admin-web alone"
