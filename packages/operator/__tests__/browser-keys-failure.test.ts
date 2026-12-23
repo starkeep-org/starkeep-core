@@ -1,7 +1,7 @@
 /**
  * A failed delete of a member's browser keys (STA-95) names what happened.
- * The delete follows "Sign out all devices", "Disable" and removal from
- * starkeep-users, so the message must hold for each of them.
+ * The delete follows "Sign out all devices" and "Disable", so the message must
+ * hold for both.
  */
 import { describe, expect, it, vi } from "vitest";
 

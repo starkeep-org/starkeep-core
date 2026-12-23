@@ -3,9 +3,10 @@
  * `starkeep user` read and save it.
  *
  * `platform.accounts` holds one row per account that an operator set, and
- * `platform.app_entitlements` the apps of each limited account. An account
- * without a row may use every app. The cloud data server enforces the choice;
- * nothing here limits what a computer runs.
+ * `platform.app_entitlements` the apps of each limited account. "All apps" and
+ * a missing row mean every app for an account with common data, and no app for
+ * one without: {@link effectiveApps}. The cloud data server enforces the
+ * choice; nothing here limits what a computer runs.
  *
  * Every call opens its own connection as `<stackPrefix>_installer`, the
  * Postgres role the admin role maps to.
@@ -21,10 +22,22 @@ import { UserInputError, UserRefusal } from "./user-errors";
 /** Every app, those installed later included, or exactly the apps listed by ID. */
 export type AppChoice = "all" | readonly string[];
 
+/**
+ * What a stored choice allows. An account without common data may use the apps
+ * on its list alone, so "all" allows none. The stored choice stays, and counts
+ * again once the account has common data.
+ */
+export function effectiveApps(stored: AppChoice | undefined, commonData: boolean): AppChoice {
+  const choice = stored ?? "all";
+  return choice === "all" && !commonData ? [] : choice;
+}
+
 /** An app that an operator can choose for an account. */
 export interface CloudAppName {
   readonly id: string;
   readonly name: string;
+  /** Whether the app reads or writes files of common data. */
+  readonly usesCommonData: boolean;
 }
 
 /** The platform's own entries in the registry. Every account needs them. */
@@ -54,7 +67,7 @@ async function withInstaller<T>(
   }
 }
 
-/** Every stored choice by account. An account that is absent may use every app. */
+/** Every stored choice by account. An account that nobody set is absent. */
 export async function readAccountApps(
   options: InstallerPoolOptions,
 ): Promise<Map<string, AppChoice>> {
@@ -84,15 +97,29 @@ export async function readAccountApps(
 /** The apps an operator can choose, phone-only ones included, by name. */
 export async function installedCloudApps(options: InstallerPoolOptions): Promise<CloudAppName[]> {
   const query = compiler
-    .selectFrom(CLOUD_TABLES.appRegistry)
-    .select(["app_id", "name"])
-    .where("app_id", "not in", BUILT_IN_APPS)
+    .selectFrom(`${CLOUD_TABLES.appRegistry} as r`)
+    .select(["r.app_id", "r.name"])
+    .select((eb) =>
+      eb
+        .exists(
+          eb
+            .selectFrom(`${CLOUD_TABLES.accessGrants} as g`)
+            .select("g.app_id")
+            .whereRef("g.app_id", "=", "r.app_id"),
+        )
+        .as("uses_common_data"),
+    )
+    .where("r.app_id", "not in", BUILT_IN_APPS)
     .compile();
   const { rows } = await withInstaller(options, (pool) =>
-    run<{ app_id: string; name: string | null }>(pool, query),
+    run<{ app_id: string; name: string | null; uses_common_data: boolean }>(pool, query),
   );
   return rows
-    .map((r) => ({ id: r.app_id, name: r.name ?? r.app_id }))
+    .map((r) => ({
+      id: r.app_id,
+      name: r.name ?? r.app_id,
+      usesCommonData: r.uses_common_data,
+    }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 

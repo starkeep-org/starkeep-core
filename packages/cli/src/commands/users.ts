@@ -76,8 +76,9 @@ async function acting<T>(act: () => Promise<T>): Promise<T> {
       const flags = err.groups.map((g) => (g === ADMINS_GROUP ? " --admin" : " --data")).join("");
       throw new CliError(
         `${err.message}\nFinish the account with these commands:\n` +
-          `  starkeep user apps ${err.email} --only ${err.apps.join(",")}\n` +
-          `  starkeep user grant ${err.email}${flags}`,
+          `  starkeep user apps ${err.email} --only ${err.apps.join(",")}` +
+          // An account in no group is whole once it has its apps.
+          (flags && `\n  starkeep user grant ${err.email}${flags}`),
         1,
         "PARTIAL",
       );
@@ -274,7 +275,7 @@ export const userAppsCommand: Command = {
       const p = await pool(io);
       const user = await findUser(p, ref);
       if (wanted) await setUserApps(p, user.username, wanted);
-      return { user, apps: wanted ?? (await getUserApps(p, user.username)) };
+      return { user, apps: wanted ?? (await getUserApps(p, user)) };
     });
     if (wanted) io.event({ type: "progress", message: `Updated ${name(user)}.` });
     else if (!io.json) {

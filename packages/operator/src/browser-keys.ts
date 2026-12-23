@@ -4,9 +4,8 @@
  *
  * A browser key works only beside the member's live session cookie, so a
  * revoked session stops it within the hour its ID token lasts. Deleting the
- * keys on "Disable", "Sign out all devices" and removal from
- * `starkeep-users` stops it at once, and makes every browser register a new
- * key at the member's next sign-in.
+ * keys on "Disable" and "Sign out all devices" stops it at once, and makes
+ * every browser register a new key at the member's next sign-in.
  *
  * The delete runs as `<stackPrefix>_installer`, the Postgres role the admin
  * role maps to. The table holds public keys only.

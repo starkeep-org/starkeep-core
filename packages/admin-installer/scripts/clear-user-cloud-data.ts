@@ -7,9 +7,10 @@
  * user's data is exactly those rows and those prefixes. This drops
  * no table and touches no other user.
  *
- * It refuses while the user is still in the data group. Removing the group
- * first makes the broker refuse the user's calls, so no device can write while
- * the rows go, and the deletion is the second of two deliberate acts.
+ * It refuses while the user is still in the data group, or may use an installed
+ * app: an app on the user's list serves the user without the group. Taking both
+ * away first makes the broker refuse the user's calls, so no device can write
+ * while the rows go, and the deletion is the last of several deliberate acts.
  *
  * It runs as the AWS account's administrator, because no Starkeep identity may
  * delete a user's data: the admin role has no common-data access, and every
@@ -39,7 +40,12 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import pg from "pg";
-import { APP_DATA_SCHEMA, COMMON_DATA_SCHEMA, DATA_GROUP } from "@starkeep/protocol-primitives";
+import {
+  APP_DATA_SCHEMA,
+  CLOUD_TABLES,
+  COMMON_DATA_SCHEMA,
+  DATA_GROUP,
+} from "@starkeep/protocol-primitives";
 import { requireAppDataMoved } from "../src/dsql-migrations/state.js";
 
 const args = process.argv.slice(2);
@@ -61,6 +67,9 @@ const region = config.region ?? "us-east-2";
 
 /** DSQL caps the rows one transaction may change, and each DELETE here is one transaction. */
 const DSQL_ROW_LIMIT = 3000;
+
+/** An app's table can start with a digit. */
+const quoted = (table: string) => table.replace(/^(.*?)\.(.*)$/, '"$1"."$2"');
 
 async function s3Keys(s3: S3Client, prefix: string): Promise<string[]> {
   const keys: string[] = [];
@@ -103,6 +112,43 @@ async function deleteKeys(s3: S3Client, keys: string[]): Promise<number> {
   return refused;
 }
 
+async function connect(): Promise<pg.Client> {
+  const password = await new DsqlSigner({
+    hostname: config.auroraEndpoint,
+    region,
+  }).getDbConnectAdminAuthToken();
+  const client = new pg.Client({
+    host: config.auroraEndpoint,
+    port: 5432,
+    database: "postgres",
+    user: "admin",
+    password,
+    ssl: { rejectUnauthorized: true },
+  });
+  await client.connect();
+  return client;
+}
+
+/**
+ * The installed apps on the user's list. The row of an app that was uninstalled
+ * with its data kept stays on the list, and lets nobody in.
+ */
+async function listedApps(client: pg.Client): Promise<string[]> {
+  try {
+    const { rows } = await client.query(
+      `SELECT r.app_id FROM ${CLOUD_TABLES.appEntitlements} e
+         JOIN ${CLOUD_TABLES.appRegistry} r ON r.app_id = e.app_id
+        WHERE e.user_id = $1 ORDER BY 1`,
+      [userId],
+    );
+    return rows.map((r) => r.app_id as string);
+  } catch (err) {
+    // A cloud from before the lists serves nobody outside the data group.
+    if ((err as { code?: unknown }).code === "42P01") return [];
+    throw err;
+  }
+}
+
 async function main(): Promise<void> {
   const cognito = new CognitoIdentityProviderClient({ region });
   const found = await cognito.send(
@@ -131,27 +177,24 @@ async function main(): Promise<void> {
   console.log(`S3 common-data/${userId}/ and shared/${userId}/: ${commonData.length} objects`);
   for (const [app, keys] of apps) console.log(`S3 apps/${app}/${userId}/: ${keys.length} objects`);
 
+  /** Throws while the user can still write. */
+  const requireShutOut = async (client: pg.Client): Promise<void> => {
+    if (inDataGroup) throw new Error(`Remove ${email} from ${DATA_GROUP} first.`);
+    const listed = await listedApps(client);
+    if (listed.length > 0) {
+      throw new Error(
+        `${email} may still use ${listed.join(", ")}. Run \`starkeep user apps ${email} --none\` first.`,
+      );
+    }
+  };
+
   const tables: { table: string; rows: number }[] = [];
-  if (!appsOnly) {
-    const password = await new DsqlSigner({
-      hostname: config.auroraEndpoint,
-      region,
-    }).getDbConnectAdminAuthToken();
-    const client = new pg.Client({
-      host: config.auroraEndpoint,
-      port: 5432,
-      database: "postgres",
-      user: "admin",
-      password,
-      ssl: { rejectUnauthorized: true },
-    });
-    await client.connect();
-    try {
+  const client = await connect();
+  try {
+    if (!appsOnly) {
       // Until the last upgrade ends, rows have other names, so the count below would
       // miss them and the files alone would go.
       await requireAppDataMoved((text, values) => client.query(text, values));
-      // An app's table can start with a digit.
-      const quoted = (table: string) => table.replace(/^(.*?)\.(.*)$/, '"$1"."$2"');
       const owned = (
         await client.query(
           `SELECT table_schema || '.' || table_name AS t FROM information_schema.columns
@@ -173,24 +216,19 @@ async function main(): Promise<void> {
         throw new Error(
           `${tooBig.table} holds ${tooBig.rows} rows, above DSQL's ${DSQL_ROW_LIMIT} per transaction`,
         );
-
-      if (!APPLY) {
-        console.log("\nDry run. Pass --yes to delete.");
-        return;
-      }
-      if (inDataGroup) throw new Error(`Remove ${email} from ${DATA_GROUP} first.`);
-      for (const { table } of tables) {
-        const out = await client.query(`DELETE FROM ${quoted(table)} WHERE user_id = $1`, [userId]);
-        console.log(`deleted ${out.rowCount} rows from ${table}`);
-      }
-    } finally {
-      await client.end();
     }
-  } else if (!APPLY) {
-    console.log("\nDry run. Pass --yes to delete.");
-    return;
-  } else if (inDataGroup) {
-    throw new Error(`Remove ${email} from ${DATA_GROUP} first.`);
+
+    if (!APPLY) {
+      console.log("\nDry run. Pass --yes to delete.");
+      return;
+    }
+    await requireShutOut(client);
+    for (const { table } of tables) {
+      const out = await client.query(`DELETE FROM ${quoted(table)} WHERE user_id = $1`, [userId]);
+      console.log(`deleted ${out.rowCount} rows from ${table}`);
+    }
+  } finally {
+    await client.end();
   }
 
   if (commonData.length > 0) {

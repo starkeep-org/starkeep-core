@@ -1,6 +1,6 @@
 /**
- * A member's browser keys (STA-95) end with "Sign out all devices",
- * "Disable" and removal from starkeep-users, and with nothing else.
+ * A member's browser keys (STA-95) end with "Sign out all devices" and
+ * "Disable", and with nothing else.
  */
 import { describe, expect, it, vi } from "vitest";
 // Plain imports with no STARKEEP_DIR set: admin-web's Users routes load
@@ -53,19 +53,19 @@ describe("deleting a member's browser keys", () => {
     expect(q.forget).not.toHaveBeenCalled();
   });
 
-  it("follows removal from starkeep-users only", async () => {
+  it.each([
+    // The copy of an app on the account's list goes on with its key (ACCESS-512).
+    [DATA_GROUP, false],
+    [DATA_GROUP, true],
+    [ADMINS_GROUP, false],
+    [ADMINS_GROUP, true],
+  ] as const)("follows no change of a group: %s %s", async (group, member) => {
     const p = pool();
-    await setGroup(p.pool, "member-sub", DATA_GROUP, false);
-    expect(p.forget).toHaveBeenCalledWith("member-sub");
-    for (const [group, member] of [
-      [DATA_GROUP, true],
-      [ADMINS_GROUP, false],
-      [ADMINS_GROUP, true],
-    ] as const) {
-      const q = pool();
-      await setGroup(q.pool, "member-sub", group, member);
-      expect(q.forget, `${group} ${member}`).not.toHaveBeenCalled();
-    }
+    await setGroup(p.pool, "member-sub", group, member);
+    expect(p.sent).toContain(
+      member ? "AdminAddUserToGroupCommand" : "AdminRemoveUserFromGroupCommand",
+    );
+    expect(p.forget).not.toHaveBeenCalled();
   });
 
   it("deletes by the member's sub, and nothing else", () => {

@@ -14,6 +14,10 @@ const cloud = vi.hoisted(() => ({
   finished: [] as string[],
   running: [] as string[],
   keys: [] as string[],
+  groups: [] as string[],
+  /** The installed apps on the member's list, or why the read fails. */
+  listed: [] as string[] | Error,
+  statements: [] as string[],
   deleted: [] as string[],
 }));
 
@@ -24,7 +28,7 @@ vi.mock("@aws-sdk/client-cognito-identity-provider", async (original) => {
     async send(command: unknown) {
       return command instanceof real.ListUsersCommand
         ? { Users: [{ Username: "member", Attributes: [] }] }
-        : { Groups: [] };
+        : { Groups: cloud.groups.map((GroupName) => ({ GroupName })) };
     }
   }
   return { ...real, CognitoIdentityProviderClient };
@@ -54,6 +58,14 @@ vi.mock("pg", () => ({
       async connect() {}
       async end() {}
       async query(text: string, values: unknown[] = []) {
+        cloud.statements.push(text);
+        if (/app_entitlements/.test(text)) {
+          if (cloud.listed instanceof Error) throw cloud.listed;
+          // The registry decides, so the row of an uninstalled app lets nobody in.
+          expect(text).toMatch(/JOIN platform\.app_registry r ON r\.app_id = e\.app_id/);
+          expect(values).toEqual([USER]);
+          return { rows: cloud.listed.map((app_id) => ({ app_id })) };
+        }
         if (/information_schema\.tables/.test(text)) return { rows: [{ n: 1 }] };
         if (/schema_migrations/.test(text)) {
           const row = (id: string, finished_at: string | null) => ({ id, finished_at });
@@ -82,17 +94,20 @@ afterAll(() => {
 beforeEach(() => {
   vi.resetModules();
   cloud.deleted = [];
+  cloud.groups = [];
+  cloud.listed = [];
+  cloud.statements = [];
 });
 
-/** Runs the script with --yes, and answers what it printed and its exit status. */
-async function run(): Promise<{ out: string; status: number }> {
+/** Runs the script with --yes and `flags`, and answers what it printed and its exit status. */
+async function run(...flags: string[]): Promise<{ out: string; status: number }> {
   writeFileSync(
     join(dir, "config.json"),
     JSON.stringify({ auroraEndpoint: "db", s3Bucket: "files", userPoolId: "pool" }),
   );
   vi.stubEnv("STARKEEP_DIR", dir);
   const argv = process.argv;
-  process.argv = ["node", "clear-user-cloud-data.ts", "--user", USER, "--yes"];
+  process.argv = ["node", "clear-user-cloud-data.ts", "--user", USER, "--yes", ...flags];
   const lines: string[] = [];
   const hear = (...args: unknown[]) => void lines.push(args.join(" "));
   vi.spyOn(console, "log").mockImplementation(hear);
@@ -142,5 +157,36 @@ it.each([
   const { out, status } = await run();
   expect(out).toContain("Run `starkeep update --platform`.");
   expect(status).toBe(1);
+  expect(cloud.deleted).toEqual([]);
+});
+
+const UPGRADED = ["0001_baseline", "0002_common_data", "0003_app_data"];
+
+it.each([
+  ["has common data", ["starkeep-users"], [], [], "from starkeep-users first."],
+  ["may use an installed app", [], ["photos", "probe"], [], "may still use photos, probe."],
+  ["may use an installed app", [], ["photos"], ["--apps-only", "photos"], "may still use photos."],
+])("deletes nothing while the member %s", async (_, groups, listed, flags, reason) => {
+  Object.assign(cloud, { finished: UPGRADED, running: [], groups, listed });
+  cloud.keys = [`common-data/${USER}/image/a`, `apps/photos/${USER}/a`];
+  const { out, status } = await run(...flags);
+  expect(out).toContain(reason);
+  expect(status).toBe(1);
+  expect(cloud.deleted).toEqual([]);
+  expect(cloud.statements.filter((s) => s.startsWith("DELETE"))).toEqual([]);
+});
+
+it("deletes on a cloud from before the lists of apps", async () => {
+  const listed = Object.assign(new Error("no such table"), { code: "42P01" });
+  Object.assign(cloud, { finished: UPGRADED, running: [], listed });
+  cloud.keys = [`common-data/${USER}/image/a`];
+  expect((await run()).status).toBe(0);
+  expect(cloud.deleted).toEqual(cloud.keys);
+});
+
+it("deletes nothing when the list of apps cannot be read", async () => {
+  Object.assign(cloud, { finished: UPGRADED, running: [], listed: new Error("connection lost") });
+  cloud.keys = [`common-data/${USER}/image/a`];
+  expect((await run()).status).toBe(1);
   expect(cloud.deleted).toEqual([]);
 });
