@@ -22,7 +22,11 @@
  */
 
 import type { DataRecord, HLCClock, StarkeepId } from "@starkeep/protocol-primitives";
-import type { DatabaseAdapter } from "@starkeep/storage-adapter";
+import {
+  deleteRecordMetadata,
+  restoreRecordMetadata,
+  type DatabaseAdapter,
+} from "@starkeep/storage-adapter";
 
 /** Upper bound on one original's children; far above any real original. */
 const MAX_CHILDREN = 1_000;
@@ -83,7 +87,7 @@ export async function applyRecordDelete(
     // and a ThumbHash are reported by an app over the bytes, and the platform
     // cannot re-derive either. The reaper performs the hard delete at the end of
     // the retention window, with everything else.
-    await db.tombstoneMetadata(record.type, record.id as StarkeepId, hlc);
+    await deleteRecordMetadata(db, record, hlc);
     await db.tombstoneLabelsForRecord(record.id as StarkeepId, hlc);
     deleted.push({ ...record, updatedAt: hlc, deletedAt: hlc, version: record.version + 1 });
   }
@@ -223,7 +227,7 @@ export async function applyRecordRestore(
     // slot, which `delete` cleared, so a restored canonical stand-in takes its
     // slot back instead of coming home without one.
     await db.put(live);
-    await db.restoreMetadata(record.type, record.id as StarkeepId);
+    await restoreRecordMetadata(db, record);
     await db.restoreLabelsForRecord(record.id as StarkeepId, deletedAt, hlc);
     restored.push(live);
   }

@@ -166,6 +166,27 @@ describe("restore", () => {
     expect(record.labels.map((l) => l.key)).toContain("favourite");
   });
 
+  it("takes a file of a type no app recognizes to the Trash and back", async () => {
+    // `other/other` has no per-category metadata table, so the cascade has no row to reach.
+    const created = await createRecordWithBytes(drive, {
+      type: "other/other",
+      contentType: "application/octet-stream",
+      bytes: "unknown-type",
+      fileName: "notes.xyz",
+    });
+    const id = created.record.id;
+
+    const deleted = await drive.fetch(`/data/records/${id}`, { method: "DELETE" });
+    expect(deleted.status, await deleted.clone().text()).toBe(200);
+    expect((await recordsWith("only")).map((r) => r.id)).toContain(id);
+    expect((await recordsWith("exclude")).map((r) => r.id)).not.toContain(id);
+
+    const restored = await drive.fetch(`/data/records/${id}/restore`, { method: "POST" });
+    expect(restored.status, await restored.clone().text()).toBe(200);
+    expect((await recordsWith("only")).map((r) => r.id)).not.toContain(id);
+    expect((await recordsWith("exclude")).map((r) => r.id)).toContain(id);
+  });
+
   it("refuses a record that is not deleted", async () => {
     const created = await createRecordWithBytes(app, {
       bytes: "still-live",

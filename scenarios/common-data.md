@@ -1893,6 +1893,20 @@ Scenario: [SHARED-110] An app on one device stops listing a photo that an app on
   And the cloud's listing leaves out the photo
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SHARED-444] A member who deletes a file of a type no app recognizes finds it in the Trash on every device
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/trash.test.ts › "restore > takes a file of a type no app recognizes to the Trash and back"
+  # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a delete and a restore of a file of a type no app recognizes reach the cloud and the other computer"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a file of a type no app recognizes > goes to the Trash and back in the cloud, and a computer pulls both changes"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a file of a type no app recognizes > leaves the cloud's library when a computer's delete syncs, and returns when its restore does"
+  Given the member's computers and the member's cloud all hold "notes.xyz", a file of a type no app recognizes
+  When the member deletes "notes.xyz" on one computer or in the cloud
+  Then the deletion succeeds, and "notes.xyz" leaves the library there
+  And "notes.xyz" is in the Trash of every device that has synced since
+```
+
 ## Trash, restore, and the trash window
 
 ### Seeing what was deleted
@@ -2055,6 +2069,21 @@ Scenario: [SHARED-204] An app cannot restore a record permanently deleted after 
   When an app restores the photo
   Then the app's request fails with an answer that says the photo is gone for good
   And the app does not find the photo in its listings
+```
+
+```gherkin
+@local @cloud
+Scenario: [SHARED-445] A member who restores a file of a type no app recognizes finds it in the library on every device
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/trash.test.ts › "restore > takes a file of a type no app recognizes to the Trash and back"
+  # Test: apps/local-data-server/__tests__/integration/sync-over-wire.test.ts › "common records across the wire > a delete and a restore of a file of a type no app recognizes reach the cloud and the other computer"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a file of a type no app recognizes > goes to the Trash and back in the cloud, and a computer pulls both changes"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a file of a type no app recognizes > leaves the cloud's library when a computer's delete syncs, and returns when its restore does"
+  Given the member deleted "notes.xyz", a file of a type no app recognizes, and the deletion reached every device
+  When the member restores "notes.xyz" on one computer or in the cloud
+  Then the restore succeeds, and "notes.xyz" leaves the Trash there
+  And "notes.xyz" is in the library of every device that has synced since
+  And "notes.xyz" opens with its own bytes
 ```
 
 ```gherkin
