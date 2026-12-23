@@ -123,6 +123,17 @@ describe("a database that accepts connections and goes silent", () => {
     expect(seconds).toBeLessThan(15);
   });
 
+  it("answers a data request within 20 seconds, the check for an upgrade included (CLOUD-RUN-102)", async () => {
+    __setPlatformStateReaderForTests(null);
+    await listen(silent);
+    const { result, seconds } = await timed(() =>
+      handler(appCall("photos", "GET", "/data/types", userToken), context),
+    );
+    expect(result.statusCode).toBe(503);
+    expect(seconds).toBeGreaterThan(14);
+    expect(seconds).toBeLessThan(20);
+  });
+
   it("costs a request one connection of 5 seconds when the next one opens (CLOUD-RUN-101)", async () => {
     await listen(silent, neverCloses);
     const { result, seconds } = await timed(health);
