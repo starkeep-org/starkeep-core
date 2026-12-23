@@ -305,15 +305,14 @@ describe("a tick", () => {
     expect(invokes).toEqual([]);
   });
 
-  it("stops the job of a member who lost common data, until the member turns it on again (APP-DATA-115)", async () => {
+  it("stops the job of a member with all apps who lost common data, until the member turns it on again (APP-DATA-115)", async () => {
     const id = await enroll();
     userCheck = { ok: true, commonData: false };
     await dispatch({}, deps());
     expect(await findEnrollment(client, id)).toMatchObject({
-      attention: "no-library",
+      attention: "no-app-access",
       last_status: "stopped",
-      last_message:
-        "Your account has no common data on this cloud, so the job cannot reach your data.",
+      last_message: "Your account cannot use Probe on this cloud, so the job cannot run.",
       next_due_at_ms: null,
     });
 
@@ -321,6 +320,15 @@ describe("a tick", () => {
     userCheck = { ok: true, commonData: true };
     expect(await dispatch({}, deps({ now: () => NOW + 86_400_000 }))).toEqual([]);
     expect(invokes).toEqual([]);
+  });
+
+  it("runs the job of a member who lost common data and keeps the app on a list (APP-DATA-530)", async () => {
+    const id = await enroll();
+    await allowOnly("user-a", "probe");
+    userCheck = { ok: true, commonData: false };
+    expect((await dispatch({}, deps())).map((r) => r.outcome)).toEqual(["ok"]);
+    expect(invokes).toHaveLength(1);
+    expect(await findEnrollment(client, id)).toMatchObject({ attention: null, last_status: "ok" });
   });
 
   it("defers a run while Cognito does not answer", async () => {

@@ -109,7 +109,7 @@ import {
   type PendingJob,
 } from "./job-consent.js";
 import { ACCOUNT_APPS_WAIT_MS } from "./account-apps.js";
-import { holdsCommonData, refuseWithoutCommonData, type Caller } from "./request-scope.js";
+import { holdsCommonData, type Caller } from "./request-scope.js";
 import { verifyUserToken } from "./verify-user-token.js";
 
 const SESSION_COOKIE = "sk_connections";
@@ -301,16 +301,10 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
   if (!tokens) {
     return message(deps, 400, "Sign-in could not be completed. Start again.", [clearPending()]);
   }
-  // Asked here for every page, because the list names no app. A page that names
-  // one asks again with it, in `admitSignIn`.
-  const refusal = refuseWithoutCommonData(holdsCommonData(tokens.groups));
-  if (refusal) {
-    await revokeAtCognito(deps, tokens.refreshToken);
-    return message(deps, refusal.status, `${refusal.message}.`, [clearPending()]);
-  }
 
   if (pending.kind === "list") {
-    // The list needs only the ID token, so the refresh token ends at once.
+    // The list names no app and opens for every account, so everybody can end an
+    // access. It needs only the ID token, so the refresh token ends at once.
     await revokeAtCognito(deps, tokens.refreshToken);
     return redirect(CONNECTIONS_ROUTE, [
       clearPending(),
@@ -380,8 +374,8 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
 // ---------------------------------------------------------------------------
 
 /**
- * The person of the list's session, or null without a live session or without
- * common data. The page names no app, so it asks for no more.
+ * The person of the list's session, or null without a live session. The page
+ * asks for no app and no common data, so it opens for every account.
  */
 async function sessionPerson(
   req: ConnectRequest,
@@ -391,9 +385,7 @@ async function sessionPerson(
   if (!idToken) return null;
   const claims = await verifyUserToken(idToken, deps.pool!);
   if (!claims) return null;
-  const commonData = holdsCommonData(claims.groups);
-  if (refuseWithoutCommonData(commonData)) return null;
-  return { personId: claims.sub, commonData: holdsCommonData(claims.groups), asks: "common-data" };
+  return { personId: claims.sub, commonData: holdsCommonData(claims.groups), asks: "app" };
 }
 
 /**

@@ -383,7 +383,7 @@ describe("the connections page's background jobs", () => {
     expect(body).toContain("Turn it on again");
   });
 
-  it("says that a job stopped because the member lost common data (APP-DATA-115)", async () => {
+  it("explains a job that an earlier version stopped because the member lost common data", async () => {
     await turnOn({ app: "probe", job: "tick" }, { when: "time", time: "07:15", tz: "UTC" });
     await stopEnrollment(client, ID, "no-library", NO_LIBRARY_MESSAGE, now);
     const { body } = await session();

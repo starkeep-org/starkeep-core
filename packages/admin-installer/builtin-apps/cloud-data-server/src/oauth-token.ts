@@ -147,7 +147,7 @@ async function issueTokens(
   });
 }
 
-/** One answer for an account that signed out and for one without common data. */
+/** The answer for an account that signed out everywhere, or that is disabled or gone. */
 const NO_DATA_HERE = "This account may no longer use its data here";
 
 /**
@@ -165,10 +165,7 @@ async function admitTokenRequest(
   if (reason === "unavailable") {
     return { ok: false, answer: oauthError("temporarily_unavailable", message, status) };
   }
-  return {
-    ok: false,
-    answer: oauthError("invalid_grant", reason === "no-common-data" ? NO_DATA_HERE : message),
-  };
+  return { ok: false, answer: oauthError("invalid_grant", message) };
 }
 
 /** Whether a token request's `resource`, when it has one, names the app. */
@@ -223,7 +220,7 @@ async function exchangeCode(
     personId: row.user_id,
     // A code names no groups. The first request with the token checks them.
     commonData: "unchecked",
-    asks: "common-data",
+    asks: "app",
     app: row.app_id,
   });
   if (!admission.ok) return admission.answer;
@@ -306,7 +303,7 @@ async function refresh(
   const admission = await admitTokenRequest(deps, {
     personId: grant.user_id,
     commonData: check.commonData,
-    asks: "common-data",
+    asks: "app",
     app: grant.app_id,
   });
   if (!admission.ok) return admission.answer;

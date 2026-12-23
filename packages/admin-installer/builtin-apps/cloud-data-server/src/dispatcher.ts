@@ -60,12 +60,7 @@ import {
 import { loadJobApp, runMode, type JobApp, type JobTemplate } from "./job-manifest.js";
 import { platformRefusal, type PlatformState } from "./platform-state.js";
 import { decide } from "./request-scope.js";
-import {
-  NEEDS_CONSENT_MESSAGE,
-  NO_LIBRARY_MESSAGE,
-  noAppAccessMessage,
-  SIGNED_OUT_MESSAGE,
-} from "./job-messages.js";
+import { NEEDS_CONSENT_MESSAGE, noAppAccessMessage, SIGNED_OUT_MESSAGE } from "./job-messages.js";
 
 /** How many due enrollments one tick reads. */
 const DUE_BATCH = 10;
@@ -353,7 +348,7 @@ class Dispatcher {
         {
           personId: row.user_id,
           commonData: check.commonData,
-          asks: "common-data",
+          asks: "app",
           app: row.app_id,
         },
         () => this.db(),
@@ -368,12 +363,8 @@ class Dispatcher {
               "The cloud could not check your account's apps. The job runs on the next tick.",
           });
         }
-        if (decision.reason === "no-common-data") {
-          await stopEnrollment(db, row.id, "no-library", NO_LIBRARY_MESSAGE, this.now());
-        } else {
-          const name = (await this.app(row.app_id))?.name ?? row.app_id;
-          await stopEnrollment(db, row.id, "no-app-access", noAppAccessMessage(name), this.now());
-        }
+        const name = (await this.app(row.app_id))?.name ?? row.app_id;
+        await stopEnrollment(db, row.id, "no-app-access", noAppAccessMessage(name), this.now());
         return this.report(row, "stopped", started);
       }
 

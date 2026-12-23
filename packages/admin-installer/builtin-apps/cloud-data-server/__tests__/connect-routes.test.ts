@@ -278,24 +278,45 @@ describe("the consent flow", () => {
     expect(cognitoCalls.some((c) => c.url.endsWith("/oauth2/revoke"))).toBe(true);
   });
 
-  it("refuses an account without common data and ends its refresh token (ACCESS-511)", async () => {
-    groups = [];
-    const { approve, cookies } = await consent({
-      client: "x",
-      app: "probe",
-      mode: "read",
-      days: "90",
+  describe("of an account without common data", () => {
+    /** The page after the sign-in, for a token of Probe. */
+    const afterSignIn = async () => {
+      const { approve, cookies } = await consent({
+        client: "x",
+        app: "probe",
+        mode: "read",
+        days: "90",
+      });
+      const state = new URL(approve.headers.Location!).searchParams.get("state")!;
+      return await handleConnectRoute(
+        req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: cookies }),
+        deps(),
+      );
+    };
+    const ended = () => cognitoCalls.some((c) => c.url.endsWith("/oauth2/revoke"));
+
+    beforeEach(() => {
+      groups = [];
+      db.on(/^select "name" from "platform"\."app_registry"/, [{ name: "Probe" }]);
     });
-    const state = new URL(approve.headers.Location!).searchParams.get("state")!;
-    const res = await handleConnectRoute(
-      req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: cookies }),
-      deps(),
-    );
-    expect(res.statusCode).toBe(403);
-    expect(res.body).toContain("<p>This account has no common data on this cloud.</p>");
-    expect(res.body).not.toContain("skd_");
-    expect(db.calls(/insert/)).toHaveLength(0);
-    expect(cognitoCalls.some((c) => c.url.endsWith("/oauth2/revoke"))).toBe(true);
+
+    it("refuses an app that nobody chose, and ends the refresh token (ACCESS-511)", async () => {
+      const res = await afterSignIn();
+      expect(res.statusCode).toBe(403);
+      expect(res.body).toContain("<p>This account cannot use Probe on this cloud.</p>");
+      expect(res.body).not.toContain("skd_");
+      expect(db.calls(/insert/)).toHaveLength(0);
+      expect(ended()).toBe(true);
+    });
+
+    it("creates a token for a chosen app (ACCESS-532)", async () => {
+      db.on(ACCOUNT_APPS, onlyApps("probe"));
+      const res = await afterSignIn();
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.body).toContain("Token created");
+      expect(db.calls(/^insert into "delegation"\."grants"/)).toHaveLength(1);
+      expect(ended()).toBe(false);
+    });
   });
 });
 
@@ -449,7 +470,12 @@ describe("the connections list", () => {
     return jar(back, jar(start));
   }
 
-  it("lists the user's rows and revokes one at the database and at Cognito", async () => {
+  it.each([
+    ["with common data", ["starkeep-users"], "Active"],
+    // Nobody chose an app for the account, so the page still opens and the token still ends.
+    ["without common data and without an app (ACCESS-533)", [], "No access"],
+  ])("lists a member's rows and revokes one, %s", async (_account, g, status) => {
+    groups = g;
     const cookies = await signedIn();
     const live = {
       id: "dlg-1",
@@ -480,6 +506,7 @@ describe("the connections list", () => {
     expect(list.statusCode).toBe(200);
     expect(list.body).toContain("Claude &lt;Code&gt;");
     expect(list.body).toContain('action="/connections/dlg-1/revoke"');
+    expect(list.body).toContain(`<td>${status}</td>`);
 
     const revoked = await handleConnectRoute(
       req({

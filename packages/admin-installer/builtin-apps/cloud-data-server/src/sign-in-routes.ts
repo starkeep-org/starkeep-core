@@ -73,7 +73,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import { ACCOUNT_APPS_WAIT_MS } from "./account-apps.js";
-import type { Decider } from "./request-scope.js";
+import { holdsCommonData, type Decider } from "./request-scope.js";
 import { revokeAtCognito } from "./connect-pages.js";
 import { DatabaseNotReached } from "./database-connection.js";
 import { secretsEqual, type DelegationSigningKey } from "./delegation-tokens.js";
@@ -426,6 +426,8 @@ interface TokenAnswer {
 
 interface Exchanged {
   userId: string;
+  /** The groups of the verified ID token. */
+  groups: readonly string[];
   idToken: string;
   refreshToken: string;
   expiresIn: number;
@@ -478,7 +480,7 @@ async function exchangeCode(
   if (!idToken || !refreshToken || !claims) {
     return page(400, "Sign-in returned an unusable session. Start it again.", backTo, failCookies);
   }
-  return { userId: claims.sub, idToken, refreshToken, expiresIn };
+  return { userId: claims.sub, groups: claims.groups, idToken, refreshToken, expiresIn };
 }
 
 /**
@@ -504,9 +506,12 @@ async function refuseAccount(
   cookies: string[],
 ): Promise<SignInResponse | null> {
   const admission = await deps.admit(
-    // The session opens no data itself: each request with it asks for common
-    // data, and the app's page tells the account.
-    { personId: tokens.userId, commonData: "unchecked", asks: "common-data", app: appId },
+    {
+      personId: tokens.userId,
+      commonData: holdsCommonData(tokens.groups),
+      asks: "app",
+      app: appId,
+    },
     { waitMs: ACCOUNT_APPS_WAIT_MS },
   );
   if (admission.ok) return null;

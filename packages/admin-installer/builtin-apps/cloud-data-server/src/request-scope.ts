@@ -161,14 +161,6 @@ export function asksFor(channel: string, subPath: string): Asks {
 }
 
 /**
- * The first question of {@link decide} alone, for a page that names no app.
- * Null for an account that holds common data.
- */
-export function refuseWithoutCommonData(commonData: boolean): CallerRefusal | null {
-  return commonData ? null : { status: 403, message: NO_COMMON_DATA_MESSAGE, code: NO_COMMON_DATA };
-}
-
-/**
  * Decide about one request. A refusal carries its reason and no text, so a door
  * that writes its own answer pays for no read of the app's name.
  */
@@ -225,7 +217,13 @@ export async function admit(
   const { reason } = decision;
   switch (reason) {
     case "no-common-data":
-      return { ok: false, reason, ...refuseWithoutCommonData(false)! };
+      return {
+        ok: false,
+        reason,
+        status: 403,
+        message: NO_COMMON_DATA_MESSAGE,
+        code: NO_COMMON_DATA,
+      };
     case "caller":
       return { ok: false, reason, ...decision.refusal };
     case "unavailable":
