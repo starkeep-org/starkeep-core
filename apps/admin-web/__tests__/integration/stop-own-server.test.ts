@@ -148,7 +148,7 @@ describe("Stop ends its own server when the recorded pid is stale", () => {
       join(stand.checkout, "older-layout"),
       join(pids, "local-data-server.log"),
     );
-    // Only the pid file: an older version wrote no port for a fixed-port server.
+    // The record of a fixed-port server may hold no port.
     recordDeadLauncher("local-data-server", { port: undefined });
     await expectStopped("local-data-server", server);
   });

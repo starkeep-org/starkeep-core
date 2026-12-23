@@ -220,10 +220,8 @@ export async function stopById(id: string): Promise<StopResult> {
     // A dead recorded pid does not mean the daemon is dead. What we record is
     // the pnpm launcher, and the local-data-server replaces itself on
     // PATCH /config with a *detached* successor in a new process group that the
-    // launcher does not outlive. Reporting "stopped" here deleted the only
-    // record we had and left the daemon serving while telling the operator it
-    // was gone. Drop the stale pid and let the port decide instead — keeping
-    // the meta file, which is where the port is recorded.
+    // launcher does not outlive. Drop the stale pid and let the port decide —
+    // keeping the meta file, which is where the port is recorded.
     unlinkSync(pf);
   }
 
