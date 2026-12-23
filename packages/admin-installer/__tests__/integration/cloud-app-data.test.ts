@@ -285,6 +285,19 @@ describe("an app's data after its uninstall", () => {
     });
   });
 
+  // STA-487
+  it("stays kept when a reinstall fails and the app is uninstalled again (APP-LIFE-510)", async () => {
+    const kept = async () => (await countRetainedAppDataDsql(opts, "planner"))?.totalRows;
+    await uninstall("planner");
+    // The reinstall stopped before its database setup, then after it.
+    await uninstall("planner");
+    expect(await kept()).toBe(1);
+    await install("planner");
+    expect(await kept()).toBeUndefined();
+    await uninstall("planner");
+    expect(await kept()).toBe(1);
+  });
+
   it("goes with its deletion, down to a table that the manifest dropped, and takes no other app's", async () => {
     await uninstall("planner");
     await runAppDataDeleteDdl(opts, "planner");
