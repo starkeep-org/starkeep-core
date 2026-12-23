@@ -2256,6 +2256,22 @@ Scenario: [APP-LIFE-101] A cloud operator whose cloud install failed can retry i
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-501] A cloud operator's install waits, and then finishes, while AWS is slow to give the install its rights
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "the wait for the right to read Pulumi's state (STA-481) > starts an install's Pulumi run only once S3 allows the read of an object that exists"
+  # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "the wait for the right to read Pulumi's state (STA-481) > goes on at once when the bucket holds no state yet"
+  # Test: packages/admin-installer/__tests__/state-bucket-probe.test.ts › "the wait for the right to read Pulumi's state (STA-481) > tells a refusal from a missing object in a bucket that holds no state yet"
+  # Coverage: partial. The tests stop at the start of the deploy, with stand-ins for AWS and for Pulumi.
+  # Note: The wait ends after about seven minutes, and the install then fails with AWS's refusal.
+  Given the cloud is set up
+  And AWS lets a new install list the cloud's deployment records at once, and read them only a minute later
+  When the cloud operator runs "starkeep install dice --cloud" and approves the consent
+  Then the install goes on after that minute, with no second command
+  And "dice" opens at its cloud address
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-102] A cloud operator can run only one cloud install at a time, and a second request names the running install
   # Intent: confirmed
   Given a cloud install of "dice" is running
