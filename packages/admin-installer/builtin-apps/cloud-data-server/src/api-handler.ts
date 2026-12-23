@@ -1760,7 +1760,7 @@ export function parseObjectKey(
   // CloudFront) are fetched by clients/edges that normalize ".." path segments,
   // so a key like common-data/image/../audio/<hash> could resolve to a DIFFERENT
   // category's bytes than the one authorized here. Legit content-addressed and
-  // app-syncable keys never contain "..". This is load-bearing now that the
+  // app-syncable keys never contain "..". This is load-bearing, because the
   // common-data read path has no per-app IAM ceiling behind CloudFront signing.
   if (decodedKey.split("/").includes("..")) {
     return { ok: false, status: 400, message: "Invalid key" };
@@ -2113,9 +2113,9 @@ async function loadCloudFrontSigningConfig(): Promise<CloudFrontSigningConfig> {
  * The single pre-sign revalidation chokepoint for common-data file CloudFront URLs.
  *
  * Every common-data file-url route mints its URL through here; no route may reach
- * the CloudFront signer around it. With the per-app IAM ceiling gone from the
- * common-data read path (see docs/data-roles-and-permissions.md / the CloudFront plan),
- * this in-process re-check is the last per-request line of defense: it re-parses
+ * the CloudFront signer around it. No per-app IAM ceiling limits a common-data
+ * read through CloudFront (see docs/data-roles-and-permissions.md), so this
+ * in-process re-check is the last per-request line of defense: it re-parses
  * the key against the caller's grants, REQUIRES the `common-data/` namespace (the
  * distribution never serves apps/* or any other prefix), and re-asserts the
  * key's category against the caller's granted categories. Adversarial key
@@ -3116,7 +3116,7 @@ export async function handleS3Availability(
   // For the inventory reconcile; STA-80 connects it.
   storage?: ObjectStorageAdapter,
   /**
-   * Where a created object's bytes notice goes (STA-353, R8). The program
+   * Where a created object's bytes notice goes (STA-353). The program
    * subscribes object creation only on a deployment that sends notices.
    */
   notices?: { batch: NoticeBatch; throttle: BytesNoticeThrottle; nowMs: () => number },
@@ -3150,7 +3150,7 @@ export async function handleS3Availability(
 
       // An object that landed: a new key is instant, which a key with no
       // stored row already reads as, so no row is written. It sends the
-      // channel's bytes notice, held to one per window (R8).
+      // channel's bytes notice, held to one per window.
       if ((record.eventName ?? "").startsWith("ObjectCreated")) {
         const target = bytesNoticeTarget(objectStorageKey);
         if (
