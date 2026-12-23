@@ -745,6 +745,7 @@ Scenario: [CLOUD-RUN-102] An app hears "try again" when no database connection o
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/database-connection.test.ts › "a database connection that does not open > gives a 503 that asks for a repeat when the new one does not open either, and stores nothing (CLOUD-RUN-102)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-delegation.test.ts › "while no further database connection opens > answers 503 to a call that wrote nothing (CLOUD-RUN-102)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/silent-database.test.ts › "a database that accepts connections and goes silent > costs a request two connections of 5 seconds, before and inside TLS, and ends in a 503 (CLOUD-RUN-102)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/silent-database.test.ts › "a database that accepts connections and goes silent > answers a data request within 20 seconds, the check for an upgrade included (CLOUD-RUN-102)"
   # Note: The body is {"error": "The cloud isn't answering. Try again."} with a `Retry-After` of 5 seconds. When the cloud fails to read which apps the account may use, the body is that check's own, with the code `ACCOUNT_APPS_UNAVAILABLE`.
   Given an app developer's app is installed in the cloud
   And no connection to the cloud's database opens
