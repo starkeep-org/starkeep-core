@@ -147,7 +147,7 @@ function allows(answer: AccountApps, appId: string): boolean {
 }
 
 /** The app's name for a member, or its ID when the registry holds no name or does not answer. */
-async function appNameOf(
+export async function appNameOf(
   appId: string,
   openClient: OpenPlatformClient,
   waitMs: number | undefined,
