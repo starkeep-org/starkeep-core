@@ -15,6 +15,7 @@ import {
 } from "../../src/browser-keys.js";
 import { createCloudSchema } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
+import { testScope } from "../test-scope.js";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 
@@ -49,7 +50,7 @@ function spki(): string {
 }
 
 async function register(userId: string, appId: string, publicKey: string, nowMs = NOW) {
-  return registerBrowserKey(client, { userId, appId, body: { publicKey }, nowMs });
+  return registerBrowserKey(client, testScope(appId, userId), { body: { publicKey }, nowMs });
 }
 
 describe("browser keys", () => {

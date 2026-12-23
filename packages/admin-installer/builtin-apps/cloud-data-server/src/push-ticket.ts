@@ -23,6 +23,7 @@ import {
   type PushSettings,
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
+import type { LibraryId } from "./request-scope.js";
 
 /** What the deployment's program set when it can send notices. */
 export interface PushConfig {
@@ -101,7 +102,7 @@ export type TicketOutcome =
  */
 export function issueTicket(
   config: PushConfig,
-  req: { libraryId: string; channels: string[]; credentialExp: number; nowSeconds: number },
+  req: { libraryId: LibraryId; channels: string[]; credentialExp: number; nowSeconds: number },
 ): TicketOutcome {
   const exp = Math.min(req.nowSeconds + config.lifetimeSeconds, req.credentialExp);
   if (exp - req.nowSeconds < MIN_TICKET_REMAINING_SECONDS) {

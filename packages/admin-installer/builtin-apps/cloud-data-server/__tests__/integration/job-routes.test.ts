@@ -21,11 +21,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { signRequest } from "@starkeep/app-client";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
-import {
-  delegationSigningKeyFromPem,
-  sealRefreshToken,
-  signDelegationToken,
-} from "../../src/delegation-tokens.js";
+import { delegationSigningKeyFromPem, sealRefreshToken } from "../../src/delegation-tokens.js";
 import { resetUserCheckCache } from "../../src/delegation-user-check.js";
 import {
   enrollmentId,
@@ -41,6 +37,7 @@ import {
   createCloudSchema,
 } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
+import { signTestToken } from "../test-scope.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -348,7 +345,7 @@ describe("a run's token", () => {
     const started = await call("POST", `/jobs/${job}/run`, { user: userJwt });
     expect(started.status).toBe(202);
     const row = (await findEnrollment(client, id))!;
-    const token = signDelegationToken(key, {
+    const token = signTestToken(key, {
       userId,
       appId: APP,
       delegationId: id,
@@ -418,7 +415,7 @@ describe("other callers", () => {
   });
 
   it("an outside client's delegation cannot reach the job routes", async () => {
-    const token = signDelegationToken(key, {
+    const token = signTestToken(key, {
       userId: A,
       appId: APP,
       delegationId: "dlg-x",
@@ -438,7 +435,7 @@ describe("the credential vault", () => {
     const id = await enroll(A, "tick");
     expect((await call("POST", "/jobs/tick/run", { user: userToken })).status).toBe(202);
     const row = (await findEnrollment(client, id))!;
-    return signDelegationToken(key, {
+    return signTestToken(key, {
       userId: A,
       appId: APP,
       delegationId: id,
@@ -488,7 +485,7 @@ describe("the credential vault", () => {
 
   it("refuses an outside client's delegation on every vault route", async () => {
     vaultStore.set(`${VAULT}/${A}/peloton`, "rt-1");
-    const token = signDelegationToken(key, {
+    const token = signTestToken(key, {
       userId: A,
       appId: APP,
       delegationId: "dlg-x",

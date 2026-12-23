@@ -357,9 +357,7 @@ class Dispatcher {
         return this.report(row, "stopped", started);
       }
 
-      const token = signDelegationToken(key, {
-        userId: row.user_id,
-        appId: row.app_id,
+      const token = signDelegationToken(key, decision.scope, {
         delegationId: row.id,
         mode: admitted.mode,
         channel: "job",

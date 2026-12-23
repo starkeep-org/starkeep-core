@@ -29,6 +29,7 @@ import {
   CLOUD_TABLES,
 } from "@starkeep/protocol-primitives";
 import { postgresCompiler, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
+import type { RequestScope } from "./request-scope.js";
 
 const TABLE = "platform.browser_keys";
 
@@ -139,16 +140,18 @@ export type BrowserKeyRegistration =
   | { readonly ok: false; readonly status: number; readonly message: string };
 
 /**
- * Register a browser key for `userId` and `appId`, from the request body
- * `{ publicKey }`. Registering the same key again for the same member and app
+ * Register a browser key for the person and the app of `scope`, from the
+ * request body `{ publicKey }`. Registering the same key again for the same member and app
  * succeeds and renews the key's idle clock; a key held by another member or
  * app is refused. The member's expired keys for the app are deleted on the
  * way, so the rows of browsers that cleared their storage do not pile up.
  */
 export async function registerBrowserKey(
   client: DatabaseClient,
-  args: { userId: string; appId: string; body: unknown; nowMs: number },
+  scope: RequestScope,
+  args: { body: unknown; nowMs: number },
 ): Promise<BrowserKeyRegistration> {
+  const { appId, personId: userId } = scope;
   const parsed = parseBrowserPublicKey((args.body as { publicKey?: unknown } | null)?.publicKey);
   if (!parsed.ok) return { ok: false, status: 400, message: parsed.message };
 
@@ -156,8 +159,8 @@ export async function registerBrowserKey(
     client,
     compiler
       .deleteFrom(TABLE)
-      .where("user_id", "=", args.userId)
-      .where("app_id", "=", args.appId)
+      .where("user_id", "=", userId)
+      .where("app_id", "=", appId)
       .where("last_used_at_ms", "<=", args.nowMs - BROWSER_KEY_IDLE_LIFETIME_MS)
       .compile(),
   );
@@ -167,8 +170,8 @@ export async function registerBrowserKey(
       .insertInto(TABLE)
       .values({
         key_id: parsed.keyId,
-        user_id: args.userId,
-        app_id: args.appId,
+        user_id: userId,
+        app_id: appId,
         public_key: parsed.publicKey,
         created_at_ms: args.nowMs,
         last_used_at_ms: args.nowMs,
@@ -177,7 +180,7 @@ export async function registerBrowserKey(
       .compile(),
   );
   const existing = await findBrowserKey(client, parsed.keyId);
-  if (!existing || existing.userId !== args.userId || existing.appId !== args.appId) {
+  if (!existing || existing.userId !== userId || existing.appId !== appId) {
     return { ok: false, status: 409, message: "This key is registered to someone else" };
   }
   if (existing.lastUsedAtMs < args.nowMs) {
@@ -194,8 +197,8 @@ export async function registerBrowserKey(
     JSON.stringify({
       event: "browser-key-registered",
       keyId: parsed.keyId,
-      appId: args.appId,
-      userId: args.userId,
+      appId,
+      userId,
     }),
   );
   return { ok: true, keyId: parsed.keyId };
