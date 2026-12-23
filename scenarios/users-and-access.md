@@ -2646,6 +2646,7 @@ Scenario Outline: [ACCESS-275] An app developer's device stops receiving notices
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the computer's open notice connection ends, and its next ticket leaves the app out (ACCESS-275)"
   # Coverage: partial. No test holds the open connection of a phone app or a browser copy through a removal.
   # Note: A notice names the channel that changed and holds no content (ACCESS-418). ACCESS-421 states the limit for an app that the cloud no longer holds.
+  # Note: While the cloud cannot check the member's apps, every device's request gets "ACCOUNT_APPS_UNAVAILABLE". The device keeps the notice connection it has until that connection's ticket ends, and asks again.
   Given a member's <device> holds a notice connection that names an app's channel
   And a cloud operator removed the app from the member's apps
   When the device asks the cloud for its next notice ticket more than two minutes later
