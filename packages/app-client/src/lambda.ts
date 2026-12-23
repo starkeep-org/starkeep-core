@@ -11,7 +11,7 @@
  *
  * `upstream` therefore takes a **promise, not a thunk**, and that is the whole
  * design. A thunk can be called at any time, so a thunk-shaped API permits
- * exactly the defect this fixes. A promise handed to a top-level `await` has
+ * exactly that late load. A promise handed to a top-level `await` has
  * already started and must settle before the entry module finishes evaluating,
  * which is to say during INIT. The correct thing is the only thing that
  * type-checks.

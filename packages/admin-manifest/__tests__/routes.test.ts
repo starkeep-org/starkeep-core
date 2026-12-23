@@ -173,11 +173,10 @@ describe("probePathFor", () => {
 
 describe('auth: "session" — publicPaths become real routes', () => {
   /**
-   * The inversion the 2026-08-23 postmortem asks for. Under `public` a
-   * catch-all was wider than the declaration beside it, so `publicPaths` was a
-   * statement of intent that enforced nothing. Under `session` the catch-all
-   * is gated and each entry is emitted as a more-specific unauthenticated
-   * route, so the declaration *is* the reach.
+   * Under `public`, a catch-all is wider than the declaration beside it, so
+   * `publicPaths` enforces nothing. Under `session`, the catch-all is gated and
+   * each entry is emitted as a more-specific unauthenticated route, so the
+   * declaration *is* the reach.
    */
   function sessionManifest(publicPaths: string[]) {
     return appManifestSchema.parse({

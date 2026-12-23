@@ -348,9 +348,8 @@ describe("the write path enforces the declared types", () => {
 
 describe("rejections a caller has to be able to act on", () => {
   it("refuses the flat parameter form the old grammar accepted", async () => {
-    // The old handler read every query parameter as an equality filter, so
-    // ignoring an unrecognized one would answer the whole table to a caller
-    // that asked for one project.
+    // Ignoring an unrecognized parameter would answer the whole table to a
+    // caller that asked for one project.
     const res = await app.fetch("/app-data/db/tasks?project_id=d1");
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toMatch(/is not a query parameter/);

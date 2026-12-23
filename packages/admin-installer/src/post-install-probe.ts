@@ -45,10 +45,9 @@ import {
  * timeout-bounded invocation while `Init Duration` still reads healthy, so
  * nothing in CloudWatch says the handler is one slow cold start from a 502.
  *
- * Measured rather than inspected. A static check for `import()` outside module
- * scope was considered and rejected — legitimate lazy imports exist, so it
- * would report false positives while a measurement reports the number that
- * actually matters.
+ * Measured rather than inspected. Legitimate lazy imports exist, so a static
+ * check for `import()` outside module scope would report false positives, while
+ * a measurement reports the number that actually matters.
  */
 export interface ColdStartResult {
   handlerName: string;

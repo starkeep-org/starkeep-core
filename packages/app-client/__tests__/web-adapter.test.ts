@@ -1,8 +1,7 @@
 /**
  * The web adapter's six concerns, tested once for every app that adopts it.
  *
- * These used to be three copies of the same code in three apps, and the copies
- * disagreed. The fixture below is Probe-shaped on purpose — a mount prefix, a
+ * The fixture below is Probe-shaped on purpose — a mount prefix, a
  * content-addressed asset on disk, a sign-in that sets two cookies — because
  * Probe is the fixture the platform installs to prove its own contract, and an
  * adapter that cannot serve Probe is wrong.
@@ -341,9 +340,8 @@ describe("the SPA shell", () => {
   });
 
   it("answers everything under a wildcard client route", async () => {
-    // A hand-rolled matcher gets an id that holds a colon wrong, and a path
-    // below the id too: the shell has to answer the whole subtree, not one
-    // segment.
+    // The shell has to answer the whole subtree, not one segment, and an id may
+    // hold a colon.
     const res = await (await shellHandler())(event(`${BASE}/projects/project:abc/1`));
     expect(res.body).toContain("<title>shell</title>");
   });
