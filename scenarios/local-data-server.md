@@ -275,6 +275,40 @@ Scenario: [LDS-108] A local operator who stops a service that is not running is 
 
 ```gherkin
 @local
+Scenario: [LDS-173] A local operator who stops everything leaves a server of another checkout running, and learns how to end it
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > leaves another checkout's server on Drive's port running, and stops the rest (LDS-173)"
+  # Test: apps/admin-web/__tests__/integration/stop-own-server.test.ts › "Stop leaves a server that this Starkeep did not start running > keeps another checkout's data server, with no record and with a stale one"
+  # Test: apps/admin-web/__tests__/integration/stop-own-server.test.ts › "Stop leaves a server that this Starkeep did not start running > keeps another checkout's admin-web on the recorded port"
+  # Test: apps/admin-web/__tests__/integration/stop-own-server.test.ts › "Stop leaves a server that this Starkeep did not start running > keeps another Starkeep folder's app on an app's recorded port"
+  Given the data server runs and this checkout's Drive does not
+  And a server that the local operator started from another checkout, with another Starkeep folder, listens on Drive's port
+  When the local operator runs "starkeep stop"
+  Then the output says "Stopped data-server."
+  And the output names the other server's process and folder, and says "run `kill <pid>`" to end it anyway
+  And the command exits with status 1
+  And the local operator finds the other checkout's server still running
+```
+
+```gherkin
+@local
+Scenario: [LDS-174] A local operator can stop a data server that restarted itself, even after its checkout moved or was removed
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/integration/stop-own-server.test.ts › "Stop ends its own server when the recorded pid is stale > in this checkout"
+  # Test: apps/admin-web/__tests__/integration/stop-own-server.test.ts › "Stop ends its own server when the recorded pid is stale > in a checkout that moved after the start"
+  # Test: apps/admin-web/__tests__/integration/stop-own-server.test.ts › "Stop ends its own server when the recorded pid is stale > in a worktree that no longer exists"
+  # Test: apps/admin-web/__tests__/integration/stop-own-server.test.ts › "Stop ends its own server when the recorded pid is stale > started by an older version from another folder of the checkout, by its log"
+  # Test: apps/admin-web/__tests__/integration/stop-own-server.test.ts › "Stop ends its own server when the recorded pid is stale > restarted by a settings change, by the log it then writes"
+  # Coverage: partial. A stand-in server plays the data server.
+  Given the data server restarted itself after a settings change
+  And the local operator then moved the checkout to another folder, or removed the worktree that the data server started from
+  When the local operator runs "starkeep stop data-server" from the moved checkout, or from another checkout
+  Then the output says "Stopped data-server."
+  And the local operator finds no data server process left running
+```
+
+```gherkin
+@local
 Scenario: [LDS-109] A local operator restarts the data server from the terminal
   # Intent: confirmed
   # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "start, stop and status > restarts the data server (LDS-109)"
@@ -1671,6 +1705,18 @@ Scenario: [LDS-117] A local operator who resets local data from the terminal whi
   And the output says the data server started again
   And the Data Server card says "No folders are watched yet."
   And the local operator keeps the config, the credentials, the files in the watched folders, and the cloud's data
+```
+
+```gherkin
+@local
+Scenario: [LDS-175] A local operator whose data server cannot be stopped keeps the local data that a reset would delete
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "with the data server stopped > resets nothing while a server that it cannot stop holds the data server's port (LDS-175)"
+  Given a server that this Starkeep did not start took over the data server's port
+  When the local operator runs "starkeep reset-local --apply"
+  Then the output says "Deleted nothing." and names the process that holds the port
+  And the command exits with status 1
+  And the local operator finds the library unchanged
 ```
 
 ```gherkin

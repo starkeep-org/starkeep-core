@@ -86,6 +86,8 @@ The service names are `data-server`, `drive`, and the id of any installed app.
 | `starkeep logs <name>`         | Prints a service's log. `-f` keeps printing new lines, and `-n <count>` sets how many lines print first (50 by default).              |
 | `starkeep admin`               | Starts Admin and opens it in the browser. `--no-open` skips the browser.                                                              |
 
+`stop` leaves a server that this Starkeep did not start running, names the server's process and exits with status 1.
+
 ### Watched folders
 
 ```sh
@@ -247,7 +249,7 @@ Each `user` command signs in as the Starkeep admin.
 
 `starkeep reset-local` lists the local data that a reset deletes: the files, the database and the watched folders. The reset keeps the configuration, the credentials and the cloud.
 
-- `--apply` deletes the listed data. The command stops the data server first, and starts the data server again afterward when it was running.
+- `--apply` deletes the listed data. The command stops the data server first, and starts the data server again afterward when it was running. The command deletes nothing when it cannot stop the server on the data server's port.
 
 ## Develop the command
 

@@ -334,7 +334,11 @@ export const resetLocalCommand: Command = {
     const wasRunning = (await serviceStatus("local-data-server")).running;
     if (wasRunning) {
       io.event({ type: "progress", message: "Stopping the data server…" });
-      await stopById("local-data-server");
+      const stop = await stopById("local-data-server");
+      // A data server that still runs may be using the files.
+      if (!stop.stopped && !/^Not running/.test(stop.error ?? "")) {
+        throw new CliError(`Deleted nothing. ${stop.error}`);
+      }
     }
     const result = spawnSync(
       "bash",
