@@ -837,6 +837,16 @@ describe("against Drive's own routes and a fake data server", () => {
     }
   });
 
+  it("offers a button for every one of 120 types", async () => {
+    lds.local = Array.from({ length: 120 }, (_, i) =>
+      fakeRecord({ id: `rec-${i}`, type: `other/x${i}` }),
+    );
+    render(<DrivePage />);
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /^other\/x\d+ \(1\)$/ })).toHaveLength(120),
+    );
+  });
+
   it("says a file from another device is not in the cloud yet, and does not offer to share it (DRIVE-078)", async () => {
     writeCloudConfig();
     lds.cloud = "signed-in";

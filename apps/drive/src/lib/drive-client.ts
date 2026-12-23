@@ -183,11 +183,13 @@ export async function listRecords(
 
 /**
  * How many files the list shows of each type. `/data/types` counts previews as
- * well, which the list leaves out.
+ * well, which the list leaves out. Without a limit, the answer names at most 50
+ * types in the cloud and 100 here.
  */
 const COUNT_BY_TYPE = new URLSearchParams({
   select: "type",
   aggregate: JSON.stringify({ count: { fn: "count" } }),
+  limit: String(LIST_LIMIT),
 }).toString();
 
 export interface TypeCount {

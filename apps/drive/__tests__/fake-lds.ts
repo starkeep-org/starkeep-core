@@ -277,10 +277,9 @@ export class FakeLds {
     if (url.searchParams.get("select") === "type") {
       const counts = new Map<string, number>();
       for (const r of records) counts.set(r.type, (counts.get(r.type) ?? 0) + 1);
-      return Response.json({
-        groups: [...counts].map(([type, count]) => ({ type, count })),
-        truncated: false,
-      });
+      const groups = [...counts].map(([type, count]) => ({ type, count }));
+      const most = Math.min(Number(url.searchParams.get("limit") ?? "50"), LDS_MAX_LIMIT);
+      return Response.json({ groups: groups.slice(0, most), truncated: groups.length > most });
     }
     const { type } = where;
     const ids = where.id ? new Set(where.id.in) : null;
