@@ -74,6 +74,17 @@ function holdPort(port: number): Promise<Server> {
   });
 }
 
+/** A server of another checkout on `port`: a node program that this Starkeep did not start. */
+async function otherCheckoutServer(port: number): Promise<ChildProcess> {
+  const cwd = join(root, "other-checkout");
+  mkdirSync(cwd, { recursive: true });
+  const code = `require("http").createServer((q, s) => s.end("other")).listen(${port}, "127.0.0.1")`;
+  const server = spawn(process.execPath, ["-e", code], { cwd, stdio: "ignore" });
+  holders.push(server);
+  await expect.poll(() => served(port)).toBe("other");
+  return server;
+}
+
 describe("setup", () => {
   it("starts the data server and Drive and names the next steps (CLI-010)", () => {
     const run = starkeep(["setup", "--local", "--yes", "--no-link", "--no-install"]);
@@ -599,6 +610,22 @@ describe("start, stop and status", () => {
     expect(run.out).toContain("drive was not running.");
   });
 
+  it("leaves another checkout's server on Drive's port running, and stops the rest (LDS-173)", async () => {
+    const drivePort = Number(process.env.STARKEEP_DRIVE_PORT);
+    const other = await otherCheckoutServer(drivePort);
+    try {
+      const run = starkeep(["stop"]);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain(`Could not stop drive: Port ${drivePort} is held by pid`);
+      expect(run.err).toContain(`run \`kill ${other.pid}\``);
+      expect(run.out).toContain("Stopped data-server.");
+      expect(await served(drivePort)).toBe("other");
+    } finally {
+      other.kill();
+    }
+    expect(starkeep(["start", "data-server"]).code).toBe(0);
+  });
+
   it("says which service did not start, how many failed, and fails (LDS-110)", async () => {
     const drivePort = Number(process.env.STARKEEP_DRIVE_PORT);
     const blocker = await holdPort(drivePort);
@@ -1038,6 +1065,24 @@ describe("with the data server stopped", () => {
       expect(run.err).toContain("Setup could not start every service. See the messages above.");
     } finally {
       await new Promise((r) => blocker.close(r));
+    }
+  });
+
+  it("resets nothing while a server that it cannot stop holds the data server's port (LDS-175)", async () => {
+    const port = Number(process.env.STARKEEP_PORT);
+    const other = await otherCheckoutServer(port);
+    try {
+      const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+      const pids = join(dataDir, "pids");
+      writeFileSync(join(pids, "local-data-server.pid"), String(dead));
+      writeFileSync(join(pids, "local-data-server.meta.json"), JSON.stringify({ pid: dead, port }));
+      const run = starkeep(["reset-local", "--apply"]);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain(`Deleted nothing. Port ${port} is held by pid ${other.pid}`);
+      expect(existsSync(join(dataDir, "data.db"))).toBe(true);
+      expect(await served(port)).toBe("other");
+    } finally {
+      other.kill();
     }
   });
 

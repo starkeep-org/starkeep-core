@@ -147,7 +147,17 @@ export const stopCommand: Command = {
     const order = [...ids].reverse();
     if (!named && recordedIds({ includeAdmin: true }).includes("admin-web"))
       order.unshift("admin-web");
-    for (const id of order) await stopOne(io, id, named);
+    // One service that cannot stop must not keep the rest running.
+    const failures: string[] = [];
+    for (const id of order) {
+      try {
+        await stopOne(io, id, named);
+      } catch (err) {
+        if (!(err instanceof CliError)) throw err;
+        failures.push(err.message);
+      }
+    }
+    if (failures.length > 0) throw new CliError(failures.join("\n"));
     io.event({ type: "result", ok: true, data: { stopped: ids } });
   },
 };

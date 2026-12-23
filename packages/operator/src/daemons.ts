@@ -5,6 +5,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -104,13 +105,43 @@ const WORKSPACE_DAEMON_DIRS: Record<DaemonId, string> = {
   drive: "apps/drive",
 };
 
-/** A process's working folder, or null when lsof cannot say. */
-function processCwd(pid: number): string | null {
-  const result = spawnSync("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], {
+/** The package folder of each server that runs from the checkout. An installed app has none. */
+const SERVER_DIRS: Record<string, string | undefined> = {
+  ...WORKSPACE_DAEMON_DIRS,
+  "admin-web": "apps/admin-web",
+};
+
+/** What a process's working folder or standard output is, or null when lsof cannot say. */
+function openPath(pid: number, fd: "cwd" | "1"): string | null {
+  const result = spawnSync("lsof", ["-a", "-p", String(pid), "-d", fd, "-Fn"], {
     encoding: "utf-8",
   });
   const line = (result.stdout ?? "").split("\n").find((l) => l.startsWith("n"));
-  return line ? line.slice(1) : null;
+  // Linux marks the path of a deleted folder or file.
+  return line ? line.slice(1).replace(/ \(deleted\)$/, "") : null;
+}
+
+/** The logs that a server started as `id` prints to: Start's, and the one the data server opens when it restarts itself. */
+function serverLogs(id: string): string[] {
+  const dir = existsSync(STARKEEP_DIR) ? realpathSync(STARKEEP_DIR) : STARKEEP_DIR;
+  const logs = [join(dir, "pids", `${id}.log`)];
+  if (id === "local-data-server") logs.push(join(dir, "local-data-server.log"));
+  return logs;
+}
+
+/**
+ * Whether Stop may end the server that holds `id`'s port with no live pid on
+ * record. The port alone proves nothing: another checkout or another Starkeep
+ * folder can hold it.
+ */
+function isOwnServer(id: string, pid: number, cwd: string | null): boolean {
+  const log = openPath(pid, "1");
+  if (log !== null && serverLogs(id).includes(log)) return true;
+  const dir = SERVER_DIRS[id];
+  if (dir === undefined || cwd === null) return false;
+  if (cwd === resolve(REPO_ROOT, dir)) return true;
+  // The checkout it ran from is gone, so no other checkout can stop it.
+  return cwd.endsWith(`/${dir}`) && !existsSync(cwd);
 }
 
 function looksLikeAppDaemon(cmd: string): boolean {
@@ -215,6 +246,13 @@ export async function stopById(id: string): Promise<StopResult> {
         return {
           stopped: false,
           error: `Port ${port} is bound by pid ${pid} (${cmd ?? "unreadable"}) which does not look like an app daemon; refusing to signal.`,
+        };
+      }
+      const cwd = openPath(pid, "cwd");
+      if (!isOwnServer(id, pid, cwd)) {
+        return {
+          stopped: false,
+          error: `Port ${port} is held by pid ${pid}, which runs in ${cwd ?? "a folder that Starkeep cannot read"}. Nothing shows that this Starkeep started it, so it keeps running. To end it anyway, run \`kill ${pid}\`.`,
         };
       }
       await terminate(pid, port);
@@ -513,7 +551,7 @@ export function adoptOrphanWorkspaceDaemon(id: DaemonId): { pid: number; port: n
   if (!cmd || !looksLikeAppDaemon(cmd)) return null;
   // Any node program can hold the port. Only one that runs in the daemon's
   // own package folder is ours: a later Stop signals its whole group.
-  if (processCwd(pid) !== resolve(REPO_ROOT, WORKSPACE_DAEMON_DIRS[id])) return null;
+  if (openPath(pid, "cwd") !== resolve(REPO_ROOT, WORKSPACE_DAEMON_DIRS[id])) return null;
   mkdirSync(PIDS_DIR, { recursive: true });
   const logPath = resolve(PIDS_DIR, `${id}.log`);
   writeFileSync(pidFile(id), String(pid));
