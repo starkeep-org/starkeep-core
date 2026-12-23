@@ -301,7 +301,7 @@ Scenario: [ACCESS-262] A cloud operator invites a person who may use only the ap
 Scenario: [ACCESS-263] A member whom a cloud operator gave an app again uses it within fifteen minutes
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/account-apps.test.ts › "how long an answer lives > gives an app back once the two minutes of a refusal passed"
-  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > everything but the job works again once the operator gives the apps back (ACCESS-263, ACCESS-265, ACCESS-272, SHARED-240)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > everything but the job works again once the operator gives the apps back (ACCESS-263, ACCESS-265, ACCESS-272)"
   # Coverage: partial. The cloud journey gives every app back, to a member who had none.
   Given a member's account may use Photos only
   And a cloud operator added Planner to the member's apps
@@ -3242,7 +3242,7 @@ Scenario: [ACCESS-272] A member's token for an app the member lost stops working
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "an account that may not use every app > keeps a lost app's token on the connections page with its status and Revoke (ACCESS-272)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the app's server, the computer, the token and the public link get no data (ACCESS-266, ACCESS-272, SHARED-240)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the job stops at its time, and the connections page says why (APP-DATA-180, ACCESS-272)"
-  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > everything but the job works again once the operator gives the apps back (ACCESS-263, ACCESS-265, ACCESS-272, SHARED-240)"
+  # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > everything but the job works again once the operator gives the apps back (ACCESS-263, ACCESS-265, ACCESS-272)"
   Given a member created a token for Planner on the consent page
   And a cloud operator removed Planner from the member's apps
   When the member's outside program uses the token fifteen minutes later
