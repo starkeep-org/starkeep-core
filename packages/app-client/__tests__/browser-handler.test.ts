@@ -185,6 +185,58 @@ describe("the common-record routes from the replica", () => {
     return { n, id: record.id };
   }
 
+  it("[SHARED-545] answers what changed since a value, one item per original", async () => {
+    const { createDataRecord, createHLCClock } = await import("@starkeep/protocol-primitives");
+    const { n, id } = await withRecord(true);
+    const ask = async (body: unknown) => {
+      const answer = await answerFromReplica(
+        n.view,
+        req("POST", "data/records/changes", body),
+        n.commonRecords,
+      );
+      expect(answer?.status).toBe(200);
+      return answer!.body as { records: Array<{ id: string }>; deleted: string[]; next: string };
+    };
+    const { next } = await ask({ since: null });
+    const phone = createHLCClock({ nodeId: "phone", wallClockFunction: () => 1_000 });
+    const photo = (name: string, over = {}) =>
+      createDataRecord(
+        {
+          type: "image/jpeg",
+          originAppId: "photos",
+          contentHash: name,
+          objectStorageKey: name,
+          sizeBytes: 10,
+          originalFilename: name,
+          ...over,
+        },
+        phone,
+      );
+    // Older than the record the copy already holds, and from another device.
+    const late = photo("late.jpg");
+    const hidden = photo("hidden.jpg");
+    await n.adapter.put(late);
+    await n.adapter.put(
+      photo("small.jpg", { parentId: id, standInRole: "canonical", fidelity: 9 }),
+    );
+    await n.adapter.put(hidden);
+    await n.adapter.upsertLabels([
+      {
+        recordId: hidden.id,
+        recordType: hidden.type,
+        appId: "dice",
+        key: "faces",
+        value: "",
+        hlc: phone.now(),
+      },
+    ]);
+    const answer = await ask({ since: next, notLabel: "dice/faces" });
+    expect(answer.records.map((r) => r.id)).toEqual([late.id]);
+    await n.adapter.delete(late.id, phone.now());
+    expect((await ask({ since: answer.next })).deleted).toEqual([late.id]);
+    await n.close();
+  });
+
   it("reads and writes records, metadata and labels under the app's declared access", async () => {
     const { n, id } = await withRecord(true);
     const ask = (method: string, path: string, body?: unknown, search = "") =>
