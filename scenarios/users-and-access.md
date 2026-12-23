@@ -1136,6 +1136,20 @@ Scenario Outline: [ACCESS-250] A member whose sign-in on an app's own address to
 
 ```gherkin
 @cloud
+Scenario: [ACCESS-520] A member whose sign-in on an app's own address cannot reach the cloud's database is asked to start again
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-sign-in.test.ts › "on an app's own address > asks for a new sign-in, not a repeat, when no database connection opens after the code is spent (ACCESS-520)"
+  # Coverage: partial. The test stands in for the database and the managed login page; no test drives the page in a real browser.
+  # Note: The page reads "The cloud isn't answering. Start the sign-in again."
+  Given "dice" has its own address, and a member started signing in to "dice" there
+  And no connection to the cloud's database opens
+  When the member finishes on the managed login page
+  Then the member is not signed in, and sees that the cloud is not answering and the sign-in should start again
+  And the page links back to "dice"
+```
+
+```gherkin
+@cloud
 Scenario: [ACCESS-237] An app developer's page script gets nothing from another app's own address with the member's session
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "a request from another site's page (ACCESS-237) > is refused when a sibling app's page sends it with the member's cookie"
