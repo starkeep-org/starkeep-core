@@ -1891,10 +1891,18 @@ learns about it by asking. To keep a list up to date, ask for every change since
 a value that the data server gave you:
 
 ```
+# The first request, before you read your list.
 POST /data/records/changes
-{ "since": "<value>", "limit": 100 }
+{ "since": null }
+200 { "records": [], "deleted": [], "hasMore": false, "next": "<value 1>" }
 
-{ "records": [...], "deleted": ["<id>", ...], "hasMore": false, "next": "<value>" }
+# Each later request.
+POST /data/records/changes
+{ "since": "<value 1>", "limit": 100 }
+200 { "records": [...], "deleted": ["<id>", ...], "hasMore": false, "next": "<value 2>" }
+
+# The server cannot continue from the value: start again.
+400 { "error": "..." }
 ```
 
 1. **Take a value first.** Ask with `"since": null`. The answer holds no
@@ -1905,13 +1913,16 @@ POST /data/records/changes
    keep the new `next`. Repeat at once while `hasMore` is true.
 3. **On a 400, start again** with `"since": null` and read your list again. The
    server refuses a value that it cannot continue from, such as one from before
-   your app's access changed.
+   your app's access changed. A 400 to `"since": null` means that another field
+   of the request is wrong, so do not repeat that request.
 
 Never read, build or compare the value. It grows with the number of devices that
 ever wrote, so send it in a request's body and never in an address. An answer can
 repeat a record, so apply each one by its id.
 
-`limit` goes up to 500. `include` takes a list of `"metadata"`, `"labels"` and
+`limit` goes up to 500. An answer can hold more records than `limit`, so rely on
+`hasMore` and never on the count. Send the same `notLabel` with each request.
+`include` takes a list of `"metadata"`, `"labels"` and
 `"stand-in-urls"`, and `notLabel` takes `"<appId>/<key>"`; both mean what they
 mean in §9b. The answer leaves out stand-ins, as the listing does. A label write
 does not change a record, so it brings no record into the answer.
