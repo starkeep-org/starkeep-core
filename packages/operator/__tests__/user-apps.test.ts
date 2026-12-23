@@ -23,11 +23,13 @@ import {
 } from "../src/users";
 
 const INSTALLED = [
-  { id: "photos", name: "Photos" },
-  { id: "probe", name: "Probe" },
+  { id: "photos", name: "Photos", usesCommonData: true },
+  { id: "probe", name: "Probe", usesCommonData: false },
 ];
 
 let log: string[];
+/** The accounts with common data. */
+let withCommonData: string[];
 let choices: Map<string, AppChoice>;
 let apps: { [K in keyof AccountApps]: ReturnType<typeof vi.fn<AccountApps[K]>> };
 let pool: UserPool;
@@ -35,6 +37,7 @@ let pool: UserPool;
 beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   log = [];
+  withCommonData = ["sub-admin", "sub-sam"];
   choices = new Map<string, AppChoice>([["sub-sam", ["photos", "planner"]]]);
   apps = {
     read: vi.fn(async () => choices),
@@ -57,7 +60,13 @@ beforeEach(() => {
               Attributes: [{ Name: "email", Value: `${who}@example.com` }],
             })),
           };
-        if (name === "ListUsersInGroupCommand") return { Users: [] };
+        if (name === "ListUsersInGroupCommand")
+          return {
+            Users:
+              command.input.GroupName === DATA_GROUP
+                ? withCommonData.map((Username) => ({ Username }))
+                : [],
+          };
         log.push([name, command.input.GroupName].filter(Boolean).join(" "));
         return name === "AdminCreateUserCommand" ? { User: { Username: "sub-kim" } } : {};
       }) as UserPool["client"]["send"],
@@ -82,6 +91,25 @@ describe("the account list", () => {
       ["sub-sam", ["photos", "planner"]],
     ]);
   });
+
+  it.each([
+    ["no stored choice", undefined, [], "all"],
+    ["every app", "all", [], "all"],
+    ["no app", [], [], []],
+    ["a list", ["photos"], ["photos"], ["photos"]],
+  ] as const)(
+    "shows an account without common data its list alone, and the stored choice again with common data: %s (ACCESS-528)",
+    async (_, stored, without, again) => {
+      if (stored) choices.set("sub-sam", stored);
+      else choices.delete("sub-sam");
+      withCommonData = [];
+      expect((await listed())[1]).toEqual(["sub-sam", without]);
+      expect(await getUserApps(pool, { username: "sub-sam", data: false })).toEqual(without);
+      withCommonData = ["sub-sam"];
+      expect((await listed())[1]).toEqual(["sub-sam", again]);
+      expect(await getUserApps(pool, { username: "sub-sam", data: true })).toEqual(again);
+    },
+  );
 
   it("still lists every account when the read of the apps fails", async () => {
     apps.read.mockRejectedValue(new Error("connection refused"));
@@ -134,6 +162,11 @@ describe("creating an account with a list of apps", () => {
     expect(apps.save).toHaveBeenCalledWith("sub-kim", ["photos"], ["photos", "probe"]);
   });
 
+  it("creates an account in no group, whose list is all that it has (ACCESS-521)", async () => {
+    await createUser(pool, { email: "kim@example.com", apps: ["probe"] });
+    expect(log).toEqual(["AdminCreateUserCommand", "save sub-kim probe"]);
+  });
+
   it("adds no group when the save fails, and says that the account exists", async () => {
     apps.save.mockRejectedValue(new Error("connection refused."));
     await expect(createUser(pool, { ...kim, apps: ["photos"] })).rejects.toMatchObject({
@@ -165,13 +198,15 @@ describe("creating an account with a list of apps", () => {
 
 describe("one account's apps", () => {
   it("read as the installed ones of its list, or as every app", async () => {
-    expect(await getUserApps(pool, "sub-sam")).toEqual(["photos"]);
-    expect(await getUserApps(pool, "sub-admin")).toBe("all");
+    expect(await getUserApps(pool, { username: "sub-sam", data: true })).toEqual(["photos"]);
+    expect(await getUserApps(pool, { username: "sub-admin", data: true })).toBe("all");
   });
 
   it("throw when the read fails", async () => {
     apps.read.mockRejectedValue(new Error("connection refused"));
-    await expect(getUserApps(pool, "sub-sam")).rejects.toThrow("connection refused");
+    await expect(getUserApps(pool, { username: "sub-sam", data: true })).rejects.toThrow(
+      "connection refused",
+    );
   });
 
   it("save against the installed apps, which every app does not need", async () => {

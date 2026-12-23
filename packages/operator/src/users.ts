@@ -8,10 +8,11 @@
  *
  * - `starkeep-admins` administers the deployment. Only its members get AWS
  *   credentials from the identity pool.
- * - `starkeep-users` has a data library that syncs through the cloud. The
- *   cloud data server checks it on every data call.
+ * - `starkeep-users` has common data: a library that syncs through the cloud.
  *
- * An admin may be in either or both. Creating an account sends Cognito's
+ * An account may be in either, both or none. Outside `starkeep-users` it uses
+ * the apps on its list alone, with the apps' own data. The cloud data server
+ * checks the group and the list on every call. Creating an account sends Cognito's
  * invitation email with a temporary password; there is no self-service sign-up.
  *
  * ## Whose credentials
@@ -44,6 +45,7 @@ import {
 import { randomBytes } from "node:crypto";
 import type { AdminCredentials } from "./admin-session";
 import {
+  effectiveApps,
   installedCloudApps,
   readAccountApps,
   requireInstalled,
@@ -77,8 +79,8 @@ export interface Account {
 
 export interface UserView extends Account {
   /**
-   * The apps the account may use, uninstalled ones included, or null when the
-   * cloud's database did not say.
+   * The apps the account may use by {@link effectiveApps}, uninstalled ones
+   * included, or null when the cloud's database did not say.
    */
   readonly apps: AppChoice | null;
 }
@@ -271,10 +273,13 @@ function appsOf(pool: UserPool): AccountApps {
 }
 
 /** What one account may use, among the installed apps. Throws when the read fails. */
-export async function getUserApps(pool: UserPool, username: string): Promise<AppChoice> {
+export async function getUserApps(
+  pool: UserPool,
+  account: Pick<Account, "username" | "data">,
+): Promise<AppChoice> {
   const apps = appsOf(pool);
   const [choices, installed] = await Promise.all([apps.read(), apps.installed()]);
-  return installedChoice(choices.get(username) ?? "all", installed);
+  return installedChoice(effectiveApps(choices.get(account.username), account.data), installed);
 }
 
 /** `choice` without the apps that are no longer installed. */
@@ -305,7 +310,7 @@ export async function listUsers(pool: UserPool): Promise<UserView[]> {
   ]);
   return accounts.map((account) => ({
     ...account,
-    apps: choices && (choices.get(account.username) ?? "all"),
+    apps: choices && effectiveApps(choices.get(account.username), account.data),
   }));
 }
 
@@ -401,7 +406,13 @@ export async function createUser(
   }
 }
 
-/** Add an account to a group or take it out. */
+/**
+ * Add an account to a group or take it out.
+ *
+ * Removal from `starkeep-users` keeps the account's browser keys. The offline
+ * copy of an app on the account's list goes on with its key, and the cloud
+ * refuses every other exchange once the session's ID token names no group.
+ */
 export async function setGroup(
   pool: UserPool,
   username: string,
@@ -428,9 +439,6 @@ export async function setGroup(
       GroupName: group,
     }),
   );
-  // Without the group the member has no data library, so no browser copy
-  // may sync one.
-  if (group === DATA_GROUP) await pool.forgetBrowserKeys?.(username);
 }
 
 /**

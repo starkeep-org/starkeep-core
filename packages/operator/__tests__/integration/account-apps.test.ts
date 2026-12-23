@@ -180,13 +180,17 @@ describe("the apps an operator can choose", () => {
       await register("nameless", null, true, false);
       await register("starkeep-drive", "Drive", true, false);
       await register("cloud-data-server", "Cloud data server", false, false);
+      await cluster.pg.exec(`
+        INSERT INTO platform.access_grants (app_id, type_id, access, metadata_write)
+        VALUES ('photos', 'image/jpeg', 'readwrite', true), ('photos', 'image/png', 'read', false)
+      `);
     } finally {
       await cluster.pg.exec(`SET ROLE ${INSTALLER}`);
     }
     expect(await installedCloudApps(CLOUD)).toEqual([
-      { id: "nameless", name: "nameless" },
-      { id: "photos", name: "Photos" },
-      { id: "probe", name: "Probe" },
+      { id: "nameless", name: "nameless", usesCommonData: false },
+      { id: "photos", name: "Photos", usesCommonData: true },
+      { id: "probe", name: "Probe", usesCommonData: false },
     ]);
   });
 });
