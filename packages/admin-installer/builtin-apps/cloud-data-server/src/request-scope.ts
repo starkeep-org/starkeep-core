@@ -33,19 +33,22 @@ import {
 } from "./account-apps.js";
 
 declare const libraryBrand: unique symbol;
-declare const scopeBrand: unique symbol;
 
 /** The library whose rows and files a request reaches: the segment of its keys. */
 export type LibraryId = string & { readonly [libraryBrand]: true };
 
-/** The answer that opens data. */
-export interface RequestScope {
-  readonly [scopeBrand]: true;
+/**
+ * The answer that opens data. A class in the types alone, because a copy such as
+ * `{ ...scope, appId }` loses a private member, so an edited copy is no scope.
+ */
+declare class DecidedScope {
+  private readonly decided: true;
   /** The app whose rights count, also on Drive's channel. */
   readonly appId: string;
   readonly personId: string;
   readonly libraryId: LibraryId;
 }
+export type RequestScope = DecidedScope;
 
 /** Why a door refuses its caller, as the answer of the request. */
 export interface CallerRefusal {
