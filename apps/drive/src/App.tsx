@@ -36,7 +36,12 @@ const SYNC_LABEL: Record<SyncStatus, string> = {
 };
 
 /** The states that a finished upload, or a cloud that answers again, changes. */
-const WAITING: ReadonlySet<SyncStatus> = new Set(["local-only", "not-in-cloud-yet", "unknown"]);
+const WAITING: ReadonlySet<SyncStatus> = new Set([
+  "local-only",
+  "not-in-cloud-yet",
+  "modified-locally",
+  "unknown",
+]);
 
 /** How often an open page asks the cloud again about waiting files on screen. */
 const RECHECK_MS = 30_000;
