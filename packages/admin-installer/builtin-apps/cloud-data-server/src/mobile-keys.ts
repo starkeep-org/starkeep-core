@@ -36,6 +36,7 @@ import {
   type MobileIdentity,
 } from "./mobile-attestation.js";
 import { PHONE_PROOFS } from "./phone-proofs.js";
+import type { CallerRefusal, RequestScope } from "./request-scope.js";
 
 /** What the broker keeps for one attested key. */
 export interface MobileKeyRecord {
@@ -118,47 +119,59 @@ export function resetMobileKeyCaches(): void {
 // Registration
 // ---------------------------------------------------------------------------
 
-export interface RegistrationDeps {
-  readonly ssm: SSMClient;
-  readonly stackPrefix: string;
+export interface AttestationDeps {
   /** Every app with a registered Android build. */
   loadIdentities(): Promise<MobileIdentity[]>;
   /** Revoked serials, lowercase hex. */
   revoked(): Promise<Set<string>>;
-  /** Why the user's account may not use the attested app, or null (STA-351). */
-  refuseApp(appId: string): Promise<{ status: number; message: string; code: string } | null>;
+}
+
+/** Where the keys lie. */
+export interface KeyStoreDeps {
+  readonly ssm: SSMClient;
+  readonly stackPrefix: string;
+}
+
+/** A key that an attestation proved, and the app that holds it. */
+export interface AttestedMobileKey {
+  readonly appId: string;
+  readonly keyId: string;
+  readonly publicKey: string;
+  /** The folder of the proof that the attestation met. */
+  readonly keyFolder: string | null;
 }
 
 export type RegistrationResult =
   | { readonly ok: true; readonly keyId: string; readonly appId: string }
-  | {
-      readonly ok: false;
-      readonly status: number;
-      readonly message: string;
-      readonly code?: string;
-    };
+  | { readonly ok: false; readonly status: number; readonly message: string };
 
 /**
- * Register a key for `userId`. `idToken` is the verified token the request
- * carried; `body` is the request body, `{ chain: string[] }` with each
- * certificate as base64 DER, leaf first.
+ * The key and the app that a registration attests, or why it is refused.
+ * `idToken` is the verified token the request carried; `body` is the request
+ * body, `{ chain: string[] }` with each certificate as base64 DER, leaf first.
+ * Only the attestation says which app asks, so the account's apps are checked
+ * after this and before {@link storeMobileKey}.
  */
-export async function registerMobileKey(
-  userId: string,
+export async function attestMobileKey(
   idToken: string,
   body: unknown,
-  deps: RegistrationDeps,
-): Promise<RegistrationResult> {
+  deps: AttestationDeps,
+): Promise<
+  | { readonly ok: true; readonly key: AttestedMobileKey }
+  | { readonly ok: false; readonly refusal: CallerRefusal }
+> {
+  const refuse = (status: number, message: string) =>
+    ({ ok: false, refusal: { status, message } }) as const;
   const chainField = (body as { chain?: unknown } | null)?.chain;
   if (!Array.isArray(chainField) || chainField.some((c) => typeof c !== "string")) {
-    return { ok: false, status: 400, message: "chain must be an array of base64 certificates" };
+    return refuse(400, "chain must be an array of base64 certificates");
   }
   let revoked: Set<string>;
   try {
     revoked = await deps.revoked();
   } catch (err) {
     console.error("[mobile-keys] the revocation list is unreadable:", err);
-    return { ok: false, status: 503, message: "Attestation cannot be checked right now" };
+    return refuse(503, "Attestation cannot be checked right now");
   }
   const challenge = createHash("sha256").update(idToken, "utf8").digest();
   const result = verifyAttestation(
@@ -166,7 +179,7 @@ export async function registerMobileKey(
     challenge,
     { proofs: PHONE_PROOFS, isRevoked: (s) => revoked.has(s) },
   );
-  if (!result.ok) return { ok: false, status: 403, message: result.reason };
+  if (!result.ok) return refuse(403, result.reason);
 
   const appId = appForAttestedKey(result.key, await deps.loadIdentities());
   if (!appId) {
@@ -174,21 +187,34 @@ export async function registerMobileKey(
       `[mobile-keys] no registered app matches ${result.key.packageName} ` +
         `(${result.key.signingCertDigests.join(",")})`,
     );
-    return { ok: false, status: 403, message: "This app is not registered on this cloud" };
+    return refuse(403, "This app is not registered on this cloud");
   }
-  // Only the attestation says which app asks, so the account's apps are checked
-  // here and not before the registration.
-  const refusal = await deps.refuseApp(appId);
-  if (refusal) return { ok: false, ...refusal };
+  return {
+    ok: true,
+    key: {
+      appId,
+      keyId: result.key.keyId,
+      publicKey: result.key.publicKey,
+      keyFolder: result.proof.keyFolder,
+    },
+  };
+}
 
+/** Register an attested key for the person of `scope`. */
+export async function storeMobileKey(
+  scope: RequestScope,
+  key: AttestedMobileKey,
+  deps: KeyStoreDeps,
+): Promise<RegistrationResult> {
+  const { appId, personId: userId } = scope;
   const record: MobileKeyRecord = {
-    keyId: result.key.keyId,
+    keyId: key.keyId,
     userId,
     appId,
-    publicKey: result.key.publicKey,
+    publicKey: key.publicKey,
     registeredAt: new Date().toISOString(),
   };
-  const name = mobileKeyParameterName(deps.stackPrefix, record.keyId, result.proof.keyFolder);
+  const name = mobileKeyParameterName(deps.stackPrefix, record.keyId, key.keyFolder);
   try {
     await deps.ssm.send(
       new PutParameterCommand({
@@ -228,7 +254,7 @@ const keyCache = new Map<string, { record: MobileKeyRecord; fetchedAt: number }>
  */
 export async function loadMobileKey(
   keyId: string,
-  deps: Pick<RegistrationDeps, "ssm" | "stackPrefix">,
+  deps: KeyStoreDeps,
 ): Promise<MobileKeyRecord | null> {
   if (!KEY_ID_PATTERN.test(keyId)) return null;
   const cached = keyCache.get(keyId);

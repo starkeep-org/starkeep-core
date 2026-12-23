@@ -141,7 +141,7 @@ beforeEach(async () => {
   await createCloudSchema(pg);
   invokes = [];
   leaseSeq = 0;
-  userCheck = { ok: true };
+  userCheck = { ok: true, commonData: true };
   answer = () => ({
     kind: "answered",
     statusCode: 200,
@@ -286,7 +286,7 @@ describe("a tick", () => {
       revoked_at_ms: null,
     });
     const other = await enroll({ user_id: "user-b" });
-    userCheck = { ok: false, reason: "no-library" };
+    userCheck = { ok: true, commonData: false };
     await dispatch({}, deps());
     expect((await findEnrollment(client, other))!.attention).toBe("no-library");
     expect(invokes).toEqual([]);

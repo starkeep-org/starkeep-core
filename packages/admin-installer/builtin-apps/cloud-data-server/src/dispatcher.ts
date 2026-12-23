@@ -330,14 +330,11 @@ class Dispatcher {
             message: "Sign-in was unavailable. The job runs on the next tick.",
           });
         }
-        const signedOut = check.reason === "refused";
-        await stopEnrollment(
-          db,
-          row.id,
-          signedOut ? "signed-out" : "no-library",
-          signedOut ? SIGNED_OUT_MESSAGE : NO_LIBRARY_MESSAGE,
-          this.now(),
-        );
+        await stopEnrollment(db, row.id, "signed-out", SIGNED_OUT_MESSAGE, this.now());
+        return this.report(row, "stopped", started);
+      }
+      if (!check.commonData) {
+        await stopEnrollment(db, row.id, "no-library", NO_LIBRARY_MESSAGE, this.now());
         return this.report(row, "stopped", started);
       }
 
