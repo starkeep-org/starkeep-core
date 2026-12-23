@@ -1174,9 +1174,15 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         const pool = await readSignInPool(outputs.userPoolId);
         expect(pool.emailCanChange).toBe(emailCanChange === "yes");
         // The bootstrap's two clients and the install's three.
-        expect(Object.keys(pool.clientScopes).length).toBeGreaterThanOrEqual(5);
-        for (const [name, scopes] of Object.entries(pool.clientScopes)) {
+        expect(Object.keys(pool.clients).length).toBeGreaterThanOrEqual(5);
+        for (const [name, { scopes, authFlows }] of Object.entries(pool.clients)) {
           expect(scopes, name).not.toContain("aws.cognito.signin.user.admin");
+          // A token of the password API carries the scope whatever the client
+          // allows, so only the flow that needs AWS credentials may be on.
+          expect([...(authFlows ?? [])].sort(), name).toEqual([
+            "ALLOW_ADMIN_USER_PASSWORD_AUTH",
+            "ALLOW_REFRESH_TOKEN_AUTH",
+          ]);
         }
       });
 

@@ -136,7 +136,9 @@ export function generateBootstrapTemplate(input: GenerateBootstrapTemplateInput)
   // Never allow the scope aws.cognito.signin.user.admin, here or in
   // admin-installer's app-sign-in-clients.ts. With it, a person's own token can
   // change the account's email address past Starkeep, on every pool whose
-  // addresses can change. A test in each package fails when a client allows it.
+  // addresses can change. A sign-in through the password API gets the scope
+  // whatever this list says, so never allow a flow that takes a password
+  // without AWS credentials either. A test in each package fails on both.
   const oauthYaml = [
     "      AllowedOAuthFlowsUserPoolClient: true",
     "      AllowedOAuthFlows:",
