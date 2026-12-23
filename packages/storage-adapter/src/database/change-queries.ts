@@ -11,7 +11,7 @@
  * The reader's predicates belong in the scan and not after it: a filter over a
  * finished page would leave pages short or empty.
  */
-import type { CompiledQuery, Kysely } from "kysely";
+import { sql, type CompiledQuery, type Kysely } from "kysely";
 import { compareHLC, type DataRecord, type HLCTimestamp } from "@starkeep/protocol-primitives";
 import type { WhereClause } from "./app-query-types.js";
 import { buildFilteredRecordScan, type RecordDb, type RecordDialect } from "./record-queries.js";
@@ -49,19 +49,35 @@ export function changeScopeClauses(scope: ChangeScope): WhereClause[] {
 }
 
 /**
- * Per-writer `MAX(updated_at)` over the rows of the scope's types, for a local
- * store. The cloud reads its watermark table instead.
+ * Per-writer newest change over the rows of the scope's types, for a local
+ * store; null for a writer with no such row. The cloud reads its watermark
+ * table instead.
+ *
+ * Steps through the writers and walks each one's changes from the newest on
+ * the `(node_id, updated_at)` index, so an idle check reads a few rows per
+ * writer. A `GROUP BY` would read every readable record, because no index
+ * holds the type beside the change time.
  */
 export function buildChangeMarks(
   k: Kysely<RecordDb>,
   table: string,
   types: readonly string[] | null,
-): CompiledQuery {
-  let q = k
-    .selectFrom(table)
-    .select(({ fn }) => ["node_id", fn.max("updated_at").as("max_updated_at")]);
-  if (types !== null) q = q.where("type", "in", [...types]);
-  return q.groupBy("node_id").compile();
+): CompiledQuery<{ node_id: string; max_updated_at: string | null }> {
+  const records = sql.table(table);
+  const readable = types === null ? sql`` : sql`and r.type in (${sql.join([...types])})`;
+  return sql<{ node_id: string; max_updated_at: string | null }>`
+    with recursive writers(node_id) as (
+      select min(node_id) from ${records}
+      union all
+      select (select min(r.node_id) from ${records} as r where r.node_id > writers.node_id)
+      from writers where writers.node_id is not null
+    )
+    select node_id, (
+      select r.updated_at from ${records} as r
+      where r.node_id = writers.node_id ${readable}
+      order by r.updated_at desc limit 1
+    ) as max_updated_at
+    from writers where node_id is not null`.compile(k);
 }
 
 /** One writer's changes above `scan.since` in the scope, oldest first, capped at `limit + 1`. */
