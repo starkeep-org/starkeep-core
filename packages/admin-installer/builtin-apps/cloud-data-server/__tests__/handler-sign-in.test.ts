@@ -535,7 +535,7 @@ describe("on an app's own address", () => {
     expect(tokenRequests).toEqual([]);
   });
 
-  it("asks for a new sign-in, not a repeat, when no database connection opens after the code is spent", async () => {
+  it("asks for a new sign-in, not a repeat, when no database connection opens after the code is spent (ACCESS-520)", async () => {
     deps.db = async () => {
       throw new DatabaseNotReached(new Error("connect ETIMEDOUT"));
     };
