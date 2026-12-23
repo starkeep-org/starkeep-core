@@ -105,19 +105,13 @@ const WORKSPACE_DAEMON_DIRS: Record<DaemonId, string> = {
   drive: "apps/drive",
 };
 
-/** The package folder of each server that runs from the checkout. An installed app has none. */
-const SERVER_DIRS: Record<string, string | undefined> = {
-  ...WORKSPACE_DAEMON_DIRS,
-  "admin-web": "apps/admin-web",
-};
-
 /** What a process's working folder or standard output is, or null when lsof cannot say. */
 function openPath(pid: number, fd: "cwd" | "1"): string | null {
   const result = spawnSync("lsof", ["-a", "-p", String(pid), "-d", fd, "-Fn"], {
     encoding: "utf-8",
   });
   const line = (result.stdout ?? "").split("\n").find((l) => l.startsWith("n"));
-  // Linux marks the path of a deleted folder or file.
+  // Linux marks the path of a deleted file, such as a log that somebody removed.
   return line ? line.slice(1).replace(/ \(deleted\)$/, "") : null;
 }
 
@@ -137,11 +131,8 @@ function serverLogs(id: string): string[] {
 function isOwnServer(id: string, pid: number, cwd: string | null): boolean {
   const log = openPath(pid, "1");
   if (log !== null && serverLogs(id).includes(log)) return true;
-  const dir = SERVER_DIRS[id];
-  if (dir === undefined || cwd === null) return false;
-  if (cwd === resolve(REPO_ROOT, dir)) return true;
-  // The checkout it ran from is gone, so no other checkout can stop it.
-  return cwd.endsWith(`/${dir}`) && !existsSync(cwd);
+  // A dev command prints to its terminal, so only its folder names it.
+  return isWorkspaceDaemonId(id) && cwd === resolve(REPO_ROOT, WORKSPACE_DAEMON_DIRS[id]);
 }
 
 function looksLikeAppDaemon(cmd: string): boolean {
