@@ -3074,7 +3074,7 @@ Scenario: [SHARED-177] A visitor may still see a stopped link's album for up to 
 ```gherkin
 @cloud
 Scenario: [SHARED-240] A visitor finds a member's public link gone while the member may not use the app that made it
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/public-shares-routes.test.ts › "a visitor of a public share > finds the link gone while the owner may not use the app, and back with the same link (SHARED-240)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the app's server, the computer, the token and the public link get no data (ACCESS-266, ACCESS-272, SHARED-240)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the member's public link answers again after the restore (SHARED-240)"
