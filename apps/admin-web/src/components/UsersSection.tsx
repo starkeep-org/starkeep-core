@@ -11,8 +11,9 @@
  *
  * "Edit apps" limits an account to chosen cloud apps, or gives it every app
  * again. An account without common data uses exactly the ticked apps, with the
- * apps' own data, so "All apps" is not offered to it. The apps come from the cloud's database and everything else from
- * Cognito, so a database that does not answer hides the apps alone.
+ * apps' own data, so "All apps" is not offered to it. The apps come from the
+ * cloud's database and everything else from Cognito, so a database that does not
+ * answer hides the apps alone.
  *
  * Creating an account sends Cognito's invitation email with a temporary
  * password. "Reset password" gives an account a new temporary password, shown

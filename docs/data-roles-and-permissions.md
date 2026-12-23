@@ -81,7 +81,7 @@ The identity pool trusts the admin client alone, so a device, cloud-app, mobile 
 
 One function decides about every request for a person's data: `decide` in `cloud-data-server/src/request-scope.ts` (STA-460). Each branch first proves who calls, and states what the request asks for: common data, or the app alone. The function then asks, in this order, whether the account holds the common data that the request asks for, which app the caller acts as, whether the account may use the app, and which library the request reaches. The library is the person's own. The answer is a `RequestScope`, and only this file makes one. The functions that open rows, files, notices, jobs, browser keys and vault secrets, and the one that signs access tokens, take a scope or its library, so a route that skips the decision does not compile. A test, `__tests__/every-route.test.ts`, sends each route through each branch that reaches it and fails for a route without a case.
 
-`asksFor` in the same file lists the paths that ask for the app alone. A path that the list does not name asks for common data, so a new route stays shut for an account without common data until the list names the route. Two walls stand behind the decision, and both read the scope's `commonData`. `loadAccessGrants` gives a scope without common data no file type, and `parseObjectKey` refuses each key under `common-data/`.
+`asksFor` in the same file lists the paths that ask for the app alone. A path that the list does not name asks for common data, so a new route stays shut for an account without common data until the list names the route. Three walls stand behind the decision, and each one reads the scope's `commonData`. `leadsToCommonData` refuses each path under `/data/` except `/data/access`, and Drive's channel. `loadAccessGrants` gives a scope without common data no file type, and `parseObjectKey` refuses each key under `common-data/`.
 
 Three doors cannot say whether the account holds common data, because their proof names no groups: the approval of an MCP client, the exchange of its code, and a public share. The three doors read the stored choice of apps alone. Each request with the token that the first two hand out reads the groups. A public share needs its row alone.
 
@@ -378,7 +378,7 @@ A key's lifetime:
 
 - **A key works only beside a live session.** A signed-out member's key stops at once.
 - **A key ends after 30 days without an exchange.** The next registration sweeps the member's expired keys for the app.
-- **Operators delete a member's keys.** admin-web's and the CLI's "Disable", "Sign out all devices" and removal from `starkeep-users` delete every key of the member, through the installer's connection. admin-web lists no keys, because no action ends one device's sign-in alone.
+- **Operators delete a member's keys.** admin-web's and the CLI's "Disable" and "Sign out all devices" delete every key of the member, through the installer's connection. admin-web lists no keys, because no action ends one device's sign-in alone.
 - **An uninstall deletes the app's keys.**
 
 `platform.browser_keys` sits outside the owner-scope compiler, beside `delegation.grants`, because the broker finds a key by id before the row names a user. Every role may touch the table, because DSQL has no row-level security. The table holds public keys only.
@@ -388,7 +388,8 @@ Residual risks:
 - **On the shared address, another app's script can sync this app's channels as the member.** The script can open the app's browser storage, sign with the app's key and send the app's cookie under the app's mount. An own address closes this. The consent dialog for offline storage must disclose it.
 - **For 30 days after a move, any script on the old origin can sync the moved app's channels as the member.** On a main address that is any shared-address app's script, as before the move; on an old own address, nothing else runs there. The window closes at the edge.
 - **An app's server can make a key of its own.** A server that holds a member's cloud-apps token can register a key for its own app and sync both channels from the server. The reach stays inside the app's grants, which the same server already reaches through the data routes.
-- **A key outlives an account change in the Cognito console.** An account disabled or ungrouped there keeps its keys until its ID token expires, up to an hour.
+- **A key outlives an account change in the Cognito console.** An account disabled there keeps its keys until its ID token expires, up to an hour.
+- **A browser serves common data for up to an hour after a removal from `starkeep-users`.** The ID token of a cloud app's session lives an hour and names the groups of its start. The removal deletes no browser key, so an offline copy exchanges on Drive's channel for the same time.
 
 ### A public share's visitor
 

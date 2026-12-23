@@ -1120,8 +1120,8 @@ export async function applyBaselineDdl(
   // owner-scope compiler and the broker compares `user_id` and `app_id`
   // with the request. The broker reads and writes rows as Starkeep Drive;
   // the installer deletes an app's rows on uninstall, and admin-web and the
-  // CLI delete a member's rows on "Disable", "Sign out all devices" and
-  // removal from `starkeep-users`. DSQL has no row-level security, so every
+  // CLI delete a member's rows on "Disable" and "Sign out all devices".
+  // DSQL has no row-level security, so every
   // role may touch the table, as with the delegation tables. The rows hold
   // public keys only. See `browser-keys.ts` in the cloud-data-server.
   await db.schema
