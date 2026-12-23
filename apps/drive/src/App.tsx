@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fileLinkHref, type SyncStatus } from "@/lib/file-link";
+import {
+  idsOnScreen,
+  librarySource,
+  trashSource,
+  withStatesOf,
+  type DriveRecord,
+  type TrashedRecord,
+  type TrashPolicy,
+} from "@/lists";
 import {
   LinksView,
   ShareLinkDialog,
@@ -7,43 +16,11 @@ import {
   type CloudAvailability,
   type PublicLinksState,
 } from "@/PublicLinks";
-
-interface DriveRecord {
-  id: string;
-  type?: string;
-  category?: string;
-  origin_app_id?: string;
-  updated_at?: string;
-  size_bytes?: number | null;
-  original_filename?: string | null;
-  mime_type?: string | null;
-  object_storage_key?: string | null;
-  sync_status: SyncStatus;
-  known_here: boolean;
-  cloud_availability?: CloudAvailability | null;
-}
+import { usePagedList } from "@/usePagedList";
 
 interface DriveTypeSummary {
   record_type: string;
   count: number;
-}
-
-interface CloudInfo {
-  configured: boolean;
-  available: boolean;
-  error?: string | null;
-}
-
-interface TrashedRecord extends DriveRecord {
-  deleted_at?: string | null;
-  /** When the reaper becomes free to reclaim the bytes; null when unknown. */
-  deletes_at: string | null;
-}
-
-interface TrashPolicy {
-  retention_days: number | null;
-  default_retention_days: number;
-  knows_library_value: boolean;
 }
 
 /** Which part of the library is on screen: what is here, what has gone, or what is shared. */
@@ -66,16 +43,6 @@ const RECHECK_MS = 30_000;
 
 /** The server's limit of files per question about their states. */
 const STATES_LIMIT = 100;
-
-/** The files whose rows are on screen now. */
-function idsOnScreen(): string[] {
-  return [...document.querySelectorAll<HTMLElement>("tr[data-record-id]")]
-    .filter((tr) => {
-      const { top, bottom } = tr.getBoundingClientRect();
-      return bottom >= 0 && top <= window.innerHeight;
-    })
-    .map((tr) => tr.dataset["recordId"]!);
-}
 
 /** The cloud's archive state, beside the sync status, when the original is not readable now. */
 const ARCHIVE_LABEL: Partial<Record<CloudAvailability, string>> = {
@@ -101,20 +68,19 @@ function untilDeletion(iso: string): string {
 
 export function App() {
   const [types, setTypes] = useState<DriveTypeSummary[]>([]);
-  const [records, setRecords] = useState<DriveRecord[]>([]);
   const [activeType, setActiveType] = useState<string | null>(null);
-  const [cloud, setCloud] = useState<CloudInfo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [view, setView] = useState<View>("library");
-  const [trash, setTrash] = useState<TrashedRecord[]>([]);
-  const [policy, setPolicy] = useState<TrashPolicy | null>(null);
+  const library = usePagedList(useMemo(() => librarySource(activeType), [activeType]));
+  const trash = usePagedList(trashSource);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [links, setLinks] = useState<PublicLinksState | null>(null);
   const [sharing, setSharing] = useState<DriveRecord | null>(null);
 
-  /** Whether the list was built without the cloud's files, so a cloud that answers again changes it. */
-  const listMissedCloud = useRef(false);
+  const records = library.list?.rows ?? [];
+  const cloud = library.list?.more.cloud ?? null;
+  // The Links view shows no list of its own that could load or fail here.
+  const { loading, error } =
+    view === "links" ? { loading: false, error: null } : view === "trash" ? trash : library;
 
   const loadLinks = useCallback(() => {
     fetch("/api/public-links")
@@ -134,94 +100,43 @@ export function App() {
       .catch(() => {});
   }, []);
 
-  const loadRecords = useCallback(
-    (opts?: { silent?: boolean }) => {
-      // A live-update refresh is silent — replacing the table with "Loading…"
-      // on every remote write would flicker. Only the initial load and an
-      // explicit type switch show the loading state.
-      if (!opts?.silent) setLoading(true);
-      setError(null);
-      const qs = activeType ? `?type=${encodeURIComponent(activeType)}` : "";
-      fetch(`/api/records${qs}`)
-        .then(async (r) => {
-          const d = (await r.json()) as {
-            records?: DriveRecord[];
-            cloud?: CloudInfo;
-            error?: string;
-          };
-          if (!r.ok) throw new Error(d.error ?? `${r.status}`);
-          setRecords(d.records ?? []);
-          setCloud(d.cloud ?? null);
-          listMissedCloud.current = d.cloud?.available === false;
-        })
-        .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-        .finally(() => setLoading(false));
-    },
-    [activeType],
-  );
-
-  /** Ask the cloud again about the files on screen that wait for their upload. */
-  const recheckWaiting = useCallback(() => {
-    if (!cloud?.configured || document.visibilityState === "hidden") return;
+  /**
+   * Ask the cloud again about the files on screen that wait for their upload. A
+   * cloud that did not answer last time can change more than those.
+   */
+  const { update: updateLibrary, refresh: refreshLibrary } = library;
+  const recheck = useCallback(() => {
+    if (view !== "library" || !cloud?.configured || document.visibilityState === "hidden") return;
+    if (!cloud.available) {
+      refreshLibrary();
+      return;
+    }
     const waiting = new Set(records.filter((r) => WAITING.has(r.sync_status)).map((r) => r.id));
     const ids = idsOnScreen()
       .filter((id) => waiting.has(id))
       .slice(0, STATES_LIMIT);
-    if (ids.length === 0) return;
-    fetch("/api/records/states", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids }),
-    })
-      .then(async (r) => {
-        if (!r.ok) return;
-        const d = (await r.json()) as { records: DriveRecord[]; cloud: CloudInfo };
-        if (d.cloud.available && listMissedCloud.current) {
-          loadRecords({ silent: true });
-          return;
-        }
-        const fresh = new Map(d.records.map((row) => [row.id, row]));
-        setRecords((rows) => rows.map((row) => fresh.get(row.id) ?? row));
-        setCloud(d.cloud);
-      })
-      // The next round asks again.
-      .catch(() => {});
-  }, [cloud, records, loadRecords]);
+    if (ids.length > 0) updateLibrary((list) => withStatesOf(ids, list));
+  }, [view, cloud, records, refreshLibrary, updateLibrary]);
 
-  const loadTrash = useCallback((opts?: { silent?: boolean }) => {
-    if (!opts?.silent) setLoading(true);
-    setError(null);
-    fetch("/api/trash")
-      .then(async (r) => {
-        const d = (await r.json()) as {
-          records?: TrashedRecord[];
-          policy?: TrashPolicy;
-          error?: string;
-        };
-        if (!r.ok) throw new Error(d.error ?? `${r.status}`);
-        setTrash(d.records ?? []);
-        setPolicy(d.policy ?? null);
-      })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false));
-  }, []);
+  const { load: loadLibrary } = library;
+  const { load: loadTrash, refresh: refreshTrash, setError: setTrashError } = trash;
 
   const restore = useCallback(
     (id: string) => {
       setRestoring(id);
-      setError(null);
+      setTrashError(null);
       fetch(`/api/trash/${encodeURIComponent(id)}/restore`, { method: "POST" })
         .then(async (r) => {
           const d = (await r.json()) as { error?: string };
           if (!r.ok) throw new Error(d.error ?? `${r.status}`);
           // Both halves move: the item leaves the Trash and rejoins the library.
-          loadTrash({ silent: true });
+          refreshTrash();
           loadTypes();
         })
-        .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+        .catch((e: unknown) => setTrashError(e instanceof Error ? e.message : String(e)))
         .finally(() => setRestoring(null));
     },
-    [loadTrash, loadTypes],
+    [refreshTrash, setTrashError, loadTypes],
   );
 
   useEffect(() => {
@@ -230,8 +145,8 @@ export function App() {
 
   useEffect(() => {
     if (view === "trash") loadTrash();
-    else loadRecords();
-  }, [view, loadRecords, loadTrash]);
+    if (view === "library") loadLibrary();
+  }, [view, loadLibrary, loadTrash]);
 
   // Whether Drive may make links decides the row buttons, so the list loads
   // with the page rather than with the Links view.
@@ -240,21 +155,22 @@ export function App() {
   }, [loadLinks]);
 
   // Live updates: subscribe to the LDS /events stream (proxied same-origin at
-  // /api/events) and re-fetch on each kick, so a record added underneath the
+  // /api/events) and refresh on each kick, so a record added underneath the
   // page — by another app or the watcher — appears without a manual reload.
-  // Refs keep one EventSource for the page's lifetime instead of reconnecting
+  // A ref keeps one EventSource for the page's lifetime instead of reconnecting
   // every time the type filter changes the loaders' identity.
-  const loadTypesRef = useRef(loadTypes);
-  const loadRecordsRef = useRef(loadRecords);
-  const loadTrashRef = useRef(loadTrash);
-  const viewRef = useRef(view);
-  loadTypesRef.current = loadTypes;
-  loadRecordsRef.current = loadRecords;
-  loadTrashRef.current = loadTrash;
-  viewRef.current = view;
+  const onKick = () => {
+    loadTypes();
+    // Only the half on screen: a kick is payload-less, so the page re-reads
+    // whichever list the person is looking at rather than both.
+    if (view === "trash") trash.refresh();
+    if (view === "library") library.refresh();
+  };
+  const onKickRef = useRef(onKick);
+  onKickRef.current = onKick;
+  const recheckRef = useRef(recheck);
+  recheckRef.current = recheck;
 
-  const recheckRef = useRef(recheckWaiting);
-  recheckRef.current = recheckWaiting;
   useEffect(() => {
     const timer = setInterval(() => recheckRef.current(), RECHECK_MS);
     return () => clearInterval(timer);
@@ -262,13 +178,7 @@ export function App() {
 
   useEffect(() => {
     const es = new EventSource("/api/events");
-    es.onmessage = () => {
-      loadTypesRef.current();
-      // Only the half on screen: a kick is payload-less, so the page re-reads
-      // whichever list the person is looking at rather than both.
-      if (viewRef.current === "trash") loadTrashRef.current({ silent: true });
-      else loadRecordsRef.current({ silent: true });
-    };
+    es.onmessage = () => onKickRef.current();
     // The browser auto-reconnects an SSE source on transient errors; nothing to
     // do here beyond letting it.
     return () => es.close();
@@ -340,7 +250,17 @@ export function App() {
       {!error && loading && <div className="notice">Loading…</div>}
 
       {view === "trash" && !error && !loading && (
-        <TrashView records={trash} policy={policy} restoring={restoring} onRestore={restore} />
+        <>
+          <TrashView
+            records={trash.list?.rows ?? []}
+            policy={trash.list?.more.policy ?? null}
+            restoring={restoring}
+            onRestore={restore}
+          />
+          {trash.list?.more.next && (
+            <MoreRows list={trash.list} error={trash.moreError} onReach={trash.loadMore} />
+          )}
+        </>
       )}
 
       {view === "links" && !error && !loading && (
@@ -423,7 +343,56 @@ export function App() {
           </tbody>
         </table>
       )}
+
+      {view === "library" && !error && !loading && library.list?.more.next != null && (
+        <MoreRows list={library.list} error={library.moreError} onReach={library.loadMore} />
+      )}
     </main>
+  );
+}
+
+/** How far below the screen the next page starts to load, so that scrolling rarely waits. */
+const MORE_MARGIN = "800px";
+
+/**
+ * The end of a list that has more rows. It asks for the next page once it comes
+ * near the screen, and again for each list that still leaves it there.
+ */
+function MoreRows({
+  list,
+  error,
+  onReach,
+}: {
+  list: unknown;
+  error: string | null;
+  onReach: () => void;
+}) {
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error !== null || !end.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) onReach();
+      },
+      { rootMargin: MORE_MARGIN },
+    );
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, [list, error, onReach]);
+
+  return (
+    <div ref={end} className={`more-rows${error === null ? "" : " error"}`}>
+      {error === null ? (
+        "Loading more…"
+      ) : (
+        <>
+          <span title={error}>Couldn&apos;t load more.</span>{" "}
+          <button className="row-action" onClick={onReach}>
+            Try again
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 

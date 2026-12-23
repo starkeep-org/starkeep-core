@@ -9,19 +9,19 @@
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-const { listTypes, listCloudTypes, DriveNotInstalledError } = vi.hoisted(() => {
+const { countTypes, countCloudTypes, DriveNotInstalledError } = vi.hoisted(() => {
   class DriveNotInstalledError extends Error {
     constructor() {
       super("not installed");
       this.name = "DriveNotInstalledError";
     }
   }
-  return { listTypes: vi.fn(), listCloudTypes: vi.fn(), DriveNotInstalledError };
+  return { countTypes: vi.fn(), countCloudTypes: vi.fn(), DriveNotInstalledError };
 });
 
 vi.mock("../src/lib/drive-client", () => ({
-  listTypes,
-  listCloudTypes,
+  countTypes,
+  countCloudTypes,
   DriveNotInstalledError,
 }));
 
@@ -37,45 +37,45 @@ async function chips(): Promise<Chip[]> {
 }
 
 beforeEach(() => {
-  listTypes.mockReset();
-  listCloudTypes.mockReset();
-  listTypes.mockResolvedValue([]);
-  listCloudTypes.mockResolvedValue([]);
+  countTypes.mockReset();
+  countCloudTypes.mockReset();
+  countTypes.mockResolvedValue([]);
+  countCloudTypes.mockResolvedValue([]);
 });
 
 describe("GET /api/types — the union", () => {
   it("gives a chip to a type only this device has", async () => {
-    listTypes.mockResolvedValue([{ record_type: "image/png", count: 2 }]);
+    countTypes.mockResolvedValue([{ type: "image/png", count: 2 }]);
 
     expect(await chips()).toEqual([{ record_type: "image/png", count: 2 }]);
   });
 
   it("gives a chip to a type only the cloud has", async () => {
-    listCloudTypes.mockResolvedValue([{ record_type: "document/pdf", count: 5 }]);
+    countCloudTypes.mockResolvedValue([{ type: "document/pdf", count: 5 }]);
 
     expect(await chips()).toEqual([{ record_type: "document/pdf", count: 5 }]);
   });
 
   it("takes the larger count when both sides carry the type", async () => {
-    listTypes.mockResolvedValue([{ record_type: "image/png", count: 2 }]);
-    listCloudTypes.mockResolvedValue([{ record_type: "image/png", count: 7 }]);
+    countTypes.mockResolvedValue([{ type: "image/png", count: 2 }]);
+    countCloudTypes.mockResolvedValue([{ type: "image/png", count: 7 }]);
 
     expect(await chips()).toEqual([{ record_type: "image/png", count: 7 }]);
   });
 
   it("keeps the local count when it is the larger one", async () => {
-    listTypes.mockResolvedValue([{ record_type: "image/png", count: 9 }]);
-    listCloudTypes.mockResolvedValue([{ record_type: "image/png", count: 1 }]);
+    countTypes.mockResolvedValue([{ type: "image/png", count: 9 }]);
+    countCloudTypes.mockResolvedValue([{ type: "image/png", count: 1 }]);
 
     expect(await chips()).toEqual([{ record_type: "image/png", count: 9 }]);
   });
 
   it("orders the chips by count, largest first", async () => {
-    listTypes.mockResolvedValue([
-      { record_type: "text/plain", count: 1 },
-      { record_type: "image/png", count: 4 },
+    countTypes.mockResolvedValue([
+      { type: "text/plain", count: 1 },
+      { type: "image/png", count: 4 },
     ]);
-    listCloudTypes.mockResolvedValue([{ record_type: "document/pdf", count: 2 }]);
+    countCloudTypes.mockResolvedValue([{ type: "document/pdf", count: 2 }]);
 
     expect((await chips()).map((c) => c.record_type)).toEqual([
       "image/png",
@@ -93,8 +93,8 @@ describe("GET /api/types — the cloud half is best-effort", () => {
   });
 
   it("still lists the local types when the cloud fails, and says why", async () => {
-    listTypes.mockResolvedValue([{ record_type: "image/png", count: 2 }]);
-    listCloudTypes.mockRejectedValue(new Error("cloud not configured"));
+    countTypes.mockResolvedValue([{ type: "image/png", count: 2 }]);
+    countCloudTypes.mockRejectedValue(new Error("cloud not configured"));
 
     const res = await GET();
     const body = (await res.json()) as {
@@ -110,7 +110,7 @@ describe("GET /api/types — the cloud half is best-effort", () => {
 
 describe("GET /api/types — the local half is required", () => {
   it("answers 503 when Drive is not installed on this device", async () => {
-    listTypes.mockRejectedValue(new DriveNotInstalledError());
+    countTypes.mockRejectedValue(new DriveNotInstalledError());
 
     const res = await GET();
 
@@ -119,7 +119,7 @@ describe("GET /api/types — the local half is required", () => {
   });
 
   it("answers 502 for any other local failure", async () => {
-    listTypes.mockRejectedValue(new Error("local-data-server /data/types → 500"));
+    countTypes.mockRejectedValue(new Error("local-data-server /data/records → 500"));
 
     const res = await GET();
 

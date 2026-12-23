@@ -23,8 +23,10 @@ import {
   createPublicShare,
   deletePublicShare,
   DriveNotInstalledError,
+  ID_BATCH,
   LdsResponseError,
   listPublicShares,
+  localRecordsByIds,
   updatePublicShare,
   type PublicShare,
 } from "../lib/drive-client";
@@ -63,14 +65,32 @@ function errorResponse(err: unknown): Response {
   return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status });
 }
 
+/**
+ * The names of the linked files, asked by ID: the library's page may not have
+ * loaded them. A file this computer does not know has no name here.
+ */
+async function fileNames(ids: readonly string[]): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  for (let start = 0; start < ids.length; start += ID_BATCH) {
+    for (const r of await localRecordsByIds(ids.slice(start, start + ID_BATCH))) {
+      names.set(r.id, r.original_filename ?? r.id);
+    }
+  }
+  return names;
+}
+
 export async function GET(): Promise<Response> {
   try {
     const { publicShares, mayPublish } = await listPublicShares();
     const base = cloudBaseUrl();
+    const links = publicShares
+      .filter((s) => s.source.kind === "record")
+      .map((s) => linkView(s, base));
+    const names = await fileNames(links.flatMap((l) => l.recordId ?? []));
     return Response.json({
       available: true,
       mayPublish,
-      links: publicShares.filter((s) => s.source.kind === "record").map((s) => linkView(s, base)),
+      links: links.map((l) => ({ ...l, fileName: names.get(l.recordId ?? "") ?? null })),
     });
   } catch (err) {
     // Signed out, offline, or a cloud that refused: the page says why, and

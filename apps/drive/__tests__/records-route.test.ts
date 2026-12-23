@@ -114,17 +114,20 @@ describe("GET /api/records, the sync state of each row", () => {
     expect((await list()).records).toEqual([]);
   });
 
-  it("asks about at most 100 files at a time", async () => {
+  it("asks the cloud for one list and for the states of the page's own files", async () => {
     for (let i = 0; i < 250; i++) {
       here(`f-${i}`);
       there(`f-${i}`);
     }
     const body = await list();
+    expect(body.records).toHaveLength(100);
     expect(new Set(body.records.map((r) => r.sync_status))).toEqual(new Set(["synced"]));
-    const asked = lds.cloudRequests
-      .filter((u) => u.searchParams.get("include") === "stand-in-urls")
-      .map((u) => (JSON.parse(u.searchParams.get("where")!) as { id: { in: string[] } }).id.in);
-    expect(asked.map((ids) => ids.length)).toEqual([100, 100, 50]);
+    const [listing, states, ...others] = lds.cloudRequests;
+    expect(others).toEqual([]);
+    expect(listing!.searchParams.get("include")).toBeNull();
+    expect(states!.searchParams.get("include")).toBe("stand-in-urls");
+    const asked = JSON.parse(states!.searchParams.get("where")!) as { id: { in: string[] } };
+    expect(asked.id.in).toEqual(body.records.map((r) => r.id));
   });
 
   it("carries the cloud's archive state", async () => {

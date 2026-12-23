@@ -144,20 +144,60 @@ export interface DriveRecord {
   availability?: { state: CloudAvailabilityState };
 }
 
-export interface DriveTypeSummary {
-  record_type: string;
-  count: number;
-  latest_updated: string;
+/** One page of a list, and the token that continues it after its last record. */
+export interface ListPage<R> {
+  records: R[];
+  /** Null when the list ends here. */
+  nextCursor: string | null;
 }
 
-export async function listRecords(type?: string): Promise<DriveRecord[]> {
-  const qs = new URLSearchParams({ limit: "1000" });
+/** The data server's and the cloud's ceiling for one page. */
+export const LIST_LIMIT = 500;
+
+/**
+ * A page of a list, the most recently changed records first. The token names
+ * the last record rather than a number, so a change between two pages neither
+ * skips a record nor repeats one.
+ */
+function newestFirst(limit: number, token: string | null, type?: string): URLSearchParams {
+  const qs = new URLSearchParams({
+    limit: String(limit),
+    order: JSON.stringify([{ col: "updated_at", dir: "desc" }]),
+  });
   // The type filter is a `where` clause rather than a named parameter: one
   // grammar answers both data planes, and a record type is an ordinary
   // equality over a column of `common_data.records`.
   if (type) qs.set("where", JSON.stringify({ type }));
-  const { records } = await ldsGet<{ records: DriveRecord[] }>(`/data/records?${qs.toString()}`);
-  return records;
+  if (token) qs.set("page_token", token);
+  return qs;
+}
+
+/** A page of this computer's records. */
+export async function listRecords(
+  limit: number,
+  token: string | null,
+  type?: string,
+): Promise<ListPage<DriveRecord>> {
+  return ldsGet(`/data/records?${newestFirst(limit, token, type).toString()}`);
+}
+
+/**
+ * How many files the list shows of each type. `/data/types` counts previews as
+ * well, which the list leaves out.
+ */
+const COUNT_BY_TYPE = new URLSearchParams({
+  select: "type",
+  aggregate: JSON.stringify({ count: { fn: "count" } }),
+}).toString();
+
+export interface TypeCount {
+  type: string;
+  count: number;
+}
+
+export async function countTypes(): Promise<TypeCount[]> {
+  const { groups } = await ldsGet<{ groups: TypeCount[] }>(`/data/records?${COUNT_BY_TYPE}`);
+  return groups;
 }
 
 /**
@@ -182,11 +222,6 @@ export async function localRecordsByIds(ids: readonly string[]): Promise<DriveRe
   return records;
 }
 
-export async function listTypes(): Promise<DriveTypeSummary[]> {
-  const { types } = await ldsGet<{ types: DriveTypeSummary[] }>("/data/types");
-  return types;
-}
-
 /**
  * The library's promise about a deleted item: how long it stays recoverable, and
  * how long its bytes stay.
@@ -206,16 +241,20 @@ export async function getTrashPolicy(): Promise<TrashPolicy> {
 }
 
 /**
- * Deleted records, newest deletion first.
+ * A page of the deleted records, newest deletion first: a deletion is a
+ * record's last change.
  *
  * `deleted=only` is the server's own parameter rather than a `where` clause: no
  * caller can name `deleted_at`, which is what keeps the reading from being
  * contradicted. The same request with `updated_after=` is an app's delete feed.
  */
-export async function listDeletedRecords(): Promise<DriveRecord[]> {
-  const qs = new URLSearchParams({ limit: "1000", deleted: "only" });
-  const { records } = await ldsGet<{ records: DriveRecord[] }>(`/data/records?${qs.toString()}`);
-  return records;
+export async function listDeletedRecords(
+  limit: number,
+  token: string | null,
+): Promise<ListPage<DriveRecord>> {
+  const qs = newestFirst(limit, token);
+  qs.set("deleted", "only");
+  return ldsGet(`/data/records?${qs.toString()}`);
 }
 
 /**
@@ -469,13 +508,12 @@ async function ldsGetCloud<T>(path: string): Promise<T> {
   return JSON.parse(body) as T;
 }
 
-export async function listCloudRecords(type?: string): Promise<CloudRecord[]> {
-  const qs = new URLSearchParams({ limit: "1000" });
-  if (type) qs.set("where", JSON.stringify({ type }));
-  const { records } = await ldsGetCloud<{ records: CloudRecord[] }>(
-    `/cloud/data/records?${qs.toString()}`,
-  );
-  return records;
+/** A page of the cloud's records, as many as one request carries. */
+export async function listCloudRecords(
+  token: string | null,
+  type?: string,
+): Promise<ListPage<CloudRecord>> {
+  return ldsGetCloud(`/cloud/data/records?${newestFirst(LIST_LIMIT, token, type).toString()}`);
 }
 
 /**
@@ -493,10 +531,9 @@ export async function cloudRecordsByIds(ids: readonly string[]): Promise<CloudRe
   return records;
 }
 
-/** The cloud type summary omits `latest_updated` that the local one carries. */
-export type CloudTypeSummary = Pick<DriveTypeSummary, "record_type" | "count">;
-
-export async function listCloudTypes(): Promise<CloudTypeSummary[]> {
-  const { types } = await ldsGetCloud<{ types: CloudTypeSummary[] }>("/cloud/data/types");
-  return types;
+export async function countCloudTypes(): Promise<TypeCount[]> {
+  const { groups } = await ldsGetCloud<{ groups: TypeCount[] }>(
+    `/cloud/data/records?${COUNT_BY_TYPE}`,
+  );
+  return groups;
 }

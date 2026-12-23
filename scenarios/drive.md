@@ -242,6 +242,44 @@ Scenario: [DRIVE-017] A member with more than 500 files can reach every file in 
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [DRIVE-080] A member with more than 500 files sees the right sync state on every row
+  # Intent: confirmed
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > shows the right sync state on every one of 800 rows (DRIVE-080)"
+  Given the member's computer is signed in to the member's cloud
+  And the member's library holds 800 files, and the cloud holds every one of them
+  When the member scrolls through the whole Library view
+  Then every one of the 800 rows reads "Synced"
+```
+
+```gherkin
+@local
+Scenario: [DRIVE-081] A member who scrolls misses no file when another file gets deleted meanwhile
+  # Intent: confirmed
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > misses no other file when one is deleted while the member scrolls (DRIVE-081)"
+  Given the member's library holds 800 files
+  And the member has scrolled through the first 200 files
+  When another app deletes one of the 200 files
+  And the member scrolls to the end
+  Then the deleted file's row is gone
+  And the Library view shows each of the other 799 files exactly once
+```
+
+```gherkin
+@local
+Scenario: [DRIVE-082] A member keeps the loaded files when the next files fail to load
+  # Intent: confirmed
+  # Test: apps/drive/__tests__/page.test.tsx › "against Drive's own routes and a fake data server > keeps the loaded files when the next ones fail to load, and loads them on Try again (DRIVE-082)"
+  Given the member's library holds 800 files
+  And the Library view shows the first 100 files
+  And Starkeep's local data server stops
+  When the member scrolls to the end of the loaded files
+  Then the 100 files stay on the page
+  And Drive says below the files that Drive could not load more, and offers "Try again"
+  And pressing "Try again" loads the next files once the local data server runs again
+```
+
+```gherkin
 @local
 Scenario: [DRIVE-018] A member sees a file added in another app appear in Drive without reloading
   # Intent: confirmed

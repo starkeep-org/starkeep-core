@@ -25,6 +25,8 @@
 import {
   DriveNotInstalledError,
   getTrashPolicy,
+  ID_BATCH,
+  LIST_LIMIT,
   listDeletedRecords,
   restoreRecord,
   type DriveRecord,
@@ -38,14 +40,36 @@ export interface TrashedRecord extends DriveRecord {
   deletes_at: string | null;
 }
 
-export async function GET() {
+/**
+ * `GET /api/trash`: the first page, newest deletion first.
+ *
+ * - `?page_token=` answers the page after the one that handed out the token.
+ * - `?through=` answers every deletion at that time or later in one list, for an
+ *   open page to replace what it shows. An empty value means the whole Trash.
+ */
+export async function GET(req: Request): Promise<Response> {
+  const params = new URL(req.url).searchParams;
+  const through = params.get("through");
   try {
-    const [policy, records] = await Promise.all([getTrashPolicy(), listDeletedRecords()]);
-    const trashed: TrashedRecord[] = records
-      .map((r) => ({ ...r, deletes_at: scheduledDeletion(r.deleted_at ?? null, policy) }))
-      // Newest deletion first: a Trash is read from the most recent mistake back.
-      .sort((a, b) => (b.deleted_at ?? "").localeCompare(a.deleted_at ?? ""));
-    return Response.json({ records: trashed, policy });
+    const policy = await getTrashPolicy();
+    const records: DriveRecord[] = [];
+    let next = params.get("page_token");
+    do {
+      const page = await listDeletedRecords(through === null ? ID_BATCH : LIST_LIMIT, next);
+      records.push(...page.records);
+      next = page.nextCursor;
+    } while (through !== null && next !== null && records.at(-1)!.updated_at >= through);
+    const shown = through === null ? records : records.filter((r) => r.updated_at >= through);
+    const trashed: TrashedRecord[] = shown.map((r) => ({
+      ...r,
+      deletes_at: scheduledDeletion(r.deleted_at ?? null, policy),
+    }));
+    return Response.json({
+      records: trashed,
+      policy,
+      next,
+      through: next === null ? null : records.at(-1)!.updated_at,
+    });
   } catch (err) {
     return errorResponse(err);
   }

@@ -32,6 +32,8 @@ export const api = new Hono().basePath("/api");
 
 api.get("/events", (c) => events.GET(c.req.raw));
 api.get("/records", (c) => records.GET(c.req.raw));
+api.post("/records/more", (c) => records.MORE(c.req.raw));
+api.post("/records/refresh", (c) => records.REFRESH(c.req.raw));
 api.post("/records/states", (c) => records.STATES(c.req.raw));
 // The dynamic segment arrives decoded from Hono, which is what the handler
 // needs: a record id is signed and looked up as itself, so an encoded one names
@@ -40,7 +42,7 @@ api.get("/records/:id/file", (c) => recordFile.GET(c.req.raw, c.req.param("id"))
 api.get("/types", () => types.GET());
 // The Trash, and the one write Drive has: a restore. The id arrives decoded from
 // Hono, which is what the handler needs — a record id is looked up as itself.
-api.get("/trash", () => trash.GET());
+api.get("/trash", (c) => trash.GET(c.req.raw));
 api.post("/trash/:id/restore", (c) => trash.RESTORE(c.req.param("id")));
 // Public links to one file each. They live in the cloud; see the module.
 api.get("/public-links", () => publicLinks.GET());

@@ -1,14 +1,14 @@
-import { listTypes, listCloudTypes, DriveNotInstalledError } from "../lib/drive-client";
+import { countCloudTypes, countTypes, DriveNotInstalledError } from "../lib/drive-client";
 
 export async function GET() {
   try {
     const [local, cloudResult] = await Promise.all([
-      listTypes(),
+      countTypes(),
       // Best-effort: any cloud failure just means no cloud-only chips.
-      listCloudTypes()
+      countCloudTypes()
         .then((types) => ({ types, error: null as string | null }))
         .catch((err: unknown) => ({
-          types: [] as Awaited<ReturnType<typeof listCloudTypes>>,
+          types: [] as Awaited<ReturnType<typeof countCloudTypes>>,
           error: err instanceof Error ? err.message : String(err),
         })),
     ]);
@@ -18,9 +18,9 @@ export async function GET() {
     // two sides — enough to size the chip; the per-record badges carry the
     // real local/cloud/synced breakdown.
     const counts = new Map<string, number>();
-    for (const t of local) counts.set(t.record_type, t.count);
+    for (const t of local) counts.set(t.type, t.count);
     for (const t of cloudResult.types) {
-      counts.set(t.record_type, Math.max(counts.get(t.record_type) ?? 0, t.count));
+      counts.set(t.type, Math.max(counts.get(t.type) ?? 0, t.count));
     }
 
     const types = Array.from(counts.entries())

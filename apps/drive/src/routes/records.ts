@@ -1,38 +1,30 @@
-import {
-  DriveNotInstalledError,
-  ID_BATCH,
-  listCloudRecords,
-  listRecords,
-  type CloudRecord,
-} from "../lib/drive-client";
-import { cloudInfo, rowsFor } from "../lib/library-rows";
+import { DriveNotInstalledError, ID_BATCH } from "../lib/drive-client";
+import { readPage, refreshPages, type Position, type Refresh } from "../lib/library-pages";
+import { rowsFor } from "../lib/library-rows";
 
-/** `GET /api/records?type=`: the library, each file with its sync state. */
-export async function GET(req: Request): Promise<Response> {
+/** `GET /api/records?type=`: the library's first page, each file with its sync state. */
+export function GET(req: Request): Promise<Response> {
   const type = new URL(req.url).searchParams.get("type") ?? undefined;
-  try {
-    // Local is required; cloud is best-effort so the view still renders when
-    // the cloud is unconfigured or signed out.
-    const [local, listed] = await Promise.all([
-      listRecords(type),
-      listCloudRecords(type)
-        .then((records) => ({ records, error: null as string | null }))
-        .catch((err: unknown) => ({
-          records: [] as CloudRecord[],
-          error: err instanceof Error ? err.message : String(err),
-        })),
-    ]);
-    const cloudListed = new Map(listed.records.map((r) => [r.id, r]));
-    const ids = [...new Set([...local.map((r) => r.id), ...cloudListed.keys()])];
-    const { rows, cloud } = await rowsFor(ids, cloudListed);
-    rows.sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
-    return Response.json({
-      records: rows,
-      cloud: listed.error === null ? cloud : cloudInfo(listed.error),
-    });
-  } catch (err) {
-    return errorResponse(err);
+  return answer(() => readPage(type));
+}
+
+/**
+ * `POST /api/records/more { type?, next }`: the page after the one that handed
+ * out `next`. A POST, because `next` can hold more than an address may.
+ */
+export async function MORE(req: Request): Promise<Response> {
+  const body = await jsonObject<{ type?: string; next?: Position }>(req);
+  if (!body?.next) return refused("next must hold the position of the page before");
+  return answer(() => readPage(body.type, body.next));
+}
+
+/** `POST /api/records/refresh`: what changed on an open page, as far back as it reaches. */
+export async function REFRESH(req: Request): Promise<Response> {
+  const body = await jsonObject<Refresh>(req);
+  if (!Array.isArray(body?.shown) || !Array.isArray(body.onScreen)) {
+    return refused("shown and onScreen must list the page's files");
   }
+  return answer(() => refreshPages(body));
 }
 
 /**
@@ -40,24 +32,33 @@ export async function GET(req: Request): Promise<Response> {
  * The page asks it about files on screen that wait for their upload.
  */
 export async function STATES(req: Request): Promise<Response> {
-  const body = (await req.json().catch(() => null)) as { ids?: unknown } | null;
-  const ids = body?.ids;
+  const ids = (await jsonObject<{ ids?: unknown }>(req))?.ids;
   if (
     !Array.isArray(ids) ||
     ids.length > ID_BATCH ||
     !ids.every((id): id is string => typeof id === "string")
   ) {
-    return Response.json({ error: `ids must list at most ${ID_BATCH} files` }, { status: 400 });
+    return refused(`ids must list at most ${ID_BATCH} files`);
   }
-  try {
+  return answer(async () => {
     const { rows, cloud } = await rowsFor(ids);
-    return Response.json({ records: rows, cloud });
-  } catch (err) {
-    return errorResponse(err);
-  }
+    return { records: rows, cloud };
+  });
 }
 
-function errorResponse(err: unknown): Response {
-  const status = err instanceof DriveNotInstalledError ? 503 : 502;
-  return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status });
+async function jsonObject<T>(req: Request): Promise<T | null> {
+  return (await req.json().catch(() => null)) as T | null;
+}
+
+function refused(error: string): Response {
+  return Response.json({ error }, { status: 400 });
+}
+
+async function answer(read: () => Promise<object>): Promise<Response> {
+  try {
+    return Response.json(await read());
+  } catch (err) {
+    const status = err instanceof DriveNotInstalledError ? 503 : 502;
+    return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status });
+  }
 }
