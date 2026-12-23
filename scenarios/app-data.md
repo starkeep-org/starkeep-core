@@ -1582,7 +1582,7 @@ Scenario: [APP-DATA-123] Run now is refused while a run is under way
 @cloud
 Scenario: [APP-DATA-124] Run now is refused for a stopped job, with the reason
   # Intent: confirmed
-  # Note: The code is the stop's reason: "signed-out", "no-library", or "needs-consent". A run now on a job whose current version asks for more than the member approved stops the job and answers "needs-consent" with "The app changed this job since you turned it on. Turn it on again to approve the change."
+  # Note: The code is the stop's reason: "signed-out", "no-library", "no-app-access", or "needs-consent". A run now on a job whose current version asks for more than the member approved stops the job and answers "needs-consent" with "The app changed this job since you turned it on. Turn it on again to approve the change."
   Given an app developer's app serves a member whose "fetch-workouts" job stopped because a cloud operator signed the member out of all devices
   When the app's server calls runJobNow for "fetch-workouts"
   Then the app receives { ok: false, status: 409, code: "signed-out", error: "The job is stopped until you turn it on again" }
