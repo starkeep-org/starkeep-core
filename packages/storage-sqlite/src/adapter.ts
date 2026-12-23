@@ -177,11 +177,15 @@ function rowToAvailability(row: AvailabilityRow): StoredAvailability {
   };
 }
 
-/** The rows of a grouped `MAX(updated_at)` read, by writer. */
+/** The newest change of each writer that has one. */
 function marksFromRows(
-  rows: ReadonlyArray<{ node_id: string; max_updated_at: string }>,
+  rows: ReadonlyArray<{ node_id: string; max_updated_at: string | null }>,
 ): Record<string, HLCTimestamp> {
-  return Object.fromEntries(rows.map((r) => [r.node_id, deserializeHLC(r.max_updated_at)]));
+  return Object.fromEntries(
+    rows.flatMap((r) =>
+      r.max_updated_at === null ? [] : [[r.node_id, deserializeHLC(r.max_updated_at)]],
+    ),
+  );
 }
 
 const LABELS: LabelDialect = {
