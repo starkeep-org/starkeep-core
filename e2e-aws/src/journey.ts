@@ -3065,6 +3065,13 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
       // The app goes from a member's account and comes back, on every path.
       entitlements?.defineRemoval();
 
+      // The admin's AWS credentials end after an hour, and a run from a cold
+      // stack reaches the uninstall later than that.
+      it("signs the admin in again for the installer calls that follow", async () => {
+        ({ admin, session } = await signInTestAdmin(paths, config));
+        expect(session.awsCredentials.accessKeyId).toBeTruthy();
+      });
+
       if (app.publicSite) {
         defineSiteSteps({ paths, config: () => config, session: () => session });
       }
