@@ -309,7 +309,10 @@ describe("an open cloud page and a slow device", () => {
     expect(await page.check()).toEqual([0]);
     expect(page.value()).toBe(before);
 
-    await send(new Device("phone").photo(11));
+    // The same phone also sends a photo, so its changes hold both.
+    const photo = new Device("phone").photo(11);
+    await send(photo);
+    expect((await ask({ since: before })).records.map((r) => r.id)).toEqual([photo.id]);
     expect((await ask({ since: before }, OTHER_MEMBER)).records).toEqual([]);
   });
 

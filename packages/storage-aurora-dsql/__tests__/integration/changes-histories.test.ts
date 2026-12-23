@@ -8,6 +8,9 @@
  * first and store them later. Readers ask on the hub and on a device, between
  * any two rows that the hub stores, with short pages, while a copy stores a row
  * under them, and while their access changes.
+ *
+ * A history's number is its seed, and each run of it sends the same statements.
+ * `-t "history 5 "` repeats the fifth one alone.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";

@@ -215,6 +215,11 @@ describe("an open page and a slow device", () => {
     });
     expect(await page.check()).toEqual([0]);
     expect(page.value()).toBe(before);
+
+    // The same computer also adds a photo, so its changes hold both.
+    const photo = await takePhoto(here);
+    const answer = await ask(here.photos, { since: before });
+    expect(answer.records.map((r) => r.id)).toEqual([photo]);
   });
 });
 
