@@ -84,6 +84,7 @@ import {
   STAND_IN_MIME_TYPES,
   SETTINGS_TYPE_ID,
   OTHER_TYPE_ID,
+  ACCOUNT_APPS_UNAVAILABLE,
   DEPLOYMENT_SETTINGS_ROUTE,
   PUSH_TICKET_ROUTE,
   MAX_TICKET_CHANNELS,
@@ -4377,30 +4378,25 @@ async function handleEvent(
           // The first 49 requested channels by the computer's order, so a
           // body that names thousands of ids costs at most 49 checks.
           channels = [];
-          let checkFailed = false;
           for (const channel of requested.slice(0, MAX_TICKET_CHANNELS)) {
             if ((await deviceChannelRefusal(subject, channel)) !== null) continue;
             // An app that the member may not use is left out, as its exchange
-            // is refused. So is every app while the cloud cannot check: the
-            // computer syncs those by its timer until its next ticket. One
-            // failed check answers for the rest, because each would wait for
-            // the same database.
-            if (checkFailed && channel !== DRIVE_APP_ID) continue;
-            try {
-              const access = await askAsPlatform(
-                getAccountId(context.invokedFunctionArn),
-                toClose,
-                (openClient) =>
-                  mayUseApp(subject.sub, channel, openClient, { waitMs: ACCOUNT_APPS_WAIT_MS }),
-              );
-              if (access === "allowed") channels.push(channel);
-            } catch (err) {
-              if (!(err instanceof AccountAppsUnavailable)) throw err;
-              checkFailed = true;
-            }
+            // is refused.
+            const access = await askAsPlatform(
+              getAccountId(context.invokedFunctionArn),
+              toClose,
+              (openClient) =>
+                mayUseApp(subject.sub, channel, openClient, { waitMs: ACCOUNT_APPS_WAIT_MS }),
+            );
+            if (access === "allowed") channels.push(channel);
           }
         }
       } catch (err) {
+        // The answer that a phone app and a browser copy get above. A device
+        // keeps the notice connection it has, and asks again.
+        if (err instanceof AccountAppsUnavailable) {
+          return clientErr(err.message, 503, ACCOUNT_APPS_UNAVAILABLE);
+        }
         if (!isThrottled(err)) throw err;
         console.warn("[push-ticket] the channel check was throttled:", err);
         const busy = clientErr("The cloud is busy; ask again shortly", 503);
