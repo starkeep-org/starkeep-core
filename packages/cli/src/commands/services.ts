@@ -104,6 +104,20 @@ async function stopOne(io: Io, id: string, record: boolean): Promise<void> {
   } else io.event({ type: "progress", message: `${name} was not running.` });
 }
 
+/** Stop each service, and return why some did not. One that cannot stop never keeps the rest running. */
+async function stopEach(io: Io, ids: string[], record: boolean): Promise<string[]> {
+  const failures: string[] = [];
+  for (const id of ids) {
+    try {
+      await stopOne(io, id, record);
+    } catch (err) {
+      if (!(err instanceof CliError)) throw err;
+      failures.push(err.message);
+    }
+  }
+  return failures;
+}
+
 export const startCommand: Command = {
   name: "start",
   summary: "Start the data server, Drive and apps",
@@ -147,16 +161,7 @@ export const stopCommand: Command = {
     const order = [...ids].reverse();
     if (!named && recordedIds({ includeAdmin: true }).includes("admin-web"))
       order.unshift("admin-web");
-    // One service that cannot stop must not keep the rest running.
-    const failures: string[] = [];
-    for (const id of order) {
-      try {
-        await stopOne(io, id, named);
-      } catch (err) {
-        if (!(err instanceof CliError)) throw err;
-        failures.push(err.message);
-      }
-    }
+    const failures = await stopEach(io, order, named);
     if (failures.length > 0) throw new CliError(failures.join("\n"));
     io.event({ type: "result", ok: true, data: { stopped: ids } });
   },
@@ -172,10 +177,12 @@ export const restartCommand: Command = {
     const ids = args.positionals.length
       ? startOrder(args.positionals.map(serviceId))
       : defaultStartSet();
-    for (const id of [...ids].reverse()) await stopOne(io, id, false);
+    // The services that did stop start again, so a failure leaves none of them down.
+    const failures = await stopEach(io, [...ids].reverse(), false);
     let failed = 0;
     for (const id of ids) if (!(await startOne(io, id))) failed++;
-    if (failed > 0) throw new CliError(`${failed} of ${ids.length} services did not start.`);
+    if (failed > 0) failures.push(`${failed} of ${ids.length} services did not start.`);
+    if (failures.length > 0) throw new CliError(failures.join("\n"));
     io.event({ type: "result", ok: true, data: { restarted: ids } });
   },
 };

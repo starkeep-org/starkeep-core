@@ -663,6 +663,25 @@ describe("start, stop and status", () => {
     expect(run.out).not.toContain("admin-web");
   });
 
+  it("starts the rest again when another checkout's server holds Drive's port (LDS-177)", async () => {
+    expect(starkeep(["stop", "drive"]).code).toBe(0);
+    expect(starkeep(["start", "dice"]).code).toBe(0);
+    const drivePort = Number(process.env.STARKEEP_DRIVE_PORT);
+    const other = await otherCheckoutServer(drivePort);
+    try {
+      const run = starkeep(["restart"]);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain(`Could not stop drive: Port ${drivePort} is held by pid`);
+      for (const name of ["data-server", "dice"]) {
+        expect(run.out).toContain(`Stopped ${name}.`);
+        expect(run.out).toMatch(new RegExp(`Started ${name} on`));
+      }
+      expect(await served(drivePort)).toBe("other");
+    } finally {
+      other.kill();
+    }
+  });
+
   it("shows the services, a marked app that is stopped, the cloud and sync (LDS-111)", () => {
     starkeep(["stop"]);
     expect(starkeep(["start", "data-server"]).code).toBe(0);
