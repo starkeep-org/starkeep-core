@@ -46,6 +46,7 @@ import {
   readSyncVersion,
   syncVersionRefusal,
   APP_NOT_ALLOWED,
+  NO_COMMON_DATA_MESSAGE,
   appNotAllowedMessage,
   LOCAL_TABLES,
   type AnyRecord,
@@ -682,7 +683,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         return;
       }
       if (!claims.groups.includes("starkeep-users")) {
-        sendJson(res, 403, { error: "This account has no data library on this cloud" });
+        sendJson(res, 403, { error: NO_COMMON_DATA_MESSAGE });
         return;
       }
       if (claims.sub !== FAKE_CLOUD_USER_ID) {

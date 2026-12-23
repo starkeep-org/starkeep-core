@@ -17,7 +17,7 @@ import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 
 const NO_COMMON_DATA = {
   status: 403,
-  message: "This account has no data library on this cloud",
+  message: "This account has no common data on this cloud",
 };
 const NOT_ALLOWED = {
   status: 403,

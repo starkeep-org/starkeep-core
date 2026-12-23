@@ -60,7 +60,7 @@ vi.mock("../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
 const APP = "planner";
 const DRIVE = "starkeep-drive";
 
-const NO_COMMON_DATA = "This account has no data library on this cloud";
+const NO_COMMON_DATA = "This account has no common data on this cloud";
 const NOT_ALLOWED = "This account cannot use Planner on this cloud.";
 const UNREADABLE = "The cloud could not check this account's apps. Try again.";
 
@@ -1222,22 +1222,25 @@ describe("the list of routes (APP-DEV-516)", () => {
     expect(stale).toEqual([]);
   });
 
-  it.each([
-    ['method === "GET" && subPath === "/data/secrets"', 'GET subPath === "/data/secrets"'],
-    // The same path with another method is another route.
-    ['subPath === "/data/labels" && method === "PATCH"', 'PATCH subPath === "/data/labels"'],
-    [
-      "subPath.match(/^\\/data\\/albums\\/([^/]+)$/)",
-      "any method subPath.match(/^\\/data\\/albums\\/([^/]+)$/)",
-    ],
-    ['rawPath.startsWith("/exports/")', 'any method rawPath.startsWith("/exports/")'],
-    ["albumRouteOf(method, subPath)", "any method albumRouteOf(method, subPath)"],
-  ])("fails for a new route: %s", (condition, named) => {
+  it("fails for a new route, and names its condition", () => {
+    const added = [
+      ['method === "GET" && subPath === "/data/secrets"', 'GET subPath === "/data/secrets"'],
+      // The same path with another method is another route.
+      ['subPath === "/data/labels" && method === "PATCH"', 'PATCH subPath === "/data/labels"'],
+      [
+        "subPath.match(/^\\/data\\/albums\\/([^/]+)$/)",
+        "any method subPath.match(/^\\/data\\/albums\\/([^/]+)$/)",
+      ],
+      ['rawPath.startsWith("/exports/")', 'any method rawPath.startsWith("/exports/")'],
+      ["albumRouteOf(method, subPath)", "any method albumRouteOf(method, subPath)"],
+    ] as const;
     const anchor = 'if (method === "GET" && subPath === "/data/types") {';
     expect(SOURCE).toContain(anchor);
-    const source = SOURCE.replace(anchor, () => `if (${condition}) return ok({});\n${anchor}`);
-    expect(uncovered(source)).toEqual([expect.stringMatching(/^line \d+: /)]);
-    expect(uncovered(source)[0]).toContain(named);
+    for (const [condition, named] of added) {
+      const source = SOURCE.replace(anchor, () => `if (${condition}) return ok({});\n${anchor}`);
+      expect(uncovered(source), condition).toEqual([expect.stringMatching(/^line \d+: /)]);
+      expect(uncovered(source)[0]).toContain(named);
+    }
   });
 
   // A page has its path as a constant of the protocol package.

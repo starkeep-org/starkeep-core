@@ -7,7 +7,7 @@ export const SIGNED_OUT_MESSAGE =
   "You signed out everywhere, or your account was disabled. Turn the job on again to resume it.";
 
 export const NO_LIBRARY_MESSAGE =
-  "Your account has no data library on this cloud, so the job cannot reach your data.";
+  "Your account has no common data on this cloud, so the job cannot reach your data.";
 
 /** The cloud operator's choice for the account leaves this app out. */
 export function noAppAccessMessage(appName: string): string {

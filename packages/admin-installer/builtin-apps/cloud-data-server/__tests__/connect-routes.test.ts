@@ -278,7 +278,7 @@ describe("the consent flow", () => {
     expect(cognitoCalls.some((c) => c.url.endsWith("/oauth2/revoke"))).toBe(true);
   });
 
-  it("refuses an account with no data library and ends its refresh token", async () => {
+  it("refuses an account without common data and ends its refresh token (ACCESS-511)", async () => {
     groups = [];
     const { approve, cookies } = await consent({
       client: "x",
@@ -292,6 +292,8 @@ describe("the consent flow", () => {
       deps(),
     );
     expect(res.statusCode).toBe(403);
+    expect(res.body).toContain("<p>This account has no common data on this cloud.</p>");
+    expect(res.body).not.toContain("skd_");
     expect(db.calls(/insert/)).toHaveLength(0);
     expect(cognitoCalls.some((c) => c.url.endsWith("/oauth2/revoke"))).toBe(true);
   });

@@ -19,7 +19,7 @@ import {
   openRefreshToken,
   sealRefreshToken,
 } from "../../src/delegation-tokens.js";
-import { noAppAccessMessage } from "../../src/job-messages.js";
+import { NO_LIBRARY_MESSAGE, noAppAccessMessage } from "../../src/job-messages.js";
 import { nextDueAt } from "../../src/job-schedule.js";
 import { enrollmentId, findEnrollment, stopEnrollment } from "../../src/job-store.js";
 import {
@@ -380,6 +380,16 @@ describe("the connections page's background jobs", () => {
     await stopEnrollment(client, ID, "no-app-access", stopped, now);
     const { body } = await session();
     expect(body).toContain("Your account cannot use Probe on this cloud, so the job cannot run.");
+    expect(body).toContain("Turn it on again");
+  });
+
+  it("says that a job stopped because the member lost common data (APP-DATA-115)", async () => {
+    await turnOn({ app: "probe", job: "tick" }, { when: "time", time: "07:15", tz: "UTC" });
+    await stopEnrollment(client, ID, "no-library", NO_LIBRARY_MESSAGE, now);
+    const { body } = await session();
+    expect(body).toContain(
+      "Your account has no common data on this cloud, so the job cannot reach your data.",
+    );
     expect(body).toContain("Turn it on again");
   });
 

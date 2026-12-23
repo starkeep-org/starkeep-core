@@ -381,7 +381,7 @@ describe("a browser's signed exchange", () => {
     const { key } = await registered();
     const res = await exchange(key, await memberToken({ "cognito:groups": [] }));
     expect(res.statusCode).toBe(403);
-    expect(errorOf(res)).toBe("This account has no data library on this cloud");
+    expect(errorOf(res)).toBe("This account has no common data on this cloud");
   });
 
   // Clearing "Common data" in admin-web also deletes the member's keys. A copy
@@ -391,7 +391,7 @@ describe("a browser's signed exchange", () => {
     keys.clear();
     const res = await exchange(key, await memberToken({ "cognito:groups": [] }));
     expect(res.statusCode).toBe(403);
-    expect(errorOf(res)).toBe("This account has no data library on this cloud");
+    expect(errorOf(res)).toBe("This account has no common data on this cloud");
   });
 
   it("refuses common records and labels on the app's own channel", async () => {

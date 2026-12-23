@@ -60,7 +60,7 @@ export async function mintTestUserToken(over: Record<string, unknown> = {}): Pro
       sub: TEST_USER_ID,
       email: "test@example.com",
       exp: Math.floor(Date.now() / 1000) + 3600,
-      // An admin with a data library: the one account that may reach data
+      // An admin with common data: the one account that may reach data
       // until it separates by user.
       "cognito:groups": ["starkeep-admins", "starkeep-users"],
       ...over,

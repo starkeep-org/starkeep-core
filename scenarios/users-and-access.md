@@ -93,7 +93,7 @@ Scenario: [ACCESS-005] A member whose account also has cloud operator rights syn
   And Photos in the cloud shows the member's own photos
 ```
 
-### The data library
+### Common data
 
 ```gherkin
 @local @cloud
@@ -120,9 +120,11 @@ Scenario: [ACCESS-007] A member whose account belongs to no group sees no data i
 @cloud
 Scenario: [ACCESS-179] An app developer gets a forbidden answer for a signed-in account that belongs to no group
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "the end-user gate > refuses an account in no group, and an admin outside the data group, before any role assumption (ACCESS-179)"
   Given an account that belongs to no group is signed in to an app developer's cloud app
   When the app asks the data server for the account's records
   Then the app receives a forbidden answer
+  And the answer says "This account has no common data on this cloud"
 ```
 
 ```gherkin
@@ -1047,12 +1049,25 @@ Scenario: [ACCESS-266] An app developer gets a forbidden answer that names the m
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "an app that the member's account may not use > gets the same forbidden answer on every route, and nothing is read as the app (ACCESS-266)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the app's server, the computer, the token and the public link get no data (ACCESS-266, ACCESS-272, SHARED-240)"
-  # Note: ACCESS-179 states the different answer for an account with no data library.
+  # Note: ACCESS-179 states the different answer for an account without common data.
   Given a member signed in to an app developer's cloud app
   And a cloud operator then removed the app from the member's apps
   When the app's server asks the data server for the member's records fifteen minutes later
   Then the app receives a forbidden answer with the code "APP_NOT_ALLOWED"
   And the app receives no records
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-513] An app developer reads about common data first for a member who has neither common data nor the app
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-auth.test.ts › "an app that the member's account may not use > answers about common data alone for an account that has neither common data nor the app (ACCESS-513)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/request-scope.test.ts › "the order of the questions > answers about common data before it proves the app or reads anything (ACCESS-512, ACCESS-513)"
+  Given a cloud operator removed an app developer's app from a member's apps
+  And the cloud operator cleared the member's "Common data" box
+  When the app's server asks the data server for the member's records fifteen minutes later
+  Then the app receives a forbidden answer that says "This account has no common data on this cloud"
+  And the answer does not name the app
 ```
 
 ### An app's own address
@@ -2355,6 +2370,20 @@ Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operat
 
 ```gherkin
 @cloud
+Scenario: [ACCESS-512] An app developer's offline copy reports a refusal, and no sign-out, for a member who lost common data
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > forbids a member who lost common data and the key with it (ACCESS-512)"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > tells every tab the cloud refused the copy's changes, not that the member signed out (ACCESS-253)"
+  # Note: ACCESS-244 states what happens when a cloud operator disables the member or signs the member out of all devices.
+  Given an app developer's offline-ready app holds a member's change that waits for the cloud
+  And a cloud operator cleared the member's "Common data" box in admin-web's Users section
+  When the copy syncs fifteen minutes later
+  Then the app receives the status "refused"
+  And the change still waits in the copy
+```
+
+```gherkin
+@cloud
 Scenario: [ACCESS-245] A member back in an offline-ready app after two months syncs again after signing in, with no other step
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > registers its key again when the cloud no longer knows it, and syncs with no other step (ACCESS-245)"
@@ -3091,6 +3120,17 @@ Scenario: [ACCESS-134] A member opens the consent and connections pages only on 
 
 ```gherkin
 @cloud
+Scenario: [ACCESS-511] A member without common data gets no token on the consent page and reads why
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > refuses an account without common data and ends its refresh token (ACCESS-511)"
+  Given a cloud operator cleared the member's "Common data" box in admin-web's Users section
+  When the member picks an app on the consent page and signs in
+  Then the browser shows "This account has no common data on this cloud."
+  And the page shows no token
+```
+
+```gherkin
+@cloud
 Scenario: [ACCESS-270] A member gets no token on the consent page for an app the account may not use
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "an account that may not use every app > gets no token for an app that it may not use, and its sign-in ends (ACCESS-270)"
@@ -3422,6 +3462,19 @@ Scenario: [ACCESS-162] An app developer loses the connection on a refresh for a 
   Then the refresh fails and the connection shows as revoked
   When the client refreshes while the user pool does not answer
   Then the refresh fails as unavailable and the connection stays active
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-514] A member's MCP client gets no new token after the member lost common data
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/oauth-flow.test.ts › "the refresh > refuses a member who lost common data, before it asks for the app (ACCESS-514)"
+  # Note: ACCESS-147 states the answer to a call with a token that the client still holds.
+  Given a member connected an MCP client to an app
+  And a cloud operator cleared the member's "Common data" box in admin-web's Users section
+  When the client asks for a new token fifteen minutes later
+  Then the client receives no token
+  And the client reaches none of the member's data
 ```
 
 ```gherkin
