@@ -8,10 +8,10 @@
  *
  * Default budget: 24 attempts, exp backoff capped at 10s → ~215s worst case.
  * The budget has to actually cover the "couple of minutes" propagation window
- * above: a freshly attached temp policy was observed still not effective at
- * 85s (uninstall's install-infra passphrase read), so a ~90s budget gave up
- * just short of propagation. Backoff means the success path stays fast — the
- * larger ceiling only costs time when an action is genuinely still propagating.
+ * above: a freshly attached temp policy can still have no effect after 85s, so
+ * a ~90s budget would give up just short of propagation. Backoff means the
+ * success path stays fast — the larger ceiling only costs time when an action
+ * is genuinely still propagating.
  *
  * AccessDenied is detected across four error shapes we've seen:
  *   - AWS SDK v3:  err.name === "AccessDeniedException" / "AccessDenied"
@@ -36,10 +36,8 @@
  *
  * The loop also retries transient socket errors (`isTransientConnectionError`).
  * A propagation wait can run four minutes, and a local network blip in that
- * window says nothing about the policy. Observed: a Tier-3 uninstall's
- * ListBucket probe died on `read EADDRNOTAVAIL` at 158s, after 18 AccessDenied
- * attempts and with ~250s of its budget left. Every caller wraps an
- * idempotent call, so replaying it after a socket error is safe.
+ * window, such as `read EADDRNOTAVAIL`, says nothing about the policy. Every
+ * caller wraps an idempotent call, so replaying it after a socket error is safe.
  */
 
 export interface RetryOpts {
