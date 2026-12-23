@@ -1908,17 +1908,19 @@ POST /data/records/changes
 1. **Take a value first.** Ask with `"since": null`. The answer holds no
    records, and `next` means "now". Read your list after that, so a change
    between the two requests arrives with your first check. If this request fails
-   for a moment, such as with a 503, show your list anyway and start again at
-   your next check.
+   for a moment, such as with a 503, show your list anyway and start again, as in
+   step 3, at your next check.
 2. **Ask with the last `next`.** `records` holds the new, changed and restored
    records, and `deleted` holds the ids of the deleted ones. Apply both, then
    keep the new `next`. Repeat at once while `hasMore` is true. If a request
    fails for a moment, keep your value and ask again at your next check.
 3. **On a 400, start again** with `"since": null`, and replace your list, every
-   page that your app has loaded included. Start again at most once per check. The
-   server refuses a value that it cannot continue from, such as one from before
-   your app's access changed. A 400 to `"since": null` means that another field
-   of the request is wrong, so do not repeat that request.
+   page that your app has loaded included. Keep the new value only once you have
+   read the whole list. If a read fails before that, start again at your next
+   check. Start again at most once per check. The server refuses a value that it
+   cannot continue from, such as one from before your app's access changed. A 400
+   to `"since": null` means that another field of the request is wrong, so do not
+   repeat that request.
 4. **On a 404, the data server is older than this route.** Use `updated_after`
    and `deleted=only` below, which miss the changes that a device sends late.
 
