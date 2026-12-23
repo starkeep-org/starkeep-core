@@ -5,8 +5,8 @@ import type { AccessGrants } from "../src/access-enforcer.js";
 import { testScope } from "./test-scope.js";
 
 /** A subject acting for user `u1`. */
-function as(appId: string, userId = "u1"): BrokerSubject {
-  return { appId, libraryId: testScope(appId, userId).libraryId };
+function as(appId: string, userId = "u1", commonData = true): BrokerSubject {
+  return { appId, libraryId: testScope(appId, userId).libraryId, commonData };
 }
 
 function grants(
@@ -188,6 +188,47 @@ describe("parseObjectKey — the user segment", () => {
     expect(
       parseObjectKey(as("photos"), "apps/photos/u.1/syncable/files/x", grants(), "read"),
     ).toMatchObject({ ok: false, status: 400 });
+  });
+});
+
+describe("parseObjectKey — an account without common data (ACCESS-523)", () => {
+  const everything = grants({
+    readableCategories: ["image"],
+    writableCategories: ["image"],
+    allAccess: true,
+  });
+  const without = as("photos", "u1", false);
+
+  it.each([
+    "common-data/u1/image/ab/abc123",
+    "common-data/u2/image/ab/abc123",
+    "common-data/image/ab/abc123",
+    "common-data/",
+  ])("refuses %s with the code, whatever the grants say", (key) => {
+    for (const mode of ["read", "write"] as const) {
+      expect(parseObjectKey(without, key, everything, mode)).toEqual({
+        ok: false,
+        status: 403,
+        message: "This account has no common data on this cloud",
+        code: "NO_COMMON_DATA",
+      });
+    }
+  });
+
+  it.each([
+    "common-data/u1/../u1/image/ab/abc123",
+    "apps/photos/u1/syncable/../../../../common-data/u1/image/ab/abc123",
+    "Common-Data/u1/image/ab/abc123",
+    "/common-data/u1/image/ab/abc123",
+    "./common-data/u1/image/ab/abc123",
+  ])("refuses %s, a key in another spelling", (key) => {
+    expect(parseObjectKey(without, key, everything, "read").ok).toBe(false);
+  });
+
+  it("allows the app's own keys", () => {
+    expect(parseObjectKey(without, "apps/photos/u1/syncable/files/x", everything, "write")).toEqual(
+      { ok: true },
+    );
   });
 });
 

@@ -475,7 +475,7 @@ export async function approveAuthorization(
   const admission = await deps.admit(
     // The callback checked common data when it stored this request, and the
     // first request with the client's token checks it again.
-    { personId: row.user_id, commonData: "unchecked", app: row.app_id },
+    { personId: row.user_id, commonData: "unchecked", asks: "common-data", app: row.app_id },
     { confirmRefusal: true },
   );
   if (!admission.ok) {

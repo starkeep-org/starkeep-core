@@ -3,10 +3,11 @@
  * (STA-460). Each door proves who calls and for which app, and describes the
  * caller as a {@link Caller}. {@link decide} then asks, in this order:
  *
- * 1. Does the account hold common data?
+ * 1. Does the account hold common data, when the request asks for it?
  * 2. Does the person's ID have the form that a file key and a session tag need?
  * 3. Which app does the caller act as?
- * 4. May the account use the app? See `account-apps.ts`.
+ * 4. May the account use the app? See `account-apps.ts`. Without common data,
+ *    only an app on the account's list counts, and "every app" means none.
  * 5. Which library does the request reach? Today it is the person's own.
  *
  * The answer is a {@link RequestScope}. Every function that opens rows, files,
@@ -17,10 +18,15 @@
 import {
   ACCOUNT_APPS_UNAVAILABLE,
   ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
+  APP_ACCESS_ROUTE,
   APP_NOT_ALLOWED,
   appNotAllowedMessage,
+  BROWSER_KEYS_ROUTE,
   DATA_GROUP,
+  DEPLOYMENT_SETTINGS_ROUTE,
+  NO_COMMON_DATA,
   NO_COMMON_DATA_MESSAGE,
+  PUSH_TICKET_ROUTE,
   USER_SEGMENT_PATTERN,
   userIdFromObjectKey,
 } from "@starkeep/protocol-primitives";
@@ -31,6 +37,7 @@ import {
   type AccountAppCheckOptions,
   type OpenPlatformClient,
 } from "./account-apps.js";
+import { USER_DATA_OWNER_APP_ID } from "./access-enforcer.js";
 
 declare const libraryBrand: unique symbol;
 
@@ -48,6 +55,11 @@ declare class DecidedScope {
   readonly appId: string;
   readonly personId: string;
   readonly libraryId: LibraryId;
+  /**
+   * Whether the request may reach common data. False for an account that holds
+   * none, and for a door that leaves the question unasked and asks for the app.
+   */
+  readonly commonData: boolean;
 }
 export type RequestScope = DecidedScope;
 
@@ -57,6 +69,12 @@ export interface CallerRefusal {
   readonly message: string;
   readonly code?: string;
 }
+
+/**
+ * What a request asks for: something of the app itself, such as its rows, its
+ * files, its jobs and its secrets, or common data.
+ */
+export type Asks = "app" | "common-data";
 
 /** What a door proved about its caller. */
 export interface Caller {
@@ -68,10 +86,17 @@ export interface Caller {
    */
   readonly commonData: boolean | "unchecked";
   /**
-   * The app, or the rest of the proof when the proof names the app. An account
-   * without common data gets its answer before the rest of the proof runs. A
-   * browser copy depends on this order, because clearing "Common data" also
-   * deletes the copy's key, and a refused key would read as a sign-out.
+   * What the request asks for, by {@link asksFor} for a route of an app. A
+   * computer always asks for common data. The door only states it, and
+   * {@link decide} alone draws the conclusion.
+   */
+  readonly asks: Asks;
+  /**
+   * The app, or the rest of the proof when the proof names the app. A request
+   * for common data by an account without it gets its answer before the rest of
+   * the proof runs. A browser copy depends on this order, because an older
+   * admin-web deletes the copy's key when it clears "Common data", and a refused
+   * key would read as a sign-out.
    */
   readonly app: string | (() => Promise<string | CallerRefusal>);
 }
@@ -102,12 +127,45 @@ export function holdsCommonData(groups: readonly string[]): boolean {
   return groups.includes(DATA_GROUP);
 }
 
+/** The routes that ask for the app on the app's channel and on Drive's. */
+const APP_ROUTES_ON_ANY_CHANNEL: ReadonlySet<string> = new Set([
+  DEPLOYMENT_SETTINGS_ROUTE,
+  PUSH_TICKET_ROUTE,
+]);
+/** The routes that ask for the app on the app's own channel. */
+const APP_ROUTES: ReadonlySet<string> = new Set([
+  "/sync/exchange",
+  APP_ACCESS_ROUTE,
+  BROWSER_KEYS_ROUTE,
+  "/jobs",
+  "/vault",
+]);
+/**
+ * The same, for every route below a prefix. A file route names its key in the
+ * path or the body, so `parseObjectKey` of `api-handler.ts` refuses a key of
+ * common data.
+ */
+const APP_ROUTE_PREFIXES = ["/jobs/", "/vault/", "/app-data/", "/files/"] as const;
+
+/**
+ * What a request to `/apps/<channel><subPath>` asks for. Everything that these
+ * lists do not name asks for common data, so a new route stays shut for an
+ * account without common data until somebody adds the route here.
+ */
+export function asksFor(channel: string, subPath: string): Asks {
+  if (APP_ROUTES_ON_ANY_CHANNEL.has(subPath)) return "app";
+  if (channel === USER_DATA_OWNER_APP_ID) return "common-data";
+  return APP_ROUTES.has(subPath) || APP_ROUTE_PREFIXES.some((prefix) => subPath.startsWith(prefix))
+    ? "app"
+    : "common-data";
+}
+
 /**
  * The first question of {@link decide} alone, for a page that names no app.
  * Null for an account that holds common data.
  */
 export function refuseWithoutCommonData(commonData: boolean): CallerRefusal | null {
-  return commonData ? null : { status: 403, message: NO_COMMON_DATA_MESSAGE };
+  return commonData ? null : { status: 403, message: NO_COMMON_DATA_MESSAGE, code: NO_COMMON_DATA };
 }
 
 /**
@@ -119,8 +177,10 @@ export async function decide(
   openClient: OpenPlatformClient,
   options: AccountAppCheckOptions = {},
 ): Promise<Decision> {
-  // Only the two known answers pass, so a missing answer is a refusal.
-  if (caller.commonData !== true && caller.commonData !== "unchecked") {
+  // Only the known answers count for the caller, so a missing answer is a no,
+  // and a missing question is one for common data.
+  const mayHoldCommonData = caller.commonData === true || caller.commonData === "unchecked";
+  if (!mayHoldCommonData && caller.asks !== "app") {
     return { ok: false, reason: "no-common-data" };
   }
   // Cognito issues only UUIDs, so a person's ID never fails this. The check
@@ -135,7 +195,7 @@ export async function decide(
   const app = typeof caller.app === "string" ? caller.app : await caller.app();
   if (typeof app !== "string") return { ok: false, reason: "caller", refusal: app };
   try {
-    const access = await mayUseApp(caller.personId, app, openClient, options);
+    const access = await mayUseApp(caller.personId, app, mayHoldCommonData, openClient, options);
     if (access === "refused") return { ok: false, reason: "app-not-allowed", appId: app };
   } catch (err) {
     if (!(err instanceof AccountAppsUnavailable)) throw err;
@@ -147,6 +207,9 @@ export async function decide(
       appId: app,
       personId: caller.personId,
       libraryId: caller.personId as LibraryId,
+      commonData:
+        caller.commonData === true ||
+        (caller.commonData === "unchecked" && caller.asks === "common-data"),
     } as RequestScope,
   };
 }

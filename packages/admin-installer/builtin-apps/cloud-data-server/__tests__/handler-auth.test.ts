@@ -609,6 +609,7 @@ describe("an app that the member's account may not use", () => {
     expect(res.statusCode).toBe(403);
     expect(JSON.parse(res.body)).toEqual({
       error: "This account has no common data on this cloud",
+      code: "NO_COMMON_DATA",
     });
     expect(db.calls(ACCOUNT_APPS)).toEqual([]);
   });

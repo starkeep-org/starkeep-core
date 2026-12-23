@@ -48,6 +48,7 @@ import {
   FILE_RECORDS_TABLE,
   FILE_RECORDS_TABLE_INFO,
 } from "@starkeep/common-data-api";
+import { __resetAccountAppsForTests } from "../../src/account-apps.js";
 import { resetMobileKeyCaches } from "../../src/mobile-keys.js";
 import {
   TEST_CERT_DIGEST,
@@ -1089,6 +1090,173 @@ describe("a mobile app through the broker", () => {
     expect(
       (await call(A, "GET", "/data/public-shares", undefined, PHOTOS)).body["publicShares"],
     ).toEqual([]);
+  });
+
+  describe("whose member loses common data and keeps the app on a list", () => {
+    const NO_COMMON_DATA = {
+      error: "This account has no common data on this cloud",
+      code: "NO_COMMON_DATA",
+    };
+    const KEY = `common-data/${A}/image/cc/${HASH}`;
+    const ALBUM = "a".repeat(32);
+    const held = { server: "", phone: "" };
+
+    beforeEach(async () => {
+      held.server = tokens[A]!;
+      held.phone = mobileTokens[A]!;
+      await registerPhotosMobile();
+      await createPhotosPrivateTables({ filesEnabled: true });
+      await pg.exec(`
+        INSERT INTO public_sharing.app_capabilities (app_id) VALUES ('${PHOTOS}');
+        INSERT INTO platform.accounts VALUES ('${A}', false);
+        INSERT INTO platform.app_entitlements VALUES ('${A}', '${PHOTOS}');
+      `);
+      __resetAccountAppsForTests();
+    });
+    afterEach(() => {
+      regain();
+      __resetAccountAppsForTests();
+    });
+
+    /** The member's next tokens, after a cloud operator cleared "Common data". */
+    async function lose(): Promise<void> {
+      const none = { sub: A, "cognito:groups": [] };
+      tokens[A] = await mintTestUserToken(none);
+      mobileTokens[A] = await mintTestUserToken({ ...none, aud: MOBILE_CLIENT_ID });
+    }
+    /** The member's tokens after the operator ticked the box again. */
+    function regain(): void {
+      tokens[A] = held.server;
+      mobileTokens[A] = held.phone;
+    }
+    const asPhotos = (method: string, subPath: string, body?: unknown) =>
+      call(A, method, subPath, body, PHOTOS);
+    const captions = async () =>
+      (
+        (await asPhotos("GET", "/app-data/db/image_enriched")).body["rows"] as
+          | Array<{ caption: string }>
+          | undefined
+      )?.map((r) => r.caption);
+
+    /** A photo with an album label, a public link to the album, and a caption of Photos' own. */
+    async function fill(): Promise<{ id: string; link: string }> {
+      const id = await aWritesAPhoto();
+      const label = await asPhotos("POST", "/data/labels", {
+        labels: [{ recordId: id, key: "album", value: ALBUM }],
+      });
+      expect(label.status, JSON.stringify(label.body)).toBe(200);
+      const link = await asPhotos("POST", "/data/public-shares", {
+        source: { kind: "label", key: "album", value: ALBUM },
+        title: "Summer",
+      });
+      expect(link.status, JSON.stringify(link.body)).toBe(201);
+      const row = await asPhotos("POST", "/app-data/db/image_enriched", {
+        row: { record_id: id, caption: "A cat" },
+      });
+      expect(row.status, JSON.stringify(row.body)).toBe(200);
+      return { id, link: (link.body["publicShare"] as { id: string }).id };
+    }
+
+    const commonData = async () => ({
+      records: (await pg.query("SELECT * FROM common_data.records ORDER BY id")).rows,
+      labels: (await pg.query("SELECT * FROM common_data.record_labels ORDER BY record_id")).rows,
+      links: (await pg.query("SELECT * FROM public_sharing.public_shares ORDER BY id")).rows,
+    });
+
+    it("refuses every way to common data and serves the app's own rows (ACCESS-522, ACCESS-523)", async () => {
+      const { id, link } = await fill();
+      const before = await commonData();
+      await lose();
+      s3Mock.resetHistory();
+
+      const photo = { type: "image/jpeg", contentHash: "e".repeat(64), sizeBytes: 3 };
+      const requests: Array<[method: string, subPath: string, body?: unknown]> = [
+        ["GET", "/data/types"],
+        ["GET", "/data/records"],
+        ["GET", `/data/records/${id}`],
+        ["GET", `/data/records/${id}/file-url`],
+        ["POST", "/data/records/file-urls", { ids: [id] }],
+        ["POST", "/data/records", { ...photo, contentType: "image/jpeg", fileName: "x.jpg" }],
+        ["DELETE", `/data/records/${id}`],
+        ["GET", "/data/labels"],
+        ["POST", "/data/labels", { labels: [{ recordId: id, key: "album", value: "other" }] }],
+        ["GET", "/data/public-shares"],
+        ["DELETE", `/data/public-shares/${link}`],
+        ["GET", "/data/trash"],
+        ["POST", "/files/presign", { key: KEY }],
+        ["POST", "/files/presign", photo],
+        ["POST", "/files/multipart/presign", { key: KEY, parts: [] }],
+        ["POST", "/files/multipart/complete", { key: KEY, uploadId: "u", parts: [] }],
+        ["GET", `/files/${KEY}/presign`],
+        ["GET", `/files/${encodeURIComponent(KEY)}/presign`],
+        ["GET", `/files/${KEY}/stat`],
+        ["DELETE", `/files/${KEY}`],
+      ];
+      for (const [method, subPath, body] of requests) {
+        const res = await asPhotos(method, subPath, body);
+        expect(res, `${method} ${subPath}`).toEqual({ status: 403, body: NO_COMMON_DATA });
+      }
+      const batch = await asPhotos("POST", "/files/presign-batch", {
+        items: [{ key: KEY, contentHash: HASH }],
+      });
+      expect(batch.body["answers"]).toEqual([{ key: KEY, status: "error", ...NO_COMMON_DATA }]);
+      expect(s3Mock.calls()).toHaveLength(0);
+      expect(await commonData()).toEqual(before);
+
+      // The app's own rows, for the same person and through the same session.
+      expect(await captions()).toEqual(["A cat"]);
+      const written = await asPhotos("POST", "/app-data/db/image_enriched", {
+        row: { record_id: "r2", caption: "A dog" },
+      });
+      expect(written.status, JSON.stringify(written.body)).toBe(200);
+      expect((await captions())?.sort()).toEqual(["A cat", "A dog"]);
+      // Nor does the app learn of a type that it could read for others.
+      expect((await asPhotos("GET", "/data/access")).body).toMatchObject({
+        allAccess: false,
+        grants: [],
+        labelKeys: ["album"],
+      });
+    });
+
+    it("syncs the app's own channel alone, without a word about common data", async () => {
+      await fill();
+      await lose();
+      const phone = await phoneOf(A);
+
+      const drive = await phone.call("POST", "/sync/exchange", { watermarks: {} });
+      expect(drive).toEqual({ status: 403, body: NO_COMMON_DATA });
+      for (const exchange of [
+        () => phone.call("POST", "/sync/exchange", { watermarks: {} }, PHOTOS),
+        () => asPhotos("POST", "/sync/exchange", { watermarks: {} }),
+      ]) {
+        const own = await exchange();
+        expect(own.status, JSON.stringify(own.body)).toBe(200);
+        expect((own.body["appSyncableRows"] as unknown[]).length).toBe(1);
+        expect(own.body["records"]).toEqual([]);
+        expect(JSON.stringify(own.body)).not.toContain(HASH);
+      }
+
+      // A file row that names a blob of common data would ask whether the cloud holds it.
+      const row = fileRow(A, "cover.jpg", "phone-a");
+      const planted = { ...row, row: { ...row.row, object_storage_key: KEY } };
+      const asked = await asPhotos("POST", "/sync/exchange", {
+        watermarks: {},
+        appSyncableRows: [planted],
+      });
+      expect(asked).toEqual({ status: 403, body: NO_COMMON_DATA });
+    });
+
+    it("finds everything again once the member has common data again (ACCESS-528)", async () => {
+      const { id, link } = await fill();
+      await lose();
+      expect((await asPhotos("GET", "/data/records")).status).toBe(403);
+      regain();
+      const records = (await asPhotos("GET", "/data/records")).body["records"];
+      expect((records as Array<{ id: string }>).map((r) => r.id)).toEqual([id]);
+      const links = (await asPhotos("GET", "/data/public-shares")).body["publicShares"];
+      expect((links as Array<{ id: string }>).map((s) => s.id)).toEqual([link]);
+      expect(await captions()).toEqual(["A cat"]);
+    });
   });
 
   it("creates no public link for an app that was not approved to publish", async () => {

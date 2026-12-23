@@ -7,17 +7,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import {
   admit,
+  asksFor,
   decide,
   holdsCommonData,
   libraryOfStoredKey,
   refuseWithoutCommonData,
   type Caller,
 } from "../src/request-scope.js";
+import { __resetAccountAppsForTests } from "../src/account-apps.js";
 import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 
 const NO_COMMON_DATA = {
   status: 403,
   message: "This account has no common data on this cloud",
+  code: "NO_COMMON_DATA",
 };
 const NOT_ALLOWED = {
   status: 403,
@@ -36,6 +39,7 @@ const never = () => new Promise<DatabaseClient>(() => {});
 const caller = (over: Partial<Caller> = {}): Caller => ({
   personId: "u1",
   commonData: true,
+  asks: "common-data",
   app: "planner",
   ...over,
 });
@@ -62,7 +66,7 @@ const unreadable = () => {
 
 describe("a request that passes", () => {
   it("gets the app, the person and the person's own library", async () => {
-    const scope = { appId: "planner", personId: "u1", libraryId: "u1" };
+    const scope = { appId: "planner", personId: "u1", libraryId: "u1", commonData: true };
     expect(await decide(caller(), open)).toEqual({ ok: true, scope });
     expect(await admit(caller(), open)).toEqual({ ok: true, scope });
   });
@@ -168,6 +172,159 @@ describe("the account's apps", () => {
       reason: "unavailable",
       ...UNAVAILABLE,
     });
+  });
+});
+
+describe("an account without common data", () => {
+  const ALL_APPS = [{ all_apps: true, app_id: null }];
+  const EMPTY_LIST = [{ all_apps: false, app_id: null }];
+  const stored = (rows: Record<string, unknown>[]) => {
+    __resetAccountAppsForTests();
+    db = new FakeDsql()
+      .on(ACCOUNT_APPS, rows)
+      .on(/^select "name" from "platform"\."app_registry"/, [{ name: "Planner" }]);
+  };
+  const without = (over: Partial<Caller> = {}) =>
+    caller({ commonData: false, asks: "app", ...over });
+
+  // The table of the rule. The groups say nothing else about apps, so an admin
+  // is an account like any other.
+  it.each([
+    ["no stored choice", [], true, false],
+    ["all apps", ALL_APPS, true, false],
+    ["a list with the app", onlyApps("planner"), true, true],
+    ["a list without the app", onlyApps("photos"), false, false],
+    ["an empty list", EMPTY_LIST, false, false],
+  ])(
+    "with %s: with common data %s, without it %s (ACCESS-525, ACCESS-526)",
+    async (_choice, rows, withData, withoutData) => {
+      for (const groups of [[], ["starkeep-admins"]]) {
+        stored(rows);
+        const holder = caller({
+          commonData: holdsCommonData([...groups, "starkeep-users"]),
+          asks: "app",
+        });
+        expect((await decide(holder, open)).ok).toBe(withData);
+        stored(rows);
+        const other = without({ commonData: holdsCommonData(groups) });
+        expect((await decide(other, open)).ok).toBe(withoutData);
+      }
+    },
+  );
+
+  it("gets a scope that reaches no common data", async () => {
+    expect(await decide(without(), open)).toEqual({
+      ok: true,
+      scope: { appId: "planner", personId: "u1", libraryId: "u1", commonData: false },
+    });
+  });
+
+  it("reads the app's sentence for an app that nobody chose", async () => {
+    stored([]);
+    expect(await admit(without(), open)).toEqual({
+      ok: false,
+      reason: "app-not-allowed",
+      ...NOT_ALLOWED,
+    });
+  });
+
+  it("never uses Drive, also when a list names it", async () => {
+    stored(onlyApps("starkeep-drive"));
+    expect(await decide(without({ app: "starkeep-drive" }), open)).toMatchObject({
+      reason: "app-not-allowed",
+    });
+  });
+
+  it("gets no app while nobody can read its list", async () => {
+    unreadable();
+    expect(await decide(without(), open)).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  it("gets a verdict of its own token from a choice in memory", async () => {
+    stored(ALL_APPS);
+    const holder = caller({ asks: "app" });
+    expect(await decide(holder, open)).toMatchObject({ ok: true });
+    expect(await decide(without(), open)).toMatchObject({ reason: "app-not-allowed" });
+    expect(await decide(holder, open)).toMatchObject({ ok: true });
+    expect(db.log).toHaveLength(1);
+  });
+
+  it.each([undefined, null, "", "App", "common data"])(
+    "is refused when the door states the question as %j",
+    async (asks) => {
+      const odd = without({ asks: asks as unknown as Caller["asks"] });
+      expect(await decide(odd, open)).toEqual({ ok: false, reason: "no-common-data" });
+      expect(db.log).toEqual([]);
+    },
+  );
+});
+
+describe("a door that leaves common data unasked", () => {
+  it.each([
+    ["app", false],
+    ["common-data", true],
+    [undefined, false],
+  ])("opens common data for the question %j: %s", async (asks, commonData) => {
+    const unasked = caller({ commonData: "unchecked", asks: asks as Caller["asks"] });
+    expect(await decide(unasked, open)).toMatchObject({ ok: true, scope: { commonData } });
+  });
+
+  it("counts all apps, because nobody asked for the groups", async () => {
+    db = new FakeDsql().on(ACCOUNT_APPS, []);
+    const unasked = caller({ commonData: "unchecked", asks: "app" });
+    expect(await decide(unasked, open)).toMatchObject({ ok: true });
+  });
+});
+
+describe("what a route asks for", () => {
+  it.each([
+    "/sync/exchange",
+    "/data/access",
+    "/browser/keys",
+    "/jobs",
+    "/jobs/digest/run",
+    "/vault",
+    "/vault/feed",
+    "/app-data/db/tasks",
+    "/app-data/files",
+    "/files/presign",
+    "/files/some/key/stat",
+  ])("%s asks for the app on its own channel, and for common data on Drive's", (subPath) => {
+    expect(asksFor("planner", subPath)).toBe("app");
+    expect(asksFor("starkeep-drive", subPath)).toBe("common-data");
+  });
+
+  it.each(["/deployment/settings", "/push/ticket"])("%s asks for the app anywhere", (subPath) => {
+    expect(asksFor("planner", subPath)).toBe("app");
+    expect(asksFor("starkeep-drive", subPath)).toBe("app");
+  });
+
+  it.each([
+    "",
+    "/",
+    "/health",
+    "/data/records",
+    "/data/types",
+    "/data/label-keys",
+    "/data/a-new-route",
+    "/a-new-route",
+    // The listed routes in another spelling.
+    "/data/access/",
+    "/DATA/access",
+    "/data//access",
+    "/data/access/records",
+    "/files",
+    "/app-data",
+    "/jobsx",
+    "/vaults/feed",
+    "/sync/exchange/",
+    "/Sync/exchange",
+    "/deployment/settings/",
+    "/push/tickets",
+    "files/x",
+    " /files/x",
+  ])("%j asks for common data", (subPath) => {
+    expect(asksFor("planner", subPath)).toBe("common-data");
   });
 });
 

@@ -8,6 +8,7 @@ import {
   USER_DATA_OWNER_APP_ID,
 } from "../src/access-enforcer.js";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
+import { testScope } from "./test-scope.js";
 
 /** A DatabaseClient whose query() returns scripted rows (or throws if none scripted). */
 function scriptedClient(rows?: Array<{ type_id: string; access: string }>): DatabaseClient {
@@ -22,7 +23,10 @@ function scriptedClient(rows?: Array<{ type_id: string; access: string }>): Data
 
 describe("loadAccessGrants", () => {
   it("grants Drive all-access by app id without querying", async () => {
-    const grants = await loadAccessGrants(scriptedClient(), USER_DATA_OWNER_APP_ID);
+    const grants = await loadAccessGrants(
+      scriptedClient(),
+      testScope(USER_DATA_OWNER_APP_ID, "u1"),
+    );
     expect(grants.allAccess).toBe(true);
     expect(grants.readableTypes.size).toBe(0);
     expect(grants.writableTypes.size).toBe(0);
@@ -34,7 +38,7 @@ describe("loadAccessGrants", () => {
         { type_id: "document/pdf", access: "read" },
         { type_id: "image/jpeg", access: "readwrite" },
       ]),
-      "photos",
+      testScope("photos", "u1"),
     );
     expect(grants.allAccess).toBe(false);
     expect([...grants.readableTypes].sort()).toEqual(["document/pdf", "image/jpeg"]);
@@ -48,14 +52,14 @@ describe("loadAccessGrants", () => {
         { type_id: "image/png", access: "readwrite" },
         { type_id: "video/mp4", access: "read" },
       ]),
-      "photos",
+      testScope("photos", "u1"),
     );
     expect([...grants.readableCategories].sort()).toEqual(["image", "video"]);
     expect([...grants.writableCategories]).toEqual(["image"]);
   });
 
   it("returns empty grants for an app with no rows", async () => {
-    const grants = await loadAccessGrants(scriptedClient([]), "nothing-granted");
+    const grants = await loadAccessGrants(scriptedClient([]), testScope("nothing-granted", "u1"));
     expect(grants.allAccess).toBe(false);
     expect(grants.readableTypes.size).toBe(0);
     expect(grants.writableTypes.size).toBe(0);
@@ -63,10 +67,22 @@ describe("loadAccessGrants", () => {
     expect(grants.writableCategories.size).toBe(0);
   });
 
+  it.each(["photos", USER_DATA_OWNER_APP_ID])(
+    "gives %s no type and reads nothing for an account without common data (ACCESS-523)",
+    async (appId) => {
+      const grants = await loadAccessGrants(scriptedClient(), testScope(appId, "u1", false));
+      expect(grants.allAccess).toBe(false);
+      expect(canRead(grants, "image/jpeg")).toBe(false);
+      expect(canWrite(grants, "image/jpeg")).toBe(false);
+      expect(canReadCategory(grants, "image")).toBe(false);
+      expect(canWriteCategory(grants, "image")).toBe(false);
+    },
+  );
+
   it("ignores unknown access values", async () => {
     const grants = await loadAccessGrants(
       scriptedClient([{ type_id: "image/jpeg", access: "admin" }]),
-      "photos",
+      testScope("photos", "u1"),
     );
     expect(grants.readableTypes.size).toBe(0);
     expect(grants.writableTypes.size).toBe(0);
@@ -80,7 +96,7 @@ describe("canRead / canWrite / canReadCategory / canWriteCategory", () => {
         { type_id: "image/jpeg", access: "readwrite" },
         { type_id: "document/pdf", access: "read" },
       ]),
-      "photos",
+      testScope("photos", "u1"),
     );
     expect(canRead(grants, "image/jpeg")).toBe(true);
     expect(canWrite(grants, "image/jpeg")).toBe(true);
@@ -95,7 +111,10 @@ describe("canRead / canWrite / canReadCategory / canWriteCategory", () => {
   });
 
   it("all-access passes every type and category, including other", async () => {
-    const grants = await loadAccessGrants(scriptedClient(), USER_DATA_OWNER_APP_ID);
+    const grants = await loadAccessGrants(
+      scriptedClient(),
+      testScope(USER_DATA_OWNER_APP_ID, "u1"),
+    );
     expect(canRead(grants, "anything-at-all")).toBe(true);
     expect(canWrite(grants, "anything-at-all")).toBe(true);
     expect(canReadCategory(grants, "other")).toBe(true);

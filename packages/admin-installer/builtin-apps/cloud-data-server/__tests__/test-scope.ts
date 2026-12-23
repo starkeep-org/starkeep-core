@@ -10,8 +10,8 @@ import {
 } from "../src/delegation-tokens.js";
 import type { RequestScope } from "../src/request-scope.js";
 
-export function testScope(appId: string, personId: string): RequestScope {
-  return { appId, personId, libraryId: personId } as unknown as RequestScope;
+export function testScope(appId: string, personId: string, commonData = true): RequestScope {
+  return { appId, personId, libraryId: personId, commonData } as unknown as RequestScope;
 }
 
 export interface TestToken extends NewDelegationToken {

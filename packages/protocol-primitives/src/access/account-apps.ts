@@ -14,7 +14,13 @@ export const APP_NOT_ALLOWED = "APP_NOT_ALLOWED";
  */
 export const ACCOUNT_APPS_UNAVAILABLE = "ACCOUNT_APPS_UNAVAILABLE";
 
-/** The 403, without a code, for an account that holds no common data. */
+/**
+ * The code of the 403 for a request for common data by an account that holds
+ * none. An app that the account may use still reaches its own data.
+ */
+export const NO_COMMON_DATA = "NO_COMMON_DATA";
+
+/** What a member reads with {@link NO_COMMON_DATA}. */
 export const NO_COMMON_DATA_MESSAGE = "This account has no common data on this cloud";
 
 /** What a member reads for an app that the account may not use. */

@@ -59,6 +59,7 @@ let handler: HandlerModule["handler"];
 let setDbFactory: HandlerModule["__setDatabaseClientFactoryForTests"];
 let takeOverlapRefusals: HandlerModule["__takeOverlapRefusalsForTests"];
 let exchangeKeyRefusal: HandlerModule["exchangeKeyRefusal"];
+let namesCommonDataBlob: HandlerModule["namesCommonDataBlob"];
 
 beforeAll(async () => {
   process.env.STACK_PREFIX = "teststack";
@@ -72,6 +73,7 @@ beforeAll(async () => {
   setDbFactory = mod.__setDatabaseClientFactoryForTests;
   takeOverlapRefusals = mod.__takeOverlapRefusalsForTests;
   exchangeKeyRefusal = mod.exchangeKeyRefusal;
+  namesCommonDataBlob = mod.namesCommonDataBlob;
 });
 
 afterAll(() => {
@@ -1670,6 +1672,30 @@ describe("sync exchange channel split", () => {
     expect(db.calls(RECORDS_INSERT)).toHaveLength(0);
     expect(db.calls(/from "common_data"\."records" where "id" =/)).toHaveLength(0);
     expect(db.calls(RECORDS_SELECT)).toHaveLength(0);
+  });
+});
+
+describe("namesCommonDataBlob", () => {
+  const blob = dataRecordObjectKey(TEST_USER_ID, "image/jpeg", VALID_HASH);
+  const own = `apps/notes/${TEST_USER_ID}/syncable/media/a.mp3`;
+  const table = "_starkeep_sync_records";
+
+  it.each([
+    ["the row's ID", { table, row: { id: blob, object_storage_key: own } }],
+    ["the row's key", { table, row: { id: own, object_storage_key: blob } }],
+    ["the condition", { table, where: { id: blob } }],
+  ])("finds a blob of common data in %s", (_place, entry) => {
+    expect(namesCommonDataBlob([entry])).toBe(true);
+  });
+
+  it("passes the app's own blobs, other tables and no rows", () => {
+    expect(
+      namesCommonDataBlob([
+        { table, row: { id: own, object_storage_key: own } },
+        { table: "tasks", row: { id: blob } },
+      ]),
+    ).toBe(false);
+    expect(namesCommonDataBlob(undefined)).toBe(false);
   });
 });
 

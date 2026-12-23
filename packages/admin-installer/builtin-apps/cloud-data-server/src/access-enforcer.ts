@@ -21,12 +21,17 @@ export {
 } from "@starkeep/protocol-primitives";
 import type { AccessGrants } from "@starkeep/protocol-primitives";
 import { postgresCompiler } from "@starkeep/storage-aurora-dsql";
+import type { RequestScope } from "./request-scope.js";
 
 /** The User-Data-Owner app id — granted all-access by id, not by grant rows. */
 export const USER_DATA_OWNER_APP_ID = "starkeep-drive";
 
 /**
- * Load the caller app's per-type grants from `platform.access_grants`.
+ * Load the per-type grants of the scope's app from `platform.access_grants`.
+ *
+ * A scope without common data gets no type at all, whatever its app declares.
+ * This is the wall behind the decision: a route for common data that such a
+ * scope reached by mistake finds nothing that it may read or write.
  *
  * Every install (see dsql-ddl.ts) writes one row per declared type, so this
  * query needs no client-side expansion — the rows are concrete type ids. Drive
@@ -34,8 +39,9 @@ export const USER_DATA_OWNER_APP_ID = "starkeep-drive";
  */
 export async function loadAccessGrants(
   client: DatabaseClient,
-  appId: string,
+  { appId, commonData }: RequestScope,
 ): Promise<AccessGrants> {
+  if (commonData !== true) return buildAccessGrants([], { allAccess: false });
   if (appId === USER_DATA_OWNER_APP_ID) {
     return buildAccessGrants([], { allAccess: true });
   }

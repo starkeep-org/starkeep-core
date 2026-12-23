@@ -100,6 +100,8 @@ import {
   MAX_TICKET_CHANNELS,
   AUTH_CONFIG_ROUTE,
   MOBILE_KEYS_ROUTE,
+  NO_COMMON_DATA,
+  NO_COMMON_DATA_MESSAGE,
   BROWSER_KEYS_ROUTE,
   APP_ACCESS_ROUTE,
   appAccessAnswer,
@@ -333,6 +335,7 @@ import {
 import { ACCOUNT_APPS_WAIT_MS, within, type OpenPlatformClient } from "./account-apps.js";
 import {
   admit,
+  asksFor,
   decide,
   holdsCommonData,
   libraryOfStoredKey,
@@ -754,11 +757,7 @@ export function appChannelPushRefusal(
 export function exchangeKeyRefusal(
   body: {
     readonly records?: ReadonlyArray<{ readonly objectStorageKey?: string | null }>;
-    readonly appSyncableRows?: ReadonlyArray<{
-      readonly table: string;
-      readonly row?: Record<string, unknown>;
-      readonly where?: Record<string, unknown>;
-    }>;
+    readonly appSyncableRows?: PushedAppRows;
   },
   userId: string,
 ): string | null {
@@ -769,14 +768,40 @@ export function exchangeKeyRefusal(
       return `A pushed record names ${record.objectStorageKey}, which is not under this user's segment`;
     }
   }
-  for (const entry of body.appSyncableRows ?? []) {
-    if (entry.table !== FILE_RECORDS_TABLE) continue;
-    for (const key of [entry.row?.["id"], entry.row?.["object_storage_key"], entry.where?.["id"]]) {
-      if (foreign(key))
-        return `A pushed file row names ${String(key)}, which is not under this user's segment`;
-    }
+  for (const key of fileRowKeys(body.appSyncableRows)) {
+    if (foreign(key))
+      return `A pushed file row names ${String(key)}, which is not under this user's segment`;
   }
   return null;
+}
+
+/** An app's rows as an exchange pushes them. */
+type PushedAppRows = ReadonlyArray<{
+  readonly table: string;
+  readonly row?: Record<string, unknown>;
+  readonly where?: Record<string, unknown>;
+}>;
+
+/** Every value that names a blob in the pushed rows of the app's file index. */
+function fileRowKeys(rows: PushedAppRows | undefined): unknown[] {
+  return (rows ?? [])
+    .filter((entry) => entry.table === FILE_RECORDS_TABLE)
+    .flatMap((entry) => [
+      entry.row?.["id"],
+      entry.row?.["object_storage_key"],
+      entry.where?.["id"],
+    ]);
+}
+
+/**
+ * Whether a pushed row of the app's file index names a blob of common data. The
+ * exchange answers which blobs the cloud holds, so an account without common
+ * data must not ask about one.
+ */
+export function namesCommonDataBlob(rows: PushedAppRows | undefined): boolean {
+  return fileRowKeys(rows).some(
+    (key) => typeof key === "string" && key.startsWith(COMMON_DATA_KEY_PREFIX),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1732,13 +1757,22 @@ export function parseAppPath(rawPath: string): { appId: string; subPath: string 
 }
 
 /**
- * What a request reaches files as: the app of its channel, and the library that
- * the admission opened. Every key a request builds or names carries the
- * library's segment.
+ * What a request reaches files as: the app of its channel, the library that the
+ * admission opened, and whether the request may reach common data. Every key a
+ * request builds or names carries the library's segment.
  */
 export interface BrokerSubject {
   readonly appId: string;
   readonly libraryId: LibraryId;
+  readonly commonData: boolean;
+}
+
+/** Why a request may not use a file key, as the answer of the request. */
+interface KeyRefusal {
+  readonly ok: false;
+  readonly status: number;
+  readonly message: string;
+  readonly code?: string;
 }
 
 // Authorize an object-storage key against the caller's grants. Keys live in
@@ -1750,12 +1784,16 @@ export interface BrokerSubject {
 //                                       may touch it via its own files routes
 // In both, the user segment must be the caller's own: no grant reaches
 // another user's objects.
+//
+// This is also where a file route learns that a request asks for common data,
+// because only the key says so. A subject without common data is refused here,
+// whatever the grants say.
 export function parseObjectKey(
   subject: BrokerSubject,
   decodedKey: string,
   grants: AccessGrants,
   mode: "read" | "write",
-): { ok: true } | { ok: false; status: number; message: string } {
+): { ok: true } | KeyRefusal {
   // Reject path traversal outright in EITHER namespace. Signed URLs (S3 or
   // CloudFront) are fetched by clients/edges that normalize ".." path segments,
   // so a key like common-data/image/../audio/<hash> could resolve to a DIFFERENT
@@ -1766,6 +1804,9 @@ export function parseObjectKey(
     return { ok: false, status: 400, message: "Invalid key" };
   }
   if (decodedKey.startsWith(COMMON_DATA_KEY_PREFIX)) {
+    if (subject.commonData !== true) {
+      return { ok: false, status: 403, message: NO_COMMON_DATA_MESSAGE, code: NO_COMMON_DATA };
+    }
     // Strict shape: common-data/<userId>/<category>/<shard>/<hash>, every segment
     // drawn from a safe alphabet (no dots, slashes, %-escapes, whitespace, or
     // control chars). The category is the derived category (see
@@ -2127,7 +2168,7 @@ export async function signCommonDataCloudFrontUrl(
   key: string,
   grants: AccessGrants,
   expiresInSec: number,
-): Promise<{ ok: true; url: string } | { ok: false; status: number; message: string }> {
+): Promise<{ ok: true; url: string } | KeyRefusal> {
   // (1) Re-validate the key against the caller's grants (namespace, segment
   // shape, the caller's own user segment, and — for common-data/ — the category
   // read grant).
@@ -2988,12 +3029,17 @@ const NO_CLOUD_LABEL_PAGE = 500;
  * records with a seek, and there are usually none, so the whole batch costs
  * one statement. `common_data.records` has no index on `object_storage_key`, so a
  * read from the records side scans every row the user owns, once per key.
+ *
+ * Only a record of common data carries the label, so an app's own key costs no
+ * statement, and an upload of an account without common data reads no label.
  */
 async function cloudExcludedKeys(
   db: DatabaseAdapter,
   objectStorageKeys: Iterable<string>,
 ): Promise<Set<string>> {
-  const asked = new Set(objectStorageKeys);
+  const asked = new Set(
+    [...objectStorageKeys].filter((key) => key.startsWith(COMMON_DATA_KEY_PREFIX)),
+  );
   const excluded = new Set<string>();
   if (asked.size === 0) return excluded;
 
@@ -3514,6 +3560,7 @@ async function verifyBrowserKey(req: {
     caller: {
       personId: claims.sub,
       commonData: holdsCommonData(claims.groups),
+      asks: asksFor(channel, req.subPath),
       app: appOfKey,
     },
     openClient,
@@ -3653,7 +3700,12 @@ async function verifyDelegation(req: {
     }
     // A refusal ends the run. The dispatcher stops the job itself at its next time.
     return {
-      caller: { personId: row.user_id, commonData: check.commonData, app: row.app_id },
+      caller: {
+        personId: row.user_id,
+        commonData: check.commonData,
+        asks: asksFor(req.appId, req.subPath),
+        app: row.app_id,
+      },
       openClient: db,
       channel: "job",
     };
@@ -3698,7 +3750,12 @@ async function verifyDelegation(req: {
   return {
     // A refused app leaves the row, so the token works again once the cloud
     // operator gives the app back.
-    caller: { personId: row.user_id, commonData: check.commonData, app: row.app_id },
+    caller: {
+      personId: row.user_id,
+      commonData: check.commonData,
+      asks: asksFor(req.appId, req.subPath),
+      app: row.app_id,
+    },
     openClient: db,
     channel: "app",
     async onAdmitted() {
@@ -4049,6 +4106,7 @@ async function handleEvent(
       const admission = await deciderFor(accountId, toClose).admit({
         personId: claims.sub,
         commonData: holdsCommonData(claims.groups),
+        asks: "app",
         // Only the attestation says which app asks.
         app: async () => {
           let parsedBody: unknown;
@@ -4197,6 +4255,7 @@ async function handleEvent(
         caller: {
           personId: claims.sub,
           commonData: holdsCommonData(claims.groups),
+          asks: asksFor(appId, subPath),
           app: record.appId,
         },
       };
@@ -4262,7 +4321,14 @@ async function handleEvent(
       // data group stops their devices within one token lifetime, with no
       // lookup here.
       proven = {
-        caller: { personId: claims.sub, commonData: holdsCommonData(claims.groups), app: appId },
+        caller: {
+          personId: claims.sub,
+          commonData: holdsCommonData(claims.groups),
+          // A computer keeps a copy of the whole library, so it has no use
+          // without common data, whatever the request names.
+          asks: "common-data",
+          app: appId,
+        },
       };
       credentialExp = claims.exp;
     } else {
@@ -4328,7 +4394,12 @@ async function handleEvent(
           return clientErr("Invalid or expired end-user token", 401);
         }
         proven = {
-          caller: { personId: claims.sub, commonData: holdsCommonData(claims.groups), app: appId },
+          caller: {
+            personId: claims.sub,
+            commonData: holdsCommonData(claims.groups),
+            asks: asksFor(appId, subPath),
+            app: appId,
+          },
         };
         serverForUser = true;
       }
@@ -4382,6 +4453,8 @@ async function handleEvent(
     //   while the cloud still holds the app (ACCESS-412, ACCESS-421).
     // - A browser copy's ticket names Drive's channel and the key's app
     //   (ACCESS-413).
+    // - A ticket of an account without common data leaves Drive's channel out,
+    //   because its notices tell when common data changed (ACCESS-531).
     //
     // A cloud that sends no notices answers 404, so a device falls back to its
     // timer.
@@ -4392,10 +4465,11 @@ async function handleEvent(
         return clientErr("Notice tickets are for devices", 403);
       }
       const subject = { sub: scope.personId };
+      const driveChannel = scope.commonData ? [DRIVE_APP_ID] : [];
       let channels: string[];
       try {
         if (keyHolder === "phone") {
-          channels = [DRIVE_APP_ID];
+          channels = [...driveChannel];
           if (
             scope.appId !== DRIVE_APP_ID &&
             (await deviceChannelRefusal(subject, scope.appId)) === null
@@ -4403,7 +4477,7 @@ async function handleEvent(
             channels.push(scope.appId);
           }
         } else if (keyHolder === "browser") {
-          channels = [...new Set([DRIVE_APP_ID, scope.appId])];
+          channels = [...new Set([...driveChannel, scope.appId])];
         } else {
           const requested = requestedChannels(bodyBytes);
           if (requested === null) {
@@ -4530,7 +4604,11 @@ async function handleEvent(
       };
     }
 
-    const subject: BrokerSubject = { appId, libraryId: scope.libraryId };
+    const subject: BrokerSubject = {
+      appId,
+      libraryId: scope.libraryId,
+      commonData: scope.commonData,
+    };
     const creds = await getAppCreds(appId, accountId, subject.libraryId);
 
     // Every database read and write below is this user's alone: the adapter,
@@ -4587,7 +4665,7 @@ async function handleEvent(
     }
     // A browser key likewise acts with its own app's grants on either channel.
     const keyAppId = keyHolder ? scope.appId : null;
-    const grants: AccessGrants = await loadAccessGrants(grantClient, scope.appId);
+    const grants: AccessGrants = await loadAccessGrants(grantClient, scope);
     const clock: HLCClock = await makeCloudClock(grantClient, subject.libraryId);
     // A successful write through `/data/*` or `/app-data/*` sends one rows
     // notice for its channel, on every branch, a scheduled job's run on the
@@ -5711,15 +5789,17 @@ async function handleEvent(
       response: ReturnType<typeof clientErr>;
       message: string;
       status: number;
+      code?: string;
     };
     type UploadTarget =
       | { ok: true; key: string; contentHash: string; intent: RetrievalIntent }
       | UploadRefusal;
-    const refuseUpload = (message: string, status: number): UploadRefusal => ({
+    const refuseUpload = (message: string, status: number, code?: string): UploadRefusal => ({
       ok: false,
-      response: clientErr(message, status),
+      response: clientErr(message, status, code),
       message,
       status,
+      ...(code === undefined ? {} : { code }),
     });
     // Every check that needs no database: the key, its grant and the intent.
     const uploadKey = (
@@ -5733,7 +5813,7 @@ async function handleEvent(
       }
       if (!key) return refuseUpload("key, or type and contentHash, is required", 400);
       const check = parseObjectKey(subject, key, grants, "write");
-      if (!check.ok) return refuseUpload(check.message, check.status);
+      if (!check.ok) return refuseUpload(check.message, check.status, check.code);
       // Declared retrieval intent, in the platform's vocabulary — the app says
       // what latency it can tolerate, not which storage class it wants. An
       // unrecognized value is refused rather than defaulted: silently writing
@@ -5846,7 +5926,7 @@ async function handleEvent(
       type Answer =
         | { key: string; status: "present" | "absent" }
         | { key: string; status: "refused"; reason: string }
-        | { key: string; status: "error"; error: string }
+        | { key: string; status: "error"; error: string; code?: string }
         | {
             key: string;
             status: "signed";
@@ -5877,7 +5957,12 @@ async function handleEvent(
         } else if (target.message === NO_CLOUD_REFUSAL) {
           answers[index] = { key, status: "refused", reason: target.message };
         } else {
-          answers[index] = { key, status: "error", error: target.message };
+          answers[index] = {
+            key,
+            status: "error",
+            error: target.message,
+            ...(target.code === undefined ? {} : { code: target.code }),
+          };
         }
       }
 
@@ -6018,7 +6103,7 @@ async function handleEvent(
       const body = readJsonBody() as { key?: unknown; uploadId?: unknown; parts?: unknown };
       if (typeof body.key !== "string") return clientErr("key is required", 400);
       const check = parseObjectKey(subject, body.key, grants, "write");
-      if (!check.ok) return clientErr(check.message, check.status);
+      if (!check.ok) return clientErr(check.message, check.status, check.code);
       if (await keyIsCloudExcluded(db, body.key)) return clientErr(NO_CLOUD_REFUSAL, 403);
       if (!isUploadId(body.uploadId)) return clientErr("uploadId is required", 400);
       const parts = parseCompletedParts(body.parts);
@@ -6055,14 +6140,14 @@ async function handleEvent(
     if (filePresignGetMatch && method === "GET") {
       const key = decodeURIComponent(filePresignGetMatch[1]!);
       const check = parseObjectKey(subject, key, grants, "read");
-      if (!check.ok) return clientErr(check.message, check.status);
+      if (!check.ok) return clientErr(check.message, check.status, check.code);
       const exists = await storage.has(key);
       if (!exists) return clientErr("Not found", 404);
       // Common-data bytes → CloudFront signed URL (through the chokepoint); app
       // syncable bytes stay on S3 presign (CloudFront never serves apps/*).
       if (key.startsWith(COMMON_DATA_KEY_PREFIX)) {
         const signed = await signCommonDataCloudFrontUrl(subject, key, grants, 3600);
-        if (!signed.ok) return clientErr(signed.message, signed.status);
+        if (!signed.ok) return clientErr(signed.message, signed.status, signed.code);
         return ok({ url: signed.url });
       }
       const url = await storage.getSignedUrl!(key, { expiresIn: 3600 });
@@ -6081,7 +6166,7 @@ async function handleEvent(
     if (fileStatMatch && method === "GET") {
       const key = decodeURIComponent(fileStatMatch[1]!);
       const check = parseObjectKey(subject, key, grants, "read");
-      if (!check.ok) return clientErr(check.message, check.status);
+      if (!check.ok) return clientErr(check.message, check.status, check.code);
       const facts = await storage.stat(key);
       if (!facts) return clientErr("Not found", 404);
       return ok(facts);
@@ -6100,7 +6185,7 @@ async function handleEvent(
     if (fileObjectMatch && method === "DELETE") {
       const key = decodeURIComponent(fileObjectMatch[1]!);
       const check = parseObjectKey(subject, key, grants, "write");
-      if (!check.ok) return clientErr(check.message, check.status);
+      if (!check.ok) return clientErr(check.message, check.status, check.code);
       await storage.delete(key);
       return ok({ ok: true });
     }
@@ -6611,7 +6696,7 @@ async function handleEvent(
         grants,
         expiresIn,
       );
-      if (!signed.ok) return clientErr(signed.message, signed.status);
+      if (!signed.ok) return clientErr(signed.message, signed.status, signed.code);
       return ok({
         record_id: served.id,
         type: served.type,
@@ -6648,7 +6733,7 @@ async function handleEvent(
       // non-common-data key stays on S3 presign.
       if (key.startsWith(COMMON_DATA_KEY_PREFIX)) {
         const signed = await signCommonDataCloudFrontUrl(subject, key, grants, expiresIn);
-        if (!signed.ok) return clientErr(signed.message, signed.status);
+        if (!signed.ok) return clientErr(signed.message, signed.status, signed.code);
         return ok({
           url: signed.url,
           source: "remote",
@@ -7029,6 +7114,9 @@ async function handleEvent(
       }
       const keyRefusal = exchangeKeyRefusal(body, subject.libraryId);
       if (keyRefusal) return clientErr(keyRefusal, 403);
+      if (!subject.commonData && namesCommonDataBlob(body.appSyncableRows)) {
+        return clientErr(NO_COMMON_DATA_MESSAGE, 403, NO_COMMON_DATA);
+      }
 
       // A mobile app's exchange on Drive's channel sees only its app's
       // readable types: the rows it is sent, the watermarks and the digest
@@ -7351,7 +7439,12 @@ async function openPublicShare(
   if (!share || !(await appMayPublish(lookupClient, share.app_id))) return gone;
   const decision = await decide(
     // No token names the owner's groups, so the link opens without this check.
-    { personId: share.owner_user_id, commonData: "unchecked", app: share.app_id },
+    {
+      personId: share.owner_user_id,
+      commonData: "unchecked",
+      asks: "common-data",
+      app: share.app_id,
+    },
     async () => lookupClient,
   );
   if (!decision.ok) {
@@ -7367,7 +7460,8 @@ async function openPublicShare(
     return { ok: false, status: 410, message: "This link has expired" };
   }
 
-  const { libraryId } = decision.scope;
+  const { scope } = decision;
+  const { libraryId } = scope;
   const creds = await getAppCreds(share.app_id, accountId, libraryId);
   const { db, storage, clientFactory, auroraEndpoint, region } = makeAdapters(
     share.app_id,
@@ -7378,7 +7472,7 @@ async function openPublicShare(
   toClose.push(() => db.close());
   const grantClient = await clientFactory.createClient({ hostname: auroraEndpoint, region });
   toClose.push(() => grantClient.end());
-  const grants = await loadAccessGrants(grantClient, share.app_id);
+  const grants = await loadAccessGrants(grantClient, scope);
   const presence = createBytePresence({
     loadWatermarks: () => db.byteCoverageStore(DRIVE_APP_ID).load(),
     has: (key) => storage.has(key),
