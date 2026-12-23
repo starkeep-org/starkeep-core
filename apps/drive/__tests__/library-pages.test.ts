@@ -224,6 +224,36 @@ describe("a library that changes between two pages", () => {
     expect(ids(list)).not.toContain("away-5");
   });
 
+  // The 150 files on screen take two requests, the first with away-0 and the second with away-149.
+  it.each([
+    ["/cloud/data/records", 503, "away-0"],
+    ["/cloud/data/records", 503, "away-149"],
+    ["/cloud/data/records", 403, "away-149"],
+    ["/data/records", 500, "away-149"],
+  ])("keeps every file on screen when %s answers %i about %s", async (path, status, asked) => {
+    for (let i = 0; i < 700; i++) lds.cloudRecords.push(file(`away-${i}`, 1_000 + i));
+    const list = await toTheEnd(await source.first());
+    document.body.innerHTML = `<table>${Array.from({ length: 150 }, (_, i) => `<tr data-record-id="away-${i}"></tr>`).join("")}</table>`;
+    const answer = lds.handle.bind(lds);
+    let failed = 0;
+    vi.spyOn(lds, "handle").mockImplementation(async (input, init) => {
+      const url = new URL(input);
+      if (url.pathname !== path || !url.searchParams.get("where")?.includes(`"${asked}"`)) {
+        return answer(input, init);
+      }
+      failed++;
+      return Response.json({ error: "no answer" }, { status });
+    });
+    try {
+      // A refresh that fails as a whole leaves the list as it was.
+      const after = await source.refresh(list).catch(() => list);
+      expect(failed).toBeGreaterThan(0);
+      expect(ids(after)).toEqual(ids(list));
+    } finally {
+      document.body.innerHTML = "";
+    }
+  });
+
   it("asks the cloud about nothing but its newest files when nothing changed", async () => {
     const list = await toTheEnd(await source.first());
     lds.cloudRequests = [];
