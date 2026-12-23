@@ -21,15 +21,17 @@ const pulumi = vi.hoisted(() => {
   const removeStack = vi.fn(async () => {});
   const exportStack = vi.fn(async () => ({ deployment: {} }));
   const up = vi.fn(async () => ({ outputs: {} }));
+  const cancel = vi.fn(async () => {});
   const stack = {
     setConfig: async () => {},
     refresh: async () => {},
     exportStack,
     up,
     destroy,
+    cancel,
     workspace: { removeStack },
   };
-  return { start: vi.fn(async () => stack), destroy, removeStack, exportStack, up };
+  return { start: vi.fn(async () => stack), destroy, cancel, removeStack, exportStack, up };
 });
 
 vi.mock("@pulumi/pulumi/automation/index.js", () => ({
@@ -171,6 +173,8 @@ describe("Pulumi's work while AWS changes the installer's rights (STA-481)", () 
     expect(pulumi.start).toHaveBeenCalledTimes(3);
     expect(pulumi.destroy).toHaveBeenCalledTimes(1);
     expect(pulumi.removeStack).toHaveBeenCalledTimes(1);
+    // Before its own first run, a lock on the state belongs to somebody else.
+    expect(pulumi.cancel).not.toHaveBeenCalled();
   });
 
   it("goes on with a teardown that AWS refused midway", async () => {
@@ -202,6 +206,20 @@ describe("Pulumi's work while AWS changes the installer's rights (STA-481)", () 
     expect(outcome.message).toMatch(/^Pulumi could not open the stack starkeep-app-dice\b/);
     expect(outcome.message).toContain("status code: 403");
     expect(Date.now() - start).toBeLessThanOrEqual(7 * 60_000);
+  });
+
+  it("says that a part may be left when AWS goes on refusing a teardown that began", async () => {
+    const opens = pulumi.start.getMockImplementation()!;
+    onTestFinished(() => void pulumi.start.mockImplementation(opens));
+    pulumi.destroy.mockImplementationOnce(async () => {
+      pulumi.start.mockRejectedValue(STATE_REFUSED);
+      throw ROUTE_REFUSED;
+    });
+    const { message } = (await settle(destroy)) as Error;
+    expect(message).toMatch(
+      /^Pulumi could not finish removing the stack starkeep-app-dice\. Run the uninstall again to finish it\./,
+    );
+    expect(message).toContain("status code: 403");
   });
 
   it("stops at once on any other failure", async () => {

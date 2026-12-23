@@ -8,7 +8,7 @@
  * suite keeps it under this package's `node_modules/.cache`, so only the first
  * run downloads it, and never touches `~/.starkeep`.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -29,6 +29,8 @@ const pulumi = vi.hoisted(() => ({
   /** Where Pulumi keeps the state, in place of the deployment's bucket. */
   backend: "",
   home: "",
+  /** Runs after Pulumi destroyed the stack's resources, such as to fail the run. */
+  afterDestroy: () => {},
   /** Whether the teardown waits for AWS's rights, as it does outside a test of a lasting refusal. */
   waits: true,
 }));
@@ -47,14 +49,22 @@ vi.mock("@pulumi/pulumi/automation/index.js", async (original) => {
     ...pulumi.real,
     PulumiCommand: { get: async () => pulumi.cli },
     LocalWorkspace: {
-      selectStack: (
+      selectStack: async (
         args: Automation.InlineProgramArgs,
         opts: Automation.LocalWorkspaceOptions,
-      ): Promise<Automation.Stack> =>
-        pulumi.real.LocalWorkspace.selectStack(args, {
+      ): Promise<Automation.Stack> => {
+        const selected = await pulumi.real.LocalWorkspace.selectStack(args, {
           ...opts,
           envVars: { ...opts.envVars, ...testState() },
-        }),
+        });
+        const real = selected.destroy.bind(selected);
+        selected.destroy = async (run) => {
+          const result = await real(run);
+          pulumi.afterDestroy();
+          return result;
+        };
+        return selected;
+      },
     },
   };
 });
@@ -121,6 +131,7 @@ beforeEach(() => {
   s3.onAnyCommand().resolves({});
   ssm.on(GetParameterCommand).resolves({ Parameter: { Value: "passphrase" } });
   pulumi.waits = true;
+  pulumi.afterDestroy = () => {};
   pulumi.home = join(folder, "home");
   pulumi.backend = `file://${mkdtempSync(join(folder, "state-"))}`;
 });
@@ -151,6 +162,34 @@ describe("the teardown of an app's Pulumi stack (STA-484)", () => {
       expect.stringMatching(/pulumi destroy sktest-app-dice: attempt 1 AccessDenied/),
     );
     expect(await deployed.workspace.listStacks()).toEqual([]);
+  });
+
+  // Pulumi locks the state while it works, and deletes the lock at its end.
+  it.each([
+    ["left Pulumi's lock behind", true],
+    ["left no lock", false],
+  ])("goes on after a refusal in the middle that %s", async (_, leavesLock) => {
+    const deployed = await deployStack();
+    const locks = join(
+      pulumi.backend.replace("file://", ""),
+      ".pulumi/locks/organization",
+      stack.projectName,
+      stack.stackName,
+    );
+    pulumi.afterDestroy = () => {
+      pulumi.afterDestroy = () => {};
+      if (leavesLock) {
+        mkdirSync(locks, { recursive: true });
+        writeFileSync(
+          join(locks, "left.json"),
+          JSON.stringify({ pid: 1, username: "op", hostname: "here", timestamp: new Date() }),
+        );
+      }
+      throw new Error("error: deleting the lock: AccessDenied: Access Denied, status code: 403");
+    };
+    await destroy();
+    expect(await deployed.workspace.listStacks()).toEqual([]);
+    await expect(deployStack()).resolves.toBeDefined();
   });
 
   it("fails while S3 refuses the state, and a repeat then removes the stack", async () => {
