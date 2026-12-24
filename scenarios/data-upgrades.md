@@ -101,6 +101,16 @@ Scenario: [MIGRATE-007] A local operator whose data server starts on a build wit
 
 ```gherkin
 @local
+Scenario: [MIGRATE-578] A member finds every app's rows unchanged after the upgrade that lets Starkeep record each field's change
+  # Intent: confirmed
+  Given a member's computer holds an app's rows from before the upgrade, and the member changed one of them with no network
+  When the local operator starts the data server on the build with the upgrade
+  Then the app reads the same rows as before
+  And the change made with no network reaches the cloud with the next sync
+```
+
+```gherkin
+@local
 Scenario: [MIGRATE-008] A local operator finds a copy of the data from before an upgrade that changes stored data
   # Intent: confirmed
   # Test: packages/storage-sqlite/__tests__/migrations-files.node.test.ts › "the copy before an upgrade that changes stored data > is taken beside the store and opens as the library from before (MIGRATE-008)"
@@ -337,6 +347,16 @@ Scenario: [MIGRATE-022] A member using a cloud app while the cloud upgrades find
   When the cloud operator's update sets the cloud to upgrading for a few minutes
   Then Photos shows its own message for a cloud it cannot reach while the upgrade runs
   And Photos shows the member's photos again after the upgrade, without a reload
+```
+
+```gherkin
+@cloud @mobile
+Scenario: [MIGRATE-579] A member's phone receives app rows changed during the cloud's upgrade that lets Starkeep record each field's change
+  # Intent: confirmed
+  Given a member's phone runs an app version from before the upgrade
+  And the cloud operator's update of the cloud is running
+  When the member changes an album's title in cloud Photos, and the phone syncs before the update ends
+  Then Photos on the phone shows the new title
 ```
 
 ```gherkin
