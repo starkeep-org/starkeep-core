@@ -9,8 +9,8 @@
  * the tick's byte cap runs out.
  *
  * Each candidate is decided again before a byte moves, so a queue row that has
- * gone stale — a lowered ceiling, a removed pin — costs one decision and is
- * dropped.
+ * gone stale — a lowered ceiling, "Keep originals here" turned off — costs one
+ * decision and is dropped.
  */
 
 import type { DatabaseAdapter } from "@starkeep/storage-adapter";
