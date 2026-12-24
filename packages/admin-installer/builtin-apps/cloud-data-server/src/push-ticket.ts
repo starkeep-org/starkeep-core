@@ -23,7 +23,7 @@ import {
   type PushSettings,
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
-import type { LibraryId } from "./request-scope.js";
+import type { OwnScope } from "./request-scope.js";
 
 /** What the deployment's program set when it can send notices. */
 export interface PushConfig {
@@ -94,7 +94,7 @@ export type TicketOutcome =
   | { ok: false; status: number; message: string };
 
 /**
- * Signs a ticket for `libraryId` naming at most 49 of `channels`. Its `exp`
+ * Signs a ticket for the person's own library naming at most 49 of `channels`. Its `exp`
  * is the earlier of the deployment's ticket life and the presented
  * credential's `exp`, so a ticket never outlives its sign-in. A
  * credential that ends sooner than the authorizer's 300-second floor gets no
@@ -102,8 +102,9 @@ export type TicketOutcome =
  */
 export function issueTicket(
   config: PushConfig,
-  req: { libraryId: LibraryId; channels: string[]; credentialExp: number; nowSeconds: number },
+  req: { scope: OwnScope; channels: string[]; credentialExp: number; nowSeconds: number },
 ): TicketOutcome {
+  const { libraryId } = req.scope;
   const exp = Math.min(req.nowSeconds + config.lifetimeSeconds, req.credentialExp);
   if (exp - req.nowSeconds < MIN_TICKET_REMAINING_SECONDS) {
     return {
@@ -113,12 +114,12 @@ export function issueTicket(
     };
   }
   const channels = req.channels.slice(0, MAX_TICKET_CHANNELS);
-  const clientIdPrefix = noticeClientIdPrefix(config.prefix, req.libraryId);
+  const clientIdPrefix = noticeClientIdPrefix(config.prefix, libraryId);
   const ticket = encodeNoticeTicket(
     {
       v: TICKET_VERSION,
       p: config.prefix,
-      lib: req.libraryId,
+      lib: libraryId,
       ch: channels,
       cid: clientIdPrefix,
       exp,

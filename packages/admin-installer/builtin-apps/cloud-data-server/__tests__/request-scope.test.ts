@@ -65,7 +65,13 @@ const unreadable = () => {
 
 describe("a request that passes", () => {
   it("gets the app, the person and the person's own library", async () => {
-    const scope = { appId: "planner", personId: "u1", libraryId: "u1", commonData: true };
+    const scope = {
+      appId: "planner",
+      personId: "u1",
+      libraryId: "u1",
+      commonData: true,
+      reaches: "own",
+    };
     expect(await decide(caller(), open)).toEqual({ ok: true, scope });
     expect(await admit(caller(), open)).toEqual({ ok: true, scope });
   });
@@ -230,7 +236,13 @@ describe("an account without common data", () => {
   it("gets a scope that reaches no common data", async () => {
     expect(await decide(without(), open)).toEqual({
       ok: true,
-      scope: { appId: "planner", personId: "u1", libraryId: "u1", commonData: false },
+      scope: {
+        appId: "planner",
+        personId: "u1",
+        libraryId: "u1",
+        commonData: false,
+        reaches: "own",
+      },
     });
   });
 

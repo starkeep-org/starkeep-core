@@ -16,8 +16,14 @@
  * of the app therefore closes at once what it takes off its list, and never
  * shows an existing viewer more (F291).
  */
-import { ApiError } from "@starkeep/common-data-api";
-import { CLOUD_TABLES, typeCategory } from "@starkeep/protocol-primitives";
+import { ApiError, type ChangesPlan } from "@starkeep/common-data-api";
+import {
+  CLOUD_TABLES,
+  typeCategory,
+  type DataRecord,
+  type RecordLabel,
+} from "@starkeep/protocol-primitives";
+import type { DatabaseAdapter } from "@starkeep/storage-adapter";
 import { postgresCompiler, withOccRetry } from "@starkeep/storage-aurora-dsql";
 import { within, type OpenPlatformClient } from "./account-apps.js";
 
@@ -31,6 +37,11 @@ export const LIBRARY_VIEWS_ROUTE = "/data/library-views";
  * this time in every container, and at once in the one that ended it.
  */
 export const LIBRARY_VIEWS_TTL_MS = 120_000;
+
+/** The code and the text of every answer about a view that does not open. */
+export const NO_LIBRARY_VIEW = "NO_LIBRARY_VIEW";
+export const NO_LIBRARY_VIEW_MESSAGE = "There is no such view";
+export const LIBRARY_VIEWS_UNAVAILABLE_MESSAGE = "The cloud could not check this view. Try again.";
 
 /** The longest life of a link to a file that a view hands out. */
 export const VIEW_FILE_URL_SECONDS = 3_600;
@@ -173,7 +184,7 @@ export interface LibraryView extends AskedView {
 /** The cloud could not read its views, so it can neither open nor refuse one. */
 export class LibraryViewsUnavailable extends Error {
   constructor(cause: unknown) {
-    super("The cloud could not check this view. Try again.", { cause });
+    super(LIBRARY_VIEWS_UNAVAILABLE_MESSAGE, { cause });
     this.name = "LibraryViewsUnavailable";
   }
 }
@@ -181,7 +192,7 @@ export class LibraryViewsUnavailable extends Error {
 type Db = Record<string, Record<string, unknown>>;
 const compiler = postgresCompiler as unknown as import("kysely").Kysely<Db>;
 
-const VIEW_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const VIEW_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const cache = new Map<string, { view: LibraryView; until: number }>();
 const cacheKey = (asked: AskedView) => JSON.stringify([asked.viewerId, asked.appId, asked.viewId]);
@@ -220,8 +231,8 @@ function admits(view: LibraryView, asked: AskedView): boolean {
  * no views any more. Every case gives the same answer. Throws
  * {@link LibraryViewsUnavailable} when the cloud cannot tell.
  *
- * The caller has checked the viewer, and still has to check that the owner may
- * use the app.
+ * `request-scope.ts` alone asks. It checked the viewer before, and checks
+ * afterwards that the owner may use the app.
  */
 export async function findLibraryView(
   asked: AskedView,
@@ -309,6 +320,12 @@ export type ViewRead =
       readonly pageToken: string | null;
     };
 
+/** The part of a view that decides about its reads. The scope of a view holds it. */
+export type OpenView = Pick<LibraryView, "appId" | "opens">;
+
+/** A read of the app's rows. */
+export type AppRowsRead = Extract<ViewRead, { kind: "app-rows" }>;
+
 export interface ViewRequest {
   readonly method: string;
   /** The path below the view, from {@link viewAddress}. */
@@ -322,7 +339,7 @@ export interface ViewRequest {
  * path, which the caller answers with 404. Throws an {@link ApiError} with 400
  * for a parameter that the read does not take.
  */
-export function viewRead(request: ViewRequest, view: LibraryView): ViewRead | null {
+export function viewRead(request: ViewRequest, view: OpenView): ViewRead | null {
   const { method, path } = request;
   if (method === "GET" && path === "/records") return recordsRead(request.query, view);
   if (method === "POST" && path === "/records/changes") return changesRead(request.body, view);
@@ -379,7 +396,7 @@ function idsOf(value: unknown, name: string): string[] {
 /** The label that marks the pictures which the app made of a record. */
 const derivedLabel = (appId: string) => `${appId}/derived`;
 
-function recordsRead(given: ViewRequest["query"], view: LibraryView): ViewRead {
+function recordsRead(given: ViewRequest["query"], view: OpenView): ViewRead {
   const q = only(given, [
     "limit",
     "page_token",
@@ -427,7 +444,7 @@ function bodyOf(text: string): Record<string, unknown> {
   return isObject(body) ? body : refuse("the body must be a JSON object");
 }
 
-function changesRead(text: string, view: LibraryView): ViewRead {
+function changesRead(text: string, view: OpenView): ViewRead {
   const body = only(bodyOf(text), ["since", "limit", "include", "notLabel"]);
   if (body.include !== undefined) included(body.include);
   if (body.notLabel !== undefined) fixed("notLabel", body.notLabel, derivedLabel(view.appId));
@@ -436,7 +453,10 @@ function changesRead(text: string, view: LibraryView): ViewRead {
 
 function fileUrlsRead(text: string): ViewRead {
   const { ids, expiresIn = VIEW_FILE_URL_SECONDS } = only(bodyOf(text), ["ids", "expiresIn"]);
-  if (typeof expiresIn !== "number") return refuse("expiresIn must be a number of seconds");
+  // NaN and Infinity have no form in JSON, and 1e999 reads as Infinity.
+  if (typeof expiresIn !== "number" || !Number.isFinite(expiresIn) || expiresIn <= 0) {
+    return refuse("expiresIn must be a positive number of seconds");
+  }
   return {
     kind: "file-urls",
     ids: idsOf(ids, "ids"),
@@ -453,6 +473,88 @@ function appRowsRead(table: ViewTable, given: ViewRequest["query"]): ViewRead {
   // Without this, one request would collect the rows of all records.
   if (!isId(record)) return refuse("record must name one record");
   return { kind: "app-rows", table, recordId: record, pageToken: null };
+}
+
+// --- The reads of records -----------------------------------------------------
+
+/** A request to a route of the own library, on the session of the view. */
+export interface PlainRequest {
+  readonly method: "GET" | "POST";
+  readonly subPath: "/data/records" | "/data/records/changes" | "/data/records/file-urls";
+  readonly query: Readonly<Record<string, string>>;
+  readonly body: string | undefined;
+}
+
+/** The route that answers a read of records, with the parameters of the closed list. */
+export function plainRequestOf(read: Exclude<ViewRead, AppRowsRead>): PlainRequest {
+  switch (read.kind) {
+    case "records":
+      return { method: "GET", subPath: "/data/records", query: read.query, body: undefined };
+    case "changes":
+      return { method: "POST", subPath: "/data/records/changes", query: {}, body: read.body };
+    case "file-urls": {
+      const { ids, expiresIn } = read;
+      return {
+        method: "POST",
+        subPath: "/data/records/file-urls",
+        query: {},
+        body: JSON.stringify({ ids, expiresIn }),
+      };
+    }
+  }
+}
+
+/** The changes that a view shows: of originals alone, as its list. */
+export function changesOfView(plan: ChangesPlan, view: OpenView): ChangesPlan {
+  const original = { column: "parent_id", predicate: { op: "is", value: null } } as const;
+  return {
+    ...plan,
+    labelApps: view.appId,
+    scope: { ...plan.scope, where: [...(plan.scope.where ?? []), original] },
+  };
+}
+
+/** The labels that a view shows on each record: the offered keys of its app. */
+export function labelsOfView<Id>(
+  labels: ReadonlyMap<Id, RecordLabel[]>,
+  view: OpenView,
+): Map<Id, RecordLabel[]> {
+  const shown = ({ appId, key }: RecordLabel) =>
+    appId === view.appId && view.opens.labelKeys.includes(key);
+  return new Map([...labels].map(([id, all]) => [id, all.filter(shown)]));
+}
+
+/**
+ * The records among `records` whose files a view shows: an original, a smaller
+ * version of one, and a picture that the app derived from one. A crop, the movie
+ * of a live photo and every file below one of these stay closed.
+ */
+export async function recordsOfView(
+  records: readonly DataRecord[],
+  db: Pick<DatabaseAdapter, "query" | "getLabelsByRecordIds">,
+  view: OpenView,
+): Promise<DataRecord[]> {
+  const children = records.filter((r) => r.parentId !== null);
+  if (children.length === 0) return [...records];
+  const parentIds = [...new Set(children.map((r) => r.parentId!))];
+  const { records: originals } = await db.query({
+    filters: [
+      { field: "id", operator: "in", value: parentIds },
+      { field: "deletedAt", operator: "isNull" },
+    ],
+    where: [{ column: "parent_id", predicate: { op: "is", value: null } }],
+    limit: parentIds.length,
+  });
+  const ofOriginal = new Set<string>(originals.map((r) => r.id));
+  const labels = await db.getLabelsByRecordIds(children.map((r) => r.id));
+  const derived = derivedLabel(view.appId);
+  return records.filter(
+    (r) =>
+      r.parentId === null ||
+      (ofOriginal.has(r.parentId) &&
+        (r.standInRole !== null ||
+          (labels.get(r.id) ?? []).some((l) => `${l.appId}/${l.key}` === derived))),
+  );
 }
 
 // --- The app's rows -----------------------------------------------------------
@@ -477,7 +579,7 @@ export interface AppRowReader {
  * a photo that a device deleted can leave its caption behind.
  */
 export async function readViewRows(
-  read: Extract<ViewRead, { kind: "app-rows" }>,
+  read: AppRowsRead,
   reader: AppRowReader,
   showsRecord: (recordId: string) => Promise<boolean>,
 ): Promise<{ rows: Record<string, unknown>[]; page_token: string | null }> {

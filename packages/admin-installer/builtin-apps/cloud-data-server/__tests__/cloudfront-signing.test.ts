@@ -18,7 +18,7 @@ import { testScope } from "./test-scope.js";
 
 /** A subject acting for user `u1`. */
 function as(appId: string): BrokerSubject {
-  return { appId, libraryId: testScope(appId, "u1").libraryId, commonData: true };
+  return { appId, libraryId: testScope(appId, "u1").libraryId, commonData: true, reaches: "own" };
 }
 
 const ssmMock = mockClient(SSMClient);

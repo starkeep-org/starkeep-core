@@ -53,7 +53,7 @@ import {
   type DelegationRow,
 } from "./delegation-store.js";
 import { checkDelegationUser } from "./delegation-user-check.js";
-import type { Caller, RequestScope } from "./request-scope.js";
+import type { OwnCaller, OwnScope } from "./request-scope.js";
 import { hashCode } from "./oauth-authorize.js";
 import { parseResource } from "./oauth-metadata.js";
 
@@ -110,7 +110,7 @@ async function endGrant(
 async function issueTokens(
   deps: ConnectDeps,
   key: DelegationSigningKey,
-  scope: RequestScope,
+  scope: OwnScope,
   grant: DelegationRow,
   now: number,
   replaces?: string,
@@ -157,8 +157,8 @@ const NO_DATA_HERE = "This account may no longer use its data here";
  */
 async function admitTokenRequest(
   deps: ConnectDeps,
-  caller: Caller,
-): Promise<{ ok: true; scope: RequestScope } | { ok: false; answer: ConnectResponse }> {
+  caller: OwnCaller,
+): Promise<{ ok: true; scope: OwnScope } | { ok: false; answer: ConnectResponse }> {
   const admission = await deps.admit(caller, { confirmRefusal: true });
   if (admission.ok) return admission;
   const { reason, message, status } = admission;

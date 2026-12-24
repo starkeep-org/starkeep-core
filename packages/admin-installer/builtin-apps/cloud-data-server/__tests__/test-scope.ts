@@ -8,10 +8,29 @@ import {
   type DelegationSigningKey,
   type NewDelegationToken,
 } from "../src/delegation-tokens.js";
-import type { RequestScope } from "../src/request-scope.js";
+import type { ViewOffer } from "../src/library-views.js";
+import type { OwnScope, ViewScope } from "../src/request-scope.js";
 
-export function testScope(appId: string, personId: string, commonData = true): RequestScope {
-  return { appId, personId, libraryId: personId, commonData } as unknown as RequestScope;
+export function testScope(appId: string, personId: string, commonData = true): OwnScope {
+  const scope = { appId, personId, libraryId: personId, commonData, reaches: "own" };
+  return scope as unknown as OwnScope;
+}
+
+/** The scope of a view, for the suites that ask what a wall does without the decision. */
+export function testViewScope(
+  appId: string,
+  viewerId: string,
+  ownerId: string,
+  opens: Partial<ViewOffer> = {},
+): ViewScope {
+  return {
+    appId,
+    personId: viewerId,
+    libraryId: ownerId,
+    commonData: true,
+    reaches: "view",
+    opens: { categories: [], labelKeys: [], tables: [], ...opens },
+  } as unknown as ViewScope;
 }
 
 export interface TestToken extends NewDelegationToken {

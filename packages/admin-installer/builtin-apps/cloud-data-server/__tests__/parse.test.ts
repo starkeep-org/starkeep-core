@@ -6,7 +6,7 @@ import { testScope } from "./test-scope.js";
 
 /** A subject acting for user `u1`. */
 function as(appId: string, userId = "u1", commonData = true): BrokerSubject {
-  return { appId, libraryId: testScope(appId, userId).libraryId, commonData };
+  return { appId, libraryId: testScope(appId, userId).libraryId, commonData, reaches: "own" };
 }
 
 function grants(

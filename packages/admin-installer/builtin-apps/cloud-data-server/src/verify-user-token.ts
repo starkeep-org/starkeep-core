@@ -19,6 +19,8 @@ export interface UserClaims {
   /** The Cognito user id. This is the named person behind the request. */
   sub: string;
   email?: string;
+  /** The same address, only when Cognito marks it as confirmed. A person may change an unconfirmed one. */
+  confirmedEmail?: string;
   exp: number;
   /** The Cognito groups the user belongs to, from `cognito:groups`. Empty for none. */
   groups: readonly string[];
@@ -194,9 +196,11 @@ export async function verifyUserToken(token: string, cfg: PoolConfig): Promise<U
     const groups = Array.isArray(rawGroups)
       ? rawGroups.filter((g): g is string => typeof g === "string")
       : [];
+    const email = typeof payload.email === "string" ? payload.email : undefined;
     return {
       sub,
-      email: typeof payload.email === "string" ? payload.email : undefined,
+      email,
+      confirmedEmail: payload.email_verified === true ? email : undefined,
       exp,
       groups,
     };
