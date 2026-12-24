@@ -300,10 +300,10 @@ describe("exchange round: findings from the TLA+ model", () => {
     // M's second write of the HLC fails once.
     const putSnapshot = M.db.putSnapshot.bind(M.db);
     let writes = 0;
-    M.db.putSnapshot = async (record) => {
+    M.db.putSnapshot = async (record, options) => {
       writes += 1;
       if (writes === 2) throw new Error("[test] injected put failure");
-      return putSnapshot(record);
+      return putSnapshot(record, options);
     };
     const m = engineFor(M, C);
     await m.sync();
@@ -340,13 +340,13 @@ describe("exchange round: findings from the TLA+ model", () => {
     let reachedPut!: () => void;
     const atPut = new Promise<void>((resolve) => (reachedPut = resolve));
     let held = false;
-    C.db.putSnapshot = async (record) => {
+    C.db.putSnapshot = async (record, options) => {
       if (!held && record.id === id && record.updatedAt.nodeId === "A") {
         held = true;
         reachedPut();
         await gate;
       }
-      return putSnapshot(record);
+      return putSnapshot(record, options);
     };
 
     const aRound = engineFor(A, C).exchange();
@@ -404,13 +404,13 @@ describe("exchange round: findings from the TLA+ model", () => {
     let reachedWrite!: () => void;
     const atWrite = new Promise<void>((resolve) => (reachedWrite = resolve));
     let held = false;
-    C.db.putSnapshot = async (record) => {
+    C.db.putSnapshot = async (record, options) => {
       if (!held && record.id === id && record.updatedAt.nodeId === "A") {
         held = true;
         reachedWrite();
         await gate;
       }
-      return putSnapshot(record);
+      return putSnapshot(record, options);
     };
 
     const aRound = engineFor(A, C).exchange();
@@ -443,13 +443,13 @@ describe("exchange round: findings from the TLA+ model", () => {
     // The local edit lands inside the apply, after the inbound loop's get.
     const putSnapshot = L.db.putSnapshot.bind(L.db);
     let edited = false;
-    L.db.putSnapshot = async (record) => {
+    L.db.putSnapshot = async (record, options) => {
       if (!edited && record.id === id) {
         edited = true;
         const current = (await L.db.get(id))!;
         await L.db.put({ ...current, updatedAt: L.clock.now(), version: current.version + 1 });
       }
-      return putSnapshot(record);
+      return putSnapshot(record, options);
     };
 
     const result = await lEngine.exchange();

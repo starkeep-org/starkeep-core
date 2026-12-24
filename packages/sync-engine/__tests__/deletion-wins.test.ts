@@ -465,6 +465,22 @@ describe("a write that another write overtakes during an exchange", () => {
     }
   });
 
+  it("keeps a deletion that arrives first while the cloud holds no row yet", async () => {
+    // Both computers added the same file before either one synced.
+    const { cloud, devices } = await library();
+    const [laptop, desktop] = devices as [Device, Device];
+    const { id } = await add(desktop.side);
+    await add(laptop.side);
+    await remove(laptop.side, id);
+    await automaticWrite(desktop.side, id);
+
+    overtake(cloud, id, async () => void (await laptop.round()));
+    await sync(desktop, laptop);
+
+    expect(await states(id, cloud, devices)).toEqual(everywhere("deleted"));
+    expect(await sentWhenSettled(devices)).toBe(0);
+  });
+
   it("stores a device's rows in the order of their change times", async () => {
     // Peers and open pages ask for "everything after this time", so a row that
     // lands below a later one of the same device is never heard of.

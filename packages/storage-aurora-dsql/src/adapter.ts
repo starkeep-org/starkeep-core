@@ -270,12 +270,15 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
 
   async putSnapshot(
     record: DataRecord,
-    options: { readonly replaces?: HLCTimestamp } = {},
+    options: { readonly replaces?: HLCTimestamp | null } = {},
   ): Promise<boolean> {
     let wrote = false;
     await withOccRetry("putSnapshot", () =>
       this.writeTransaction(async (written) => {
-        wrote = await this.putRaw(record, options.replaces ?? "if-newer");
+        wrote = await this.putRaw(
+          record,
+          options.replaces === undefined ? "if-newer" : options.replaces,
+        );
         // Raised whether or not the guard let the row in. The raise takes its
         // value from rows carrying this stamp, so after a skipped write it
         // records nothing, the same rule as a write that loses last-writer-wins,
@@ -289,11 +292,11 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
   // Raw single-statement upsert. Value-independent (the row is built from the
   // caller-supplied record, not from a prior read), so replaying it verbatim is
   // idempotent — safe inside any transaction's retry. `onto` says which existing
-  // row it replaces: any, one with an earlier `updated_at`, or the one with
-  // exactly this `updated_at`. The result says whether a row was written.
+  // row it replaces: any, one with an earlier `updated_at`, the one with exactly
+  // this `updated_at`, or none for null. The result says whether a row was written.
   private async putRaw(
     record: DataRecord,
-    onto: "always" | "if-newer" | HLCTimestamp = "always",
+    onto: "always" | "if-newer" | HLCTimestamp | null = "always",
   ): Promise<boolean> {
     const row = recordToRow(record);
     const updateColumns = Object.keys(row).filter((column) => column !== "id");
@@ -302,6 +305,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
         .insertInto(CLOUD_TABLES.records)
         .values({ ...row })
         .onConflict((oc) => {
+          if (onto === null) return oc.column("id").doNothing();
           const update = oc
             .column("id")
             .doUpdateSet((eb) =>

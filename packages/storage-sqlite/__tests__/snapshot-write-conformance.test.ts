@@ -147,6 +147,17 @@ describe.each(backends)("snapshot writes — $name", (backend) => {
     expect((await adapter.get(id))!.deletedAt).toEqual(deletedAt);
   });
 
+  it("putSnapshot that replaces no row writes a new record and keeps any row that landed", async () => {
+    const row = record();
+    expect(await adapter.putSnapshot(row, { replaces: null })).toBe(true);
+    const deletedAt = clock.now();
+    await adapter.delete(id, deletedAt);
+
+    const newer = { ...row, updatedAt: clock.now() };
+    expect(await adapter.putSnapshot(newer, { replaces: null })).toBe(false);
+    expect((await adapter.get(id))!.deletedAt).toEqual(deletedAt);
+  });
+
   it("changeLiveRecord changes a live record under a fresh time and leaves its version", async () => {
     const read = record();
     await adapter.put(read);

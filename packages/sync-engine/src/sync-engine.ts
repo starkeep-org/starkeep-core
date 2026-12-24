@@ -1122,10 +1122,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
               // The write then does nothing, and the merge runs again on the
               // row that landed.
               if (
-                await localDatabaseAdapter.putSnapshot(
-                  held,
-                  current ? { replaces: current.updatedAt } : undefined,
-                )
+                await localDatabaseAdapter.putSnapshot(held, {
+                  replaces: current?.updatedAt ?? null,
+                })
               ) {
                 applied = merged.from === "incoming";
                 break;

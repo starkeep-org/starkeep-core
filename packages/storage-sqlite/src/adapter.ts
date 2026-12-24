@@ -295,23 +295,30 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
 
   async putSnapshot(
     record: DataRecord,
-    options: { readonly replaces?: HLCTimestamp } = {},
+    options: { readonly replaces?: HLCTimestamp | null } = {},
   ): Promise<boolean> {
-    return this.upsertRecord(record, options.replaces ?? "if-newer");
+    return this.upsertRecord(
+      record,
+      options.replaces === undefined ? "if-newer" : options.replaces,
+    );
   }
 
   /**
    * One upsert statement. `onto` says which existing row it replaces: any, one
-   * with an earlier `updated_at`, or the one with exactly this `updated_at` (see
-   * `DatabaseAdapter.putSnapshot`). The result says whether a row was written.
+   * with an earlier `updated_at`, the one with exactly this `updated_at`, or
+   * none for null (see `DatabaseAdapter.putSnapshot`). The result says whether a row was written.
    */
-  private upsertRecord(record: DataRecord, onto: "always" | "if-newer" | HLCTimestamp): boolean {
+  private upsertRecord(
+    record: DataRecord,
+    onto: "always" | "if-newer" | HLCTimestamp | null,
+  ): boolean {
     const row = recordToRow(record);
     const updateColumns = Object.keys(row).filter((column) => column !== "id");
     const query = qb
       .insertInto(LOCAL_TABLES.records)
       .values({ ...row })
       .onConflict((oc) => {
+        if (onto === null) return oc.column("id").doNothing();
         const update = oc
           .column("id")
           .doUpdateSet((eb) =>

@@ -116,13 +116,14 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
 
   async putSnapshot(
     record: DataRecord,
-    options: { readonly replaces?: HLCTimestamp } = {},
+    options: { readonly replaces?: HLCTimestamp | null } = {},
   ): Promise<boolean> {
     // Last-writer-wins inside the write, as the real engines decide it in the
     // upsert's WHERE clause. Nothing awaits between the read and the write, so
     // no other round can land in between.
     const existing = this.store.get(record.id);
     if (existing) {
+      if (options.replaces === null) return false;
       const lands = options.replaces
         ? compareHLC(options.replaces, existing.updatedAt) === 0
         : compareHLC(record.updatedAt, existing.updatedAt) > 0;

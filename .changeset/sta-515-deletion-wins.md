@@ -8,4 +8,4 @@
 
 A deleted photo stays deleted when a device or an app that had not heard of the deletion writes to the photo's record later. Only a restore, or adding the photo again after the deletion, brings the photo back. Recording measurements, a photo's size, the archive threshold or the self-canonical mark no longer raises a record's `version`.
 
-`putSnapshot(record, { replaces })` writes only while the stored row still has the given change time, and `changeLiveRecord` reads, changes and writes a live record that way. `markSelfCanonical` and `recordOriginalFidelity` answer `null` when the record was deleted meanwhile; `ORIGINAL_GONE` and `FIDELITY_RECORD_GONE` are the refusals for that case.
+`putSnapshot(record, { replaces })` writes only while the stored row still has the given change time, or, for `null`, while no row is stored, and `changeLiveRecord` reads, changes and writes a live record that way. `markSelfCanonical` and `recordOriginalFidelity` answer `null` when the record was deleted meanwhile; `ORIGINAL_GONE` and `FIDELITY_RECORD_GONE` are the refusals for that case.
