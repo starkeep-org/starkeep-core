@@ -25,7 +25,7 @@ export type RecordFacts = Partial<
 export async function changeLiveRecord(
   db: Pick<DatabaseAdapter, "get" | "putSnapshot">,
   read: DataRecord,
-  clock: Pick<HLCClock, "now">,
+  clock: Pick<HLCClock, "now" | "receive">,
   change: (record: DataRecord) => RecordFacts | null = () => ({}),
 ): Promise<DataRecord | null> {
   let held: DataRecord | null = read;
@@ -33,6 +33,8 @@ export async function changeLiveRecord(
     if (held === null || held.deletedAt) return null;
     const facts = change(held);
     if (facts === null) return held;
+    // The record may come from a device whose clock runs ahead of this one.
+    clock.receive(held.updatedAt);
     const next: DataRecord = { ...held, ...facts, updatedAt: clock.now() };
     if (await db.putSnapshot(next, { replaces: held.updatedAt })) return next;
     held = await db.get(read.id);

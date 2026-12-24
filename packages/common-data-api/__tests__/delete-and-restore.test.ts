@@ -9,6 +9,7 @@
  */
 import { describe, it, expect, beforeEach } from "vitest";
 import {
+  compareHLC,
   createDataRecord,
   createHLCClock,
   serializeHLC,
@@ -329,3 +330,30 @@ async function metadataQueryIds(category = "image"): Promise<string[]> {
   if (result.mode !== "rows") throw new Error("expected rows");
   return result.rows.map((r) => String(r["record_id"]));
 }
+
+describe("a server whose clock runs behind the record", () => {
+  it("deletes and restores with a later time than the record's last change", async () => {
+    // A phone an hour ahead made the record, and another copy of the cloud
+    // function took it in, so this server's clock has not heard of the phone.
+    const phone = createHLCClock({
+      nodeId: "phone",
+      wallClockFunction: () => Date.now() + 3_600_000,
+    });
+    for (const action of ["delete", "restore"] as const) {
+      const made = { ...(await put()), createdAt: phone.now(), updatedAt: phone.now() };
+      await db.put(made);
+      if (action === "restore") await db.delete(made.id, phone.now());
+      const read = (await db.get(made.id))!;
+      if (action === "delete") {
+        const plan = await planRecordDelete(db, read);
+        if (plan.ok) await applyRecordDelete(db, plan, clock);
+      } else {
+        const plan = await planRecordRestore(db, read);
+        if (plan.ok) await applyRecordRestore(db, plan, clock);
+      }
+      const after = (await db.get(made.id))!;
+      expect(after.deletedAt === null, action).toBe(action === "restore");
+      expect(compareHLC(after.updatedAt, read.updatedAt), action).toBeGreaterThan(0);
+    }
+  });
+});

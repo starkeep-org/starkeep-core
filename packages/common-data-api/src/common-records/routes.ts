@@ -125,7 +125,7 @@ export interface CommonRecordRouteContext {
  */
 export function adapterRecordStore(
   db: DatabaseAdapter,
-  clock: Pick<HLCClock, "now">,
+  clock: Pick<HLCClock, "now" | "receive">,
 ): CommonRecordStore {
   return {
     async get(id) {
