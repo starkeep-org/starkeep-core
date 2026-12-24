@@ -299,12 +299,12 @@ describe("metadata riding the record it belongs to", () => {
     await p.local.put(record);
     await p.local.putMetadata("image/jpeg", { recordId: record.id, width: 4032 });
 
-    // The cloud deletes; this node writes the record afterwards, so its live row
-    // wins LWW against the tombstone the cloud is about to offer.
+    // The cloud deletes; this node holds a later restore, numbered above the
+    // deletion, so its live row wins against the tombstone the cloud offers.
     const deletedAt = p.cloudClock.now();
     await p.cloud.delete(record.id, deletedAt);
     await p.cloud.tombstoneMetadata("image", record.id, deletedAt);
-    await p.local.put({ ...record, updatedAt: p.localClock.now(), version: record.version + 1 });
+    await p.local.put({ ...record, updatedAt: p.localClock.now(), version: record.version + 2 });
 
     await engineWithUnseenRequests(p).exchange();
 

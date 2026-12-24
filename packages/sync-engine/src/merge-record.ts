@@ -11,9 +11,11 @@ export interface MergedRecord {
 
 /**
  * Whether a live copy was made by someone who knew of the deletion: the photo
- * was added again after it, or restored after it. Only a restore raises
- * `version`; an automatic write leaves the number alone, so its later change
- * time says nothing about the deletion.
+ * was added again after it, or restored after it. A deletion and a restore each
+ * raise `version`, so the restore's number is above the deletion's. An automatic
+ * write leaves the number alone, and its later change time says nothing about
+ * the deletion. Older code raised the number for a photo's size and stamp; the
+ * deletion's own raise makes up for one such raise that its device missed.
  */
 function outlives(live: DataRecord, deleted: DataRecord): boolean {
   const deletedAt = deleted.deletedAt!;

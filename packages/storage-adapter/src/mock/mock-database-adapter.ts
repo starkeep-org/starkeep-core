@@ -116,19 +116,14 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
 
   async putSnapshot(
     record: DataRecord,
-    options: { readonly replaces?: HLCTimestamp | null } = {},
+    options: { readonly replaces: HLCTimestamp | null },
   ): Promise<boolean> {
-    // Last-writer-wins inside the write, as the real engines decide it in the
-    // upsert's WHERE clause. Nothing awaits between the read and the write, so
-    // no other round can land in between.
+    // Decided inside the write, as the real engines decide it in the upsert's
+    // WHERE clause. Nothing awaits between the read and the write, so no other
+    // round can land in between.
+    const { replaces } = options;
     const existing = this.store.get(record.id);
-    if (existing) {
-      if (options.replaces === null) return false;
-      const lands = options.replaces
-        ? compareHLC(options.replaces, existing.updatedAt) === 0
-        : compareHLC(record.updatedAt, existing.updatedAt) > 0;
-      if (!lands) return false;
-    }
+    if (existing && (!replaces || compareHLC(replaces, existing.updatedAt) !== 0)) return false;
     await this.put(record);
     return true;
   }
@@ -141,7 +136,8 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   async delete(id: StarkeepId, hlc: HLCTimestamp): Promise<void> {
     const existing = this.store.get(id);
     if (!existing) return;
-    this.store.set(id, { ...existing, deletedAt: hlc, updatedAt: hlc });
+    const version = existing.version + 1;
+    this.store.set(id, { ...existing, deletedAt: hlc, updatedAt: hlc, version });
   }
 
   async getNodeWatermarks(): Promise<Record<string, HLCTimestamp>> {

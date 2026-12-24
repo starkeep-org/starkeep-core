@@ -391,10 +391,10 @@ describe("exchange round: findings from the TLA+ model", () => {
     await engineFor(B, C).sync();
     await C.db.putMetadata("image/jpeg", { recordId: id, width: 4032 });
 
-    // A deletes offline, and B then edits, so B's live row is the newer.
+    // A deletes offline. B holds a later restore, numbered above the deletion.
     await A.db.delete(id, A.clock.now());
     const current = (await B.db.get(id))!;
-    await B.db.put({ ...current, updatedAt: B.clock.now(), version: current.version + 1 });
+    await B.db.put({ ...current, updatedAt: B.clock.now(), version: current.version + 2 });
     const newest = (await B.db.get(id))!.updatedAt;
 
     // Hold A's tombstone between the responder's get and its write.
@@ -429,7 +429,7 @@ describe("exchange round: findings from the TLA+ model", () => {
   // get and its write; the device keeps its edit, does not cascade the losing
   // tombstone to its metadata, does not count the row as applied, and the edit
   // still reaches the cloud.
-  it("a local edit landing mid-apply survives an older inbound tombstone", async () => {
+  it("a local restore landing mid-apply survives an older inbound tombstone", async () => {
     const { A, L, C } = await sides("A", "L", "C");
     const id = await seedRecord(A);
     await engineFor(A, C).sync();
@@ -440,14 +440,15 @@ describe("exchange round: findings from the TLA+ model", () => {
     await A.db.delete(id, A.clock.now());
     await engineFor(A, C).sync();
 
-    // The local edit lands inside the apply, after the inbound loop's get.
+    // The restore lands inside the apply, after the inbound loop's get. Its
+    // number is above the deletion's.
     const putSnapshot = L.db.putSnapshot.bind(L.db);
     let edited = false;
     L.db.putSnapshot = async (record, options) => {
       if (!edited && record.id === id) {
         edited = true;
         const current = (await L.db.get(id))!;
-        await L.db.put({ ...current, updatedAt: L.clock.now(), version: current.version + 1 });
+        await L.db.put({ ...current, updatedAt: L.clock.now(), version: current.version + 2 });
       }
       return putSnapshot(record, options);
     };
