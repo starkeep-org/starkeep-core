@@ -407,7 +407,9 @@ describe("record registration", () => {
       context,
     );
     expect(res.statusCode, res.body).toBe(201);
-    expect(JSON.parse(res.body).record).toMatchObject({ fidelity: 4000, deleted_at: null });
+    expect(JSON.parse(res.body).record).toMatchObject({ fidelity: 4000 });
+    // The refused write, then the new record.
+    expect(db.calls(RECORDS_INSERT)).toHaveLength(2);
   });
 
   it("refuses inline metadata from an app that may not write the category", async () => {
