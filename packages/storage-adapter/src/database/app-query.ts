@@ -27,6 +27,7 @@ import type {
   SelectQueryBuilder,
 } from "kysely";
 import { sql } from "kysely";
+import { FIELD_HLCS_COLUMN } from "@starkeep/protocol-primitives";
 import { LIKE_ESCAPE_CHAR, isWhereClause } from "./app-query-types.js";
 import type {
   AggregateQuery,
@@ -627,6 +628,9 @@ export async function collectRowPage(
     }
 
     const row = stripOrderKeys(raw);
+    // A read without a `select` reads every column of the table, and this one
+    // is the platform's own.
+    delete row[FIELD_HLCS_COLUMN];
     bytes += JSON.stringify(row).length;
     if (bytes > RESPONSE_BUDGET_BYTES && kept.length > 0) {
       // Stop before adding this row: a page that exceeded the budget would fail
