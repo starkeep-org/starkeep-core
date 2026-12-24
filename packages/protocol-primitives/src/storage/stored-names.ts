@@ -51,6 +51,14 @@ export function cloudAppTable(appId: string, table: string): string {
   return `${APP_DATA_SCHEMA}.${cloudAppTableName(appId, table)}`;
 }
 
+/**
+ * The column of an app's table that records the HLC of each field. The platform
+ * alone reads and writes it, and no app can name it. An empty value means that
+ * every field changed at the row's `updated_at`. `app-row-merge.ts` of
+ * `@starkeep/storage-adapter` owns the format of the value.
+ */
+export const FIELD_HLCS_COLUMN = "_starkeep_field_hlcs";
+
 /** What a SQLite table of common data starts with; SQLite has no schemas. */
 export const LOCAL_COMMON_DATA_PREFIX = "common_data_";
 

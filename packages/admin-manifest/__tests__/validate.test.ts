@@ -324,6 +324,20 @@ describe("syncable table column rules", () => {
     }
   });
 
+  it("rejects the column that holds the HLC of each field, also in an index (APP-DATA-580)", () => {
+    const name = "_starkeep_field_hlcs";
+    const declared = validateManifest(withTable([{ name, type: "text" }]));
+    expect(declared.valid).toBe(false);
+    expect(declared.errors.join("\n")).toContain(name);
+    expect(declared.errors.join("\n")).toContain("reserved by the sync runtime");
+
+    const manifest = withTable([]) as {
+      infraRequirements: { appSpecificSyncable: { tables: Record<string, unknown>[] } };
+    };
+    manifest.infraRequirements.appSpecificSyncable.tables[0]!.indexes = [{ columns: [name] }];
+    expect(validateManifest(manifest).valid).toBe(false);
+  });
+
   it("rejects the exists / not_exists column names the query grammar reserves", () => {
     for (const name of ["exists", "not_exists"]) {
       const result = validateManifest(withTable([{ name, type: "text" }]));

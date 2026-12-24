@@ -63,6 +63,32 @@ beforeEach(() => {
   ops = factory({ subjectType: "app", subjectId: "notes" })!;
 });
 
+describe("the column that holds the HLC of each field", () => {
+  const hidden = { _starkeep_field_hlcs: "{}" };
+  const refusal = /"_starkeep_field_hlcs" is not a column of "notes"/;
+
+  it("is refused in an app's insert, patch and key, and nothing is written (APP-DATA-580)", async () => {
+    await expect(ops.insertRow("notes", { id: "n1", ...hidden })).rejects.toThrow(refusal);
+    await expect(ops.updateRow("notes", { id: "n1" }, hidden)).rejects.toThrow(refusal);
+    await expect(ops.updateRow("notes", { id: "n1", ...hidden }, { body: "b" })).rejects.toThrow(
+      refusal,
+    );
+    await expect(ops.deleteRow("notes", { id: "n1", ...hidden })).rejects.toThrow(refusal);
+    expect(applied).toEqual([]);
+    expect(wakeUps).toEqual([]);
+  });
+
+  it("is unknown to a read's select, where and order (APP-DATA-580)", async () => {
+    for (const params of [
+      { select: "id,_starkeep_field_hlcs" },
+      { where: '{"_starkeep_field_hlcs":"x"}' },
+      { order: "_starkeep_field_hlcs.asc" },
+    ]) {
+      await expect(ops.query("notes", params)).rejects.toThrow(refusal);
+    }
+  });
+});
+
 describe("sync wake-up", () => {
   it("wakes the sync loop once for each write that changed a row", async () => {
     await ops.insertRow("notes", { id: "n1", body: "a" });

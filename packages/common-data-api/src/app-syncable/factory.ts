@@ -1,5 +1,6 @@
 import type { HLCClock } from "@starkeep/protocol-primitives";
 import {
+  FIELD_HLCS_COLUMN,
   appSyncableObjectKey,
   appSyncableObjectPrefix,
   deserializeHLC,
@@ -240,9 +241,14 @@ export function createAppSpecificFactory(
      *
      * Only declared columns are checked. An undeclared key is left to the
      * applier, which fails on it as it always has — narrowing that is a
-     * separate decision with its own migration.
+     * separate decision with its own migration. The one exception is the
+     * platform's {@link FIELD_HLCS_COLUMN}: the table has it, so the applier
+     * would store the app's value.
      */
     function validateRow(table: string, row: Record<string, unknown>): Record<string, unknown> {
+      if (FIELD_HLCS_COLUMN in row) {
+        throw new Error(`"${FIELD_HLCS_COLUMN}" is not a column of "${table}"`);
+      }
       const info = ns!.tables.find((t) => t.name === table);
       if (!info) return row;
       const normalized: Record<string, unknown> = { ...row };
