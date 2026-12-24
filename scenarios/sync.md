@@ -477,6 +477,9 @@ A deletion stands against every change of a device that had not heard of the del
 @local @cloud
 Scenario: [SYNC-550] A member who deletes a photo offline finds the photo still deleted after another device recorded its measurements
   # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "a deletion and a change that had not heard of it > [SYNC-550] stands after another device recorded measurements before hearing of it"
+  # Test: apps/local-data-server/__tests__/integration/changes-over-wire.test.ts › "a deletion and measurements from a computer that had not heard of it > [SYNC-550] keeps the deletion that syncs after the measurements"
+  # Coverage: partial. Real local data servers sync with a fake cloud over SQLite. No test runs the scenario against Aurora DSQL.
   Given a member's laptop, desktop and cloud hold a new photo in an album, and nobody has recorded the photo's width and height yet
   And the member deleted the photo on the laptop while the laptop had no network
   And Photos in the cloud then recorded the photo's width and height
@@ -489,6 +492,9 @@ Scenario: [SYNC-550] A member who deletes a photo offline finds the photo still 
 @local @cloud
 Scenario: [SYNC-551] A member finds a deleted photo still deleted after a computer that was offline during the deletion syncs its measurements
   # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "a deletion and a change that had not heard of it > [SYNC-551] stands after a computer that had not heard syncs any automatic write"
+  # Test: apps/local-data-server/__tests__/integration/changes-over-wire.test.ts › "a deletion and measurements from a computer that had not heard of it > [SYNC-551] keeps the deletion that synced before the measurements"
+  # Coverage: partial. Real local data servers sync with a fake cloud over SQLite. No test runs the scenario against Aurora DSQL.
   Given a member's laptop, desktop and cloud hold a new photo
   And the desktop lost its network, and the member then deleted the photo on the laptop, which synced with the cloud
   And Photos on the desktop then recorded the photo's width and height
@@ -500,6 +506,8 @@ Scenario: [SYNC-551] A member finds a deleted photo still deleted after a comput
 @local @cloud
 Scenario: [SYNC-552] A member who restores a photo keeps it after a device that heard of neither the deletion nor the restore records its measurements
   # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "a deletion and a change that had not heard of it > [SYNC-552] leaves a restored photo when a device that heard of neither records measurements"
+  # Coverage: partial. The test runs the sync engine over in-memory databases. No test runs the scenario against a real local data server or Aurora DSQL.
   Given a member's laptop, desktop and cloud hold a new photo, and the desktop has no network
   And the member deleted the photo on the laptop, synced, restored the photo, and synced again
   And Photos on the desktop then recorded the photo's width and height
@@ -511,6 +519,8 @@ Scenario: [SYNC-552] A member who restores a photo keeps it after a device that 
 @local @cloud
 Scenario: [SYNC-553] A member who deletes a photo offline finds it in the Trash although the member labelled it on another device later
   # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "a deletion and a change that had not heard of it > [SYNC-553] stands after the member labelled the photo on another device"
+  # Coverage: partial. The test runs the sync engine over in-memory databases. No test runs the scenario against a real local data server or Aurora DSQL.
   Given a member's laptop and cloud hold a photo, and the laptop has no network
   And the member deleted the photo on the laptop, and later marked it as a favourite in the cloud
   When the laptop's network returns and the laptop syncs
@@ -521,6 +531,8 @@ Scenario: [SYNC-553] A member who deletes a photo offline finds it in the Trash 
 @local @cloud
 Scenario: [SYNC-554] A member who adds a deleted photo again finds it on every device
   # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "a deletion and a change that had not heard of it > [SYNC-554] gives way to the photo added again after it"
+  # Coverage: partial. The test runs the sync engine over in-memory databases. No test runs the scenario against a real local data server or Aurora DSQL.
   Given a member deleted a photo, and the deletion reached the member's laptop, desktop and cloud
   When the member adds the same file again on the desktop, and both computers sync
   Then the laptop, the desktop and the cloud list the photo
@@ -530,6 +542,9 @@ Scenario: [SYNC-554] A member who adds a deleted photo again finds it on every d
 @local @cloud
 Scenario: [SYNC-555] A member who restores a photo offline keeps it although measurements from another computer reach the cloud first
   # Intent: unclear
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "a deletion and a change that had not heard of it > [SYNC-555] gives way to a restore, or a photo added again, that syncs last"
+  # Test: apps/local-data-server/__tests__/integration/changes-over-wire.test.ts › "a deletion and measurements from a computer that had not heard of it > [SYNC-555] gives way to a restore that syncs after the measurements"
+  # Coverage: partial. Real local data servers sync with a fake cloud over SQLite. No test runs the scenario against Aurora DSQL.
   Given a member's laptop, desktop and cloud hold a new photo, and the desktop has no network
   And the member deleted the photo on the laptop, which synced with the cloud and then lost its network
   And the member restored the photo on the laptop
@@ -542,6 +557,8 @@ Scenario: [SYNC-555] A member who restores a photo offline keeps it although mea
 @local @cloud
 Scenario Outline: [SYNC-556] A member who deletes a photo on one computer and restores it on another finds the later action everywhere
   # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "a deletion and a change that had not heard of it > [SYNC-556] and a restore on another computer settle on the later action"
+  # Coverage: partial. The test runs the sync engine over in-memory databases. No test runs the scenario against a real local data server or Aurora DSQL.
   Given a member deleted a photo on the laptop, which synced with the cloud
   And the desktop had no network and still lists the photo
   And the member <first>, and a minute later <second>
@@ -558,6 +575,8 @@ Scenario Outline: [SYNC-556] A member who deletes a photo on one computer and re
 @local @cloud
 Scenario: [SYNC-557] A member who deletes a photo behind a long queue of new photos finds the photo still deleted
   # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "a deletion and a change that had not heard of it > [SYNC-557] stands when the newer row arrives before the deletion leaves the device"
+  # Coverage: partial. The test queues six photos and sends two records a round, not 2,000 photos, and its cloud is an in-memory database.
   Given a member's laptop and cloud hold a photo, and the laptop has no network
   And the member added 2,000 new photos on the laptop and then deleted the photo
   And Photos in the cloud then recorded the deleted photo's width and height
@@ -569,6 +588,8 @@ Scenario: [SYNC-557] A member who deletes a photo behind a long queue of new pho
 @local @cloud
 Scenario: [SYNC-558] An app that checks for changes hears of a deletion that stands against the app's own later write
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/changes-over-wire.test.ts › "a deletion and measurements from a computer that had not heard of it > [SYNC-558] tells the app that recorded the measurements of the deletion"
+  # Coverage: partial. The app of the test runs on a computer, not in the cloud.
   Given an app developer's app holds an open list of the library in the cloud
   And a member deleted a photo on a laptop that had no network
   And the app then recorded the photo's width and height, and checked for changes
@@ -580,6 +601,8 @@ Scenario: [SYNC-558] An app that checks for changes hears of a deletion that sta
 @local @cloud
 Scenario: [SYNC-559] A member who adds a deleted photo again on a computer that has not heard of the deletion finds the photo in the Trash
   # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "a deletion and a change that had not heard of it > [SYNC-559] stands when the member adds the photo where the deletion is unknown"
+  # Coverage: partial. The test runs the sync engine over in-memory databases. No test runs the scenario against a real local data server or Aurora DSQL.
   # Note: The computer still lists the photo, so adding the file changes nothing there. A restore brings the photo back.
   Given a member's laptop, desktop and cloud hold a photo, and the desktop has no network
   And the member deleted the photo on the laptop, which synced with the cloud
