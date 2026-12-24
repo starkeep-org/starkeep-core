@@ -26,6 +26,7 @@ import {
   OWNER_COLUMN,
   APP_DATA_SCHEMA,
   CLOUD_TABLES,
+  FIELD_HLCS_COLUMN,
   COMMON_DATA_SCHEMA,
   cloudAppTable,
   cloudAppTableName,
@@ -49,8 +50,9 @@ import {
   quotedAppTable,
 } from "./cloud-app-tables";
 import { createDsqlPool, DSQL_CONNECT_TIMEOUT_MS } from "./dsql-pool";
-import { kyselyRunner } from "./dsql-migrations/runner";
-import { requireAppDataMoved } from "./dsql-migrations/state";
+import { FIELD_HLCS_MIGRATION_ID } from "./dsql-migrations/catalog";
+import { columnsOf, kyselyRunner } from "./dsql-migrations/runner";
+import { readCloudLedger, requireAppDataMoved } from "./dsql-migrations/state";
 import {
   isAccessDeniedError,
   retryingSession,
@@ -546,6 +548,13 @@ export async function runAppInstallDdl(
           .execute(db);
       const primaryKeyName = (table: string) =>
         appTableObjectName(cloudAppTableName(appId, table), "pk");
+      // The column for the HLC of each field waits for its upgrade, which runs
+      // once the cloud's new code is live. Older code would send the column to
+      // every device, and an older device refuses a row that names it. The
+      // upgrade gives the column to the apps that it finds installed.
+      const run = kyselyRunner(db as never);
+      const recordsFieldHlcs =
+        (await readCloudLedger(run))?.some((row) => row.id === FIELD_HLCS_MIGRATION_ID) ?? false;
       for (const table of syncedTables) {
         let tb = db.schema
           .createTable(cloudAppTable(appId, table.name))
@@ -568,6 +577,17 @@ export async function runAppInstallDdl(
           ] as never[]);
         }
         await tb.execute();
+        if (
+          recordsFieldHlcs &&
+          table.name !== FILE_RECORDS_TABLE &&
+          !(await columnsOf(run, cloudAppTable(appId, table.name))).includes(FIELD_HLCS_COLUMN)
+        ) {
+          await sql
+            .raw(
+              `ALTER TABLE ${quotedAppTable(appId, table.name)} ADD COLUMN IF NOT EXISTS ${FIELD_HLCS_COLUMN} text`,
+            )
+            .execute(db);
+        }
         // The app-declared indexes come last. The query grammar makes an
         // expensive question cheap to ask; these are what make it cheap to
         // answer, and without a matching one a new filter or a grouped count
@@ -664,9 +684,10 @@ export async function runAppInstallDdl(
         // validates a filter value against its column before either engine
         // sees it, and the parser has nowhere else to read them from — it runs
         // in the data servers, which never see a manifest.
-        const tablesInfo: AppSyncableTableInfo[] = appSyncableTables.map((t) =>
-          appSyncableTableInfo(t.name, t.columns),
-        );
+        const tablesInfo: AppSyncableTableInfo[] = appSyncableTables.map((t) => ({
+          ...appSyncableTableInfo(t.name, t.columns),
+          ...(recordsFieldHlcs ? { fieldHlcs: true as const } : {}),
+        }));
         if (appSyncableFilesEnabled) {
           tablesInfo.push(FILE_RECORDS_TABLE_INFO);
         }

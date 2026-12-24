@@ -130,9 +130,13 @@ const ADDITIVE: Migration = defineMigration({
 });
 
 describe("the cloud's catalog", () => {
-  it("lists every migration with its kind", () => {
+  it("lists every migration with its kind and its place around the deploy", () => {
     expect(CLOUD_MIGRATION_CATALOG).toEqual(
-      CLOUD_MIGRATIONS.map((m) => ({ id: m.id, kind: kindOf(m) })),
+      CLOUD_MIGRATIONS.map((m) => ({
+        id: m.id,
+        kind: kindOf(m),
+        ...(m.afterDeploy ? { afterDeploy: true } : {}),
+      })),
     );
   });
 });
