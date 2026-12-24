@@ -132,6 +132,11 @@ describe("a person's name", () => {
       ["Sam\u061c", hidden],
       ["Sam\u200bNeil", hidden],
       ["Sam \ud83d", hidden],
+      // Nothing of these shows, so the person would seem to have no name.
+      ["\u200d", hidden],
+      ["\u200c \ufe0f", hidden],
+      ["\u3164", hidden],
+      ["\u2800\u2800", hidden],
       ["x".repeat(101), "A name can have at most 100 characters."],
     ] as const)
       await expect(saveName("u1", name), JSON.stringify(name)).rejects.toMatchObject({
