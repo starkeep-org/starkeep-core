@@ -184,11 +184,10 @@ async function slotTaken(db: DatabaseAdapter, child: DataRecord): Promise<boolea
  * ever holds a live stand-in whose original is still tombstoned. The delete went
  * children-first for the same reason read the other way round.
  *
- * Each row takes its own clock reading, so last-writer-wins carries the
- * restoration everywhere the deletion reached. `version` advances, because a
- * restore is a revision of the record rather than a return to a previous one —
- * writing the old version back would let a peer's tombstone win the comparison
- * and delete the record again.
+ * Each row takes its own clock reading, later than its deletion, and stores it
+ * as `liveSince` too. Sync compares that time with every deletion it meets, so
+ * the restoration reaches every place the deletion reached. `version` advances,
+ * because a restore is a revision of the record.
  *
  * **A stand-in whose slot is already taken when its turn comes stays deleted.** A
  * stand-in that lost its slot to another was tombstoned on purpose, and restoring

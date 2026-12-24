@@ -82,9 +82,9 @@ export interface InProcessTransportOptions {
   readonly syncCommonRecords?: boolean;
   /**
    * Asked before a synced tombstone replaces a live row this side holds. True
-   * refuses the tombstone: the live row is re-written under this side's clock,
-   * so the same response carries it back and the sender's copy comes back to
-   * life by ordinary last-writer-wins.
+   * refuses the tombstone: the live row is stored as restored now, under this
+   * side's clock, so the same response carries it back and the restore wins
+   * over the sender's deletion.
    *
    * The cloud uses it for the one row it must never lose: the canonical
    * stand-in of an archived original, which is all the person can see until a
