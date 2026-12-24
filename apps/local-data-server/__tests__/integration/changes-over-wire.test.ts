@@ -114,6 +114,31 @@ async function remove(on: Computer, id: string): Promise<void> {
   expect(res.status, await res.text()).toBe(200);
 }
 
+/** An automatic write: an app records what it measured in the file. */
+async function measure(on: Computer, id: string): Promise<void> {
+  const write = json({ typeId: "image/jpeg", metadata: { width: 1280, height: 960 } });
+  const res = await on.photos.fetch(`/data/records/${id}/metadata`, write);
+  expect(res.status, await res.text()).toBe(200);
+}
+
+async function restore(on: Computer, id: string): Promise<void> {
+  const res = await on.drive.fetch(`/data/records/${id}/restore`, json({}));
+  expect(res.status, await res.text()).toBe(200);
+}
+
+/** Whether each computer lists the photo, and whether the cloud holds it as live. */
+async function listed(id: string): Promise<boolean[]> {
+  const answers: boolean[] = [];
+  for (const { photos } of [here, slow]) {
+    const { records } = (await (await photos.fetch("/data/records?limit=500")).json()) as Answer;
+    answers.push(records.some((r) => r.id === id));
+  }
+  const row = cloud.db
+    .prepare("SELECT deleted_at FROM common_data_records WHERE id = ?")
+    .get(id) as { deleted_at: string | null };
+  return [...answers, row.deleted_at === null];
+}
+
 beforeAll(async () => {
   cloud = await startFakeCloud();
   here = await startComputer();
@@ -220,6 +245,59 @@ describe("an open page and a slow device", () => {
     const photo = await takePhoto(here);
     const answer = await ask(here.photos, { since: before });
     expect(answer.records.map((r) => r.id)).toEqual([photo]);
+  });
+});
+
+describe("a deletion and measurements from a computer that had not heard of it", () => {
+  it("[SYNC-550] keeps the deletion that syncs after the measurements", async () => {
+    const photo = await takePhoto(slow);
+    await sync(slow, here);
+
+    await remove(slow, photo);
+    await measure(here, photo);
+    await sync(here, slow, here);
+
+    expect(await listed(photo)).toEqual([false, false, false]);
+  });
+
+  it("[SYNC-551] keeps the deletion that synced before the measurements", async () => {
+    const photo = await takePhoto(here);
+    await sync(here, slow);
+
+    await remove(here, photo);
+    await sync(here);
+    await measure(slow, photo);
+    await sync(slow, here, slow);
+
+    expect(await listed(photo)).toEqual([false, false, false]);
+  });
+
+  it("[SYNC-555] gives way to a restore that syncs after the measurements", async () => {
+    const photo = await takePhoto(here);
+    await sync(here, slow);
+
+    await remove(here, photo);
+    await sync(here);
+    await restore(here, photo);
+    await measure(slow, photo);
+    await sync(slow, here, slow);
+
+    expect(await listed(photo)).toEqual([true, true, true]);
+  });
+
+  it("[SYNC-558] tells the app that recorded the measurements of the deletion", async () => {
+    const photo = await takePhoto(here);
+    await sync(here, slow);
+    const page = await openPage(here.photos);
+
+    await remove(slow, photo);
+    await measure(here, photo);
+    await page.check();
+    expect(page.shown).toContain(photo);
+
+    await sync(here, slow, here);
+    await page.check();
+    expect(page.shown).not.toContain(photo);
   });
 });
 
