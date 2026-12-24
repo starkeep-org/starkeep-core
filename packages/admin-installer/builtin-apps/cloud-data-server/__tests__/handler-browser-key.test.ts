@@ -384,6 +384,39 @@ describe("a browser's signed exchange", () => {
     expect((await exchange(key, expired)).statusCode).toBe(401);
   });
 
+  // "Disable" and "Sign out all devices" delete the keys, and an open copy
+  // registers its key again while the member's last ID token lives.
+  it("ends with the member's last ID token on both channels, and the key registers no more (ACCESS-244)", async () => {
+    const signedOutAt = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: signedOutAt });
+    try {
+      const last = await memberToken({ exp: Math.floor(signedOutAt / 1000) + 3600 });
+      const key = newKey();
+      const channels = [{}, { channel: "starkeep-drive" }];
+      expect((await register("photos", last, key.spki)).statusCode).toBe(200);
+      vi.setSystemTime(signedOutAt + 59 * 60_000);
+      for (const channel of channels) {
+        pastGate = [];
+        await exchange(key, last, channel);
+        expect(pastGate, JSON.stringify(channel)).not.toEqual([]);
+      }
+
+      vi.setSystemTime(signedOutAt + 60 * 60_000);
+      pastGate = [];
+      for (const channel of channels) {
+        const res = await exchange(key, last, channel);
+        expect(res.statusCode, JSON.stringify(channel)).toBe(401);
+        expect(errorOf(res)).toBe("Not signed in");
+      }
+      const again = await register("photos", last, key.spki);
+      expect(again.statusCode).toBe(401);
+      expect(errorOf(again)).toContain("Invalid or expired end-user token");
+      expect(pastGate).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("of a member who lost common data, with the key kept", () => {
     const lost = () => memberToken({ "cognito:groups": [] });
     /** The cloud operator's choice, made before the box was cleared. */

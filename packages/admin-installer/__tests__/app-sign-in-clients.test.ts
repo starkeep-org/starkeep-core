@@ -143,6 +143,48 @@ describe("findOrCreateAppSignInClients", () => {
   });
 });
 
+describe("the lifetime of a browser's sign-in after its refresh token is revoked", () => {
+  const MINUTES = { seconds: 1 / 60, minutes: 1, hours: 60, days: 24 * 60 } as const;
+
+  /** Cognito's own defaults: one hour for a client that names no lifetime, and hours for a missing unit. */
+  function idTokenMinutes(client: UserPoolClientType): number {
+    if (client.IdTokenValidity === undefined) return 60;
+    return client.IdTokenValidity * MINUTES[client.TokenValidityUnits?.IdToken ?? "hours"];
+  }
+
+  it("is at most an hour in a new cloud and after each update of the cloud (ACCESS-244)", async () => {
+    cognito.on(ListUserPoolClientsCommand).resolves({ UserPoolClients: [] });
+    cognito.on(CreateUserPoolClientCommand).callsFake((input: { ClientName: string }) => ({
+      UserPoolClient: { ClientId: input.ClientName },
+    }));
+    const clients = await findOrCreateAppSignInClients(POOL);
+    const created = cognito
+      .commandCalls(CreateUserPoolClientCommand)
+      .map((c) => c.args[0].input)
+      .find((input) => input.ClientName === "sk-cloud-apps")!;
+    expect(idTokenMinutes(created)).toBeLessThanOrEqual(60);
+
+    // The update writes back what the client has, so it starts from the client as created.
+    cognito.on(DescribeUserPoolClientCommand).resolves({ UserPoolClient: MOBILE });
+    cognito
+      .on(DescribeUserPoolClientCommand, { ClientId: clients.cloudAppsClientId })
+      .resolves({ UserPoolClient: { ...created, ClientId: clients.cloudAppsClientId } });
+    await configureAppSignInClients({
+      ...POOL,
+      publicBaseUrls: ["https://d1.cloudfront.net"],
+      clients,
+      platformClientIds: [],
+      gatewayBaseUrl: "https://abc123.execute-api.us-east-2.amazonaws.com",
+      deploymentName: "Koller Family",
+    });
+    const updated = cognito
+      .commandCalls(UpdateUserPoolClientCommand)
+      .map((c) => c.args[0].input)
+      .find((input) => input.ClientId === clients.cloudAppsClientId)!;
+    expect(idTokenMinutes(updated)).toBeLessThanOrEqual(60);
+  });
+});
+
 describe("the scope that lets people change their own email address (STA-474)", () => {
   const SCOPE = "aws.cognito.signin.user.admin";
   // A sign-in through the password API gets the scope whatever the client's
