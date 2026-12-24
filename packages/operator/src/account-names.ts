@@ -22,10 +22,13 @@ export const NAME_LIMIT = 100;
  */
 const REFUSED = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]|(?![\u200C\u200D])\p{Cf}/u;
 
+/** A name of which nothing shows, such as a joiner alone. */
+const INVISIBLE = /^[\p{Default_Ignorable_Code_Point}\s\u2800]+$/u;
+
 /** `typed` as a name to store, or "" for no name. Throws {@link UserInputError}. */
 export function checkedName(typed: string): string {
   const name = typed.trim();
-  if (REFUSED.test(name))
+  if (REFUSED.test(name) || INVISIBLE.test(name))
     throw new UserInputError("A name cannot have line breaks or hidden characters.");
   if ([...name].length > NAME_LIMIT)
     throw new UserInputError(`A name can have at most ${NAME_LIMIT} characters.`);
