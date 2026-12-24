@@ -1156,6 +1156,29 @@ Scenario: [SYNC-038] A local operator who updates a computer before the cloud se
 
 ```gherkin
 @local @cloud
+Scenario: [SYNC-574] A member's computer from before Starkeep recorded each field's change keeps syncing with an updated cloud
+  # Intent: confirmed
+  # Note: While the older computer takes part, the later change to a row can still replace the whole row.
+  Given a member's desktop and cloud run a version that records when each field of an app's row changed
+  And the member's laptop runs an older version
+  When an app on the laptop changes a row, and the member adds a photo on the laptop
+  Then after both computers sync, the app reads the change on the desktop
+  And the photo is in the library on the desktop and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-575] A member's updated computer keeps syncing an app's rows with a cloud from before Starkeep recorded each field's change
+  # Intent: confirmed
+  # Note: Until the cloud's update, the later change to a row replaces the whole row.
+  Given a member's two computers run a version that records when each field of an app's row changed
+  And the cloud runs an older version
+  When an app on the first computer changes a row, and both computers sync
+  Then the app reads the change on the second computer and in the cloud
+```
+
+```gherkin
+@local @cloud
 Scenario: [SYNC-040] An app's changes on a computer that runs a newer version wait for the cloud's update, while other devices' changes still arrive
   # Intent: unclear
   # Note: The producing path is the update dialog with "Update Example App in the cloud" unchecked (APP-LIFE-080). Rows the app wrote on the computer before the first row of the new table still reach the cloud.

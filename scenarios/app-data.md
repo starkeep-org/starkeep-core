@@ -49,6 +49,22 @@ Scenario: [APP-DATA-003] An app cannot reach the platform's own bookkeeping tabl
 
 ```gherkin
 @local @cloud
+Scenario Outline: [APP-DATA-580] An app cannot reach the column in which the platform records when each field changed
+  # Intent: confirmed
+  Given an app developer's app holds tasks, and one task was edited field by field
+  When the app <attempt>
+  Then <outcome>
+
+  Examples:
+    | attempt                                                                    | outcome                                                                                      |
+    | reads the tasks without a "select"                                         | the edited task carries the same columns as a task that nobody edited                        |
+    | names the column "_starkeep_field_hlcs" in a read's select, where or order | the read fails with a bad-request error that names the column as unknown                     |
+    | posts or patches a task with a value for "_starkeep_field_hlcs"            | the write fails with a bad-request error that names the column, and the task stays as it was |
+    | declares a column "_starkeep_field_hlcs" in its manifest                   | the install refuses the manifest and says that the sync runtime reserves the name            |
+```
+
+```gherkin
+@local @cloud
 Scenario: [APP-DATA-004] Two apps that declare a table with the same name keep separate rows
   # Intent: confirmed
   # Note: Each app's tables live under the app's own name: `app_data.<appId>__<table>` in the cloud, `<appId>_syncable_<table>` on a computer.
