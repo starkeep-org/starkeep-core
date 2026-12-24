@@ -121,7 +121,7 @@ import {
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
 } from "@starkeep/storage-adapter";
-import { mergeRecord, type MergedRecord } from "./merge-record.js";
+import { mergeRecord } from "./merge-record.js";
 import { advanceWatermark } from "./watermarks.js";
 import { computeCeilings, cutRound, type RoundItem, type StreamTruncation } from "./round-cut.js";
 import type { BlobCandidate, ResidencyVerdict } from "./residency-policy.js";
@@ -1050,21 +1050,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (prior === undefined || index < prior) brokenAt.set(nodeId, index);
     };
 
-    // The peer merged every change it has heard of into the row it sends, so
-    // against those the newest row wins. This node's own copy counts only while
-    // the peer has not reported it: a deletion made here must stand, and a
-    // round that sends fewer rows than it holds may not have sent it yet.
-    const mergeFromPeer = (current: DataRecord | null, incoming: DataRecord): MergedRecord => {
-      if (current === null) return { row: incoming, from: "incoming", write: true };
-      const reported = priorPeerWatermarks[current.updatedAt.nodeId];
-      if (!reported || compareHLC(current.updatedAt, reported) > 0) {
-        return mergeRecord(current, incoming, clock);
-      }
-      return compareHLC(incoming.updatedAt, current.updatedAt) > 0
-        ? { row: incoming, from: "incoming", write: true }
-        : { row: current, from: "held", write: false };
-    };
-
     for (const [nodeId, items] of inboundByNode) {
       for (const [index, item] of items.entries()) {
         if (item.kind === "record") {
@@ -1080,7 +1065,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // leaves the record live, and a losing live row leaves it deleted.
           // See the responder's copy.
           let held: DataRecord = snapshot;
-          // Set when this node took the snapshot over.
+          // Set when the merge changed what this node holds.
           let applied = false;
 
           // Everything that writes this record is inside one guard, and a
@@ -1104,19 +1089,23 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // it without anyone re-driving anything.
           try {
             for (let attempt = 1; ; attempt += 1) {
-              const merged = mergeFromPeer(current, snapshot);
+              const merged = current
+                ? mergeRecord(current, snapshot, clock)
+                : { row: snapshot, write: true };
               held = merged.row;
               if (!merged.write) break;
               clock.receive(snapshot.updatedAt);
               // A stand-in from the cloud already won its slot there. A local
               // stand-in holding the same slot lost, and is tombstoned before
               // the winner lands — see `stand-in-slots.ts`.
-              if (!held.deletedAt && merged.from === "incoming") {
+              if (!held.deletedAt) {
                 const loser = await yieldSlotToIncoming(localDatabaseAdapter, held, clock);
                 if (loser) appliedIds.push(loser.id);
                 // This node's rows have to land in the order of their change
                 // times, and the look at the slot let other writes go first.
-                if (held !== snapshot) held = { ...held, updatedAt: clock.now() };
+                if (compareHLC(held.updatedAt, snapshot.updatedAt) !== 0) {
+                  held = { ...held, updatedAt: clock.now() };
+                }
               }
               // A local change can land between the read above and this write.
               // The write then does nothing, and the merge runs again on the
@@ -1126,7 +1115,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
                   replaces: current?.updatedAt ?? null,
                 })
               ) {
-                applied = merged.from === "incoming";
+                applied = true;
                 break;
               }
               if (attempt === GUARDED_WRITE_ATTEMPTS) {

@@ -42,6 +42,7 @@ export function createDataRecord(input: CreateDataRecordInput, clock: HLCClock):
     createdAt: now,
     updatedAt: now,
     deletedAt: null,
+    liveSince: now,
     version: 1,
     contentHash: input.contentHash,
     objectStorageKey: input.objectStorageKey,

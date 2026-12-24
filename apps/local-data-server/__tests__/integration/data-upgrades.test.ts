@@ -50,13 +50,16 @@ async function storeWithLedgerRow(id: string, kind: "additive" | "breaking"): Pr
   return dir;
 }
 
+/** The upgrade that a store of this build stands at. */
+const NEWEST = LOCAL_MIGRATIONS.at(-1)!.id;
+
 const fileHash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
 describe("a first start", () => {
   it("creates the store at the newest upgrade and reports the sync version (MIGRATE-002, SYNC-081)", async () => {
     const server = await startLocalDataServer({ starkeepDir: await freshDir(), signIn: false });
     try {
-      expect(server.logs()).toContain("data.db: created at 0002_common_data.");
+      expect(server.logs()).toContain(`data.db: created at ${NEWEST}.`);
       const health = (await (await fetch(`${server.url}/health`)).json()) as Record<
         string,
         unknown
@@ -69,7 +72,7 @@ describe("a first start", () => {
       // The data's lines wait for the terminal that started the server (MIGRATE-029).
       expect(readDataServerState(server.starkeepDir)).toEqual({
         state: "ready",
-        lines: ["data.db: created at 0002_common_data."],
+        lines: [`data.db: created at ${NEWEST}.`],
       });
     } finally {
       await server.stopKeepData();
@@ -93,10 +96,9 @@ describe("a store from before the ledger", () => {
     expect(db.prepare("SELECT id, object_storage_key FROM common_data_records").all()).toEqual([
       { id: "r1", object_storage_key: "common-data/u1/h1" },
     ]);
-    expect(db.prepare("SELECT id FROM platform_schema_migrations ORDER BY id").all()).toEqual([
-      { id: "0001_baseline" },
-      { id: "0002_common_data" },
-    ]);
+    expect(db.prepare("SELECT id FROM platform_schema_migrations ORDER BY id").all()).toEqual(
+      LOCAL_MIGRATIONS.map(({ id }) => ({ id })),
+    );
     db.close();
   });
 });
@@ -144,9 +146,9 @@ describe("a store the server refuses", () => {
       expect((await fetch(`${server.url}/health`)).status).toBe(200);
       expect(readDataServerState(dir)).toEqual({
         state: "ready",
-        lines: ["data.db: current, 0002_common_data."],
+        lines: [`data.db: current, ${NEWEST}.`],
       });
-      expect(server.logs()).toContain("data.db: current, 0002_common_data.");
+      expect(server.logs()).toContain(`data.db: current, ${NEWEST}.`);
     } finally {
       await server.stopKeepData();
     }
@@ -198,7 +200,7 @@ describe("the move to the common data layout", () => {
     const { url } = (await link.json()) as { url: string };
     expect(await (await fetch(url)).text()).toBe(bytes);
     await server.stopKeepData();
-    expect(server.logs()).toContain("data.db: upgraded 0001_baseline → 0002_common_data.");
+    expect(server.logs()).toContain(`data.db: upgraded 0001_baseline → ${NEWEST}.`);
     expect(readdirSync(join(dir, "objects"))).toEqual(["common-data"]);
     const db = new DatabaseSync(join(dir, "data.db"), { readOnly: true });
     const { key } = db
@@ -249,7 +251,7 @@ describe("a device that updates after the cloud moved", () => {
     const phone = await startLocalDataServer({ starkeepDir: dir, config });
     const computer = await startLocalDataServer({ starkeepDir: await freshDir(), config });
     try {
-      expect(phone.logs()).toContain("data.db: upgraded 0001_baseline → 0002_common_data.");
+      expect(phone.logs()).toContain(`data.db: upgraded 0001_baseline → ${NEWEST}.`);
       const fromPhone = await builtinAppCreds(phone, "starkeep-drive");
       const onComputer = await builtinAppCreds(computer, "starkeep-drive");
       await eventually(async () => {

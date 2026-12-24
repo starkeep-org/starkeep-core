@@ -104,7 +104,7 @@ describe("S2 — tombstone × 1-round (SR)", () => {
 
     const cloud = await w.getRecord("cloud");
     expect(cloud?.deletedAt).toEqual(localBeforeExchange!.deletedAt);
-    expect(cloud?.updatedAt).toEqual(localBeforeExchange!.updatedAt);
+    expect(await w.getRecord("local")).toEqual(cloud);
   });
 
   it("S2-007: cdu + both-diverged — cloud delete stands against the later local update", async () => {

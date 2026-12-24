@@ -240,7 +240,7 @@ describe("POST /data/records with a stand-in", () => {
     expect(inserts[0]).toMatchObject({
       fidelity: 5000,
       origin_app_id: "drive",
-      version: 1,
+      version: 2,
       stand_in_slot: null,
     });
     expect(inserts[1]).toMatchObject({ stand_in_role: "smaller" });

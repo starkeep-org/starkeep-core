@@ -224,6 +224,7 @@ export async function applyRecordRestore(
     const live: DataRecord = {
       ...record,
       deletedAt: null,
+      liveSince: hlc,
       updatedAt: hlc,
       version: record.version + 1,
     };

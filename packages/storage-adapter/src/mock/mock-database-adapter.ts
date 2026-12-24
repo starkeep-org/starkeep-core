@@ -136,8 +136,7 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   async delete(id: StarkeepId, hlc: HLCTimestamp): Promise<void> {
     const existing = this.store.get(id);
     if (!existing) return;
-    const version = existing.version + 1;
-    this.store.set(id, { ...existing, deletedAt: hlc, updatedAt: hlc, version });
+    this.store.set(id, { ...existing, deletedAt: hlc, updatedAt: hlc });
   }
 
   async getNodeWatermarks(): Promise<Record<string, HLCTimestamp>> {
@@ -915,6 +914,7 @@ function recordToRow(record: DataRecord): Record<string, unknown> {
     updated_at: serializeHLC(record.updatedAt),
     node_id: record.updatedAt.nodeId,
     deleted_at: record.deletedAt ? serializeHLC(record.deletedAt) : null,
+    live_since: record.liveSince ? serializeHLC(record.liveSince) : null,
     version: record.version,
     content_hash: record.contentHash,
     object_storage_key: record.objectStorageKey,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createDataRecord,
@@ -6,26 +7,24 @@ import {
   type DataRecord,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
-import {
-  changeLiveRecord,
-  deleteRecordMetadata,
-  restoreRecordMetadata,
-  type RecordFacts,
-} from "@starkeep/storage-adapter";
-import { createSyncEngine } from "../src/sync-engine.js";
-import {
-  createInProcessSyncTransport,
-  type InProcessTransportOptions,
-} from "../src/transports/in-process-transport.js";
+import type { RecordFacts } from "@starkeep/storage-adapter";
+import { reapDeleted } from "../src/reaper.js";
 import { slotOccupant } from "../src/stand-in-slots.js";
-import type { SyncTransport } from "../src/types.js";
-import { createMemorySyncStateStore } from "./sync-test-harness/memory-sync-state.js";
 import {
-  keepVersionOnDelete,
-  oldCloudTransport,
-  oldDevice,
-} from "./sync-test-harness/newest-wins-peers.js";
-import { buildSide } from "./sync-test-harness/side.js";
+  add,
+  addAnother,
+  automaticWrite,
+  BLOBLESS,
+  library,
+  oldSizeReport,
+  remove,
+  restore,
+  sentWhenSettled,
+  states,
+  sync,
+  type Device,
+  type Version,
+} from "./sync-test-harness/deletion-library.js";
 import type { Side } from "./sync-test-harness/types.js";
 
 /**
@@ -33,119 +32,8 @@ import type { Side } from "./sync-test-harness/types.js";
  * restore, or adding the photo again after the deletion, brings the photo back.
  */
 
-let time = 0;
-beforeEach(() => {
-  time = 0;
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-});
+beforeEach(() => void vi.spyOn(console, "warn").mockImplementation(() => {}));
 afterEach(() => vi.restoreAllMocks());
-
-interface Device {
-  readonly side: Side;
-  /** One round; answers how many records it sent. */
-  readonly round: () => Promise<number>;
-}
-type Version = "new" | "old";
-
-async function library(
-  devices: readonly Version[] = ["new", "new"],
-  options: { cloud?: Version; maxItems?: number; skews?: readonly number[] } & Pick<
-    InProcessTransportOptions,
-    "keepLiveOnTombstone"
-  > = {},
-) {
-  const clockOf = (skew: number) => () => (time += 1_000) + skew;
-  const cloud = await buildSide({
-    role: "cloud",
-    nodeId: "cloud",
-    wallClock: clockOf(0),
-    appId: "photos",
-  });
-  if (options.cloud === "old") keepVersionOnDelete(cloud);
-  const transport: SyncTransport =
-    options.cloud === "old"
-      ? oldCloudTransport(cloud)
-      : createInProcessSyncTransport({
-          databaseAdapter: cloud.db,
-          clock: cloud.clock,
-          objectStorage: cloud.storage,
-          ...(options.keepLiveOnTombstone
-            ? { keepLiveOnTombstone: options.keepLiveOnTombstone }
-            : {}),
-        });
-  const built: Device[] = [];
-  for (const [i, version] of devices.entries()) {
-    const nodeId = ["laptop", "desktop", "phone"][i]!;
-    const side = await buildSide({
-      role: "local",
-      nodeId,
-      wallClock: clockOf(options.skews?.[i] ?? 0),
-      appId: "photos",
-    });
-    if (version === "old") {
-      keepVersionOnDelete(side);
-      built.push({ side, round: oldDevice(side, transport) });
-      continue;
-    }
-    let sent = 0;
-    const engine = createSyncEngine({
-      localDatabaseAdapter: side.db,
-      localObjectStorage: side.storage,
-      remoteObjectStorage: cloud.storage,
-      transport: {
-        ...transport,
-        exchange: (request) => {
-          sent += request.records?.length ?? 0;
-          return transport.exchange(request);
-        },
-      },
-      clock: side.clock,
-      syncState: createMemorySyncStateStore(),
-      ...(options.maxItems ? { maxItems: options.maxItems } : {}),
-    });
-    built.push({
-      side,
-      round: async () => {
-        sent = 0;
-        await engine.exchange();
-        return sent;
-      },
-    });
-  }
-  return { cloud, devices: built };
-}
-
-const sync = async (...devices: Device[]) => {
-  for (let i = 0; i < 4; i += 1) for (const d of devices) await d.round();
-};
-/** Records sent in a full pass after everything settled. */
-async function sentWhenSettled(devices: readonly Device[]): Promise<number> {
-  await sync(...devices);
-  let sent = 0;
-  for (const d of devices) sent += await d.round();
-  return sent;
-}
-
-let files = 0;
-const PHOTO = "ab".repeat(32);
-/** Blobless, so the tests are about rows and not transfers. */
-const BLOBLESS = {
-  type: "image/jpeg",
-  originAppId: "photos",
-  objectStorageKey: "",
-  mimeType: "image/jpeg",
-  sizeBytes: 0,
-};
-async function add(side: Side, over: Partial<Parameters<typeof createDataRecord>[0]> = {}) {
-  const record = createDataRecord(
-    { ...BLOBLESS, contentHash: PHOTO, originalFilename: "doomed.jpg", ...over },
-    side.clock,
-  );
-  await side.db.put(record);
-  return record;
-}
-const addAnother = (side: Side) =>
-  add(side, { contentHash: String((files += 1)).padStart(64, "0") });
 
 const AUTOMATIC_WRITES: Record<string, RecordFacts> = {
   measurements: {},
@@ -153,38 +41,6 @@ const AUTOMATIC_WRITES: Record<string, RecordFacts> = {
   "the threshold stamp": { canonicalThreshold: 2_560 },
   "the self-canonical mark": { selfCanonical: true },
 };
-async function automaticWrite(side: Side, id: StarkeepId, facts: RecordFacts = {}) {
-  const held = await side.db.get(id);
-  if (!held || held.deletedAt) return;
-  await side.db.putMetadata(held.type, { recordId: id, width: 10 });
-  await changeLiveRecord(side.db, held, side.clock, () => facts);
-}
-/** A size report of a version before the rule, which raised the number. */
-async function oldSizeReport(side: Side, id: StarkeepId, fidelity = 4_000) {
-  const held = await side.db.get(id);
-  if (!held || held.deletedAt) return;
-  const version = held.version + 1;
-  await side.db.put({ ...held, fidelity, version, updatedAt: side.clock.now() });
-}
-async function remove(side: Side, id: StarkeepId) {
-  const held = await side.db.get(id);
-  if (!held || held.deletedAt) return;
-  const at = side.clock.now();
-  await side.db.delete(id, at);
-  await deleteRecordMetadata(side.db, held, at);
-}
-async function restore(side: Side, id: StarkeepId) {
-  const held = await side.db.get(id);
-  if (!held?.deletedAt) return;
-  const version = held.version + 1;
-  await side.db.put({ ...held, deletedAt: null, updatedAt: side.clock.now(), version });
-  await restoreRecordMetadata(side.db, held);
-}
-
-async function states(id: StarkeepId, cloud: Side, devices: readonly Device[]) {
-  const rows = await Promise.all([cloud, ...devices.map((d) => d.side)].map((s) => s.db.get(id)));
-  return rows.map((r) => (r === null ? "absent" : r.deletedAt ? "deleted" : "live"));
-}
 const everywhere = (state: "deleted" | "live", count = 3) => Array<string>(count).fill(state);
 
 describe("a deletion and a change that had not heard of it", () => {
@@ -200,7 +56,7 @@ describe("a deletion and a change that had not heard of it", () => {
     await sync(laptop, desktop);
 
     expect(await states(id, cloud, devices)).toEqual(everywhere("deleted"));
-    // The 30 days in the Trash count from the member's deletion.
+    // The Trash shows when the member deleted the photo.
     for (const side of [cloud, desktop.side])
       expect((await side.db.get(id))!.deletedAt).toEqual(deletedAt);
     expect(await sentWhenSettled(devices)).toBe(0);
@@ -349,7 +205,7 @@ describe("a deletion and a change that had not heard of it", () => {
   });
 });
 
-describe("a revision number that does not tell the whole story", () => {
+describe("actions on two computers that had not heard of each other", () => {
   it("keeps a deletion that had not heard of an older version's size report", async () => {
     const { cloud, devices } = await library();
     const [laptop, desktop] = devices as [Device, Device];
@@ -380,9 +236,7 @@ describe("a revision number that does not tell the whole story", () => {
     expect(await states(id, cloud, devices)).toEqual(everywhere("live"));
   });
 
-  // STA-515: a deletion and its restore raise the number twice, and the later
-  // deletion raises it once from the number before them.
-  it.fails("keeps a deletion whose device missed an earlier deletion and its restore", async () => {
+  it("[SYNC-613] keeps a deletion whose device missed an earlier deletion and its restore", async () => {
     const { cloud, devices } = await library();
     const [laptop, desktop] = devices as [Device, Device];
     const { id } = await add(laptop.side);
@@ -397,8 +251,7 @@ describe("a revision number that does not tell the whole story", () => {
     expect(await states(id, cloud, devices)).toEqual(everywhere("deleted"));
   });
 
-  // STA-515: both copies count one restore, and nothing stores when it happened.
-  it.fails("keeps a restore made after a second deletion it had not heard of", async () => {
+  it("keeps a restore made after a second deletion it had not heard of", async () => {
     const { cloud, devices } = await library();
     const [laptop, desktop] = devices as [Device, Device];
     const { id } = await add(laptop.side);
@@ -412,6 +265,76 @@ describe("a revision number that does not tell the whole story", () => {
     await sync(desktop, laptop);
 
     expect(await states(id, cloud, devices)).toEqual(everywhere("live"));
+  });
+
+  it("[SYNC-611] keeps a restore, and the file, that syncs after the window of an unheard deletion", async () => {
+    const bytes = new TextEncoder().encode("a photo");
+    const contentHash = createHash("sha256").update(bytes).digest("hex");
+    const objectStorageKey = `common-data/image/${contentHash}`;
+    // The second time, the deletion also stands against measurements, so the
+    // cloud gives its row a change time after the restore.
+    for (const measured of [false, true]) {
+      const { cloud, devices } = await library(["new", "new"], { files: true });
+      const [laptop, desktop] = devices as [Device, Device];
+      for (const { side } of devices) await side.storage.put(objectStorageKey, bytes);
+      const sizeBytes = bytes.byteLength;
+      const { id } = await add(laptop.side, { contentHash, objectStorageKey, sizeBytes });
+      await sync(laptop, desktop);
+      expect(await cloud.storage.has(objectStorageKey)).toBe(true);
+      await remove(laptop.side, id);
+      await sync(laptop, desktop);
+
+      await restore(laptop.side, id);
+      await sync(laptop);
+      await remove(laptop.side, id);
+      if (measured) await automaticWrite(cloud, id);
+      await restore(desktop.side, id);
+      await sync(laptop);
+      const { reaped } = await reapDeleted(
+        { databaseAdapter: cloud.db, objectStorage: cloud.storage },
+        { retentionDays: 30, nowMs: cloud.clock.now().wallTime + 31 * 24 * 3_600_000 },
+      );
+      expect(reaped).toHaveLength(1);
+      await sync(desktop, laptop);
+
+      expect(await states(id, cloud, devices)).toEqual(everywhere("live"));
+      for (const { storage } of [desktop.side, cloud])
+        expect(await storage.has(objectStorageKey), `measured ${measured}`).toBe(true);
+    }
+  });
+
+  it("[SYNC-612] keeps a photo added again before two unheard deletions sync", async () => {
+    const { cloud, devices } = await library();
+    const [laptop, desktop] = devices as [Device, Device];
+    const { id } = await add(laptop.side);
+    await sync(laptop, desktop);
+
+    await remove(desktop.side, id);
+    await remove(laptop.side, id);
+    await add(laptop.side);
+    await automaticWrite(cloud, id);
+    await sync(laptop, desktop);
+
+    expect(await states(id, cloud, devices)).toEqual(everywhere("live"));
+  });
+
+  it("[SYNC-614] keeps a restore of an older version when a device that holds the deletion updates later", async () => {
+    const { cloud, devices } = await library();
+    const [laptop, desktop] = devices as [Device, Device];
+    const { id } = await add(laptop.side);
+    await remove(laptop.side, id);
+    await sync(laptop, desktop);
+    await restore(laptop.side, id);
+    await sync(laptop);
+    // Every side stored these rows before the update, without the field.
+    for (const { db } of [cloud, laptop.side, desktop.side]) {
+      const { liveSince: _, ...row } = (await db.get(id))!;
+      await db.put(row);
+    }
+    await sync(desktop, laptop);
+
+    expect(await states(id, cloud, devices)).toEqual(everywhere("live"));
+    expect(await sentWhenSettled(devices)).toBe(0);
   });
 });
 
@@ -441,7 +364,7 @@ describe("the stand-ins of a deleted photo", () => {
     for (const { id } of all) expect(await states(id, cloud, devices)).toEqual(everywhere("live"));
   });
 
-  it("stay when the cloud refuses the deletion, whatever number the deletion carries", async () => {
+  it("stay when the cloud refuses the deletion, also after restores it had not heard of", async () => {
     for (const offlineRestores of [0, 2]) {
       const { cloud, devices } = await library(["new", "new"], {
         keepLiveOnTombstone: async () => true,
@@ -464,53 +387,37 @@ describe("the stand-ins of a deleted photo", () => {
 });
 
 describe("devices and a cloud of different versions", () => {
-  it("keep a deletion where one side knows the rule, and settle", async () => {
-    // An old device sends its deletion with the time of the deletion.
-    const newCloud = await library(["old", "old"]);
-    const { id } = await add(newCloud.devices[0]!.side);
-    await sync(...newCloud.devices);
-    await remove(newCloud.devices[0]!.side, id);
-    await automaticWrite(newCloud.devices[1]!.side, id);
-    await sync(newCloud.devices[1]!, newCloud.devices[0]!);
-    expect(await states(id, newCloud.cloud, newCloud.devices)).toEqual(everywhere("deleted"));
-    expect(await sentWhenSettled(newCloud.devices)).toBe(0);
-
-    // Under an old cloud, the device that deleted the photo keeps the deletion.
-    const oldCloud = await library(["new", "new"], { cloud: "old" });
-    const photo = await add(oldCloud.devices[0]!.side);
-    await sync(...oldCloud.devices);
-    await remove(oldCloud.devices[0]!.side, photo.id);
-    await automaticWrite(oldCloud.cloud, photo.id);
-    await sync(...oldCloud.devices);
-    expect(await states(photo.id, oldCloud.cloud, oldCloud.devices)).toEqual(everywhere("deleted"));
-    expect(await sentWhenSettled(oldCloud.devices)).toBe(0);
-  });
-
-  it("settle on the last action, whichever version deletes and restores", async () => {
+  // A write of an older version does not say when the photo was restored, so it
+  // counts as a restore, as it did in that version. No restored photo is lost.
+  it("settle on the last action, except after a write of an older version", async () => {
     const versions = ["new", "old"] as const;
-    for (const first of versions)
-      for (const second of versions) {
-        const name = `${first} device deletes, ${second} device writes`;
-        const { cloud, devices } = await library([first, second]);
-        const [deleter, writer] = devices as [Device, Device];
-        const { id } = await add(deleter.side);
-        await sync(...devices);
-
-        await remove(deleter.side, id);
-        await automaticWrite(writer.side, id);
-        await sync(writer, deleter);
-        expect(await states(id, cloud, devices), name).toEqual(everywhere("deleted"));
-
-        for (const { side } of devices) {
-          await restore(side, id);
+    for (const version of versions)
+      for (const first of versions)
+        for (const second of versions) {
+          const name = `${version} cloud, ${first} device deletes, ${second} device writes`;
+          const { cloud, devices } = await library([first, second], { cloud: version });
+          const [deleter, writer] = devices as [Device, Device];
+          const { id } = await add(deleter.side);
           await sync(...devices);
-          expect(await states(id, cloud, devices), name).toEqual(everywhere("live"));
-          await remove(side, id);
-          await sync(...devices);
-          expect(await states(id, cloud, devices), name).toEqual(everywhere("deleted"));
+
+          await remove(deleter.side, id);
+          await automaticWrite(writer.side, id);
+          await sync(writer, deleter);
+          const told = version === "new" && second === "new";
+          expect(await states(id, cloud, devices), name).toEqual(
+            everywhere(told ? "deleted" : "live"),
+          );
+
+          for (const { side } of devices) {
+            await remove(side, id);
+            await sync(...devices);
+            expect(await states(id, cloud, devices), name).toEqual(everywhere("deleted"));
+            await restore(side, id);
+            await sync(...devices);
+            expect(await states(id, cloud, devices), name).toEqual(everywhere("live"));
+          }
+          expect(await sentWhenSettled(devices), name).toBe(0);
         }
-        expect(await sentWhenSettled(devices), name).toBe(0);
-      }
   });
 
   it("agree after any history, and then send nothing", async () => {

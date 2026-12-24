@@ -391,10 +391,11 @@ describe("exchange round: findings from the TLA+ model", () => {
     await engineFor(B, C).sync();
     await C.db.putMetadata("image/jpeg", { recordId: id, width: 4032 });
 
-    // A deletes offline. B holds a later restore, numbered above the deletion.
+    // A deletes offline. B holds a restore from after the deletion.
     await A.db.delete(id, A.clock.now());
     const current = (await B.db.get(id))!;
-    await B.db.put({ ...current, updatedAt: B.clock.now(), version: current.version + 2 });
+    const restored = B.clock.now();
+    await B.db.put({ ...current, liveSince: restored, updatedAt: restored });
     const newest = (await B.db.get(id))!.updatedAt;
 
     // Hold A's tombstone between the responder's get and its write.
@@ -440,15 +441,15 @@ describe("exchange round: findings from the TLA+ model", () => {
     await A.db.delete(id, A.clock.now());
     await engineFor(A, C).sync();
 
-    // The restore lands inside the apply, after the inbound loop's get. Its
-    // number is above the deletion's.
+    // The restore lands inside the apply, after the inbound loop's get.
     const putSnapshot = L.db.putSnapshot.bind(L.db);
     let edited = false;
     L.db.putSnapshot = async (record, options) => {
       if (!edited && record.id === id) {
         edited = true;
         const current = (await L.db.get(id))!;
-        await L.db.put({ ...current, updatedAt: L.clock.now(), version: current.version + 2 });
+        const restored = L.clock.now();
+        await L.db.put({ ...current, liveSince: restored, updatedAt: restored });
       }
       return putSnapshot(record, options);
     };
