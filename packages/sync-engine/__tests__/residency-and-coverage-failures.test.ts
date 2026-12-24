@@ -184,9 +184,8 @@ function wantEverything(over: Partial<ResidencyHooks> = {}): ResidencyHooks {
 describe("a residency hook that throws", () => {
   // Both hooks are host callbacks doing real I/O — `decide` runs a label query,
   // `onLanded` writes a row — and on a handset those are the operations most
-  // likely to fail transiently. They were the one fallible thing
-  // in the exchange with no catch, so a locked SQLite table took down the whole
-  // round rather than holding one author's watermark for one tick.
+  // likely to fail transiently. A locked SQLite table holds one author's
+  // watermark for one tick and never takes down the whole round.
   it("does not take down the round when decide() fails", async () => {
     const { local, cloud } = await twoSides();
     await seedRecordWithBlob(cloud);
