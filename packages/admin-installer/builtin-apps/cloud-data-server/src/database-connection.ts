@@ -127,9 +127,7 @@ export async function queryReadOnly(
   text: string,
   values?: readonly unknown[],
 ): Promise<{ rows: Record<string, unknown>[] }> {
-  if (!startsAsSelect(text)) {
-    throw new Error(`a view only reads, so it cannot send: ${text.trim().slice(0, 40)}`);
-  }
+  assertViewReads(text);
   const statement = { text, values: [...(values ?? [])], queryMode: "extended" };
   await client.query("BEGIN READ ONLY");
   let rows: Record<string, unknown>[];
@@ -142,6 +140,27 @@ export async function queryReadOnly(
   }
   await client.query("COMMIT");
   return { rows };
+}
+
+/** Refuse a statement of a view that does not start as a SELECT, before anything sends it. */
+export function assertViewReads(text: string): void {
+  if (!startsAsSelect(text)) {
+    throw new Error(`a view only reads, so it cannot send: ${text.trim().slice(0, 40)}`);
+  }
+}
+
+/**
+ * A runner that starts each work after the one before it has ended. Two reads
+ * of one view must not run at once on one connection: the end of the first
+ * transaction would leave the second read outside of any.
+ */
+export function oneAfterTheOther(): <T>(work: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (work) => {
+    const run = last.then(work);
+    last = run.catch(() => {});
+    return run;
+  };
 }
 
 /** The 503 for a request that reached no database and wrote nothing, or null for any other failure. */

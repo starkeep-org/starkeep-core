@@ -8,12 +8,15 @@
  * 3. Which app does the caller act as?
  * 4. May the account use the app? See `account-apps.ts`. Without common data,
  *    only an app on the account's list counts, and "every app" means none.
- * 5. Which library does the request reach? Today it is the person's own.
+ * 5. Which library does the request reach? It is the person's own, or the one
+ *    of a view that another person gave (STA-461). A view opens only while its
+ *    owner may use the app, too.
  *
  * The answer is a {@link RequestScope}. Every function that opens rows, files,
  * secrets, jobs or notices, or signs an access token, takes a scope or its
  * library, and only this file makes one. Code that skips the decision
- * therefore does not compile.
+ * therefore does not compile. Neither does code that hands the scope of a view
+ * to a function for the own library, which takes an {@link OwnScope}.
  */
 import {
   ACCOUNT_APPS_UNAVAILABLE,
@@ -38,6 +41,15 @@ import {
   type OpenPlatformClient,
 } from "./account-apps.js";
 import { USER_DATA_OWNER_APP_ID } from "./access-enforcer.js";
+import {
+  findLibraryView,
+  LIBRARY_VIEWS_UNAVAILABLE_MESSAGE,
+  LibraryViewsUnavailable,
+  NO_LIBRARY_VIEW,
+  NO_LIBRARY_VIEW_MESSAGE,
+  type LibraryView,
+  type ViewOffer,
+} from "./library-views.js";
 
 declare const libraryBrand: unique symbol;
 
@@ -60,8 +72,27 @@ declare class DecidedScope {
    * none, and for a door that leaves the question unasked and asks for the app.
    */
   readonly commonData: boolean;
+  /** Whether {@link libraryId} is the person's own library or the one of a view. */
+  readonly reaches: Reaches["kind"];
 }
-export type RequestScope = DecidedScope;
+
+/** The person acts in the own library: `libraryId` is `personId`. */
+export type OwnScope = DecidedScope & { readonly reaches: "own" };
+
+/** The person looks at the library of another person, and changes nothing there. */
+export type ViewScope = DecidedScope & {
+  readonly reaches: "view";
+  /** What the view opens, beyond which its reads answer nothing. */
+  readonly opens: ViewOffer;
+};
+
+export type RequestScope = OwnScope | ViewScope;
+
+/** Which library a request asks for. */
+export type Reaches =
+  | { readonly kind: "own" }
+  /** The library behind a view, by the ID of its row. */
+  | { readonly kind: "view"; readonly id: string };
 
 /** Why a door refuses its caller, as the answer of the request. */
 export interface CallerRefusal {
@@ -99,24 +130,32 @@ export interface Caller {
    * key would read as a sign-out.
    */
   readonly app: string | (() => Promise<string | CallerRefusal>);
+  /** Missing means the own library. */
+  readonly reaches?: Reaches;
 }
 
-export type Decision =
-  | { readonly ok: true; readonly scope: RequestScope }
-  | { readonly ok: false; readonly reason: "no-common-data" | "unavailable" }
+/** A caller that asks for the own library, as every door but the app's server does. */
+export type OwnCaller = Caller & { readonly reaches?: { readonly kind: "own" } };
+
+export type Decision<S extends RequestScope = RequestScope> =
+  | { readonly ok: true; readonly scope: S }
+  | {
+      readonly ok: false;
+      readonly reason: "no-common-data" | "unavailable" | "no-view" | "views-unavailable";
+    }
   | { readonly ok: false; readonly reason: "app-not-allowed"; readonly appId: string }
   | { readonly ok: false; readonly reason: "caller"; readonly refusal: CallerRefusal };
 
 export type RefusalReason = Exclude<Decision, { ok: true }>["reason"];
 
-export type Admission =
-  | { readonly ok: true; readonly scope: RequestScope }
+export type Admission<S extends RequestScope = RequestScope> =
+  | { readonly ok: true; readonly scope: S }
   | ({ readonly ok: false; readonly reason: RefusalReason } & CallerRefusal);
 
 /** {@link decide} and {@link admit} over the database connection of one request. */
 export interface Decider {
-  decide(caller: Caller, options?: AccountAppCheckOptions): Promise<Decision>;
-  admit(caller: Caller, options?: AccountAppCheckOptions): Promise<Admission>;
+  decide(caller: OwnCaller, options?: AccountAppCheckOptions): Promise<Decision<OwnScope>>;
+  admit(caller: OwnCaller, options?: AccountAppCheckOptions): Promise<Admission<OwnScope>>;
 }
 
 /**
@@ -177,6 +216,16 @@ export function leadsToCommonData(channel: string, subPath: string): boolean {
  * Decide about one request. A refusal carries its reason and no text, so a door
  * that writes its own answer pays for no read of the app's name.
  */
+export function decide(
+  caller: OwnCaller,
+  openClient: OpenPlatformClient,
+  options?: AccountAppCheckOptions,
+): Promise<Decision<OwnScope>>;
+export function decide(
+  caller: Caller,
+  openClient: OpenPlatformClient,
+  options?: AccountAppCheckOptions,
+): Promise<Decision>;
 export async function decide(
   caller: Caller,
   openClient: OpenPlatformClient,
@@ -206,6 +255,8 @@ export async function decide(
     if (!(err instanceof AccountAppsUnavailable)) throw err;
     return { ok: false, reason: "unavailable" };
   }
+  const reaches = caller.reaches?.kind ?? "own";
+  if (reaches !== "own") return decideView(caller, app, openClient, options);
   return {
     ok: true,
     scope: {
@@ -215,11 +266,68 @@ export async function decide(
       commonData:
         caller.commonData === true ||
         (caller.commonData === "unchecked" && caller.asks === "common-data"),
-    } as RequestScope,
+      reaches,
+    } as OwnScope,
+  };
+}
+
+/**
+ * Step 5 for a caller that asks for another library, after steps 1 to 4 for the
+ * caller. Every "no" gives the same answer, so nobody learns from it whether a
+ * view exists.
+ */
+async function decideView(
+  { reaches, personId, commonData, asks }: Caller,
+  appId: string,
+  openClient: OpenPlatformClient,
+  options: AccountAppCheckOptions,
+): Promise<Decision> {
+  const noView = { ok: false, reason: "no-view" } as const;
+  // A view shows common data, so its viewer must hold common data by the token.
+  if (reaches?.kind !== "view" || commonData !== true || asks !== "common-data") return noView;
+  let view: LibraryView | null;
+  try {
+    view = await findLibraryView(
+      { viewId: reaches.id, viewerId: personId, appId },
+      openClient,
+      options,
+    );
+    if (!view || !USER_SEGMENT_PATTERN.test(view.ownerId)) return noView;
+    // The owner's groups stand in no token here, so a view outlives the owner's
+    // common data, as a public link does.
+    if ((await mayUseApp(view.ownerId, appId, true, openClient, options)) === "refused") {
+      return noView;
+    }
+  } catch (err) {
+    if (err instanceof LibraryViewsUnavailable || err instanceof AccountAppsUnavailable) {
+      return { ok: false, reason: "views-unavailable" };
+    }
+    throw err;
+  }
+  return {
+    ok: true,
+    scope: {
+      appId,
+      personId,
+      libraryId: view.ownerId as LibraryId,
+      commonData: true,
+      reaches: "view",
+      opens: view.opens,
+    } as ViewScope,
   };
 }
 
 /** {@link decide}, with the refusal as the answer of a request. */
+export function admit(
+  caller: OwnCaller,
+  openClient: OpenPlatformClient,
+  options?: AccountAppCheckOptions,
+): Promise<Admission<OwnScope>>;
+export function admit(
+  caller: Caller,
+  openClient: OpenPlatformClient,
+  options?: AccountAppCheckOptions,
+): Promise<Admission>;
 export async function admit(
   caller: Caller,
   openClient: OpenPlatformClient,
@@ -246,6 +354,21 @@ export async function admit(
         status: 503,
         message: ACCOUNT_APPS_UNAVAILABLE_MESSAGE,
         code: ACCOUNT_APPS_UNAVAILABLE,
+      };
+    case "no-view":
+      return {
+        ok: false,
+        reason,
+        status: 404,
+        message: NO_LIBRARY_VIEW_MESSAGE,
+        code: NO_LIBRARY_VIEW,
+      };
+    case "views-unavailable":
+      return {
+        ok: false,
+        reason,
+        status: 503,
+        message: LIBRARY_VIEWS_UNAVAILABLE_MESSAGE,
       };
     case "app-not-allowed":
       return {

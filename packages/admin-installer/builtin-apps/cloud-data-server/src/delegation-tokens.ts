@@ -38,7 +38,7 @@ import {
   type DelegationClaims,
   type DelegationMode,
 } from "@starkeep/protocol-primitives";
-import type { RequestScope } from "./request-scope.js";
+import type { OwnScope } from "./request-scope.js";
 
 export interface DelegationPublicKey {
   readonly publicKey: KeyObject;
@@ -92,7 +92,7 @@ export interface NewDelegationToken {
 /** Issue a token for one delegation, for the person and the app of `scope`. */
 export function signDelegationToken(
   key: DelegationSigningKey,
-  scope: RequestScope,
+  scope: OwnScope,
   t: NewDelegationToken,
 ): string {
   if ((t.channel === "job") !== (t.job !== undefined)) {

@@ -109,7 +109,7 @@ import {
   type PendingJob,
 } from "./job-consent.js";
 import { ACCOUNT_APPS_WAIT_MS } from "./account-apps.js";
-import { holdsCommonData, type Caller } from "./request-scope.js";
+import { holdsCommonData, type OwnCaller } from "./request-scope.js";
 import { verifyUserToken } from "./verify-user-token.js";
 
 const SESSION_COOKIE = "sk_connections";
@@ -380,7 +380,7 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
 async function sessionPerson(
   req: ConnectRequest,
   deps: ConnectDeps,
-): Promise<Omit<Caller, "app"> | null> {
+): Promise<Omit<OwnCaller, "app"> | null> {
   const idToken = readCookies(req.cookieHeader)[SESSION_COOKIE];
   if (!idToken) return null;
   const claims = await verifyUserToken(idToken, deps.pool!);
@@ -416,7 +416,7 @@ function describeClient(row: DelegationRow): string {
  */
 async function refusedApps(
   deps: ConnectDeps,
-  person: Omit<Caller, "app">,
+  person: Omit<OwnCaller, "app">,
   appIds: Iterable<string>,
 ): Promise<ReadonlySet<string>> {
   const refused = new Set<string>();

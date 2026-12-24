@@ -52,6 +52,7 @@ import {
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
 import type { AppSyncableApplier, AppSyncableRowEntry } from "@starkeep/sync-engine";
+import { LIBRARY_VIEWS_ROUTE } from "./library-views.js";
 import { libraryOfStoredKey, type LibraryId } from "./request-scope.js";
 
 /** The longest a request waits for its publishes (plan decision "Publisher uses the IoT data-plane SDK client with a 500 ms bound"). */
@@ -153,11 +154,14 @@ const POSTS_THAT_READ = new Set([
  * exchange.
  *
  * Public shares send none, because no exchange returns them, and the POST
- * routes that only read send none, because each page view calls them.
+ * routes that only read send none, because each page view calls them. The
+ * requests below `/data/library-views` start and end views, or read through one,
+ * and change no record.
  */
 export function writeNoticeChannel(method: string, subPath: string, appId: string): string | null {
   if (method === "GET" || method === "HEAD" || POSTS_THAT_READ.has(subPath)) return null;
   if (subPath === "/data/public-shares" || subPath.startsWith("/data/public-shares/")) return null;
+  if (subPath === LIBRARY_VIEWS_ROUTE || subPath.startsWith(`${LIBRARY_VIEWS_ROUTE}/`)) return null;
   if (subPath.startsWith("/data/")) return DRIVE_CHANNEL_ID;
   if (subPath.startsWith("/app-data/")) return appId;
   return null;

@@ -20,7 +20,7 @@ import { secretsEqual, type DelegationSigningKey } from "./delegation-tokens.js"
 import type { ConnectableApp } from "./delegation-store.js";
 import { verifyUserToken, type PoolConfig } from "./verify-user-token.js";
 import type { ClientDeps } from "./oauth-clients.js";
-import { holdsCommonData, type Decider, type RequestScope } from "./request-scope.js";
+import { holdsCommonData, type Decider, type OwnScope } from "./request-scope.js";
 
 export const PENDING_COOKIE = "sk_connect";
 const PENDING_PATH = CONNECT_ROUTE;
@@ -178,7 +178,7 @@ export async function admitSignIn(
   deps: ConnectDeps,
   tokens: Tokens,
   appId: string,
-): Promise<{ ok: true; scope: RequestScope } | { ok: false; page: ConnectResponse }> {
+): Promise<{ ok: true; scope: OwnScope } | { ok: false; page: ConnectResponse }> {
   const admission = await deps.admit({
     personId: tokens.userId,
     commonData: holdsCommonData(tokens.groups),

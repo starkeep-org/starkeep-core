@@ -36,7 +36,7 @@ import {
   type MobileIdentity,
 } from "./mobile-attestation.js";
 import { PHONE_PROOFS } from "./phone-proofs.js";
-import type { CallerRefusal, RequestScope } from "./request-scope.js";
+import type { CallerRefusal, OwnScope } from "./request-scope.js";
 
 /** What the broker keeps for one attested key. */
 export interface MobileKeyRecord {
@@ -202,7 +202,7 @@ export async function attestMobileKey(
 
 /** Register an attested key for the person of `scope`. */
 export async function storeMobileKey(
-  scope: RequestScope,
+  scope: OwnScope,
   key: AttestedMobileKey,
   deps: KeyStoreDeps,
 ): Promise<RegistrationResult> {

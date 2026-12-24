@@ -30,7 +30,12 @@ import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 import { S3Client } from "@aws-sdk/client-s3";
 import { signRequest } from "@starkeep/app-client";
 import * as protocol from "@starkeep/protocol-primitives";
-import { __resetAccountAppsForTests } from "../src/account-apps.js";
+import {
+  __resetAccountAppsForTests,
+  type AccountAppCheckOptions,
+  type OpenPlatformClient,
+} from "../src/account-apps.js";
+import type { Caller } from "../src/request-scope.js";
 import { isConnectRoute } from "../src/connect-routes.js";
 import { delegationSigningKeyFromPem, sealRefreshToken } from "../src/delegation-tokens.js";
 import { delegatedMayCall, jobMayCall } from "../src/delegation-policy.js";
@@ -59,7 +64,7 @@ vi.mock("../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
 const every_door_asks_for_the_app = vi.hoisted(() => ({ now: false }));
 vi.mock("../src/request-scope.js", async (original) => {
   const real = await original<typeof import("../src/request-scope.js")>();
-  const admit: typeof real.admit = (caller, ...rest) =>
+  const admit = (caller: Caller, ...rest: [OpenPlatformClient, AccountAppCheckOptions?]) =>
     real.admit(every_door_asks_for_the_app.now ? { ...caller, asks: "app" } : caller, ...rest);
   return { ...real, admit };
 });

@@ -28,7 +28,7 @@ import {
   CLOUD_TABLES,
 } from "@starkeep/protocol-primitives";
 import { postgresCompiler, type DatabaseClient } from "@starkeep/storage-aurora-dsql";
-import type { RequestScope } from "./request-scope.js";
+import type { OwnScope } from "./request-scope.js";
 
 const TABLE = "platform.browser_keys";
 
@@ -147,7 +147,7 @@ export type BrowserKeyRegistration =
  */
 export async function registerBrowserKey(
   client: DatabaseClient,
-  scope: RequestScope,
+  scope: OwnScope,
   args: { body: unknown; nowMs: number },
 ): Promise<BrowserKeyRegistration> {
   const { appId, personId: userId } = scope;
