@@ -541,7 +541,7 @@ Scenario: [SYNC-554] A member who adds a deleted photo again finds it on every d
 ```gherkin
 @local @cloud
 Scenario: [SYNC-555] A member who restores a photo offline keeps it although measurements from another computer reach the cloud first
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "a deletion and a change that had not heard of it > [SYNC-555] gives way to a restore, or a photo added again, that syncs last"
   # Test: apps/local-data-server/__tests__/integration/changes-over-wire.test.ts › "a deletion and measurements from a computer that had not heard of it > [SYNC-555] gives way to a restore that syncs after the measurements"
   # Coverage: partial. Real local data servers sync with a fake cloud over SQLite. No test runs the scenario against Aurora DSQL.
