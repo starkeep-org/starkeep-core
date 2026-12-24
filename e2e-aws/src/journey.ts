@@ -1568,6 +1568,52 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
         expect(perApp.find((e) => e.appId === "starkeep-drive")?.lastError).toBeNull();
       });
 
+      it("a photo deleted without a network stays deleted after the cloud records its measurements (SYNC-550)", async () => {
+        // The merge's guarded write meets Aurora DSQL only here.
+        const { record } = await createRecordWithBytes(appUnderTest, {
+          type: commonDataFile.type,
+          contentType: commonDataFile.contentType,
+          bytes: Buffer.concat([commonDataFileBytes, randomBytes(8)]),
+          fileName: `deleted-${commonDataFile.fileName}`,
+        });
+        const byId = encodeURIComponent(JSON.stringify({ id: record.id }));
+        const listedBy = async (server: LdsApp) => {
+          const res = await server.fetch(`/data/records?where=${byId}`);
+          expect(res.status).toBe(200);
+          return ((await res.json()) as { records: unknown[] }).records.length;
+        };
+        const syncUntilCloudLists = (count: number) =>
+          eventually(
+            async () => {
+              expect((await drive.fetch("/sync/now", { method: "POST" })).status).toBe(200);
+              expect(await listedBy(cloudApp(drive))).toBe(count);
+            },
+            { timeoutMs: 60_000, intervalMs: 2_000 },
+          );
+        await syncUntilCloudLists(1);
+
+        // A signed-out machine keeps its data and exchanges nothing.
+        const out = await fetch(`${lds!.url}/auth/sign-out`, { method: "POST" });
+        expect(out.status).toBe(200);
+        const deleted = await appUnderTest.fetch(`/data/records/${record.id}`, {
+          method: "DELETE",
+        });
+        expect(deleted.status).toBe(200);
+        const measured = await cloudApp(appUnderTest).fetch(`/data/records/${record.id}/metadata`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ typeId: commonDataFile.type, metadata: commonDataFile.metadata }),
+        });
+        expect(measured.status).toBe(200);
+        expect(await listedBy(cloudApp(drive))).toBe(1);
+
+        const signedIn = await signInThisMachine(lds!.url, config, admin);
+        expect(signedIn.state).toBe("signed-in");
+        await syncUntilCloudLists(0);
+        expect((await drive.fetch("/sync/now", { method: "POST" })).status).toBe(200);
+        expect(await listedBy(drive)).toBe(0);
+      });
+
       (appWritesImages ? it : it.skip)(
         "a row reaches the cloud ahead of its file, and the cloud's bytes watermark waits for the file",
         async () => {
