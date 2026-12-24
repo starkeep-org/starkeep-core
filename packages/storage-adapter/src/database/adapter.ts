@@ -345,8 +345,8 @@ export interface DatabaseAdapter {
    * `deletedAt`: that is the *local write* path, and using it here would
    * resurrect a retraction that arrived from a peer.
    *
-   * Last-writer-wins is decided in the statement, as for `putSnapshot`: an
-   * existing row is replaced only by a strictly later `updatedAt`. Resolves
+   * Last-writer-wins is decided in the statement: an existing row is replaced
+   * only by a strictly later `updatedAt`. Resolves
    * `true` when the snapshot was written and `false` when a newer row was kept.
    */
   putLabel(label: RecordLabel): Promise<boolean>;
