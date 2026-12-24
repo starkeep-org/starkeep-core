@@ -326,10 +326,6 @@ describe("a deletion and a change that had not heard of it", () => {
   });
 });
 
-/**
- * STA-515: `version` counts restores and cannot say when one happened, so the
- * merge still settles these three on the wrong side.
- */
 describe("a revision number that does not tell the whole story", () => {
   /** A size report of a version before the rule, which raised the number. */
   async function oldSizeReport(side: Side, id: StarkeepId) {
@@ -338,6 +334,7 @@ describe("a revision number that does not tell the whole story", () => {
     await side.db.put({ ...held, fidelity: 4_000, version, updatedAt: side.clock.now() });
   }
 
+  // STA-515: the raised number makes the live copy look restored.
   it.fails("keeps a deletion that had not heard of an older version's size report", async () => {
     const { cloud, devices } = await library();
     const [laptop, desktop] = devices as [Device, Device];
@@ -352,6 +349,7 @@ describe("a revision number that does not tell the whole story", () => {
     expect(await states(id, cloud, devices)).toEqual(everywhere("deleted"));
   });
 
+  // STA-515: the deletion takes over the raised number and hides the restore.
   it.fails("keeps a restore that had not heard of an older version's size report", async () => {
     const { cloud, devices } = await library();
     const [laptop, desktop] = devices as [Device, Device];
@@ -368,6 +366,7 @@ describe("a revision number that does not tell the whole story", () => {
     expect(await states(id, cloud, devices)).toEqual(everywhere("live"));
   });
 
+  // STA-515: both copies count one restore, and nothing stores when it happened.
   it.fails("keeps a restore made after a second deletion it had not heard of", async () => {
     const { cloud, devices } = await library();
     const [laptop, desktop] = devices as [Device, Device];
