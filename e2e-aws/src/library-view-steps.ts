@@ -243,8 +243,8 @@ async function addPhoto(
       contentType,
       contentHash,
       sizeBytes: bytes.byteLength,
-      fidelity: 1200,
-      ...(over.parentId ? { parentId: over.parentId } : {}),
+      // Only an original has a fidelity.
+      ...(over.parentId ? { parentId: over.parentId } : { fidelity: 1200 }),
     }),
   );
   const metadata = {
@@ -266,27 +266,34 @@ const libraryOf = async (person: Session, base = "/api/photos") =>
   }>;
 
 const ALBUM = "Summer by the lake";
+const LAST_ALBUM = "Best of July";
 
-/** Photos, a caption, an album, a named person and a crop. Nothing is added twice. */
+/**
+ * Photos, a caption, an album, a named person and a crop. The second album comes
+ * last and marks a full library, so a run after a broken one starts afresh.
+ */
 async function fillLibraries(owner: Session, viewer: Session): Promise<void> {
-  if ((await libraryOf(owner)).length > 0) return;
+  const { albums } = await owner.ok(owner.app("GET", "/api/albums"));
+  if ((albums as { title: string }[]).some((a) => a.title === LAST_ALBUM)) return;
+  for (const person of [owner, viewer]) {
+    for (const { id } of await libraryOf(person)) {
+      await person.ok(person.data("DELETE", `/data/records/${id}`));
+    }
+  }
+  for (let i = 0; i < 3; i++) {
+    await addPhoto(viewer, 70 + i, `garden-${i + 1}.png`, {
+      capturedAt: `2026-07-1${i}T09:00:00.000Z`,
+    });
+  }
   const ids: string[] = [];
   for (let i = 0; i < 8; i++) {
-    const day = String(10 + i).padStart(2, "0");
     const { id } = await addPhoto(owner, 11 + i, `lake-${i + 1}.png`, {
-      capturedAt: `2026-07-${day}T1${i}:00:00`,
+      capturedAt: `2026-07-1${i}T1${i}:00:00.000Z`,
     });
     ids.push(id);
   }
   for (const [i, caption] of ["The first evening at the lake", "Rain all day"].entries()) {
     await owner.ok(owner.app("PUT", `/api/photos/captions/${ids[i]!}`, { caption }));
-  }
-  for (const [title, add] of [
-    [ALBUM, ids.slice(0, 5)],
-    ["Best of July", ids.slice(3, 6)],
-  ] as const) {
-    const { album } = await owner.ok(owner.app("POST", "/api/albums", { title }));
-    await owner.ok(owner.app("POST", `/api/albums/${album.id as string}/members`, { add }));
   }
   const crop = await addPhoto(owner, 40, "lake-crop.png", { parentId: ids[0]! });
   await owner.ok(
@@ -297,10 +304,12 @@ async function fillLibraries(owner: Session, viewer: Session): Promise<void> {
       ],
     }),
   );
-  for (let i = 0; i < 3; i++) {
-    await addPhoto(viewer, 70 + i, `garden-${i + 1}.png`, {
-      capturedAt: `2026-07-1${i}T09:00:00`,
-    });
+  for (const [title, add] of [
+    [ALBUM, ids.slice(0, 5)],
+    [LAST_ALBUM, ids.slice(3, 6)],
+  ] as const) {
+    const { album } = await owner.ok(owner.app("POST", "/api/albums", { title }));
+    await owner.ok(owner.app("POST", `/api/albums/${album.id as string}/members`, { add }));
   }
 }
 
@@ -331,11 +340,12 @@ async function steps(config: TestStackConfig, accounts: Record<Person, Account>)
   await step("fill both libraries", () => fillLibraries(owner, viewer));
   await endAll(owner);
   await endAll(viewer);
-  const ownersPhotos = await libraryOf(owner);
   const viewersPhotos = (await libraryOf(viewer)).map((r) => r.id);
-  const first = ownersPhotos.find((r) => r.original_filename === "lake-1.png")!;
   const crop = (await owner.ok(owner.data("GET", "/data/records?label=photos/crop&limit=10")))
     .records[0] as { id: string };
+  // The own list shows a crop as a photo, and a view opens originals alone.
+  const ownersPhotos = (await libraryOf(owner)).filter((r) => r.id !== crop.id);
+  const first = ownersPhotos.find((r) => r.original_filename === "lake-1.png")!;
 
   let view = "";
   await step("accept a link once", async () => {
