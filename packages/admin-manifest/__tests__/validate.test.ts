@@ -1451,3 +1451,181 @@ describe("the offline copy", () => {
     expect(result.errors.some((e) => e.includes('protocolMinVersion "1.2.0"'))).toBe(true);
   });
 });
+
+// APP-LIFE-605
+describe("the list for views of a library", () => {
+  const tables = [
+    {
+      name: "image_enriched",
+      columns: [
+        { name: "record_id", type: "text", primaryKey: true, notNull: true },
+        { name: "caption", type: "text" },
+        { name: "title", type: "text" },
+      ],
+    },
+    {
+      name: "albums",
+      columns: [
+        { name: "album_id", type: "text", primaryKey: true, notNull: true },
+        { name: "title", type: "text" },
+        { name: "deleted", type: "boolean", notNull: true },
+        { name: "created_at_ms", type: "bigint" },
+      ],
+    },
+    {
+      name: "pairs",
+      columns: [
+        { name: "left_id", type: "text", primaryKey: true, notNull: true },
+        { name: "right_id", type: "text", primaryKey: true, notNull: true },
+      ],
+    },
+  ];
+  const captions = {
+    name: "image_enriched",
+    columns: ["record_id", "caption"],
+    recordColumn: "record_id",
+  };
+  const albums = { name: "albums", columns: ["album_id", "title"], onlyWhere: { deleted: false } };
+  const list = {
+    consent: { library: "photos", extras: "captions and albums" },
+    labelKeys: ["album"],
+    tables: [captions, albums],
+  };
+  function withViews(libraryViews: unknown, over: Record<string, unknown> = {}, infra = {}) {
+    return minimal({
+      protocolMinVersion: "1.3.0",
+      targets: ["local", "cloud"],
+      infraRequirements: {
+        fileAccess: [{ types: ["image/jpeg"], access: "read", rationale: "Shows photos." }],
+        appSpecificSyncable: { tables },
+        labelKeys: [
+          { key: "album", description: "An album holds the photo." },
+          { key: "faces", description: "Who is on the photo." },
+        ],
+        libraryViews,
+        ...infra,
+      },
+      ...over,
+    });
+  }
+  const errorsOf = (raw: unknown) => {
+    const result = validateManifest(raw);
+    expect(result.valid).toBe(result.errors.length === 0);
+    return result.errors;
+  };
+
+  it("accepts Photos' list", () => {
+    expect(errorsOf(withViews(list))).toEqual([]);
+    expect(validateManifest(withViews(list)).manifest?.infraRequirements.libraryViews).toEqual(
+      list,
+    );
+  });
+
+  it("accepts an app that shows its records alone, and an app without the entry", () => {
+    expect(errorsOf(withViews({ consent: { library: "recipes" } }))).toEqual([]);
+    expect(errorsOf(withViews(undefined))).toEqual([]);
+  });
+
+  it("refuses a list that is not sound, naming the field", () => {
+    const table = (change: Record<string, unknown>) => ({
+      ...list,
+      tables: [{ ...captions, ...change }],
+    });
+    const rows: Array<[string, unknown, string]> = [
+      ["an undeclared table", table({ name: "secrets" }), '"secrets" is not a table'],
+      [
+        "an undeclared column",
+        table({ columns: ["record_id", "mood"] }),
+        'the table does not declare "mood"',
+      ],
+      ["an undeclared label key", { ...list, labelKeys: ["mood"] }, '"mood" is not in'],
+      [
+        "a column that is not the key",
+        table({ recordColumn: "caption" }),
+        '"caption" is not the table\'s only key',
+      ],
+      [
+        "one of two keys",
+        {
+          ...list,
+          tables: [{ name: "pairs", columns: ["left_id", "right_id"], recordColumn: "left_id" }],
+        },
+        '"left_id" is not the table\'s only key',
+      ],
+      ["a list without its key", table({ columns: ["caption"] }), 'add "record_id"'],
+      [
+        "a condition on an undeclared column",
+        table({ onlyWhere: { mood: "good" } }),
+        'onlyWhere: the table does not declare "mood"',
+      ],
+      [
+        "a condition of another type",
+        { ...list, tables: [{ ...albums, onlyWhere: { deleted: "no" } }] },
+        'onlyWhere: "no" is no value of "deleted"',
+      ],
+      ["a table twice", { ...list, tables: [captions, captions] }, 'duplicate table "image_enr'],
+      ["a key twice", { ...list, labelKeys: ["album", "album"] }, 'duplicate key "album"'],
+      ["a column twice", table({ columns: ["record_id", "record_id"] }), "duplicate column"],
+      ["no words for the tables", { ...list, consent: { library: "photos" } }, "consent.extras"],
+      [
+        "words for nothing",
+        { consent: { library: "photos", extras: "albums" } },
+        "consent.extras names more than the list opens",
+      ],
+      ["an unknown entry", { ...list, files: true }, 'unknown key "files"'],
+    ];
+    for (const [what, views, message] of rows) {
+      expect(errorsOf(withViews(views)).join("\n"), what).toContain(message);
+    }
+  });
+
+  it("refuses each column that the platform writes, also when the app declares it", () => {
+    for (const column of ["user_id", "updated_at", "deleted_at", "node_id", "_starkeep_x"]) {
+      const views = { ...list, tables: [{ ...captions, columns: ["record_id", column] }] };
+      expect(errorsOf(withViews(views)).join("\n"), column).toContain(
+        `only the platform writes "${column}"`,
+      );
+    }
+    const declared = [
+      { ...tables[0]!, columns: [...tables[0]!.columns, { name: "node_id", type: "text" }] },
+    ];
+    const views = { ...list, tables: [{ ...captions, columns: ["record_id", "node_id"] }] };
+    const raw = withViews(views, {}, { appSpecificSyncable: { tables: declared } });
+    expect(errorsOf(raw).join("\n")).toContain('only the platform writes "node_id"');
+  });
+
+  it("refuses an app that stays on the computer, or that an older platform would take", () => {
+    expect(errorsOf(withViews(list, { targets: ["local"] })).join("\n")).toContain(
+      'infraRequirements.libraryViews is declared but targets omits "cloud"',
+    );
+    expect(errorsOf(withViews(list, { protocolMinVersion: "1.2.0" })).join("\n")).toContain(
+      'infraRequirements.libraryViews needs protocolMinVersion "1.3.0"',
+    );
+  });
+
+  it("refuses an app that reads every file", () => {
+    const raw = withViews(list, { id: "starkeep-drive" }, { fileAccessAll: true });
+    expect(errorsOf(raw).join("\n")).toContain("cannot stand beside fileAccessAll");
+  });
+
+  it("refuses words that could mislead an operator, and takes ordinary ones", () => {
+    const words = (library: string) => errorsOf(withViews({ consent: { library } })).length;
+    for (const good of ["photos", "photos and videos", "Rezepte für Gäste", "maps, 3D", "x"]) {
+      expect(words(good), good).toBe(0);
+    }
+    for (const bad of [
+      "",
+      " photos",
+      "photos ",
+      "photos. Nobody sees anything else",
+      "photos\nTable albums: title",
+      "photos\u202e",
+      "ph\u043etos",
+      "photos\u200b",
+      "<b>photos</b>",
+      "a".repeat(41),
+    ]) {
+      expect(words(bad), JSON.stringify(bad)).toBeGreaterThan(0);
+    }
+  });
+});

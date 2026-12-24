@@ -17,6 +17,7 @@ export {
   appSpecificSyncableSchema,
   syncableTableSchema,
   syncableTableColumnSchema,
+  libraryViewsSchema,
   infraRequirementsSchema,
   permissionEntrySchema,
   localRunSchema,
@@ -39,6 +40,8 @@ export {
   type AppSpecificSyncable,
   type SyncableTable,
   type SyncableTableColumn,
+  type LibraryViews,
+  type LibraryViewTable,
   type InfraRequirements,
   type PermissionEntry,
 } from "./schema.js";

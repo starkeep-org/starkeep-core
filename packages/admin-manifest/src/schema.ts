@@ -543,6 +543,59 @@ export function publicSitePath(appId: string): string {
 
 export const offlineSchema = z.strictObject({ replica: z.boolean() });
 
+// --- Views of a library (STA-461) ------------------------------------------
+
+/**
+ * A few words of the author inside a sentence of the consent dialog. The words
+ * are untrusted, so they hold no line break, no end of a sentence and no letter
+ * that looks like another one. The dialog prints the exact list below them.
+ */
+const consentWordsSchema = z
+  .string()
+  .max(40)
+  .regex(/^[\p{Script=Latin}\p{Nd}](?:[\p{Script=Latin}\p{Nd} ,'-]*[\p{Script=Latin}\p{Nd}])?$/u, {
+    message:
+      "use Latin letters, digits, spaces, commas, apostrophes and hyphens, with a letter or a digit at both ends",
+  });
+
+/** A table that a view opens, by its name in `appSpecificSyncable`. */
+export const libraryViewTableSchema = z.strictObject({
+  name: z.string().regex(/^[a-z_][a-z0-9_]*$/),
+  /** The columns that an answer holds. They include the table's key. */
+  columns: z.array(z.string().regex(/^[a-z_][a-z0-9_]*$/)).min(1),
+  /**
+   * The table's only key, when it holds the ID of a common record. A request
+   * then names one record, and the row comes only while the view shows that
+   * record. Without it, a request lists the table.
+   */
+  recordColumn: z.string().min(1).optional(),
+  /** Only rows whose columns hold these values. */
+  onlyWhere: z
+    .record(z.union([z.boolean(), z.number().int(), z.string().regex(/^[A-Za-z0-9._-]{1,64}$/)]))
+    .optional(),
+});
+
+/**
+ * What one member of a cloud may show another one in this app: the records of
+ * the app's file types, and the label keys, tables and columns named here. A
+ * view only reads. Nothing outside this list opens, and a cloud operator
+ * approves the list at the install. `library-views.ts` checks it against the
+ * rest of the manifest.
+ */
+export const libraryViewsSchema = z.strictObject({
+  /** "People whom you let view your <library> also see <extras>." */
+  consent: z.strictObject({
+    library: consentWordsSchema,
+    /** Required with a label key or a table, and refused without. */
+    extras: consentWordsSchema.optional(),
+  }),
+  labelKeys: z.array(z.string().min(1)).default([]),
+  tables: z.array(libraryViewTableSchema).default([]),
+});
+
+export type LibraryViewTable = z.infer<typeof libraryViewTableSchema>;
+export type LibraryViews = z.infer<typeof libraryViewsSchema>;
+
 export const infraRequirementsSchema = z.strictObject({
   fileAccess: z.array(fileAccessSchema).default([]),
   // All-access over every type + the `other` catch-all. Only the
@@ -597,6 +650,12 @@ export const infraRequirementsSchema = z.strictObject({
    * enforces that. The consent dialog discloses the copy.
    */
   offline: offlineSchema.optional(),
+  /**
+   * A member may let another member of the cloud view the own library in this
+   * app. Without the entry, nobody can. See {@link libraryViewsSchema}. Cloud
+   * only.
+   */
+  libraryViews: libraryViewsSchema.optional(),
 });
 
 export const permissionEntrySchema = z.strictObject({
