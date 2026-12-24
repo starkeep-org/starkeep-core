@@ -8,8 +8,8 @@
  *
  * A Trash without a scheduled deletion date promises nothing: an item that might
  * be reclaimed tomorrow and one that will still be there next year look identical.
- * So the list carries `deletes_at` per item, computed from the item's own
- * `deleted_at` and the library's configured retention window — and when this node
+ * So the list carries `deletes_at` per item, computed from the item's last change
+ * and the library's configured retention window, as the reaper does — and when this node
  * cannot read the deployment's settings, `deletes_at` is null rather than a date
  * computed from a default the person may never have chosen.
  *
@@ -61,7 +61,7 @@ export async function GET(req: Request): Promise<Response> {
     const shown = through === null ? records : records.filter((r) => r.updated_at >= through);
     const trashed: TrashedRecord[] = shown.map((r) => ({
       ...r,
-      deletes_at: scheduledDeletion(r.deleted_at ?? null, policy),
+      deletes_at: scheduledDeletion(r.updated_at, policy),
     }));
     return Response.json({
       records: trashed,
@@ -91,9 +91,9 @@ export async function RESTORE(id: string) {
  * from the platform default under a library whose owner chose a year would be
  * stating a promise the library does not make.
  */
-function scheduledDeletion(deletedAt: string | null, policy: TrashPolicy): string | null {
-  if (!deletedAt || policy.retention_days === null) return null;
-  const at = Date.parse(deletedAt);
+function scheduledDeletion(changedAt: string, policy: TrashPolicy): string | null {
+  if (policy.retention_days === null) return null;
+  const at = Date.parse(changedAt);
   if (Number.isNaN(at)) return null;
   return new Date(at + policy.retention_days * MS_PER_DAY).toISOString();
 }

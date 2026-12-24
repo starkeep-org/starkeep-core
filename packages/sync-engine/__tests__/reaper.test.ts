@@ -92,6 +92,25 @@ describe("the retention window", () => {
     expect(report.retentionDays).toBe(30);
   });
 
+  it("[SYNC-615] counts the window from the row's last change", async () => {
+    // Another device changed the photo without having heard of the deletion.
+    // The deletion stood, and sync gave its row a new change time.
+    const record = await put();
+    await deleteDaysAgo(record, 40);
+    const wallTime = NOW - 10 * MS_PER_DAY;
+    const row = (await db.get(record.id as StarkeepId))!;
+    await db.put({ ...row, updatedAt: { wallTime, counter: 0, nodeId: "cloud" } });
+
+    expect(await reap(30)).toMatchObject({ reaped: [], keysConsidered: 0 });
+    expect(await storage.has(record.objectStorageKey)).toBe(true);
+    expect((await reap(9)).reaped).toHaveLength(1);
+
+    // The same holds when another record on the same bytes is past the window.
+    const twin = await put({ key: record.objectStorageKey, filename: "twin.jpg" });
+    await deleteDaysAgo(twin, 60);
+    expect((await reap(30)).refused).toMatchObject([{ reason: "within-window" }]);
+  });
+
   it("honours a window the settings file widened", async () => {
     const record = await put();
     await deleteDaysAgo(record, 100);
