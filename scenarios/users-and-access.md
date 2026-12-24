@@ -503,6 +503,7 @@ Scenario: [ACCESS-183] A member whose account a cloud operator enabled again sig
 Scenario: [ACCESS-022] A member whom a cloud operator signed out of all devices loses every sign-in and keeps the account
   # Intent: confirmed
   # Note: The sign-out is best effort for data already on a device, as ACCESS-017's note says. No single device's sign-in can be ended alone. The token half of this outcome is ACCESS-146.
+  # Note: After "Sign out all devices", the login page can still sign the same browser in without the password, for up to an hour by AWS's default.
   Given a member is signed in on a computer, in a cloud app, on a phone, and through an outside-client token
   And a cloud operator chose "Sign out all devices" for the member
   When the member keeps using each device, the cloud app, and the outside client
@@ -2506,6 +2507,7 @@ Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operat
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)"
   # Coverage: partial. Each test checks one step against a stand-in; no test waits out the hour in a deployed cloud.
   # Note: Data already in the browser's copy stays readable there, as ACCESS-017's note says for every device.
+  # Note: After "Sign out all devices", the login page can still sign the same browser in without the password, for up to an hour by AWS's default.
   Given a member uses an offline-ready app in a browser
   And a cloud operator chose "Disable" or "Sign out all devices" for the member
   When the member keeps using the app in the browser
