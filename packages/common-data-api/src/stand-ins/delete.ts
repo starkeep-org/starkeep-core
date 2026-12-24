@@ -80,6 +80,9 @@ export async function applyRecordDelete(
   // Children first: a peer applying rows in clock order then never holds a
   // live stand-in whose original is already gone.
   for (const record of [...plan.cascade, plan.record]) {
+    // The record may come from a device whose clock runs ahead of this one, and
+    // a deletion below its last change would lose against it in sync.
+    clock.receive(record.updatedAt);
     const hlc = clock.now();
     await db.delete(record.id as StarkeepId, hlc);
     // Tombstoned, not destroyed. The metadata row used to be the one thing a
@@ -216,6 +219,7 @@ export async function applyRecordRestore(
       if (record === plan.record) return [];
       continue;
     }
+    clock.receive(record.updatedAt);
     const hlc = clock.now();
     const live: DataRecord = {
       ...record,

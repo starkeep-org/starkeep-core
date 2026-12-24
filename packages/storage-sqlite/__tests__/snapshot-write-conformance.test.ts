@@ -167,6 +167,17 @@ describe.each(backends)("snapshot writes — $name", (backend) => {
     expect(await adapter.get(id)).toEqual(changed);
   });
 
+  it("changeLiveRecord gives a later time than a record from a device whose clock runs ahead", async () => {
+    const ahead = createHLCClock({
+      nodeId: "phone",
+      wallClockFunction: () => Date.now() + 3_600_000,
+    });
+    const read = { ...record(), updatedAt: ahead.now() };
+    await adapter.put(read);
+    const changed = await changeLiveRecord(adapter, read, clock, () => ({ fidelity: 4000 }));
+    expect(compareHLC(changed!.updatedAt, read.updatedAt)).toBeGreaterThan(0);
+  });
+
   it("changeLiveRecord leaves a record deleted since the caller's read, and answers null", async () => {
     const read = record();
     await adapter.put(read);
