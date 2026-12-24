@@ -15,6 +15,7 @@ import {
   accessLead,
   dependencyConsent,
   jobsConsent,
+  libraryViewsConsent,
   offlineConsent,
   publicSharingConsent,
   publicSiteConsent,
@@ -76,6 +77,14 @@ const offlineReady: LocalAppEntry["manifest"]["infraRequirements"] = {
   offline: { replica: true },
 };
 const skip: DependencyPlan = { kind: "skip", reason: "none" };
+const libraryViews = {
+  consent: { library: "photos", extras: "captions and albums" },
+  labelKeys: ["album"],
+  tables: [
+    { name: "albums", columns: ["album_id", "title"], onlyWhere: { deleted: false } },
+    { name: "image_enriched", columns: ["record_id", "caption"], recordColumn: "record_id" },
+  ],
+};
 
 describe("the consent dialog and the terminal install say the same words", () => {
   // APP-LIFE-297
@@ -110,6 +119,7 @@ describe("the consent dialog and the terminal install say the same words", () =>
       },
       { kind: "skip", reason: "none" },
     ],
+    ["views of a library", { libraryViews }, { kind: "skip", reason: "none" }],
     ["a public website", { publicSite: { bundleDir: "site" } }, { kind: "skip", reason: "none" }],
     [
       "a public website with its sandbox off",
@@ -133,6 +143,7 @@ describe("the consent dialog and the terminal install say the same words", () =>
     const links = publicSharingConsent(app.manifest);
     if (links) expect(text).toContain(links);
     for (const line of jobsConsent(app.manifest)) expect(text).toContain(line);
+    for (const line of libraryViewsConsent(app.manifest)) expect(text).toContain(line);
     const site = publicSiteConsent(app.manifest);
     if (site) expect(text).toContain(site);
     const dependencies = dependencyConsent(plan);
@@ -142,6 +153,14 @@ describe("the consent dialog and the terminal install say the same words", () =>
 
 // APP-LIFE-019, SITES-023
 describe("the local install's dialog", () => {
+  it("shows no views of a library", async () => {
+    const app = entry({ libraryViews });
+    const text = await dialogText(app, skip, { surface: "local" });
+    expect(text).toContain(accessLead(app.manifest));
+    expect(text).not.toContain("Library views");
+    expect(text).not.toContain("captions and albums");
+  });
+
   it("shows no public website, background jobs or offline copy", async () => {
     const app = entry({
       ...offlineReady,

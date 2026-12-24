@@ -12,10 +12,12 @@ export {
   publicSharingConsent,
   publicSiteConsent,
   jobsConsent,
+  libraryViewsConsent,
   offlineConsent,
   SHARED_ADDRESS_MOVE_CONSENT,
   type ConsentAddress,
 } from "@starkeep/admin-installer/consent-text";
+import type { ConsentLibraryViews } from "@starkeep/admin-installer/consent-text";
 
 /** Starkeep Drive, whose public links follow their own rules. */
 export const DRIVE_APP_ID = "starkeep-drive";
@@ -112,6 +114,8 @@ export interface ManifestSummary {
     publicSite?: { bundleDir: string; sandbox?: boolean };
     /** The app keeps an offline copy of each member's data in the browser. */
     offline?: { replica: boolean };
+    /** What a member may let another member view in the app. */
+    libraryViews?: ConsentLibraryViews;
   };
   /** The mobile builds the app ships; see the manifest's `mobile` field. */
   mobile?: {
