@@ -2038,11 +2038,12 @@ than a silent `exclude`, because a caller that asked for tombstones and received
 the live library would see a library with nothing deleted.
 
 A tombstone is an ordinary record whose `deleted_at` carries the moment of
-deletion and whose `updated_at` carries the same clock reading, so
-`updated_after` works over it like any other row.
+deletion and whose `updated_at` carries the same clock reading, or a later one
+after the deletion stood against another device's change, so `updated_after`
+works over it like any other row.
 
-**The retention window.** Deleted records are reaped after the library's
-retention window: the record row stays, and its files, its metadata row and its
+**The retention window.** A deleted record is reaped once the library's
+retention window has passed since its `updated_at`: the record row stays, and its files, its metadata row and its
 labels are removed. An app that asks **at least once per that window** hears of
 each deletion while a restore is still exact.
 

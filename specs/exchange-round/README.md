@@ -171,7 +171,7 @@ Liveness is not checked. `witness-converged` shows that convergence is reachable
 - Outbound repair floors, digests, the uploader and the responder's bytes watermark. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`; `refusedAuthors`. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots).
-- Deletion. A tombstone is just another LWW version here. The rule that a deletion stands against a change that had not heard of it, and the new change time that such a merge gives, live in `sync-engine/src/merge-record.ts`; seeded histories in `deletion-wins.test.ts` check that every side agrees and that nothing is sent afterwards.
+- Deletion. A tombstone is just another LWW version here. The rule that the user's last deletion, addition or restore wins, and the new change time that such a merge gives, live in `sync-engine/src/merge-record.ts`; `deletion-model.test.ts` runs every history of up to four steps on one record, and checks that every side ends in the last action and that nothing is sent afterwards.
 - Hard deletes of cloud rows.
 
 The cloud's scan and coverage read are one atomic step. In the code they are separate statements, so the real system has more interleavings than the model, not fewer.

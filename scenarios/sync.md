@@ -471,7 +471,7 @@ Common records change in place only through deletions and restores, which [commo
 
 ### A deleted photo and a change that had not heard of the deletion
 
-A deletion stands against every change of a device that had not heard of the deletion. Only a restore, or adding the photo again after the deletion, brings the photo back. [common-data.md](common-data.md) owns what a deletion and a restore take along (SHARED-116).
+The member's last action decides whether a photo is in the library or in the Trash. Only a restore, or adding the photo again after the deletion, brings a deleted photo back. A change that an app makes on its own counts as no action of the member. [common-data.md](common-data.md) owns what a deletion and a restore take along (SHARED-116).
 
 ```gherkin
 @local @cloud
@@ -609,6 +609,91 @@ Scenario: [SYNC-559] A member who adds a deleted photo again on a computer that 
   And the member added the same file again on the desktop, which still lists the photo
   When the desktop's network returns and both computers sync
   Then the photo is in the Trash on the laptop, on the desktop and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-610] A member who deletes and restores a photo on several devices finds the last action everywhere
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-model.test.ts › "every history of one photo ends in the member's last action > [SYNC-610] on rows of this version"
+  # Coverage: partial. The tests run the sync engine over in-memory databases. No test runs the scenario against a real local data server or Aurora DSQL.
+  Given a member's laptop, desktop and cloud run the current version and hold a photo
+  And the member deleted, restored and added the photo on several of them, while some had no network
+  When every network returns and both computers sync
+  Then the member's last action decides whether the photo is in the library or in the Trash, on the laptop, on the desktop and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-611] A member who restores a photo offline can still open it after a sync more than 30 days after a deletion that the computer had not heard of
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "actions on two computers that had not heard of each other > [SYNC-611] keeps a restore, and the file, that syncs after the window of an unheard deletion"
+  # Coverage: partial. The tests run the sync engine over in-memory databases. No test runs the scenario against a real local data server or Aurora DSQL.
+  # Note: The restore came after the deletion, so the photo lives. The cloud removes the files of a deleted photo after the window, and the computer sends its file again.
+  Given a member's laptop, desktop and cloud hold a photo in the Trash, and the desktop has no network
+  And the member restored the photo on the laptop, synced, and deleted it again on the laptop, which synced
+  And the member then restored the photo on the desktop
+  And more than 30 days passed, and the cloud removed the photo's file
+  When the desktop's network returns and both computers sync
+  Then the laptop, the desktop and the cloud list the photo
+  And the photo opens on the desktop and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-612] A member who adds a photo again finds it in the library after two deletions of devices that had not heard of the addition sync
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "actions on two computers that had not heard of each other > [SYNC-612] keeps a photo added again before two unheard deletions sync"
+  # Coverage: partial. The tests run the sync engine over in-memory databases. No test runs the scenario against a real local data server or Aurora DSQL.
+  Given a member's laptop, desktop and cloud hold a photo
+  And the member deleted the photo on the desktop and then on the laptop, while both had no network
+  And the member then added the same file again on the laptop
+  And Photos in the cloud then recorded the photo's width and height
+  When both networks return, and the laptop syncs before the desktop
+  Then the laptop, the desktop and the cloud list the photo
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-613] A member whose last action deleted a photo finds it in the Trash although the deleting computer missed an earlier deletion and its restore
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "actions on two computers that had not heard of each other > [SYNC-613] keeps a deletion whose device missed an earlier deletion and its restore"
+  # Coverage: partial. The tests run the sync engine over in-memory databases. No test runs the scenario against a real local data server or Aurora DSQL.
+  Given a member's laptop, desktop and cloud hold a photo, and the desktop has no network
+  And the member deleted the photo on the laptop and restored it there
+  And the member then deleted the photo on the desktop
+  And Photos on the laptop then recorded the photo's width and height
+  When the desktop's network returns and both computers sync
+  Then the photo is in the Trash on the laptop, on the desktop and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-614] A member who restored a photo before an update keeps it after a computer that still holds the deletion updates later
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/deletion-model.test.ts › "every history of one photo ends in the member's last action > [SYNC-614] on rows that older code wrote before every side was updated"
+  # Test: packages/sync-engine/__tests__/deletion-wins.test.ts › "actions on two computers that had not heard of each other > [SYNC-614] keeps a restore of an older version when a device that holds the deletion updates later"
+  # Coverage: partial. The tests run the sync engine over in-memory databases. No test runs the scenario against a real local data server or Aurora DSQL.
+  Given a member's laptop, desktop and cloud ran an earlier version and held a photo in the Trash
+  And the desktop lost its network, and the member then restored the photo on the laptop, which synced
+  And the member updated the cloud and the laptop, and later the desktop
+  When the desktop's network returns and both computers sync
+  Then the laptop, the desktop and the cloud list the photo
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-615] A member finds a deleted photo in the Trash for 30 days after its last change, and Drive shows that date
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/reaper.test.ts › "the retention window > [SYNC-615] counts the window from the row's last change"
+  # Test: apps/drive/__tests__/trash-route.test.ts › "the scheduled deletion date > [SYNC-615] counts from the row's last change when that came after the deletion"
+  # Coverage: partial. The tests cover the removal and Drive's date apart. No test runs a deletion, a sync and the removal together.
+  Given the Trash of a member's library keeps deleted items for 30 days
+  And the member deleted a photo on a laptop that had no network for 20 days, and Photos in the cloud recorded the photo's width and height meanwhile
+  And the laptop then synced, and the deletion stood
+  When the member opens the Trash in Drive
+  Then Drive shows the day of the deletion, and a final removal 30 days after that sync
+  And the photo's file stays until that day
 ```
 
 ### An app's own rows
