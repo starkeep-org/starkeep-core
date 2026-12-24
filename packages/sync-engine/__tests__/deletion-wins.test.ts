@@ -32,13 +32,16 @@ afterEach(() => vi.restoreAllMocks());
 interface Device {
   readonly side: Side;
   /** One round; answers how many records it sent. */
-  readonly round: (limit?: number) => Promise<number>;
+  readonly round: () => Promise<number>;
 }
 type Version = "new" | "old";
 
 async function library(
   devices: readonly Version[] = ["new", "new"],
-  options: { cloud?: Version } & Pick<InProcessTransportOptions, "keepLiveOnTombstone"> = {},
+  options: { cloud?: Version; maxItems?: number } & Pick<
+    InProcessTransportOptions,
+    "keepLiveOnTombstone"
+  > = {},
 ) {
   const wallClock = () => (time += 1_000);
   const cloud = await buildSide({ role: "cloud", nodeId: "cloud", wallClock, appId: "photos" });
@@ -75,12 +78,13 @@ async function library(
       },
       clock: side.clock,
       syncState: createMemorySyncStateStore(),
+      ...(options.maxItems ? { maxItems: options.maxItems } : {}),
     });
     built.push({
       side,
-      round: async (limit) => {
+      round: async () => {
         sent = 0;
-        await engine.exchange(limit === undefined ? undefined : { maxItems: limit });
+        await engine.exchange();
         return sent;
       },
     });
@@ -284,7 +288,7 @@ describe("a deletion and a change that had not heard of it", () => {
   });
 
   it("[SYNC-557] stands when the newer row arrives before the deletion leaves the device", async () => {
-    const { cloud, devices } = await library(["new"]);
+    const { cloud, devices } = await library(["new"], { maxItems: 2 });
     const [laptop] = devices as [Device];
     const { id } = await add(laptop.side);
     await sync(laptop);
@@ -292,7 +296,9 @@ describe("a deletion and a change that had not heard of it", () => {
     for (let i = 0; i < 6; i += 1) await addAnother(laptop.side);
     await remove(laptop.side, id);
     await automaticWrite(cloud, id);
-    for (let i = 0; i < 6; i += 1) await laptop.round(2);
+    // The first round takes the newer row in and leaves the deletion waiting.
+    await laptop.round();
+    expect((await cloud.db.get(id))!.deletedAt).toBeNull();
     await sync(laptop);
 
     expect(await states(id, cloud, devices)).toEqual(everywhere("deleted", 2));
@@ -508,8 +514,8 @@ describe("the cost of an exchange", () => {
     });
     // First as records the receiver lacks, then as changes to records it holds.
     for (const total of [1_000, 2_000]) {
-      await laptop.round(1_000);
-      await desktop.round(1_000);
+      await laptop.round();
+      await desktop.round();
       for (const count of counts) expect(count).toEqual({ get: total, putSnapshot: total });
       for (const id of ids) await automaticWrite(laptop.side, id);
     }
