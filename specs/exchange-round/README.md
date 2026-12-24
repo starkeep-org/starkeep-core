@@ -45,6 +45,8 @@ A batch shares one HLC: `sdk.setLabels` takes a single `clock.now()` for the who
 
 The responder decides LWW in JavaScript, with a `get` and then a `put` (or `getLabel` and `putLabel`), and on both DSQL and SQLite the write is an unconditional upsert. Two rounds writing the same key can interleave: round A reads the row, round B writes a newer version and raises its author's coverage, and round A then overwrites it with the older version. B's author never re-ships its version, because the cloud's coverage already claims it, so B and the cloud disagree about that record from then on (`models/finding-lww-race.cfg`, `CloudNoLoss`, depth 12). Two devices editing the same record offline and syncing together is enough. The requester's inbound loop has the same shape, with a local edit in place of the second round.
 
+Fix A moved the comparison into the write. For a common record, the write now also names the change time that its read found (`putSnapshot` with `replaces`), because a merge of a deletion can store a row that is newer than both copies. A write that finds another row stores nothing, and the merge runs again on the row that landed.
+
 ### 4. The requester can claim a row it failed to apply
 
 The requester's inbound loop carries on past a row that will not apply, and held the author's watermark at the row before it: `ownSafeAdvance` took `items[stop - 1]`, where `stop` is the first failed row. When the row before it shares its HLC, the watermark claims the failed row, and since the cloud ships only above that watermark, the row is never offered again (`models/finding-device-batch.cfg`, `DeviceNoGap`, depth 16).
@@ -169,7 +171,7 @@ Liveness is not checked. `witness-converged` shows that convergence is reachable
 - Outbound repair floors, digests, the uploader and the responder's bytes watermark. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`; `refusedAuthors`. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots).
-- Deletion. A tombstone is just another LWW version here.
+- Deletion. A tombstone is just another LWW version here. The rule that a deletion stands against a change that had not heard of it, and the new change time that such a merge gives, live in `sync-engine/src/merge-record.ts`; seeded histories in `deletion-wins.test.ts` check that every side agrees and that nothing is sent afterwards.
 - Hard deletes of cloud rows.
 
 The cloud's scan and coverage read are one atomic step. In the code they are separate statements, so the real system has more interleavings than the model, not fewer.
