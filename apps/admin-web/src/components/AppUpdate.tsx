@@ -533,7 +533,9 @@ function UpdateDialog({
       title={`Update ${name}?`}
       showAccess={accessChanged}
       cloudLines={cloudChecked}
-      {...(behind.cloud.kind === "behind" ? { address: behind.cloud.address } : {})}
+      {...(behind.cloud.kind === "behind"
+        ? { address: behind.cloud.address, deployed: behind.cloud.deployed }
+        : {})}
       approveLabel={
         origin === "start" ? (nothingChecked ? `Start ${name}` : "Update & Start") : "Update"
       }

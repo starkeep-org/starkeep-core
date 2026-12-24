@@ -151,6 +151,32 @@ describe("the consent dialog and the terminal install say the same words", () =>
   });
 });
 
+// ACCESS-607
+describe("the dialog of a cloud update that adds to the views of a library", () => {
+  const line =
+    "People who already view another person's photos in Notes will also see what this version adds.";
+  const before = entry({ libraryViews: { ...libraryViews, labelKeys: [] } }).manifest;
+
+  it.each([
+    ["the addition", before, true],
+    ["nothing without an addition", entry({ libraryViews }).manifest, false],
+    ["nothing on a first install", null, false],
+  ] as const)("tells the operator %s", async (_case, deployed, says) => {
+    const app = entry({ libraryViews });
+    render(
+      <ConsentDialog
+        entry={app}
+        surface="web"
+        deployed={deployed}
+        onApprove={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Library views")).toBeTruthy();
+    expect(screen.queryByText(line) !== null).toBe(says);
+  });
+});
+
 // APP-LIFE-019, SITES-023
 describe("the local install's dialog", () => {
   it("shows no views of a library", async () => {

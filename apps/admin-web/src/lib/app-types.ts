@@ -16,6 +16,7 @@ export {
   offlineConsent,
   SHARED_ADDRESS_MOVE_CONSENT,
   type ConsentAddress,
+  type DeployedManifest,
 } from "@starkeep/admin-installer/consent-text";
 import type { ConsentLibraryViews } from "@starkeep/admin-installer/consent-text";
 

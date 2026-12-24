@@ -48,8 +48,7 @@ export async function createCloudSchema(pg: PGlite): Promise<void> {
       code_hash text,
       code_expires_at_ms bigint,
       created_at_ms bigint NOT NULL,
-      accepted_at_ms bigint,
-      opens text NOT NULL
+      accepted_at_ms bigint
     );
   `);
 }

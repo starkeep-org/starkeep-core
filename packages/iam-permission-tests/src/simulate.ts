@@ -42,6 +42,7 @@ async function runOne(
   action: string,
   resourceArn: string,
   perCallContextVariables?: Record<string, string | string[]>,
+  sessionPolicy?: unknown,
 ): Promise<{ verdict: Verdict; errorMessage?: string }> {
   const contextVariables = perCallContextVariables
     ? { ...ctx.contextVariables, ...perCallContextVariables }
@@ -54,6 +55,7 @@ async function runOne(
         resource: { resource: resourceArn, accountId },
         contextVariables,
       },
+      ...(sessionPolicy === undefined ? {} : { sessionPolicy }),
       identityPolicies: ctx.identityPolicies as Array<{ name: string; policy: any }>,
       serviceControlPolicies: [],
       resourceControlPolicies: [],
@@ -72,7 +74,8 @@ async function runOne(
 
 /**
  * One call against a context as built, or as a test has adjusted it — a
- * session with a context variable removed, for instance.
+ * session with a context variable removed, for instance, or one that the broker
+ * opens with a session policy.
  */
 export function simulateOne(
   ctx: ReturnType<typeof buildContext>,
@@ -80,8 +83,9 @@ export function simulateOne(
   action: string,
   resourceArn: string,
   contextVariables?: Record<string, string | string[]>,
+  sessionPolicy?: unknown,
 ): Promise<{ verdict: Verdict; errorMessage?: string }> {
-  return runOne(ctx, accountId, action, resourceArn, contextVariables);
+  return runOne(ctx, accountId, action, resourceArn, contextVariables, sessionPolicy);
 }
 
 export async function simulateCalls(

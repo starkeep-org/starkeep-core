@@ -12,6 +12,7 @@ import {
   cloudOnlyPermissions,
   cloudWebLinks,
   consentDiffers,
+  type DeployedManifest,
   hasPages,
   SHARED_ADDRESS_MOVE_CONSENT,
   surfacesOf,
@@ -78,6 +79,8 @@ export function CloudAppsSection({
     installedAddress: "own" | "shared";
     /** Whether a local install approved the file access (APP-LIFE-311). */
     approvedLocally: boolean;
+    /** What the cloud runs now, for the words about existing viewers. */
+    deployed: DeployedManifest;
   } | null>(null);
   // A move to the shared address waiting on the operator's answer: the
   // shared address exposes an offline-ready app's browser copies to other
@@ -266,6 +269,7 @@ export function CloudAppsSection({
                     installed,
                     installedAddress: row?.ownAddress ? "own" : "shared",
                     approvedLocally,
+                    deployed: registryRows === null ? "unknown" : deployed,
                   });
                 };
 
@@ -412,6 +416,7 @@ export function CloudAppsSection({
           title={pendingConsent.title}
           address={consentAddress}
           approvedLocally={pendingConsent.approvedLocally}
+          deployed={pendingConsent.deployed}
           onApprove={() => {
             const { run } = pendingConsent;
             setPendingConsent(null);

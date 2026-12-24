@@ -79,6 +79,7 @@ const CHANGED: LocalAppEntry = {
 
 let running = false;
 let cloudBehind = true;
+let cloudManifest: ManifestSummary = approved;
 let cloudCodeBehind = false;
 let cloudMobileOnly = false;
 /** The cloud holds both the web app and the mobile app. */
@@ -93,6 +94,7 @@ beforeEach(() => {
   state.signedIn = true;
   running = false;
   cloudBehind = true;
+  cloudManifest = approved;
   cloudCodeBehind = false;
   cloudMobileOnly = false;
   cloudBoth = false;
@@ -111,7 +113,7 @@ beforeEach(() => {
               version: "1.0.0",
               webApp: cloudBoth || !cloudMobileOnly,
               mobileApp: cloudBoth || cloudMobileOnly,
-              manifest: approved,
+              manifest: cloudManifest,
               behind: cloudBehind,
               codeBehind: cloudCodeBehind,
             },
@@ -205,6 +207,24 @@ describe("Start when both installs are behind", () => {
     });
     // The dialog showed the folder's manifest, and the route deploys only that one.
     expect(state.cloudBodies[0]).toMatchObject({ surfaces: ["web"], approvedManifest: folder });
+  });
+
+  it("says that existing viewers of a library see what the cloud's update adds (ACCESS-607)", async () => {
+    const views = (labelKeys: string[]): ManifestSummary => ({
+      ...approved,
+      infraRequirements: {
+        ...approved.infraRequirements,
+        libraryViews: { consent: { library: "scores" }, labelKeys },
+      },
+    });
+    cloudManifest = views([]);
+    await show({ ...CHANGED, folderManifest: views(["team"]) });
+    const { user, dialog } = await start();
+    const line = /^People who already view another person's scores in Dice will also see/;
+    expect(within(dialog).getByText(line)).toBeTruthy();
+    await user.click(checkbox(dialog, "in the cloud"));
+    expect(within(dialog).queryByText(line)).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   });
 
   it("warns, and skips the cloud, when the operator unchecks it", async () => {

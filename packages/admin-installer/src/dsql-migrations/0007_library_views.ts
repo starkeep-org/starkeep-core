@@ -3,7 +3,7 @@ import { defineMigration } from "@starkeep/storage-adapter";
 /**
  * Who may view whose library in which app (STA-461). A row starts as an
  * invitation with the hash of its code and becomes a view when somebody
- * accepts it. `opens` keeps, as JSON, what the app offered at the invitation.
+ * accepts it. What a view opens stands in the app's manifest alone.
  *
  * The cloud data server reads and writes the rows as Drive. The installer, which
  * the operator's screens and commands use, sees and ends views and can open
@@ -25,8 +25,7 @@ export default defineMigration({
         code_hash text,
         code_expires_at_ms bigint,
         created_at_ms bigint NOT NULL,
-        accepted_at_ms bigint,
-        opens text NOT NULL
+        accepted_at_ms bigint
       )`,
     },
     {

@@ -11,10 +11,9 @@
  *   not name gets no answer, so a new route stays shut for a view.
  * - {@link readViewRows} reads the rows of the app that the view opens.
  *
- * What a view opens is the overlap of two lists: the one that the owner agreed
- * to with the invitation, and the one of the app's present manifest. An update
- * of the app therefore closes at once what it takes off its list, and never
- * shows an existing viewer more (F291).
+ * A view opens what the app's present manifest offers. The cloud operator
+ * approves that list with each update of the app, so an update changes what
+ * existing viewers see, in both directions (F291).
  */
 import { ApiError, type ChangesPlan } from "@starkeep/common-data-api";
 import {
@@ -118,8 +117,7 @@ function parsed(text: unknown): unknown {
 
 /**
  * What the app's stored manifest offers, or null when the app has no views. The
- * installer stored the manifest after the cloud operator approved it. A new
- * invitation keeps this answer, as JSON, in the column `opens`.
+ * installer stored the manifest after the cloud operator approved it.
  */
 export function offerOfManifest(manifest: unknown): ViewOffer | null {
   const raw = parsed(manifest);
@@ -131,38 +129,6 @@ export function offerOfManifest(manifest: unknown): ViewOffer | null {
   const types = grants.flatMap((g) => (isObject(g) && Array.isArray(g.types) ? g.types : []));
   if (!types.every((t): t is string => typeof t === "string")) return null;
   return offerFrom([...new Set(types.map((t) => typeCategory(t)))], requirements.libraryViews);
-}
-
-/** The list that an invitation kept, from the column `opens`. */
-function offerOfInvitation(opens: unknown): ViewOffer | null {
-  const raw = parsed(opens);
-  return isObject(raw) ? offerFrom(raw.categories, raw) : null;
-}
-
-/** What both lists open. */
-export function overlapOf(agreed: ViewOffer, present: ViewOffer): ViewOffer {
-  const both = (a: readonly string[], b: readonly string[]) => a.filter((v) => b.includes(v));
-  return {
-    categories: both(agreed.categories, present.categories),
-    labelKeys: both(agreed.labelKeys, present.labelKeys),
-    tables: agreed.tables.flatMap((a) => {
-      const p = present.tables.find((t) => t.name === a.name);
-      const table = p && overlapOfTables(a, p);
-      return table ? [table] : [];
-    }),
-  };
-}
-
-function overlapOfTables(agreed: ViewTable, present: ViewTable): ViewTable | null {
-  const columns = agreed.columns.filter((c) => present.columns.includes(c));
-  if (columns.length === 0) return null;
-  // A list that asks for one record is the narrower one, so it wins.
-  const recordColumn = agreed.recordColumn ?? present.recordColumn;
-  if (present.recordColumn !== null && present.recordColumn !== recordColumn) return null;
-  // Both conditions hold. No row meets two values of one column.
-  const onlyWhere = { ...agreed.onlyWhere, ...present.onlyWhere };
-  if (Object.entries(agreed.onlyWhere).some(([c, v]) => onlyWhere[c] !== v)) return null;
-  return { name: agreed.name, columns, recordColumn, onlyWhere };
 }
 
 // --- Who may use a view -------------------------------------------------------
@@ -268,7 +234,7 @@ async function loadView(
   const { sql, parameters } = compiler
     .selectFrom(`${TABLE} as v`)
     .innerJoin(`${CLOUD_TABLES.appRegistry} as r`, "r.app_id", "v.app_id")
-    .select(["v.id", "v.owner_user_id", "v.viewer_user_id", "v.app_id", "v.opens", "r.manifest"])
+    .select(["v.id", "v.owner_user_id", "v.viewer_user_id", "v.app_id", "r.manifest"])
     .where("v.id", "=", asked.viewId)
     .where("v.viewer_user_id", "=", asked.viewerId)
     .where("v.app_id", "=", asked.appId)
@@ -276,9 +242,8 @@ async function loadView(
   const { rows } = await withOccRetry("library-views", () => client.query(sql, [...parameters]));
   const row = rows[0];
   if (!row) return null;
-  const agreed = offerOfInvitation(row.opens);
-  const present = offerOfManifest(row.manifest);
-  if (!agreed || !present) return null;
+  const opens = offerOfManifest(row.manifest);
+  if (!opens) return null;
   // `String(null)` would be a name, so a missing person stays the empty one,
   // which admits nobody.
   const text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -287,7 +252,7 @@ async function loadView(
     ownerId: text(row.owner_user_id),
     viewerId: text(row.viewer_user_id),
     appId: text(row.app_id),
-    opens: overlapOf(agreed, present),
+    opens,
   };
 }
 

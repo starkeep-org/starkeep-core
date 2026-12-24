@@ -447,7 +447,11 @@ async function askConsents(
       next.manifest,
       install,
       cloud
-        ? { target: "cloud", address: target.cloud?.ownAddress ? "own" : "shared" }
+        ? {
+            target: "cloud",
+            address: target.cloud?.ownAddress ? "own" : "shared",
+            deployed: target.cloud?.manifest ?? null,
+          }
         : { target: "local" },
     );
     if (!io.json) {
