@@ -5,8 +5,13 @@
  */
 import { compareHLC, type DataRecord } from "@starkeep/protocol-primitives";
 import type { DatabaseAdapter } from "@starkeep/storage-adapter";
-import type { SyncExchangeRequest, SyncExchangeResponse, SyncTransport } from "../../src/types.js";
-import type { Side, Watermarks } from "./types.js";
+import type {
+  SyncExchangeRequest,
+  SyncExchangeResponse,
+  SyncTransport,
+  Watermarks,
+} from "../../src/types.js";
+import type { Side } from "./types.js";
 
 async function applyNewest(side: Side, records: readonly DataRecord[]): Promise<void> {
   for (const record of records) {
