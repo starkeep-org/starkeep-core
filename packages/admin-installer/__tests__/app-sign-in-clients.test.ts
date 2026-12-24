@@ -146,7 +146,11 @@ describe("findOrCreateAppSignInClients", () => {
 describe("the lifetime of a browser's sign-in after its refresh token is revoked", () => {
   const MINUTES = { seconds: 1 / 60, minutes: 1, hours: 60, days: 24 * 60 } as const;
 
-  /** Cognito's own defaults: one hour for a client that names no lifetime, and hours for a missing unit. */
+  /**
+   * Cognito's own defaults: one hour for a client that names no lifetime, and
+   * hours for a missing unit. `UserPoolClientType` in the models of
+   * `@aws-sdk/client-cognito-identity-provider` documents both.
+   */
   function idTokenMinutes(client: UserPoolClientType): number {
     if (client.IdTokenValidity === undefined) return 60;
     return client.IdTokenValidity * MINUTES[client.TokenValidityUnits?.IdToken ?? "hours"];
