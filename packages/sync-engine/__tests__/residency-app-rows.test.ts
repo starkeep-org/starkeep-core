@@ -182,8 +182,8 @@ describe("the candidate built from an app-syncable file row", () => {
     expect(hooks.asked[0]!.parentId).toBeNull();
   });
 
-  // The row's own `id` rather than the key, so the pin and open-time lookups —
-  // both of which are keyed by record id — find this blob later.
+  // The row's own `id` rather than the key, so the resident-set index names the
+  // row that the blob belongs to.
   it("takes the record id from the row rather than from the key", async () => {
     const { local, cloud } = await twoSides();
     const seeded = await seedAppFile(cloud, { id: "note-attachment-1" });

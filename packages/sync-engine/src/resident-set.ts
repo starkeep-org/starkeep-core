@@ -13,9 +13,10 @@
  *     round completed, so no round will offer it again. `residencyOf` needs to
  *     say `evicted` rather than `staged` for it, and only a record of the
  *     departure can tell the two apart.
- *   - **What does this node want and lack?** A raised ceiling or a new pin
- *     makes a file wanted long after the round that declined it. The catalogue
- *     scan writes those files down here and the acquisition pass fetches them.
+ *   - **What does this node want and lack?** A raised ceiling, or "Keep
+ *     originals here", makes a file wanted long after the round that declined
+ *     it. The catalogue scan writes those files down here and the acquisition
+ *     pass fetches them.
  *   - **How many bytes of each kind does this node hold?** The storage reports
  *     ask it over the whole library, which probing would answer one file at a
  *     time.
