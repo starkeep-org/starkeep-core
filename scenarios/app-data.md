@@ -1,6 +1,6 @@
 # App data
 
-This file specifies an app's own data on Starkeep: the tables an app declares, the rows it writes and queries, its private files, analysis reads over a snapshot of its rows, its background jobs, and the credential vault that keeps third-party secrets for those jobs. An app developer writes and reads rows, files, jobs, and secrets through the data servers' app-facing routes and the app client. A member turns a job on at the platform's consent page and manages it on the connections page. A cloud operator's AWS access meets the vault only to delete secrets. The examples use an app called "planner" that declares a `projects` table and a `tasks` table with a `project_id` column.
+This file specifies an app's own data on Starkeep: the tables an app declares, the rows it writes and queries, the entries that all users of an app keep together, its private files, analysis reads over a snapshot of its rows, its background jobs, and the credential vault that keeps third-party secrets for those jobs. An app developer writes and reads rows, files, jobs, and secrets through the data servers' app-facing routes and the app client. A member turns a job on at the platform's consent page and manages it on the connections page. A cloud operator's AWS access meets the vault only to delete secrets. The examples use an app called "planner" that declares a `projects` table and a `tasks` table with a `project_id` column.
 
 Related files:
 
@@ -14,7 +14,7 @@ Related files:
 
 ## Tables and rows
 
-An app declares its tables under `infraRequirements.appSpecificSyncable` in its manifest. The manifest rules belong to [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-176). Each table holds the app's rows for each member, apart from every other app.
+An app declares its tables under `infraRequirements.appSpecificSyncable` in its manifest. The manifest rules belong to [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-176). Each table holds the app's rows for each member, apart from every other app. Section "App shared data" specifies the tables that all users of an app read and write together.
 
 ### Declared tables
 
@@ -914,6 +914,157 @@ Scenario: [APP-DATA-068] A join never pairs one member's rows with another membe
   Given an app developer's app holds projects and tasks with the same ids for two members
   When the app reads one member's projects joined to tasks, with exists, in, and aggregate forms
   Then every answer holds and counts only that member's rows
+```
+
+## App shared data
+
+Some apps keep data that all their users read and change together, and the install says so. An app declares such tables under `infraRequirements.appSharedData` in its manifest and gives each table one rule. Under "author", the member who added an entry changes and deletes it, and a cloud operator who uses the app may delete it. Under "everyone", every user of the app changes and deletes each entry. The entries live in the cloud alone, and a page shows other members' changes when it loads them. The examples use an app called "league" that declares a `results` table with the rule "author" and a `todos` table with the rule "everyone". The refusals around these tables live in [users-and-access.md](users-and-access.md) (ACCESS-634 to ACCESS-636, ACCESS-643), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-638 to APP-LIFE-642).
+
+### Reading and adding shared entries
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-624] A member finds an entry that another member added when the page loads the list again
+  # Intent: confirmed
+  # Note: An open page receives no notice of the change. The app decides when it loads the list, such as when its window gets the focus.
+  Given the member and another member each have the todo list of one app open in their own browsers
+  And the other member adds the todo "Buy stamps"
+  When the member's page loads the list again
+  Then the member sees "Buy stamps" beside the todos that the member added
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-625] An app developer's app never finds personal rows among shared entries, or shared entries among personal rows
+  # Intent: confirmed
+  Given an app developer's app keeps personal rows in "drafts" and shared entries in "todos"
+  And two members each hold drafts and added todos
+  When the app, acting for the first member, <request>
+  Then the app receives <answer>
+  And no draft of either member and no todo changes
+
+  Examples:
+    | request                                                        | answer                                                    |
+    | reads or writes "todos" at the address of personal rows        | a bad-request error that says the table was not declared  |
+    | reads or writes "drafts" at the address of shared entries      | a bad-request error that says the table was not declared  |
+    | reads "drafts" joined to "todos" at the address of personal rows | a bad-request error that says the table was not declared |
+    | reads "todos" joined to "drafts" at the address of shared entries | a bad-request error that says the table was not declared |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-630] An app developer's app reads who added each shared entry and cannot set it
+  # Intent: confirmed
+  # Note: The platform takes the person from the sign-in. An entry of a table with the rule "everyone" names its author too.
+  Given an app developer's app acts for a member
+  When the app adds a result whose "created_by" names another member
+  And the app reads the result
+  Then the result's "created_by" holds the id of the member who is signed in
+  And no later change by any member alters "created_by"
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-633] An app developer's app shows the names of the people who use it
+  # Intent: confirmed
+  # Note: The names are the ones that a cloud operator typed. A person without a name arrives with the id alone.
+  Given an app developer's app keeps shared entries
+  And three members may use the app, and a fourth member lost the app after adding a todo
+  When the app asks for its people, and for the name behind the fourth member's todo
+  Then the app receives the id and the name of the three members who may use the app
+  And the app receives the fourth member's name for the todo
+  And no answer holds an email address, a role or another app of any person
+```
+
+### Who may change a shared entry
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-626] A member cannot change or delete a result that another member added
+  # Intent: confirmed
+  # Note: The rule holds for every request, so a modified page meets the same refusal as the app's own buttons.
+  Given another member added the result "42 points" to a table with the rule "author"
+  When the member <attempt> through the app
+  Then the app receives a forbidden answer with the code "not-author"
+  And both members still see what the other member stored last
+
+  Examples:
+    | attempt                                                                   |
+    | changes the result to "7 points"                                          |
+    | deletes the result                                                        |
+    | stores a whole new result under the id of the other member's result       |
+    | stores a new result under the id of a result that the other member deleted |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-627] A member changes, deletes and adds again a result of the member's own
+  # Intent: confirmed
+  Given the member added a result to a table with the rule "author"
+  When the member changes the result, deletes it, and adds it again under the same id
+  Then every user of the app sees the result as the member stored it last
+  And the result still names the member as its author
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-628] A cloud operator who uses an app deletes another person's result and cannot change it
+  # Intent: confirmed
+  Given a member added two results to a table with the rule "author"
+  And a cloud operator is signed in to the same app
+  When the cloud operator changes the first result and deletes the second one
+  Then the app receives a forbidden answer with the code "not-author" for the change
+  And every user of the app sees the first result unchanged and no longer sees the second one
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-629] A member changes and deletes todos that another member added
+  # Intent: confirmed
+  Given another member added two todos to a table with the rule "everyone"
+  When the member renames the first todo and deletes the second one
+  Then both members see the new name and no longer see the second todo
+  And the first todo still names the other member as its author
+```
+
+### Two members at the same moment
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-631] An app developer's app keeps one correct outcome when two members act on one shared entry at the same moment
+  # Intent: confirmed
+  Given a todo that every user of the app may change
+  When one member <first> while another member <second> at the same moment
+  Then every user of the app sees <outcome>
+
+  Examples:
+    | first                                              | second                                             | outcome                                                              |
+    | renames the todo                                   | ticks the todo                                     | the new name and the tick                                            |
+    | renames the todo                                   | renames the todo differently                       | one of the two names, whole                                          |
+    | deletes the todo                                   | renames the todo                                   | no todo                                                              |
+    | renames the todo if nobody changed it since a read | renames the todo if nobody changed it since a read | the name of one member, and the other member's app receives a conflict |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-632] An app developer's app keeps the first of two results that two members add under one id at the same moment
+  # Intent: confirmed
+  Given a table with the rule "author" holds no result with the id "r1"
+  When two members add a result with the id "r1" at the same moment
+  Then one result stays, with the values and the id of one member
+  And the other member's app receives a forbidden answer with the code "not-author"
+```
+
+### Shared entries on a computer
+
+```gherkin
+@local
+Scenario: [APP-DATA-637] An app developer's app on a computer learns that shared entries need the cloud
+  # Intent: confirmed
+  Given an app developer's app keeps personal rows and shared entries, and runs on a member's computer
+  When the app asks for a shared entry through the app client
+  Then the app receives an error that says shared entries need the app in the cloud
+  And the app still reads and writes the member's personal rows
 ```
 
 ## App-private files

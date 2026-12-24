@@ -582,7 +582,7 @@ Scenario: [ACCESS-026] A cloud operator gets a fresh, readable temporary passwor
 @local @cloud
 Scenario: [ACCESS-027] A cloud operator deletes a disabled member's account and cloud library after typing a confirmation
   # Intent: confirmed
-  # Note: Data already on the member's own devices stays there, as ACCESS-017's note says.
+  # Note: Data already on the member's own devices stays there, as ACCESS-017's note says. Entries of app shared data stay too (ACCESS-643).
   Given a cloud operator disabled a member who no longer belongs on the deployment
   When the cloud operator chooses to delete the account in the Cloud Users section and types the confirmation
   Then the Cloud Users section no longer lists the account
@@ -2890,6 +2890,8 @@ Scenario: [ACCESS-269] A member's browser keeps changes an offline-ready app mad
 
 Each member's common records, labels, metadata, app rows, and files form a library of the member's own. No user can see or change another user's data, unless that user gives them access. The one way to give access to a library is a view, which section "Viewing another member's library" specifies. Nothing crosses to a computer or a phone.
 
+Some apps keep data that all their users read and change together, and the install says so. [app-data.md](app-data.md), section "App shared data", specifies such entries. The scenarios of this section speak of common data and of personal app rows.
+
 ### Common records
 
 ```gherkin
@@ -2942,9 +2944,9 @@ Scenario: [ACCESS-105] A member sees none of another member's labels, caption, o
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-106] An app developer keeps two members' app rows with one fixed id apart in reads, digests, and queries
+Scenario: [ACCESS-106] An app developer keeps two members' personal app rows with one fixed id apart in reads, digests, and queries
   # Intent: confirmed
-  Given an app developer's app writes a settings row with the fixed id "prefs" for each of two members
+  Given an app developer's app writes a personal settings row with the fixed id "prefs" for each of two members
   And no view connects the two members
   When the app reads, queries, or syncs its rows for each member
   Then the app receives only that member's "prefs" row
@@ -2953,9 +2955,9 @@ Scenario: [ACCESS-106] An app developer keeps two members' app rows with one fix
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-107] An app developer cannot retract or overwrite one member's app row while acting for another
+Scenario: [ACCESS-107] An app developer cannot retract or overwrite one member's personal app row while acting for another
   # Intent: confirmed
-  Given an app developer's app holds a row for the first member, and the app uses the same row id for the second member
+  Given an app developer's app holds a personal row for the first member, and the app uses the same row id for the second member
   When the app, acting for the second member, writes or retracts a row with that id
   Then the first member's row keeps its content
   And only the second member's own row changes
@@ -3019,6 +3021,77 @@ Scenario: [ACCESS-113] An app developer cannot presign a storage key under anoth
   Given a computer's library belongs to one member
   When an app developer's app on the computer asks the local data server to presign a storage key under another member's segment
   Then the app receives a refusal
+```
+
+### App shared data
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-634] An app developer's app gets a not-found answer for shared entries that do not exist for it
+  # Intent: confirmed
+  Given an app developer's app acts for a member
+  When the app asks for <what>
+  Then the app receives a not-found answer
+  And no row of the member and no shared entry changes
+
+  Examples:
+    | what                                                                                  |
+    | shared entries, although its manifest declares none                                   |
+    | the people of the app, although its manifest declares no shared entries               |
+    | shared entries under the id of a set that does not exist                              |
+    | shared entries under another member's id                                              |
+    | an address below the shared entries that the platform does not name, such as files    |
+```
+
+```gherkin
+@cloud @local @mobile
+Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything except the app's own signed-in page in the cloud
+  # Intent: confirmed
+  # Suboptimal: Computers, phones, offline copies, jobs and outside clients gain access in later versions.
+  Given an app developer's app keeps shared entries that a member may read
+  When <caller> asks for the shared entries or tries to change one
+  Then the answer refuses the caller or says that no such address exists
+  And no shared entry arrives and none changes
+
+  Examples:
+    | caller                                                |
+    | the member's computer, signed in to the account       |
+    | the member's phone app                                |
+    | an offline copy in the member's browser               |
+    | a scheduled job that runs for the member              |
+    | an outside client with the member's consent           |
+    | a visitor who holds one of the member's public links  |
+    | another app that acts for the member                  |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-636] A member reaches an app's shared entries exactly when the member may use the app
+  # Intent: confirmed
+  # Note: A lost app closes within two minutes, as ACCESS-263 states for the app as a whole.
+  Given an app keeps shared entries
+  And a member's account <account>
+  When the member opens the app
+  Then the member <result>
+
+  Examples:
+    | account                                    | result                                           |
+    | may use all apps                           | reads and adds shared entries                    |
+    | has no common data and may use the app     | reads and adds shared entries                    |
+    | may use only other apps                    | gets a refusal and sees no shared entry          |
+    | lost the app two minutes ago               | gets a refusal, and the member's entries stay for the others |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-643] A cloud operator who deletes a member's account leaves the member's shared entries to the others
+  # Intent: confirmed
+  # Note: Under the rule "author", only a cloud operator can delete such an entry afterwards (APP-DATA-628).
+  Given a disabled member added results and todos to an app's shared entries, and kept personal rows in the app
+  When the cloud operator deletes the member's account and cloud library
+  Then the other users of the app still find the results and the todos
+  And the app receives no name for the deleted member
+  And the member's personal rows are gone
 ```
 
 ## Viewing another member's library

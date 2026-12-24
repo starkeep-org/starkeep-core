@@ -448,6 +448,19 @@ Scenario: [APP-LIFE-020] A local operator sees the dependency command a local in
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-638] A cloud operator reads before a cloud install which data all users of an app keep together
+  # Intent: confirmed
+  # Note: The terminal install prints the same lines.
+  Given an app's manifest declares the shared tables "results" with the rule "author" and "todos" with the rule "everyone"
+  When the cloud operator starts the app's cloud install
+  Then the consent says that all users of the app read "results" and "todos" together
+  And the consent says that only the person who added an entry changes it in "results", and that an admin may delete it
+  And the consent says that every user of the app changes and deletes entries in "todos"
+  And the consent says that accounts with "All apps" are users of the app too
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-191] A cloud operator sees the dependency command a cloud web install runs, and its folder
   # Intent: confirmed
   Given an app's folder holds a package.json and a pnpm-lock.yaml
@@ -1695,6 +1708,35 @@ Scenario: [APP-LIFE-090] A cloud operator is asked for consent again on a redepl
   And the consent dialog opens when the folder's manifest asks for more access, or when the cloud install predates the recorded manifest
 ```
 
+### Shared tables in an update
+
+```gherkin
+@cloud
+Scenario Outline: [APP-LIFE-640] A cloud operator cannot install an update that turns personal rows into shared entries, or back
+  # Intent: confirmed
+  # Note: The refusal also covers a table that a version in between no longer declared, and the kept data of an uninstalled app. The app developer gives the new table a new name.
+  Given the cloud holds an app's table "notes" as <before>
+  When the cloud operator installs a version that declares "notes" as <after>
+  Then the install is refused before its first change, with an error that names "notes"
+  And every member finds the app and its data as before
+
+  Examples:
+    | before           | after            |
+    | a personal table | a shared table   |
+    | a shared table   | a personal table |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-641] A cloud operator approves an update that changes a shared table's rule, and stored entries follow the new rule
+  # Intent: confirmed
+  Given two members added entries to an app's shared table with the rule "everyone"
+  When the cloud operator installs a version that gives the table the rule "author"
+  Then the consent shows the new rule and asks for approval
+  And after the install, each member changes only the entries that the member added
+  And no entry is lost, and each entry names the same author as before
+```
+
 ### The upgrade script
 
 ```gherkin
@@ -2252,6 +2294,7 @@ Scenario Outline: [APP-LIFE-311] A cloud operator who installs in the cloud an a
     | a background job   | the "Background jobs" panel       |
     | an offline copy    | the offline lines of APP-LIFE-297 |
     | views of libraries | the lines of APP-LIFE-604         |
+    | app shared data    | the lines of APP-LIFE-638         |
 ```
 
 ```gherkin
@@ -4020,6 +4063,18 @@ Scenario: [APP-LIFE-165] A member finds none of their old rows in a cloud app re
   Then the member finds none of those rows
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-LIFE-642] A cloud operator uninstalls an app and gets its shared entries back, or deletes them after seeing their number
+  # Intent: confirmed
+  Given the users of an app added shared entries, and the cloud operator uninstalled the app and kept its data
+  When the cloud operator installs the app again
+  Then every user of the app finds the shared entries with their authors
+  When the cloud operator uninstalls the app again and chooses to delete its kept data
+  Then the confirmation lists each shared table with the number of its entries
+  And after the confirmation the cloud holds no shared entry of the app
+```
+
 ### The account's apps after an uninstall
 
 ```gherkin
@@ -4434,6 +4489,25 @@ Scenario Outline: [APP-LIFE-207] A cloud operator cannot install in the cloud an
     | the app declares more than 64 keys       |
     | a key appears twice                      |
     | the app has no file access types at all  |
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose shared tables break a rule
+  # Intent: confirmed
+  # Note: APP-LIFE-176 states the rules that hold for every table.
+  Given an app developer's manifest declares a shared table where <problem>
+  When the app developer installs the app
+  Then the install is refused with an error that names the field or the table
+
+  Examples:
+    | problem                                                         |
+    | no rule says who changes an entry                               |
+    | the rule is not one that this version of Starkeep knows         |
+    | a personal table has the same name                              |
+    | a column is named "created_by"                                  |
+    | the app has no cloud target                                     |
+    | the app names a protocol version from before app shared data    |
 ```
 
 ```gherkin
