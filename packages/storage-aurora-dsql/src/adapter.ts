@@ -268,11 +268,14 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     );
   }
 
-  async putSnapshot(record: DataRecord): Promise<boolean> {
+  async putSnapshot(
+    record: DataRecord,
+    options: { readonly replaces?: HLCTimestamp } = {},
+  ): Promise<boolean> {
     let wrote = false;
     await withOccRetry("putSnapshot", () =>
       this.writeTransaction(async (written) => {
-        wrote = await this.putRaw(record, { onlyIfNewer: true });
+        wrote = await this.putRaw(record, options.replaces ?? "if-newer");
         // Raised whether or not the guard let the row in. The raise takes its
         // value from rows carrying this stamp, so after a skipped write it
         // records nothing, the same rule as a write that loses last-writer-wins,
@@ -285,12 +288,12 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
 
   // Raw single-statement upsert. Value-independent (the row is built from the
   // caller-supplied record, not from a prior read), so replaying it verbatim is
-  // idempotent — safe inside any transaction's retry. With `onlyIfNewer` an
-  // existing row is replaced only by a strictly later `updated_at`, and the
-  // result says whether a row was written.
+  // idempotent — safe inside any transaction's retry. `onto` says which existing
+  // row it replaces: any, one with an earlier `updated_at`, or the one with
+  // exactly this `updated_at`. The result says whether a row was written.
   private async putRaw(
     record: DataRecord,
-    options: { onlyIfNewer?: boolean } = {},
+    onto: "always" | "if-newer" | HLCTimestamp = "always",
   ): Promise<boolean> {
     const row = recordToRow(record);
     const updateColumns = Object.keys(row).filter((column) => column !== "id");
@@ -306,13 +309,11 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
                 updateColumns.map((column) => [column, eb.ref(`excluded.${column}`)]),
               ),
             );
-          return options.onlyIfNewer
-            ? update.where(
-                sql.ref("excluded.updated_at"),
-                ">",
-                sql.ref(`${CLOUD_TABLES.records}.updated_at`),
-              )
-            : update;
+          const stored = sql.ref(`${CLOUD_TABLES.records}.updated_at`);
+          if (onto === "always") return update;
+          return onto === "if-newer"
+            ? update.where(sql.ref("excluded.updated_at"), ">", stored)
+            : update.where(stored, "=", serializeHLC(onto));
         })
         .returning("id")
         .compile(),

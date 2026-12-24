@@ -290,19 +290,22 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
   }
 
   async put(record: DataRecord): Promise<void> {
-    this.upsertRecord(record, false);
+    this.upsertRecord(record, "always");
   }
 
-  async putSnapshot(record: DataRecord): Promise<boolean> {
-    return this.upsertRecord(record, true);
+  async putSnapshot(
+    record: DataRecord,
+    options: { readonly replaces?: HLCTimestamp } = {},
+  ): Promise<boolean> {
+    return this.upsertRecord(record, options.replaces ?? "if-newer");
   }
 
   /**
-   * One upsert statement. With `onlyIfNewer` an existing row is replaced only
-   * by a strictly later `updated_at` (see `DatabaseAdapter.putSnapshot`), and
-   * the result says whether a row was written.
+   * One upsert statement. `onto` says which existing row it replaces: any, one
+   * with an earlier `updated_at`, or the one with exactly this `updated_at` (see
+   * `DatabaseAdapter.putSnapshot`). The result says whether a row was written.
    */
-  private upsertRecord(record: DataRecord, onlyIfNewer: boolean): boolean {
+  private upsertRecord(record: DataRecord, onto: "always" | "if-newer" | HLCTimestamp): boolean {
     const row = recordToRow(record);
     const updateColumns = Object.keys(row).filter((column) => column !== "id");
     const query = qb
@@ -316,13 +319,11 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
               updateColumns.map((column) => [column, eb.ref(`excluded.${column}`)]),
             ),
           );
-        return onlyIfNewer
-          ? update.where(
-              kSql.ref("excluded.updated_at"),
-              ">",
-              kSql.ref(`${LOCAL_TABLES.records}.updated_at`),
-            )
-          : update;
+        const stored = kSql.ref(`${LOCAL_TABLES.records}.updated_at`);
+        if (onto === "always") return update;
+        return onto === "if-newer"
+          ? update.where(kSql.ref("excluded.updated_at"), ">", stored)
+          : update.where(stored, "=", serializeHLC(onto));
       })
       .returning("id")
       .compile();
