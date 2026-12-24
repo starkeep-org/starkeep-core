@@ -71,6 +71,11 @@ export interface AppSyncableTableInfo {
    * whole migration; the repo keeps no migration ledger by design.
    */
   readonly columns: readonly AppSyncableColumnInfo[];
+  /**
+   * True once this store's table has the column `FIELD_HLCS_COLUMN`. Without
+   * the mark, the store records no HLC per field for the table.
+   */
+  readonly fieldHlcs?: true;
 }
 
 /**
@@ -127,6 +132,12 @@ export interface AppSyncableRowEntry {
   readonly op: "insert" | "update" | "delete";
   readonly row?: Record<string, unknown>;
   readonly where?: Record<string, unknown>;
+  /**
+   * The row's value of `FIELD_HLCS_COLUMN`, beside `row` because a peer
+   * without the column would refuse a row that names it. Absent when every
+   * field changed at the row's `updated_at`.
+   */
+  readonly fieldHlcs?: string;
 }
 
 /**

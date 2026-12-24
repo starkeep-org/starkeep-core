@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  FIELD_HLCS_COLUMN,
   JOB_NAME_PATTERN,
   LOGICAL_COLUMN_TYPES,
   parseProtocolVersion,
@@ -335,7 +336,10 @@ function reachesPrefix(entry: string, prefix: string): boolean {
   );
 }
 
-const RESERVED_SYNC_COLUMNS = new Set(["updated_at", "deleted_at"]);
+const RESERVED_SYNC_COLUMNS = new Set(["updated_at", "deleted_at", FIELD_HLCS_COLUMN]);
+
+/** The sync runtime's columns that an app may name in an index. */
+const INDEXABLE_SYNC_COLUMNS = new Set(["updated_at", "deleted_at", "node_id"]);
 
 /**
  * Keys the row-query grammar reads beside column names in a predicate object
@@ -369,7 +373,7 @@ export const syncableTableColumnSchema = z
     primaryKey: z.boolean().default(false),
   })
   .refine((col) => !RESERVED_SYNC_COLUMNS.has(col.name), {
-    message: `Column names "updated_at" and "deleted_at" are reserved by the sync runtime`,
+    message: `Column names "updated_at", "deleted_at" and "${FIELD_HLCS_COLUMN}" are reserved by the sync runtime`,
   })
   .refine((col) => !RESERVED_QUERY_KEYS.has(col.name), {
     message: `Column names "exists" and "not_exists" are reserved by the row-query grammar`,
@@ -429,9 +433,7 @@ export const syncableTableSchema = z
       table.indexes.every((index) =>
         index.columns.every(
           (column) =>
-            table.columns.some((c) => c.name === column) ||
-            RESERVED_SYNC_COLUMNS.has(column) ||
-            column === "node_id",
+            table.columns.some((c) => c.name === column) || INDEXABLE_SYNC_COLUMNS.has(column),
         ),
       ),
     {

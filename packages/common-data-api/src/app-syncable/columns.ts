@@ -25,6 +25,10 @@ import type { LogicalColumnType } from "@starkeep/protocol-primitives";
  * are a counter and a node id, which orders correctly and is not an instant.
  * Declaring it `timestamp` would invite a comparison against an ISO-8601 value
  * that would compile, run, and match nothing.
+ *
+ * `FIELD_HLCS_COLUMN` is missing on purpose. A registry row lists the columns
+ * that an app can name, and no app can name that one. `fieldHlcs` on the table
+ * info says whether the table has it.
  */
 export const SYSTEM_COLUMNS: readonly AppSyncableColumnInfo[] = [
   { name: "updated_at", type: "text", notNull: true, primaryKey: false },
