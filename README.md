@@ -194,6 +194,8 @@ starkeep user add sam@example.com --data
 - `--data` gives the person a library that syncs with the cloud.
 - `--admin` lets the person manage users, cloud apps and settings.
 
+Give the person a name with `starkeep user name sam@example.com "Sam O'Neil"`, or in the field "Name" of Starkeep Admin. Other members will see the name in apps.
+
 Cognito will email the new person a temporary password. Send the person your cloud address, and the person joins as described in [Sync another computer with your cloud](#optional-sync-another-computer-with-your-cloud). `starkeep help user` lists the other account commands, such as `user disable` and `user reset-password`.
 
 ## Create your first Starkeep app

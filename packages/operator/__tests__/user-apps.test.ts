@@ -1,5 +1,6 @@
 /**
- * The account actions around each account's apps (STA-351): what the list
+ * The account actions around each account's apps (STA-351) and the name of its
+ * person (STA-463): what the list
  * shows, what a creation with a list does and refuses, and that a cloud
  * database that fails or never answers breaks no action that needs Cognito
  * alone.
@@ -15,9 +16,12 @@ import {
   listUsers,
   resetPassword,
   setGroup,
+  getUserName,
   setUserApps,
+  setUserName,
   UserRefusal,
   type AccountApps,
+  type AccountNames,
   type AppChoice,
   type UserPool,
 } from "../src/users";
@@ -32,6 +36,7 @@ let log: string[];
 let withCommonData: string[];
 let choices: Map<string, AppChoice>;
 let apps: { [K in keyof AccountApps]: ReturnType<typeof vi.fn<AccountApps[K]>> };
+let names: { [K in keyof AccountNames]: ReturnType<typeof vi.fn<AccountNames[K]>> };
 let pool: UserPool;
 
 beforeEach(() => {
@@ -46,10 +51,17 @@ beforeEach(() => {
       log.push(`save ${user} ${String(choice)}`);
     }),
   };
+  names = {
+    read: vi.fn(async () => new Map([["sub-sam", "Sam"]])),
+    save: vi.fn(async (user, name) => {
+      log.push(`name ${user} ${name}`);
+    }),
+  };
   pool = {
     poolId: "pool",
     actingAs: "sub-admin",
     apps,
+    names,
     client: {
       send: (async (command: { constructor: { name: string }; input: { GroupName?: string } }) => {
         const name = command.constructor.name;
@@ -144,7 +156,9 @@ describe("actions that need Cognito alone", () => {
     await setGroup(pool, "sub-sam", DATA_GROUP, true);
     await createUser(pool, { email: "kim@example.com", data: true });
     await createUser(pool, { email: "kim@example.com", data: true, apps: "all" });
-    for (const call of Object.values(apps)) expect(call).not.toHaveBeenCalled();
+    await createUser(pool, { email: "kim@example.com", data: true, name: " " });
+    for (const call of [...Object.values(apps), ...Object.values(names)])
+      expect(call).not.toHaveBeenCalled();
   });
 });
 
@@ -215,5 +229,75 @@ describe("one account's apps", () => {
     apps.installed.mockRejectedValue(new Error("connection refused"));
     await setUserApps(pool, "sub-sam", "all");
     expect(apps.save).toHaveBeenLastCalledWith("sub-sam", "all", []);
+  });
+});
+
+describe("the name of an account's person", () => {
+  const listedNames = async () => (await listUsers(pool)).map((u) => [u.username, u.name]);
+  const kim = { email: "kim@example.com", data: true, name: " Kim " };
+
+  it("is in the list, empty for an account without one", async () => {
+    expect(await listedNames()).toEqual([
+      ["sub-admin", ""],
+      ["sub-sam", "Sam"],
+    ]);
+  });
+
+  it("is unknown when its read fails or never ends, and the apps still show (ACCESS-622)", async () => {
+    const unknown = [
+      ["sub-admin", null],
+      ["sub-sam", null],
+    ];
+    names.read.mockRejectedValue(new UserRefusal("The cloud database needs an upgrade."));
+    expect(await listedNames()).toEqual(unknown);
+    expect((await listed())[1]).toEqual(["sub-sam", ["photos", "planner"]]);
+
+    vi.useFakeTimers();
+    names.read.mockReturnValue(new Promise(() => {}));
+    const answer = listedNames();
+    await vi.advanceTimersByTimeAsync(APPS_WAIT_MS);
+    expect(await answer).toEqual(unknown);
+    expect(names.read).toHaveBeenLastCalledWith(APPS_WAIT_MS);
+  });
+
+  it("reads and saves for one account, trimmed", async () => {
+    expect(await getUserName(pool, "sub-sam")).toBe("Sam");
+    expect(await getUserName(pool, "sub-admin")).toBe("");
+    expect(await setUserName(pool, "sub-sam", " Sam Neil ")).toBe("Sam Neil");
+    expect(await setUserName(pool, "sub-sam", "")).toBe("");
+    expect(log).toEqual(["name sub-sam Sam Neil", "name sub-sam "]);
+    delete pool.names;
+    await expect(getUserName(pool, "sub-sam")).rejects.toThrow(UserRefusal);
+    await expect(setUserName(pool, "sub-sam", "Sam")).rejects.toThrow(UserRefusal);
+  });
+
+  it("is saved last for a new account, under its sub", async () => {
+    await createUser(pool, { ...kim, apps: ["photos"] });
+    expect(log).toEqual([
+      "AdminCreateUserCommand",
+      "save sub-kim photos",
+      "AdminAddUserToGroupCommand starkeep-users",
+      "name sub-kim Kim",
+    ]);
+  });
+
+  it("creates nothing when it is refused, or when the database cannot hold it", async () => {
+    await expect(createUser(pool, { ...kim, name: "Kim\nadmin" })).rejects.toMatchObject({
+      name: "UserInputError",
+    });
+    names.read.mockRejectedValue(new UserRefusal("The cloud database needs an upgrade."));
+    await expect(createUser(pool, kim)).rejects.toThrow(UserRefusal);
+    delete pool.names;
+    await expect(createUser(pool, kim)).rejects.toThrow(UserRefusal);
+    expect(log).toEqual([]);
+  });
+
+  it("leaves the new account whole when its save fails, and says so", async () => {
+    names.save.mockRejectedValue(new Error("connection refused"));
+    await expect(createUser(pool, kim)).rejects.toMatchObject({
+      name: "NameStepFailed",
+      message: "Created kim@example.com, but could not save the name: connection refused",
+    });
+    expect(log).toEqual(["AdminCreateUserCommand", "AdminAddUserToGroupCommand starkeep-users"]);
   });
 });

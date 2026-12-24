@@ -20,6 +20,7 @@ import {
   setEnabled,
   setGroup,
   setUserApps,
+  setUserName,
   signOutEverywhere,
   userPool,
   UserInputError,
@@ -99,18 +100,19 @@ function isAppChoice(value: unknown): value is AppChoice {
   );
 }
 
-/** Every account, with its two group memberships and its apps. */
+/** Every account, with its two group memberships, its apps and its name. */
 export async function LIST(_req: Request): Promise<Response> {
   return acting("list", async () => {});
 }
 
 /**
- * Create an account. Body: `{ email, admin?, data?, apps? }`, where `apps` is
- * "all", the default, or a list of app IDs. Cognito emails the invitation.
+ * Create an account. Body: `{ email, name?, admin?, data?, apps? }`, where `apps`
+ * is "all", the default, or a list of app IDs. Cognito emails the invitation.
  */
 export async function CREATE(req: Request): Promise<Response> {
   const body = (await req.json()) as {
     email?: string;
+    name?: unknown;
     admin?: boolean;
     data?: boolean;
     apps?: unknown;
@@ -119,9 +121,14 @@ export async function CREATE(req: Request): Promise<Response> {
   if (!isAppChoice(apps)) {
     return Response.json({ error: 'apps must be "all" or a list of app IDs' }, { status: 400 });
   }
+  const { name = "" } = body;
+  if (typeof name !== "string") {
+    return Response.json({ error: "name must be text" }, { status: 400 });
+  }
   return acting("create", (pool) =>
     createUser(pool, {
       email: typeof body.email === "string" ? body.email : "",
+      name,
       admin: body.admin === true,
       data: body.data === true,
       apps,
@@ -136,6 +143,17 @@ export async function SET_APPS(req: Request): Promise<Response> {
     return Response.json({ error: "username and apps are required" }, { status: 400 });
   }
   return acting("set apps", (pool) => setUserApps(pool, username, apps));
+}
+
+/** Save the name of an account's person. Body: `{ username, name }`, "" to clear it. */
+export async function SET_NAME(req: Request): Promise<Response> {
+  const { username, name } = (await req.json()) as { username?: string; name?: unknown };
+  if (!username || typeof name !== "string") {
+    return Response.json({ error: "username and name are required" }, { status: 400 });
+  }
+  return acting("set name", async (pool) => {
+    await setUserName(pool, username, name);
+  });
 }
 
 /** Add an account to a group or take it out. Body: `{ username, group, member }`. */
