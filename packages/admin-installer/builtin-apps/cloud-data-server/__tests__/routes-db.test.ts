@@ -174,6 +174,14 @@ const TEST_HLC_FOR_LABELS = serializeHLC({
   nodeId: "test",
 });
 
+/** The row a `common_data.records` insert wrote, as column → value. */
+function insertedRow(q: { text: string; values: unknown[] }): Record<string, unknown> {
+  const columns = /insert into "common_data"\."records" \(([^)]+)\) values/.exec(q.text);
+  if (!columns) throw new Error(`not a records insert: ${q.text}`);
+  const names = columns[1]!.split(",").map((c) => c.trim().replace(/"/g, ""));
+  return Object.fromEntries(names.map((n, i) => [n, q.values[i]]));
+}
+
 describe("grants parity on records routes", () => {
   it("403s an explicit ?type= outside the readable set without querying records", async () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }]);
@@ -378,11 +386,46 @@ describe("record registration", () => {
     expect(writes[0]!.values).toContain(4032);
   });
 
+  it("adds a deleted file under a later time than a deletion from a clock that runs ahead", async () => {
+    // Another copy of the function took the deletion in, so this one's clock
+    // has not heard of the device. The upload's one lookup finds the deletion.
+    const at = serializeHLC({ wallTime: Date.now() + 3_600_000, counter: 0, nodeId: "phone" });
+    const deleted = recordRow({
+      id: "gone1",
+      type: "image/jpeg",
+      updated_at: at,
+      deleted_at: at,
+      version: 2,
+    });
+    const db = fakeDsqlWithGrants(grants, [], [deleted]).on(RECORDS_INSERT, writtenRecord);
+    setDbFactory(db);
+    s3Mock.on(HeadObjectCommand).resolves({});
+    const res = await handler(
+      signedEvent({
+        appId: "photos",
+        method: "POST",
+        subPath: "/data/records",
+        body: {
+          type: "image/jpeg",
+          contentType: "image/jpeg",
+          contentHash: VALID_HASH,
+          sizeBytes: 3,
+        },
+      }),
+      context,
+    );
+    expect(res.statusCode, res.body).toBe(201);
+    const written = insertedRow(db.calls(RECORDS_INSERT)[0]!);
+    expect(String(written["created_at"]) > at).toBe(true);
+    expect(String(written["updated_at"]) > at).toBe(true);
+    expect(db.calls(/from "common_data"\."records" where "content_hash" =/)).toHaveLength(1);
+  });
+
   it("registers the file again when its record is deleted during the upload", async () => {
     // The duplicate is found live, and its deletion lands before the reported
     // fidelity is written. The upload then counts as one after the deletion.
     const live = recordRow({ id: "dup1", type: "image/jpeg", fidelity: null });
-    const at = serializeHLC({ wallTime: Date.UTC(2026, 0, 2), counter: 0, nodeId: "other" });
+    const at = serializeHLC({ wallTime: Date.now() + 3_600_000, counter: 0, nodeId: "phone" });
     const db = fakeDsqlWithGrants(grants, [], [live])
       .on(/from "common_data"\."records" where "id" =/, [
         { ...live, updated_at: at, deleted_at: at },
@@ -408,8 +451,10 @@ describe("record registration", () => {
     );
     expect(res.statusCode, res.body).toBe(201);
     expect(JSON.parse(res.body).record).toMatchObject({ fidelity: 4000 });
-    // The refused write, then the new record.
-    expect(db.calls(RECORDS_INSERT)).toHaveLength(2);
+    // The refused write, then the new record, later than the deletion.
+    const writes = db.calls(RECORDS_INSERT);
+    expect(writes).toHaveLength(2);
+    expect(String(insertedRow(writes[1]!)["created_at"]) > at).toBe(true);
   });
 
   it("refuses inline metadata from an app that may not write the category", async () => {
@@ -1445,14 +1490,6 @@ describe("OCC retry on record read-modify-write", () => {
     return Object.assign(new Error("change conflicts with another transaction"), {
       code: "OC001",
     });
-  }
-
-  /** The row a `common_data.records` insert wrote, as column → value. */
-  function insertedRow(q: { text: string; values: unknown[] }): Record<string, unknown> {
-    const columns = /insert into "common_data"\."records" \(([^)]+)\) values/.exec(q.text);
-    if (!columns) throw new Error(`not a records insert: ${q.text}`);
-    const names = columns[1]!.split(",").map((c) => c.trim().replace(/"/g, ""));
-    return Object.fromEntries(names.map((n, i) => [n, q.values[i]]));
   }
 
   // The metadata write bumps the record's clock in a read-modify-write: it
