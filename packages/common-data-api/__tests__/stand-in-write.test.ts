@@ -7,6 +7,7 @@ import {
   type DataRecord,
 } from "@starkeep/protocol-primitives";
 import { MockDatabaseAdapter } from "@starkeep/storage-adapter";
+import { adapterRecordStore } from "../src/common-records/routes.js";
 import {
   awaitsStamp,
   markSelfCanonical,
@@ -253,7 +254,7 @@ describe("the canonical slot", () => {
     expect(marked).toMatchObject({
       selfCanonical: true,
       fidelity: 3000,
-      version: parent.version + 1,
+      version: parent.version,
     });
     expect((await db.get(parent.id))!.selfCanonical).toBe(true);
 
@@ -376,7 +377,7 @@ describe("recordOriginalFidelity", () => {
       fidelity: 5000,
       canonicalThreshold: 4272,
       originAppId: "drive",
-      version: parent.version + 1,
+      version: parent.version,
     });
     expect(updated.updatedAt.wallTime >= parent.updatedAt.wallTime).toBe(true);
     expect(back!.updatedAt).toEqual(updated.updatedAt);
@@ -422,7 +423,7 @@ describe("awaitsStamp and stampUnstampedOriginals", () => {
     expect(await db.get(waiting.id)).toMatchObject({
       canonicalThreshold: 4272,
       originAppId: "drive",
-      version: waiting.version + 1,
+      version: waiting.version,
     });
     expect(await db.get(video.id)).toMatchObject({ canonicalThreshold: 4800 });
     // Already stamped: left exactly as it was, whatever the library says now.
@@ -443,5 +444,67 @@ describe("awaitsStamp and stampUnstampedOriginals", () => {
 
     expect(await stampUnstampedOriginals(db, [applied, gone], STD, clock)).toEqual([]);
     expect(await db.get(applied.id)).toMatchObject({ canonicalThreshold: 2560 });
+  });
+});
+
+describe("an automatic write of a record that a member deletes at the same moment", () => {
+  /** The store, with `record` deleted right before the next write lands. */
+  function deletedBeforeTheWrite(record: DataRecord): MockDatabaseAdapter {
+    let pending = true;
+    return new Proxy(db, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop) as unknown;
+        if (typeof value !== "function") return value;
+        if (prop !== "put" && prop !== "putSnapshot") return value.bind(target) as unknown;
+        return async (...args: unknown[]) => {
+          if (pending) {
+            pending = false;
+            await db.delete(record.id, clock.now());
+          }
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+  }
+
+  it("leaves the deletion in place, whichever fact it records", async () => {
+    const parentOf = async (hash: string) => put({ hash, fidelity: null });
+    const plan = (parent: DataRecord) => ({
+      ok: true as const,
+      role: "canonical" as const,
+      fidelity: 3000,
+      parent,
+      recordParentFidelity: 3000,
+      parentStamp: 4272,
+      selfCanonical: true,
+    });
+    const writes: Record<string, (r: DataRecord, store: MockDatabaseAdapter) => Promise<unknown>> =
+      {
+        fidelity: (r, store) => recordOriginalFidelity(store, r, 5000, clock, 4272),
+        "self-canonical": (r, store) => markSelfCanonical(store, plan(r), clock),
+        measurements: (r, store) =>
+          adapterRecordStore(store, clock).putMetadata("image/jpeg", { recordId: r.id, width: 1 }),
+      };
+    for (const [name, write] of Object.entries(writes)) {
+      const record = await parentOf(name);
+      await write(record, deletedBeforeTheWrite(record));
+      expect((await db.get(record.id))!.deletedAt, name).not.toBeNull();
+    }
+    const waiting = await put({ hash: "stamp", fidelity: 6000 });
+    const stamped = await stampUnstampedOriginals(
+      deletedBeforeTheWrite(waiting),
+      [waiting],
+      STD,
+      clock,
+    );
+    expect(stamped).toEqual([]);
+    expect((await db.get(waiting.id))!.deletedAt).not.toBeNull();
+  });
+
+  it("tells the caller that the record is gone", async () => {
+    const record = await put({ hash: "o" });
+    expect(
+      await recordOriginalFidelity(deletedBeforeTheWrite(record), record, 5000, clock, null),
+    ).toBeNull();
   });
 });

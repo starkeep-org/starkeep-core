@@ -79,6 +79,8 @@ export {
   reconcileReportedFidelity,
   recordOriginalFidelity,
   markSelfCanonical,
+  ORIGINAL_GONE,
+  FIDELITY_RECORD_GONE,
   stampUnstampedOriginals,
   awaitsStamp,
   standInExists,

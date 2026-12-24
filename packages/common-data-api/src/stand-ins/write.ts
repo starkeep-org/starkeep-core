@@ -24,7 +24,7 @@ import {
   type StandInStandards,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
-import type { DatabaseAdapter } from "@starkeep/storage-adapter";
+import { changeLiveRecord, type DatabaseAdapter } from "@starkeep/storage-adapter";
 
 /** The error body both servers answer a refused stand-in write with. */
 export interface StandInWriteError {
@@ -115,11 +115,7 @@ export async function planStandInWrite(
     // The same answer the record routes give for an unreadable record: an app
     // that cannot read the original may not learn it exists by standing in
     // for it.
-    return refused(404, {
-      code: "parent-not-found",
-      status: 404,
-      message: "the original this stand-in names does not exist",
-    });
+    return ORIGINAL_GONE;
   }
 
   const existingCanonical = liveParent ? await liveStandIn(db, liveParent.id, "canonical") : null;
@@ -192,23 +188,35 @@ export async function planStandInWrite(
  * Mark an original self-canonical: the platform's answer to a canonical
  * stand-in no smaller than the original. One write records the flag, and the
  * fidelity and stamp when this write is the first to report them.
+ *
+ * Null when the original was deleted since the plan, and the caller answers
+ * {@link ORIGINAL_GONE}.
  */
 export async function markSelfCanonical(
   db: DatabaseAdapter,
   plan: Extract<StandInWritePlan, { ok: true }>,
   clock: HLCClock,
-): Promise<DataRecord> {
-  const updated: DataRecord = {
-    ...plan.parent,
-    ...(plan.recordParentFidelity !== null ? { fidelity: plan.recordParentFidelity } : {}),
-    canonicalThreshold: plan.parent.canonicalThreshold ?? plan.parentStamp,
+): Promise<DataRecord | null> {
+  return changeLiveRecord(db, plan.parent, clock, (original) => ({
+    fidelity: original.fidelity ?? plan.recordParentFidelity,
+    canonicalThreshold: original.canonicalThreshold ?? plan.parentStamp,
     selfCanonical: true,
-    updatedAt: clock.now(),
-    version: plan.parent.version + 1,
-  };
-  await db.put(updated);
-  return updated;
+  }));
 }
+
+/** The 404 for a stand-in whose original is unreadable, missing or deleted. */
+export const ORIGINAL_GONE = refused(404, {
+  code: "parent-not-found",
+  status: 404,
+  message: "the original this stand-in names does not exist",
+});
+
+/** The 404 for a fidelity report on a missing or deleted record. */
+export const FIDELITY_RECORD_GONE = refused(404, {
+  code: "not-found",
+  status: 404,
+  message: "Record not found",
+});
 
 /** The 409 for an occupied slot, carrying the stand-in the caller should reuse. */
 export function standInExists(existingId: string): {
@@ -310,7 +318,7 @@ export async function planFidelityReport(
 > {
   const record = await db.get(recordId as StarkeepId);
   if (!record || record.deletedAt) {
-    return refused(404, { code: "not-found", status: 404, message: "Record not found" });
+    return FIDELITY_RECORD_GONE;
   }
   if (!mayReport(record.type)) {
     return refused(403, {
@@ -348,6 +356,8 @@ export async function planFidelityReport(
  * to a fresh clock so the value reaches every other node. Written before the
  * stand-in that reported it, so a peer applying the two in clock order meets
  * the fidelity first.
+ *
+ * Null when the original was deleted since the caller read it.
  */
 export async function recordOriginalFidelity(
   db: DatabaseAdapter,
@@ -355,16 +365,11 @@ export async function recordOriginalFidelity(
   fidelity: number,
   clock: HLCClock,
   stamp: number | null,
-): Promise<DataRecord> {
-  const updated: DataRecord = {
-    ...original,
-    fidelity,
-    canonicalThreshold: original.canonicalThreshold ?? stamp,
-    updatedAt: clock.now(),
-    version: original.version + 1,
-  };
-  await db.put(updated);
-  return updated;
+): Promise<DataRecord | null> {
+  return changeLiveRecord(db, original, clock, (held) => ({
+    fidelity: held.fidelity ?? fidelity,
+    canonicalThreshold: held.canonicalThreshold ?? stamp,
+  }));
 }
 
 /**
@@ -401,15 +406,13 @@ export async function stampUnstampedOriginals(
     if (stamp === null) continue;
     // Re-read: the row applied may since have been superseded in this store.
     const current = await db.get(record.id as StarkeepId);
-    if (!current || current.deletedAt || current.canonicalThreshold !== null) continue;
-    const updated: DataRecord = {
-      ...current,
-      canonicalThreshold: stamp,
-      updatedAt: clock.now(),
-      version: current.version + 1,
-    };
-    await db.put(updated);
-    stamped.push(updated);
+    if (!current) continue;
+    let wrote = false;
+    const updated = await changeLiveRecord(db, current, clock, (held) => {
+      wrote = held.canonicalThreshold === null;
+      return wrote ? { canonicalThreshold: stamp } : null;
+    });
+    if (updated && wrote) stamped.push(updated);
   }
   return stamped;
 }

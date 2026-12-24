@@ -26,6 +26,7 @@ import {
   STAND_INS_OF_PAGE,
   fakeDsqlWithGrants,
   recordRow,
+  writtenRecord,
   type FakeDsql,
   type LoggedQuery,
 } from "./fake-dsql.js";
@@ -211,7 +212,7 @@ describe("POST /data/records with a stand-in", () => {
     const db = fakeDsqlWithGrants(GRANTS)
       .on(GET_BY_ID, [parentRow()])
       .on(LIVE_STAND_IN, [])
-      .on(RECORDS_INSERT, []);
+      .on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     const res = await handler(post("si1", standInBody()), context);
     expect(res.statusCode).toBe(201);
@@ -230,7 +231,7 @@ describe("POST /data/records with a stand-in", () => {
     const db = fakeDsqlWithGrants(GRANTS)
       .on(GET_BY_ID, [parentRow({ fidelity: null, origin_app_id: "drive" })])
       .on(LIVE_STAND_IN, [])
-      .on(RECORDS_INSERT, []);
+      .on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     const res = await handler(post("si2", standInBody({ parentFidelity: 5000 })), context);
     expect(res.statusCode).toBe(201);
@@ -239,10 +240,25 @@ describe("POST /data/records with a stand-in", () => {
     expect(inserts[0]).toMatchObject({
       fidelity: 5000,
       origin_app_id: "drive",
-      version: 2,
+      version: 1,
       stand_in_slot: null,
     });
     expect(inserts[1]).toMatchObject({ stand_in_role: "smaller" });
+  });
+
+  it("refuses the stand-in when the original is deleted before its fidelity is written", async () => {
+    let reads = 0;
+    const db = fakeDsqlWithGrants(GRANTS)
+      .on(GET_BY_ID, () => [
+        parentRow({ fidelity: null, ...(reads++ > 0 ? { deleted_at: TOMBSTONE_HLC } : {}) }),
+      ])
+      .on(LIVE_STAND_IN, [])
+      .on(RECORDS_INSERT, []);
+    setDbFactory(db);
+    const res = await handler(post("si2b", standInBody({ parentFidelity: 5000 })), context);
+    expect(res.statusCode, res.body).toBe(404);
+    expect(JSON.parse(res.body)).toMatchObject({ code: "parent-not-found" });
+    expect(db.calls(RECORDS_INSERT).map((q) => inserted(q).id)).toEqual([PARENT_ID]);
   });
 
   it("returns the planner's refusal unchanged, writing nothing", async () => {
@@ -319,7 +335,7 @@ describe("POST /data/records with a stand-in", () => {
   });
 
   it("stores an original's own fidelity", async () => {
-    const db = fakeDsqlWithGrants(GRANTS).on(RECORDS_INSERT, []);
+    const db = fakeDsqlWithGrants(GRANTS).on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     const res = await handler(
       post("si6", {
@@ -719,7 +735,7 @@ describe("the platform's archiving decision", () => {
       fakeDsqlWithGrants(GRANTS)
         .on(GET_BY_ID, [parentRow()])
         .on(LIVE_STAND_IN, [])
-        .on(RECORDS_INSERT, []),
+        .on(RECORDS_INSERT, writtenRecord),
     );
     s3Mock.on(PutObjectTaggingCommand).resolves({});
     const res = await handler(post("ar2", standInBody()), context);
@@ -872,6 +888,18 @@ describe("POST /data/records/:id/fidelity", () => {
     };
   }
 
+  it("answers 404 for an original deleted before the write", async () => {
+    let reads = 0;
+    const db = fakeDsqlWithGrants(GRANTS)
+      .on(GET_BY_ID, () => [
+        parentRow({ fidelity: null, ...(reads++ > 0 ? { deleted_at: TOMBSTONE_HLC } : {}) }),
+      ])
+      .on(RECORDS_INSERT, []);
+    setDbFactory(db);
+    const res = await handler(report("fr0", PARENT_ID, 6000), context);
+    expect(res.statusCode, res.body).toBe(404);
+  });
+
   it("writes the original's fidelity as a platform write", async () => {
     const db = fakeDsqlWithGrants(GRANTS)
       // Unmeasured and unstamped: the report records both, so the cloud reads
@@ -885,7 +913,7 @@ describe("POST /data/records/:id/fidelity", () => {
         [parentRow()],
       )
       .on(/from "common_data"\."record_labels" where "record_id" in/, [])
-      .on(RECORDS_INSERT, []);
+      .on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     const res = await handler(report("fr1", PARENT_ID, 6000), context);
     expect(res.statusCode, res.body).toBe(200);
@@ -970,7 +998,7 @@ describe("reading the deployment's settings", () => {
   /** A store that answers every exchange query with nothing. */
   function emptyStore(): FakeDsql {
     const db = fakeDsqlWithGrants(GRANTS)
-      .on(RECORDS_INSERT, [])
+      .on(RECORDS_INSERT, writtenRecord)
       .otherwise(/from "common_data"\."records"/, [])
       .otherwise(/from "common_data"\."record_\w+_metadata"/, []);
     setDbFactory(db);
