@@ -80,6 +80,17 @@ describe("defineMigration", () => {
     ).toThrow(/0002_x changes stored data but does not declare pendingChanges/);
   });
 
+  it("refuses a breaking migration that waits for the deploy", () => {
+    expect(() =>
+      defineMigration({
+        id: "0002_x",
+        afterDeploy: true,
+        pendingChanges: "carried",
+        steps: [{ kind: "renameTable", from: "a", to: "b" }],
+      }),
+    ).toThrow(/0002_x changes stored data, so the code that reads the result cannot serve before/);
+  });
+
   it("accepts a breaking migration that drops named kinds of changes", () => {
     const m = defineMigration({
       id: "0002_x",

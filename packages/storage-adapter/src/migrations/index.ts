@@ -68,6 +68,13 @@ export type MigrationStep =
    * cloud only. `via` names a schema that can hold tables on their way.
    */
   | { kind: "gatherAppTables"; from: string; to: string; via: string }
+  /**
+   * Add the nullable text column `column` to each app's table that the
+   * table `registry` lists, and set the mark `fieldHlcs` on the table's entry
+   * there. The step leaves out the tables named in `except`, a table that the
+   * store lacks, and one whose app declares a column of that name.
+   */
+  | { kind: "addFieldHlcs"; registry: string; column: string; except: string[] }
   /** Rename an index, keeping its columns and its condition; SQLite only. */
   | { kind: "renameIndex"; from: string; to: string }
   /**
@@ -130,6 +137,13 @@ export interface Migration {
   steps: MigrationStep[];
   /** Required when any step is breaking. */
   pendingChanges?: PendingChanges;
+  /**
+   * The cloud runs the migration only once its new code serves, because the
+   * code before it would mishandle the result. The new code serves without the
+   * migration too. Never on a breaking one. A SQLite store has no deploy and
+   * ignores it.
+   */
+  afterDeploy?: true;
 }
 
 /** What a consumer knows of a migration: enough to judge a ledger. */
@@ -180,6 +194,11 @@ export function defineMigration(migration: Migration): Migration {
     throw new Error(
       `${migration.id} changes stored data but does not declare pendingChanges: ` +
         `say whether it carries changes not yet synced, or which kinds it drops.`,
+    );
+  }
+  if (isBreaking(migration) && migration.afterDeploy) {
+    throw new Error(
+      `${migration.id} changes stored data, so the code that reads the result cannot serve before it.`,
     );
   }
   return migration;

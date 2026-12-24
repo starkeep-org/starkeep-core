@@ -11,13 +11,15 @@ import { DatabaseSync } from "node:sqlite";
 import { serializeHLC } from "@starkeep/protocol-primitives";
 // A JSON import rather than a file read, so the suite also runs in a browser.
 import photosManifest from "../../admin-manifest/__tests__/fixtures/photos.manifest.json" with { type: "json" };
-import { initializeLocalSchema } from "../src/schema/bootstrap.js";
+import { FILE_RECORDS_TABLE } from "@starkeep/common-data-api";
+import { initializeLocalSchema, tableColumns } from "../src/schema/bootstrap.js";
 import {
   SqliteAppSyncableNamespaceStore,
   appSyncableTableName,
 } from "../src/app-syncable/namespace.js";
 import { SqliteAppSyncableApplier } from "../src/app-syncable/apply.js";
 import {
+  appSyncableNamespaceTables,
   registerAppSyncableNamespace,
   type AppSyncableDeclaration,
 } from "../src/app-syncable/tables.js";
@@ -60,6 +62,66 @@ describe("registerAppSyncableNamespace", () => {
     registerAppSyncableNamespace(db, "photos", photosSyncable);
     registerAppSyncableNamespace(db, "photos", photosSyncable);
     expect(new SqliteAppSyncableNamespaceStore(db).list()).toHaveLength(1);
+  });
+
+  describe("the column that holds the HLC of each field", () => {
+    const COLUMN = "_starkeep_field_hlcs";
+    const has = (db: DatabaseSync, table: string) =>
+      tableColumns(db, appSyncableTableName("todo", table)).includes(COLUMN);
+    const mark = (db: DatabaseSync, table: string) =>
+      new SqliteAppSyncableNamespaceStore(db).get("todo")!.tables.find((t) => t.name === table)!
+        .fieldHlcs;
+    const todos = (...names: string[]): AppSyncableDeclaration => ({
+      files: true,
+      tables: [
+        {
+          name: "todos",
+          columns: [
+            { name: "id", type: "text", primaryKey: true, notNull: true },
+            ...names.map((name) => ({ name, type: "text" as const })),
+          ],
+        },
+      ],
+    });
+
+    it("comes with an app's table and its mark, and not with the file index", () => {
+      const db = freshDb();
+      registerAppSyncableNamespace(db, "todo", todos("title"));
+      expect([has(db, "todos"), mark(db, "todos")]).toEqual([true, true]);
+      expect([has(db, FILE_RECORDS_TABLE), mark(db, FILE_RECORDS_TABLE)]).toEqual([
+        false,
+        undefined,
+      ]);
+    });
+
+    it("comes to a table that an older build created, and keeps its rows", () => {
+      const db = freshDb();
+      const table = appSyncableTableName("todo", "todos");
+      db.exec(
+        `CREATE TABLE ${table} (id TEXT PRIMARY KEY, title TEXT, updated_at TEXT NOT NULL,
+           node_id TEXT NOT NULL, deleted_at TEXT)`,
+      );
+      db.exec(`INSERT INTO ${table} VALUES ('t1', 'Old', '000000000001:0000:a', 'a', NULL)`);
+      registerAppSyncableNamespace(db, "todo", todos("title"));
+      expect([has(db, "todos"), mark(db, "todos")]).toEqual([true, true]);
+      expect(db.prepare(`SELECT id, title, ${COLUMN} AS hlcs FROM ${table}`).all()).toEqual([
+        { id: "t1", title: "Old", hlcs: null },
+      ]);
+    });
+
+    it("never marks a table whose app declares the name", () => {
+      const db = freshDb();
+      registerAppSyncableNamespace(db, "todo", todos(COLUMN));
+      expect(mark(db, "todos")).toBeUndefined();
+    });
+
+    it("never marks a table that lacks the column", () => {
+      const db = freshDb();
+      const table = appSyncableTableName("todo", "todos");
+      db.exec(`CREATE TABLE ${table} (id TEXT PRIMARY KEY, title TEXT)`);
+      const [info] = appSyncableNamespaceTables(db, "todo", todos("title"));
+      expect(info!.fieldHlcs).toBeUndefined();
+    });
   });
 
   it("creates tables the applier writes into and a reader reads back", () => {
