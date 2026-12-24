@@ -21,6 +21,8 @@ const cloud = vi.hoisted(() => ({
   views: 0 as number | Error,
   /** The region of each AWS client that the script made. */
   regions: [] as string[],
+  /** Whether the member has a name, or why the read fails. */
+  named: false as boolean | Error,
   statements: [] as string[],
   deleted: [] as string[],
 }));
@@ -85,6 +87,11 @@ vi.mock("pg", () => ({
           expect(values).toEqual([USER]);
           return { rows: [{ n: cloud.views }], rowCount: cloud.views };
         }
+        if (/display_name/.test(text)) {
+          if (cloud.named instanceof Error) throw cloud.named;
+          expect(values).toEqual([USER]);
+          return { rows: cloud.named ? [{ user_id: USER }] : [] };
+        }
         if (/information_schema\.tables/.test(text)) return { rows: [{ n: 1 }] };
         if (/schema_migrations/.test(text)) {
           const row = (id: string, finished_at: string | null) => ({ id, finished_at });
@@ -117,6 +124,7 @@ beforeEach(() => {
   cloud.listed = [];
   cloud.views = 0;
   cloud.regions = [];
+  cloud.named = false;
   cloud.statements = [];
 });
 
@@ -251,4 +259,38 @@ it("works in the region of the deployment, which only the user pool's ID names",
   Object.assign(cloud, { finished: UPGRADED, running: [], keys: [`common-data/${USER}/image/a`] });
   expect((await run()).status).toBe(0);
   expect(cloud.regions).toEqual(["us-west-2", "us-west-2", "us-west-2"]);
+});
+
+/** The statements that change the member's row in `platform.accounts`. */
+const accountChanges = () =>
+  cloud.statements.filter((s) => /platform\.accounts/.test(s) && !s.startsWith("SELECT"));
+
+it("clears the member's name and keeps the account's row, which limits its apps (ACCESS-623)", async () => {
+  Object.assign(cloud, { finished: UPGRADED, running: [], named: true });
+  cloud.keys = [`common-data/${USER}/image/a`];
+  const { out, status } = await run();
+  expect(status).toBe(0);
+  expect(out).toContain("cleared the name");
+  expect(accountChanges()).toEqual([
+    "UPDATE platform.accounts SET display_name = NULL WHERE user_id = $1",
+  ]);
+});
+
+it("keeps the member's name while the member is not shut out, and for one app's files alone", async () => {
+  Object.assign(cloud, { finished: UPGRADED, running: [], named: true, listed: ["photos"] });
+  cloud.keys = [`apps/photos/${USER}/a`];
+  expect((await run()).status).toBe(1);
+  cloud.listed = [];
+  vi.resetModules();
+  expect((await run("--apps-only", "photos")).status).toBe(0);
+  expect(accountChanges()).toEqual([]);
+});
+
+it.each([["42P01"], ["42703"]])("deletes on a cloud from before the names (%s)", async (code) => {
+  const named = Object.assign(new Error("not there"), { code });
+  Object.assign(cloud, { finished: UPGRADED, running: [], named });
+  cloud.keys = [`common-data/${USER}/image/a`];
+  expect((await run()).status).toBe(0);
+  expect(cloud.deleted).toEqual(cloud.keys);
+  expect(accountChanges()).toEqual([]);
 });
