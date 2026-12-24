@@ -13,6 +13,7 @@
 import { describe, expect, test } from "vitest";
 import { buildContext } from "../src/contexts";
 import { simulateOne } from "../src/simulate";
+import { viewSessionPolicy } from "../../admin-installer/builtin-apps/cloud-data-server/src/view-session";
 
 const INPUT = {
   stackPrefix: "starkeep",
@@ -159,5 +160,62 @@ describe("the app's own prefix", () => {
     expect(
       await verdict("install-app-role", null, "s3:GetObject", `${BUCKET}/apps/notes/.keep`),
     ).not.toBe("Allowed");
+  });
+});
+
+// The broker opens the session of a view of another person's library with the
+// owner's tag and one more policy (STA-461, ACCESS-595).
+describe("a view of another person's library", () => {
+  const CLUSTER = `arn:aws:dsql:${INPUT.region}:${INPUT.accountId}:cluster/abc123`;
+  const OWN = `${BUCKET}/common-data/user-a/image/ab/abc`;
+  const session = async (action: string, resource: string, view: boolean) => {
+    const policy = JSON.parse(
+      viewSessionPolicy({
+        region: INPUT.region,
+        accountId: INPUT.accountId,
+        databaseHost: `abc123.dsql.${INPUT.region}.on.aws`,
+        bucket: BUCKET.replace("arn:aws:s3:::", ""),
+        owner: "user-a",
+      }),
+    ) as unknown;
+    const ctx = context("runtime-app", "user-a");
+    const r = await simulateOne(
+      ctx,
+      INPUT.accountId,
+      action,
+      resource,
+      undefined,
+      view ? policy : undefined,
+    );
+    expect(r.errorMessage).toBeUndefined();
+    return r.verdict === "Allowed";
+  };
+
+  test("opens the database and reads the owner's files", async () => {
+    for (const [action, resource] of [
+      ["dsql:DbConnect", CLUSTER],
+      ["s3:GetObject", OWN],
+    ] as const) {
+      expect(await session(action, resource, false), action).toBe(true);
+      expect(await session(action, resource, true), action).toBe(true);
+    }
+  });
+
+  test("writes nothing that the owner's own session may write", async () => {
+    for (const [action, resource] of [
+      ["s3:PutObject", OWN],
+      ["s3:DeleteObject", OWN],
+      ["s3:GetObject", `${BUCKET}/apps/photos/user-a/syncable/cover`],
+      ["s3:PutObject", `${BUCKET}/apps/photos/user-a/syncable/cover`],
+      ["s3:DeleteObject", `${BUCKET}/apps/photos/user-a/syncable/cover`],
+    ] as const) {
+      expect(await session(action, resource, false), `${action} ${resource}`).toBe(true);
+      expect(await session(action, resource, true), `${action} ${resource}`).toBe(false);
+    }
+  });
+
+  test("reads no file of a third person", async () => {
+    const file = OWN.replace("user-a", "user-b");
+    expect(await session("s3:GetObject", file, true)).toBe(false);
   });
 });

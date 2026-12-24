@@ -36,7 +36,6 @@ interface ViewRow {
   code_expires_at_ms: number | string | null;
   created_at_ms: number | string;
   accepted_at_ms: number | string | null;
-  opens: string;
 }
 
 const compiler = postgresCompiler as unknown as Kysely<{
@@ -167,8 +166,8 @@ async function invite(
       .compile(),
   );
   // The offer is the cloud operator's approval, so an app without one opens nothing.
-  const offer = offerOfManifest(app?.manifest);
-  if (!offer) return refusal(403, "This app does not let anybody view a library");
+  if (!offerOfManifest(app?.manifest))
+    return refusal(403, "This app does not let anybody view a library");
 
   const code = randomBytes(32).toString("base64url");
   const row: ViewRow = {
@@ -182,7 +181,6 @@ async function invite(
     code_expires_at_ms: nowMs + INVITATION_LIFE_MS,
     created_at_ms: nowMs,
     accepted_at_ms: null,
-    opens: JSON.stringify(offer),
   };
   await inTransaction(client, async () => {
     await rowsOf(client, compiler.insertInto(TABLE).values(row).compile());

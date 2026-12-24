@@ -1,6 +1,6 @@
 /**
  * Views of another person's library (STA-461): who a stored row admits, what
- * two lists open together, and the closed list of reads. The statements run on
+ * the stored manifest offers, and the closed list of reads. The statements run on
  * a real Postgres in `integration/library-views.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,6 @@ import {
   LIBRARY_VIEWS_TTL_MS,
   LibraryViewsUnavailable,
   offerOfManifest,
-  overlapOf,
   readViewRows,
   viewAddress,
   viewRead,
@@ -97,51 +96,6 @@ describe("what a stored manifest offers", () => {
   });
 });
 
-describe("what two lists open together", () => {
-  it("opens the same as one list that did not change", () => {
-    expect(overlapOf(OFFER, OFFER)).toEqual(OFFER);
-  });
-
-  it("closes what either list leaves out", () => {
-    const wider: ViewOffer = {
-      categories: ["image", "video", "document"],
-      labelKeys: ["album", "faces"],
-      tables: [
-        { ...captions, columns: ["record_id", "caption", "title"] },
-        albums,
-        { name: "notes", columns: ["id"], recordColumn: null, onlyWhere: {} },
-      ],
-    };
-    // The app offers more after an update, and the other way round, less.
-    expect(overlapOf(OFFER, wider)).toEqual(OFFER);
-    expect(overlapOf(wider, OFFER)).toEqual(OFFER);
-    expect(overlapOf(OFFER, { categories: [], labelKeys: [], tables: [] })).toEqual({
-      categories: [],
-      labelKeys: [],
-      tables: [],
-    });
-  });
-
-  it("keeps the narrower way to a table", () => {
-    const tables = (a: object, b: object) =>
-      overlapOf(
-        { ...OFFER, tables: [{ ...captions, ...a }] },
-        { ...OFFER, tables: [{ ...captions, ...b }] },
-      ).tables;
-    // One record at a time wins over a list of all rows, from either side.
-    expect(tables({ recordColumn: null }, {})).toEqual([captions]);
-    expect(tables({}, { recordColumn: null })).toEqual([captions]);
-    expect(tables({}, { recordColumn: "caption" })).toEqual([]);
-    // Both conditions hold, and two values of one column meet no row.
-    expect(tables({ onlyWhere: { a: 1 } }, { onlyWhere: { b: 2 } })[0]!.onlyWhere).toEqual({
-      a: 1,
-      b: 2,
-    });
-    expect(tables({ onlyWhere: { deleted: false } }, { onlyWhere: { deleted: true } })).toEqual([]);
-    expect(tables({ columns: ["title"] }, {})).toEqual([]);
-  });
-});
-
 type Row = Record<string, unknown>;
 
 describe("who a view admits", () => {
@@ -163,7 +117,6 @@ describe("who a view admits", () => {
     owner_user_id: "ada",
     viewer_user_id: "bob",
     app_id: "photos",
-    opens: JSON.stringify(OFFER),
     manifest: manifest(),
     ...change,
   });
@@ -182,7 +135,7 @@ describe("who a view admits", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens the owner's library for the viewer, with the list of the row", async () => {
+  it("opens the owner's library for the viewer, with the list of the app", async () => {
     expect(await findLibraryView(asked, open)).toEqual({ ...asked, ownerId: "ada", opens: OFFER });
   });
 
@@ -194,8 +147,6 @@ describe("who a view admits", () => {
       { viewer_user_id: "" },
       { app_id: "drive" },
       { owner_user_id: null },
-      { opens: null },
-      { opens: "{}" },
       { manifest: null },
       { manifest: manifest({ libraryViews: undefined }) },
     ];

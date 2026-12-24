@@ -187,6 +187,10 @@ describe("writeNoticeChannel", () => {
       ["POST", "/sync/exchange"],
       ["POST", "/files/presign"],
       ["POST", "/push/ticket"],
+      ["POST", "/data/library-views"],
+      ["POST", "/data/library-views/accept"],
+      ["DELETE", "/data/library-views/11111111-1111-4111-8111-111111111111"],
+      ["POST", "/data/library-views/11111111-1111-4111-8111-111111111111/records"],
       ["POST", "/datarecords"],
     ] as const) {
       expect(writeNoticeChannel(method, path, "photos"), `${method} ${path}`).toBeNull();

@@ -73,8 +73,8 @@ const RIGHTS = [
   { role: DRIVE, may: "DELETE INSERT SELECT UPDATE" },
   { role: INSTALLER, may: "DELETE SELECT" },
 ];
-const INSERT = `INSERT INTO ${TABLE} (id, owner_user_id, owner_email, app_id, created_at_ms, opens)
-  VALUES ('v1', 'ada', 'ada@example.com', 'photos', 1, '{}') ON CONFLICT (id) DO NOTHING`;
+const INSERT = `INSERT INTO ${TABLE} (id, owner_user_id, owner_email, app_id, created_at_ms)
+  VALUES ('v1', 'ada', 'ada@example.com', 'photos', 1) ON CONFLICT (id) DO NOTHING`;
 
 async function as<T>(role: string, fn: () => Promise<T>): Promise<T> {
   await pg.exec(`SET ROLE ${role}`);

@@ -148,7 +148,7 @@ async function prove(): Promise<void> {
   const input: ProofInput = {
     region: REGION,
     roleArn: `arn:aws:iam::${accountId}:role/${STACK_PREFIX}-app-${APP_ID}-role`,
-    clusterArn: `arn:aws:dsql:${REGION}:${accountId}:cluster/${database.identifier}`,
+    accountId,
     databaseHost: auroraEndpoint,
     databaseUser: role,
     bucket: s3Bucket,

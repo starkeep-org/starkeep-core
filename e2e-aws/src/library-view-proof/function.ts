@@ -21,11 +21,12 @@ import {
 } from "@aws-sdk/client-s3";
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import pg from "pg";
+import { viewSessionPolicy } from "../../../packages/admin-installer/builtin-apps/cloud-data-server/src/view-session.js";
 
 export interface ProofInput {
   region: string;
   roleArn: string;
-  clusterArn: string;
+  accountId: string;
   databaseHost: string;
   databaseUser: string;
   bucket: string;
@@ -67,25 +68,6 @@ export interface ProofResult {
 }
 
 type Credentials = { accessKeyId: string; secretAccessKey: string; sessionToken: string };
-
-/** What a view's session may do: open the database, and read the owner's files. */
-export function viewSessionPolicy(input: {
-  clusterArn: string;
-  bucket: string;
-  owner: string;
-}): string {
-  return JSON.stringify({
-    Version: "2012-10-17",
-    Statement: [
-      { Effect: "Allow", Action: "dsql:DbConnect", Resource: input.clusterArn },
-      {
-        Effect: "Allow",
-        Action: "s3:GetObject",
-        Resource: `arn:aws:s3:::${input.bucket}/common-data/${input.owner}/*`,
-      },
-    ],
-  });
-}
 
 async function answerOf(work: () => Promise<unknown>): Promise<string> {
   try {

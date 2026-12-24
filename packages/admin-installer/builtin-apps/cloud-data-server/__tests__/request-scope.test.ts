@@ -14,6 +14,7 @@ import {
   type Caller,
 } from "../src/request-scope.js";
 import { __resetAccountAppsForTests } from "../src/account-apps.js";
+import { __resetLibraryViewsForTests } from "../src/library-views.js";
 import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 
 const NO_COMMON_DATA = {
@@ -417,5 +418,101 @@ describe("the library of a stored key", () => {
     ["", null],
   ])("%j names %j", (key, library) => {
     expect(libraryOfStoredKey(key)).toBe(library);
+  });
+});
+
+describe("a request through a view of another person's library", () => {
+  const ID = "11111111-1111-4111-8111-111111111111";
+  const NO_VIEW = { status: 404, message: "There is no such view", code: "NO_LIBRARY_VIEW" };
+  const MANIFEST = JSON.stringify({
+    infraRequirements: {
+      fileAccess: [{ types: ["image/jpeg"], access: "read" }],
+      libraryViews: { labelKeys: ["album"] },
+    },
+  });
+  /** Who may use Planner, and whose list the cloud cannot read. */
+  let allowed: string[];
+  let broken: string[];
+  let owner: string;
+  const viewing = (over: Partial<Caller> = {}) =>
+    caller({ reaches: { kind: "view", id: ID }, ...over });
+
+  beforeEach(() => {
+    __resetAccountAppsForTests();
+    __resetLibraryViewsForTests();
+    allowed = ["u1", "u2"];
+    broken = [];
+    owner = "u2";
+    db = new FakeDsql()
+      .on(ACCOUNT_APPS, ({ values }) => {
+        if (broken.some((id) => values.includes(id))) throw new Error("too many connections");
+        const may = allowed.some((id) => values.includes(id));
+        return onlyApps(...(may ? ["planner"] : ["photos"]));
+      })
+      .on(/^select "name" from "platform"\."app_registry"/, [{ name: "Planner" }])
+      .on(/from "platform"\."library_views"/, () => [
+        {
+          id: ID,
+          owner_user_id: owner,
+          viewer_user_id: "u1",
+          app_id: "planner",
+          manifest: MANIFEST,
+        },
+      ]);
+  });
+
+  it("gets the owner's library with the list that the app offers", async () => {
+    const scope = {
+      appId: "planner",
+      personId: "u1",
+      libraryId: "u2",
+      commonData: true,
+      reaches: "view",
+      opens: { categories: ["image"], labelKeys: ["album"], tables: [] },
+    };
+    expect(await decide(viewing(), open)).toEqual({ ok: true, scope });
+  });
+
+  it("is refused while the owner may not use the app, with the answer of an unknown view (ACCESS-601)", async () => {
+    allowed = ["u1"];
+    expect(await admit(viewing(), open)).toEqual({ ok: false, reason: "no-view", ...NO_VIEW });
+    const unknown = viewing({
+      reaches: { kind: "view", id: ID.replace("1", "2") },
+    });
+    expect(await admit(unknown, open)).toEqual({ ok: false, reason: "no-view", ...NO_VIEW });
+  });
+
+  it("is refused for the viewer first, and then asks nothing about the view", async () => {
+    allowed = ["u2"];
+    expect(await admit(viewing(), open)).toMatchObject({
+      reason: "app-not-allowed",
+      ...NOT_ALLOWED,
+    });
+    expect(await admit(viewing({ commonData: false }), open)).toMatchObject(NO_COMMON_DATA);
+    expect(db.calls(/library_views/)).toEqual([]);
+  });
+
+  it("answers 503 while the cloud cannot tell, about the view or about its owner", async () => {
+    broken = ["u2"];
+    const unavailable = { ok: false, reason: "views-unavailable", status: 503 };
+    expect(await admit(viewing(), open)).toMatchObject(unavailable);
+    __resetLibraryViewsForTests();
+    db = new FakeDsql().on(ACCOUNT_APPS, onlyApps("planner")).on(/library_views/, () => {
+      throw new Error("too many connections");
+    });
+    expect(await admit(viewing(), open)).toMatchObject(unavailable);
+  });
+
+  it("is refused where the door did not check the viewer's common data", async () => {
+    for (const over of [{ commonData: "unchecked" }, { asks: "app-only" }] as const) {
+      const answer = await decide(viewing(over as Partial<Caller>), open);
+      expect(answer, JSON.stringify(over)).toEqual({ ok: false, reason: "no-view" });
+    }
+    expect(db.calls(/library_views/)).toEqual([]);
+  });
+
+  it.each(["", "a/b", "../u3", "*"])("is refused for the stored owner %j", async (stored) => {
+    owner = stored;
+    expect(await decide(viewing(), open)).toEqual({ ok: false, reason: "no-view" });
   });
 });

@@ -41,7 +41,15 @@ export interface ConsentLibraryViews {
  * (F13a). A cloud install names its web app's address when it knows it:
  * `shared` adds the shared address's exposure to the offline lines.
  */
-export type ConsentTarget = { target: "local" } | { target: "cloud"; address?: ConsentAddress };
+export type ConsentTarget =
+  | { target: "local" }
+  | { target: "cloud"; address?: ConsentAddress; deployed?: DeployedManifest };
+
+/**
+ * The manifest that a cloud install replaces. Null for an app that the cloud
+ * does not have, and "unknown" when nobody could read what the cloud has.
+ */
+export type DeployedManifest = ConsentManifest | null | "unknown";
 
 /** The address a cloud web app answers on. */
 export type ConsentAddress = "own" | "shared";
@@ -207,8 +215,14 @@ export function offlineConsent(
  * keys. The sentence holds two texts of the app's author. The list below it
  * comes from the entry itself, so the author's words cannot hide a column.
  * Empty for an app without views, and views exist only in the cloud.
+ *
+ * An update that opens more than `deployed` did opens it to everybody who has a
+ * view already, so the last line says so (ACCESS-607).
  */
-export function libraryViewsConsent(manifest: ConsentManifest): string[] {
+export function libraryViewsConsent(
+  manifest: ConsentManifest,
+  deployed: DeployedManifest = null,
+): string[] {
   const views = manifest.infraRequirements?.libraryViews;
   if (!views) return [];
   const { library, extras } = views.consent;
@@ -224,7 +238,38 @@ export function libraryViewsConsent(manifest: ConsentManifest): string[] {
   }
   const keys = views.labelKeys ?? [];
   if (keys.length > 0) lines.push(`${keys.length === 1 ? "Label" : "Labels"}: ${keys.join(", ")}`);
+  if (deployed === "unknown" || (deployed && viewsOpenMore(deployed, manifest))) {
+    const app = manifest.name ?? manifest.id ?? "this app";
+    lines.push(
+      `People who already view another person's ${library} in ${app} will also see what this version adds.`,
+    );
+  }
   return lines;
+}
+
+/** Whether a view opens anything under `next` that it did not open under `current`. */
+function viewsOpenMore(current: ConsentManifest, next: ConsentManifest): boolean {
+  const before = current.infraRequirements?.libraryViews;
+  const after = next.infraRequirements?.libraryViews;
+  // Without a list the app had no views, so nobody has one already.
+  if (!before || !after) return false;
+  const typesOf = (m: ConsentManifest) =>
+    (m.infraRequirements?.fileAccess ?? []).flatMap((g) => g.types);
+  const adds = (from: readonly string[], to: readonly string[]) =>
+    to.some((v) => !from.includes(v));
+  return (
+    adds(typesOf(current), typesOf(next)) ||
+    adds(before.labelKeys ?? [], after.labelKeys ?? []) ||
+    (after.tables ?? []).some((table) => {
+      const old = before.tables?.find((t) => t.name === table.name);
+      if (!old || adds(old.columns, table.columns)) return true;
+      // A condition that went away or changed lets other rows through.
+      return (
+        (old.recordColumn !== undefined && old.recordColumn !== table.recordColumn) ||
+        Object.entries(old.onlyWhere ?? {}).some(([c, v]) => table.onlyWhere?.[c] !== v)
+      );
+    })
+  );
 }
 
 /** The entry with every order that means nothing removed, so equal lists compare equal. */
@@ -354,7 +399,7 @@ export function consentLines(
     if (jobLines.length > 0) lines.push("", "Background jobs:", ...jobLines.map((l) => `  - ${l}`));
     const offline = offlineConsent(manifest, where.address);
     if (offline.length > 0) lines.push("", "Offline copy:", ...offline.map((l) => `  - ${l}`));
-    const views = libraryViewsConsent(manifest);
+    const views = libraryViewsConsent(manifest, where.deployed);
     if (views.length > 0) lines.push("", "Library views:", ...views.map((l) => `  - ${l}`));
   }
   const dependencies = dependencyConsent(install);

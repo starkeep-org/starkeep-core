@@ -216,6 +216,56 @@ describe("the consent to views of a library", () => {
     expect(local).not.toContain("captions and albums");
   });
 
+  // ACCESS-607
+  it("says that existing viewers see what an update adds", () => {
+    const line =
+      "People who already view another person's photos in Photos will also see what this version adds.";
+    const says = (from: ConsentManifest | null | "unknown", to: ConsentManifest) =>
+      libraryViewsConsent(to, from).at(-1) === line;
+    const more: Record<string, ConsentManifest> = {
+      "a table": photosWith((v) => ({
+        ...v,
+        tables: [...v.tables!, { name: "notes", columns: ["id"] }],
+      })),
+      "a column": photosWith((v) => ({
+        ...v,
+        tables: v.tables!.map((t) => ({ ...t, columns: [...t.columns, "extra"] })),
+      })),
+      "a label key": photosWith((v) => ({ ...v, labelKeys: ["album", "faces"] })),
+      "rows that a condition kept out": photosWith((v) => ({
+        ...v,
+        tables: v.tables!.map(({ onlyWhere: _, ...t }) => t),
+      })),
+      "every row of a table that asked for one record": photosWith((v) => ({
+        ...v,
+        tables: v.tables!.map(({ recordColumn: _, ...t }) => t),
+      })),
+      "a file type": {
+        ...photos,
+        infraRequirements: {
+          ...photos.infraRequirements,
+          fileAccess: [
+            ...photos.infraRequirements!.fileAccess!,
+            { types: ["document/pdf"], access: "read" },
+          ],
+        },
+      },
+    };
+    for (const [addition, next] of Object.entries(more)) {
+      expect(says(photos, next), addition).toBe(true);
+      expect(says(next, photos), `without ${addition}`).toBe(false);
+      expect(consentDiffers(photos, next), addition).toBe(true);
+    }
+    // Nothing new, a first install and an app that had no views stay silent.
+    expect(says(photos, photos)).toBe(false);
+    expect(says(null, photos)).toBe(false);
+    expect(says(photosWith(null), photos)).toBe(false);
+    // A cloud that gives no answer may hold views.
+    expect(says("unknown", photos)).toBe(true);
+    const where = { target: "cloud", deployed: photos } as const;
+    expect(consentLines(more["a label key"]!, noInstall, where)).toContain(`  - ${line}`);
+  });
+
   // APP-LIFE-311
   it("counts as a permission that only a cloud install creates", () => {
     expect(cloudOnlyPermissions(photos)).toEqual(["library-views"]);

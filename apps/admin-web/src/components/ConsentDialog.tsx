@@ -33,6 +33,7 @@ import {
   publicSiteConsent,
   type AppSurface,
   type ConsentAddress,
+  type DeployedManifest,
   type DependencyPlan,
   type LocalAppEntry,
   type ManifestSummary,
@@ -58,6 +59,7 @@ export function ConsentDialog({
   cloudLines = surface !== "local",
   address,
   approvedLocally = false,
+  deployed = null,
   children,
   onApprove,
   onCancel,
@@ -85,6 +87,8 @@ export function ConsentDialog({
   address?: ConsentAddress;
   /** Marks the file access as approved on this computer (APP-LIFE-311). */
   approvedLocally?: boolean;
+  /** The manifest that a cloud install replaces, or null for a first install. */
+  deployed?: DeployedManifest;
   /** Shown below the title, ahead of the file access. */
   children?: ReactNode;
   onApprove: () => void;
@@ -98,7 +102,7 @@ export function ConsentDialog({
   // The offline copy lives in a browser, so a mobile registration shows none.
   const offline = cloudLines && surface !== "mobile" ? offlineConsent(entry.manifest, address) : [];
 
-  const views = cloudLines ? libraryViewsConsent(entry.manifest) : [];
+  const views = cloudLines ? libraryViewsConsent(entry.manifest, deployed) : [];
 
   const approve = async () => {
     if (quality && !draftsEqual(quality.draft, draftOf(quality.state.current))) {

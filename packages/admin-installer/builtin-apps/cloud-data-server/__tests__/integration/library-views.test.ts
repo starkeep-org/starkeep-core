@@ -15,7 +15,6 @@ import { queryReadOnly } from "../../src/database-connection.js";
 import {
   __resetLibraryViewsForTests,
   findLibraryView,
-  offerOfManifest,
   readViewRows,
   viewRead,
   type AppRowReader,
@@ -66,7 +65,6 @@ const MANIFEST = JSON.stringify({
     },
   },
 });
-const OPENS = JSON.stringify(offerOfManifest(MANIFEST));
 
 let pg: PGlite;
 /** Every statement that reached the database. */
@@ -148,10 +146,10 @@ beforeEach(async () => {
   );
   await pg.query(
     `INSERT INTO platform.library_views
-       (id, owner_user_id, owner_email, app_id, viewer_user_id, viewer_email, code_hash, created_at_ms, opens)
-     VALUES ($1, 'ada', 'ada@example.com', 'photos', 'bob', 'bob@example.com', NULL, 1, $3),
-            ($2, 'ada', 'ada@example.com', 'photos', NULL, NULL, 'hash', 1, $3)`,
-    [VIEW, INVITATION, OPENS],
+       (id, owner_user_id, owner_email, app_id, viewer_user_id, viewer_email, code_hash, created_at_ms)
+     VALUES ($1, 'ada', 'ada@example.com', 'photos', 'bob', 'bob@example.com', NULL, 1),
+            ($2, 'ada', 'ada@example.com', 'photos', NULL, NULL, 'hash', 1)`,
+    [VIEW, INVITATION],
   );
   sent.length = 0;
 });
