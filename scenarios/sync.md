@@ -467,7 +467,128 @@ Scenario: [SYNC-410] A cloud operator finds an idle open offline-ready app with 
 
 ## Conflicting changes
 
-Common records change in place only through deletions and restores, which [common-data.md](common-data.md) owns, and through metadata (SYNC-008). The scenarios below use an app's own rows, where an app changes a row in place. [app-data.md](app-data.md) owns what an app's row write answers on one device, such as a write that loses to a newer stamp (APP-DATA-014) and a write that brings back a deleted row (APP-DATA-007).
+Common records change in place only through deletions and restores, which [common-data.md](common-data.md) owns, and through metadata (SYNC-008). The scenarios of the second part use an app's own rows, where an app changes a row in place. [app-data.md](app-data.md) owns what an app's row write answers on one device, such as a write that loses to a newer stamp (APP-DATA-014) and a write that brings back a deleted row (APP-DATA-007).
+
+### A deleted photo and a change that had not heard of the deletion
+
+A deletion stands against every change of a device that had not heard of the deletion. Only a restore, or adding the photo again after the deletion, brings the photo back. [common-data.md](common-data.md) owns what a deletion and a restore take along (SHARED-116).
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-550] A member who deletes a photo offline finds the photo still deleted after another device recorded its measurements
+  # Intent: confirmed
+  Given a member's laptop, desktop and cloud hold a new photo in an album, and nobody has recorded the photo's width and height yet
+  And the member deleted the photo on the laptop while the laptop had no network
+  And Photos in the cloud then recorded the photo's width and height
+  When the laptop's network returns and both computers sync
+  Then the photo is in the Trash on the laptop, on the desktop and in the cloud
+  And no library lists the photo
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-551] A member finds a deleted photo still deleted after a computer that was offline during the deletion syncs its measurements
+  # Intent: confirmed
+  Given a member's laptop, desktop and cloud hold a new photo
+  And the desktop lost its network, and the member then deleted the photo on the laptop, which synced with the cloud
+  And Photos on the desktop then recorded the photo's width and height
+  When the desktop's network returns and both computers sync
+  Then the photo is in the Trash on the laptop, on the desktop and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-552] A member who restores a photo keeps it after a device that heard of neither the deletion nor the restore records its measurements
+  # Intent: confirmed
+  Given a member's laptop, desktop and cloud hold a new photo, and the desktop has no network
+  And the member deleted the photo on the laptop, synced, restored the photo, and synced again
+  And Photos on the desktop then recorded the photo's width and height
+  When the desktop's network returns and both computers sync
+  Then the laptop, the desktop and the cloud list the photo
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-553] A member who deletes a photo offline finds it in the Trash although the member labelled it on another device later
+  # Intent: confirmed
+  Given a member's laptop and cloud hold a photo, and the laptop has no network
+  And the member deleted the photo on the laptop, and later marked it as a favourite in the cloud
+  When the laptop's network returns and the laptop syncs
+  Then the photo is in the Trash on the laptop and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-554] A member who adds a deleted photo again finds it on every device
+  # Intent: confirmed
+  Given a member deleted a photo, and the deletion reached the member's laptop, desktop and cloud
+  When the member adds the same file again on the desktop, and both computers sync
+  Then the laptop, the desktop and the cloud list the photo
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-555] A member who restores a photo offline keeps it although measurements from another computer reach the cloud first
+  # Intent: confirmed
+  Given a member's laptop, desktop and cloud hold a new photo, and the desktop has no network
+  And the member deleted the photo on the laptop, which synced with the cloud and then lost its network
+  And the member restored the photo on the laptop
+  And Photos on the desktop then recorded the photo's width and height
+  When the desktop's network returns and the desktop syncs, and the laptop's network returns and the laptop syncs later
+  Then after both computers sync again, the laptop, the desktop and the cloud list the photo
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [SYNC-556] A member who deletes a photo on one computer and restores it on another finds the later action everywhere
+  # Intent: confirmed
+  Given a member deleted a photo on the laptop, which synced with the cloud
+  And the desktop had no network and still lists the photo
+  And the member <first>, and a minute later <second>
+  When the desktop's network returns and both computers sync
+  Then the photo is <place> on the laptop, on the desktop and in the cloud
+
+  Examples:
+    | first                                             | second                                            | place          |
+    | deleted the photo on the desktop                  | restored the photo on the laptop, which synced    | in the library |
+    | restored the photo on the laptop, which synced    | deleted the photo on the desktop                  | in the Trash   |
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-557] A member who deletes a photo behind a long queue of new photos finds the photo still deleted
+  # Intent: confirmed
+  Given a member's laptop and cloud hold a photo, and the laptop has no network
+  And the member added 2,000 new photos on the laptop and then deleted the photo
+  And Photos in the cloud then recorded the deleted photo's width and height
+  When the laptop's network returns and the laptop sends its changes over several syncs
+  Then the photo is in the Trash on the laptop and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-558] An app that checks for changes hears of a deletion that stands against the app's own later write
+  # Intent: confirmed
+  Given an app developer's app holds an open list of the library in the cloud
+  And a member deleted a photo on a laptop that had no network
+  And the app then recorded the photo's width and height, and checked for changes
+  When the laptop syncs, and the app checks for changes again
+  Then the app's answer names the photo as deleted
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-559] A member who adds a deleted photo again on a computer that has not heard of the deletion finds the photo in the Trash
+  # Intent: confirmed
+  # Note: The computer still lists the photo, so adding the file changes nothing there. A restore brings the photo back.
+  Given a member's laptop, desktop and cloud hold a photo, and the desktop has no network
+  And the member deleted the photo on the laptop, which synced with the cloud
+  And the member added the same file again on the desktop, which still lists the photo
+  When the desktop's network returns and both computers sync
+  Then the photo is in the Trash on the laptop, on the desktop and in the cloud
+```
+
+### An app's own rows
 
 ```gherkin
 @local @cloud
