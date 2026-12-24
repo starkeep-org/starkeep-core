@@ -313,7 +313,7 @@ describe("the sync-facing surface", () => {
     expect(raise!.text).toMatch(/^insert into "common_data"\."node_watermarks_labels" /);
   });
 
-  it("putSnapshot guards the record upsert the same way, and reports whether it wrote", async () => {
+  it("putSnapshot guards the record upsert by the row its caller read, and reports whether it wrote", async () => {
     const record = {
       id: rid("rec1"),
       type: "image/jpeg",
@@ -328,9 +328,10 @@ describe("the sync-facing surface", () => {
       version: 1,
     } as unknown as Parameters<AuroraDsqlDatabaseAdapter["putSnapshot"]>[0];
 
-    expect(await adapter.putSnapshot(record)).toBe(false);
+    const replaces = { ...HLC, wallTime: HLC.wallTime - 1 };
+    expect(await adapter.putSnapshot(record, { replaces })).toBe(false);
     expect(client.calls[1]!.text).toMatch(
-      /where "excluded"\."updated_at" > "common_data"\."records"\."updated_at" returning "id"$/,
+      /where "common_data"\."records"\."updated_at" = \$\d+ returning "id"$/,
     );
     // Raised either way; see the putLabel case above.
     expect(client.texts()).toContainEqual(expect.stringMatching(/node_watermarks_records/));
@@ -340,7 +341,7 @@ describe("the sync-facing surface", () => {
       match: /^insert into "common_data"\."records"/,
       rows: [{ id: "rec1" }],
     });
-    expect(await adapter.putSnapshot(record)).toBe(true);
+    expect(await adapter.putSnapshot(record, { replaces })).toBe(true);
     expect(client.texts()).toContainEqual(expect.stringMatching(/node_watermarks_records/));
   });
 

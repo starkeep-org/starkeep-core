@@ -36,32 +36,29 @@ export interface DatabaseAdapter {
 
   put(record: DataRecord): Promise<void>;
   /**
-   * The sync apply path's write: `put`, but an existing row is replaced only by
-   * a strictly later `updatedAt`, decided in the statement itself. Resolves
-   * `true` when the snapshot was written and `false` when a newer row was kept.
+   * `put` for a caller that decided from a row it read: an existing row is
+   * replaced only while it still carries the `updatedAt` in `replaces`, decided
+   * in the statement itself. A caller that found no row passes null, and any
+   * row that landed since then stays. An absent row is written either way.
+   * Resolves `true` when the record was written and `false` when another row
+   * was kept.
    *
-   * The apply paths compare HLCs in JavaScript before writing, but that read
-   * and the write are separate transactions. A concurrent round (another
-   * device's exchange on the cloud, a local edit on a device) can land a newer
-   * row in between, and an unconditional upsert would then put the older row
-   * back over it after the newer one had already raised its author's coverage.
-   * The newer version would never be re-shipped, and the replicas would
-   * disagree from then on. See `specs/exchange-round` (finding 3).
-   *
-   * With `replaces`, an existing row is replaced only when it still carries that
-   * `updatedAt`, whichever of the two times is later. A caller that decided from
-   * a row it read passes the row's time, so no write lands over a row the
-   * caller never saw, such as a deletion. A caller that found no row passes
-   * null, and any row that landed since then stays. An absent row is written
-   * either way.
+   * The read and the write are separate transactions. A concurrent round
+   * (another device's exchange on the cloud, a local edit on a device) can land
+   * a row in between, such as a deletion, after that row has already raised its
+   * author's coverage. An unconditional upsert would write over it, the lost
+   * row would never be re-shipped, and the replicas would disagree from then
+   * on. See `specs/exchange-round` (finding 3).
    */
   putSnapshot(
     record: DataRecord,
-    options?: { readonly replaces?: HLCTimestamp | null },
+    options: { readonly replaces: HLCTimestamp | null },
   ): Promise<boolean>;
   get(id: StarkeepId): Promise<DataRecord | null>;
   /**
-   * Soft-delete: stamps `deleted_at` and bumps `updated_at` to `hlc`.
+   * Soft-delete: stamps `deleted_at`, bumps `updated_at` to `hlc`, and raises
+   * `version`, as a restore does. Sync compares the two numbers, so a copy that
+   * is one raise ahead of the deletion's device does not pass for a restore.
    * The row remains so sync deltas can see the tombstone.
    * No-op if the row does not exist.
    */

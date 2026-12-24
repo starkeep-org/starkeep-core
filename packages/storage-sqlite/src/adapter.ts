@@ -295,23 +295,17 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
 
   async putSnapshot(
     record: DataRecord,
-    options: { readonly replaces?: HLCTimestamp | null } = {},
+    options: { readonly replaces: HLCTimestamp | null },
   ): Promise<boolean> {
-    return this.upsertRecord(
-      record,
-      options.replaces === undefined ? "if-newer" : options.replaces,
-    );
+    return this.upsertRecord(record, options.replaces);
   }
 
   /**
-   * One upsert statement. `onto` says which existing row it replaces: any, one
-   * with an earlier `updated_at`, the one with exactly this `updated_at`, or
-   * none for null (see `DatabaseAdapter.putSnapshot`). The result says whether a row was written.
+   * One upsert statement. `onto` says which existing row it replaces: any, the
+   * one with exactly this `updated_at`, or none for null (see
+   * `DatabaseAdapter.putSnapshot`). The result says whether a row was written.
    */
-  private upsertRecord(
-    record: DataRecord,
-    onto: "always" | "if-newer" | HLCTimestamp | null,
-  ): boolean {
+  private upsertRecord(record: DataRecord, onto: "always" | HLCTimestamp | null): boolean {
     const row = recordToRow(record);
     const updateColumns = Object.keys(row).filter((column) => column !== "id");
     const query = qb
@@ -326,11 +320,8 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
               updateColumns.map((column) => [column, eb.ref(`excluded.${column}`)]),
             ),
           );
-        const stored = kSql.ref(`${LOCAL_TABLES.records}.updated_at`);
         if (onto === "always") return update;
-        return onto === "if-newer"
-          ? update.where(kSql.ref("excluded.updated_at"), ">", stored)
-          : update.where(stored, "=", serializeHLC(onto));
+        return update.where(`${LOCAL_TABLES.records}.updated_at`, "=", serializeHLC(onto));
       })
       .returning("id")
       .compile();
@@ -349,7 +340,13 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
       .updateTable(LOCAL_TABLES.records)
       // A tombstone frees its stand-in slot, the same rule `standInSlot`
       // applies on a full-row write.
-      .set({ deleted_at: ts, updated_at: ts, node_id: hlc.nodeId, stand_in_slot: null })
+      .set((eb) => ({
+        deleted_at: ts,
+        updated_at: ts,
+        node_id: hlc.nodeId,
+        stand_in_slot: null,
+        version: eb("version", "+", 1),
+      }))
       .where("id", "=", id)
       .compile();
     this.runStmt(query.sql, ...query.parameters);

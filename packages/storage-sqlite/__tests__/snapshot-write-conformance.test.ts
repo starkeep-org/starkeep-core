@@ -104,27 +104,12 @@ describe.each(backends)("snapshot writes — $name", (backend) => {
     };
   }
 
-  it("putSnapshot writes a new row and a newer version", async () => {
-    const older = record();
-    expect(await adapter.putSnapshot(older)).toBe(true);
-    const newer = { ...older, updatedAt: clock.now(), version: older.version + 1 };
-    expect(await adapter.putSnapshot(newer)).toBe(true);
-    expect((await adapter.get(id))!.updatedAt).toEqual(newer.updatedAt);
-  });
-
-  it("putSnapshot keeps a newer row rather than writing an older one over it", async () => {
-    const older = record();
-    const newer = { ...older, updatedAt: clock.now(), version: older.version + 1 };
-    await adapter.putSnapshot(newer);
-
-    expect(await adapter.putSnapshot(older)).toBe(false);
-    expect((await adapter.get(id))!.updatedAt).toEqual(newer.updatedAt);
-  });
-
-  it("putSnapshot treats the same version arriving again as already held", async () => {
-    const row = record();
-    await adapter.putSnapshot(row);
-    expect(await adapter.putSnapshot(row)).toBe(false);
+  it("delete raises the version that is stored", async () => {
+    const row = { ...record(), version: 4 };
+    await adapter.put(row);
+    const deletedAt = clock.now();
+    await adapter.delete(id, deletedAt);
+    expect(await adapter.get(id)).toEqual({ ...row, deletedAt, updatedAt: deletedAt, version: 5 });
   });
 
   it("putSnapshot with replaces writes over the row its caller read, whatever its change time", async () => {

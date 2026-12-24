@@ -270,15 +270,12 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
 
   async putSnapshot(
     record: DataRecord,
-    options: { readonly replaces?: HLCTimestamp | null } = {},
+    options: { readonly replaces: HLCTimestamp | null },
   ): Promise<boolean> {
     let wrote = false;
     await withOccRetry("putSnapshot", () =>
       this.writeTransaction(async (written) => {
-        wrote = await this.putRaw(
-          record,
-          options.replaces === undefined ? "if-newer" : options.replaces,
-        );
+        wrote = await this.putRaw(record, options.replaces);
         // Raised whether or not the guard let the row in. The raise takes its
         // value from rows carrying this stamp, so after a skipped write it
         // records nothing, the same rule as a write that loses last-writer-wins,
@@ -292,11 +289,11 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
   // Raw single-statement upsert. Value-independent (the row is built from the
   // caller-supplied record, not from a prior read), so replaying it verbatim is
   // idempotent — safe inside any transaction's retry. `onto` says which existing
-  // row it replaces: any, one with an earlier `updated_at`, the one with exactly
-  // this `updated_at`, or none for null. The result says whether a row was written.
+  // row it replaces: any, the one with exactly this `updated_at`, or none for
+  // null. The result says whether a row was written.
   private async putRaw(
     record: DataRecord,
-    onto: "always" | "if-newer" | HLCTimestamp | null = "always",
+    onto: "always" | HLCTimestamp | null = "always",
   ): Promise<boolean> {
     const row = recordToRow(record);
     const updateColumns = Object.keys(row).filter((column) => column !== "id");
@@ -313,11 +310,12 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
                 updateColumns.map((column) => [column, eb.ref(`excluded.${column}`)]),
               ),
             );
-          const stored = sql.ref(`${CLOUD_TABLES.records}.updated_at`);
           if (onto === "always") return update;
-          return onto === "if-newer"
-            ? update.where(sql.ref("excluded.updated_at"), ">", stored)
-            : update.where(stored, "=", serializeHLC(onto));
+          return update.where(
+            sql.ref(`${CLOUD_TABLES.records}.updated_at`),
+            "=",
+            serializeHLC(onto),
+          );
         })
         .returning("id")
         .compile(),
@@ -353,7 +351,13 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
         .updateTable(CLOUD_TABLES.records)
         // A tombstone frees its stand-in slot, the same rule `standInSlot`
         // applies on a full-row write.
-        .set({ deleted_at: ts, updated_at: ts, node_id: hlc.nodeId, stand_in_slot: null })
+        .set((eb) => ({
+          deleted_at: ts,
+          updated_at: ts,
+          node_id: hlc.nodeId,
+          stand_in_slot: null,
+          version: eb("version", "+", 1),
+        }))
         .where("id", "=", id)
         .compile(),
     );

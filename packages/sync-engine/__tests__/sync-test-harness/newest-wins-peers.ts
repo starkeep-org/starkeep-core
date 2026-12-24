@@ -1,10 +1,10 @@
 /**
  * Peers of a version before the deletion rule. For common records they keep
- * the newest change and nothing else, which is all these stubs do. Old devices
+ * the newest change and nothing else, which is all these stubs do. They hold no
+ * stand-in slots and refuse no deletion. Old devices
  * and an old cloud stay in use while a deployment updates.
  */
 import { compareHLC, type DataRecord } from "@starkeep/protocol-primitives";
-import type { DatabaseAdapter } from "@starkeep/storage-adapter";
 import type {
   SyncExchangeRequest,
   SyncExchangeResponse,
@@ -16,8 +16,17 @@ import type { Side } from "./types.js";
 async function applyNewest(side: Side, records: readonly DataRecord[]): Promise<void> {
   for (const record of records) {
     side.clock.receive(record.updatedAt);
-    await (side.db as DatabaseAdapter).putSnapshot(record);
+    const held = await side.db.get(record.id);
+    if (!held || compareHLC(record.updatedAt, held.updatedAt) > 0) await side.db.put(record);
   }
+}
+
+/** The store of a version before the rule: a deletion leaves `version` alone. */
+export function keepVersionOnDelete({ db }: Side): void {
+  db.delete = async (id, hlc) => {
+    const held = await db.get(id);
+    if (held) await db.put({ ...held, deletedAt: hlc, updatedAt: hlc });
+  };
 }
 
 export function oldCloudTransport(cloud: Side): SyncTransport {
