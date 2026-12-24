@@ -967,9 +967,9 @@ Scenario: [APP-DATA-630] An app developer's app reads who added each shared entr
 @cloud
 Scenario: [APP-DATA-633] An app developer's app shows the names of the people who use it
   # Intent: confirmed
-  # Note: The names are the ones that a cloud operator typed. A person without a name arrives with the id alone.
+  # Note: The names are the ones that a cloud operator typed. The list of people leaves out a person without a name, and an answer about such a person's entry holds the id alone.
   Given an app developer's app keeps shared entries
-  And three members may use the app, and a fourth member lost the app after adding a todo
+  And three members with names may use the app, and a fourth member lost the app after adding a todo
   When the app asks for its people, and for the name behind the fourth member's todo
   Then the app receives the id and the name of the three members who may use the app
   And the app receives the fourth member's name for the todo
