@@ -5718,7 +5718,6 @@ async function handleEvent(
         // through `COALESCE`, DSQL through `NULLS NOT DISTINCT`.
         const dupFilters: Filter[] = [
           { field: "contentHash", operator: "eq", value: contentHash },
-          { field: "deletedAt", operator: "isNull" },
           body.parentId
             ? { field: "parentId", operator: "eq", value: body.parentId }
             : { field: "parentId", operator: "isNull" },
@@ -5726,8 +5725,11 @@ async function handleEvent(
             ? { field: "originalFilename", operator: "eq", value: body.fileName }
             : { field: "originalFilename", operator: "isNull" },
         ];
-        const dup = await db.query({ filters: dupFilters, limit: 1 });
-        const existing = dup.records[0];
+        const { records: sameFile } = await db.query({ filters: dupFilters });
+        const existing = sameFile.find((r) => !r.deletedAt);
+        // Adding a deleted file again brings it back in sync only under a later
+        // time than the deletion, whose device's clock may run ahead.
+        for (const r of sameFile) clock.receive(r.updatedAt);
         if (existing) {
           // An original's reported fidelity lands even when another app
           // registered the bytes first.

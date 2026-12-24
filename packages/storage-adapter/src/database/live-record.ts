@@ -30,11 +30,13 @@ export async function changeLiveRecord(
 ): Promise<DataRecord | null> {
   let held: DataRecord | null = read;
   for (let attempt = 1; attempt <= GUARDED_WRITE_ATTEMPTS; attempt += 1) {
-    if (held === null || held.deletedAt) return null;
+    if (held === null) return null;
+    // The row may come from a device whose clock runs ahead of this one, and
+    // the caller's next write must be later, also after a deletion.
+    clock.receive(held.updatedAt);
+    if (held.deletedAt) return null;
     const facts = change(held);
     if (facts === null) return held;
-    // The record may come from a device whose clock runs ahead of this one.
-    clock.receive(held.updatedAt);
     const next: DataRecord = { ...held, ...facts, updatedAt: clock.now() };
     if (await db.putSnapshot(next, { replaces: held.updatedAt })) return next;
     held = await db.get(read.id);
