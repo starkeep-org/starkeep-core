@@ -33,6 +33,9 @@ writeFileSync(
 /** The cloud's database: `packages/operator/__tests__/integration/` covers the real one. */
 const database = vi.hoisted(() => ({
   choices: new Map<string, "all" | readonly string[]>(),
+  names: new Map<string, string>(),
+  /** Why every read and save of a name fails. */
+  namesFail: null as Error | null,
   installed: [] as Array<{ id: string; name: string; usesCommonData: boolean }>,
   /** Why every read, or every save, fails. */
   readFails: null as Error | null,
@@ -55,6 +58,20 @@ vi.mock("@starkeep/operator/account-apps", async (original) => {
       if (database.saveFails) throw database.saveFails;
       database.choices.set(user, choice);
     }) satisfies typeof real.saveAccountApps,
+  };
+});
+vi.mock("../../operator/src/account-names", async (original) => {
+  const real = await original<typeof import("../../operator/src/account-names")>();
+  return {
+    ...real,
+    readAccountNames: async () => {
+      if (database.namesFail) throw database.namesFail;
+      return new Map(database.names);
+    },
+    saveAccountName: (async (_cloud, user, name) => {
+      if (database.namesFail) throw database.namesFail;
+      database.names.set(user, name);
+    }) satisfies typeof real.saveAccountName,
   };
 });
 vi.mock("../../operator/src/browser-keys", () => ({ forgetBrowserKeys: async () => {} }));
@@ -89,7 +106,8 @@ beforeEach(() => {
     { id: "photos", name: "Photos", usesCommonData: true },
     { id: "probe", name: "Probe", usesCommonData: false },
   ];
-  database.readFails = database.saveFails = null;
+  database.names = new Map([["sub-sam", "Sam O'Neil"]]);
+  database.readFails = database.saveFails = database.namesFail = null;
   vi.spyOn(console, "warn").mockImplementation(() => {});
   users = [
     { Username: "sub-admin", email: "admin@example.com" },
@@ -139,11 +157,11 @@ describe("starkeep user", () => {
   it("lists every account with its groups and state", async () => {
     const { code, out } = await run("user", "list");
     expect(code).toBe(0);
-    expect(out).toMatch(/EMAIL\s+ADMIN\s+DATA\s+APPS\s+STATE/);
-    expect(out).toMatch(/admin@example\.com\s+yes\s+yes\s+all\s+active/);
-    expect(out).toMatch(/kim@example\.com\s+—\s+—\s+0\s+invited/);
+    expect(out).toMatch(/EMAIL\s+ADMIN\s+DATA\s+APPS\s+STATE\s+NAME\n/);
+    expect(out).toMatch(/admin@example\.com\s+yes\s+yes\s+all\s+active\s+—\n/);
+    expect(out).toMatch(/kim@example\.com\s+—\s+—\s+0\s+invited\s+—\n/);
     // Two of Sam's three apps are installed.
-    expect(out).toMatch(/sam@example\.com\s+—\s+yes\s+2\s+active/);
+    expect(out).toMatch(/sam@example\.com\s+—\s+yes\s+2\s+active\s+Sam O'Neil\n/);
   });
 
   it("invites a person into the groups named, and says Cognito emailed the password", async () => {
@@ -401,6 +419,78 @@ describe("starkeep user", () => {
     expect(code).toBe(1);
     expect(err).toContain("starkeep user apps lee@example.com --only probe");
     expect(err).not.toContain("starkeep user grant");
+  });
+
+  it("[ACCESS-620] shows, sets and clears an account's name", async () => {
+    const read = async () => (await run("user", "name", "admin@example.com")).out;
+    expect(await read()).toBe("No name.\n");
+    const updated = { code: 0, out: "Updated admin@example.com.\n" };
+    expect(await run("user", "name", "admin@example.com", " <b>Ana</b> Díaz ")).toMatchObject(
+      updated,
+    );
+    expect(await read()).toBe("<b>Ana</b> Díaz\n");
+    expect((await run("user", "list")).out).toMatch(/admin@.*\sactive\s+<b>Ana<\/b> Díaz\n/);
+    expect(await run("user", "name", "admin@example.com", "--clear")).toMatchObject(updated);
+    expect(await read()).toBe("No name.\n");
+    expect(database.names.get("sub-sam")).toBe("Sam O'Neil");
+  });
+
+  it("[ACCESS-621] refuses a name it cannot store with exit status 2, and changes nothing", async () => {
+    for (const [argv, message] of [
+      [["Sam\nadmin"], "A name cannot have line breaks or hidden characters."],
+      [["Sam \u202egnp"], "A name cannot have line breaks or hidden characters."],
+      [["x".repeat(101)], "A name can have at most 100 characters."],
+      [[""], "The name is empty. Use --clear to remove a name."],
+      [["  "], "The name is empty. Use --clear to remove a name."],
+      [["Sam", "Neil"], 'Put the name in quotes: starkeep user name <email> "<name>"'],
+      [["Sam", "--clear"], "Use either a name or --clear."],
+    ] as const) {
+      const { code, err } = await run("user", "name", "sam@example.com", ...argv);
+      expect({ code, err }, JSON.stringify(argv)).toEqual({
+        code: 2,
+        err: expect.stringContaining(message),
+      });
+    }
+    expect((await run("user", "name")).code).toBe(2);
+    expect(database.names).toEqual(new Map([["sub-sam", "Sam O'Neil"]]));
+  });
+
+  it("answers an account's name and the list's as JSON", async () => {
+    const result = async (...argv: string[]) =>
+      JSON.parse((await run("user", ...argv, "--json")).out.trim().split("\n").at(-1)!).data;
+    expect(await result("name", "sam@example.com")).toEqual({
+      username: "sub-sam",
+      name: "Sam O'Neil",
+    });
+    expect(await result("name", "sam@example.com", " Sam ")).toMatchObject({ name: "Sam" });
+    expect(await result("name", "kim@example.com")).toMatchObject({ name: "" });
+    const listed = async () =>
+      (await result("list")).users.map((u: { name: string | null }) => u.name);
+    expect(await listed()).toEqual(["", "", "Sam"]);
+    database.namesFail = new Error("connection refused");
+    expect(await listed()).toEqual([null, null, null]);
+  });
+
+  it("names the update on a cloud without names, with exit status 1, and still lists the accounts (ACCESS-622)", async () => {
+    const { CloudDatabaseBehindError } =
+      await import("../../admin-installer/src/dsql-migrations/state");
+    const { UserRefusal } = await import("@starkeep/operator/users");
+    database.namesFail = new UserRefusal(new CloudDatabaseBehindError().message);
+    for (const argv of [[], ["Sam"], ["--clear"]]) {
+      const { code, err, out } = await run("user", "name", "sam@example.com", ...argv);
+      expect(code, argv[0]).toBe(1);
+      expect(err).toContain("Run `starkeep update --platform`.");
+      expect(out).toBe("");
+    }
+    const { code, out } = await run("user", "list");
+    expect(code).toBe(0);
+    expect(out).toMatch(/sam@example\.com\s+—\s+yes\s+2\s+active\s+\?\n/);
+  });
+
+  it("says no account has an email that `user name` does not know, with exit status 1", async () => {
+    const { code, err } = await run("user", "name", "nobody@example.com", "Sam");
+    expect(code).toBe(1);
+    expect(err).toContain('No account has the email or username "nobody@example.com".');
   });
 
   it("lists the user commands for `starkeep user`", async () => {

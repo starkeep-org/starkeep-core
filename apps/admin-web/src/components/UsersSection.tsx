@@ -9,11 +9,13 @@
  *
  * An account may hold either, both or none.
  *
+ * "Name" holds the person's name, which other members will see in apps.
+ *
  * "Edit apps" limits an account to chosen cloud apps, or gives it every app
  * again. An account without common data uses exactly the ticked apps, with the
- * apps' own data, so "All apps" is not offered to it. The apps come from the
- * cloud's database and everything else from Cognito, so a database that does not
- * answer hides the apps alone.
+ * apps' own data, so "All apps" is not offered to it. The apps and the names come
+ * from the cloud's database and everything else from Cognito, so a database that
+ * does not answer hides these two alone.
  *
  * Creating an account sends Cognito's invitation email with a temporary
  * password. "Reset password" gives an account a new temporary password, shown
@@ -49,6 +51,8 @@ interface UserView {
   readonly data: boolean;
   /** The apps the account may use, or null when the cloud's database did not say. */
   readonly apps: AppChoice | null;
+  /** The person's name, "" without one, or null when the cloud's database did not say. */
+  readonly name: string | null;
 }
 
 /** What every users route answers. */
@@ -61,7 +65,7 @@ interface UsersAnswer {
 
 type ListState =
   | { kind: "loading" }
-  | { kind: "ready"; users: readonly UserView[]; appsFailed: boolean }
+  | { kind: "ready"; users: readonly UserView[]; unread: string }
   | { kind: "error"; message: string; signIn?: boolean };
 
 class RequestFailed extends Error {
@@ -90,9 +94,56 @@ async function call(path: string, extra: Record<string, unknown> = {}): Promise<
 
 const nameOf = (user: UserView) => user.email ?? user.username;
 
+/** The name of an account's person. "Save" shows while the field holds a change. */
+function NameField({
+  user,
+  stored,
+  busy,
+  onSave,
+}: {
+  user: UserView;
+  stored: string;
+  busy: boolean;
+  onSave: (name: string, saved: () => void) => void;
+}) {
+  /** What the admin typed since the last save, or null. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const changed = draft !== null && draft.trim() !== stored;
+  return (
+    <form
+      className="flex items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (changed) onSave(draft, () => setDraft(null));
+      }}
+    >
+      <Input
+        className="w-44"
+        placeholder="Name"
+        value={draft ?? stored}
+        aria-label={`Name of ${nameOf(user)}`}
+        onChange={(e) => setDraft(e.target.value)}
+        disabled={busy}
+      />
+      {changed && (
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          aria-label={`Save name of ${nameOf(user)}`}
+        >
+          Save
+        </Button>
+      )}
+    </form>
+  );
+}
+
 export function UsersSection() {
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [email, setEmail] = useState("");
+  const [newName, setNewName] = useState("");
   const [newAdmin, setNewAdmin] = useState(false);
   const [newData, setNewData] = useState(true);
   const [newApps, setNewApps] = useState<AppChoice>("all");
@@ -109,7 +160,10 @@ export function UsersSection() {
     setList({
       kind: "ready",
       users: answer.users,
-      appsFailed: !answer.cloudApps || answer.users.some((user) => user.apps === null),
+      unread: [
+        ...(!answer.cloudApps || answer.users.some((user) => user.apps === null) ? ["apps"] : []),
+        ...(answer.users.some((user) => user.name === null) ? ["names"] : []),
+      ].join(" and "),
     });
   }, []);
 
@@ -157,12 +211,14 @@ export function UsersSection() {
       "/api/users",
       {
         email: email.trim(),
+        name: newName,
         admin: newAdmin,
         data: newData,
         apps: installedChoice(newApps, cloudApps ?? []),
       },
       () => {
         setEmail("");
+        setNewName("");
         setNewApps("all");
         setChoosingNewApps(false);
         return `Created ${email.trim()}. Cognito has emailed a temporary password.`;
@@ -193,6 +249,12 @@ export function UsersSection() {
       setBusy(false);
     }
   }
+
+  const saveName = (user: UserView, name: string, saved: () => void) =>
+    act("/api/users/name", { username: user.username, name }, () => {
+      saved();
+      return `Updated ${nameOf(user)}.`;
+    });
 
   const setGroup = (user: UserView, group: "starkeep-admins" | "starkeep-users", member: boolean) =>
     act(
@@ -250,6 +312,14 @@ export function UsersSection() {
               value={email}
               aria-label="New user's email"
               onChange={(e) => setEmail(e.target.value)}
+              disabled={busy}
+            />
+            <Input
+              className="w-44"
+              placeholder="Name"
+              value={newName}
+              aria-label="New user's name"
+              onChange={(e) => setNewName(e.target.value)}
               disabled={busy}
             />
             <div
@@ -317,8 +387,8 @@ export function UsersSection() {
           </p>
         )}
 
-        {list.kind === "ready" && list.appsFailed && (
-          <p className="text-sm text-destructive">Could not load apps.</p>
+        {list.kind === "ready" && list.unread && (
+          <p className="text-sm text-destructive">Could not load {list.unread}.</p>
         )}
 
         {list.kind === "loading" ? (
@@ -346,6 +416,14 @@ export function UsersSection() {
                     )}
                   </p>
                 </div>
+                {user.name !== null && (
+                  <NameField
+                    user={user}
+                    stored={user.name}
+                    busy={busy}
+                    onSave={(name, saved) => void saveName(user, name, saved)}
+                  />
+                )}
                 <label className="flex items-center gap-1 text-sm">
                   <input
                     type="checkbox"

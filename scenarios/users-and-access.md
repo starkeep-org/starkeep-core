@@ -420,6 +420,99 @@ Scenario: [ACCESS-528] A cloud operator who clears and ticks "Common data" of a 
   And within an hour the cloud apps show the member's data again
 ```
 
+### Naming an account's person
+
+Cloud operators type each person's name. The field and the command store the name, and no app shows a name yet. Members will see the names of other people in apps that show who shared or wrote something.
+
+```gherkin
+@cloud
+Scenario: [ACCESS-616] A cloud operator types, changes and clears a person's name in the Cloud Users section
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "a person's name > [ACCESS-616] is typed, changed and cleared in the account's row"
+  # Test: apps/admin-web/__tests__/user-apps.test.ts › "the name of an account's person > is in the list, and is saved and cleared for one account"
+  # Test: packages/operator/__tests__/integration/account-names.test.ts › "a person's name > is absent until an admin saves one, reads back as typed, and clears"
+  Given the "Name" field beside sam@example.com is empty in the Cloud Users section
+  When the cloud operator types "Sam O'Neil" into the field and chooses "Save"
+  Then the page says "Updated sam@example.com."
+  And the field shows "Sam O'Neil" after the page loads again
+  When the cloud operator empties the field and chooses "Save"
+  Then the field is empty after the page loads again
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-617] A cloud operator names a person while inviting them
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "a person's name > [ACCESS-617] is typed in the add form for a new account"
+  # Test: apps/admin-web/__tests__/user-apps.test.ts › "the name of an account's person > comes with a new account"
+  Given the cloud operator typed "kim@example.com" and the name "Kim Lee" into the add form
+  When the cloud operator chooses "Add user"
+  Then the page says "Created kim@example.com. Cognito has emailed a temporary password."
+  And the row of kim@example.com shows "Kim Lee" in the "Name" field
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-618] A cloud operator can save only one line of visible text as a name
+  # Intent: confirmed
+  # Test: packages/operator/__tests__/integration/account-names.test.ts › "a person's name > is refused with a line break, a hidden character or more than 100 characters, and the old one stays (ACCESS-618)"
+  # Test: packages/operator/__tests__/integration/account-names.test.ts › "a person's name > keeps markup, other scripts, joiners and 100 characters as typed"
+  # Test: apps/admin-web/__tests__/user-apps.test.ts › "the name of an account's person > answers 400 for a name it cannot store, and changes nothing (ACCESS-618)"
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "a person's name > shows markup as typed, and never as a part of the page (ACCESS-618)"
+  # Note: The hidden characters include those that turn the reading direction of the text after a name.
+  Given sam@example.com has the name "Sam"
+  When the cloud operator saves a name with a hidden character
+  Then the page says "A name cannot have line breaks or hidden characters."
+  When the cloud operator saves a name with 101 characters
+  Then the page says "A name can have at most 100 characters."
+  And sam@example.com still has the name "Sam"
+  When the cloud operator saves the name "<b>Sam</b>"
+  Then the field shows "<b>Sam</b>" as typed
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-619] A cloud operator changes a person's name and the account's apps independently
+  # Intent: confirmed
+  # Test: packages/operator/__tests__/integration/account-names.test.ts › "a person's name beside the account's apps > never changes the apps, and a save of the apps keeps the name (ACCESS-619)"
+  # Test: packages/operator/__tests__/integration/account-names.test.ts › "a person's name beside the account's apps > lands together with a save of the apps at the same moment, whichever the database refuses first (ACCESS-619)"
+  Given sam@example.com may use Photos alone and has the name "Sam"
+  When one cloud operator changes the name to "Sam O'Neil"
+  And another cloud operator lets the account use Planner alone at the same moment
+  Then the account has the name "Sam O'Neil"
+  And the account may use Planner alone
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-622] A cloud operator is told to update a cloud that cannot hold names yet
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/user-apps.test.ts › "the name of an account's person > names the update on a cloud without names, creates no account with one, and still lists the apps (ACCESS-622)"
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "a person's name > is hidden while it is unknown, and the apps still show (ACCESS-622)"
+  # Test: packages/operator/__tests__/integration/account-names.test.ts › "a cloud from before the names > names the update command for a read and for a save, and still answers the apps (ACCESS-622)"
+  # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > names the update on a cloud without names, with exit status 1, and still lists the accounts (ACCESS-622)"
+  Given the cloud waits for the update that adds the names
+  When the cloud operator opens the Cloud Users section
+  Then the section says "Could not load names." and lists every account with its apps
+  When the cloud operator adds a user with a name
+  Then the page names the command "starkeep update --platform", and no account was created
+  When the cloud operator runs "starkeep user name sam@example.com \"Sam\""
+  Then the output names the command "starkeep update --platform"
+  And the command exits with status 1
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-623] A cloud operator who deletes a member's cloud data deletes the member's name too
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/clear-user-cloud-data-script.test.ts › "clears the member's name and keeps the account's row, which limits its apps (ACCESS-623)"
+  Given a member without common data and without apps has the name "Sam"
+  When the cloud operator runs the script that deletes the member's cloud data
+  Then the output says "cleared the name"
+  And "starkeep user name" prints "No name." for the member
+  And the member still may use no app
+```
+
 ### Disabling and enabling
 
 ```gherkin
@@ -810,6 +903,34 @@ Scenario: [ACCESS-529] A cloud operator manages an account without common data f
   Then the output says "This account has no common data. Name its apps with --only."
   And the command exits with status 1
   And "starkeep user apps kim@example.com" still prints "planner"
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-620] A cloud operator sets, reads and clears a person's name from the terminal
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > [ACCESS-620] shows, sets and clears an account's name"
+  When the cloud operator runs "starkeep user name sam@example.com \"Sam O'Neil\""
+  Then the output says "Updated sam@example.com."
+  And "starkeep user name sam@example.com" prints "Sam O'Neil"
+  And "starkeep user list" shows "Sam O'Neil" under NAME for sam@example.com
+  When the cloud operator runs "starkeep user name sam@example.com --clear"
+  Then "starkeep user name sam@example.com" prints "No name."
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-621] A cloud operator who types a name that cannot be stored is told why, and nothing changes
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/user-commands.test.ts › "starkeep user > [ACCESS-621] refuses a name it cannot store with exit status 2, and changes nothing"
+  Given sam@example.com has the name "Sam"
+  When the cloud operator runs "starkeep user name sam@example.com \"\""
+  Then the output says "The name is empty. Use --clear to remove a name."
+  And the command exits with status 2
+  When the cloud operator runs "starkeep user name sam@example.com Sam O'Neil" without quotes around the name
+  Then the output says how to put the name in quotes
+  And the command exits with status 2
+  And "starkeep user name sam@example.com" still prints "Sam"
 ```
 
 ## Signing in to cloud apps

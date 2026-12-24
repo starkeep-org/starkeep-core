@@ -230,6 +230,8 @@ Every store keeps a ledger of the schema migrations it holds: `platform_schema_m
 
 The cloud database keeps a cloud operator's choice of apps per account. `platform.accounts` holds one row for each account that an operator set, and `platform.app_entitlements` lists the apps of each limited account. An account without a row may use every app. The cloud-data-server reads both tables wherever a request reaches an app's data for a person, and it refuses an app that the account may not use. The choice limits the cloud only: an app on a computer keeps working with the local-data-server, and its changes wait there until the cloud operator gives the app back. [data-roles-and-permissions.md](data-roles-and-permissions.md), section "The apps an account may use", names each check.
 
+`platform.accounts.display_name` holds the name of the account's person (STA-463). A cloud operator types the name in admin-web's Users section or with `starkeep user name`. Members will see the name in apps, beside what they share with each other. No app reads a name today, and pages show the email address of a person without a name. A name is one line of plain text with at most 100 characters. Every page that shows a name must escape it.
+
 Deleting an app's kept data (`starkeep uninstall <appId> --cloud --delete-data`) deletes the app from every account's list. An uninstall that keeps the data keeps the lists.
 
 ## Why this layout, in one paragraph

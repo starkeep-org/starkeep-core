@@ -43,6 +43,8 @@ const run = (options: CloudMigrateOptions = {}) =>
     baseline: () => applyBaselineDdl(cluster.db as never, INSTALLER),
     ...options,
   });
+/** The upgrades up to the one that adds the two tables. */
+const APPS = CLOUD_MIGRATIONS.slice(0, 5);
 const BREAKING = { allowBreaking: true, objectsMoved: ["0002_common_data"] };
 
 /** A cloud on the first `n` migrations, with one installed app's tables when they have a schema. */
@@ -81,7 +83,7 @@ async function as<T>(role: string, fn: () => Promise<T>): Promise<T> {
 
 describe("the tables of each account's apps", () => {
   it("come with a new cloud, and say nothing about any account", async () => {
-    expect(await run()).toMatchObject({ outcome: "created", head: "0005_account_apps" });
+    expect(await run()).toMatchObject({ outcome: "created", head: CLOUD_MIGRATIONS.at(-1)!.id });
     for (const table of TABLES) expect(await rowsOf(`SELECT * FROM ${table}`)).toEqual([]);
     expect(await rights()).toEqual(RIGHTS);
   });
@@ -90,7 +92,7 @@ describe("the tables of each account's apps", () => {
   // account gains a row that could limit it (CLOUD-SETUP-261).
   it("come to an up-to-date cloud with no question, and limit no account", async () => {
     await cloudOn(4);
-    expect((await run()).ran).toEqual(["0005_account_apps"]);
+    expect((await run()).ran[0]).toBe("0005_account_apps");
     for (const table of TABLES) expect(await rowsOf(`SELECT * FROM ${table}`)).toEqual([]);
     expect(await rights()).toEqual(RIGHTS);
   });
@@ -101,7 +103,10 @@ describe("the tables of each account's apps", () => {
       await cloudOn(n);
       const before = CLOUD_MIGRATIONS.slice(n, 4).map((m) => m.id);
       cluster.seen.statements.length = 0;
-      expect((await run(BREAKING)).ran).toEqual([...before, "0005_account_apps"]);
+      expect((await run({ ...BREAKING, migrations: APPS })).ran).toEqual([
+        ...before,
+        "0005_account_apps",
+      ]);
       const changes = cluster.seen.statements.filter((s) => !/^SELECT/i.test(s)).length;
       const added = cluster.seen.statements.findIndex((s) => s.includes(TABLES[0]!));
       expect(added).toBeGreaterThan(0);
@@ -110,9 +115,11 @@ describe("the tables of each account's apps", () => {
       for (let left = changes - 12; left < changes; left += 1) {
         await cloudOn(n);
         cluster.changesLeft = left;
-        await expect(run(BREAKING), `after ${left}`).rejects.toThrow("Connection terminated");
+        await expect(run({ ...BREAKING, migrations: APPS }), `after ${left}`).rejects.toThrow(
+          "Connection terminated",
+        );
         cluster.changesLeft = null;
-        await run(BREAKING);
+        await run({ ...BREAKING, migrations: APPS });
         expect(await rights(), `after ${left}`).toEqual(RIGHTS);
         expect(await unfinished()).toEqual([]);
       }
@@ -128,7 +135,7 @@ describe("the tables of each account's apps", () => {
     `);
     expect((await run()).ran).toEqual(["0005_account_apps"]);
     expect(await rowsOf(`SELECT * FROM ${TABLES[0]}`)).toEqual([
-      { user_id: "u1", all_apps: false },
+      { user_id: "u1", all_apps: false, display_name: null },
     ]);
     expect(await rowsOf(`SELECT * FROM ${TABLES[1]}`)).toEqual([
       { user_id: "u1", app_id: "planner" },
