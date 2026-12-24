@@ -107,15 +107,15 @@ describe("S2 — tombstone × 1-round (SR)", () => {
     expect(cloud?.updatedAt).toEqual(localBeforeExchange!.updatedAt);
   });
 
-  it("S2-007: cdu + both-diverged — later HLC wins (local update beats cloud delete)", async () => {
+  it("S2-007: cdu + both-diverged — cloud delete stands against the later local update", async () => {
     const w = await setupCase({
       dt: "SR",
       presence: "both-diverged",
       blob: "bb",
       tomb: "cdu",
     });
-    // Seeding does: cloud.delete(t3), then local.update(t4). t4 > t3 → local
-    // update wins; cloud should land on local's live updated state.
+    // Seeding does: cloud.delete(t3), then local.update(t4). The update had
+    // not heard of the deletion, so its later time does not count.
     const localBeforeExchange = await w.getRecord("local");
     expect(localBeforeExchange?.deletedAt).toBeNull();
     expect(localBeforeExchange?.contentHash).toBe("sha256:local-updated");
@@ -123,8 +123,7 @@ describe("S2 — tombstone × 1-round (SR)", () => {
     await w.exchange({ rounds: 1 });
 
     const cloud = await w.getRecord("cloud");
-    expect(cloud?.deletedAt).toBeNull();
-    expect(cloud?.updatedAt).toEqual(localBeforeExchange!.updatedAt);
-    expect(cloud?.contentHash).toBe("sha256:local-updated");
+    expect(cloud?.deletedAt).not.toBeNull();
+    expect(await w.getRecord("local")).toEqual(cloud);
   });
 });

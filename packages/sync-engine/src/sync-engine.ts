@@ -1,5 +1,6 @@
 import { yieldSlotToIncoming } from "./stand-in-slots.js";
 import {
+  type DataRecord,
   compareHLC,
   isCategoryId,
   type AnyRecord,
@@ -102,6 +103,8 @@ import { createUploadTarget, createUploader } from "./uploader.js";
 import { createFileSyncEngine } from "./file-sync-engine.js";
 import { groupInboundByNodeId, inboundItemHlc } from "./inbound-order.js";
 import {
+  changeLiveRecord,
+  GUARDED_WRITE_ATTEMPTS,
   applyRecordMetadata,
   applyRepairFloors,
   bucketsPeerIsMissing,
@@ -118,6 +121,7 @@ import {
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
 } from "@starkeep/storage-adapter";
+import { mergeRecord, type MergedRecord } from "./merge-record.js";
 import { advanceWatermark } from "./watermarks.js";
 import { computeCeilings, cutRound, type RoundItem, type StreamTruncation } from "./round-cut.js";
 import type { BlobCandidate, ResidencyVerdict } from "./residency-policy.js";
@@ -1046,25 +1050,38 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (prior === undefined || index < prior) brokenAt.set(nodeId, index);
     };
 
+    // The peer merged every change it has heard of into the row it sends, so
+    // against those the newest row wins. This node's own copy counts only while
+    // the peer has not reported it: a deletion made here must stand, and a
+    // round that sends fewer rows than it holds may not have sent it yet.
+    const mergeFromPeer = (current: DataRecord | null, incoming: DataRecord): MergedRecord => {
+      if (current === null) return { row: incoming, from: "incoming", write: true };
+      const reported = priorPeerWatermarks[current.updatedAt.nodeId];
+      if (!reported || compareHLC(current.updatedAt, reported) > 0) {
+        return mergeRecord(current, incoming, clock);
+      }
+      return compareHLC(incoming.updatedAt, current.updatedAt) > 0
+        ? { row: incoming, from: "incoming", write: true }
+        : { row: current, from: "held", write: false };
+    };
+
     for (const [nodeId, items] of inboundByNode) {
       for (const [index, item] of items.entries()) {
         if (item.kind === "record") {
           // The passenger comes off before the row goes to `put`. Splitting
           // here rather than letting the adapter ignore an unknown field
-          // keeps the two writes visibly separate — one is a snapshot under
-          // LWW, the other is a column merge that deliberately is not.
+          // keeps the two writes visibly separate — one is a whole snapshot,
+          // the other is a column merge that deliberately is not.
           const { metadata: incomingMetadata, ...snapshot } = item.record;
-          const current = await localDatabaseAdapter.get(snapshot.id);
-          const rowAlreadyApplied =
-            current !== null && compareHLC(current.updatedAt, snapshot.updatedAt) >= 0;
-          // What this node holds for the record once the LWW comparison has
-          // had its say. The metadata cascade reads *this* rather than the
-          // incoming snapshot, because the two disagree whenever the snapshot
-          // lost: a losing tombstone leaves the record live, and a losing live
-          // row leaves it deleted. See the responder's copy.
-          let held = rowAlreadyApplied ? current! : snapshot;
-          // Set when the guarded write found a newer row than `current`.
-          let keptOut = false;
+          let current = await localDatabaseAdapter.get(snapshot.id);
+          // What this node holds for the record afterwards. The metadata
+          // cascade reads *this* rather than the incoming snapshot, because
+          // the two disagree whenever the snapshot lost: a losing tombstone
+          // leaves the record live, and a losing live row leaves it deleted.
+          // See the responder's copy.
+          let held: DataRecord = snapshot;
+          // Set when this node took the snapshot over.
+          let applied = false;
 
           // Everything that writes this record is inside one guard, and a
           // failure inside it takes the record out of the round rather than
@@ -1086,22 +1103,34 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // the peer keeps offering the row, so a fix landing later applies
           // it without anyone re-driving anything.
           try {
-            if (!rowAlreadyApplied) {
+            for (let attempt = 1; ; attempt += 1) {
+              const merged = mergeFromPeer(current, snapshot);
+              held = merged.row;
+              if (!merged.write) break;
               clock.receive(snapshot.updatedAt);
               // A stand-in from the cloud already won its slot there. A local
               // stand-in holding the same slot lost, and is tombstoned before
               // the winner lands — see `stand-in-slots.ts`.
-              if (!snapshot.deletedAt) {
-                const loser = await yieldSlotToIncoming(localDatabaseAdapter, snapshot, clock);
+              if (!held.deletedAt && merged.from === "incoming") {
+                const loser = await yieldSlotToIncoming(localDatabaseAdapter, held, clock);
                 if (loser) appliedIds.push(loser.id);
               }
-              // Last-writer-wins again inside the write: a local edit can land
-              // a newer row between the read above and this write. This node
-              // then keeps it, and the cascades below follow what it holds.
-              if (!(await localDatabaseAdapter.putSnapshot(snapshot))) {
-                keptOut = true;
-                held = (await localDatabaseAdapter.get(snapshot.id)) ?? held;
+              // A local change can land between the read above and this write.
+              // The write then does nothing, and the merge runs again on the
+              // row that landed.
+              if (
+                await localDatabaseAdapter.putSnapshot(
+                  held,
+                  current ? { replaces: current.updatedAt } : undefined,
+                )
+              ) {
+                applied = merged.from === "incoming";
+                break;
               }
+              if (attempt === GUARDED_WRITE_ATTEMPTS) {
+                throw new Error(`record ${snapshot.id} kept changing during ${attempt} writes`);
+              }
+              current = await localDatabaseAdapter.get(snapshot.id);
             }
 
             // **Outside** the LWW guard, deliberately. An equal or older record
@@ -1147,12 +1176,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
               // only while the snapshot names a strict subset of what we hold,
               // and the reply to it names the union, against which the same
               // test is false on both sides. See `applyRecordMetadata`.
-              if (owedBack) {
-                await localDatabaseAdapter.put({
-                  ...held,
-                  updatedAt: clock.now(),
-                });
-              }
+              if (owedBack) await changeLiveRecord(localDatabaseAdapter, held, clock);
             }
           } catch (err) {
             console.warn(
@@ -1164,9 +1188,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
           // Only announce a row newly applied this round. A file arriving
           // later for a row the node already held announces itself when it
-          // lands, and a snapshot the guard kept out changed nothing, as in
-          // the label branch below.
-          if (!rowAlreadyApplied && !keptOut) appliedIds.push(snapshot.id);
+          // lands, and a snapshot that lost to this node's own copy changed
+          // nothing, as in the label branch below.
+          if (applied) appliedIds.push(snapshot.id);
         } else if (item.kind === "label") {
           const incoming = item.label;
           // HLC LWW on the label's own row, which is the whole reason

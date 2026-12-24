@@ -6,8 +6,10 @@ import {
   type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
+import { mergeRecord, type MergedRecord } from "../merge-record.js";
 import { admitIncomingStandIn } from "../stand-in-slots.js";
 import {
+  GUARDED_WRITE_ATTEMPTS,
   applyRecordMetadata,
   deleteRecordMetadata,
   restoreRecordMetadata,
@@ -416,56 +418,63 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         return true;
       };
 
-      // A record is a pure snapshot under HLC last-writer-wins: skipped when
-      // this side's copy is at or ahead of it.
+      // The requester's rows are changes this side may not have heard of, so
+      // every one goes through `mergeRecord`.
       const applyRecord = async (item: SyncRecordItem): Promise<void> => {
         // The metadata passenger comes off before the row is written; see
         // `SyncRecordItem`.
         const { metadata: incomingMetadata, ...snapshot } = item;
-        const current = await databaseAdapter.get(snapshot.id);
-        const rowAlreadyApplied =
-          current !== null && compareHLC(current.updatedAt, snapshot.updatedAt) >= 0;
-        // What this side holds for the record once the LWW comparison and the
-        // keep rule have had their say: the row written below, or the row this
-        // side already had when the incoming one lost. The metadata cascade
+        let current = await databaseAdapter.get(snapshot.id);
+        // What this side holds for the record afterwards. The metadata cascade
         // reads *this* rather than the incoming snapshot, because the two can
-        // disagree — a refused tombstone leaves the record live, and cascading
+        // disagree: a refused tombstone leaves the record live, and cascading
         // on the snapshot would take its metadata anyway.
-        let held: DataRecord = current ?? snapshot;
-        if (!rowAlreadyApplied) {
+        let held: DataRecord;
+        for (let attempt = 1; ; attempt += 1) {
+          const merged: MergedRecord = current
+            ? mergeRecord(current, snapshot, clock)
+            : { row: snapshot, from: "incoming", write: true };
+          held = merged.row;
+          if (!merged.write) break;
           clock.receive(snapshot.updatedAt);
-          let row: DataRecord = snapshot;
           if (
-            snapshot.deletedAt &&
+            held.deletedAt &&
             current !== null &&
             !current.deletedAt &&
             keepLiveOnTombstone &&
             (await keepLiveOnTombstone(current, snapshot, request))
           ) {
-            // Refused: the live row goes back out under this side's clock.
-            row = { ...current, updatedAt: clock.now(), version: current.version + 1 };
-          } else if (!snapshot.deletedAt) {
+            // Refused: the live row goes back out under this side's clock, with
+            // a number above the deletion's, so that it wins on every device.
+            held = { ...current, updatedAt: clock.now(), version: held.version + 1 };
+          } else if (!held.deletedAt && merged.from === "incoming") {
             // Two stand-ins for one slot: the one this side already holds
             // won, and the incoming one is stored as this side's tombstone so
             // the reply carries the verdict back. See `stand-in-slots.ts`.
-            const admitted = await admitIncomingStandIn(databaseAdapter, snapshot, clock);
+            const admitted = await admitIncomingStandIn(databaseAdapter, held, clock);
             if (admitted.lostTo) {
               console.warn(
                 `[sync] stand-in ${snapshot.id} lost its slot to ${admitted.lostTo}; storing it as a tombstone`,
               );
             }
-            row = admitted.row;
+            held = admitted.row;
           }
-          // Last-writer-wins is decided again inside the write: the `get`
-          // above is its own transaction, and another device's round can
-          // land a newer row before this one writes. When it has, this side
-          // keeps that row, and the cascades below follow what it holds.
-          if (await databaseAdapter.putSnapshot(row)) {
-            appliedRecords.push(row);
-            held = row;
-          } else {
-            held = (await databaseAdapter.get(snapshot.id)) ?? held;
+          // The `get` above is its own transaction, so another device's round
+          // can change the row before this write. The write then does nothing,
+          // and the merge runs again on the row that landed.
+          if (
+            await databaseAdapter.putSnapshot(
+              held,
+              current ? { replaces: current.updatedAt } : undefined,
+            )
+          ) {
+            appliedRecords.push(held);
+            break;
           }
+          if (attempt === GUARDED_WRITE_ATTEMPTS) {
+            throw new Error(`record ${snapshot.id} kept changing during ${attempt} writes`);
+          }
+          current = await databaseAdapter.get(snapshot.id);
         }
         // **Outside** the LWW guard: an equal or older record row can still
         // carry columns this side lacks, and the record's clock does not move
