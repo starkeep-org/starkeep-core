@@ -49,6 +49,7 @@ beforeEach(() => {
       admin: true,
       data: true,
       apps: "all",
+      name: "",
     },
     {
       username: "sub-sam",
@@ -59,6 +60,7 @@ beforeEach(() => {
       data: true,
       // Notes was uninstalled with its data kept.
       apps: ["photos", "notes"],
+      name: "Sam",
     },
   ];
   vi.stubGlobal(
@@ -79,8 +81,13 @@ beforeEach(() => {
             admin: body.admin,
             data: body.data,
             apps: body.apps,
+            name: String(body.name).trim(),
           },
         ];
+      }
+      if (url === "/api/users/name") {
+        const name = String(body.name).trim();
+        users = users.map((u) => (u.username === body.username ? { ...u, name } : u));
       }
       if (url === "/api/users/group") {
         users = users.map((u) =>
@@ -374,6 +381,7 @@ describe("an account's apps", () => {
     expect(await screen.findByText(/Created kim@example.com/)).toBeTruthy();
     expect(calls.find((c) => c.url === "/api/users")!.body).toEqual({
       email: "kim@example.com",
+      name: "",
       admin: false,
       data: false,
       apps: ["planner"],
@@ -462,5 +470,87 @@ describe("an account's apps", () => {
     await user.click(screen.getByRole("button", { name: "Add user" }));
     expect(await screen.findByText(/Created kim@example.com/)).toBeTruthy();
     expect(calls.find((c) => c.url === "/api/users")!.body.apps).toEqual(["photos"]);
+  });
+});
+
+describe("a person's name", () => {
+  const field = async (email: string) =>
+    (await screen.findByLabelText(`Name of ${email}`)) as HTMLInputElement;
+  const saveButton = (email: string) =>
+    screen.queryByRole("button", { name: `Save name of ${email}` });
+  const saved = () => calls.filter((c) => c.url === "/api/users/name").map((c) => c.body);
+
+  it("[ACCESS-616] is typed, changed and cleared in the account's row", async () => {
+    const user = await open();
+    expect((await field("admin@example.com")).value).toBe("");
+    const sam = await field("sam@example.com");
+    expect(sam.value).toBe("Sam");
+    expect(saveButton("sam@example.com")).toBeNull();
+
+    await user.type(sam, " O'Neil ");
+    await user.click(saveButton("sam@example.com")!);
+    expect(await screen.findByText("Updated sam@example.com.")).toBeTruthy();
+    expect((await field("sam@example.com")).value).toBe("Sam O'Neil");
+    expect(saveButton("sam@example.com")).toBeNull();
+
+    await user.type(await field("admin@example.com"), "Ana{Enter}");
+    expect(await screen.findByText("Updated admin@example.com.")).toBeTruthy();
+    await user.clear(await field("sam@example.com"));
+    await user.click(saveButton("sam@example.com")!);
+    expect(await screen.findByText("Updated sam@example.com.")).toBeTruthy();
+    expect((await field("sam@example.com")).value).toBe("");
+    expect((await field("admin@example.com")).value).toBe("Ana");
+    expect(saved()).toEqual([
+      { username: "sub-sam", name: "Sam O'Neil " },
+      { username: "sub-admin", name: "Ana" },
+      { username: "sub-sam", name: "" },
+    ]);
+    expect(calls.some((c) => c.url === "/api/users/apps")).toBe(false);
+  });
+
+  it("[ACCESS-617] is typed in the add form for a new account", async () => {
+    const user = await open();
+    await user.type(screen.getByLabelText("New user's email"), "kim@example.com");
+    const add = screen.getByLabelText("New user's name") as HTMLInputElement;
+    await user.type(add, "Kim Lee");
+    await user.click(screen.getByRole("button", { name: "Add user" }));
+    expect(await screen.findByText(/Created kim@example.com/)).toBeTruthy();
+    expect((await field("kim@example.com")).value).toBe("Kim Lee");
+    expect(add.value).toBe("");
+  });
+
+  it("shows markup as typed, and never as a part of the page (ACCESS-618)", async () => {
+    const markup = '<img src=x onerror="alert(1)">';
+    users = users.map((u) => ({ ...u, name: markup }));
+    await open();
+    expect((await field("sam@example.com")).value).toBe(markup);
+    expect(document.querySelector("img")).toBeNull();
+  });
+
+  it("stays in the field after a refusal, and through another action on the page", async () => {
+    const error = "A name can have at most 100 characters.";
+    refusal = { url: "/api/users/name", status: 400, error };
+    const user = await open();
+    await user.type(await field("sam@example.com"), " O'Neil{Enter}");
+    expect((await screen.findByText(error)).className).toContain("destructive");
+    await user.click(screen.getByLabelText("sam@example.com is an admin"));
+    expect(await screen.findByText("Updated sam@example.com.")).toBeTruthy();
+    expect((await field("sam@example.com")).value).toBe("Sam O'Neil");
+    refusal = null;
+    await user.click(saveButton("sam@example.com")!);
+    await vi.waitFor(() => expect(saveButton("sam@example.com")).toBeNull());
+    expect(saved()).toHaveLength(2);
+  });
+
+  it("is hidden while it is unknown, and the apps still show (ACCESS-622)", async () => {
+    users = users.map((u) => ({ ...u, name: null }));
+    await open();
+    expect(await screen.findByText("Could not load names.")).toBeTruthy();
+    expect(screen.queryByLabelText("Name of sam@example.com")).toBeNull();
+    expect(screen.getByText("All apps")).toBeTruthy();
+    cleanup();
+    users = users.map((u) => ({ ...u, apps: null }));
+    await open();
+    expect(await screen.findByText("Could not load apps and names.")).toBeTruthy();
   });
 });
