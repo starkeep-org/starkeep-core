@@ -529,7 +529,7 @@ Scenario: [SYNC-554] A member who adds a deleted photo again finds it on every d
 ```gherkin
 @local @cloud
 Scenario: [SYNC-555] A member who restores a photo offline keeps it although measurements from another computer reach the cloud first
-  # Intent: confirmed
+  # Intent: unclear
   Given a member's laptop, desktop and cloud hold a new photo, and the desktop has no network
   And the member deleted the photo on the laptop, which synced with the cloud and then lost its network
   And the member restored the photo on the laptop
