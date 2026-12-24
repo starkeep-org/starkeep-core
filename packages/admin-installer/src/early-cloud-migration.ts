@@ -56,7 +56,7 @@ export async function migrateExistingCloudDatabase(
         stackPrefix,
         accountId,
         credentials,
-        ...(input.migrate ? { migrate: input.migrate } : {}),
+        migrate: { ...input.migrate, beforeDeploy: true },
       }),
     "The install changed nothing.",
   );

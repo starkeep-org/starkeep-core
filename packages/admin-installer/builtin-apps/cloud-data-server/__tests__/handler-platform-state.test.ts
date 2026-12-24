@@ -288,6 +288,23 @@ describe("a database that disagrees with the build", () => {
     ]);
   });
 
+  // The deploy comes before such an upgrade, so members reach the new code
+  // while the upgrade still waits (MIGRATE-579).
+  it("serves while an upgrade that runs after the deploy waits, and names no such upgrade on health", () => {
+    const catalog = [
+      { id: "0001_baseline", kind: "additive" as const },
+      { id: "0002_note", kind: "additive" as const },
+      { id: "0003_later", kind: "additive" as const, afterDeploy: true as const },
+    ];
+    expect(platformRefusal(currentPlatformState(catalog.slice(0, 2)), catalog)).toBeNull();
+    expect(platformRefusal(currentPlatformState(catalog), catalog)).toBeNull();
+    expect(errors.mock.calls).toEqual([]);
+    platformRefusal(currentPlatformState(catalog.slice(0, 1)), catalog);
+    expect(errors.mock.calls.map((c: unknown[]) => String(c[0]))).toEqual([
+      "[platform-state] The cloud database is at 0001_baseline and this build needs 0002_note. Run `starkeep update --platform`.",
+    ]);
+  });
+
   it("refuses a database ahead by an upgrade that changed stored data, and passes one ahead by an additive upgrade", async () => {
     __setPlatformStateReaderForTests(async () => AHEAD);
     const res = await handler(event("GET", "/auth/config"), context);

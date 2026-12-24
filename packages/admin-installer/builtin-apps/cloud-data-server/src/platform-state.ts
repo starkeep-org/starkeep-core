@@ -126,13 +126,20 @@ export function syncHealthFields(): { syncProtocolVersion: number } {
 }
 
 /**
+ * The upgrades without which this build cannot serve. One that runs after the
+ * deploy is not among them, so a cloud serves while it waits for one.
+ */
+const neededUpgrades = (catalog: readonly CloudCatalogEntry[]) =>
+  catalog.filter((m) => !m.afterDeploy);
+
+/**
  * The newest upgrade this build needs the database to hold, which the public
  * health check reports. The operator's update reads it to tell whether the
  * running code can serve before an upgrade that did not run
  * (CLOUD-SETUP-233): {@link platformRefusal} refuses members without it.
  */
 export function databaseUpgradeField(): { databaseUpgrade: string } {
-  return { databaseUpgrade: CLOUD_MIGRATION_CATALOG.at(-1)?.id ?? BASELINE_ID };
+  return { databaseUpgrade: neededUpgrades(CLOUD_MIGRATION_CATALOG).at(-1)?.id ?? BASELINE_ID };
 }
 
 const loggedOnce = new Set<string>();
@@ -167,10 +174,11 @@ export function platformRefusal(
       body: JSON.stringify(UPGRADING_BODY),
     };
   }
-  const comparison = compareLedger([...catalog], state.ledger ?? []);
+  const needed = neededUpgrades(catalog);
+  const comparison = compareLedger(needed, state.ledger ?? []);
   let line: string | null = null;
   if (comparison.state === "behind") {
-    const needs = catalog[catalog.length - 1]?.id ?? BASELINE_ID;
+    const needs = needed.at(-1)?.id ?? BASELINE_ID;
     line = behindMessage(CLOUD_STORE, comparison.head, needs);
   } else if (comparison.state === "aheadBreaking" && comparison.unknownBreaking) {
     line = aheadMessage(CLOUD_STORE, comparison.unknownBreaking.id, "this build");

@@ -528,13 +528,14 @@ export async function installCloudDataServer(
   // the code `pulumi up` deploys finds the layout it reads. A new cluster
   // runs them after `pulumi up`, in step 5.
   let migratedEarly = false;
+  let leftForAfterDeploy = false;
   if (config.existingAuroraHostname) {
     console.log("Upgrading the cloud database before the deploy…");
     try {
       // As the install-ddl role, under a temporary policy held for the
       // migrations only: the cloud data server's role cannot connect as
       // admin until step 2 (STA-295 rework 4).
-      await migrateExistingCloudDatabase({
+      const early = await migrateExistingCloudDatabase({
         hostname: config.existingAuroraHostname,
         region: config.region,
         stackPrefix: config.stackPrefix,
@@ -544,6 +545,7 @@ export async function installCloudDataServer(
         ...(config.migrate ? { migrate: config.migrate } : {}),
       });
       migratedEarly = true;
+      leftForAfterDeploy = early.deferred.length > 0;
     } catch (err) {
       // An uninstall deletes the cluster but leaves its hostname in
       // `config.json`. A name that no longer resolves means no cluster, and
@@ -889,11 +891,17 @@ export async function installCloudDataServer(
 
     // Step 5: Run the cloud database's migrations against the now-existing
     // DSQL cluster, and rebind the installer's mapping. After step 0's early
-    // run this finds the database current and says nothing.
+    // run this finds the database current and says nothing, unless a migration
+    // waited for the deploy.
     console.log("Initializing the cloud schema…");
     await initializeCloudSchema({
       ...(config.migrate
-        ? { migrate: migratedEarly ? { ...config.migrate, onEvent: undefined } : config.migrate }
+        ? {
+            migrate:
+              migratedEarly && !leftForAfterDeploy
+                ? { ...config.migrate, onEvent: undefined }
+                : config.migrate,
+          }
         : {}),
       hostname: auroraHostname,
       region: config.region,

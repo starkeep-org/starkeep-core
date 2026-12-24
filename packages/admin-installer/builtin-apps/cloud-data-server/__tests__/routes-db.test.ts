@@ -23,6 +23,9 @@ import { signRequest } from "@starkeep/app-client";
 import { appSyncableTableInfo, FILE_RECORDS_TABLE_INFO } from "@starkeep/common-data-api";
 import { installUserTokenFixture, TEST_USER_ID } from "./user-token.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
+import { currentPlatformState } from "./platform-state-fixtures.js";
+import { __setPlatformStateReaderForTests } from "../src/platform-state.js";
+import { CLOUD_MIGRATION_CATALOG } from "../../../src/dsql-migrations/catalog";
 import { dataRecordObjectKey, serializeHLC } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
 import {
@@ -2314,6 +2317,47 @@ describe("/app-data routes", () => {
     expect(bodyOf(res)).toEqual({ ok: true, changes: 0, skipped: "deleted" });
     // The do-nothing insert, not the LWW upsert that would revive the row.
     expect(db.calls(/insert into "app_data"\."appdata1__notes"/)[0]!.text).toMatch(/do nothing/);
+  });
+
+  it("changes and syncs a row while the column for the HLC of each field is missing (MIGRATE-579)", async () => {
+    __setPlatformStateReaderForTests(async () =>
+      currentPlatformState(CLOUD_MIGRATION_CATALOG.filter((m) => !m.afterDeploy)),
+    );
+    const stamp = serializeHLC({ wallTime: Date.UTC(2026, 0, 2), counter: 0, nodeId: "cloud" });
+    const row = { id: "n1", text: "new", updated_at: stamp, node_id: "cloud", deleted_at: null };
+    const db = fakeDsqlWithGrants()
+      .on(NS_SELECT, [notesNamespace])
+      .on(/update "app_data"\."appdata1__notes" set/, [{ written: 1 }])
+      .on(/from "app_data"\."appdata1___starkeep_node_watermarks"/, [
+        { table_name: "notes", node_id: "cloud", updated_at: stamp },
+      ])
+      .on(/from "app_data"\."appdata1__notes"/, [row]);
+    setDbFactory(db);
+    const patched = await handler(
+      signedEvent({
+        appId: "appdata1",
+        method: "PATCH",
+        subPath: "/app-data/db/notes",
+        body: { where: { id: "n1" }, patch: { text: "new" } },
+      }),
+      context,
+    );
+    expect(patched.statusCode).toBe(200);
+    const synced = await handler(
+      signedEvent({
+        appId: "appdata1",
+        method: "POST",
+        subPath: "/sync/exchange",
+        body: { watermarks: {} },
+      }),
+      context,
+    );
+    expect(synced.statusCode).toBe(200);
+    const [entry, ...others] = bodyOf(synced)["appSyncableRows"] as Record<string, unknown>[];
+    expect(others).toEqual([]);
+    expect(entry).toMatchObject({ table: "notes", row });
+    expect(entry).not.toHaveProperty("fieldHlcs");
+    expect(db.calls(/_starkeep_field_hlcs/)).toEqual([]);
   });
 
   it("404s a patch to a deleted row exactly as one to a missing row", async () => {

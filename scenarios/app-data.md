@@ -51,6 +51,11 @@ Scenario: [APP-DATA-003] An app cannot reach the platform's own bookkeeping tabl
 @local @cloud
 Scenario Outline: [APP-DATA-580] An app cannot reach the column in which the platform records when each field changed
   # Intent: confirmed
+  # Test: packages/storage-adapter/__tests__/field-hlcs-column.test.ts › "collectRowPage > leaves the column out of rows read without a select (APP-DATA-580)"
+  # Test: packages/common-data-api/__tests__/app-row-writes.test.ts › "the column that holds the HLC of each field > is unknown to a read's select, where and order (APP-DATA-580)"
+  # Test: packages/common-data-api/__tests__/app-row-writes.test.ts › "the column that holds the HLC of each field > is refused in an app's insert, patch and key, and nothing is written (APP-DATA-580)"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "syncable table column rules > rejects the column that holds the HLC of each field, also in an index (APP-DATA-580)"
+  # Coverage: partial. The tests call the code that both stores share; no test reads or writes such a task through a data server.
   Given an app developer's app holds tasks, and one task was edited field by field
   When the app <attempt>
   Then <outcome>

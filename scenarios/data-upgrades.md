@@ -103,6 +103,8 @@ Scenario: [MIGRATE-007] A local operator whose data server starts on a build wit
 @local
 Scenario: [MIGRATE-578] A member finds every app's rows unchanged after the upgrade that lets Starkeep record each field's change
   # Intent: confirmed
+  # Test: packages/storage-sqlite/__tests__/migrations-runner.test.ts › "the column that holds the HLC of each field > comes to every app's table, whose rows and unsynced changes stay (MIGRATE-578)"
+  # Coverage: partial. The test reads the rows that the next sync sends; no test sends them to a cloud.
   Given a member's computer holds an app's rows from before the upgrade, and the member changed one of them with no network
   When the local operator starts the data server on the build with the upgrade
   Then the app reads the same rows as before
@@ -353,6 +355,9 @@ Scenario: [MIGRATE-022] A member using a cloud app while the cloud upgrades find
 @cloud @mobile
 Scenario: [MIGRATE-579] A member's phone receives app rows changed during the cloud's upgrade that lets Starkeep record each field's change
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/routes-db.test.ts › "/app-data routes > changes and syncs a row while the column for the HLC of each field is missing (MIGRATE-579)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-field-hlcs.test.ts › "the upgrade that adds the column for the HLC of each field > waits for the deploy, and an app installed until then gets no column"
+  # Coverage: partial. The tests cover the cloud's side; no phone syncs while a cloud updates.
   Given a member's phone runs an app version from before the upgrade
   And the cloud operator's update of the cloud is running
   When the member changes an album's title in cloud Photos, and the phone syncs before the update ends

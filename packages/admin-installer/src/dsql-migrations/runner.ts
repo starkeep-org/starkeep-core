@@ -23,8 +23,13 @@
  *   migration the caller did not allow (CLOUD-SETUP-218).
  * - A pending migration that moves stored files is refused before any change
  *   unless the caller copied them, because this connection reaches no file.
+ * - A migration with `afterDeploy` waits for the run after the deploy, unless a
+ *   pending breaking migration comes after it: the cloud then serves nobody
+ *   until the new code is live.
  */
 import { CompiledQuery, type Kysely } from "kysely";
+import type { AppSyncableTableInfo } from "@starkeep/common-data-api";
+import { cloudAppTable } from "@starkeep/protocol-primitives";
 import {
   BASELINE_ID,
   CLOUD_STORE,
@@ -50,6 +55,7 @@ import {
   type MigrationStepKind,
 } from "@starkeep/storage-adapter";
 import { CLOUD_LEDGER_TABLE, CLOUD_MAINTENANCE_TABLE, cleanupId } from "./catalog";
+import { quotedAppTable } from "../cloud-app-tables";
 import { USER_DATA_OWNER_APP_ID } from "../temp-policies";
 import { appRolePrefix, gatherAppTables, whyTablesCannotGather } from "./gather-app-tables";
 import { readCloudLedger, type SqlRunner } from "./state";
@@ -74,6 +80,8 @@ export interface CloudMigrateOptions {
    * runs the breaking migration (R59, CLOUD-SETUP-228).
    */
   stopBeforeBreaking?: boolean;
+  /** The run comes before the deploy, and leaves the `afterDeploy` migrations to the one after it. */
+  beforeDeploy?: boolean;
   /** The migrations whose stored files the caller already copied to their new keys. */
   objectsMoved?: readonly string[];
   onEvent?: (event: CloudMigrationEvent) => void;
@@ -85,6 +93,8 @@ export interface CloudMigrateResult {
   outcome: "created" | "recorded" | "upgraded" | "current";
   head: string | null;
   ran: string[];
+  /** The pending migrations that wait for the run after the deploy. */
+  deferred: string[];
 }
 
 interface RunnerInput extends CloudMigrateOptions {
@@ -139,7 +149,7 @@ async function affected(db: Kysely<never>, text: string, values: unknown[]): Pro
   return Number(result.numAffectedRows ?? 0n);
 }
 
-async function columnsOf(run: SqlRunner, name: string): Promise<string[]> {
+export async function columnsOf(run: SqlRunner, name: string): Promise<string[]> {
   const { schema, table } = splitName(name);
   const { rows } = await run(
     `SELECT column_name FROM information_schema.columns
@@ -245,6 +255,57 @@ async function applyGrant(run: SqlRunner, sql: string, installer: string): Promi
   await run(statement);
 }
 
+/** How often an install may change an app's entry while the migration adds the app's columns. */
+const REGISTRY_ATTEMPTS = 5;
+
+/**
+ * Run an `addFieldHlcs` step for one app: each table gains the column in a
+ * transaction of its own, and one update then sets the marks. The update lands
+ * only on the entry that was read, because an install of the app may write
+ * another one meanwhile.
+ */
+async function addFieldHlcsOfApp(
+  db: Kysely<never>,
+  run: SqlRunner,
+  step: Extract<MigrationStep, { kind: "addFieldHlcs" }>,
+  appId: string,
+): Promise<void> {
+  const registry = quoted(step.registry);
+  for (let attempt = 1; attempt <= REGISTRY_ATTEMPTS; attempt += 1) {
+    const { rows } = await run(`SELECT tables_json FROM ${registry} WHERE app_id = $1`, [appId]);
+    // An uninstall removed the app since the step listed it.
+    if (!rows[0]) return;
+    const before = String(rows[0].tables_json);
+    const tables: AppSyncableTableInfo[] = [];
+    for (const info of JSON.parse(before) as AppSyncableTableInfo[]) {
+      const declares = !info.columns || info.columns.some((c) => c.name === step.column);
+      const have =
+        declares || step.except.includes(info.name)
+          ? []
+          : await columnsOf(run, cloudAppTable(appId, info.name));
+      if (have.length === 0) {
+        tables.push(info);
+        continue;
+      }
+      if (!have.includes(step.column)) {
+        await run(
+          `ALTER TABLE ${quotedAppTable(appId, info.name)} ADD COLUMN IF NOT EXISTS ${quoted(step.column)} text`,
+        );
+      }
+      tables.push({ ...info, fieldHlcs: true });
+    }
+    const after = JSON.stringify(tables);
+    if (after === before) return;
+    const landed = await affected(
+      db,
+      `UPDATE ${registry} SET tables_json = $1 WHERE app_id = $2 AND tables_json = $3`,
+      [after, appId, before],
+    );
+    if (landed > 0) return;
+  }
+  throw new Error(`the tables of the app ${appId} kept changing`);
+}
+
 async function applyStep(
   db: Kysely<never>,
   run: SqlRunner,
@@ -267,6 +328,12 @@ async function applyStep(
       return;
     case "renameIndex":
       throw new Error("the cloud database renames no index");
+    case "addFieldHlcs": {
+      if ((await columnsOf(run, step.registry)).length === 0) return;
+      const { rows } = await run(`SELECT app_id FROM ${quoted(step.registry)} ORDER BY app_id`);
+      for (const row of rows) await addFieldHlcsOfApp(db, run, step, String(row.app_id));
+      return;
+    }
     case "renameSchema": {
       if (!(await schemaExists(run, step.from))) return;
       if (await schemaExists(run, step.to)) {
@@ -455,6 +522,11 @@ export async function migrateCloudDatabase(
     const first = pending.findIndex(changesData);
     if (first >= 0) pending = pending.slice(0, first);
   }
+  const lastBreaking = pending.map(isBreaking).lastIndexOf(true);
+  const deferred = input.beforeDeploy
+    ? pending.filter((m, i) => m.afterDeploy && i > lastBreaking)
+    : [];
+  pending = pending.filter((m) => !deferred.includes(m));
   refuseStepKinds(pending, SQLITE_ONLY, "a SQLite store");
   const unmoved = pending.find(
     (m) => movesObjects(m) && changesData(m) && !input.objectsMoved?.includes(m.id),
@@ -488,7 +560,8 @@ export async function migrateCloudDatabase(
   }
   for (const migration of pending) await runMigration(db, run, migration, input);
 
-  const newest = stopped
+  const partial = stopped || deferred.length > 0;
+  const newest = partial
     ? (pending[pending.length - 1]?.id ?? comparison.head ?? BASELINE_ID)
     : (newestKnown([...migrations]) ?? BASELINE_ID);
   const line = (message: string) => input.onEvent?.({ type: "line", message });
@@ -505,11 +578,13 @@ export async function migrateCloudDatabase(
     line(upgradedLine(CLOUD_STORE, comparison.head ?? "no upgrade", newest));
   } else {
     outcome = "current";
-    line(currentLine(CLOUD_STORE, comparison.head ?? newest));
+    // With deferred migrations, the run after the deploy reports the upgrade.
+    if (deferred.length === 0) line(currentLine(CLOUD_STORE, comparison.head ?? newest));
   }
   return {
     outcome,
     head: pending.length > 0 ? newest : comparison.head,
     ran: pending.map((m) => m.id),
+    deferred: deferred.map((m) => m.id),
   };
 }

@@ -89,6 +89,7 @@ vi.mock("../src/dsql-schema-init", () => ({
   }),
 }));
 
+const { initializeCloudSchema } = await import("../src/dsql-schema-init");
 const { migrateExistingCloudDatabase, isClusterGone } =
   await import("../src/early-cloud-migration");
 const { toOperationError } = await import("../src/operations/errors");
@@ -140,6 +141,13 @@ describe("the cloud database's migrations before the deploy", () => {
       "detach temp-install-ddl-cloud-data-server",
     ]);
     expect(holdsAdminConnect(INSTALL_DDL_ROLE)).toBe(false);
+  });
+
+  it("leave the upgrades that need the new code to the run after the deploy", async () => {
+    await migrateExistingCloudDatabase({ ...input, migrate: { build: "abc" } });
+    expect(vi.mocked(initializeCloudSchema).mock.lastCall![0]).toMatchObject({
+      migrate: { build: "abc", beforeDeploy: true },
+    });
   });
 
   it("wait out IAM's propagation with a new session per attempt", async () => {

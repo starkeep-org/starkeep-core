@@ -8,6 +8,8 @@
 export interface CloudCatalogEntry {
   id: string;
   kind: "additive" | "breaking";
+  /** The migration runs once the new code serves, so that code serves without it. */
+  afterDeploy?: true;
 }
 
 /** The upgrade that moves the stored files to `common-data/`. */
@@ -15,6 +17,9 @@ export const COMMON_DATA_MIGRATION_ID = "0002_common_data";
 
 /** The upgrade that moves every app's tables into `app_data`. */
 export const APP_DATA_MIGRATION_ID = "0003_app_data";
+
+/** The upgrade that adds the column for the HLC of each field to every app's tables. */
+export const FIELD_HLCS_MIGRATION_ID = "0006_field_hlcs";
 
 /** The cleanup's refusal before that upgrade finished (CLOUD-SETUP-225). */
 export const NOTHING_TO_CLEAN_UP =
@@ -34,6 +39,7 @@ export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
   { id: APP_DATA_MIGRATION_ID, kind: "breaking" },
   { id: "0004_own_address_moved_at", kind: "additive" },
   { id: "0005_account_apps", kind: "additive" },
+  { id: FIELD_HLCS_MIGRATION_ID, kind: "additive", afterDeploy: true },
   { id: "0007_library_views", kind: "additive" },
   { id: "0008_record_live_since", kind: "additive" },
 ];
