@@ -94,6 +94,18 @@ describe("the scheduled deletion date", () => {
     expect((await rows())[0]!.deletes_at).toBe("2026-10-01T00:00:00.000Z");
   });
 
+  it("[SYNC-615] counts from the row's last change when that came after the deletion", async () => {
+    const row = {
+      ...deleted("a", "2026-09-01T00:00:00.000Z"),
+      updated_at: "2026-09-11T00:00:00.000Z",
+    };
+    listDeletedRecords.mockResolvedValue(page([row]));
+    expect((await rows())[0]).toMatchObject({
+      deleted_at: "2026-09-01T00:00:00.000Z",
+      deletes_at: "2026-10-11T00:00:00.000Z",
+    });
+  });
+
   it("follows a window the person widened, rather than the platform default", async () => {
     getTrashPolicy.mockResolvedValue({
       retention_days: 365,
@@ -117,7 +129,7 @@ describe("the scheduled deletion date", () => {
     expect((await rows())[0]!.deletes_at).toBeNull();
   });
 
-  it("is null for a row whose deletion time will not parse", async () => {
+  it("is null for a row whose change time will not parse", async () => {
     listDeletedRecords.mockResolvedValue(page([deleted("a", "not-a-date")]));
     expect((await rows())[0]!.deletes_at).toBeNull();
   });

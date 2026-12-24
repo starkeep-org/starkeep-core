@@ -44,6 +44,12 @@
  * operator chose a year would destroy bytes the person was promised,
  * and nothing can record "reaped under a guess" and be corrected later.
  *
+ * The window counts from the row's last change, not from `deletedAt`. A deletion
+ * that stands against another device's later change gets a new change time in
+ * sync, and the person then has the whole window again to restore the item.
+ * Nothing else changes a tombstoned row, and a change is never earlier than the
+ * deletion.
+ *
  * The age test is lexicographic. A serialized HLC leads with a zero-padded hex
  * wall time in milliseconds, so the cutoff is a string bound the database applies
  * directly. Clock skew on the deleting node, and the HLC's habit of taking the
@@ -208,18 +214,17 @@ export async function reapDeleted(deps: ReaperDeps, request: ReapRequest): Promi
     }
 
     // Every record on the key has to be past the window, not just the one the
-    // enumeration found: the newest tombstone is the one the promise was made
-    // about.
+    // enumeration found: the newest one is what the promise was made about.
     const all = await recordsOn(deps, key);
     const newest = all.reduce<string | null>((max, r) => {
-      const stamp = r.deletedAt ? serializeHLC(r.deletedAt) : null;
+      const stamp = r.deletedAt ? serializeHLC(r.updatedAt) : null;
       return stamp !== null && (max === null || stamp > max) ? stamp : max;
     }, null);
     if (newest === null || newest >= cutoff) {
       refused.push({
         objectStorageKey: key,
         reason: "within-window",
-        detail: "a record on these bytes was deleted inside the retention window",
+        detail: "a deleted record on these bytes changed inside the retention window",
       });
       continue;
     }
@@ -289,7 +294,7 @@ function db(deps: ReaperDeps): DatabaseAdapter {
 }
 
 /**
- * The tombstoned records whose deletion is older than the cutoff, grouped by
+ * The tombstoned records whose last change is older than the cutoff, grouped by
  * object key.
  *
  * The bound is lexicographic over the serialized HLC, which the database applies
@@ -306,7 +311,7 @@ async function tombstonesPastCutoff(
     const page = await deps.databaseAdapter.query({
       filters: [
         { field: "deletedAt", operator: "isNotNull" },
-        { field: "deletedAt", operator: "lt", value: cutoff },
+        { field: "updatedAt", operator: "lt", value: cutoff },
       ],
       limit: ENUMERATION_PAGE,
       ...(cursor ? { cursor } : {}),
