@@ -42,6 +42,7 @@ export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
   { id: FIELD_HLCS_MIGRATION_ID, kind: "additive", afterDeploy: true },
   { id: "0007_library_views", kind: "additive" },
   { id: "0008_record_live_since", kind: "additive" },
+  { id: "0009_account_names", kind: "additive" },
 ];
 
 /** The ledger table of the cloud database. */

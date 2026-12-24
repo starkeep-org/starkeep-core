@@ -12,6 +12,7 @@ import accountApps from "./0005_account_apps";
 import fieldHlcs from "./0006_field_hlcs";
 import libraryViews from "./0007_library_views";
 import recordLiveSince from "./0008_record_live_since";
+import accountNames from "./0009_account_names";
 
 export const CLOUD_MIGRATIONS: readonly Migration[] = [
   baseline,
@@ -22,4 +23,5 @@ export const CLOUD_MIGRATIONS: readonly Migration[] = [
   fieldHlcs,
   libraryViews,
   recordLiveSince,
+  accountNames,
 ];

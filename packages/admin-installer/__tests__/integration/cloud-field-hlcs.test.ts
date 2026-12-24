@@ -208,7 +208,7 @@ describe("the upgrade that adds the column for the HLC of each field", () => {
 
   it("runs before the deploy when an upgrade after it changes stored data", async () => {
     const breaking = defineMigration({
-      id: "0009_later",
+      id: "0099_later",
       pendingChanges: "carried",
       steps: [
         { kind: "renameColumn", table: "platform.accounts", from: "all_apps", to: "every_app" },
@@ -217,7 +217,7 @@ describe("the upgrade that adds the column for the HLC of each field", () => {
     const migrations = [...CLOUD_MIGRATIONS, breaking];
     const early = await run({ beforeDeploy: true, allowBreaking: true, migrations });
     expect(early).toMatchObject({
-      ran: [ID, "0007_library_views", "0008_record_live_since", "0009_later"],
+      ran: [ID, ...LATER.map((m) => m.id), "0099_later"],
       deferred: [],
     });
   });
