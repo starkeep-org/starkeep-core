@@ -1,6 +1,6 @@
 /**
- * Delete one user's data from the cloud: every row that user owns and every
- * object under that user's segment.
+ * Delete one user's data from the cloud: every row that user owns, every object
+ * under that user's segment, and the name that an admin typed for the person.
  *
  * The per-user layout puts the owner in each owned table's `user_id` column and
  * in every object key (`common-data/<userId>/…`, `apps/<appId>/<userId>/…`), so one
@@ -149,6 +149,22 @@ async function listedApps(client: pg.Client): Promise<string[]> {
   }
 }
 
+/** Whether an admin typed a name for the user's person. */
+async function hasName(client: pg.Client): Promise<boolean> {
+  try {
+    const { rows } = await client.query(
+      `SELECT user_id FROM ${CLOUD_TABLES.accounts}
+        WHERE user_id = $1 AND display_name IS NOT NULL`,
+      [userId],
+    );
+    return rows.length > 0;
+  } catch (err) {
+    // A cloud from before the names holds none.
+    if (["42P01", "42703"].includes((err as { code?: string }).code ?? "")) return false;
+    throw err;
+  }
+}
+
 async function main(): Promise<void> {
   const cognito = new CognitoIdentityProviderClient({ region });
   const found = await cognito.send(
@@ -189,6 +205,7 @@ async function main(): Promise<void> {
   };
 
   const tables: { table: string; rows: number }[] = [];
+  let named = false;
   const client = await connect();
   try {
     if (!appsOnly) {
@@ -211,6 +228,8 @@ async function main(): Promise<void> {
         if (rows > 0) tables.push({ table, rows });
       }
       for (const { table, rows } of tables) console.log(`DSQL ${table}: ${rows} rows`);
+      named = await hasName(client);
+      if (named) console.log(`DSQL ${CLOUD_TABLES.accounts}: the name`);
       const tooBig = tables.find((t) => t.rows > DSQL_ROW_LIMIT);
       if (tooBig)
         throw new Error(
@@ -226,6 +245,14 @@ async function main(): Promise<void> {
     for (const { table } of tables) {
       const out = await client.query(`DELETE FROM ${quoted(table)} WHERE user_id = $1`, [userId]);
       console.log(`deleted ${out.rowCount} rows from ${table}`);
+    }
+    if (named) {
+      // The row stays, because an account without a row may use every app.
+      await client.query(
+        `UPDATE ${CLOUD_TABLES.accounts} SET display_name = NULL WHERE user_id = $1`,
+        [userId],
+      );
+      console.log("cleared the name");
     }
   } finally {
     await client.end();
