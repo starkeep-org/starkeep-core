@@ -462,12 +462,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
           // The `get` above is its own transaction, so another device's round
           // can change the row before this write. The write then does nothing,
           // and the merge runs again on the row that landed.
-          if (
-            await databaseAdapter.putSnapshot(
-              held,
-              current ? { replaces: current.updatedAt } : undefined,
-            )
-          ) {
+          if (await databaseAdapter.putSnapshot(held, { replaces: current?.updatedAt ?? null })) {
             appliedRecords.push(held);
             break;
           }

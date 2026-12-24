@@ -75,4 +75,11 @@ describe("putSnapshot with replaces, on Postgres", () => {
     expect((await db.get(read.id))!.deletedAt).toEqual(deletedAt);
     expect(await changeLiveRecord(db, read, clock, () => ({ fidelity: 1 }))).toBeNull();
   });
+
+  it("keeps a row that landed since a caller found none", async () => {
+    const read = await stored();
+    const newer = { ...read, updatedAt: clock.now() };
+    expect(await db.putSnapshot(newer, { replaces: null })).toBe(false);
+    expect(await db.get(read.id)).toEqual(read);
+  });
 });
