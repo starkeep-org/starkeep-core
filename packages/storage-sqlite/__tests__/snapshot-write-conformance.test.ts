@@ -104,12 +104,18 @@ describe.each(backends)("snapshot writes — $name", (backend) => {
     };
   }
 
-  it("delete raises the version that is stored", async () => {
-    const row = { ...record(), version: 4 };
+  it("keeps liveSince over a write and a deletion, and leaves an absent one out", async () => {
+    const row = { ...record(), liveSince: clock.now() };
     await adapter.put(row);
+    expect(await adapter.get(id)).toEqual(row);
     const deletedAt = clock.now();
     await adapter.delete(id, deletedAt);
-    expect(await adapter.get(id)).toEqual({ ...row, deletedAt, updatedAt: deletedAt, version: 5 });
+    expect(await adapter.get(id)).toEqual({ ...row, deletedAt, updatedAt: deletedAt });
+
+    // A row of older code, whose sync message has no such field either.
+    const { liveSince: _, ...older } = row;
+    await adapter.put(older);
+    expect(await adapter.get(id)).toStrictEqual(older);
   });
 
   it("putSnapshot with replaces writes over the row its caller read, whatever its change time", async () => {
@@ -141,6 +147,22 @@ describe.each(backends)("snapshot writes — $name", (backend) => {
     const newer = { ...row, updatedAt: clock.now() };
     expect(await adapter.putSnapshot(newer, { replaces: null })).toBe(false);
     expect((await adapter.get(id))!.deletedAt).toEqual(deletedAt);
+  });
+
+  it("changeLiveRecord never passes for a restore, also on a row that older code wrote", async () => {
+    const liveSince = clock.now();
+    const read = { ...record(), liveSince, updatedAt: clock.now() };
+    const { liveSince: _, ...older } = read;
+    // The older row counted as added at its last change, and still does.
+    for (const [row, expected] of [
+      [read, liveSince],
+      [older, older.updatedAt],
+    ] as const) {
+      await adapter.put(row);
+      const changed = await changeLiveRecord(adapter, row, clock, () => ({ fidelity: 4000 }));
+      expect(changed!.liveSince).toEqual(expected);
+      expect(await adapter.get(id)).toEqual(changed);
+    }
   });
 
   it("changeLiveRecord changes a live record under a fresh time and leaves its version", async () => {

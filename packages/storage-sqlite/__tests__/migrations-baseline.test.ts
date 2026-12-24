@@ -4,8 +4,9 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { MigrationError } from "@starkeep/storage-adapter";
+import { kindOf, MigrationError } from "@starkeep/storage-adapter";
 import { BASELINE_SHAPE } from "../src/migrations/baseline-shape.js";
+import { LOCAL_MIGRATIONS } from "../src/migrations/local.js";
 import { LEDGER_TABLE, migrateLocalStore, readLocalLedger } from "../src/migrations/runner.js";
 import { applyBaselineDdl, applyLocalPragmas } from "../src/schema/bootstrap.js";
 import { PRE_LEDGER_SCHEMA, preLedgerStore } from "./helpers/pre-ledger.js";
@@ -72,11 +73,12 @@ describe("the baseline of a new store", () => {
   it("starts a new computer at the newest upgrade and says so (MIGRATE-002)", () => {
     const db = new DatabaseSync(":memory:");
     const said = lines((onEvent) => migrateLocalStore(db as never, { onEvent, build: "abc" }));
-    expect(said).toEqual(["data.db: created at 0002_common_data."]);
-    expect(readLocalLedger(db as never)).toEqual([
-      expect.objectContaining({ id: "0001_baseline", kind: "additive", build: "abc" }),
-      expect.objectContaining({ id: "0002_common_data", kind: "breaking", build: "abc" }),
-    ]);
+    expect(said).toEqual([`data.db: created at ${LOCAL_MIGRATIONS.at(-1)!.id}.`]);
+    expect(readLocalLedger(db as never)).toEqual(
+      LOCAL_MIGRATIONS.map((m) =>
+        expect.objectContaining({ id: m.id, kind: kindOf(m), build: "abc" }),
+      ),
+    );
   });
 });
 

@@ -354,6 +354,10 @@ describe("a server whose clock runs behind the record", () => {
       const after = (await db.get(made.id))!;
       expect(after.deletedAt === null, action).toBe(action === "restore");
       expect(compareHLC(after.updatedAt, read.updatedAt), action).toBeGreaterThan(0);
+      // Sync compares this time with the deletion's: only a restore moves it.
+      expect(after.liveSince, action).toEqual(
+        action === "restore" ? after.updatedAt : read.liveSince,
+      );
     }
   });
 });

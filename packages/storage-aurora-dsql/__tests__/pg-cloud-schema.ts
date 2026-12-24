@@ -16,13 +16,14 @@ import { CATEGORIES, hasMetadataTable, pgMetadataDdl } from "@starkeep/protocol-
 
 /**
  * The cloud's schemas as the code reads them: the baseline, then
- * `0002_common_data`'s renames, and the tables of `0005_account_apps` and
- * `0007_library_views`.
+ * `0002_common_data`'s renames, the tables of `0005_account_apps` and
+ * `0007_library_views`, and the columns of `0008_record_live_since`.
  */
 export async function createCloudSchema(pg: PGlite): Promise<void> {
   await createReleaseOneSchema(pg);
   await pg.exec(`
     ALTER SCHEMA shared RENAME TO common_data;
+    ALTER TABLE common_data.records ADD COLUMN live_since text;
     CREATE SCHEMA IF NOT EXISTS platform;
     ALTER TABLE common_data.access_grants SET SCHEMA platform;
     ALTER TABLE common_data.app_label_keys SET SCHEMA platform;

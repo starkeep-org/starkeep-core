@@ -135,19 +135,19 @@ describe("put / get / delete", () => {
     expect(await adapter.get(record.id)).toBeNull();
   });
 
-  it("delete writes a tombstone, bumping deleted_at, updated_at, node_id and version together, and frees the stand-in slot", async () => {
+  it("delete writes a tombstone, bumping deleted_at, updated_at and node_id together, and frees the stand-in slot", async () => {
     const record = sampleRecord();
     const hlc = clock.now();
     await adapter.delete(record.id, hlc);
     const [, call, raise] = client.calls;
     expect(raise.values).toEqual(["user-a", hlc.nodeId, serializeHLC(hlc), "user-a"]);
     expect(call.text).toBe(
-      'update "common_data"."records" set "deleted_at" = $1, "updated_at" = $2, "node_id" = $3, "stand_in_slot" = $4, "version" = "version" + $5 where "id" = $6 and "common_data"."records"."user_id" = $7',
+      'update "common_data"."records" set "deleted_at" = $1, "updated_at" = $2, "node_id" = $3, "stand_in_slot" = $4 where "id" = $5 and "common_data"."records"."user_id" = $6',
     );
     expect(call.values![0]).toBe(call.values![1]);
     expect(call.values![2]).toBe(hlc.nodeId);
     expect(call.values![3]).toBeNull();
-    expect(call.values!.slice(4, 6)).toEqual([1, record.id]);
+    expect(call.values![4]).toBe(record.id);
   });
 });
 

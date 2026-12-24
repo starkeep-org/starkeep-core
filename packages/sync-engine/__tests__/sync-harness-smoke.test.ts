@@ -42,8 +42,8 @@ describe("sync test harness — smoke", () => {
     await w.exchange({ rounds: 1 });
 
     const cloudCopy = await w.getRecord("cloud");
-    expect(cloudCopy?.updatedAt).toEqual(localAfterUpdate!.updatedAt);
     expect(cloudCopy?.contentHash).toBe(localAfterUpdate!.contentHash);
+    expect(await w.getRecord("local")).toEqual(cloudCopy);
   });
 
   it("S3-001: SR / local-only + persistent blob-upload-fails / 2r → row ships, peer's bytes watermark stays empty", async () => {

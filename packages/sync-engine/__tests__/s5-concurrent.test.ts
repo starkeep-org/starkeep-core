@@ -57,12 +57,13 @@ describe("S5 — concurrent updates × 2 rounds", () => {
     });
     await w.driveOperation({ side: "cloud", verb: "update" });
     await w.driveOperation({ side: "local", verb: "update" });
-    const winnerHlc = (await w.getRecord("local"))!.updatedAt;
+    const winner = (await w.getRecord("local"))!;
 
     const [, r2] = await w.exchange({ rounds: 2 });
 
-    expect((await w.getRecord("cloud"))!.updatedAt).toEqual(winnerHlc);
-    expect((await w.getRecord("local"))!.updatedAt).toEqual(winnerHlc);
+    const cloudAfter = (await w.getRecord("cloud"))!;
+    expect(cloudAfter.contentHash).toBe(winner.contentHash);
+    expect(await w.getRecord("local")).toEqual(cloudAfter);
     // r2 should be a no-op — convergence reached in r1.
     expect(r2!.applied).toBe(0);
   });

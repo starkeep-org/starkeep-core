@@ -74,6 +74,7 @@ const FIELD_MAP: Record<string, string> = {
   createdAt: "created_at",
   updatedAt: "updated_at",
   deletedAt: "deleted_at",
+  liveSince: "live_since",
   version: "version",
   contentHash: "content_hash",
   objectStorageKey: "object_storage_key",

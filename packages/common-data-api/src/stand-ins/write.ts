@@ -201,6 +201,7 @@ export async function markSelfCanonical(
     fidelity: original.fidelity ?? plan.recordParentFidelity,
     canonicalThreshold: original.canonicalThreshold ?? plan.parentStamp,
     selfCanonical: true,
+    version: original.version + 1,
   }));
 }
 
@@ -369,6 +370,7 @@ export async function recordOriginalFidelity(
   return changeLiveRecord(db, original, clock, (held) => ({
     fidelity: held.fidelity ?? fidelity,
     canonicalThreshold: held.canonicalThreshold ?? stamp,
+    version: held.version + 1,
   }));
 }
 
@@ -410,7 +412,7 @@ export async function stampUnstampedOriginals(
     let wrote = false;
     const updated = await changeLiveRecord(db, current, clock, (held) => {
       wrote = held.canonicalThreshold === null;
-      return wrote ? { canonicalThreshold: stamp } : null;
+      return wrote ? { canonicalThreshold: stamp, version: held.version + 1 } : null;
     });
     if (updated && wrote) stamped.push(updated);
   }

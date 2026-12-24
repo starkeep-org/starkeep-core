@@ -169,7 +169,8 @@ class Device {
   }
   restore(of: DataRecord, minute: number): DataRecord {
     this.at = START + minute * MINUTE;
-    return { ...of, updatedAt: this.clock.now(), deletedAt: null, version: of.version + 1 };
+    const now = this.clock.now();
+    return { ...of, liveSince: now, updatedAt: now, deletedAt: null, version: of.version + 1 };
   }
 }
 

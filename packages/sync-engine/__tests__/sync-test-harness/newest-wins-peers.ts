@@ -1,8 +1,8 @@
 /**
  * Peers of a version before the deletion rule. For common records they keep
  * the newest change and nothing else, which is all these stubs do. They hold no
- * stand-in slots and refuse no deletion. Old devices
- * and an old cloud stay in use while a deployment updates.
+ * stand-in slots and refuse no deletion. Old devices and an old cloud stay in
+ * use while a deployment updates.
  */
 import { compareHLC, type DataRecord } from "@starkeep/protocol-primitives";
 import type {
@@ -21,12 +21,12 @@ async function applyNewest(side: Side, records: readonly DataRecord[]): Promise<
   }
 }
 
-/** The store of a version before the rule: a deletion leaves `version` alone. */
-export function keepVersionOnDelete({ db }: Side): void {
-  db.delete = async (id, hlc) => {
-    const held = await db.get(id);
-    if (held) await db.put({ ...held, deletedAt: hlc, updatedAt: hlc });
-  };
+/** The store of a version before the rule, which has no column for `liveSince`. */
+export function dropLiveSince({ db }: Side): void {
+  const { put, putSnapshot } = db;
+  const known = ({ liveSince: _, ...row }: DataRecord): DataRecord => row;
+  db.put = (record) => put.call(db, known(record as DataRecord));
+  db.putSnapshot = (record, options) => putSnapshot.call(db, known(record), options);
 }
 
 export function oldCloudTransport(cloud: Side): SyncTransport {

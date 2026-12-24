@@ -35,6 +35,7 @@ export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
   { id: "0004_own_address_moved_at", kind: "additive" },
   { id: "0005_account_apps", kind: "additive" },
   { id: "0007_library_views", kind: "additive" },
+  { id: "0008_record_live_since", kind: "additive" },
 ];
 
 /** The ledger table of the cloud database. */

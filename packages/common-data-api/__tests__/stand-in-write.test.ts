@@ -254,7 +254,7 @@ describe("the canonical slot", () => {
     expect(marked).toMatchObject({
       selfCanonical: true,
       fidelity: 3000,
-      version: parent.version,
+      version: parent.version + 1,
     });
     expect((await db.get(parent.id))!.selfCanonical).toBe(true);
 
@@ -377,7 +377,7 @@ describe("recordOriginalFidelity", () => {
       fidelity: 5000,
       canonicalThreshold: 4272,
       originAppId: "drive",
-      version: parent.version,
+      version: parent.version + 1,
     });
     expect(updated.updatedAt.wallTime >= parent.updatedAt.wallTime).toBe(true);
     expect(back!.updatedAt).toEqual(updated.updatedAt);
@@ -423,7 +423,7 @@ describe("awaitsStamp and stampUnstampedOriginals", () => {
     expect(await db.get(waiting.id)).toMatchObject({
       canonicalThreshold: 4272,
       originAppId: "drive",
-      version: waiting.version,
+      version: waiting.version + 1,
     });
     expect(await db.get(video.id)).toMatchObject({ canonicalThreshold: 4800 });
     // Already stamped: left exactly as it was, whatever the library says now.

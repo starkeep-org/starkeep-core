@@ -56,9 +56,7 @@ export interface DatabaseAdapter {
   ): Promise<boolean>;
   get(id: StarkeepId): Promise<DataRecord | null>;
   /**
-   * Soft-delete: stamps `deleted_at`, bumps `updated_at` to `hlc`, and raises
-   * `version`, as a restore does. Sync compares the two numbers, so a copy that
-   * is one raise ahead of the deletion's device does not pass for a restore.
+   * Soft-delete: stamps `deleted_at` and bumps `updated_at` to `hlc`.
    * The row remains so sync deltas can see the tombstone.
    * No-op if the row does not exist.
    */

@@ -10,6 +10,7 @@ import appData from "./0003_app_data";
 import ownAddressMovedAt from "./0004_own_address_moved_at";
 import accountApps from "./0005_account_apps";
 import libraryViews from "./0007_library_views";
+import recordLiveSince from "./0008_record_live_since";
 
 export const CLOUD_MIGRATIONS: readonly Migration[] = [
   baseline,
@@ -18,4 +19,5 @@ export const CLOUD_MIGRATIONS: readonly Migration[] = [
   ownAddressMovedAt,
   accountApps,
   libraryViews,
+  recordLiveSince,
 ];

@@ -456,7 +456,8 @@ describe("a file of a type no app recognizes", () => {
     expect(await ids("exclude")).toEqual([]);
     expect(await ids("only")).toEqual([id]);
 
-    await push({ ...live, updatedAt: at(1), deletedAt: null, version: live.version + 2 });
+    const restored = { liveSince: at(1), updatedAt: at(1), version: live.version + 2 };
+    await push({ ...live, ...restored, deletedAt: null });
     expect(await ids("exclude")).toEqual([id]);
     expect(await ids("only")).toEqual([]);
   });

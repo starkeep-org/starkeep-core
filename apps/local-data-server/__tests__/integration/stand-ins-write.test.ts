@@ -168,9 +168,7 @@ describe("a stand-in write", () => {
     expect(res.status).toBe(200);
     const after = await getRecord(parent);
     expect(after.fidelity).toBe(5000);
-    // A size report is no revision: the number tells a restore from an
-    // automatic write when a deletion meets either one in sync.
-    expect(after.version).toBe(before.version);
+    expect(after.version).toBe((before.version as number) + 1);
     expect(after.updated_at >= (before.updated_at as string)).toBe(true);
   });
 

@@ -96,7 +96,18 @@ const COMMON_DATA: Migration = defineMigration({
   ],
 });
 
+/**
+ * When a member last added or restored each common record, which sync compares
+ * with the record's deletion. A row from before the column keeps null, and its
+ * last change counts instead: see `DataRecord.liveSince`.
+ */
+const RECORD_LIVE_SINCE: Migration = defineMigration({
+  id: "0004_record_live_since",
+  steps: [{ kind: "addColumn", table: "common_data_records", column: "live_since", type: "TEXT" }],
+});
+
 export const LOCAL_MIGRATIONS: readonly Migration[] = [
   defineMigration({ id: BASELINE_ID, steps: [{ kind: "baseline" }] }),
   COMMON_DATA,
+  RECORD_LIVE_SINCE,
 ];

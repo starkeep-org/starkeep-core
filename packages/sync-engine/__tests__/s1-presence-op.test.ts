@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { compareHLC } from "@starkeep/protocol-primitives";
 import { setupCase } from "./sync-test-harness/index.js";
 
 /**
@@ -101,12 +102,19 @@ describe("S1 — presence × operation (SR)", () => {
       presence: "both-diverged",
       blob: "bb",
     });
+    const cloudBefore = await w.getRecord("cloud");
     await w.driveOperation({ side: "local", verb: "update", withBlob: true });
     const localAfter = await w.getRecord("local");
     await w.exchange({ rounds: 1 });
     const cloudAfter = await w.getRecord("cloud");
-    expect(cloudAfter?.updatedAt).toEqual(localAfter!.updatedAt);
-    expect(cloudAfter?.contentHash).toBe(localAfter!.contentHash);
+    // Each side added the file by itself, and the cloud did so later. The merged
+    // row says that too, so it carries a new change time.
+    expect(cloudAfter).toEqual({
+      ...localAfter,
+      liveSince: cloudBefore!.liveSince,
+      updatedAt: cloudAfter!.updatedAt,
+    });
+    expect(compareHLC(cloudAfter!.updatedAt, localAfter!.updatedAt)).toBeGreaterThan(0);
   });
 
   it("S1-008: C-update on cloud-only — local pulls record + blob", async () => {

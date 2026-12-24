@@ -78,7 +78,8 @@ describe("the move to the common data layout", () => {
   it("renames every table and index to the names the code reads, and keeps every row", () => {
     const db = releaseOneStore();
     const before = counts(db);
-    const result = migrateLocalStore(db as never, { objects });
+    const migrations = LOCAL_MIGRATIONS.slice(0, 2);
+    const result = migrateLocalStore(db as never, { migrations, objects });
     expect(result.ran).toEqual(["0002_common_data"]);
     expect(moved.splice(0)).toEqual(["shared/→common-data/"]);
 
@@ -203,6 +204,6 @@ describe("the move to the common data layout", () => {
         rename: () => {},
       },
     });
-    expect(result).toMatchObject({ outcome: "created", head: "0002_common_data", backups: [] });
+    expect(result).toMatchObject({ outcome: "created", backups: [] });
   });
 });

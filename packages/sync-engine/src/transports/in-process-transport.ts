@@ -6,7 +6,7 @@ import {
   type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
-import { mergeRecord, type MergedRecord } from "../merge-record.js";
+import { mergeRecord } from "../merge-record.js";
 import { admitIncomingStandIn } from "../stand-in-slots.js";
 import {
   GUARDED_WRITE_ATTEMPTS,
@@ -431,9 +431,9 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         // on the snapshot would take its metadata anyway.
         let held: DataRecord;
         for (let attempt = 1; ; attempt += 1) {
-          const merged: MergedRecord = current
+          const merged = current
             ? mergeRecord(current, snapshot, clock)
-            : { row: snapshot, from: "incoming", write: true };
+            : { row: snapshot, write: true };
           held = merged.row;
           if (!merged.write) break;
           clock.receive(snapshot.updatedAt);
@@ -444,10 +444,11 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             keepLiveOnTombstone &&
             (await keepLiveOnTombstone(current, snapshot, request))
           ) {
-            // Refused: the live row goes back out under this side's clock, with
-            // a number above the deletion's, so that it wins on every device.
-            held = { ...current, updatedAt: clock.now(), version: held.version + 1 };
-          } else if (!held.deletedAt && merged.from === "incoming") {
+            // Refused: the live row goes back out as restored now, so that it
+            // wins on every device.
+            const at = clock.now();
+            held = { ...current, liveSince: at, updatedAt: at, version: current.version + 1 };
+          } else if (!held.deletedAt) {
             // Two stand-ins for one slot: the one this side already holds
             // won, and the incoming one is stored as this side's tombstone so
             // the reply carries the verdict back. See `stand-in-slots.ts`.

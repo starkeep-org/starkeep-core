@@ -20,6 +20,8 @@ export interface PostgresRow {
   /** Denormalized `updatedAt.nodeId`; must be rewritten with `updated_at`. */
   node_id: string;
   deleted_at: string | null;
+  /** Null on a row that older code wrote; see `DataRecord.liveSince`. */
+  live_since: string | null;
   version: number;
   content_hash: string;
   object_storage_key: string;
@@ -51,6 +53,7 @@ export function recordToRow(record: DataRecord): PostgresRow {
     updated_at: serializeHLC(record.updatedAt),
     node_id: record.updatedAt.nodeId,
     deleted_at: record.deletedAt ? serializeHLC(record.deletedAt) : null,
+    live_since: record.liveSince ? serializeHLC(record.liveSince) : null,
     version: record.version,
     content_hash: record.contentHash,
     object_storage_key: record.objectStorageKey,
@@ -77,6 +80,7 @@ export function rowToRecord(row: PostgresRow): DataRecord {
     createdAt: deserializeHLC(row.created_at),
     updatedAt: deserializeHLC(row.updated_at),
     deletedAt: row.deleted_at ? deserializeHLC(row.deleted_at) : null,
+    ...(row.live_since ? { liveSince: deserializeHLC(row.live_since) } : {}),
     version: row.version,
     contentHash: row.content_hash,
     objectStorageKey: row.object_storage_key,

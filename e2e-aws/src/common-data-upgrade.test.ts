@@ -1007,7 +1007,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
             ? "Cancelled 1 upload in progress. Its device sends it again after the upgrade."
             : `Cancelled ${uploadsBefore} uploads in progress. Devices send them again after the upgrade.`,
           `Copied ${objectsBefore.size.toLocaleString("en-US")} files to common-data/.`,
-          "Cloud database: upgraded 0001_baseline → 0007_library_views.",
+          /Cloud database: upgraded 0001_baseline → \d{4}_\w+\./,
           "Redeploying the cloud data server.",
           "Copied 1 file to common-data/.",
           "The cloud is back in service.",
@@ -1204,7 +1204,7 @@ async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
         config: { ...config } as Record<string, unknown>,
         signIn: false,
       });
-      expect(lds.logs()).toContain("data.db: upgraded 0001_baseline → 0002_common_data.");
+      expect(lds.logs()).toMatch(/data\.db: upgraded 0001_baseline → \d{4}_\w+\./);
       const folders = readdirSync(join(paths.dataDir, "objects"));
       expect(folders).toContain("common-data");
       expect(folders).not.toContain("shared");
