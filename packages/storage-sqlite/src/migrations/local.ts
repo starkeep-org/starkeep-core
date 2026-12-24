@@ -2,7 +2,7 @@
  * The platform's migrations of every SQLite store, in order (STA-295).
  *
  * A released migration never changes. A change to the local layout adds the
- * next numbered migration here, such as `0003_<name>`, made of typed steps
+ * next numbered migration here, such as `0004_<name>`, made of typed steps
  * from `@starkeep/storage-adapter`. A migration with a breaking step must
  * declare `pendingChanges` (R58). A migration spells every stored name as a
  * literal, so a later rename of a constant never changes it.
@@ -97,6 +97,23 @@ const COMMON_DATA: Migration = defineMigration({
 });
 
 /**
+ * The column that records the HLC of each field of an app's row (STA-22). It
+ * stays empty in every existing row: an empty value means that every field
+ * changed at the row's `updated_at`.
+ */
+const FIELD_HLCS: Migration = defineMigration({
+  id: "0003_field_hlcs",
+  steps: [
+    {
+      kind: "addFieldHlcs",
+      registry: "platform_app_syncable_namespaces",
+      column: "_starkeep_field_hlcs",
+      except: ["_starkeep_sync_records"],
+    },
+  ],
+});
+
+/**
  * When a member last added or restored each common record, which sync compares
  * with the record's deletion. A row from before the column keeps null, and its
  * last change counts instead: see `DataRecord.liveSince`. The second column
@@ -114,5 +131,6 @@ const RECORD_LIVE_SINCE: Migration = defineMigration({
 export const LOCAL_MIGRATIONS: readonly Migration[] = [
   defineMigration({ id: BASELINE_ID, steps: [{ kind: "baseline" }] }),
   COMMON_DATA,
+  FIELD_HLCS,
   RECORD_LIVE_SINCE,
 ];

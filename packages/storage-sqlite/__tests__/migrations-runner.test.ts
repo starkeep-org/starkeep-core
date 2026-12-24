@@ -8,6 +8,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { MigrationError, defineMigration } from "@starkeep/storage-adapter";
+import { SqliteAppSyncableApplier } from "../src/app-syncable/apply.js";
+import { SqliteAppSyncableNamespaceStore } from "../src/app-syncable/namespace.js";
+import { LOCAL_MIGRATIONS } from "../src/migrations/local.js";
 import { migrateLocalStore, readLocalLedger } from "../src/migrations/runner.js";
 import { preLedgerStore } from "./helpers/pre-ledger.js";
 import { ADDITIVE, BREAKING, PLATFORM, RELEASE_1, keys, said } from "./helpers/test-migrations.js";
@@ -337,6 +340,119 @@ describe("a change not yet synced", () => {
     expect(db.prepare("SELECT * FROM upload_queue").all()).toEqual([
       { key: "shared/u1/h1", record_id: "r1" },
     ]);
+  });
+});
+
+describe("the column that holds the HLC of each field", () => {
+  const T1 = "000000000001:0000:laptop";
+  const T2 = "000000000002:0000:laptop";
+  const SYSTEM = ["updated_at", "node_id", "deleted_at"];
+  const text = (name: string, primaryKey = false) => ({
+    name,
+    type: "text",
+    notNull: primaryKey,
+    primaryKey,
+  });
+
+  /** A store of the release before, with an app's tables as that release created them. */
+  function storeBefore(tables: Record<string, string[]>): DatabaseSync {
+    const db = new DatabaseSync(":memory:");
+    migrateLocalStore(db as never, { migrations: LOCAL_MIGRATIONS.slice(0, 2), objects: "none" });
+    for (const [table, columns] of Object.entries(tables)) {
+      db.exec(
+        `CREATE TABLE todo_syncable_${table} (${["id", ...columns, ...SYSTEM]
+          .map((c) => `"${c}" TEXT`)
+          .join(", ")}, PRIMARY KEY (id))`,
+      );
+    }
+    const infos = Object.entries(tables).map(([name, columns]) => ({
+      name,
+      pkColumns: ["id"],
+      columns: [text("id", true), ...[...columns, ...SYSTEM].map((c) => text(c))],
+    }));
+    db.prepare(
+      "INSERT INTO platform_app_syncable_namespaces (app_id, tables_json) VALUES (?, ?)",
+    ).run("todo", JSON.stringify(infos));
+    return db;
+  }
+  const upgrade = (db: DatabaseSync) =>
+    migrateLocalStore(db as never, { migrations: LOCAL_MIGRATIONS.slice(0, 3), objects: "none" });
+  const columnsOf = (db: DatabaseSync, table: string) =>
+    (
+      db.prepare("SELECT name FROM pragma_table_info(?)").all(`todo_syncable_${table}`) as {
+        name: string;
+      }[]
+    ).map((c) => c.name);
+  const marks = (db: DatabaseSync) =>
+    Object.fromEntries(
+      new SqliteAppSyncableNamespaceStore(db as never)
+        .get("todo")!
+        .tables.map((t) => [t.name, t.fieldHlcs]),
+    );
+
+  it("comes to every app's table, whose rows and unsynced changes stay (MIGRATE-578)", async () => {
+    const db = storeBefore({ todos: ["title"], lists: ["name"] });
+    const insert = db.prepare("INSERT INTO todo_syncable_todos VALUES (?, ?, ?, 'laptop', NULL)");
+    insert.run("synced", "Old", T1);
+    insert.run("offline", "Changed with no network", T2);
+    const before = db.prepare("SELECT * FROM todo_syncable_todos ORDER BY id").all();
+
+    expect(upgrade(db).ran).toEqual(["0003_field_hlcs"]);
+
+    expect(db.prepare("SELECT * FROM todo_syncable_todos ORDER BY id").all()).toEqual(
+      before.map((row) => ({ ...row, _starkeep_field_hlcs: null })),
+    );
+    expect(marks(db)).toEqual({ todos: true, lists: true });
+    const applier = new SqliteAppSyncableApplier(
+      db as never,
+      new SqliteAppSyncableNamespaceStore(db as never),
+    );
+    const peer = { laptop: { wallTime: 1, counter: 0, nodeId: "laptop" } };
+    const { rows } = await applier.scanSince("todo", "todos", peer, 10);
+    expect(rows).toEqual([
+      {
+        timestamp: { wallTime: 2, counter: 0, nodeId: "laptop" },
+        appId: "todo",
+        table: "todos",
+        op: "insert",
+        row: {
+          id: "offline",
+          title: "Changed with no network",
+          updated_at: T2,
+          node_id: "laptop",
+          deleted_at: null,
+        },
+      },
+    ]);
+  });
+
+  it("gives one result when the upgrade runs a second time", () => {
+    const db = storeBefore({ todos: ["title"] });
+    upgrade(db);
+    const state = () => [
+      db.prepare("SELECT name, sql FROM sqlite_master ORDER BY name").all(),
+      db.prepare("SELECT * FROM platform_app_syncable_namespaces").all(),
+    ];
+    const once = state();
+    db.exec("DELETE FROM platform_schema_migrations WHERE id = '0003_field_hlcs'");
+    upgrade(db);
+    expect(state()).toEqual(once);
+  });
+
+  it("stays away from the file index, from a table that declares the name and from a missing table", () => {
+    const db = storeBefore({
+      _starkeep_sync_records: ["object_storage_key"],
+      own: ["_starkeep_field_hlcs"],
+      gone: ["title"],
+    });
+    db.exec("DROP TABLE todo_syncable_gone");
+    upgrade(db);
+    expect(columnsOf(db, "_starkeep_sync_records")).not.toContain("_starkeep_field_hlcs");
+    expect(marks(db)).toEqual({
+      _starkeep_sync_records: undefined,
+      own: undefined,
+      gone: undefined,
+    });
   });
 });
 

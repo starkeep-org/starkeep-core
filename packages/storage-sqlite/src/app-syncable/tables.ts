@@ -9,8 +9,9 @@ import {
   type AppSyncableTableInfo,
   type DeclaredColumn,
 } from "@starkeep/common-data-api";
-import { sqliteColumnType } from "@starkeep/protocol-primitives";
+import { FIELD_HLCS_COLUMN, sqliteColumnType } from "@starkeep/protocol-primitives";
 import { compiler as k } from "../query-builder.js";
+import { tableColumns } from "../schema/bootstrap.js";
 import { appSyncableTableName, upsertAppSyncableNamespace } from "./namespace.js";
 
 /**
@@ -126,15 +127,26 @@ function createSyncableTable(
   }
 }
 
+/**
+ * Give an app's table the column that records the HLC of each field. A table
+ * that an earlier build created gains it here too, such as one that an earlier
+ * uninstall kept. The file index never gets it: its rows change as a whole.
+ */
+function addFieldHlcsColumn(db: RawDatabase, fullName: string): void {
+  if (tableColumns(db, fullName).includes(FIELD_HLCS_COLUMN)) return;
+  db.exec(k.schema.alterTable(fullName).addColumn(FIELD_HLCS_COLUMN, "text").compile().sql);
+}
+
 export function createAppSyncableTables(
   db: RawDatabase,
   appId: string,
   tables: readonly SyncableTableDeclaration[],
 ): void {
   for (const table of tables) {
+    const fullName = appSyncableTableName(appId, table.name);
     createSyncableTable(
       db,
-      appSyncableTableName(appId, table.name),
+      fullName,
       table.columns.map((c) => ({
         name: c.name,
         type: sqliteColumnType(c.type),
@@ -144,6 +156,7 @@ export function createAppSyncableTables(
       })),
       table.indexes,
     );
+    addFieldHlcsColumn(db, fullName);
   }
 }
 
@@ -175,11 +188,22 @@ export function createReservedFileRecordsTable(db: RawDatabase, appId: string): 
  * the declaration rather than read back from SQLite, because a declared type
  * is not recoverable from a physical column, and it runs in the data server,
  * which never sees a manifest.
+ *
+ * The mark `fieldHlcs` alone comes from the database: the applier writes the
+ * column of a marked table, so a table without the column must have no mark.
  */
 export function appSyncableNamespaceTables(
+  db: RawDatabase,
+  appId: string,
   syncable: AppSyncableDeclaration,
 ): AppSyncableTableInfo[] {
-  const declared = syncable.tables.map((t) => appSyncableTableInfo(t.name, t.columns));
+  const declared = syncable.tables.map((t): AppSyncableTableInfo => {
+    const info = appSyncableTableInfo(t.name, t.columns);
+    const recordsHlcs =
+      !t.columns.some((c) => c.name === FIELD_HLCS_COLUMN) &&
+      tableColumns(db, appSyncableTableName(appId, t.name)).includes(FIELD_HLCS_COLUMN);
+    return recordsHlcs ? { ...info, fieldHlcs: true } : info;
+  });
   return syncable.files ? [...declared, FILE_RECORDS_TABLE_INFO] : declared;
 }
 
@@ -203,7 +227,7 @@ export function registerAppSyncableNamespace(
   upsertAppSyncableNamespace(
     db,
     appId,
-    appSyncableNamespaceTables(syncable),
+    appSyncableNamespaceTables(db, appId, syncable),
     syncable.files === true,
   );
 }

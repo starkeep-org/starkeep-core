@@ -60,6 +60,8 @@ import {
   applyLocalPragmas,
   tableColumns,
 } from "../schema/bootstrap.js";
+import type { AppSyncableTableInfo } from "@starkeep/common-data-api";
+import { appSyncableTableName } from "../app-syncable/namespace.js";
 import { BASELINE_SHAPE } from "./baseline-shape.js";
 import { LOCAL_MIGRATIONS } from "./local.js";
 
@@ -206,6 +208,37 @@ function indexSql(db: RawDatabase, name: string): string | undefined {
   return row?.sql;
 }
 
+function addFieldHlcs(
+  db: RawDatabase,
+  step: Extract<MigrationStep, { kind: "addFieldHlcs" }>,
+): void {
+  if (tableColumns(db, step.registry).length === 0) return;
+  const registry = ident(step.registry);
+  const apps = db.prepare(`SELECT app_id, tables_json FROM ${registry}`).all() as Array<{
+    app_id: string;
+    tables_json: string;
+  }>;
+  for (const app of apps) {
+    const tables = (JSON.parse(app.tables_json) as AppSyncableTableInfo[]).map((info) => {
+      if (step.except.includes(info.name)) return info;
+      // An entry from before typed columns names none. Its app's next install
+      // rewrites it, and adds the column.
+      if (!info.columns || info.columns.some((c) => c.name === step.column)) return info;
+      const table = appSyncableTableName(app.app_id, info.name);
+      const have = tableColumns(db, table);
+      if (have.length === 0) return info;
+      if (!have.includes(step.column)) {
+        db.exec(`ALTER TABLE ${ident(table)} ADD COLUMN ${ident(step.column)} TEXT`);
+      }
+      return { ...info, fieldHlcs: true as const };
+    });
+    db.prepare(`UPDATE ${registry} SET tables_json = ? WHERE app_id = ?`).run(
+      JSON.stringify(tables),
+      app.app_id,
+    );
+  }
+}
+
 function applyStep(db: RawDatabase, step: MigrationStep, adopt: boolean): void {
   switch (step.kind) {
     case "baseline":
@@ -242,6 +275,9 @@ function applyStep(db: RawDatabase, step: MigrationStep, adopt: boolean): void {
     case "renameSchema":
     case "gatherAppTables":
       throw new Error("SQLite has no schemas.");
+    case "addFieldHlcs":
+      addFieldHlcs(db, step);
+      return;
     case "renameIndex": {
       const sql = indexSql(db, step.from);
       if (sql === undefined || indexSql(db, step.to) !== undefined) return;

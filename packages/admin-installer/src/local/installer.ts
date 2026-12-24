@@ -197,7 +197,12 @@ export function installLocal(
       // same transaction. A kept table the new manifest no longer declares stays
       // in the database unlisted, the same as a table an upgrade drops.
       inTransaction(db, () => {
-        upsertAppSyncableNamespace(db, appId, appSyncableNamespaceTables(syncable), syncable.files);
+        upsertAppSyncableNamespace(
+          db,
+          appId,
+          appSyncableNamespaceTables(db, appId, syncable),
+          syncable.files,
+        );
         deleteRetainedAppData(db, appId);
       });
     },
