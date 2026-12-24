@@ -14,14 +14,20 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
+  compareHLC,
   createDataRecord,
   createHLCClock,
   createStarkeepId,
   type DataRecord,
   type HLCClock,
   type RecordLabel,
+  type StarkeepId,
 } from "@starkeep/protocol-primitives";
-import { MockDatabaseAdapter, type DatabaseAdapter } from "@starkeep/storage-adapter";
+import {
+  changeLiveRecord,
+  MockDatabaseAdapter,
+  type DatabaseAdapter,
+} from "@starkeep/storage-adapter";
 import { SqliteDatabaseAdapter } from "../src/adapter.js";
 import { nodeSqliteDriver } from "../src/node-driver.js";
 
@@ -119,6 +125,76 @@ describe.each(backends)("snapshot writes — $name", (backend) => {
     const row = record();
     await adapter.putSnapshot(row);
     expect(await adapter.putSnapshot(row)).toBe(false);
+  });
+
+  it("putSnapshot with replaces writes over the row its caller read, whatever its change time", async () => {
+    const read = record();
+    const later = { ...read, updatedAt: clock.now() };
+    await adapter.put(later);
+    // A row that wins a merge can carry an earlier time than the stored one.
+    expect(await adapter.putSnapshot(read, { replaces: later.updatedAt })).toBe(true);
+    expect((await adapter.get(id))!.updatedAt).toEqual(read.updatedAt);
+  });
+
+  it("putSnapshot with replaces keeps a row that landed since the caller's read", async () => {
+    const read = record();
+    await adapter.put(read);
+    const deletedAt = clock.now();
+    await adapter.delete(id, deletedAt);
+
+    const stale = { ...read, updatedAt: clock.now() };
+    expect(await adapter.putSnapshot(stale, { replaces: read.updatedAt })).toBe(false);
+    expect((await adapter.get(id))!.deletedAt).toEqual(deletedAt);
+  });
+
+  it("changeLiveRecord changes a live record under a fresh time and leaves its version", async () => {
+    const read = record();
+    await adapter.put(read);
+    const changed = await changeLiveRecord(adapter, read, clock, () => ({ fidelity: 4000 }));
+    expect(changed).toMatchObject({ fidelity: 4000, version: read.version });
+    expect(compareHLC(changed!.updatedAt, read.updatedAt)).toBeGreaterThan(0);
+    expect(await adapter.get(id)).toEqual(changed);
+  });
+
+  it("changeLiveRecord leaves a record deleted since the caller's read, and answers null", async () => {
+    const read = record();
+    await adapter.put(read);
+    await adapter.delete(id, clock.now());
+    const deleted = await adapter.get(id);
+    expect(await changeLiveRecord(adapter, read, clock, () => ({ fidelity: 4000 }))).toBeNull();
+    expect(await adapter.get(id)).toEqual(deleted);
+  });
+
+  it("changeLiveRecord keeps what another write recorded since the caller's read", async () => {
+    const read = record();
+    await adapter.put(read);
+    await adapter.put({ ...read, canonicalThreshold: 2560, updatedAt: clock.now() });
+    await changeLiveRecord(adapter, read, clock, () => ({ fidelity: 4000 }));
+    expect(await adapter.get(id)).toMatchObject({ fidelity: 4000, canonicalThreshold: 2560 });
+  });
+
+  it("changeLiveRecord writes nothing when the change is no longer needed", async () => {
+    const read = record();
+    await adapter.put(read);
+    expect(await changeLiveRecord(adapter, read, clock, () => null)).toEqual(read);
+    expect(await adapter.get(id)).toEqual(read);
+  });
+
+  it("changeLiveRecord gives up after five refused writes", async () => {
+    const read = record();
+    await adapter.put(read);
+    let writes = 0;
+    const busy = {
+      get: (recordId: StarkeepId) => adapter.get(recordId),
+      putSnapshot: async () => {
+        writes += 1;
+        return false;
+      },
+    };
+    await expect(changeLiveRecord(busy, read, clock, () => ({ fidelity: 1 }))).rejects.toThrow(
+      /kept changing/,
+    );
+    expect(writes).toBe(5);
   });
 
   it("put still overwrites unconditionally, for the local write paths", async () => {

@@ -1,4 +1,9 @@
 export type { DatabaseAdapter } from "./database/adapter.js";
+export {
+  changeLiveRecord,
+  GUARDED_WRITE_ATTEMPTS,
+  type RecordFacts,
+} from "./database/live-record.js";
 export type {
   Query,
   QueryResult,

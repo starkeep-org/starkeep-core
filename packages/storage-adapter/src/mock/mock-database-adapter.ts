@@ -114,12 +114,20 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
     this.store.set(record.id, structuredClone(record));
   }
 
-  async putSnapshot(record: DataRecord): Promise<boolean> {
+  async putSnapshot(
+    record: DataRecord,
+    options: { readonly replaces?: HLCTimestamp } = {},
+  ): Promise<boolean> {
     // Last-writer-wins inside the write, as the real engines decide it in the
     // upsert's WHERE clause. Nothing awaits between the read and the write, so
     // no other round can land in between.
     const existing = this.store.get(record.id);
-    if (existing && compareHLC(record.updatedAt, existing.updatedAt) <= 0) return false;
+    if (existing) {
+      const lands = options.replaces
+        ? compareHLC(options.replaces, existing.updatedAt) === 0
+        : compareHLC(record.updatedAt, existing.updatedAt) > 0;
+      if (!lands) return false;
+    }
     await this.put(record);
     return true;
   }

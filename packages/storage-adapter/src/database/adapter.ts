@@ -47,8 +47,13 @@ export interface DatabaseAdapter {
    * back over it after the newer one had already raised its author's coverage.
    * The newer version would never be re-shipped, and the replicas would
    * disagree from then on. See `specs/exchange-round` (finding 3).
+   *
+   * With `replaces`, an existing row is replaced only when it still carries that
+   * `updatedAt`, whichever of the two times is later. A caller that decided from
+   * a row it read passes the row's time, so no write lands over a row the
+   * caller never saw, such as a deletion. An absent row is written either way.
    */
-  putSnapshot(record: DataRecord): Promise<boolean>;
+  putSnapshot(record: DataRecord, options?: { readonly replaces?: HLCTimestamp }): Promise<boolean>;
   get(id: StarkeepId): Promise<DataRecord | null>;
   /**
    * Soft-delete: stamps `deleted_at` and bumps `updated_at` to `hlc`.
