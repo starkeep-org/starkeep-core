@@ -1,7 +1,8 @@
 /**
  * The words an install shows before it acts: what the app may read and write,
  * whether it can create public links, and, for a cloud install, its public
- * website, its background jobs and its offline copy.
+ * website, its background jobs, its offline copy and what a view of a member's
+ * library opens.
  *
  * Admin's consent dialog and the terminal install both print these words, so
  * the person approves the same sentence either way. Free of `node:*` imports,
@@ -19,7 +20,20 @@ export interface ConsentManifest {
     jobs?: ReadonlyArray<ConsentJob>;
     publicSite?: { bundleDir: string; sandbox?: boolean };
     offline?: { replica: boolean };
+    libraryViews?: ConsentLibraryViews;
   };
+}
+
+/** What a member may show another member in the app, as the manifest lists it. */
+export interface ConsentLibraryViews {
+  consent: { library: string; extras?: string };
+  labelKeys?: readonly string[];
+  tables?: ReadonlyArray<{
+    name: string;
+    columns: readonly string[];
+    recordColumn?: string;
+    onlyWhere?: Readonly<Record<string, string | number | boolean>>;
+  }>;
 }
 
 /**
@@ -37,7 +51,11 @@ export type ConsentAddress = "own" | "shared";
  * the person approved on this computer asks again when the manifest asks for
  * any of them (APP-LIFE-311), because the local consent never showed them.
  */
-export type CloudOnlyPermission = "public-website" | "background-jobs" | "offline-copy";
+export type CloudOnlyPermission =
+  | "public-website"
+  | "background-jobs"
+  | "offline-copy"
+  | "library-views";
 
 /** One scheduled job, as the manifest declares it. */
 export interface ConsentJob {
@@ -183,6 +201,50 @@ export function offlineConsent(
     : [OFFLINE_COPY_CONSENT];
 }
 
+/**
+ * What the cloud install's consent says about views of a member's library
+ * (APP-LIFE-604): one sentence, then each table with its columns, and the label
+ * keys. The sentence holds two texts of the app's author. The list below it
+ * comes from the entry itself, so the author's words cannot hide a column.
+ * Empty for an app without views, and views exist only in the cloud.
+ */
+export function libraryViewsConsent(manifest: ConsentManifest): string[] {
+  const views = manifest.infraRequirements?.libraryViews;
+  if (!views) return [];
+  const { library, extras } = views.consent;
+  const lines = [
+    extras === undefined
+      ? `You can let another person view your ${library}.`
+      : `People whom you let view your ${library} also see ${extras}.`,
+  ];
+  for (const table of views.tables ?? []) {
+    const conditions = Object.entries(table.onlyWhere ?? {}).map(([c, v]) => `${c} is ${v}`);
+    const only = conditions.length > 0 ? ` (only where ${conditions.join(" and ")})` : "";
+    lines.push(`Table ${table.name}: ${table.columns.join(", ")}${only}`);
+  }
+  const keys = views.labelKeys ?? [];
+  if (keys.length > 0) lines.push(`${keys.length === 1 ? "Label" : "Labels"}: ${keys.join(", ")}`);
+  return lines;
+}
+
+/** The entry with every order that means nothing removed, so equal lists compare equal. */
+function comparableViews(views: ConsentLibraryViews | undefined): unknown {
+  if (!views) return null;
+  return {
+    library: views.consent.library,
+    extras: views.consent.extras ?? null,
+    labelKeys: [...(views.labelKeys ?? [])].sort(),
+    tables: (views.tables ?? [])
+      .map((t) => ({
+        name: t.name,
+        columns: [...t.columns].sort(),
+        recordColumn: t.recordColumn ?? null,
+        onlyWhere: Object.entries(t.onlyWhere ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
 /** The cloud-only permissions `manifest` asks for, in the consent's order. */
 export function cloudOnlyPermissions(manifest: ConsentManifest): CloudOnlyPermission[] {
   const ir = manifest.infraRequirements;
@@ -190,6 +252,7 @@ export function cloudOnlyPermissions(manifest: ConsentManifest): CloudOnlyPermis
     ...(ir?.publicSite ? (["public-website"] as const) : []),
     ...((ir?.jobs ?? []).length > 0 ? (["background-jobs"] as const) : []),
     ...(ir?.offline?.replica === true ? (["offline-copy"] as const) : []),
+    ...(ir?.libraryViews ? (["library-views"] as const) : []),
   ];
 }
 
@@ -241,8 +304,8 @@ function categoryNamesOf(types: readonly string[]): string[] {
 /**
  * Whether `next` asks for anything the consent dialog shows that `current`
  * does not — different file access, public links, a public website, a public
- * website without its sandbox, or an offline copy — so updating an installed
- * app to it needs the user's approval again.
+ * website without its sandbox, an offline copy, or another list for views — so
+ * updating an installed app to it needs the user's approval again.
  */
 export function consentDiffers(current: ConsentManifest, next: ConsentManifest): boolean {
   const grants = (m: ConsentManifest) => ({
@@ -251,6 +314,7 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
     publicSite: m.infraRequirements?.publicSite !== undefined,
     publicSiteSandbox: m.infraRequirements?.publicSite?.sandbox !== false,
     offlineCopy: m.infraRequirements?.offline?.replica === true,
+    libraryViews: comparableViews(m.infraRequirements?.libraryViews),
     fileAccess: (m.infraRequirements?.fileAccess ?? [])
       .map((f) => ({
         types: [...f.types].sort(),
@@ -265,8 +329,8 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
 /**
  * The consent words as lines of text, in the order Admin's dialog shows them:
  * the file access, public links, the public website, background jobs, the
- * offline copy, then the dependency install. The terminal installs print these
- * lines before they ask. A local install leaves out every cloud-only line.
+ * offline copy, views of a library, then the dependency install. The terminal
+ * installs print these lines before they ask. A local install leaves out every cloud-only line.
  */
 export function consentLines(
   manifest: ConsentManifest & { infraRequirements?: { fileAccess?: ReadonlyArray<ConsentGrant> } },
@@ -290,6 +354,8 @@ export function consentLines(
     if (jobLines.length > 0) lines.push("", "Background jobs:", ...jobLines.map((l) => `  - ${l}`));
     const offline = offlineConsent(manifest, where.address);
     if (offline.length > 0) lines.push("", "Offline copy:", ...offline.map((l) => `  - ${l}`));
+    const views = libraryViewsConsent(manifest);
+    if (views.length > 0) lines.push("", "Library views:", ...views.map((l) => `  - ${l}`));
   }
   const dependencies = dependencyConsent(install);
   if (dependencies) lines.push("", dependencies);

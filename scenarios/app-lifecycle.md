@@ -378,6 +378,9 @@ Scenario Outline: [APP-LIFE-189] A cloud operator sees which content an app's pu
 @cloud
 Scenario: [APP-LIFE-604] A cloud operator sees what an app lets one member view of another's library, before a cloud install
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > says the approved sentence, then each table, column and label"
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > names a column that the author's words leave out"
+  # Coverage: partial. The tests read the lines that the dialog and the terminal print. No test clicks Install in cloud on an app with such a list.
   # Note: "starkeep install photos --cloud" prints the same line (APP-LIFE-122). A redeploy asks again when the folder's list names more than the deployed one (APP-LIFE-090).
   Given Photos' manifest lets members view each other's libraries, with captions and albums
   When the cloud operator clicks Install in cloud on Photos' web tile
@@ -389,6 +392,10 @@ Scenario: [APP-LIFE-604] A cloud operator sees what an app lets one member view 
 @cloud
 Scenario Outline: [APP-LIFE-605] A cloud operator cannot install in the cloud an app whose list for views is not sound
   # Intent: confirmed
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the list for views of a library > refuses a list that is not sound, naming the field"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the list for views of a library > refuses each column that the platform writes, also when the app declares it"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the list for views of a library > refuses an app that stays on the computer, or that an older platform would take"
+  # Coverage: partial. The tests check the manifest. No test starts an install with such a list.
   Given an app's manifest lets members view each other's libraries, and its list <problem>
   When the cloud operator installs the app in the cloud
   Then the install is refused with an error naming <field>
