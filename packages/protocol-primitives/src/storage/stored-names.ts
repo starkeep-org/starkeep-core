@@ -24,6 +24,7 @@ export const CLOUD_TABLES = {
   retainedAppData: "platform.retained_app_data",
   accounts: "platform.accounts",
   appEntitlements: "platform.app_entitlements",
+  libraryViews: "platform.library_views",
 } as const;
 
 /** The cloud schema that holds every app's own tables. */

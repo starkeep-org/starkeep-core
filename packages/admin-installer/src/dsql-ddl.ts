@@ -615,6 +615,15 @@ export async function runAppInstallDdl(
             await sql.raw(`GRANT SELECT ON ${name} TO ${pgRole}`).execute(db);
           }
         }
+        // The same for the views of a library, which the cloud data server also
+        // makes and ends. Upgrade 0007_library_views makes the table.
+        if (await platformTableExists(db, CLOUD_TABLES.libraryViews)) {
+          await sql
+            .raw(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON ${CLOUD_TABLES.libraryViews} TO ${pgRole}`,
+            )
+            .execute(db);
+        }
       }
 
       // Framework-owned table for the cloud's node watermarks on this app's

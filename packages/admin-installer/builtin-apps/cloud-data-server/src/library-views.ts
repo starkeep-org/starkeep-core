@@ -21,7 +21,7 @@ import { CLOUD_TABLES, typeCategory } from "@starkeep/protocol-primitives";
 import { postgresCompiler, withOccRetry } from "@starkeep/storage-aurora-dsql";
 import { within, type OpenPlatformClient } from "./account-apps.js";
 
-const TABLE = "platform.library_views";
+const TABLE = CLOUD_TABLES.libraryViews;
 
 /** The start of every address of views, below `/apps/<app>`. */
 export const LIBRARY_VIEWS_ROUTE = "/data/library-views";
