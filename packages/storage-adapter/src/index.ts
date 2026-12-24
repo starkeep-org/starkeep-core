@@ -210,6 +210,15 @@ export {
   type RowWriteConditions,
 } from "./database/app-syncable-rows.js";
 
+export {
+  appRowFields,
+  mergeAppRows,
+  recordFieldHlcs,
+  validFieldHlcs,
+  type AppRowMerge,
+  type AppRowVersion,
+} from "./database/app-row-merge.js";
+
 export type { RawDatabase, RawStatement } from "./database/raw-database.js";
 export type { ObjectStorageAdapter } from "./object-storage/adapter.js";
 export type {

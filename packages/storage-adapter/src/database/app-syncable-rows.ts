@@ -24,8 +24,9 @@
  * would close a cycle. Everything below needs only the fields it names.
  */
 
-import type { HLCTimestamp } from "@starkeep/protocol-primitives";
+import { FIELD_HLCS_COLUMN, type HLCTimestamp } from "@starkeep/protocol-primitives";
 import type { CompiledQuery, Kysely } from "kysely";
+import { validFieldHlcs } from "./app-row-merge.js";
 
 /** The part of an app-syncable wire entry these helpers read. */
 export interface KeyedRowEntry {
@@ -35,6 +36,7 @@ export interface KeyedRowEntry {
   readonly op: "insert" | "update" | "delete";
   readonly row?: Record<string, unknown>;
   readonly where?: Record<string, unknown>;
+  readonly fieldHlcs?: string;
 }
 
 /**
@@ -117,20 +119,26 @@ export function keyedWhereFor(
  * it is retracting, so it emits nothing at all and says so: propagating a
  * keyless tombstone is what wiped the peer's table, and propagating a partial
  * one would wipe part of it.
+ *
+ * The HLCs of the fields go beside the row: a peer without the column would
+ * refuse a row that names it.
  */
 export function rowToWireEntry(
   appId: string,
   table: string,
-  row: Record<string, unknown>,
+  storedRow: Record<string, unknown>,
   pkColumns: readonly string[],
   deserializeTimestamp: (serialized: string) => HLCTimestamp,
 ): KeyedRowEntry | null {
+  const { [FIELD_HLCS_COLUMN]: storedHlcs, ...row } = storedRow;
   const updatedAt = row["updated_at"] as string;
   const deletedAt = row["deleted_at"] as string | null | undefined;
   const timestamp = deserializeTimestamp(updatedAt);
+  const hlcs = validFieldHlcs(storedHlcs, updatedAt, `${appId}.${table}`);
+  const beside = hlcs === null ? {} : { fieldHlcs: hlcs };
 
   if (!deletedAt) {
-    return { timestamp, appId, table, op: "insert", row };
+    return { timestamp, appId, table, op: "insert", row, ...beside };
   }
 
   const where = keyedWhereFor(row, pkColumns);
@@ -142,7 +150,7 @@ export function rowToWireEntry(
     );
     return null;
   }
-  return { timestamp, appId, table, op: "delete", row, where };
+  return { timestamp, appId, table, op: "delete", row, where, ...beside };
 }
 
 /** Why an app's own write changed nothing. Mirrors `AppSyncableSkipReason`. */
