@@ -1114,6 +1114,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
               if (!held.deletedAt && merged.from === "incoming") {
                 const loser = await yieldSlotToIncoming(localDatabaseAdapter, held, clock);
                 if (loser) appliedIds.push(loser.id);
+                // This node's rows have to land in the order of their change
+                // times, and the look at the slot let other writes go first.
+                if (held !== snapshot) held = { ...held, updatedAt: clock.now() };
               }
               // A local change can land between the read above and this write.
               // The write then does nothing, and the merge runs again on the

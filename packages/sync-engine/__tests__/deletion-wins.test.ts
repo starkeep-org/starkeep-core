@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createDataRecord, type DataRecord, type StarkeepId } from "@starkeep/protocol-primitives";
+import {
+  createDataRecord,
+  serializeHLC,
+  type DataRecord,
+  type StarkeepId,
+} from "@starkeep/protocol-primitives";
 import {
   changeLiveRecord,
   deleteRecordMetadata,
@@ -458,6 +463,55 @@ describe("a write that another write overtakes during an exchange", () => {
       expect(await states(id, cloud, devices), where).toEqual(everywhere("deleted"));
       expect(await sentWhenSettled(devices), where).toBe(0);
     }
+  });
+
+  it("stores a device's rows in the order of their change times", async () => {
+    // Peers and open pages ask for "everything after this time", so a row that
+    // lands below a later one of the same device is never heard of.
+    const { cloud, devices } = await library(["new"], { maxItems: 2 });
+    const [laptop] = devices as [Device];
+    const original = await add(laptop.side);
+    const { id } = await add(laptop.side, {
+      parentId: original.id,
+      contentHash: "cd".repeat(32),
+      standInRole: "smaller",
+      fidelity: 320,
+    });
+    await sync(laptop);
+
+    // A restore that waits behind a queue meets newer measurements, and the
+    // merged row takes a new time on the laptop.
+    for (let i = 0; i < 4; i += 1) await addAnother(laptop.side);
+    await remove(laptop.side, id);
+    await restore(laptop.side, id);
+    await automaticWrite(cloud, id);
+
+    const stored: string[] = [];
+    for (const name of ["put", "putSnapshot"] as const) {
+      const write = laptop.side.db[name].bind(laptop.side.db) as (...a: unknown[]) => unknown;
+      (laptop.side.db as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => {
+        const { updatedAt } = args[0] as DataRecord;
+        if (updatedAt.nodeId === "laptop") stored.push(serializeHLC(updatedAt));
+        return write(...args);
+      };
+    }
+    // The app adds a photo while the merge looks at the stand-in's slot.
+    const query = laptop.side.db.query.bind(laptop.side.db);
+    let added = false;
+    laptop.side.db.query = async (q) => {
+      const result = await query(q);
+      if (!added) {
+        added = true;
+        await addAnother(laptop.side);
+      }
+      return result;
+    };
+    await laptop.round();
+
+    expect(added).toBe(true);
+    expect((await laptop.side.db.get(id))!.updatedAt.nodeId).toBe("laptop");
+    expect(stored.length).toBeGreaterThan(1);
+    expect(stored).toEqual([...stored].sort());
   });
 
   it("gives up after five refused writes and takes the record in a later round", async () => {
