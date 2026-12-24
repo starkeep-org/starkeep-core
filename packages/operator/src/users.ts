@@ -1,7 +1,7 @@
 /**
  * Managing the deployment's accounts: listing them, creating one, moving one
- * in and out of the two groups, choosing its apps, resetting a password,
- * signing one out of every device, and disabling one. admin-web's Users routes
+ * in and out of the two groups, choosing its apps, naming its person, resetting
+ * a password, signing one out of every device, and disabling one. admin-web's Users routes
  * and `starkeep user` both call these functions.
  *
  * ## The two groups
@@ -53,6 +53,7 @@ import {
   type AppChoice,
   type CloudAppName,
 } from "./account-apps";
+import { checkedName, readAccountNames, saveAccountName } from "./account-names";
 import { forgetBrowserKeys } from "./browser-keys";
 import type { InstallerPoolOptions } from "./installer-db";
 import { UserInputError, UserNotFound, UserRefusal } from "./user-errors";
@@ -83,6 +84,8 @@ export interface UserView extends Account {
    * included, or null when the cloud's database did not say.
    */
   readonly apps: AppChoice | null;
+  /** The person's name, "" without one, or null when the cloud's database did not say. */
+  readonly name: string | null;
 }
 
 /**
@@ -123,6 +126,19 @@ export class AppsStepFailed extends Error {
   }
 }
 
+/** The account exists with its apps and its groups, but its name was not saved. */
+export class NameStepFailed extends Error {
+  constructor(
+    readonly email: string,
+    cause: unknown,
+  ) {
+    super(
+      `Created ${email}, but could not save the name: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+    this.name = "NameStepFailed";
+  }
+}
+
 export const LAST_ADMIN_ERROR = "This is the last admin. Make someone else an admin first.";
 export const DISABLE_SELF_ERROR = "You cannot disable your own account.";
 
@@ -140,6 +156,8 @@ export interface UserPool {
   forgetBrowserKeys?: (userId: string) => Promise<void>;
   /** The apps of each account (STA-351). Absent as `forgetBrowserKeys` is. */
   apps?: AccountApps;
+  /** The name of each account's person (STA-463). Absent as `forgetBrowserKeys` is. */
+  names?: AccountNames;
 }
 
 /** `account-apps.ts` on one cloud. `timeoutMs` shortens the wait for a read. */
@@ -147,6 +165,12 @@ export interface AccountApps {
   read(timeoutMs?: number): Promise<Map<string, AppChoice>>;
   installed(timeoutMs?: number): Promise<CloudAppName[]>;
   save(userId: string, choice: AppChoice, installedAppIds: readonly string[]): Promise<void>;
+}
+
+/** `account-names.ts` on one cloud. `timeoutMs` shortens the wait for a read. */
+export interface AccountNames {
+  read(timeoutMs?: number): Promise<Map<string, string>>;
+  save(userId: string, name: string): Promise<void>;
 }
 
 /** Where the cloud's database is, for the deletes that run beside Cognito's calls. */
@@ -176,6 +200,10 @@ export function userPool(
             save: (userId, choice, installed) =>
               saveAccountApps(cluster, userId, choice, installed),
           } satisfies AccountApps,
+          names: {
+            read: (timeoutMs) => readAccountNames({ ...cluster, timeoutMs }),
+            save: (userId, name) => saveAccountName(cluster, userId, name),
+          } satisfies AccountNames,
         }
       : {}),
     client: new CognitoIdentityProviderClient({
@@ -239,7 +267,7 @@ async function isLastEnabledAdmin(pool: UserPool, username: string): Promise<boo
 export const APPS_WAIT_MS = 5_000;
 
 /** What `read` answers within {@link APPS_WAIT_MS}, or null. Never throws. */
-async function orNull<T>(read: Promise<T> | undefined): Promise<T | null> {
+async function orNull<T>(what: string, read: Promise<T> | undefined): Promise<T | null> {
   if (!read) return null;
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
@@ -252,7 +280,7 @@ async function orNull<T>(read: Promise<T> | undefined): Promise<T | null> {
     return await Promise.race([read, late]);
   } catch (err) {
     console.warn(
-      `[diag] could not read the accounts' apps: ${err instanceof Error ? err.message : String(err)}`,
+      `[diag] could not read the accounts' ${what}: ${err instanceof Error ? err.message : String(err)}`,
     );
     return null;
   } finally {
@@ -262,15 +290,20 @@ async function orNull<T>(read: Promise<T> | undefined): Promise<T | null> {
 
 /** The apps an operator can choose for an account, or null when the read failed. */
 export function choosableApps(pool: UserPool): Promise<CloudAppName[] | null> {
-  return orNull(pool.apps?.installed(APPS_WAIT_MS));
+  return orNull("apps", pool.apps?.installed(APPS_WAIT_MS));
 }
 
+const NO_DATABASE =
+  "This computer does not know the cloud's database. Finish the cloud setup first.";
+
 function appsOf(pool: UserPool): AccountApps {
-  if (!pool.apps)
-    throw new UserRefusal(
-      "This computer does not know the cloud's database. Finish the cloud setup first.",
-    );
+  if (!pool.apps) throw new UserRefusal(NO_DATABASE);
   return pool.apps;
+}
+
+function namesOf(pool: UserPool): AccountNames {
+  if (!pool.names) throw new UserRefusal(NO_DATABASE);
+  return pool.names;
 }
 
 /** What one account may use, among the installed apps. Throws when the read fails. */
@@ -303,15 +336,33 @@ export async function setUserApps(
   );
 }
 
-/** Every account, with its two group memberships and its apps, by email. */
+/** The name of an account's person, or "" without one. Throws when the read fails. */
+export async function getUserName(pool: UserPool, username: string): Promise<string> {
+  return (await namesOf(pool).read()).get(username) ?? "";
+}
+
+/** Save the name of an account's person, or clear it with "". Answers the stored name. */
+export async function setUserName(
+  pool: UserPool,
+  username: string,
+  typed: string,
+): Promise<string> {
+  const name = checkedName(typed);
+  await namesOf(pool).save(username, name);
+  return name;
+}
+
+/** Every account, with its two group memberships, its apps and its name, by email. */
 export async function listUsers(pool: UserPool): Promise<UserView[]> {
-  const [accounts, choices] = await Promise.all([
+  const [accounts, choices, names] = await Promise.all([
     listAccounts(pool),
-    orNull(pool.apps?.read(APPS_WAIT_MS)),
+    orNull("apps", pool.apps?.read(APPS_WAIT_MS)),
+    orNull("names", pool.names?.read(APPS_WAIT_MS)),
   ]);
   return accounts.map((account) => ({
     ...account,
     apps: choices && effectiveApps(choices.get(account.username), account.data),
+    name: names && (names.get(account.username) ?? ""),
   }));
 }
 
@@ -337,17 +388,19 @@ async function listAccounts(pool: UserPool): Promise<Account[]> {
 /**
  * Create an account in the chosen groups. Cognito emails the invitation.
  *
- * An account limited to a list of apps gets the list before any group. The
- * default, every app, touches the cloud's database not at all.
+ * An account limited to a list of apps gets the list before any group, and its
+ * name last. The default, every app and no name, touches the cloud's database
+ * not at all.
  */
 export async function createUser(
   pool: UserPool,
-  input: { email: string; admin?: boolean; data?: boolean; apps?: AppChoice },
+  input: { email: string; admin?: boolean; data?: boolean; apps?: AppChoice; name?: string },
 ): Promise<void> {
   const email = input.email.trim();
   if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
     throw new UserInputError("Enter the person's email address.");
   }
+  const name = checkedName(input.name ?? "");
   const groups: Group[] = [
     ...(input.admin ? [ADMINS_GROUP as Group] : []),
     ...(input.data ? [DATA_GROUP as Group] : []),
@@ -362,6 +415,8 @@ export async function createUser(
     installed = found.map((app) => app.id);
     requireInstalled(choice, installed);
   }
+  // A database without the column refuses here as well.
+  if (name) await namesOf(pool).read();
   let created;
   try {
     created = await pool.client.send(
@@ -403,6 +458,15 @@ export async function createUser(
       );
     } catch (err) {
       throw new GroupStepFailed(email, groups.slice(done), err);
+    }
+  }
+  if (name) {
+    try {
+      const sub = created.User?.Username;
+      if (!sub) throw new Error("Cognito did not name the new account");
+      await namesOf(pool).save(sub, name);
+    } catch (err) {
+      throw new NameStepFailed(email, err);
     }
   }
 }

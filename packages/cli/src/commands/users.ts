@@ -13,6 +13,7 @@ import {
   DATA_GROUP,
   findUser,
   getUserApps,
+  getUserName,
   GroupStepFailed,
   installedChoice,
   listUsers,
@@ -20,6 +21,7 @@ import {
   setEnabled,
   setGroup,
   setUserApps,
+  setUserName,
   signOutEverywhere,
   userPool,
   UserInputError,
@@ -138,6 +140,9 @@ function appsColumn(u: UserView, installed: readonly CloudAppName[] | null): str
   return String(installedChoice(u.apps, installed).length);
 }
 
+/** The NAME column: "—" without a name, or "?" when the cloud did not say. */
+const nameColumn = (u: UserView) => (u.name === null ? "?" : u.name || "—");
+
 function state(u: UserView): string {
   if (!u.enabled) return "disabled";
   if (u.status === "FORCE_CHANGE_PASSWORD") return "invited";
@@ -154,7 +159,7 @@ const GROUP_FLAGS = {
 
 export const userListCommand: Command = {
   name: "user list",
-  summary: "List the deployment's accounts, their groups and their apps",
+  summary: "List the deployment's accounts, their groups, their apps and their names",
   usage: "",
   lane: "admin",
   flags: {},
@@ -177,11 +182,11 @@ export const userListCommand: Command = {
     }
     const width = Math.max(5, ...users.map((u) => name(u).length)) + 2;
     io.print(
-      `${"EMAIL".padEnd(width)}${"ADMIN".padEnd(7)}${"DATA".padEnd(6)}${"APPS".padEnd(6)}STATE`,
+      `${"EMAIL".padEnd(width)}${"ADMIN".padEnd(7)}${"DATA".padEnd(6)}${"APPS".padEnd(6)}${"STATE".padEnd(10)}NAME`,
     );
     for (const u of users) {
       io.print(
-        `${name(u).padEnd(width)}${(u.admin ? "yes" : "—").padEnd(7)}${(u.data ? "yes" : "—").padEnd(6)}${appsColumn(u, installed).padEnd(6)}${state(u)}`,
+        `${name(u).padEnd(width)}${(u.admin ? "yes" : "—").padEnd(7)}${(u.data ? "yes" : "—").padEnd(6)}${appsColumn(u, installed).padEnd(6)}${state(u).padEnd(10)}${nameColumn(u)}`,
       );
     }
   },
@@ -298,6 +303,48 @@ export const userAppsCommand: Command = {
   },
 };
 
+/** What `user name` saves, "" to clear the name, or null when nothing asks for a change. */
+function wantedName(args: ParsedArgs): string | null {
+  const [, typed, ...rest] = args.positionals;
+  if (rest.length > 0)
+    throw usageError('Put the name in quotes: starkeep user name <email> "<name>"');
+  if (flag(args, "clear")) {
+    if (typed !== undefined) throw usageError("Use either a name or --clear.");
+    return "";
+  }
+  if (typed?.trim() === "") throw usageError("The name is empty. Use --clear to remove a name.");
+  return typed ?? null;
+}
+
+export const userNameCommand: Command = {
+  name: "user name",
+  summary: "Show, set or clear the name of an account's person",
+  usage: '<email> ["<name>" | --clear]',
+  lane: "admin",
+  flags: { clear: { type: "boolean", description: "Remove the name." } },
+  details:
+    "Without a name, the command prints the stored name and changes nothing. Other\n" +
+    "members will see the name in apps.",
+  async run(io, args) {
+    const ref = args.positionals[0];
+    if (ref === undefined)
+      throw usageError('Name one account by its email: starkeep user name <email> ["<name>"]');
+    const wanted = wantedName(args);
+    const { user, stored } = await acting(async () => {
+      const p = await pool(io);
+      const user = await findUser(p, ref);
+      const stored =
+        wanted === null
+          ? await getUserName(p, user.username)
+          : await setUserName(p, user.username, wanted);
+      return { user, stored };
+    });
+    if (wanted !== null) io.event({ type: "progress", message: `Updated ${name(user)}.` });
+    else if (!io.json) io.print(stored || "No name.");
+    io.event({ type: "result", ok: true, data: { username: user.username, name: stored } });
+  },
+};
+
 export const userResetPasswordCommand: Command = {
   name: "user reset-password",
   summary: "Give an account a new temporary password, shown once",
@@ -393,6 +440,7 @@ export const USER_COMMANDS: Command[] = [
   userGrantCommand,
   userRevokeCommand,
   userAppsCommand,
+  userNameCommand,
   userResetPasswordCommand,
   userSignOutCommand,
   userDisableCommand,

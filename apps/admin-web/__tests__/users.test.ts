@@ -128,6 +128,7 @@ describe("listing", () => {
         data: true,
         // This config names no cloud database, so nothing says which apps.
         apps: null,
+        name: null,
       },
       {
         username: "sub-sam",
@@ -137,6 +138,7 @@ describe("listing", () => {
         admin: false,
         data: true,
         apps: null,
+        name: null,
       },
     ]);
     // As the operator, not Manager: user management is the admin role's own grant.

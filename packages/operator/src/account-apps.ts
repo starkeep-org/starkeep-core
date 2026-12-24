@@ -43,15 +43,15 @@ export interface CloudAppName {
 /** The platform's own entries in the registry. Every account needs them. */
 const BUILT_IN_APPS = ["starkeep-drive", "cloud-data-server"];
 
-/** Postgres's code for a table that does not exist, as before a platform update. */
-const UNDEFINED_TABLE = "42P01";
+/** Postgres's codes for a missing table and a missing column, as before a platform update. */
+const BEHIND = ["42P01", "42703"];
 
 type Queryable = Pick<pg.PoolClient, "query">;
 
-const run = <Row extends pg.QueryResultRow>(on: Queryable, query: CompiledQuery) =>
+export const run = <Row extends pg.QueryResultRow>(on: Queryable, query: CompiledQuery) =>
   on.query<Row>(query.sql, [...query.parameters]);
 
-async function withInstaller<T>(
+export async function withInstaller<T>(
   options: InstallerPoolOptions,
   act: (pool: pg.Pool) => Promise<T>,
 ): Promise<T> {
@@ -59,7 +59,7 @@ async function withInstaller<T>(
   try {
     return await act(pool);
   } catch (err) {
-    if ((err as { code?: unknown }).code === UNDEFINED_TABLE)
+    if (BEHIND.includes((err as { code?: string }).code ?? ""))
       throw new UserRefusal(new CloudDatabaseBehindError().message);
     throw err;
   } finally {
@@ -179,15 +179,11 @@ async function inTransaction(pool: pg.Pool, statements: readonly CompiledQuery[]
   }
 }
 
-/** Save what `userId` may use. `installedAppIds` are the apps the operator chose among. */
-export async function saveAccountApps(
+/** Run `statements` as one save, which the installer's role commits whole or not at all. */
+export async function saveAsInstaller(
   options: InstallerPoolOptions,
-  userId: string,
-  choice: AppChoice,
-  installedAppIds: readonly string[],
+  statements: readonly CompiledQuery[],
 ): Promise<void> {
-  requireInstalled(choice, installedAppIds);
-  const statements = saveStatements(userId, choice, installedAppIds);
   await withInstaller(options, async (pool) => {
     try {
       await inTransaction(pool, statements);
@@ -198,4 +194,15 @@ export async function saveAccountApps(
       await inTransaction(pool, statements);
     }
   });
+}
+
+/** Save what `userId` may use. `installedAppIds` are the apps the operator chose among. */
+export async function saveAccountApps(
+  options: InstallerPoolOptions,
+  userId: string,
+  choice: AppChoice,
+  installedAppIds: readonly string[],
+): Promise<void> {
+  requireInstalled(choice, installedAppIds);
+  await saveAsInstaller(options, saveStatements(userId, choice, installedAppIds));
 }
