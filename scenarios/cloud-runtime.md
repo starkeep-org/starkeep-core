@@ -1195,6 +1195,7 @@ Scenario: [CLOUD-RUN-061] A member never receives another member's answer from t
   # Intent: confirmed
   # Note: The edge caches no answer from the gateway except public-link pages, which common-data.md owns (SHARED-177).
   Given two members use Photos in the cloud
+  And no view connects the two members
   And the first member just loaded the photo list
   When the second member loads the photo list at the same address
   Then the second member sees only the second member's own photos

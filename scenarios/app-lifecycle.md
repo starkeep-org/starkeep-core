@@ -375,6 +375,36 @@ Scenario Outline: [APP-LIFE-189] A cloud operator sees which content an app's pu
 ```
 
 ```gherkin
+@cloud
+Scenario: [APP-LIFE-604] A cloud operator sees what an app lets one member view of another's library, before a cloud install
+  # Intent: confirmed
+  # Note: "starkeep install photos --cloud" prints the same line (APP-LIFE-122). A redeploy asks again when the folder's list names more than the deployed one (APP-LIFE-090).
+  Given Photos' manifest lets members view each other's libraries, with captions and albums
+  When the cloud operator clicks Install in cloud on Photos' web tile
+  Then the consent dialog says "People whom you let view your photos also see captions and albums."
+  And the dialog names each table, column and label that such a person can read
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-LIFE-605] A cloud operator cannot install in the cloud an app whose list for views is not sound
+  # Intent: confirmed
+  Given an app's manifest lets members view each other's libraries, and its list <problem>
+  When the cloud operator installs the app in the cloud
+  Then the install is refused with an error naming <field>
+
+  Examples:
+    | problem                                                     | field                        |
+    | names a table that the manifest does not declare            | the table                    |
+    | names a column that the table does not declare              | the column                   |
+    | names a label key that the manifest does not declare        | the label key                |
+    | names a column that sync alone writes                       | the column                   |
+    | finds a photo's row by a column that is not the table's key | the column                   |
+    | belongs to an app that does not run in the cloud            | the list                     |
+    | asks for a protocol older than the first one with views     | the lowest protocol version  |
+```
+
+```gherkin
 @local
 Scenario: [APP-LIFE-019] A local operator's consent dialog leaves out an app's background jobs, because only a cloud install runs them
   # Intent: confirmed
@@ -2210,6 +2240,7 @@ Scenario Outline: [APP-LIFE-311] A cloud operator who installs in the cloud an a
     | a public website   | the "Public website" panel        |
     | a background job   | the "Background jobs" panel       |
     | an offline copy    | the offline lines of APP-LIFE-297 |
+    | views of libraries | the lines of APP-LIFE-604         |
 ```
 
 ```gherkin
