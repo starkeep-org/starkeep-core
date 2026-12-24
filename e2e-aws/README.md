@@ -163,6 +163,10 @@ Without `STARKEEP_AWS_TESTS=1` it makes no AWS call and exits 1.
    the thing the step tests.
 10. Re-run the Drive cloud install and assert the cloud secret did not rotate
     and sync still validates.
+    - **A deletion and a later write that had not heard of it** (SYNC-550). The
+      signed-out machine deletes a photo, the app in the cloud records its
+      measurements, and the machine signs in and syncs. The photo must be gone
+      on both sides. The only coverage of the record merge on real DSQL.
     - **Rows ahead of bytes, Drive channel.** A photograph and its 320 px
       smaller stand-in lose their local bytes before sync. Both rows must reach
       the cloud anyway, S3 must lack both files, and the cloud's bytes
