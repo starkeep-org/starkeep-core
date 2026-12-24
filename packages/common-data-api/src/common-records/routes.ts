@@ -43,6 +43,7 @@ import {
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
 import {
+  changeLiveRecord,
   LABEL_QUERY_TARGET,
   labelPageFrom,
   loadStandInSummariesForPage,
@@ -138,7 +139,7 @@ export function adapterRecordStore(
       if (!hasMetadataTable(typeCategory(recordType))) return;
       await db.putMetadata(recordType, row);
       const existing = await db.get(row.recordId);
-      if (existing) await db.put({ ...existing, updatedAt: clock.now() });
+      if (existing) await changeLiveRecord(db, existing, clock);
     },
   };
 }

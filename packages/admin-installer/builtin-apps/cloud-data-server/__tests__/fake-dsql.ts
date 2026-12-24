@@ -18,6 +18,13 @@ export interface LoggedQuery {
 
 type Rows = Record<string, unknown>[];
 
+/**
+ * The answer to a record upsert that landed: the written row's id, as
+ * `RETURNING "id"` gives it. An empty answer means that the write's condition
+ * kept the stored row.
+ */
+export const writtenRecord = (q: LoggedQuery): Rows => [{ id: q.values[0] }];
+
 export class FakeDsql implements DatabaseClientFactory {
   readonly log: LoggedQuery[] = [];
   private readonly routes: Array<{ match: RegExp; rows: (q: LoggedQuery) => Rows }> = [];

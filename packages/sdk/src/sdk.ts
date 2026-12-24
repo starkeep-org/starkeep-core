@@ -22,6 +22,7 @@ async function sha256Hex(data: Uint8Array | Buffer): Promise<string> {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
+import { changeLiveRecord } from "@starkeep/storage-adapter";
 import { createChangeNotifier } from "@starkeep/sync-engine";
 import {
   createCommonDataApi,
@@ -396,9 +397,9 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
         // record forever.
         const existing = await databaseAdapter.get(row.recordId);
         if (!existing) return;
-        const touched: DataRecord = { ...existing, updatedAt: clock.now() };
-        await databaseAdapter.put(touched);
-        logChange(touched);
+        // Null for a record deleted meanwhile, which has nothing to send.
+        const touched = await changeLiveRecord(databaseAdapter, existing, clock);
+        if (touched) logChange(touched);
       },
 
       async getMetadata(typeId, recordId) {

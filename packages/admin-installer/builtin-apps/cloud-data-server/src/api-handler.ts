@@ -178,6 +178,8 @@ import {
   reconcileReportedFidelity,
   recordOriginalFidelity,
   markSelfCanonical,
+  ORIGINAL_GONE,
+  FIDELITY_RECORD_GONE,
   stampUnstampedOriginals,
   awaitsStamp,
   standInExists,
@@ -225,6 +227,7 @@ import type {
   ObjectStorageAdapter,
 } from "@starkeep/storage-adapter";
 import {
+  changeLiveRecord,
   MULTIPART_MAX_PARTS,
   sha256HexToBase64,
   isStandInSlotConflict,
@@ -5738,9 +5741,12 @@ async function handleEvent(
               clock,
               stampFor(existing.type, cloudLibrarySettings.standards(), true),
             );
-            return { record: updated, created: false, touched: [updated] };
+            // Null means deleted since the query above, so the file registers
+            // as a new record below, like any deleted file.
+            if (updated) return { record: updated, created: false, touched: [updated] };
+          } else {
+            return { record: existing, created: false, touched: [] };
           }
-          return { record: existing, created: false, touched: [] };
         }
 
         // A stand-in: checked against the standards and its original, with the
@@ -5766,18 +5772,19 @@ async function handleEvent(
           if (!plan.ok) return { refused: plan };
           if (plan.selfCanonical) {
             const original = await markSelfCanonical(db, plan, clock);
+            if (!original) return { refused: ORIGINAL_GONE };
             return { selfCanonical: original, touched: [...touched, original] };
           }
           if (plan.recordParentFidelity !== null) {
-            touched.push(
-              await recordOriginalFidelity(
-                db,
-                plan.parent,
-                plan.recordParentFidelity,
-                clock,
-                plan.parentStamp,
-              ),
+            const original = await recordOriginalFidelity(
+              db,
+              plan.parent,
+              plan.recordParentFidelity,
+              clock,
+              plan.parentStamp,
             );
+            if (!original) return { refused: ORIGINAL_GONE };
+            touched.push(original);
           }
           standInFields = { standInRole: plan.role, fidelity: plan.fidelity };
         }
@@ -6405,6 +6412,7 @@ async function handleEvent(
               clock,
               stampFor(plan.record.type, cloudLibrarySettings.standards(), true),
             );
+      if (!record) return ok(FIDELITY_RECORD_GONE.body, FIDELITY_RECORD_GONE.status);
       if (plan.write !== null) {
         await runArchiveTriggers(db, platformStorage, archiveTriggersFor([record], []));
       }
@@ -6477,7 +6485,7 @@ async function handleEvent(
         const existing = await db.get(recordId);
         if (!existing || existing.deletedAt) return;
         await db.putMetadata(existing.type, { recordId, ...metadata });
-        await db.put({ ...existing, updatedAt: clock.now() });
+        await changeLiveRecord(db, existing, clock);
       });
       return ok({ ok: true });
     }

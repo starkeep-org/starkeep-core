@@ -32,6 +32,7 @@ import {
   fakeDsqlWithGrants,
   noCloudLabelRow,
   recordRow,
+  writtenRecord,
 } from "./fake-dsql.js";
 
 const ssmMock = mockClient(SSMClient);
@@ -308,7 +309,7 @@ describe("record registration", () => {
   });
 
   it("201s and persists when the blob exists", async () => {
-    const db = fakeDsqlWithGrants(grants).on(RECORDS_INSERT, []);
+    const db = fakeDsqlWithGrants(grants).on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     s3Mock.on(HeadObjectCommand).resolves({});
     const res = await handler(
@@ -352,7 +353,7 @@ describe("record registration", () => {
   // the same per-category column list gate both doors.
   it("writes metadata supplied on create, in the same OCC unit as the record", async () => {
     const db = fakeDsqlWithGrants(grants)
-      .on(RECORDS_INSERT, [])
+      .on(RECORDS_INSERT, writtenRecord)
       .on(/insert into "common_data"\."record_image_metadata"/, []);
     setDbFactory(db);
     s3Mock.on(HeadObjectCommand).resolves({});
@@ -375,6 +376,38 @@ describe("record registration", () => {
     const writes = db.calls(/insert into "common_data"\."record_image_metadata"/);
     expect(writes).toHaveLength(1);
     expect(writes[0]!.values).toContain(4032);
+  });
+
+  it("registers the file again when its record is deleted during the upload", async () => {
+    // The duplicate is found live, and its deletion lands before the reported
+    // fidelity is written. The upload then counts as one after the deletion.
+    const live = recordRow({ id: "dup1", type: "image/jpeg", fidelity: null });
+    const at = serializeHLC({ wallTime: Date.UTC(2026, 0, 2), counter: 0, nodeId: "other" });
+    const db = fakeDsqlWithGrants(grants, [], [live])
+      .on(/from "common_data"\."records" where "id" =/, [
+        { ...live, updated_at: at, deleted_at: at },
+      ])
+      .on(RECORDS_INSERT, (q) => (q.values[0] === "dup1" ? [] : writtenRecord(q)))
+      .otherwise(/from "common_data"\."records"/, []);
+    setDbFactory(db);
+    s3Mock.on(HeadObjectCommand).resolves({});
+    const res = await handler(
+      signedEvent({
+        appId: "photos",
+        method: "POST",
+        subPath: "/data/records",
+        body: {
+          type: "image/jpeg",
+          contentType: "image/jpeg",
+          contentHash: VALID_HASH,
+          sizeBytes: 3,
+          fidelity: 4000,
+        },
+      }),
+      context,
+    );
+    expect(res.statusCode, res.body).toBe(201);
+    expect(JSON.parse(res.body).record).toMatchObject({ fidelity: 4000, deleted_at: null });
   });
 
   it("refuses inline metadata from an app that may not write the category", async () => {
@@ -403,7 +436,7 @@ describe("record registration", () => {
   });
 
   it("rejects inline metadata columns the category does not declare", async () => {
-    const db = fakeDsqlWithGrants(grants).on(RECORDS_INSERT, []);
+    const db = fakeDsqlWithGrants(grants).on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     const res = await handler(
       signedEvent({
@@ -454,7 +487,7 @@ describe("record registration", () => {
     // labels share a request but not a transaction — see §4a of the plan for
     // why a transaction would buy nothing durable here.
     const db = fakeDsqlWithGrants(grants)
-      .on(RECORDS_INSERT, [])
+      .on(RECORDS_INSERT, writtenRecord)
       .on(/from "platform"\."app_label_keys"/, [
         { app_id: "photos", key: "thumbnail", description: "d" },
       ])
@@ -614,7 +647,7 @@ describe("record registration", () => {
   // evaluate predicates. What the query *asks for* is the only thing it can
   // prove, and it is the thing that changed.
   it("asks for the filename too, so two copies under different names stay apart", async () => {
-    const db = fakeDsqlWithGrants(grants, [], []).on(RECORDS_INSERT, []);
+    const db = fakeDsqlWithGrants(grants, [], []).on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     s3Mock.on(HeadObjectCommand).resolves({});
     const res = await handler(
@@ -643,7 +676,7 @@ describe("record registration", () => {
   // of one original are different renditions under different names, even in the
   // case where they encode to identical bytes.
   it("keeps parent and filename in the same lookup for a derived child", async () => {
-    const db = fakeDsqlWithGrants(grants, [], []).on(RECORDS_INSERT, []);
+    const db = fakeDsqlWithGrants(grants, [], []).on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     s3Mock.on(HeadObjectCommand).resolves({});
     await handler(
@@ -677,7 +710,7 @@ describe("record registration", () => {
   // DISTINCT. Skipping it would make a nameless registration dedup against any
   // record holding those bytes under any name.
   it("asks for a null filename rather than dropping the predicate", async () => {
-    const db = fakeDsqlWithGrants(grants, [], []).on(RECORDS_INSERT, []);
+    const db = fakeDsqlWithGrants(grants, [], []).on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     s3Mock.on(HeadObjectCommand).resolves({});
     await handler(
@@ -835,7 +868,7 @@ describe("metadata routes", () => {
       .on(/from "common_data"\."records" where "id" =/, [
         recordRow({ id: "r1", type: "image/jpeg", version: 3 }),
       ])
-      .on(/insert into "common_data"\."records"/, []);
+      .on(/insert into "common_data"\."records"/, writtenRecord);
     setDbFactory(db);
     const res = await handler(
       signedEvent({
@@ -870,7 +903,7 @@ describe("metadata routes", () => {
       .on(/from "common_data"\."records" where "id" =/, [
         recordRow({ id: "r2", type: "image/png" }),
       ])
-      .on(/insert into "common_data"\."records"/, []);
+      .on(/insert into "common_data"\."records"/, writtenRecord);
     setDbFactory(db);
     const res = await handler(
       signedEvent({
@@ -897,7 +930,7 @@ describe("metadata routes", () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }])
       .on(/insert into "common_data"\."record_image_metadata"/, [])
       .on(/from "common_data"\."records" where "id" =/, [before])
-      .on(/insert into "common_data"\."records"/, []);
+      .on(/insert into "common_data"\."records"/, writtenRecord);
     setDbFactory(db);
     const res = await handler(
       signedEvent({
@@ -1133,7 +1166,7 @@ describe("per-record routes honor read/write grants", () => {
       const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }])
         .on(/from "common_data"\."records" where "id" =/, [deletedRow("t1")])
         .on(/where "parent_id" = \$1 and "deleted_at" is not null/, [])
-        .on(RECORDS_INSERT, []);
+        .on(RECORDS_INSERT, writtenRecord);
       setDbFactory(db);
       const res = await handler(
         signedEvent({ appId: "tr1", method: "POST", subPath: "/data/records/t1/restore" }),
@@ -1432,13 +1465,13 @@ describe("OCC retry on record read-modify-write", () => {
         recordRow({ id: "rmw1", type: "image/jpeg", version: committedVersion }),
       ])
       .on(/insert into "common_data"\."record_image_metadata"/, [])
-      .on(RECORDS_INSERT, () => {
+      .on(RECORDS_INSERT, (q) => {
         insertAttempts++;
         if (insertAttempts === 1) {
           committedVersion = 2; // a concurrent writer wins the race
           throw occConflict();
         }
-        return [];
+        return writtenRecord(q);
       });
     setDbFactory(db);
 
@@ -1489,6 +1522,38 @@ describe("OCC retry on record read-modify-write", () => {
     // One failed attempt and no second one: a replay of the first read would
     // have written the live row back over the tombstone.
     expect(db.calls(RECORDS_INSERT)).toHaveLength(1);
+  });
+
+  it("leaves a record deleted between the metadata write's read and its write", async () => {
+    // The deletion commits before the write's own transaction begins, so the
+    // database reports no conflict. Only the write's condition can notice it.
+    const read = recordRow({ id: "rmw5", type: "image/jpeg", version: 1 });
+    let stored = read;
+    const db = fakeDsqlWithGrants(grants)
+      .on(RECORD_BY_ID, () => [stored])
+      .on(/insert into "common_data"\."record_image_metadata"/, () => {
+        const at = serializeHLC({ wallTime: Date.UTC(2026, 0, 2), counter: 0, nodeId: "other" });
+        stored = { ...read, updated_at: at, deleted_at: at };
+        return [];
+      })
+      .on(RECORDS_INSERT, (q) => (q.values.includes(stored["updated_at"]) ? [{ id: "rmw5" }] : []));
+    setDbFactory(db);
+
+    const res = await handler(
+      signedEvent({
+        appId: "rmw",
+        method: "POST",
+        subPath: "/data/records/rmw5/metadata",
+        body: { typeId: "image/jpeg", metadata: { width: 100 } },
+      }),
+      context,
+    );
+
+    expect(res.statusCode, res.body).toBe(200);
+    const writes = db.calls(RECORDS_INSERT);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.text).toMatch(/where "common_data"\."records"\."updated_at" = \$\d+/);
+    expect(writes[0]!.values).toContain(read["updated_at"]);
   });
 
   it("maps a non-OCC write failure to 500 without retrying", async () => {
@@ -1582,7 +1647,7 @@ describe("sync exchange channel split", () => {
   it("the Drive channel applies incoming common records", async () => {
     const db = fakeDsqlWithGrants()
       .on(/from "common_data"\."records" where "id" =/, [])
-      .on(RECORDS_INSERT, [])
+      .on(RECORDS_INSERT, writtenRecord)
       .on(RECORDS_SELECT, [])
       .on(RECORDS_NODE_WATERMARKS, [
         // Post-apply per-node coverage the responder reports back.
@@ -1632,7 +1697,7 @@ describe("sync exchange channel split", () => {
     // Round 2: the requester re-ships; the store accepts and now covers it.
     const db = fakeDsqlWithGrants()
       .on(/from "common_data"\."records" where "id" =/, [])
-      .on(RECORDS_INSERT, [])
+      .on(RECORDS_INSERT, writtenRecord)
       .on(RECORDS_SELECT, [])
       .on(RECORDS_NODE_WATERMARKS, [{ node_id: "peer", max_updated_at: serializeHLC(hlc) }]);
     setDbFactory(db);

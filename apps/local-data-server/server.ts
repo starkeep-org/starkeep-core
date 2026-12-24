@@ -167,6 +167,8 @@ import {
   reconcileReportedFidelity,
   recordOriginalFidelity,
   markSelfCanonical,
+  ORIGINAL_GONE,
+  FIDELITY_RECORD_GONE,
   standInExists,
 } from "../../packages/common-data-api/src/stand-ins/write.js";
 import {
@@ -2247,8 +2249,12 @@ async function main() {
                     ),
                   )
                 : existing;
-            json(res, { record: await renderRecord(current), deduped: true });
-            return;
+            // Null means deleted since the query above, so the file registers
+            // as a new record below, like any deleted file.
+            if (current) {
+              json(res, { record: await renderRecord(current), deduped: true });
+              return;
+            }
           }
         }
 
@@ -2277,11 +2283,13 @@ async function main() {
                 clock,
                 null,
               );
-              changeNotifier.emit({
-                eventType: "local-change-recorded",
-                recordIds: [original.id],
-                timestamp: original.updatedAt,
-              });
+              if (original) {
+                changeNotifier.emit({
+                  eventType: "local-change-recorded",
+                  recordIds: [original.id],
+                  timestamp: original.updatedAt,
+                });
+              }
             }
             res.writeHead(plan.status);
             json(res, plan.body);
@@ -2291,6 +2299,11 @@ async function main() {
             // The canonical encode could not shrink the original, so the
             // original stands in for itself and this stand-in is not stored.
             const original = await markSelfCanonical(databaseAdapter, plan, clock);
+            if (!original) {
+              res.writeHead(ORIGINAL_GONE.status);
+              json(res, ORIGINAL_GONE.body);
+              return;
+            }
             changeNotifier.emit({
               eventType: "local-change-recorded",
               recordIds: [original.id],
@@ -2300,13 +2313,18 @@ async function main() {
             return;
           }
           if (plan.recordParentFidelity !== null) {
-            await recordOriginalFidelity(
+            const original = await recordOriginalFidelity(
               databaseAdapter,
               plan.parent,
               plan.recordParentFidelity,
               clock,
               plan.parentStamp,
             );
+            if (!original) {
+              res.writeHead(ORIGINAL_GONE.status);
+              json(res, ORIGINAL_GONE.body);
+              return;
+            }
           }
           standInFields = { standInRole: plan.role, fidelity: plan.fidelity };
         }
@@ -3535,6 +3553,11 @@ async function main() {
                   librarySettings.knowsLibraryValue(),
                 ),
               );
+        if (!record) {
+          res.writeHead(FIDELITY_RECORD_GONE.status);
+          json(res, FIDELITY_RECORD_GONE.body);
+          return;
+        }
         if (plan.write !== null) {
           changeNotifier.emit({
             eventType: "local-change-recorded",
