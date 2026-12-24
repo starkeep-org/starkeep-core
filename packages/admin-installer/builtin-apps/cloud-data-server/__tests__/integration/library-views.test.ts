@@ -240,15 +240,20 @@ describe("the rows that a view opens", () => {
     expect(seen.some((r) => r.title === "bob")).toBe(false);
   });
 
-  it("shows no table and no column that a later version of the app adds", async () => {
+  it("shows a further column only once the installed manifest's list names it", async () => {
+    const title = async () => {
+      __resetLibraryViewsForTests();
+      const view = (await findLibraryView(asked, open))!;
+      return (await rowsOf(view, "/app-rows/image_enriched", { record: "r1" })).rows[0]!.title;
+    };
+    // The app declares and fills the column, and the list leaves it out.
+    expect(await title()).toBeUndefined();
     const later = JSON.parse(MANIFEST) as {
       infraRequirements: { libraryViews: { tables: { columns: string[] }[] } };
     };
     later.infraRequirements.libraryViews.tables[0]!.columns.push("title");
     await pg.query(`UPDATE platform.app_registry SET manifest = $1`, [JSON.stringify(later)]);
-    const view = (await findLibraryView(asked, open))!;
-    const { rows } = await rowsOf(view, "/app-rows/image_enriched", { record: "r1" });
-    expect(rows).toEqual([{ record_id: "r1", caption: "Ada at the sea" }]);
+    expect(await title()).not.toBeUndefined();
   });
 
   it("sends each statement in a read-only transaction of its own", async () => {

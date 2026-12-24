@@ -52,7 +52,6 @@ import {
 import {
   CONNECT_LIMIT_MS,
   DatabaseNotReached,
-  assertViewReads,
   closeClient,
   databaseNotReachedAnswer,
   noteStatement,
@@ -1472,8 +1471,7 @@ export function __takeOverlapRefusalsForTests(): string[] {
  * statement that starts while another is running on it. See
  * storage-aurora-dsql's `owner-scope.ts`, `node-watermarks.ts` and
  * `single-flight.ts`. Each statement also goes into the request's note of its
- * writes (`database-connection.ts`). A client of a view refuses every statement
- * that does not start as a SELECT.
+ * writes (`database-connection.ts`).
  *
  * A test's factory runs under `"throw"` and records each refusal for
  * `__takeOverlapRefusalsForTests`, so a suite fails on an overlap even where a
@@ -1482,7 +1480,6 @@ export function __takeOverlapRefusalsForTests(): string[] {
  */
 function ownerGuardedFactory(
   inner: DatabaseClientFactory,
-  { reached }: AppSessionKey,
   singleFlight: SingleFlightOptions,
 ): DatabaseClientFactory {
   return {
@@ -1492,7 +1489,6 @@ function ownerGuardedFactory(
         guardNodeWatermarks({
           query(text, values) {
             assertOwnerScoped(text);
-            if (reached !== null && reached.reaches !== "own") assertViewReads(text);
             noteStatement(text);
             return client.query(text, values);
           },
@@ -1529,11 +1525,11 @@ function makeConnection(appId: string, creds: CachedCreds) {
   const stackPrefix = process.env.STACK_PREFIX ?? "starkeep";
   if (!auroraEndpoint) throw new Error("AURORA_ENDPOINT env var is required");
   const clientFactory = databaseClientFactoryOverride
-    ? ownerGuardedFactory(databaseClientFactoryOverride, creds.session, {
+    ? ownerGuardedFactory(databaseClientFactoryOverride, {
         onOverlap: "throw",
         onRefuse: (error) => overlapRefusals.push(error.stack ?? error.message),
       })
-    : ownerGuardedFactory(new AppDsqlClientFactory(appId, creds, stackPrefix), creds.session, {
+    : ownerGuardedFactory(new AppDsqlClientFactory(appId, creds, stackPrefix), {
         onOverlap: "warn",
       });
   return { clientFactory, auroraEndpoint, region };

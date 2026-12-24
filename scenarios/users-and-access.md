@@ -3031,6 +3031,7 @@ A member can let one other member of the same deployment look at the member's ow
 @cloud
 Scenario: [ACCESS-590] An app developer's app gets a link code that lets one other member view the signed-in member's library
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an invitation > answers a code for seven days, and lets nobody in until somebody accepts it (ACCESS-590)"
   # Note: The code appears in this one answer only. The list of views names the waiting invitation without its code.
   Given a cloud operator approved an app whose manifest lets members view each other's libraries
   And a member is signed in to the app in the cloud
@@ -3043,6 +3044,8 @@ Scenario: [ACCESS-590] An app developer's app gets a link code that lets one oth
 @cloud
 Scenario: [ACCESS-591] Only the first of two members who accept one link code gets the view
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an invitation > goes to the first of two people who accept it at once (ACCESS-591)"
+  # Coverage: partial. The test runs both requests at once on one Postgres connection, one transaction after the other. No test accepts from two functions of a real cloud.
   Given a member's app made a link code
   And two other members of the deployment both hold the code
   When both members accept the code in the app at the same moment
@@ -3054,6 +3057,7 @@ Scenario: [ACCESS-591] Only the first of two members who accept one link code ge
 @cloud
 Scenario Outline: [ACCESS-592] An app developer's app gets a refusal for a link code that cannot start a view
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an invitation > answers the same for a used, an expired, a taken back and an unknown code (ACCESS-592)"
   # Note: An unknown, a used and an expired code get one answer, so nobody learns from the answer whether a code ever existed.
   Given a member is signed in to the app in the cloud
   When the app accepts <code> for the member
@@ -3073,6 +3077,7 @@ Scenario Outline: [ACCESS-592] An app developer's app gets a refusal for a link 
 @cloud
 Scenario: [ACCESS-600] A member who accepts a second link from the same person holds one view, and one end closes it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > the viewer of the second link through one view, which one end closes (ACCESS-600)"
   Given a member already views another member's library in an app
   And the other member sent the member a second link
   When the member accepts the second link
@@ -3086,6 +3091,7 @@ Scenario: [ACCESS-600] A member who accepts a second link from the same person h
 @cloud
 Scenario: [ACCESS-593] An app developer's app reads exactly what the approved list names through a view
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "what a view opens > reads the list, the changes, the links, a caption and the albums (ACCESS-593)"
   # Note: Photos' list names photos and videos, the captions, and the albums that are not deleted. A new photo needs no new link.
   Given a member views another member's library in Photos
   When Photos, acting for the member, reads the view's photo list, its changes, its file links, one photo's caption and the albums
@@ -3098,6 +3104,8 @@ Scenario: [ACCESS-593] An app developer's app reads exactly what the approved li
 @cloud
 Scenario Outline: [ACCESS-594] An app developer's app receives nothing outside the approved list through a view
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "what a view opens > answers nothing outside the approved list (ACCESS-594)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of a view > knows exactly these reads of records"
   # Note: The manifest's list decides, so a table or a column that the app adds later stays closed until a cloud operator approves a list that names it.
   Given a member views another member's library in Photos
   When Photos, acting for the member, asks through the view for <what>
@@ -3122,6 +3130,8 @@ Scenario Outline: [ACCESS-594] An app developer's app receives nothing outside t
 @cloud
 Scenario: [ACCESS-595] An app developer's app can change nothing in the library it views
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "what a view opens > changes nothing in the other library (ACCESS-595)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/library-view-walls.test.ts › "the database connection of a view > sends no write, with the closed list and the types switched off"
   # Note: The scenario covers every request that writes, such as adding a file, a label, a caption, an album or a public link.
   Given a member views another member's library in Photos
   When Photos, acting for the member, sends each request that would add, change or delete something through the view
@@ -3133,6 +3143,7 @@ Scenario: [ACCESS-595] An app developer's app can change nothing in the library 
 @cloud
 Scenario: [ACCESS-596] An app developer's app learns nothing about a view between two other members
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > nobody else, and it tells nobody that it exists (ACCESS-596)"
   Given a member lets a second member view the member's library
   And an app acts for a third member and knows the view's id
   When the app reads, ends or changes the view for the third member
@@ -3144,6 +3155,8 @@ Scenario: [ACCESS-596] An app developer's app learns nothing about a view betwee
 @cloud @local @mobile
 Scenario Outline: [ACCESS-603] A member's view stays out of reach for everything except the app's own signed-in page in the cloud
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of a view > answers no other door (ACCESS-603)"
+  # Coverage: partial. The test sends the requests with each kind of proof. No test runs a computer, a phone app or an offline copy against a view.
   Given a member views another member's library in Photos
   When <caller> asks for the other member's photos through the view
   Then the answer says that no such address exists, or refuses the caller
@@ -3165,6 +3178,9 @@ Scenario Outline: [ACCESS-603] A member's view stays out of reach for everything
 @cloud
 Scenario Outline: [ACCESS-597] A member's view of another library closes soon after either person ends it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > nobody after ada ends it (ACCESS-597)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > nobody after bob ends it (ACCESS-597)"
+  # Coverage: partial. The tests end the view in the function that holds it in memory, and check the life of a link. No test waits two minutes in a cloud.
   # Note: A picture that the browser already saved stays with the person who saved it.
   Given a member views another member's library in Photos
   When <person> ends the view
@@ -3203,6 +3219,8 @@ Scenario: [ACCESS-609] A cloud operator lists and ends views from the terminal
 @cloud
 Scenario: [ACCESS-599] A cloud operator finds no way to let one member view another's library
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/cloud-library-views.test.ts › "the table of the views of a library > the installer's role sees and ends them, and opens none (ACCESS-599)"
+  # Coverage: partial. The test checks the database. No test looks through the Cloud Users section or the command.
   # Note: The rule covers Starkeep's own tools. The holder of the AWS account's credentials can still act as the administrator of the database, and a cloud operator can still set a new password for an account.
   Given two members of the deployment have no view between them
   When the cloud operator looks for a way to start one in the Cloud Users section or with "starkeep user"
@@ -3214,6 +3232,9 @@ Scenario: [ACCESS-599] A cloud operator finds no way to let one member view anot
 @cloud
 Scenario Outline: [ACCESS-601] A member's view pauses while one of the two people may not use the app
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > nobody while ada may not use the app, and Bob again afterwards (ACCESS-601)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > nobody while bob may not use the app, and Bob again afterwards (ACCESS-601)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > no viewer without common data (ACCESS-601)"
   # Note: An account that a cloud operator disables keeps the view it gave, as it keeps its public links. The other member or a cloud operator can end the view.
   Given a member views another member's library in Photos
   When a cloud operator <change>
@@ -3257,6 +3278,7 @@ Scenario: [ACCESS-608] A cloud operator who uninstalls an app ends every view in
 @cloud
 Scenario: [ACCESS-606] A member's viewer loses what an app update takes off the list
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an app update > closes what it takes off the list (ACCESS-606)"
   Given a member lets another member view the member's library in Photos, captions included
   When a cloud operator installs a Photos version whose list leaves the captions out
   Then within two minutes the other member can load no more of the member's captions
@@ -3265,13 +3287,16 @@ Scenario: [ACCESS-606] A member's viewer loses what an app update takes off the 
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-607] A member's viewer sees nothing more after an app update until the member sends a new link
-  # Intent: unclear
+Scenario: [ACCESS-607] A member's viewer sees what an app update adds to the list
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an app update > shows an existing viewer the addition too, once a cloud operator installed it (ACCESS-607)"
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > says that existing viewers see what an update adds"
+  # Test: apps/admin-web/__tests__/app-update.test.tsx › "Start when both installs are behind > says that existing viewers of a library see what the cloud's update adds (ACCESS-607)"
+  # Note: The cloud operator's approval decides for every member who already lets somebody view the library. The member gets no message.
   Given a member lets another member view the member's photos in Photos
-  And a cloud operator installs a Photos update that lets a view show more than before, and approves the new list
-  When the other member opens the member's photos
-  Then the other member sees what the member agreed to when making the link, and nothing of the addition
-  And the other member sees the addition after accepting a new link from the member
+  And a Photos update lets a view show more than before, and its consent says "People who already view another person's photos in Photos will also see what this version adds."
+  When a cloud operator approves the consent and installs the update in the cloud
+  Then within two minutes the other member sees the addition too, without a new link
 ```
 
 ## Sharing with another member
