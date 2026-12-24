@@ -67,7 +67,7 @@ describe("S5 — concurrent updates × 2 rounds", () => {
     expect(r2!.applied).toBe(0);
   });
 
-  it("S5-004: SR cdu — local-update beats cloud-delete (local later HLC)", async () => {
+  it("S5-004: SR cdu — cloud-delete stands against a later local-update that had not heard of it", async () => {
     const w = await setupCase({
       dt: "SR",
       presence: "both-same",
@@ -79,11 +79,11 @@ describe("S5 — concurrent updates × 2 rounds", () => {
     await w.exchange({ rounds: 2 });
 
     const cloudAfter = await w.getRecord("cloud");
-    expect(cloudAfter?.deletedAt).toBeNull();
-    expect(cloudAfter?.contentHash).toBe("sha256:local-updated");
+    expect(cloudAfter?.deletedAt).not.toBeNull();
+    expect(await w.getRecord("local")).toEqual(cloudAfter);
   });
 
-  it("S5-005: SR cdu mirror — cloud-update beats local-delete", async () => {
+  it("S5-005: SR cdu mirror — local-delete stands against a later cloud-update", async () => {
     const w = await setupCase({
       dt: "SR",
       presence: "both-same",
@@ -95,8 +95,8 @@ describe("S5 — concurrent updates × 2 rounds", () => {
     await w.exchange({ rounds: 2 });
 
     const localAfter = await w.getRecord("local");
-    expect(localAfter?.deletedAt).toBeNull();
-    expect(localAfter?.contentHash).toBe("sha256:cloud-updated");
+    expect(localAfter?.deletedAt).not.toBeNull();
+    expect(await w.getRecord("cloud")).toEqual(localAfter);
   });
 
   // ---- AR ----
