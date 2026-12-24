@@ -173,6 +173,9 @@ async function runHistory(seed: number): Promise<void> {
     clock: createHLCClock({ nodeId, wallClockFunction: () => time }),
     held: [] as Array<() => Promise<void>>,
   }));
+  // A copy serves one request at a time, so a copy that still has to store a
+  // write of its own takes no exchange. An exchange stamps rows too.
+  const spare = createHLCClock({ nodeId: "cloud-c", wallClockFunction: () => time });
   const files = new MockObjectStorageAdapter();
   await files.init();
 
@@ -193,12 +196,14 @@ async function runHistory(seed: number): Promise<void> {
       residency: { decide: () => ({ decision: "elide", reason: "above-ceiling" }) },
       maxItems: 1 + below(6),
       transport: {
-        exchange: (request) =>
-          createInProcessSyncTransport({
+        exchange: (request) => {
+          const copy = copies[below(2)]!;
+          return createInProcessSyncTransport({
             databaseAdapter: hub,
-            clock: copies[below(2)]!.clock,
+            clock: copy.held.length > 0 ? spare : copy.clock,
             objectStorage: files,
-          }).exchange(request),
+          }).exchange(request);
+        },
       } as Parameters<typeof createSyncEngine>[0]["transport"],
     });
     devices.push({ db, clock, engine });
