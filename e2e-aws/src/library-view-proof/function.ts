@@ -8,8 +8,8 @@
  * the second may not shows that the policy is what refuses.
  *
  * No attempt changes a stored file or row, whatever AWS answers. A write goes to
- * a key of its own, which `run.ts` removes, and each writing statement matches
- * no row.
+ * a key of its own, which the function removes with today's session, and each
+ * writing statement matches no row.
  */
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 import {
@@ -34,7 +34,7 @@ export interface ProofInput {
   ownerFile: string;
   /** Keys that no file has, below the owner's files. */
   newOwnerFiles: { today: string; view: string };
-  /** A file of the app, stored for this owner. */
+  /** The key of an app file that the function stores for this owner, and removes. */
   ownerAppFile: string;
   /** Another test member and a file of theirs. */
   stranger: string;
@@ -186,6 +186,28 @@ async function fileAttempts(
   return results;
 }
 
+/**
+ * Run `work` while the app has a file for the owner. Only the app's own role
+ * may write below the app's files, so today's session stores the file, and
+ * removes it with everything that the attempts may have written.
+ */
+async function withAppFile<T>(
+  input: ProofInput,
+  today: Credentials,
+  work: () => Promise<T>,
+): Promise<T> {
+  const s3 = new S3Client({ region: input.region, credentials: today });
+  const { bucket: Bucket, ownerAppFile, newOwnerFiles } = input;
+  await s3.send(new PutObjectCommand({ Bucket, Key: ownerAppFile, Body: "proof" }));
+  try {
+    return await work();
+  } finally {
+    for (const Key of [ownerAppFile, newOwnerFiles.today, newOwnerFiles.view]) {
+      await s3.send(new DeleteObjectCommand({ Bucket, Key }));
+    }
+  }
+}
+
 /** One statement in a read-only transaction of its own. */
 async function inReadOnlyTransaction<T>(client: pg.Client, work: () => Promise<T>): Promise<T> {
   await client.query("BEGIN READ ONLY");
@@ -314,7 +336,9 @@ export async function handler(input: ProofInput): Promise<ProofResult> {
   const policy = viewSessionPolicy(input);
   const today = await assume(input, input.owner);
   const view = await assume(input, input.owner, policy);
-  const files = await fileAttempts(input, today.credentials, view.credentials);
+  const files = await withAppFile(input, today.credentials, () =>
+    fileAttempts(input, today.credentials, view.credentials),
+  );
 
   const plain = await connect(input, view.credentials);
   const connection = await connect(input, view.credentials);

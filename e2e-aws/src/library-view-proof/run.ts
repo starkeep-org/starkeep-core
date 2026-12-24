@@ -10,8 +10,8 @@
  * The cloud needs Probe, and files of two members. The command creates one
  * function with the role of the cloud data server, calls it once, prints what
  * AWS and the database allowed, and deletes the function again, also after a
- * failure. It adds one app file and one database function for the attempts and
- * removes them too. It changes no role and no policy.
+ * failure. The attempts need one app file and one database function, which the
+ * command removes too. It changes no role and no policy.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -25,12 +25,7 @@ import {
   LambdaClient,
   waitUntilFunctionActiveV2,
 } from "@aws-sdk/client-lambda";
-import {
-  DeleteObjectCommand,
-  paginateListObjectsV2,
-  PutObjectCommand,
-  S3Client,
-} from "@aws-sdk/client-s3";
+import { paginateListObjectsV2, S3Client } from "@aws-sdk/client-s3";
 import { build } from "esbuild";
 import { appPgRole } from "../../../packages/admin-installer/src/cloud-app-tables.js";
 import { adminSql } from "../cloud-database.js";
@@ -166,17 +161,15 @@ async function prove(): Promise<void> {
   };
 
   const cleanUp = async (): Promise<void> => {
-    const added = [input.ownerAppFile, input.newOwnerFiles.today, input.newOwnerFiles.view];
     const results = await Promise.allSettled([
       lambda.send(new DeleteFunctionCommand({ FunctionName })).catch((err: Error) => {
         if (err.name !== "ResourceNotFoundException") throw err;
       }),
-      ...added.map((Key) => s3.send(new DeleteObjectCommand({ Bucket: s3Bucket, Key }))),
       sql(`DROP FUNCTION IF EXISTS ${WRITING_FUNCTION}()`),
     ]);
     const failed = results.flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []));
     if (failed.length) throw new Error(`The clean-up left something behind: ${failed.join("; ")}`);
-    console.log(`Removed ${FunctionName}, the app file and the database function.`);
+    console.log(`Removed ${FunctionName} and the database function.`);
   };
   const stop = () => {
     void cleanUp()
@@ -190,9 +183,6 @@ async function prove(): Promise<void> {
 
   try {
     const ZipFile = await bundle();
-    await s3.send(
-      new PutObjectCommand({ Bucket: s3Bucket, Key: input.ownerAppFile, Body: "proof" }),
-    );
     await sql(
       `CREATE OR REPLACE FUNCTION ${WRITING_FUNCTION}() RETURNS integer LANGUAGE sql VOLATILE
        AS 'DELETE FROM ${table} WHERE false; SELECT 1'`,
@@ -216,6 +206,10 @@ async function prove(): Promise<void> {
     const text = Buffer.from(answer.Payload ?? []).toString("utf-8");
     if (answer.FunctionError) throw new Error(`The function failed: ${text}`);
     print(JSON.parse(text) as ProofResult);
+  } catch (err) {
+    // The clean-up may fail as well, and its error would hide this one.
+    console.error(err);
+    process.exitCode = 1;
   } finally {
     process.off("SIGINT", stop).off("SIGTERM", stop);
     await cleanUp();
