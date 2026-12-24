@@ -2497,7 +2497,14 @@ Scenario: [ACCESS-257] A second member who signs in to an offline-ready app in t
 ```gherkin
 @cloud
 Scenario: [ACCESS-244] A member's offline copy stops syncing when a cloud operator disables the member or signs the member out of all devices
-  # Intent: unclear
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/app-sign-in-clients.test.ts › "the lifetime of a browser's sign-in after its refresh token is revoked > is at most an hour in a new cloud and after each update of the cloud (ACCESS-244)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-browser-key.test.ts › "a browser's signed exchange > ends with the member's last ID token on both channels, and the key registers no more (ACCESS-244)"
+  # Test: apps/admin-web/__tests__/users.test.ts › "disabling an account > disables and signs that user out everywhere, as the operator"
+  # Test: apps/admin-web/__tests__/users.test.ts › "signing an account out of every device > signs the user out everywhere and leaves the account enabled"
+  # Test: packages/app-client/__tests__/auth-session.test.ts › "mintIdToken > treats a spent refresh token as signed out rather than an error"
+  # Test: packages/app-client/__tests__/browser/offline.test.ts › "the offline copy > stops syncing and says so when the member's session ends, and syncs again after a sign-in (ACCESS-240)"
+  # Coverage: partial. Each test checks one step against a stand-in; no test waits out the hour in a deployed cloud.
   # Note: Data already in the browser's copy stays readable there, as ACCESS-017's note says for every device.
   Given a member uses an offline-ready app in a browser
   And a cloud operator chose "Disable" or "Sign out all devices" for the member
