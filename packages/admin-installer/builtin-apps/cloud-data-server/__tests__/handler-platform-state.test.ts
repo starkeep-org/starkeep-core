@@ -81,7 +81,7 @@ describe("health", () => {
       status: "ok",
       protocolVersion: PROTOCOL_VERSION,
       syncProtocolVersion: 2,
-      databaseUpgrade: "0005_account_apps",
+      databaseUpgrade: "0007_library_views",
     });
   });
 

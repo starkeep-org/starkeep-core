@@ -16,7 +16,8 @@ import { CATEGORIES, hasMetadataTable, pgMetadataDdl } from "@starkeep/protocol-
 
 /**
  * The cloud's schemas as the code reads them: the baseline, then
- * `0002_common_data`'s renames and `0005_account_apps`'s tables.
+ * `0002_common_data`'s renames, and the tables of `0005_account_apps` and
+ * `0007_library_views`.
  */
 export async function createCloudSchema(pg: PGlite): Promise<void> {
   await createReleaseOneSchema(pg);
@@ -36,6 +37,19 @@ export async function createCloudSchema(pg: PGlite): Promise<void> {
       user_id text NOT NULL,
       app_id text NOT NULL,
       PRIMARY KEY (user_id, app_id)
+    );
+    CREATE TABLE platform.library_views (
+      id text NOT NULL PRIMARY KEY,
+      owner_user_id text NOT NULL,
+      owner_email text NOT NULL,
+      app_id text NOT NULL,
+      viewer_user_id text,
+      viewer_email text,
+      code_hash text,
+      code_expires_at_ms bigint,
+      created_at_ms bigint NOT NULL,
+      accepted_at_ms bigint,
+      opens text NOT NULL
     );
   `);
 }

@@ -103,21 +103,7 @@ beforeEach(async () => {
   __resetLibraryViewsForTests();
   await dropAllUserSchemas(pg);
   await createCloudSchema(pg);
-  // Migration 0007 will create this table (design-details of STA-461).
   await pg.exec(`
-    CREATE TABLE platform.library_views (
-      id text NOT NULL PRIMARY KEY,
-      owner_user_id text NOT NULL,
-      owner_email text NOT NULL,
-      app_id text NOT NULL,
-      viewer_user_id text,
-      viewer_email text,
-      code_hash text,
-      code_expires_at_ms bigint,
-      created_at_ms bigint NOT NULL,
-      accepted_at_ms bigint,
-      opens text NOT NULL
-    );
     CREATE SCHEMA app_data;
     CREATE TABLE app_data.photos__image_enriched (
       user_id text NOT NULL, record_id text NOT NULL, caption text, title text,
