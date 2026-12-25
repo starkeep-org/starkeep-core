@@ -170,8 +170,9 @@ export function withoutHiddenColumn<E extends KeyedRowEntry>(entry: E): E {
  * An arriving row brings its own value. An app's own write records its change
  * time for the fields that it names, and needs `held`, the row that
  * {@link buildRowProbe} read before the write. `deleted_at` changes with a
- * delete and with an insert that starts or restores a row. An insert over a
- * live row says nothing about a deletion that its app did not know.
+ * delete and with an insert that starts or restores a row. A null in it over a
+ * live row, from any insert or from a patch of the whole row that the app read,
+ * says nothing about a deletion that the app did not know.
  */
 export function fieldHlcsToStore(
   entry: KeyedRowEntry,
@@ -182,11 +183,12 @@ export function fieldHlcsToStore(
   const name = `${entry.appId}.${entry.table}`;
   if (!write.own) return validFieldHlcs(entry.fieldHlcs, updatedAt, name);
   const { held } = write;
-  const overLiveRow = entry.op === "insert" && held !== undefined && held["deleted_at"] === null;
+  const row = entry.row ?? {};
+  const overLiveRow = held !== undefined && held["deleted_at"] === null;
+  const staysLive = (field: string) =>
+    overLiveRow && field.toLowerCase() === "deleted_at" && row[field] === null;
   const named =
-    entry.op === "delete"
-      ? ["deleted_at"]
-      : Object.keys(entry.row ?? {}).filter((field) => !(overLiveRow && field === "deleted_at"));
+    entry.op === "delete" ? ["deleted_at"] : Object.keys(row).filter((field) => !staysLive(field));
   // SQLite writes the column `title` for the name `Title` too.
   const written = new Set(named.map((field) => field.toLowerCase()));
   const fields = appRowFields(table);
