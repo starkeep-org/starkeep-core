@@ -71,9 +71,9 @@ describe("mergeDigestBuckets", () => {
 });
 
 describe("bucketsPeerIsMissing", () => {
-  it("reports a bucket where the peer holds fewer rows", () => {
+  it("reports a bucket where the peer holds fewer rows, with how many it lacks", () => {
     const missing = bucketsPeerIsMissing([bucket("L", "00001", 5)], [bucket("L", "00001", 3)]);
-    expect(missing).toEqual([bucket("L", "00001", 5)]);
+    expect(missing).toEqual([bucket("L", "00001", 2)]);
   });
 
   it("reports a bucket the peer does not have at all", () => {

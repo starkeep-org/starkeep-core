@@ -1084,23 +1084,24 @@ export interface VerifyResult {
   readonly localRows: number;
   readonly peerRows: number;
   /**
-   * Buckets where **the peer** holds fewer rows than we do *and we owe it
-   * nothing* — the repair trigger, and the answer to "did the other end lose
-   * something?".
+   * How many rows **the peer** lacks *although we owe it nothing* — the repair
+   * trigger, and the answer to "did the other end lose something?".
    *
-   * One-directional on purpose: a bucket where the peer has more is ordinary
-   * data we have not pulled yet, not corruption.
+   * The sum over the buckets where the peer holds fewer rows than we do. A lost
+   * edit that moved its row to another bucket counts here for the bucket that
+   * lacks the row, and in {@link missingLocally} for the bucket that the row
+   * left.
    *
-   * Zero while an outbound backlog exists, because a bucket the peer is behind
-   * on is indistinguishable from one it has lost — see {@link pendingUpload}.
+   * Zero while an outbound backlog exists, because a row that is still to be
+   * sent is indistinguishable from a lost one — see {@link pendingUpload}.
    */
-  readonly divergentBuckets: number;
+  readonly missingAtPeer: number;
   /**
-   * Buckets where **we** hold fewer rows than the peer *and it owes us
-   * nothing* — the answer to "is my library whole?", which is a different
-   * question and needs a different comparison.
+   * How many rows **we** lack *although the peer owes us nothing* — the answer
+   * to "is my library whole?", which is a different question and needs a
+   * different comparison.
    *
-   * Reusing {@link divergentBuckets} for it reports "clean" to a node that is
+   * Reusing {@link missingAtPeer} for it reports "clean" to a node that is
    * itself missing rows, which is the case a person most wants to know about.
    * A non-zero value arms the inbound repair; the next sync pulls the gap.
    *
@@ -1108,11 +1109,11 @@ export interface VerifyResult {
    */
   readonly missingLocally: number;
   /**
-   * The same two comparisons when the channel is **not** drained: buckets the
-   * peer is behind on ({@link pendingUpload}) or we are behind on
+   * The same two comparisons when the channel is **not** drained: rows the peer
+   * is behind on ({@link pendingUpload}) or we are behind on
    * ({@link pendingDownload}), with a backlog outstanding in that direction.
    *
-   * Counting these as holes is the mistake this pair exists to prevent. A phone
+   * Counting these as losses is the mistake this pair exists to prevent. A phone
    * mid-first-sync or a laptop back from a week offline disagrees in every
    * bucket of its backlog, and a check run then would otherwise read as loss
    * across the whole library — and arm a repair that re-requests a backlog the
@@ -1122,7 +1123,7 @@ export interface VerifyResult {
    * A direction is drained when nothing is owed in it: outbound by
    * `hasOutboundBacklog()`, inbound by the responder's `hasMore` on the
    * zero-limit exchange `verify()` already sends. Exactly one of
-   * {@link divergentBuckets}/{@link pendingUpload} can be non-zero, and
+   * {@link missingAtPeer}/{@link pendingUpload} can be non-zero, and
    * likewise for the inbound pair.
    */
   readonly pendingUpload: number;

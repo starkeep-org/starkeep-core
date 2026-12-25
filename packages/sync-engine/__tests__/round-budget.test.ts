@@ -497,7 +497,7 @@ describe("verify()", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(true);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.localRows).toBe(result.peerRows);
   });
 
@@ -523,7 +523,7 @@ describe("verify()", () => {
 
     // The count comparison can.
     const result = await engine.verify();
-    expect(result.divergentBuckets).toBeGreaterThan(0);
+    expect(result.missingAtPeer).toBeGreaterThan(0);
     expect(result.peerRows).toBe(result.localRows - 1);
   });
 
@@ -544,7 +544,7 @@ describe("verify()", () => {
     expect(await cloud.db.get(ids[2]!)).not.toBeNull();
 
     const after = await engine.verify();
-    expect(after.divergentBuckets).toBe(0);
+    expect(after.missingAtPeer).toBe(0);
   });
 
   it("retires the repair floor once the peer catches up", async () => {
@@ -600,13 +600,13 @@ describe("verify()", () => {
     const seen = await engine.verify();
     expect(seen.localRows).toBe(seen.peerRows);
     expect(seen.pendingUpload).toBeGreaterThan(0);
-    expect(seen.divergentBuckets).toBe(0);
+    expect(seen.missingAtPeer).toBe(0);
 
     await engine.sync();
 
     expect((await cloud.db.get(ids[1]!))!.updatedAt).toEqual(fresh.updatedAt);
     const after = await engine.verify();
-    expect(after.divergentBuckets).toBe(0);
+    expect(after.missingAtPeer).toBe(0);
     expect(after.missingLocally).toBe(0);
   });
 });
@@ -1103,7 +1103,7 @@ describe("verify() — both directions", () => {
     const result = await engine.verify();
     // The peer is not missing anything, so the outbound trigger is silent —
     // correctly. The inbound question is the one with an answer here.
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBeGreaterThan(0);
     expect(result.localRows).toBe(result.peerRows - 1);
   });
@@ -1198,7 +1198,7 @@ describe("verify() — both directions", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(false);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(await syncState.getRepairFloors()).toEqual({});
   });
 
@@ -1241,7 +1241,7 @@ describe("verify() — both directions", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(true);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.pendingUpload).toBeGreaterThan(0);
     expect(await syncState.getRepairFloors()).toEqual({});
   });
@@ -1284,7 +1284,7 @@ describe("verify() — both directions", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(false);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBe(0);
     expect(await syncState.getRepairFloors()).toEqual({});
     expect(await syncState.getInboundFloors()).toEqual({});
