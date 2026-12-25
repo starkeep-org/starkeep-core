@@ -838,8 +838,8 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     if (labels.length === 0) return;
     // One multi-row statement, so a whole batch is a single round trip with no
     // read-modify-write. The caller chunks to DSQL's 3,000-modified-rows limit;
-    // secondary-index entries do not count against it (measured), so the two
-    // indexes on this table don't shrink the usable batch.
+    // secondary-index entries do not count against it, so the two indexes on
+    // this table don't shrink the usable batch.
     await withOccRetry("upsertLabels", () =>
       this.writeTransaction((written) => this.upsertLabelsRaw(labels, written)),
     );

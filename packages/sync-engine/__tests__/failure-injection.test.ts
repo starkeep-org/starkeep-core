@@ -262,12 +262,10 @@ describe("an inbound write that fails holds the author's watermark", () => {
     const blocked = await seedRecord(cloud);
     const behind = await seedRecord(cloud);
 
-    // The cost of the wedge was never the one record. The throw left
-    // `exchange()` before any other author's items were processed, so
-    // everything queued behind the bad row stopped moving too — which is how
-    // one unappliable record became "no sync for this app, in either
-    // direction". Failing the first `putSnapshot` and nothing after it is that shape:
-    // the record behind it has to land in the same round.
+    // An error that leaves `exchange()` at the bad row also stops every item
+    // behind it, so one record that cannot be stored would stop the app's sync
+    // in both directions. Only the first `putSnapshot` fails here, and the
+    // record behind it has to land in the same round.
     const syncState = createMemorySyncStateStore();
     const transport = createInProcessSyncTransport({
       databaseAdapter: cloud.db,

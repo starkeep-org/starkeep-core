@@ -103,8 +103,8 @@ export function buildLabelUpsert(
       })),
     )
     .onConflict((oc) =>
-      // `value` is a conflict *target* now, not something to update — a differing
-      // value is a different row, so there is nothing left for it to overwrite.
+      // `value` is part of the conflict *target*, not something to update: a
+      // differing value is a different row.
       oc.columns([...PK_COLUMNS]).doUpdateSet((eb) => ({
         record_type: eb.ref("excluded.record_type"),
         updated_at: eb.ref("excluded.updated_at"),
