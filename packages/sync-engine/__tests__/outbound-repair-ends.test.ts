@@ -559,7 +559,7 @@ describe("the files of a repair towards the cloud", () => {
     expect(compareHLC(mark, lowest), "the bytes watermark is above the loss").toBeGreaterThan(0);
     await engine.verify();
     expect(await w.floors()).toEqual(["L"]);
-    return { w, engine, keys };
+    return { w, engine, ids, keys };
   }
 
   const stored = async (w: World, keys: string[]): Promise<string[]> => {
@@ -759,7 +759,28 @@ describe("the files of a repair towards the cloud", () => {
     await finish(engine);
   });
 
-  it("are asked about once when the uploader works between the check and the sync", async () => {
+  it("arrive when the cloud loses another photo between the check and the next sync", async () => {
+    // The repair sends every row above its start, so the second photo's row
+    // comes back too, and no later check finds it missing.
+    const { w, engine, ids, keys } = await lostPhotos(25, [3]);
+    await uploadAfterRound(engine, uploaderClockFor(w.local));
+    const later = (await w.local.db.get(ids[12]!))!;
+    loseRecord(w.cloud, later.id);
+    await w.cloud.storage.delete(later.objectStorageKey);
+
+    for (let i = 0; i < 2; i += 1) {
+      await engine.sync({ maxRounds: ROUND_LIMIT });
+      await uploadAfterRound(engine, uploaderClockFor(w.local));
+    }
+    expect(await w.missingInCloud()).toEqual([]);
+    const all = [...keys, later.objectStorageKey];
+    expect(await stored(w, all)).toEqual(all);
+  });
+
+  it.each([
+    { after: "the check", refused: false },
+    { after: "a sync that the cloud answered with 503", refused: true },
+  ])("are asked about once when the uploader works after $after", async ({ refused }) => {
     const { w, engine, keys } = await lostPhotos(25, [12]);
     const asked: string[] = [];
     const has = w.cloud.storage.has.bind(w.cloud.storage);
@@ -767,6 +788,11 @@ describe("the files of a repair towards the cloud", () => {
       asked.push(key);
       return has(key);
     };
+    if (refused) {
+      w.wire.fault = () => "refused";
+      await expect(engine.sync()).rejects.toThrow("503");
+      w.wire.fault = () => "none";
+    }
     await uploadAfterRound(engine, uploaderClockFor(w.local));
     const { rounds } = await engine.sync({ maxRounds: ROUND_LIMIT });
     await uploadAfterRound(engine, uploaderClockFor(w.local));
