@@ -435,6 +435,33 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     expect(w.cloud.started.sort()).toEqual([lost.key, newer.key].sort());
   });
 
+  it("keeps a repair floor that arrives while discovery reads an empty page", async () => {
+    const w = await setup(makeStore);
+    const older = await w.seed(2 * MB);
+    const lost = await w.seed(2 * MB);
+    await w.uploader.drain();
+    w.cloud.holds.delete(lost.key);
+    w.cloud.started.length = 0;
+
+    // The first floor has no file above it, so the page is empty. A lower floor
+    // arrives before the page's answer.
+    w.readAgain({ [AUTHOR]: lost.hlc }, { [AUTHOR]: lost.hlc });
+    const querySince = w.db.querySince.bind(w.db);
+    let told = false;
+    w.db.querySince = async (...args: Parameters<typeof querySince>) => {
+      const page = await querySince(...args);
+      if (!told) {
+        told = true;
+        expect(page.rows).toEqual([]);
+        w.readAgain({ [AUTHOR]: older.hlc }, { [AUTHOR]: lost.hlc });
+        w.setCloudBytes({ [AUTHOR]: lost.hlc });
+      }
+      return page;
+    };
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
+  });
+
   it("sends again a file the cloud's walk stopped at after it was sent (rule 2)", async () => {
     const w = await setup(makeStore);
     const a = await w.seed(2 * MB);
