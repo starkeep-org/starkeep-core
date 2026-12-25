@@ -1226,7 +1226,7 @@ Scenario: [SYNC-574] A member's computer from before Starkeep recorded each fiel
   # Intent: confirmed
   # Test: packages/app-client/__tests__/integration/field-merge-versions.test.ts › "a computer from before the change times keeps syncing with an updated cloud (SYNC-574)"
   # Coverage: partial. A stub that keeps only a row's columns plays the older computer; no test runs an older build.
-  # Note: While the older computer takes part, the later change to a row can still replace the whole row.
+  # Note: While the older computer takes part, the later change to a row can still replace the whole row. In rare cases, the member loses a change that would survive if every device ran the older version. The older computer's row can undo an earlier change to a field that the member never touched there. A change that waits on the older computer can lose to a row that the cloud merged in the meantime, although the member made the waiting change later.
   Given a member's desktop and cloud run a version that records when each field of an app's row changed
   And the member's laptop runs an older version
   When an app on the laptop changes a row, and the member adds a photo on the laptop
