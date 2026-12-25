@@ -446,6 +446,33 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     expect(w.cloud.prepared.flat().sort()).toEqual([files[4]!.key, files[5]!.key].sort());
   });
 
+  it("asks only for the files above a repair floor when it stopped reading the author early", async () => {
+    // This node read the author's first file while the cloud still lacked it.
+    // Another device sent the later ones, and the cloud's watermark passed them.
+    const w = await setup(makeStore);
+    const files: Array<{ key: string; hlc: HLCTimestamp }> = [await w.seed(2 * MB)];
+    await w.uploader.drain();
+    for (let i = 0; i < 3000; i += 1) {
+      const file = await w.seed(2 * MB);
+      w.cloud.holds.add(file.key);
+      files.push(file);
+    }
+    const newest = files.at(-1)!.hlc;
+    w.setCloudBytes({ [AUTHOR]: newest });
+    w.afterExchange(w.clock.now());
+    await w.uploader.drain();
+    expect(w.store.cursors()).toEqual({ [AUTHOR]: files[0]!.hlc });
+    w.cloud.prepared.length = 0;
+    w.cloud.started.length = 0;
+
+    const lost = files.at(-5)!;
+    w.cloud.holds.delete(lost.key);
+    w.readAgain({ [AUTHOR]: files.at(-6)!.hlc }, { [AUTHOR]: newest });
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
+    expect(w.cloud.prepared.flat()).toHaveLength(5);
+  });
+
   it("asks for the files below a repair floor that the cloud's watermark never reached", async () => {
     const w = await setup(makeStore);
     const held = await w.seed(2 * MB);
