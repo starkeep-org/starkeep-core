@@ -246,7 +246,9 @@ Next ==
   \/ \E d \in Devs : Push(d) \/ Apply(d) \/ Respond(d) \/ Receive(d) \/ Crash(d)
   \/ PullOnly /\ \E d \in Devs, c \in Conts : Start(d, c, FALSE)
 Spec == Init /\ [][Next]_vars
-FairSpec == Spec /\ \A d \in Devs : SF_vars(Push(d)) /\ WF_vars(Apply(d)) /\ WF_vars(Respond(d)) /\ WF_vars(Receive(d))
+\* One condition for the three steps of a round, because only one of them is
+\* possible at a time. TLC's work doubles with each condition.
+FairSpec == Spec /\ \A d \in Devs : SF_vars(Push(d)) /\ WF_vars(Apply(d) \/ Respond(d) \/ Receive(d))
 
 (***************************************************************************)
 (* Properties                                                              *)
