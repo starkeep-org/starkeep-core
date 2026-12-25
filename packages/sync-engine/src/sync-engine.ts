@@ -1867,10 +1867,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const request = {
       // The **floored** map, not the raw one. An outstanding inbound repair
       // *is* an inbound backlog. Advertising as if it were not makes
-      // `hasMore` describe a node with no repair running: `inboundDrained`
-      // reads true, `missingLocally` is reported as loss rather than as work
-      // in progress, and every check during a long repair arms the floor
-      // again.
+      // `hasMore` describe a node with no repair running: the check would
+      // settle and report the rest of the repair as a loss, and every check
+      // during a long repair would arm the floor again.
       watermarks: applyRepairFloors(await loadOwnWatermarks(), await loadInboundFloors()),
       limit: 0,
     };
