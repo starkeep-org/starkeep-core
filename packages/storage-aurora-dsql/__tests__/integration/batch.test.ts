@@ -13,7 +13,7 @@ import {
   type DataRecord,
   type RecordLabel,
 } from "@starkeep/protocol-primitives";
-import { StorageError } from "@starkeep/storage-adapter";
+import { StorageError, type BatchOperation } from "@starkeep/storage-adapter";
 import { AuroraDsqlDatabaseAdapter } from "../../src/adapter.js";
 import { guardNodeWatermarks } from "../../src/node-watermarks.js";
 import { createCloudSchema } from "../pg-cloud-schema.js";
@@ -162,6 +162,39 @@ describe("batch, when the connection ends during COMMIT", () => {
     expect(sent.filter((s) => s === "BEGIN")).toHaveLength(1);
     expect(await db.get(record.id)).toEqual(record);
     expect((await db.getLabelsByRecordIds([record.id])).get(record.id)).toHaveLength(3);
+  });
+});
+
+describe("batch, for one part of a change", () => {
+  const marks = async () => [await db.getNodeWatermarks(), await db.getLabelNodeWatermarks()];
+
+  it("stores the part without a mark, and the last part raises the marks for all", async () => {
+    const before = await marks();
+    const record = { ...photo(), updatedAt: clock.now() };
+    const own = labels(record, 3).map((l) => ({ ...l, updatedAt: record.updatedAt }));
+    const parts: BatchOperation[] = [
+      { type: "put", record },
+      { type: "putLabels", labels: own.slice(0, 2) },
+      { type: "putLabels", labels: own.slice(2) },
+    ];
+    for (const part of parts) {
+      expect((await db.batch([part], { raise: false })).stored).toBe(true);
+      expect(await marks()).toEqual(before);
+    }
+    expect((await db.getLabelsByRecordIds([record.id])).get(record.id)).toHaveLength(3);
+    expect(statements.filter((s) => s === "COMMIT")).toHaveLength(3);
+
+    // Every row is stored, so this batch only raises the marks.
+    await db.batch([], { raise: [record.updatedAt] });
+    const [records, labelMarks] = await marks();
+    expect(records!["phone"]).toEqual(record.updatedAt);
+    expect(labelMarks!["phone"]).toEqual(record.updatedAt);
+  });
+
+  it("raises no mark to a time that no stored row has", async () => {
+    const before = await marks();
+    await db.batch([], { raise: [clock.now()] });
+    expect(await marks()).toEqual(before);
   });
 });
 

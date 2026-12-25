@@ -11,6 +11,7 @@ export type {
   SortField,
   SortDirection,
   BatchOperation,
+  BatchOptions,
   BatchResult,
   Transaction,
   LabelUpsert,
