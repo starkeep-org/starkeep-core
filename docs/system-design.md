@@ -150,8 +150,8 @@ Every time that a side compares comes from the clock of one writer, here the pho
 
 **The cloud stores a pushed change whole.** The rows of one change share one time, such as three labels that an app sets in one step, or a deleted photo with its labels. A watermark cannot name a part of them. The cloud therefore stores the records, their metadata and the labels of one writer and one time in one transaction, together with the raise of the writer's mark. Another device gets all of them or none, and when the cloud stops in between, the device sends all of them again. An app's rows each have their own time, so each keeps a transaction of its own.
 
-- **A large change takes several transactions.** Aurora DSQL changes at most 3,000 rows in one. The cloud splits a change above 2,500 rows, and only the last part raises the mark. Until then no device is sent any part.
-- **A value that the database refuses stays out.** Postgres refuses a zero byte in a text, for example, and SQLite on a computer accepts one. Such a change would fail at every sync and hold back everything after it. The cloud stores the change without the refused labels or without the refused metadata, and the device's sync reports the error. A record that the database refuses still fails the sync.
+- A large change takes several transactions. Aurora DSQL changes at most 3,000 rows in one. The cloud splits a change above 2,500 rows, and only the last part raises the mark. Until then no device is sent any part.
+- A value that the database refuses stays out. Postgres refuses a zero byte in a text, for example, and SQLite on a computer accepts one. Such a change would fail at every sync and hold back everything after it. The cloud stores the change without the refused labels or without the refused metadata, and the device's sync reports the error. A record that the database refuses still fails the sync.
 
 ### App-specific data
 
