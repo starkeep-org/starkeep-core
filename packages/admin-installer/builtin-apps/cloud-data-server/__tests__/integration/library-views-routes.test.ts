@@ -576,6 +576,20 @@ describe("what a view opens", () => {
     expect(res.body.records).toMatchObject([{ id: sea.id }]);
   });
 
+  it("gives no link to a picture that the app made of a closed record (ACCESS-594)", async () => {
+    const { contract } = await adasLibrary();
+    const page = photo("ada", "contract-page.jpg", { parentId: contract.id });
+    await send("ada", [page], [label(page.id, "photos/derived", "poster")]);
+    const view = await startView("ada", "bob");
+    const body = { ids: [page.id] };
+    const links = await call("bob", "POST", `${VIEWS}/${view}/records/file-urls`, { body });
+    expect(links).toMatchObject({ status: 200, body: { urls: {} } });
+    expect(links.body.urls).toEqual({});
+    // Ada herself gets the link, so the view is what closes it.
+    const own = await call("ada", "POST", "/data/records/file-urls", { body });
+    expect(Object.keys(own.body.urls)).toEqual([page.id]);
+  });
+
   it.each([0, -1, -1e300, 0.5, 59, 100.7, 1e300, null, "60", true, [60]])(
     "gives a link of expiresIn %j a life of at most an hour, or refuses it",
     async (expiresIn) => {
