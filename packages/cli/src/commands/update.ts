@@ -450,7 +450,7 @@ async function askConsents(
         ? {
             target: "cloud",
             address: target.cloud?.ownAddress ? "own" : "shared",
-            deployed: target.cloud?.manifest ?? null,
+            deployed: target.cloud,
           }
         : { target: "local" },
     );

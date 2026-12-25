@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@starkeep/common-data-api";
+import { APP_GRANTABLE_CATEGORIES } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import {
   __resetLibraryViewsForTests,
@@ -21,6 +22,7 @@ import {
   type ViewOffer,
   type ViewRequest,
 } from "../src/library-views.js";
+import { fileKinds, libraryViewsConsent } from "../../../src/consent-text";
 
 const VIEW = "11111111-1111-4111-8111-111111111111";
 const OTHER_VIEW = "22222222-2222-4222-8222-222222222222";
@@ -68,6 +70,23 @@ function manifest(change: Record<string, unknown> = {}): string {
 describe("what a stored manifest offers", () => {
   it("reads Photos' list with the categories of its file types", () => {
     expect(offerOfManifest(manifest())).toEqual(OFFER);
+  });
+
+  // APP-LIFE-604
+  it("opens the kinds of files that the consent names, for every kind that an app may read", () => {
+    const seen = new Set<string>();
+    for (const category of APP_GRANTABLE_CATEGORIES) {
+      const infraRequirements = {
+        fileAccess: [{ types: [`${category}/one`, `${category}/two`], access: "read" as const }],
+        libraryViews: { consent: { library: "files" } },
+      };
+      const { categories } = offerOfManifest(JSON.stringify({ infraRequirements }))!;
+      expect(categories).toEqual([category]);
+      const [, files] = libraryViewsConsent({ infraRequirements });
+      expect(files).toBe(`Files: ${fileKinds(categories)}`);
+      seen.add(files!);
+    }
+    expect(seen.size).toBe(APP_GRANTABLE_CATEGORIES.length);
   });
 
   it("offers nothing without the entry, and for a manifest in another form", () => {

@@ -7,7 +7,17 @@
  */
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import {
   answering,
   git,
@@ -412,6 +422,39 @@ describe("a move to the shared address of an app that keeps offline copies (APP-
     const run = await quietly(["update", "dice", "--cloud", "--shared-address"]);
     expect(run.code, run.err).toBe(0);
     expect(moves()).toHaveLength(1);
+  });
+});
+
+describe("an app that offers views again after a version without them (ACCESS-645)", () => {
+  const path = () => join(apps, "tally", "starkeep.manifest.json");
+  const sentence = "People who already view another person's scores in Tally will also see";
+  let before: string;
+  beforeEach(() => {
+    before = readFileSync(path(), "utf8");
+    const manifest = JSON.parse(before) as {
+      protocolMinVersion: string;
+      targets: string[];
+      infraRequirements: Record<string, unknown>;
+    };
+    manifest.protocolMinVersion = "1.3.0";
+    manifest.targets = ["local", "cloud"];
+    manifest.infraRequirements.libraryViews = { consent: { library: "scores" } };
+    writeFileSync(path(), JSON.stringify(manifest, null, 2));
+  });
+  afterEach(() => writeFileSync(path(), before));
+
+  it.each([
+    ["install", true],
+    ["install", false],
+    ["update", true],
+    ["update", false],
+  ] as const)("starkeep %s says so only when a view remains: %s", async (command, hasViews) => {
+    cloud.apps = [cloudRow("tally", { manifest: JSON.parse(before), behind: true, hasViews })];
+    const run = await answering([command, "tally", "--cloud"], ["n"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toContain("You can let another person view your scores.");
+    expect(run.out.includes(sentence)).toBe(hasViews);
+    expect(cloud.runs).toHaveLength(0);
   });
 });
 

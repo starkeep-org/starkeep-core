@@ -3305,6 +3305,30 @@ Scenario: [ACCESS-607] A member's viewer sees what an app update adds to the lis
   Then within two minutes the other member sees the addition too, without a new link
 ```
 
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-645] A cloud operator learns that an app version opens old views again
+  # Intent: unclear
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > says so too when views remain from before a version without a list"
+  # Test: packages/operator/__tests__/integration/library-views.test.ts › "the list of the cloud's apps marks each app that somebody views a library in"
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app with a public site > speaks of old views in a redeploy after a version without a list only when one remains: true (ACCESS-645)"
+  # Test: apps/admin-web/__tests__/app-update.test.tsx › "Start when both installs are behind > speaks of old views after a version without a list only when one remains: true (ACCESS-645)"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app that offers views again after a version without them (ACCESS-645) > starkeep update says so only when a view remains: true"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an app update > opens an old view again after a version without a list, and no ended one (ACCESS-645)"
+  # Coverage: partial. No single test holds the consent and the reopened view.
+  Given a member let another member view the member's photos in Photos
+  And the cloud operator installed a Photos version that lets nobody view a library, so the other member lost the member's photos
+  And <change since then>
+  When the cloud operator updates Photos in the cloud to a version that lets members view each other's libraries
+  Then the consent <says or leaves out> "People who already view another person's photos in Photos will also see what this version adds."
+  And within two minutes after the approval, the other member <result>
+
+  Examples:
+    | change since then                            | says or leaves out | result                                             |
+    | nobody ended the view                        | says               | sees the member's photos again, without a new link |
+    | the member ended the view, the only one left | leaves out         | still sees only the other member's own photos      |
+```
+
 ## Sharing with another member
 
 ```gherkin

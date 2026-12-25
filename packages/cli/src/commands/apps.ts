@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 import { expandHome } from "@starkeep/admin-installer/app-discovery";
 import { manifestDigest } from "@starkeep/admin-installer/manifest-approval";
 import type { AppSurface } from "@starkeep/admin-installer/operations";
-import { consentLines, type DeployedManifest } from "@starkeep/admin-installer/consent-text";
+import { consentLines, type DeployedApp } from "@starkeep/admin-installer/consent-text";
 import { ownAddressDomain } from "@starkeep/admin-installer/custom-domain";
 import {
   appParentDirs,
@@ -692,7 +692,7 @@ async function installOne(
         ? {
             target: "cloud",
             address: consentAddress(args),
-            deployed: await deployedManifest(io, app),
+            deployed: await deployedApp(io, app),
           }
         : { target: "local" },
     );
@@ -762,12 +762,12 @@ export function consentAddress(args?: ParsedArgs): "own" | "shared" {
  * library. Only an app with views asks the cloud, and a cloud that gives no
  * answer holds no install back.
  */
-async function deployedManifest(io: Io, app: ResolvedApp): Promise<DeployedManifest> {
+async function deployedApp(io: Io, app: ResolvedApp): Promise<DeployedApp> {
   if (!app.folder.manifest.infraRequirements?.libraryViews) return null;
   try {
     const apps = await readCloudApps(io, { signIn: false });
     if (apps === null) return "unknown";
-    return apps.find((a) => a.appId === app.appId)?.manifest ?? null;
+    return apps.find((a) => a.appId === app.appId) ?? null;
   } catch {
     return "unknown";
   }
@@ -788,7 +788,7 @@ export async function approveCloudInstall(
   const lines = consentLines(manifest, installCommandFor(app), {
     target: "cloud",
     address,
-    deployed: await deployedManifest(io, app),
+    deployed: await deployedApp(io, app),
   });
   if (!io.json) {
     io.print();

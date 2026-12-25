@@ -830,6 +830,26 @@ describe("an app update", () => {
     // The new list opens no more than it names.
     expect((await call("bob", "GET", `${VIEWS}/${view}/app-rows/diary`)).status).toBe(404);
   });
+
+  it("opens an old view again after a version without a list, and no ended one (ACCESS-645)", async () => {
+    const { sea } = await adasLibrary();
+    const at = `${VIEWS}/${await startView("ada", "bob")}`;
+    const change = async (list?: Parameters<typeof manifestWith>[0]) => {
+      await install(manifestWith(list));
+      forget();
+    };
+    await change();
+    expect(await call("bob", "GET", `${at}/records`)).toMatchObject(closed);
+    await change(offer());
+    expect((await call("bob", "GET", `${at}/records`)).body.records).toMatchObject([
+      { id: sea.id },
+    ]);
+
+    await change();
+    expect((await call("ada", "DELETE", at)).status).toBe(200);
+    await change(offer());
+    expect(await call("bob", "GET", `${at}/records`)).toMatchObject(closed);
+  });
 });
 
 /** The seconds until a signed link ends, from its own policy. */

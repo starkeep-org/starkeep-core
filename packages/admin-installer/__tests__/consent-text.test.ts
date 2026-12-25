@@ -180,9 +180,10 @@ describe("consentDiffers on the offline copy (APP-LIFE-090)", () => {
 
 // APP-LIFE-604
 describe("the consent to views of a library", () => {
-  it("says the approved sentence, then each table, column and label", () => {
+  it("says the approved sentence, then the files and each table, column and label", () => {
     expect(libraryViewsConsent(photos)).toEqual([
       "People whom you let view your photos also see captions and albums.",
+      "Files: images",
       "Table image_enriched: record_id, caption",
       "Table albums: album_id, title, cover_record_id (only where deleted is false)",
       "Label: album",
@@ -197,15 +198,35 @@ describe("the consent to views of a library", () => {
     expect(libraryViewsConsent(more)).toContain("Table image_enriched: record_id, caption, diary");
   });
 
-  it("speaks of the library alone when the list opens nothing else", () => {
+  it("names every kind of file once, also one that the author's words leave out", () => {
+    const reads = (types: string[][]): ConsentManifest => ({
+      ...photos,
+      infraRequirements: {
+        fileAccess: types.map((t) => ({ types: t, access: "read" as const })),
+        libraryViews: { consent: { library: "album covers" } },
+      },
+    });
+    const covers = [["image/png", "video/mp4"], ["image/jpeg"], ["document/pdf"]];
+    expect(libraryViewsConsent(reads(covers))).toEqual([
+      "You can let another person view your album covers.",
+      "Files: images, videos, documents",
+    ]);
+    // An app that reads no file opens none.
+    expect(libraryViewsConsent(reads([]))).toHaveLength(1);
+  });
+
+  it("speaks of the library and its files alone when the list opens nothing else", () => {
     const alone = photosWith(() => ({ consent: { library: "recipes" } }));
-    expect(libraryViewsConsent(alone)).toEqual(["You can let another person view your recipes."]);
+    expect(libraryViewsConsent(alone)).toEqual([
+      "You can let another person view your recipes.",
+      "Files: images",
+    ]);
     expect(libraryViewsConsent(photosWith(null))).toEqual([]);
   });
 
   it("shows for a cloud install and not for a local one", () => {
     const cloud = consentLines(photos, noInstall, { target: "cloud", address: "own" });
-    expect(cloud.slice(-6)).toEqual([
+    expect(cloud.slice(-7)).toEqual([
       "",
       "Library views:",
       ...libraryViewsConsent(photos).map((line) => `  - ${line}`),
@@ -221,7 +242,10 @@ describe("the consent to views of a library", () => {
     const line =
       "People who already view another person's photos in Photos will also see what this version adds.";
     const says = (from: ConsentManifest | null | "unknown", to: ConsentManifest) =>
-      libraryViewsConsent(to, from).at(-1) === line;
+      libraryViewsConsent(
+        to,
+        from === null || from === "unknown" ? from : { manifest: from, hasViews: false },
+      ).at(-1) === line;
     const more: Record<string, ConsentManifest> = {
       "a table": photosWith((v) => ({
         ...v,
@@ -262,8 +286,24 @@ describe("the consent to views of a library", () => {
     expect(says(photosWith(null), photos)).toBe(false);
     // A cloud that gives no answer may hold views.
     expect(says("unknown", photos)).toBe(true);
-    const where = { target: "cloud", deployed: photos } as const;
+    const where = { target: "cloud", deployed: { manifest: photos } } as const;
     expect(consentLines(more["a label key"]!, noInstall, where)).toContain(`  - ${line}`);
+  });
+
+  // ACCESS-645
+  it("says so too when views remain from before a version without a list", () => {
+    const line =
+      "People who already view another person's photos in Photos will also see what this version adds.";
+    const without = photosWith(null);
+    // A row without a manifest comes from an install before the views.
+    for (const manifest of [without, null]) {
+      expect(libraryViewsConsent(photos, { manifest, hasViews: true })).toContain(line);
+      expect(libraryViewsConsent(photos, { manifest, hasViews: false })).not.toContain(line);
+      expect(libraryViewsConsent(photos, { manifest })).not.toContain(line);
+    }
+    // The version without a list opens nothing, and the same list adds nothing.
+    expect(libraryViewsConsent(without, { manifest: photos, hasViews: true })).toEqual([]);
+    expect(libraryViewsConsent(photos, { manifest: photos, hasViews: true })).not.toContain(line);
   });
 
   // APP-LIFE-311

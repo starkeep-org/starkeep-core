@@ -3,6 +3,9 @@
  * against the cloud's own schema on PGlite, as the installer's Postgres role with
  * its real grants.
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { QueryResult } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -15,6 +18,10 @@ import { applyBaselineDdl } from "../../../admin-installer/src/dsql-schema-init"
 import { installerPgUser } from "../../src/installer-db";
 
 const INSTALLER = installerPgUser("sktest");
+
+// The list of apps reads the folders that the configuration here names.
+const dir = mkdtempSync(join(tmpdir(), "operator-library-views-"));
+process.env.STARKEEP_DIR = dir;
 
 let cluster: DsqlOnPglite;
 /** How many of the next statements the database refuses, as DSQL refuses the later of two writes. */
@@ -42,6 +49,8 @@ vi.mock("../../src/installer-db", async (importOriginal) => ({
 }));
 
 const { endLibraryView, readLibraryViews } = await import("../../src/library-views");
+const { listCloudApps } = await import("../../src/cloud-registry");
+const { installerPool } = await import("../../src/installer-db");
 
 const CLOUD = {
   hostname: "cluster.example",
@@ -92,7 +101,10 @@ beforeAll(async () => {
     VALUES ('photos', 'Photos', '1.0.0', '{}', now())
   `);
 });
-afterAll(() => cluster.close());
+afterAll(async () => {
+  await cluster.close();
+  rmSync(dir, { recursive: true, force: true });
+});
 beforeEach(async () => {
   conflicts = 0;
   await cluster.pg.exec("RESET ROLE");
@@ -180,5 +192,38 @@ it("a cloud from before the views holds none", async () => {
   } finally {
     await cluster.pg.exec("RESET ROLE");
     await cluster.pg.exec("ALTER TABLE platform.library_views_away RENAME TO library_views");
+  }
+});
+
+// ACCESS-645
+it("the list of the cloud's apps marks each app that somebody views a library in", async () => {
+  await cluster.pg.exec(`
+    RESET ROLE;
+    INSERT INTO platform.app_registry (app_id, name, version, manifest, installed_at)
+    VALUES ('notes', 'Notes', '1.0.0', '{}', now()), ('dice', 'Dice', '1.0.0', '{}', now());
+    SET ROLE ${INSTALLER};
+  `);
+  const marked = async () =>
+    (await listCloudApps(await installerPool(CLOUD), {})).flatMap((a) =>
+      a.hasViews ? a.appId : [],
+    );
+  try {
+    expect(await marked()).toEqual([]);
+    await row("v1", "ada", "bob");
+    await row("v2", "bob", "ada");
+    // Nobody views a library through a link that waits.
+    await row("link", "ada", null, "notes");
+    expect(await marked()).toEqual(["photos"]);
+    // A cloud from before the views has no such table.
+    await cluster.pg.exec("RESET ROLE");
+    await cluster.pg.exec("ALTER TABLE platform.library_views RENAME TO library_views_away");
+    await cluster.pg.exec(`SET ROLE ${INSTALLER}`);
+    expect(await marked()).toEqual([]);
+  } finally {
+    await cluster.pg.exec("RESET ROLE");
+    await cluster.pg.exec(
+      "ALTER TABLE IF EXISTS platform.library_views_away RENAME TO library_views",
+    );
+    await cluster.pg.exec("DELETE FROM platform.app_registry WHERE app_id <> 'photos'");
   }
 });

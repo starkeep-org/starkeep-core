@@ -378,13 +378,16 @@ Scenario Outline: [APP-LIFE-189] A cloud operator sees which content an app's pu
 @cloud
 Scenario: [APP-LIFE-604] A cloud operator sees what an app lets one member view of another's library, before a cloud install
   # Intent: confirmed
-  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > says the approved sentence, then each table, column and label"
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > says the approved sentence, then the files and each table, column and label"
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > names every kind of file once, also one that the author's words leave out"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/library-views.test.ts › "what a stored manifest offers > opens the kinds of files that the consent names, for every kind that an app may read"
   # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > names a column that the author's words leave out"
   # Coverage: partial. The tests read the lines that the dialog and the terminal print. No test clicks Install in cloud on an app with such a list.
   # Note: "starkeep install photos --cloud" prints the same line (APP-LIFE-122). A redeploy asks again when the folder's list names more than the deployed one (APP-LIFE-090).
   Given Photos' manifest lets members view each other's libraries, with captions and albums
   When the cloud operator clicks Install in cloud on Photos' web tile
   Then the consent dialog says "People whom you let view your photos also see captions and albums."
+  And the dialog names the kinds of files that such a person can open, as "Files: images, videos"
   And the dialog names each table, column and label that such a person can read
 ```
 

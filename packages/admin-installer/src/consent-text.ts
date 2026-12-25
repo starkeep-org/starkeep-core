@@ -8,6 +8,7 @@
  * the person approves the same sentence either way. Free of `node:*` imports,
  * because the dialog runs in the browser.
  */
+import { viewedCategories } from "./viewed-categories";
 
 /** The parts of a manifest the consent words read. */
 export interface ConsentManifest {
@@ -43,13 +44,22 @@ export interface ConsentLibraryViews {
  */
 export type ConsentTarget =
   | { target: "local" }
-  | { target: "cloud"; address?: ConsentAddress; deployed?: DeployedManifest };
+  | { target: "cloud"; address?: ConsentAddress; deployed?: DeployedApp };
 
 /**
- * The manifest that a cloud install replaces. Null for an app that the cloud
- * does not have, and "unknown" when nobody could read what the cloud has.
+ * The app that a cloud install replaces, as the list of the cloud's apps holds
+ * it. Null for an app that the cloud does not have, and "unknown" when nobody
+ * could read what the cloud has.
  */
-export type DeployedManifest = ConsentManifest | null | "unknown";
+export type DeployedApp =
+  | {
+      /** Null for an install that recorded none. */
+      manifest: ConsentManifest | null;
+      /** Whether somebody views another person's library in the app. */
+      hasViews?: boolean;
+    }
+  | null
+  | "unknown";
 
 /** The address a cloud web app answers on. */
 export type ConsentAddress = "own" | "shared";
@@ -211,17 +221,18 @@ export function offlineConsent(
 
 /**
  * What the cloud install's consent says about views of a member's library
- * (APP-LIFE-604): one sentence, then each table with its columns, and the label
- * keys. The sentence holds two texts of the app's author. The list below it
- * comes from the entry itself, so the author's words cannot hide a column.
- * Empty for an app without views, and views exist only in the cloud.
+ * (APP-LIFE-604): one sentence, then the kinds of files, each table with its
+ * columns, and the label keys. The sentence holds two texts of the app's author.
+ * The list below it comes from the manifest's own rules, so the author's words
+ * cannot hide a kind of file or a column. Empty for an app without views, and
+ * views exist only in the cloud.
  *
  * An update that opens more than `deployed` did opens it to everybody who has a
- * view already, so the last line says so (ACCESS-607).
+ * view already, so the last line says so (ACCESS-607, ACCESS-645).
  */
 export function libraryViewsConsent(
   manifest: ConsentManifest,
-  deployed: DeployedManifest = null,
+  deployed: DeployedApp = null,
 ): string[] {
   const views = manifest.infraRequirements?.libraryViews;
   if (!views) return [];
@@ -231,6 +242,8 @@ export function libraryViewsConsent(
       ? `You can let another person view your ${library}.`
       : `People whom you let view your ${library} also see ${extras}.`,
   ];
+  const types = (manifest.infraRequirements?.fileAccess ?? []).flatMap((g) => g.types);
+  if (types.length > 0) lines.push(`Files: ${fileKinds(viewedCategories(types))}`);
   for (const table of views.tables ?? []) {
     const conditions = Object.entries(table.onlyWhere ?? {}).map(([c, v]) => `${c} is ${v}`);
     const only = conditions.length > 0 ? ` (only where ${conditions.join(" and ")})` : "";
@@ -238,7 +251,7 @@ export function libraryViewsConsent(
   }
   const keys = views.labelKeys ?? [];
   if (keys.length > 0) lines.push(`${keys.length === 1 ? "Label" : "Labels"}: ${keys.join(", ")}`);
-  if (deployed === "unknown" || (deployed && viewsOpenMore(deployed, manifest))) {
+  if (deployed === "unknown" || (deployed && existingViewsOpenMore(deployed, manifest))) {
     const app = manifest.name ?? manifest.id ?? "this app";
     lines.push(
       `People who already view another person's ${library} in ${app} will also see what this version adds.`,
@@ -247,11 +260,22 @@ export function libraryViewsConsent(
   return lines;
 }
 
+/** Whether a view that exists already opens anything under `next` that it does not open now. */
+function existingViewsOpenMore(
+  { manifest, hasViews }: Exclude<DeployedApp, null | "unknown">,
+  next: ConsentManifest,
+): boolean {
+  // A version without a list closes each view and keeps it, so the next version
+  // with a list opens it again (ACCESS-645).
+  return manifest?.infraRequirements?.libraryViews
+    ? viewsOpenMore(manifest, next)
+    : hasViews === true;
+}
+
 /** Whether a view opens anything under `next` that it did not open under `current`. */
 function viewsOpenMore(current: ConsentManifest, next: ConsentManifest): boolean {
   const before = current.infraRequirements?.libraryViews;
   const after = next.infraRequirements?.libraryViews;
-  // Without a list the app had no views, so nobody has one already.
   if (!before || !after) return false;
   const typesOf = (m: ConsentManifest) =>
     (m.infraRequirements?.fileAccess ?? []).flatMap((g) => g.types);
@@ -306,9 +330,7 @@ function sharedContentOf(manifest: ConsentManifest): string {
   const ir = manifest.infraRequirements;
   if (ir?.fileAccessAll) return "files";
   const types = (ir?.fileAccess ?? []).flatMap((g) => g.types);
-  const names = categoryNamesOf(types).map((n) =>
-    /^[A-Z][a-z]/.test(n) ? n[0]!.toLowerCase() + n.slice(1) : n,
-  );
+  const names = lowercaseNamesOf(types);
   if (names.length === 0) return "files";
   if (names.length === 1) return names[0]!;
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -338,6 +360,17 @@ const CATEGORY_NAMES: Record<string, string> = {
 
 export function categoriesOf(types: readonly string[]): string {
   return categoryNamesOf(types).join(", ");
+}
+
+/** The names of {@link categoriesOf} inside a line, such as "images, videos". */
+export function fileKinds(typesOrCategories: readonly string[]): string {
+  return lowercaseNamesOf(typesOrCategories).join(", ");
+}
+
+function lowercaseNamesOf(types: readonly string[]): string[] {
+  return categoryNamesOf(types).map((n) =>
+    /^[A-Z][a-z]/.test(n) ? n[0]!.toLowerCase() + n.slice(1) : n,
+  );
 }
 
 /** Each category's name once, in the order the types list them. */
