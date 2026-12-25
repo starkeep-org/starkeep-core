@@ -295,10 +295,11 @@ Start(n, push) ==
 NoBound == [a \in Nodes |-> Inf]
 Marks(T) == [a \in Nodes |-> Max({0} \cup {T[k] : k \in {j \in Keys : T[j] > 0 /\ Author(T[j]) = a}})]
 Read(T, old, s) == [k \in Keys |-> IF Stream(k) = s THEN T[k] ELSE old[k]]
+DeviceBound(n) == IF DeviceScan = "bounded" THEN Marks(db[n]) ELSE NoBound
 DeviceMarks(n) ==
   /\ pc[n] = "idle"
   /\ DeviceScan # "atomic"
-  /\ upto' = [upto EXCEPT ![n] = IF DeviceScan = "bounded" THEN Marks(db[n]) ELSE NoBound]
+  /\ upto' = [upto EXCEPT ![n] = DeviceBound(n)]
   /\ pc'   = [pc EXCEPT ![n] = "devrec"]
   /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st>>
 DeviceScanRec(n) ==
@@ -419,12 +420,13 @@ CloudRespond(n) ==
 \* The same with the cloud's tables read one after the other. Other containers
 \* may write between any two of these steps. The coverage report comes from the
 \* marks, because the DSQL store reads them once and keeps them.
+CloudBound == IF CloudScan = "bounded" THEN cwm ELSE NoBound
 CloudMarks(n) ==
   /\ CloudScan # "atomic"
   /\ pc[n] = "applying"
   /\ queue[n] = << >>
   /\ pr[n] = 0
-  /\ upto' = [upto EXCEPT ![n] = IF CloudScan = "bounded" THEN cwm ELSE NoBound]
+  /\ upto' = [upto EXCEPT ![n] = CloudBound]
   /\ resp' = [resp EXCEPT ![n] = [items |-> {}, cov |-> cwm]]
   /\ pc'   = [pc EXCEPT ![n] = "cloudrec"]
   /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, st>>
@@ -579,6 +581,16 @@ CloudNoLoss ==
                queue[m][i][1] = k /\ queue[m][i][2] >= t
           \/ \E m \in Nodes :
                db[m][k] >= t /\ peer[m][Author(db[m][k])] < db[m][k]
+
+\* The bound holds no row back for good. A side that owes rows ships at least
+\* one in a round during which nobody writes, whatever it holds. A table left
+\* out of the marks breaks this and loses no row, so the two invariants above
+\* stay silent about it.
+Owes(T, W) == \E s \in Streams : OwingAuthors(T, W, s) # {}
+QuietRoundShips ==
+  \A n \in Nodes :
+    /\ Owes(db[n], peer[n]) => ShipmentCapped(db[n], peer[n], DeviceBound(n)) # {}
+    /\ Owes(cdb, own[n]) => ShipmentCapped(cdb, own[n], CloudBound) # {}
 
 \* Coverage never runs ahead of the cloud's own holdings except while a
 \* shipment is in flight. Not a loss on its own (see CloudNoLoss); this is the
