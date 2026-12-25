@@ -13,8 +13,8 @@
  * window loses the label for good (`specs/exchange-round`, finding 1).
  *
  * Items that share an HLC keep the order they arrived in: records, then
- * labels, then app rows. Nothing here makes one HLC atomic, which is the
- * separate concern of finding 2.
+ * labels, then app rows. The responder stores the records and labels of one HLC
+ * together (`store-change.ts`).
  */
 
 import { compareHLC, type HLCTimestamp, type RecordLabel } from "@starkeep/protocol-primitives";

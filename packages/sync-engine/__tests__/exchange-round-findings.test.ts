@@ -11,19 +11,20 @@ import {
 import { createSyncEngine } from "../src/sync-engine.js";
 import { createInProcessSyncTransport } from "../src/transports/in-process-transport.js";
 import { FILE_RECORDS_TABLE, makeMockAppSource } from "./sync-test-harness/mock-app-source.js";
-import { failingDirectMethod } from "./sync-test-harness/failure-injection.js";
+import { beforeBatch, failingDirectMethod } from "./sync-test-harness/failure-injection.js";
 import { buildSide } from "./sync-test-harness/side.js";
 
 /**
  * Replays of the counterexamples TLC found in `specs/exchange-round`.
  *
- * The responder applies a shipment one statement at a time, and each write
- * raises its author's coverage. A responder that applies every record, then
+ * The responder applies a shipment in several transactions, and each one raises
+ * its author's coverage. A responder that applies every record, then
  * every label, reports coverage between the last record and the first label
  * over a label it does not hold yet, whenever that label's HLC sits below one
  * of the records. A label written before the next photo is imported is enough
  * (finding 1). A batch of labels sharing one HLC opens the same window inside
- * itself: the first row lifts coverage to the whole timestamp (finding 2).
+ * itself when its rows land one by one: the first row lifts coverage to the
+ * whole timestamp (finding 2).
  *
  * Two ways such a window becomes permanent:
  *
@@ -34,10 +35,8 @@ import { buildSide } from "./sync-test-harness/side.js";
  *      missing rows, and is never offered them again.
  *
  * Each finding has a test for each route. The responder applies in merged
- * per-author HLC order (fix B in `specs/exchange-round/FIXES.md`), so the two
- * tests for finding 1 are ordinary ones. The two for finding 2 are `it.fails`:
- * they assert the correct outcome and fail. Fix C keeps an HLC whole and makes
- * them pass, and vitest then flags them for the `.fails` to be removed.
+ * per-author HLC order (fix B in `specs/exchange-round/FIXES.md`) and stores
+ * each HLC whole (fix C), so the tests for findings 1 and 2 are ordinary ones.
  *
  * Finding 3, the lost update, is fixed by `putSnapshot` and a guarded
  * `putLabel` (fix A), so its test is an ordinary one.
@@ -134,12 +133,10 @@ describe("exchange round: findings from the TLA+ model", () => {
 
     // The Lambda dies at the label write. Before fix B it died with both
     // records applied, and coverage already over the label.
-    const putLabel = C.db.putLabel.bind(C.db);
     let dead = true;
-    C.db.putLabel = async (label) => {
-      if (dead) throw new Error("Lambda timed out");
-      return putLabel(label);
-    };
+    beforeBatch(C.db, ({ labels }) => {
+      if (dead && labels.length > 0) throw new Error("Lambda timed out");
+    });
     const engine = engineFor(L, C);
     await expect(engine.exchange()).rejects.toThrow("Lambda timed out");
     dead = false;
@@ -157,16 +154,15 @@ describe("exchange round: findings from the TLA+ model", () => {
 
     // Hold L's round at its label write. Before fix B both records had
     // landed by then, and M was shipped the later one.
-    const putLabel = C.db.putLabel.bind(C.db);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     let reachedLabels!: () => void;
     const atLabels = new Promise<void>((resolve) => (reachedLabels = resolve));
-    C.db.putLabel = async (label) => {
+    beforeBatch(C.db, async ({ labels }) => {
+      if (labels.length === 0) return;
       reachedLabels();
       await gate;
-      return putLabel(label);
-    };
+    });
 
     const lRound = engineFor(L, C).exchange();
     await atLabels;
@@ -185,11 +181,11 @@ describe("exchange round: findings from the TLA+ model", () => {
   // models/finding-batch-crash.cfg
   //
   // A batch of labels shares one HLC (`sdk.setLabels` takes one `clock.now()`
-  // for the whole call), and the responder writes it one row per transaction.
-  // The first row lifts coverage to that HLC, so a round that dies mid-batch
-  // hides the rest of it from the pull-first round. No record is involved.
-  // Expected to fail until STA-364 is fixed.
-  it.fails("a round that dies mid-batch does not lose the rest of the batch", async () => {
+  // for the whole call). A responder that wrote it one row per transaction
+  // lifted coverage to that HLC with the first row, so a round that died
+  // mid-batch hid the rest of it from the pull-first round. No record is
+  // involved.
+  it("a round that dies mid-batch does not lose the rest of the batch", async () => {
     const { L, C } = await sides("L", "C");
     const id = await seedRecord(L);
     const engine = engineFor(L, C);
@@ -206,28 +202,26 @@ describe("exchange round: findings from the TLA+ model", () => {
         hlc,
       })),
     );
-    const putLabel = C.db.putLabel.bind(C.db);
-    let writes = 0;
-    C.db.putLabel = async (label) => {
-      writes += 1;
-      if (writes === 2) throw new Error("Lambda timed out");
-      return putLabel(label);
-    };
+    const batches: number[] = [];
+    beforeBatch(C.db, ({ labels }) => {
+      batches.push(labels.length);
+      if (batches.length === 1) throw new Error("Lambda timed out");
+    });
     await expect(engine.exchange()).rejects.toThrow("Lambda timed out");
+    expect(await cloudLabels(C, id)).toHaveLength(0);
 
     const result = await engine.sync();
     expect(result.complete).toBe(true);
+    expect(batches).toEqual([3, 3]);
     expect(await cloudLabels(C, id)).toHaveLength(3);
   });
 
   // models/finding-batch-concurrent.cfg
   //
-  // The same batch, with another device reading between its first and second
-  // row instead of a crash. The reader receives the first row, advances its
-  // watermark to the batch's HLC, and the rest of the batch sits at that HLC,
-  // which no later scan above the watermark returns.
-  // Expected to fail until STA-364 is fixed.
-  it.fails("a device reading mid-batch is not left without the rest of the batch", async () => {
+  // The same batch, with another device reading while the cloud stores it. A
+  // reader that got only the first row advanced its watermark to the batch's
+  // HLC, and no later scan above the watermark returned the rest.
+  it("a device reading mid-batch is not left without the rest of the batch", async () => {
     const { L, M, C } = await sides("L", "M", "C");
     const id = await seedRecord(L);
     const engine = engineFor(L, C);
@@ -245,24 +239,19 @@ describe("exchange round: findings from the TLA+ model", () => {
       })),
     );
 
-    // Hold L's round at the batch's second row, after the first landed.
-    const putLabel = C.db.putLabel.bind(C.db);
+    // Hold L's round while it stores the batch.
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    let reachedSecond!: () => void;
-    const atSecond = new Promise<void>((resolve) => (reachedSecond = resolve));
-    let writes = 0;
-    C.db.putLabel = async (label) => {
-      writes += 1;
-      if (writes === 2) {
-        reachedSecond();
-        await gate;
-      }
-      return putLabel(label);
-    };
+    let reachedBatch!: () => void;
+    const atBatch = new Promise<void>((resolve) => (reachedBatch = resolve));
+    beforeBatch(C.db, async ({ labels }) => {
+      expect(labels).toHaveLength(3);
+      reachedBatch();
+      await gate;
+    });
 
     const lRound = engine.exchange();
-    await atSecond;
+    await atBatch;
     const m = engineFor(M, C);
     await m.sync(); // M reads the cloud inside the batch.
     release();
@@ -343,20 +332,18 @@ describe("exchange round: findings from the TLA+ model", () => {
     const newest = (await B.db.get(id))!.updatedAt;
 
     // Hold A's round between the responder's get and its write.
-    const putSnapshot = C.db.putSnapshot.bind(C.db);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     let reachedPut!: () => void;
     const atPut = new Promise<void>((resolve) => (reachedPut = resolve));
     let held = false;
-    C.db.putSnapshot = async (record, options) => {
-      if (!held && record.id === id && record.updatedAt.nodeId === "A") {
+    beforeBatch(C.db, async ({ records }) => {
+      if (!held && records.some((r) => r.id === id && r.updatedAt.nodeId === "A")) {
         held = true;
         reachedPut();
         await gate;
       }
-      return putSnapshot(record, options);
-    };
+    });
 
     const aRound = engineFor(A, C).exchange();
     await atPut;
@@ -408,20 +395,18 @@ describe("exchange round: findings from the TLA+ model", () => {
     const newest = (await B.db.get(id))!.updatedAt;
 
     // Hold A's tombstone between the responder's get and its write.
-    const putSnapshot = C.db.putSnapshot.bind(C.db);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     let reachedWrite!: () => void;
     const atWrite = new Promise<void>((resolve) => (reachedWrite = resolve));
     let held = false;
-    C.db.putSnapshot = async (record, options) => {
-      if (!held && record.id === id && record.updatedAt.nodeId === "A") {
+    beforeBatch(C.db, async ({ records }) => {
+      if (!held && records.some((r) => r.id === id && r.updatedAt.nodeId === "A")) {
         held = true;
         reachedWrite();
         await gate;
       }
-      return putSnapshot(record, options);
-    };
+    });
 
     const aRound = engineFor(A, C).exchange();
     await atWrite;

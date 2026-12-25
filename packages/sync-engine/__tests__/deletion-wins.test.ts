@@ -25,6 +25,7 @@ import {
   type Device,
   type Version,
 } from "./sync-test-harness/deletion-library.js";
+import { beforeBatch } from "./sync-test-harness/failure-injection.js";
 import type { Side } from "./sync-test-harness/types.js";
 
 /**
@@ -489,17 +490,23 @@ describe("devices and a cloud of different versions", () => {
 });
 
 describe("a write that another write overtakes during an exchange", () => {
-  /** Run `meanwhile` once, right before the next write of `id` lands. */
+  /**
+   * Run `meanwhile` once, right before the next write of `id` lands. A device
+   * writes with `putSnapshot`, and the cloud with `batch`.
+   */
   function overtake(side: Side, id: StarkeepId, meanwhile: () => Promise<void>) {
-    const putSnapshot = side.db.putSnapshot.bind(side.db);
     let pending = true;
+    const before = async (records: readonly DataRecord[]) => {
+      if (!pending || !records.some((r) => r.id === id)) return;
+      pending = false;
+      await meanwhile();
+    };
+    const putSnapshot = side.db.putSnapshot.bind(side.db);
     side.db.putSnapshot = async (...args) => {
-      if (pending && args[0].id === id) {
-        pending = false;
-        await meanwhile();
-      }
+      await before([args[0]]);
       return putSnapshot(...args);
     };
+    beforeBatch(side.db, ({ records }) => before(records));
   }
 
   it("keeps an earlier deletion that lands between the read and the write", async () => {
@@ -591,11 +598,15 @@ describe("a write that another write overtakes during an exchange", () => {
       const [laptop] = devices as [Device];
       const { id } = await add(where === "cloud" ? laptop.side : cloud);
       const side = where === "cloud" ? cloud : laptop.side;
-      const putSnapshot = side.db.putSnapshot.bind(side.db);
+      const { putSnapshot, batch } = side.db;
       let writes = 0;
       side.db.putSnapshot = async () => {
         writes += 1;
         return false;
+      };
+      side.db.batch = async () => {
+        writes += 1;
+        return { stored: false, labels: [] };
       };
       // Another writer keeps the row changing, so there is always one to read.
       const get = side.db.get.bind(side.db);
@@ -613,6 +624,7 @@ describe("a write that another write overtakes during an exchange", () => {
       expect(writes, where).toBe(5);
 
       side.db.putSnapshot = putSnapshot;
+      side.db.batch = batch;
       side.db.get = get;
       await sync(laptop);
       expect(await states(id, cloud, devices), where).toEqual(everywhere("live", 2));
@@ -635,6 +647,7 @@ describe("the cost of an exchange", () => {
           return call(...args);
         };
       }
+      beforeBatch(side.db, ({ records }) => void (count.putSnapshot += records.length));
       return count;
     });
     // First as records the receiver lacks, then as changes to records it holds.

@@ -1,4 +1,6 @@
+import type { DataRecord, RecordLabel } from "@starkeep/protocol-primitives";
 import type {
+  DatabaseAdapter,
   GetResult,
   ListOptions,
   ListResult,
@@ -332,4 +334,23 @@ export function buildKeyMatcher(
   }
   const resolved = matchKey;
   return (key: string) => key === resolved;
+}
+
+/**
+ * Runs `hook` ahead of each `batch` of `db`, which is how a responder stores a
+ * change. A hook that throws stops the responder before it stored the change,
+ * and a hook that waits holds the change back.
+ */
+export function beforeBatch(
+  db: DatabaseAdapter,
+  hook: (batch: { records: DataRecord[]; labels: RecordLabel[] }) => Promise<void> | void,
+): void {
+  const batch = db.batch.bind(db);
+  db.batch = async (operations, options) => {
+    await hook({
+      records: operations.flatMap((o) => (o.type === "putSnapshot" ? [o.record] : [])),
+      labels: operations.flatMap((o) => (o.type === "putLabels" ? o.labels : [])),
+    });
+    return batch(operations, options);
+  };
 }

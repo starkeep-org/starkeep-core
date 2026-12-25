@@ -1,0 +1,605 @@
+/**
+ * A change that a device pushes reaches the cloud whole, or not at all.
+ *
+ * Two devices with SQLite sync over a cloud on Postgres (PGlite). While the
+ * cloud stores the push of the first device, the second device syncs, or the
+ * cloud stops, ahead of each transaction in turn. Afterwards all three hold the
+ * same rows.
+ *
+ * PGlite is one connection, so an interruption lies between two transactions
+ * and never inside one. The client plays the limit of 3,000 rows of Aurora DSQL.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import {
+  createDataRecord,
+  createHLCClock,
+  type DataRecord,
+  type HLCClock,
+  type HLCTimestamp,
+  type StarkeepId,
+} from "@starkeep/protocol-primitives";
+import { MockObjectStorageAdapter, type DatabaseAdapter } from "@starkeep/storage-adapter";
+import { createInProcessSyncTransport, createSyncEngine } from "@starkeep/sync-engine";
+import {
+  applyRecordDelete,
+  applyRecordRestore,
+  planRecordDelete,
+  planRecordRestore,
+} from "../../../common-data-api/src/index.js";
+import { SqliteDatabaseAdapter } from "../../../storage-sqlite/src/index.js";
+import { nodeSqliteDriver } from "../../../storage-sqlite/src/node-entry.js";
+import { createMemorySyncStateStore } from "../../../sync-engine/__tests__/sync-test-harness/memory-sync-state.js";
+import { AuroraDsqlDatabaseAdapter } from "../../src/adapter.js";
+import { guardNodeWatermarks } from "../../src/node-watermarks.js";
+import { PG_RAW_PARSERS } from "../../src/pg-timestamps.js";
+import { createCloudSchema } from "../pg-cloud-schema.js";
+import { dropAllUserSchemas } from "../pglite-reset.js";
+
+const pg = new PGlite();
+afterAll(() => pg.close());
+
+/** The most rows that Aurora DSQL changes in one transaction. */
+const MAX_ROWS = 3_000;
+
+let now: number;
+const clockOf = (nodeId: string) =>
+  createHLCClock({ nodeId, wallClockFunction: () => (now += 10) });
+
+class Stopped extends Error {}
+
+/** What the cloud did for one request. */
+interface Watch {
+  /** Runs ahead of each write transaction, and of each write outside of one. */
+  before: () => Promise<void>;
+  statements: string[];
+  /** The rows that each write transaction changed, its marks included. */
+  rows: number[];
+}
+const watch = (before: Watch["before"] = async () => {}): Watch => ({
+  before,
+  statements: [],
+  rows: [],
+});
+
+async function cloudStore(seen: Watch) {
+  let inside = false;
+  const db = new AuroraDsqlDatabaseAdapter(
+    { hostname: "pglite", region: "local" },
+    {
+      createClient: async () =>
+        guardNodeWatermarks({
+          async query(text, values) {
+            const writes = /^\s*(insert|update|delete)/i.test(text);
+            if (text === "BEGIN" || (writes && !inside)) {
+              await seen.before();
+              seen.rows.push(0);
+            }
+            if (text === "BEGIN") inside = true;
+            if (/^(COMMIT|ROLLBACK)/.test(text)) inside = false;
+            seen.statements.push(text);
+            const result = await pg.query<Record<string, unknown>>(text, values as unknown[], {
+              parsers: PG_RAW_PARSERS,
+            });
+            if (writes) {
+              const changed = result.rows.length || (result.affectedRows ?? 0);
+              const total = (seen.rows.pop() ?? 0) + changed;
+              seen.rows.push(total);
+              if (total > MAX_ROWS) {
+                throw Object.assign(new Error("transaction row limit exceeded"), { code: "54000" });
+              }
+            }
+            return { rows: result.rows };
+          },
+          async end() {},
+        }),
+    },
+    "member",
+  );
+  await db.init();
+  return db;
+}
+
+type Side = { db: DatabaseAdapter; clock: HLCClock };
+
+async function device(nodeId: string, cloudClock: HLCClock) {
+  const db = new SqliteDatabaseAdapter({ path: ":memory:", driver: nodeSqliteDriver });
+  await db.init();
+  const clock = clockOf(nodeId);
+  const files = new MockObjectStorageAdapter();
+  const cloud = { seen: watch(), keep: (_record: DataRecord) => false, applied: 0 };
+  const engine = createSyncEngine({
+    localDatabaseAdapter: db,
+    localObjectStorage: new MockObjectStorageAdapter(),
+    remoteObjectStorage: files,
+    transport: {
+      async exchange(request) {
+        const responder = createInProcessSyncTransport({
+          databaseAdapter: await cloudStore(cloud.seen),
+          clock: cloudClock,
+          objectStorage: files,
+          syncCommonRecords: true,
+          keepLiveOnTombstone: async (current) => cloud.keep(current),
+          onApplied: async ({ records, labels }) => {
+            cloud.applied += records.length + labels.length;
+          },
+        });
+        return JSON.parse(JSON.stringify(await responder.exchange(request)));
+      },
+    },
+    clock,
+    syncState: createMemorySyncStateStore(),
+    syncCommonRecords: true,
+    residency: { decide: async () => ({ decision: "decline", reason: "none" }) } as never,
+  });
+  return { db, clock, cloud, engine };
+}
+
+async function world() {
+  await dropAllUserSchemas(pg);
+  await createCloudSchema(pg);
+  const cloudClock = clockOf("cloud");
+  return {
+    laptop: await device("laptop", cloudClock),
+    phone: await device("phone", cloudClock),
+  };
+}
+type World = Awaited<ReturnType<typeof world>>;
+
+async function settle({ laptop, phone }: World) {
+  for (let i = 0; i < 3; i += 1) {
+    await laptop.engine.sync().catch(() => {});
+    await phone.engine.sync();
+  }
+}
+
+/** What a member sees: live photos with their width, and their live labels. */
+async function visible(db: DatabaseAdapter): Promise<string[]> {
+  const records = (await db.querySince({}, 20_000)).rows;
+  const labels = (await db.queryLabelsSince({}, 20_000)).rows;
+  const sizes = await db.getMetadataByIds(
+    "image",
+    records.map((r) => r.id),
+  );
+  const name = new Map(records.map((r) => [r.id, r.originalFilename]));
+  return [
+    ...records
+      .filter((r) => !r.deletedAt)
+      .map((r) => `${r.originalFilename} width=${String(sizes.get(r.id)?.["width"] ?? "none")}`),
+    ...labels.filter((l) => !l.deletedAt).map((l) => `${name.get(l.recordId)} ${l.key}=${l.value}`),
+  ].sort();
+}
+
+/** Everybody shows `expected`, the cloud included. */
+async function allShow(w: World, expected: string[], message = "") {
+  expect(await visible(await cloudStore(watch())), `cloud ${message}`).toEqual(expected);
+  expect(await visible(w.laptop.db), `laptop ${message}`).toEqual(expected);
+  expect(await visible(w.phone.db), `phone ${message}`).toEqual(expected);
+}
+
+const photo = (clock: HLCClock, name: string, extra: object = {}): DataRecord =>
+  createDataRecord(
+    {
+      type: "image/jpeg",
+      originAppId: "photos",
+      contentHash: `sha256:${name}`,
+      objectStorageKey: "",
+      mimeType: "image/jpeg",
+      sizeBytes: 0,
+      originalFilename: name,
+      ...extra,
+    },
+    clock,
+  );
+const label = (recordId: StarkeepId, key: string, value: string, hlc: HLCTimestamp) => ({
+  recordId,
+  appId: "photos",
+  key,
+  value,
+  recordType: "image/jpeg",
+  hlc,
+});
+
+async function addPhoto({ db, clock }: Side, name: string, albums: string[] = []) {
+  const record = photo(clock, name);
+  await db.put(record);
+  await db.putMetadata(record.type, { recordId: record.id, width: 640 });
+  if (albums.length > 0) await addAlbums({ db, clock }, record.id, albums);
+  return record.id;
+}
+/** Labels of one step: they share one time. */
+async function addAlbums({ db, clock }: Side, id: StarkeepId, albums: string[]) {
+  const hlc = clock.now();
+  await db.upsertLabels(albums.map((value) => label(id, "album", value, hlc)));
+}
+async function deletePhoto({ db, clock }: Side, id: StarkeepId) {
+  const plan = await planRecordDelete(db, (await db.get(id))!);
+  if (!plan.ok) throw new Error("no deletion");
+  await applyRecordDelete(db, plan, clock);
+}
+async function restorePhoto({ db, clock }: Side, id: StarkeepId) {
+  const plan = await planRecordRestore(db, (await db.get(id))!);
+  if (!plan.ok) throw new Error("no restore");
+  await applyRecordRestore(db, plan, clock);
+}
+
+/** One change of a member, and the statements that its push may cost the cloud. */
+interface Change {
+  name: string;
+  setup: (side: Side) => Promise<StarkeepId>;
+  change: (side: Side, id: StarkeepId) => Promise<unknown>;
+  shows: string[];
+  statements: number;
+}
+const CHANGES: Change[] = [
+  {
+    name: "one label",
+    setup: (s) => addPhoto(s, "p"),
+    change: (s, id) => addAlbums(s, id, ["a"]),
+    shows: ["p album=a", "p width=640"],
+    statements: 8,
+  },
+  {
+    name: "three labels in one step",
+    setup: (s) => addPhoto(s, "p"),
+    change: (s, id) => addAlbums(s, id, ["a", "b", "c"]),
+    shows: ["p album=a", "p album=b", "p album=c", "p width=640"],
+    statements: 8,
+  },
+  {
+    name: "a new photo with its width",
+    setup: (s) => addPhoto(s, "first"),
+    change: (s) => addPhoto(s, "p"),
+    shows: ["first width=640", "p width=640"],
+    statements: 11,
+  },
+  {
+    name: "the deletion of a photo with two labels",
+    setup: (s) => addPhoto(s, "p", ["a", "b"]),
+    change: deletePhoto,
+    shows: [],
+    statements: 14,
+  },
+  {
+    name: "the restore of a photo with two labels",
+    setup: async (s) => {
+      const id = await addPhoto(s, "p", ["a", "b"]);
+      await deletePhoto(s, id);
+      return id;
+    },
+    change: restorePhoto,
+    shows: ["p album=a", "p album=b", "p width=640"],
+    statements: 15,
+  },
+  {
+    name: "a request that replaces one label and clears another",
+    setup: async (s) => {
+      const id = await addPhoto(s, "p", ["a"]);
+      await s.db.upsertLabels([label(id, "mark", "x", s.clock.now())]);
+      return id;
+    },
+    change: async ({ db, clock }, id) => {
+      const { value: _, ...album } = label(id, "album", "", clock.now());
+      await db.replaceLabelValues([{ ...album, values: ["b"] }]);
+      await db.retractLabels([{ ...album, key: "mark" }]);
+    },
+    shows: ["p album=b", "p width=640"],
+    statements: 8,
+  },
+];
+
+const INTERRUPTIONS = {
+  "the phone syncs": async (w: World) => void (await w.phone.engine.sync()),
+  "the cloud stops": async () => {
+    throw new Stopped();
+  },
+};
+
+/** Push once, with `action` ahead of the `k`-th write transaction. False when there is none. */
+async function pushInterrupted(w: World, k: number, action: (w: World) => Promise<void>) {
+  let seen = 0;
+  w.laptop.cloud.seen = watch(async () => {
+    if ((seen += 1) === k) await action(w);
+  });
+  await w.laptop.engine.exchange().catch((error: unknown) => {
+    if (!(error instanceof Stopped)) throw error;
+  });
+  w.laptop.cloud.seen = watch();
+  return seen >= k;
+}
+
+beforeEach(() => {
+  now = 1_700_000_000_000;
+});
+
+/** Push the change once for each write transaction, with `action` ahead of it. */
+async function survives(name: string, action: (w: World) => Promise<void>) {
+  const { setup, change, shows } = CHANGES.find((c) => c.name === name)!;
+  for (let k = 1; ; k += 1) {
+    const w = await world();
+    const id = await setup(w.laptop);
+    await settle(w);
+    await change(w.laptop, id);
+    if (!(await pushInterrupted(w, k, action))) {
+      expect(k, "write transactions were interrupted").toBeGreaterThan(1);
+      return;
+    }
+    await settle(w);
+    await allShow(w, shows, `after transaction ${k}`);
+  }
+}
+
+describe("a change that a device pushes", () => {
+  it("[SYNC-670] brings every label of one step to a phone that syncs while they arrive", async () => {
+    await survives("three labels in one step", INTERRUPTIONS["the phone syncs"]);
+  });
+
+  it("[SYNC-671] keeps every label of one step when the cloud stops while it stores them", async () => {
+    await survives("three labels in one step", INTERRUPTIONS["the cloud stops"]);
+  });
+
+  for (const [what, action] of Object.entries(INTERRUPTIONS)) {
+    it.each(CHANGES)(`reaches the phone whole when ${what} in between: $name`, async ({ name }) => {
+      await survives(name, action);
+    });
+  }
+
+  it.each(CHANGES)("costs the cloud few statements: $name", async (c) => {
+    const w = await world();
+    const id = await c.setup(w.laptop);
+    await settle(w);
+    await c.change(w.laptop, id);
+    const seen = (w.laptop.cloud.seen = watch());
+    await w.laptop.engine.exchange();
+    expect(seen.statements).toHaveLength(c.statements);
+  });
+
+  it("costs the cloud no write and three reads when nothing changed", async () => {
+    const w = await world();
+    await addPhoto(w.laptop, "p", ["a"]);
+    await settle(w);
+    const seen = (w.laptop.cloud.seen = watch());
+    await w.laptop.engine.exchange();
+    expect(seen.statements).toHaveLength(3);
+    expect(seen.rows).toEqual([]);
+  });
+});
+
+// The cloud answers a deletion or a second stand-in with a row of its own time,
+// in the same step as the labels that came with it.
+describe("a change that the cloud decides differently", () => {
+  for (const [what, action] of Object.entries(INTERRUPTIONS)) {
+    it(`keeps a stand-in whose deletion it refuses, when ${what} in between`, async () => {
+      for (let k = 1; ; k += 1) {
+        const w = await world();
+        const parentId = await addPhoto(w.laptop, "p");
+        const standIn = photo(w.laptop.clock, "small", {
+          parentId,
+          standInRole: "canonical",
+          fidelity: 100,
+        });
+        await w.laptop.db.put(standIn);
+        await addAlbums(w.laptop, standIn.id, ["a"]);
+        await settle(w);
+        w.laptop.cloud.keep = (record) => record.id === standIn.id;
+        const hlc = w.laptop.clock.now();
+        await w.laptop.db.delete(standIn.id, hlc);
+        await w.laptop.db.tombstoneLabelsForRecord(standIn.id, hlc);
+        if (!(await pushInterrupted(w, k, action))) break;
+        await settle(w);
+        await allShow(w, ["p width=640", "small width=none"], `after transaction ${k}`);
+      }
+    }, 60_000);
+
+    it(`keeps one of two stand-ins for one slot, when ${what} in between`, async () => {
+      for (let k = 1; ; k += 1) {
+        const w = await world();
+        const parentId = await addPhoto(w.laptop, "p");
+        await settle(w);
+        const standIn = { parentId, standInRole: "canonical", fidelity: 100 };
+        await w.phone.db.put(photo(w.phone.clock, "first", standIn));
+        await w.phone.engine.sync();
+        await w.laptop.db.put(photo(w.laptop.clock, "second", standIn));
+        if (!(await pushInterrupted(w, k, action))) break;
+        await settle(w);
+        await allShow(w, ["first width=none", "p width=640"], `after transaction ${k}`);
+      }
+    }, 60_000);
+  }
+});
+
+// The cloud reads the slot before it stores the stand-in. The unique index then
+// refuses the second one, which is a race and no refused value.
+it("decides anew when the other device takes the stand-in's slot in between", async () => {
+  const w = await world();
+  const parentId = await addPhoto(w.laptop, "p");
+  await settle(w);
+  const standIn = { parentId, standInRole: "canonical", fidelity: 100 };
+  await w.phone.db.put(photo(w.phone.clock, "first", standIn));
+  const second = photo(w.laptop.clock, "second", standIn);
+  await w.laptop.db.put(second);
+  await addAlbums(w.laptop, second.id, ["a"]);
+  // `pushInterrupted` rethrows every error of the push but a stop.
+  expect(await pushInterrupted(w, 1, INTERRUPTIONS["the phone syncs"])).toBe(true);
+  await settle(w);
+  const live = ["first width=none", "p width=640", "second album=a"];
+  await allShow(w, live);
+});
+
+describe("a change with more rows than one transaction takes", () => {
+  const LABELS = 7_000;
+  const PARTS = 3;
+
+  /** Four photos, and `count` labels on them under one time. */
+  async function manyLabels(count = LABELS, valueOf = (i: number) => `v${i}`) {
+    const w = await world();
+    const ids: StarkeepId[] = [];
+    for (let i = 0; i < 4; i += 1) ids.push(await addPhoto(w.laptop, `p${i}`));
+    await settle(w);
+    const hlc = w.laptop.clock.now();
+    const labels = Array.from({ length: count }, (_, i) =>
+      label(ids[i % 4]!, "album", valueOf(i), hlc),
+    );
+    // In the chunks of one call of the SDK.
+    for (let i = 0; i < count; i += 3_000) {
+      await w.laptop.db.upsertLabels(labels.slice(i, i + 3_000));
+    }
+    return w;
+  }
+  const labelsIn = async (db: DatabaseAdapter) =>
+    (await db.queryLabelsSince({}, 20_000)).rows.length;
+  async function allHaveEveryLabel(w: World) {
+    expect(await labelsIn(await cloudStore(watch()))).toBe(LABELS);
+    expect(await labelsIn(w.laptop.db)).toBe(LABELS);
+    expect(await labelsIn(w.phone.db)).toBe(LABELS);
+  }
+
+  it("is stored in parts that Aurora DSQL accepts", async () => {
+    const w = await manyLabels();
+    const seen = (w.laptop.cloud.seen = watch());
+    await w.laptop.engine.exchange();
+    expect(seen.rows).toHaveLength(PARTS);
+    expect(Math.max(...seen.rows)).toBeLessThanOrEqual(MAX_ROWS);
+    expect(w.laptop.cloud.applied).toBeGreaterThanOrEqual(LABELS);
+    await settle(w);
+    await allHaveEveryLabel(w);
+  }, 120_000);
+
+  it("[SYNC-676] brings a device that syncs ahead of any part all labels or none", async () => {
+    for (let part = 1; part <= PARTS; part += 1) {
+      const w = await manyLabels();
+      let during = -1;
+      await pushInterrupted(w, part, async () => {
+        await w.phone.engine.sync();
+        during = await labelsIn(w.phone.db);
+      });
+      expect(during, `ahead of part ${part}`).toBe(0);
+      await settle(w);
+      await allHaveEveryLabel(w);
+    }
+  }, 120_000);
+
+  it.each([1, 2, 3])(
+    "is complete after a stop ahead of part %i and a repeated push",
+    async (part) => {
+      const w = await manyLabels();
+      await pushInterrupted(w, part, INTERRUPTIONS["the cloud stops"]);
+      expect(await labelsIn(await cloudStore(watch()))).toBeLessThan(LABELS);
+      await settle(w);
+      await allHaveEveryLabel(w);
+    },
+    120_000,
+  );
+
+  // Aurora DSQL refuses a zero byte in a text. The cloud's function ends after 30
+  // seconds, so the push must not look for the refused labels one by one.
+  describe("with labels that the database always refuses", () => {
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      return () => vi.restoreAllMocks();
+    });
+
+    it("stores the 2,499 others of 2,500 in two tries, and the later changes", async () => {
+      const w = await manyLabels(2_500, (i) => (i === 0 ? "v\u0000" : `v${i}`));
+      const later = await addPhoto(w.laptop, "later", ["x"]);
+      const seen = (w.laptop.cloud.seen = watch());
+      await expect(w.laptop.engine.exchange()).rejects.toThrow(/invalid byte sequence/);
+      expect(seen.rows).toHaveLength(2);
+      w.laptop.cloud.seen = watch();
+      await settle(w);
+      for (const db of [await cloudStore(watch()), w.phone.db]) {
+        expect(await labelsIn(db)).toBe(2_500);
+        expect(await db.get(later)).not.toBeNull();
+      }
+    }, 60_000);
+
+    it("ends after two tries when all 2,500 are refused", async () => {
+      const w = await manyLabels(2_500, (i) => `v${i}\u0000`);
+      const seen = (w.laptop.cloud.seen = watch());
+      await expect(w.laptop.engine.exchange()).rejects.toThrow(/invalid byte sequence/);
+      expect(seen.rows).toEqual([0, 0]);
+    });
+
+    // Such a change raises no mark, so the later changes pass in its own round.
+    it("stores the later changes of the round when all 900 are refused", async () => {
+      const w = await manyLabels(900, (i) => `v${i}\u0000`);
+      const later = await addPhoto(w.laptop, "later", ["x"]);
+      await settle(w);
+      for (const db of [await cloudStore(watch()), w.phone.db]) {
+        expect(await labelsIn(db)).toBe(1);
+        expect(await db.get(later)).not.toBeNull();
+      }
+    });
+
+    it("holds back every part until the last one, and a repeat ends with the same rows", async () => {
+      // The refused label is in the last part, so the first try stores two.
+      const valueOf = (i: number) => (i === LABELS - 1 ? "v\u0000" : `v${i}`);
+      for (let k = 1; ; k += 1) {
+        const w = await manyLabels(LABELS, valueOf);
+        let during = 0;
+        const interrupted = await pushInterrupted(w, k, async () => {
+          await w.phone.engine.sync();
+          during = await labelsIn(w.phone.db);
+          throw new Stopped();
+        }).catch(() => false);
+        if (!interrupted) {
+          expect(k).toBe(7);
+          break;
+        }
+        expect(during, `phone ahead of transaction ${k}`).toBe(0);
+        await settle(w);
+        expect(await labelsIn(await cloudStore(watch()))).toBe(LABELS - 1);
+        expect(await labelsIn(w.phone.db)).toBe(LABELS - 1);
+      }
+    }, 170_000);
+  });
+});
+
+// Every push of the change fails alike, and the later changes must still arrive.
+describe("a change with a value that the database always refuses", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    return () => vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["a zero byte in a text", { camera_make: "a\u0000b" }],
+    ["a fraction in a whole number", { iso: 12.5 }],
+  ])("stores a photo without its metadata, and the later one: %s", async (_, metadata) => {
+    const w = await world();
+    const bad = photo(w.laptop.clock, "bad");
+    await w.laptop.db.put(bad);
+    await w.laptop.db.putMetadata(bad.type, { recordId: bad.id, width: 640, ...metadata });
+    await addPhoto(w.laptop, "later");
+    await settle(w);
+    const cloud = await visible(await cloudStore(watch()));
+    expect(cloud).toEqual(["bad width=none", "later width=640"]);
+    expect(await visible(w.phone.db)).toEqual(cloud);
+  });
+
+  it.each([
+    [
+      ["a", "b\u0000", "c"],
+      ["p album=a", "p album=c", "p album=later", "p width=640"],
+    ],
+    [["b\u0000"], ["p album=later", "p width=640"]],
+  ])("stores the other labels of the step, and the later one: %j", async (albums, shows) => {
+    const w = await world();
+    const id = await addPhoto(w.laptop, "p");
+    await settle(w);
+    await addAlbums(w.laptop, id, albums);
+    await addAlbums(w.laptop, id, ["later"]);
+    await settle(w);
+    expect(await visible(await cloudStore(watch()))).toEqual(shows);
+    expect(await visible(w.phone.db)).toEqual(shows);
+  });
+
+  it("stores nothing of a photo that the database refuses itself, nor of a later change", async () => {
+    const w = await world();
+    const bad = photo(w.laptop.clock, "bad\u0000");
+    await w.laptop.db.put(bad);
+    await addPhoto(w.laptop, "later");
+    await settle(w);
+    expect(await visible(await cloudStore(watch()))).toEqual([]);
+  });
+});
