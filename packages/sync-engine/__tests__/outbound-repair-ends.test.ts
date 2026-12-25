@@ -54,7 +54,7 @@ describe("a repair towards the cloud ends", () => {
     const w = await world("app");
     await appWithHoles(w, 8);
     const engine = w.start();
-    expect((await engine.verify()).divergentBuckets).toBe(1);
+    expect((await engine.verify()).missingAtPeer).toBe(1);
     await expectRepairEnds(w, engine);
   });
 
@@ -106,7 +106,7 @@ describe("a repair towards the cloud ends", () => {
     expect(await w.missingInCloud()).toEqual([`${ids[1]}/faces`]);
 
     const engine = w.start();
-    expect((await engine.verify()).divergentBuckets).toBe(1);
+    expect((await engine.verify()).missingAtPeer).toBe(1);
     await expectRepairEnds(w, engine);
   });
 
@@ -608,7 +608,7 @@ describe("the files of a repair towards the cloud", () => {
       },
     });
     const before = await w.syncState.getRepairFloors();
-    expect((await engine.verify()).divergentBuckets, "the repair is still on its way").toBe(0);
+    expect((await engine.verify()).missingAtPeer, "the repair is still on its way").toBe(0);
     expect(await w.syncState.getRepairFloors()).toEqual(before);
     await finish(engine);
   });

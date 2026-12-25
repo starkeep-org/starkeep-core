@@ -683,7 +683,7 @@ describe("verify() and owed files", () => {
     expect(node.uploader.stats().sent.count).toBe(0);
     const before = await node.verify();
     expect(before.supported).toBe(true);
-    expect(before.divergentBuckets).toBe(0);
+    expect(before.missingAtPeer).toBe(0);
     expect(before.pendingUpload).toBe(0);
     expect(before.filesOwed).toBe(3);
     expect(before.filesOwedCapped).toBe(false);

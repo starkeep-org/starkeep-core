@@ -78,7 +78,7 @@ interface VerifyChannel {
     supported: boolean;
     localRows: number;
     peerRows: number;
-    divergentBuckets: number;
+    missingAtPeer: number;
     missingLocally: number;
     pendingUpload: number;
     pendingDownload: number;
@@ -749,7 +749,7 @@ function VerifyLine({ channel }: { channel: VerifyChannel }) {
     return <span className="text-muted-foreground">the cloud did not answer the check</span>;
   }
   const notes: string[] = [];
-  if (r.divergentBuckets > 0) notes.push(`${r.divergentBuckets} the cloud is missing`);
+  if (r.missingAtPeer > 0) notes.push(`${r.missingAtPeer} the cloud is missing`);
   if (r.missingLocally > 0) notes.push(`${r.missingLocally} missing here`);
   if (r.pendingUpload > 0) notes.push(`${r.pendingUpload} still to upload`);
   if (r.pendingDownload > 0) notes.push(`${r.pendingDownload} still to download`);
@@ -761,7 +761,7 @@ function VerifyLine({ channel }: { channel: VerifyChannel }) {
     );
   }
   return (
-    <span className={r.divergentBuckets > 0 || r.missingLocally > 0 ? "text-destructive" : ""}>
+    <span className={r.missingAtPeer > 0 || r.missingLocally > 0 ? "text-destructive" : ""}>
       <span className="tabular-nums">{r.localRows}</span> rows here,{" "}
       <span className="tabular-nums">{r.peerRows}</span> in the cloud
       {notes.length > 0 ? ` — ${notes.join(", ")}` : " — agreed"}

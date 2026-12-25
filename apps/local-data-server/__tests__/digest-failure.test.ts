@@ -170,7 +170,7 @@ describe("verify() against a table that will not read", () => {
     expect(result.supported).toBe(true);
     expect(result.localRows).toBe(2);
     expect(result.peerRows).toBe(2);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
   });
 
   it("reports unsupported when the local digest could not be counted", async () => {
@@ -197,7 +197,7 @@ describe("verify() against a table that will not read", () => {
     const { engine, syncState } = await buildPair(unreadableDb(), healthyDb());
     const result = await engine.verify();
     expect(result.supported).toBe(false);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.pendingUpload).toBe(0);
     expect(await syncState.getRepairFloors()).toEqual({});
   });
@@ -216,7 +216,7 @@ describe("verify() against a table that will not read", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(false);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(await syncState.getRepairFloors()).toEqual({});
   });
 });
