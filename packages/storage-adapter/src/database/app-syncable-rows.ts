@@ -187,9 +187,12 @@ export function fieldHlcsToStore(
     entry.op === "delete"
       ? ["deleted_at"]
       : Object.keys(entry.row ?? {}).filter((field) => !(overLiveRow && field === "deleted_at"));
+  // SQLite writes the column `title` for the name `Title` too.
+  const written = new Set(named.map((field) => field.toLowerCase()));
+  const fields = appRowFields(table);
   return recordFieldHlcs({
-    fields: appRowFields(table),
-    named,
+    fields,
+    named: fields.filter((field) => written.has(field.toLowerCase())),
     held:
       held === undefined
         ? null
