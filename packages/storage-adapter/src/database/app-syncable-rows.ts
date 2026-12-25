@@ -333,7 +333,9 @@ export function storedRowOf(answer: Record<string, unknown> | undefined): Stored
 
 /**
  * Stored rows by {@link storedRowKey}, read before a peer's rows land. `null`
- * says that no row had the key; a key that is missing here was not read.
+ * says that no row had the key; a key that is missing here was not read. A row
+ * has every column of its table, with the values that {@link buildStoredRowsRead}
+ * reads and null in the others: a merge needs only the names of those.
  */
 export type StoredAppRows = ReadonlyMap<string, Record<string, unknown> | null>;
 
@@ -348,7 +350,10 @@ export function storedRowKey(
 }
 
 /**
- * The read of every stored row with one of `keys`, each a whole primary key.
+ * The read of every stored row with one of `keys`, each a whole primary key:
+ * the key, `updated_at` and the HLCs, which decide a merge. The app's values
+ * stay in the store, because a stored row can be far larger than the arriving
+ * one, and the function holds all rows of an exchange at once.
  *
  * A condition on each column alone lets the database seek the primary key's
  * index. With a key of several columns, those conditions also match other
@@ -360,7 +365,7 @@ export function buildStoredRowsRead(
   pkColumns: readonly string[],
   keys: readonly Record<string, unknown>[],
 ): CompiledQuery {
-  let query = k.selectFrom(table).selectAll(table);
+  let query = k.selectFrom(table).select([...pkColumns, "updated_at", FIELD_HLCS_COLUMN]);
   for (const column of pkColumns) {
     query = query.where(column, "in", [...new Set(keys.map((key) => key[column]))]);
   }

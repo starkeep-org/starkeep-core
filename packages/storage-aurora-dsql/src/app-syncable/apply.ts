@@ -218,8 +218,9 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
   }
 
   /**
-   * One statement per table, so that a changed row of an exchange costs no
-   * statement more than a new one. A table that will not read is left out:
+   * Two statements per table, so that a changed row of an exchange costs no
+   * statement more than a new one: one row for the names of the table's columns,
+   * and what decides a merge for all rows. A table that will not read is left out:
    * {@link merge} then reads its rows one by one, and a failure there stops
    * that row's author alone.
    */
@@ -239,13 +240,16 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     const stored = new Map<string, Record<string, unknown> | null>();
     for (const [{ name, pkColumns, columns }, { appId, keys }] of byTable) {
       const keyOf = (row: Record<string, unknown>) => storedRowKey(appId, name, pkColumns, row);
+      const schemaTable = cloudAppTable(appId, name);
       try {
-        const { rows } = await this.run(
-          buildStoredRowsRead(this.qb, cloudAppTable(appId, name), pkColumns, keys),
-        );
+        const one = await this.run(buildStoredRowRead(this.qb, schemaTable, keys[0]!));
+        const empty = Object.fromEntries(storedRowOf(one.rows[0]).columns.map((c) => [c, null]));
+        const { rows } = await this.run(buildStoredRowsRead(this.qb, schemaTable, pkColumns, keys));
         for (const key of keys) stored.set(keyOf(key), null);
         const sent = fromPgRows(rows, pgConvertersFor(columns));
-        for (const [i, row] of rows.entries()) stored.set(keyOf(sent[i]!), row);
+        for (const [i, row] of rows.entries()) {
+          stored.set(keyOf(sent[i]!), { ...empty, ...row });
+        }
       } catch (err) {
         console.warn(
           `[app-syncable] could not read the stored rows of ${appId}.${name} before an exchange: ` +

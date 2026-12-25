@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import { createHLCClock, serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
+import { storedRowKey } from "@starkeep/storage-adapter";
 import type {
   AppSyncableNamespace,
   AppSyncableRowEntry,
@@ -87,6 +88,8 @@ const todo = (id: string, more: Record<string, unknown> = {}) => ({
 
 let pg: PGlite;
 let statements: string[];
+/** The characters of every answer, which the function has to hold in memory. */
+let answered: number;
 /** Runs before a statement reaches the database; it may write as another container does. */
 let before: (text: string) => Promise<void> | void;
 let applier: DsqlAppSyncableApplier;
@@ -104,12 +107,14 @@ beforeEach(async () => {
   `);
   await createAppNodeWatermarks(pg, "app_data.app__");
   statements = [];
+  answered = 0;
   before = () => {};
   const client: DatabaseClient = {
     async query(text: string, values?: unknown[]) {
       statements.push(text.split(" ")[0]!);
       await before(text);
       const { rows } = await pg.query(text, values, { parsers: PG_RAW_PARSERS });
+      answered += JSON.stringify(rows).length;
       return { rows: rows as Record<string, unknown>[] };
     },
     async end() {},
@@ -136,7 +141,7 @@ const rowsOf = async (table: string) =>
 const WRITE = (kind: string) => ["BEGIN", kind, "insert", "COMMIT"];
 
 describe("the statements of an exchange's rows", () => {
-  it("are one read per table, and four for each row, new or changed", async () => {
+  it("are two reads per table, and four for each row, new or changed", async () => {
     const ids = ["a", "b", "c"];
     const members = [
       { album: "x", photo: 1 },
@@ -148,7 +153,8 @@ describe("the statements of an exchange's rows", () => {
       ...members.map((key) => sent("members", 1, { ...key, note: "n" }, [])),
     ];
     const created = await exchange(made);
-    expect(created).toEqual(["select", "select", ...made.flatMap(() => WRITE("insert"))]);
+    const reads = Array.from({ length: 4 }, () => "select");
+    expect(created).toEqual([...reads, ...made.flatMap(() => WRITE("insert"))]);
 
     // Every row changed here and on the phone, each in another field, so every row merges.
     await exchange([
@@ -160,10 +166,10 @@ describe("the statements of an exchange's rows", () => {
       ...members.map((key) => sent("members", 3, { ...key, note: "n3" }, ["note"])),
     ];
     const merged = await exchange(later);
-    expect(merged).toEqual(["select", "select", ...later.flatMap(() => WRITE("update"))]);
+    expect(merged).toEqual([...reads, ...later.flatMap(() => WRITE("update"))]);
 
-    // A replay of rows that the cloud holds reads once per table and writes nothing.
-    expect(await exchange(later)).toEqual(["select", "select"]);
+    // A replay of rows that the cloud holds reads its tables and writes nothing.
+    expect(await exchange(later)).toEqual(reads);
     const todos = await rowsOf("todos");
     expect(todos.map((r) => [r["id"], r["title"], r["done"], r["size"], r["due"]])).toEqual(
       ids.map((id) => [id, "Oat milk", true, 9_007_199_254, "2026-05-01 00:00:00"]),
@@ -181,7 +187,35 @@ describe("the statements of an exchange's rows", () => {
       sent("members", second, { album, photo, note: `${album}${photo}` }, []);
     await exchange(keys.map((key) => member(key, 1)));
     const stored = await applier.readStored([member(["x", 1], 2), member(["y", 2], 2)]);
-    expect([...stored.values()].map((row) => row?.["note"])).toEqual(["x1", "y2"]);
+    expect([...stored.keys()]).toEqual(
+      [
+        ["x", 1],
+        ["y", 2],
+      ].map(([album, photo]) =>
+        storedRowKey("app", "members", MEMBERS.pkColumns, { album, photo }),
+      ),
+    );
+    expect([...stored.values()].map((row) => row?.["updated_at"])).toEqual(
+      Array.from({ length: 2 }, () => serializeHLC(at(1))),
+    );
+  });
+
+  it("do not read the stored values, which can be far larger than the rows that arrive", async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `t${i}`);
+    const large = "x".repeat(100_000);
+    await exchange(ids.map((id) => sent("todos", 2, todo(id, { title: large }), ["title"])));
+    answered = 0;
+    // One device clears the large title of half the rows. Another one has not heard of the title.
+    await exchange([
+      ...ids.slice(0, 10).map((id) => sent("todos", 3, todo(id, { title: null }), ["title"])),
+      ...ids.slice(10).map((id) => sent("todos", 3, todo(id, { done: true }), ["done"])),
+    ]);
+    // One stored row at most, for the names of the table's columns.
+    expect(answered).toBeLessThan(2 * large.length);
+    const rows = new Map((await rowsOf("todos")).map((row) => [row["id"], row]));
+    expect(ids.map((id) => rows.get(id)!["title"])).toEqual(
+      ids.map((_, i) => (i < 10 ? null : large)),
+    );
   });
 
   it("read the rows one by one when the read before them fails", async () => {
@@ -223,7 +257,16 @@ describe("a row that another container writes in between", () => {
       await otherWrite();
     };
     const run = await exchange([mine]);
-    expect(run).toEqual(["select", "BEGIN", "update", "select", "update", "insert", "COMMIT"]);
+    expect(run).toEqual([
+      "select",
+      "select",
+      "BEGIN",
+      "update",
+      "select",
+      "update",
+      "insert",
+      "COMMIT",
+    ]);
     const [row] = await rowsOf("todos");
     expect(row).toMatchObject({ title: "Theirs", done: true, node_id: "cloud-1" });
     expect(String(row!["updated_at"]) > other).toBe(true);
