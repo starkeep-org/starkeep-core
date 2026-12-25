@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { batchConformance } from "@starkeep/storage-adapter/conformance/batch";
+import {
+  batchConformance,
+  batchInterruptionConformance,
+  batchSharedConnectionConformance,
+} from "@starkeep/storage-adapter/conformance/batch";
 import { nodeSqliteDriver } from "../src/node-driver.js";
 import { openBatchStore } from "./helpers/batch-store.js";
 
@@ -15,7 +19,11 @@ beforeAll(() => {
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 describe("batch contract — SqliteDatabaseAdapter on a file", () => {
-  for (const { name, run } of batchConformance) {
+  for (const { name, run } of [
+    ...batchConformance,
+    ...batchInterruptionConformance,
+    ...batchSharedConnectionConformance,
+  ]) {
     it(name, () => run(() => openBatchStore(nodeSqliteDriver, join(folder, `${++files}.db`))));
   }
 });

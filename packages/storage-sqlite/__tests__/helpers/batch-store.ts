@@ -1,9 +1,15 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
-import type { BatchHarness, Interruption } from "@starkeep/storage-adapter/conformance/batch";
+import type {
+  InterruptibleBatchHarness,
+  Interruption,
+} from "@starkeep/storage-adapter/conformance/batch";
 import { SqliteDatabaseAdapter, type SqliteDriver } from "../../src/adapter.js";
 
 /** A store whose connection lets one chosen statement go wrong. */
-export async function openBatchStore(driver: SqliteDriver, path: string): Promise<BatchHarness> {
+export async function openBatchStore(
+  driver: SqliteDriver,
+  path: string,
+): Promise<InterruptibleBatchHarness> {
   let plan: { at: number; how: Interruption } | null = null;
   let count = 0;
   let stopped = false;
@@ -42,7 +48,6 @@ export async function openBatchStore(driver: SqliteDriver, path: string): Promis
     get adapter() {
       return adapter;
     },
-    sharesConnection: true,
     statements: {
       interrupt(at, how) {
         plan = { at, how };

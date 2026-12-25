@@ -42,16 +42,17 @@ export interface BatchStatements {
 export interface BatchHarness {
   /** Read anew for each use, because `recover` may replace it. */
   readonly adapter: DatabaseAdapter;
-  /** Absent for a store that runs no statements. */
-  readonly statements?: BatchStatements;
-  /** Whether several callers write through one connection at the same time. */
-  readonly sharesConnection: boolean;
 }
 
-export interface BatchConformanceCase {
+/** An empty store whose statements a case can interrupt. */
+export interface InterruptibleBatchHarness extends BatchHarness {
+  readonly statements: BatchStatements;
+}
+
+export interface BatchConformanceCase<H extends BatchHarness = BatchHarness> {
   readonly name: string;
   /** `open` gives a new, empty store at each call. */
-  run(open: () => Promise<BatchHarness>): Promise<void>;
+  run(open: () => Promise<H>): Promise<void>;
 }
 
 // ---- Assertions ------------------------------------------------------------
@@ -206,7 +207,7 @@ async function each<T, R>(items: readonly T[], read: (item: T) => Promise<R>): P
   return out;
 }
 
-async function seeded(open: () => Promise<BatchHarness>): Promise<BatchHarness> {
+async function seeded<H extends BatchHarness>(open: () => Promise<H>): Promise<H> {
   const store = await open();
   await seed(store.adapter);
   return store;
@@ -317,28 +318,26 @@ async function undone(
 
 /** Lets each statement of the batch of every operation go wrong once. */
 async function interruptEachStatement(
-  open: () => Promise<BatchHarness>,
+  open: () => Promise<InterruptibleBatchHarness>,
   how: Interruption,
 ): Promise<void> {
-  let whole = "";
   const reference = await seeded(open);
-  if (!reference.statements) return;
   await reference.adapter.batch(OPERATIONS);
-  whole = text(await contents(reference.adapter));
+  const whole = text(await contents(reference.adapter));
 
   const store = await seeded(open);
   const before = text(await contents(store.adapter));
   // More statements than operations: the transaction has its own.
   for (let n = 1; ; n++) {
     check(n < 200, "the batch ends");
-    store.statements!.interrupt(n, how);
+    store.statements.interrupt(n, how);
     let finished = true;
     try {
       await store.adapter.batch(OPERATIONS);
     } catch {
       finished = false;
     }
-    await store.statements!.recover();
+    await store.statements.recover();
     const now = text(await contents(store.adapter));
     if (now !== before) {
       same(JSON.parse(now), JSON.parse(whole), `${how} at statement ${n}: the change is whole`);
@@ -465,18 +464,6 @@ export const batchConformance: readonly BatchConformanceCase[] = [
     },
   },
   {
-    name: "stores all or nothing when the database refuses any one statement",
-    run: (open) => interruptEachStatement(open, "error"),
-  },
-  {
-    name: "stores all or nothing when the process stops before any one statement",
-    run: (open) => interruptEachStatement(open, "stop-before"),
-  },
-  {
-    name: "stores all or nothing when the process stops after any one statement",
-    run: (open) => interruptEachStatement(open, "stop-after"),
-  },
-  {
     name: "lets one of two writers of a photo win, and the other one merge again",
     async run(open) {
       const { adapter } = await seeded(open);
@@ -507,47 +494,6 @@ export const batchConformance: readonly BatchConformanceCase[] = [
     },
   },
   {
-    name: "keeps the write of another caller out of a batch that it undoes",
-    async run(open) {
-      const store = await seeded(open);
-      if (!store.sharesConnection) return;
-      const { adapter } = store;
-      const mine = label(PHOTO, "other-writer", "", at("tablet", 1_001));
-      const failing: BatchOperation[] = [
-        ...OPERATIONS.filter((o) => o.type !== "putSnapshot"),
-        { type: "putSnapshot", record: photo(TRASHED, NOW), replaces: null },
-      ];
-      // Started in the same turn, so a batch that waits lets the label in.
-      const [batch, other] = [adapter.batch(failing), adapter.putLabel(mine)];
-      same(await batch, { stored: false, labels: [] }, "the batch");
-      check(await other, "the other caller's label is written");
-      same(await adapter.getLabel(PHOTO, "photos", "other-writer", ""), mine, "the label stays");
-      check((await adapter.get(NEW)) === null, "nothing of the batch stays");
-    },
-  },
-  {
-    name: "stores two batches of two callers that start at once",
-    async run(open) {
-      const store = await seeded(open);
-      if (!store.sharesConnection) return;
-      const { adapter } = store;
-      const by = (writer: HLCTimestamp): BatchOperation[] => [
-        { type: "putLabels", labels: [label(PHOTO, "by", writer.nodeId, writer)] },
-        { type: "putLabels", labels: [label(TRASHED, "by", writer.nodeId, writer)] },
-      ];
-      const results = await Promise.all([
-        adapter.batch(by(at("phone", 1_000))),
-        adapter.batch(by(at("tablet", 1_000))),
-      ]);
-      check(
-        results.every((r) => r.stored && r.labels.length === 2),
-        "both batches are stored",
-      );
-      const labels = (await allLabels(adapter)).filter((l) => l.key === "by");
-      check(labels.length === 4, `expected four labels, got ${labels.length}`);
-    },
-  },
-  {
     name: "stores 2,500 labels of one time in one batch",
     async run(open) {
       const { adapter } = await seeded(open);
@@ -572,6 +518,68 @@ export const batchConformance: readonly BatchConformanceCase[] = [
         "every label has the time of the change",
       );
       same((await adapter.getLabelNodeWatermarks())["phone"], NOW, "the mark of the labels");
+    },
+  },
+];
+
+/** For a store that runs statements. */
+export const batchInterruptionConformance: readonly BatchConformanceCase<InterruptibleBatchHarness>[] =
+  [
+    {
+      name: "stores all or nothing when the database refuses any one statement",
+      run: (open) => interruptEachStatement(open, "error"),
+    },
+    {
+      name: "stores all or nothing when the process stops before any one statement",
+      run: (open) => interruptEachStatement(open, "stop-before"),
+    },
+    {
+      name: "stores all or nothing when the process stops after any one statement",
+      run: (open) => interruptEachStatement(open, "stop-after"),
+    },
+  ];
+
+/**
+ * For a store whose callers all write through one connection at the same time.
+ * A connection of Aurora DSQL serves one request, and runs one statement at a
+ * time.
+ */
+export const batchSharedConnectionConformance: readonly BatchConformanceCase[] = [
+  {
+    name: "keeps the write of another caller out of a batch that it undoes",
+    async run(open) {
+      const { adapter } = await seeded(open);
+      const mine = label(PHOTO, "other-writer", "", at("tablet", 1_001));
+      const failing: BatchOperation[] = [
+        ...OPERATIONS.filter((o) => o.type !== "putSnapshot"),
+        { type: "putSnapshot", record: photo(TRASHED, NOW), replaces: null },
+      ];
+      // Started in the same turn, so a batch that waits lets the label in.
+      const [batch, other] = [adapter.batch(failing), adapter.putLabel(mine)];
+      same(await batch, { stored: false, labels: [] }, "the batch");
+      check(await other, "the other caller's label is written");
+      same(await adapter.getLabel(PHOTO, "photos", "other-writer", ""), mine, "the label stays");
+      check((await adapter.get(NEW)) === null, "nothing of the batch stays");
+    },
+  },
+  {
+    name: "stores two batches of two callers that start at once",
+    async run(open) {
+      const { adapter } = await seeded(open);
+      const by = (writer: HLCTimestamp): BatchOperation[] => [
+        { type: "putLabels", labels: [label(PHOTO, "by", writer.nodeId, writer)] },
+        { type: "putLabels", labels: [label(TRASHED, "by", writer.nodeId, writer)] },
+      ];
+      const results = await Promise.all([
+        adapter.batch(by(at("phone", 1_000))),
+        adapter.batch(by(at("tablet", 1_000))),
+      ]);
+      check(
+        results.every((r) => r.stored && r.labels.length === 2),
+        "both batches are stored",
+      );
+      const labels = (await allLabels(adapter)).filter((l) => l.key === "by");
+      check(labels.length === 4, `expected four labels, got ${labels.length}`);
     },
   },
 ];
