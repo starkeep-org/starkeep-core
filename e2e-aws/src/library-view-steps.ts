@@ -23,7 +23,8 @@
  * - A deleted account leaves no view, as the owner and as the viewer. The step
  *   makes an account of its own for this.
  * - An uninstall of Photos that keeps the data ends every view and link. The
- *   step installs Photos again.
+ *   step installs Photos again, which also ends a view that the uninstall of an
+ *   older build would have left.
  *
  * The accounts and the photos stay for a try by hand, and no view does. The
  * passwords are in `library-view-accounts.json` in the run state of the prefix.
@@ -45,11 +46,14 @@ import {
   CognitoIdentityProviderClient,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { regionFromUserPoolId } from "@starkeep/admin-installer";
+import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
+import { compiler } from "../../packages/operator/src/installer-db.js";
 import { signInTestAdmin } from "./admin-user.js";
-import { callLibraryViewsRoute } from "./admin-web-users.js";
+import { appHasViews, callLibraryViewsRoute } from "./admin-web-users.js";
 import { chromium, watchPageProblems } from "./browser.js";
 import { runCliProcess } from "./cli-process.js";
 import { cloudAppTokens, sessionCookieHeader } from "./cloud-app-session.js";
+import { adminSql } from "./cloud-database.js";
 import { refusalMessage, refuseUnlessDisposable, whyNotDisposable } from "./disposable-stack.js";
 import { AWS_TESTS_ENABLED, REGION, STACK_PREFIX } from "./env.js";
 import { runInstallCli, type AdminSession } from "./installers.js";
@@ -449,6 +453,10 @@ async function steps(
       const res = await viewer.data("POST", `${viewData()}/records/file-urls`, body);
       assert.equal(res.status, 400, String(expiresIn));
     }
+    // The database itself refuses the character, and only a real one shows its code.
+    const odd = { ids: ["a\u0000b"] };
+    const refused = await viewer.data("POST", `${viewData()}/records/file-urls`, odd);
+    assert.equal(refused.status, 400, JSON.stringify(refused.body));
     return `${bytes.length} bytes, ends in ${Math.round(seconds)} s`;
   });
 
@@ -577,8 +585,11 @@ async function steps(
     await owner.ok(owner.app("POST", VIEWS));
     const app = { id: APP, name: "Photos" };
     assert.deepEqual(await listedFor(pair.ownerEmail), [{ id: inAdmin, ...pair, app }]);
+    // The consent of an update asks for this. A link that waits does not count.
+    assert.equal(await appHasViews(paths, APP), true);
     await callLibraryViewsRoute(paths, "END", { id: inAdmin });
     assert.deepEqual(await listedFor(pair.ownerEmail), []);
+    assert.equal(await appHasViews(paths, APP), false);
 
     const inTerminal = await connect(owner, viewer);
     const table = await userViews();
@@ -636,9 +647,22 @@ async function steps(
     const before = await libraryOf(owner);
     const old = await connect(owner, viewer);
     const { code } = await owner.ok(owner.app("POST", VIEWS));
+    const sql = adminSql(config.auroraEndpoint!, REGION);
+    const rowOf = compiler
+      .selectFrom(CLOUD_TABLES.libraryViews)
+      .selectAll()
+      .where("id", "=", old)
+      .compile();
+    const [row] = await sql(rowOf.sql, [...rowOf.parameters]);
+    assert.ok(row, "the database holds no row of the view");
     await runInstallCli("cli-uninstall-app", [APP], paths, admin);
     assert.deepEqual(await listedFor(accounts.owner.email), []);
+    // The uninstall of a build from before the views leaves the row.
+    const left = compiler.insertInto(CLOUD_TABLES.libraryViews).values(row).compile();
+    await sql(left.sql, [...left.parameters]);
+    assert.equal((await listedFor(accounts.owner.email)).length, 1);
     await runInstallCli("cli-install-app", [APP], paths, admin);
+    assert.deepEqual(await sql(rowOf.sql, [...rowOf.parameters]), []);
 
     const [ownerAgain, viewerAgain] = [await signIn(accounts.owner), await signIn(accounts.viewer)];
     assert.deepEqual(await libraryOf(ownerAgain), before);
