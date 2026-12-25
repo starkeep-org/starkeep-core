@@ -526,16 +526,25 @@ describe("the stand-in section", () => {
     });
 
     it.each([
-      [{ missingLocally: 3, missingAtPeer: 2 }, "3 missing here, 2 missing in the cloud", true],
+      [
+        { missingLocally: 3, missingAtPeer: 2 },
+        "7 rows here, 7 in the cloud — 3 missing here, 2 missing in the cloud",
+        true,
+      ],
       [
         { settled: false, pendingUpload: 4, pendingDownload: 5 },
-        "4 still to upload, 5 still to download",
+        "7 rows here, 7 in the cloud — 4 still to upload, 5 still to download",
         false,
       ],
-      [{ settled: false }, "changes still moving", false],
-      [{ settled: false, filesOwed: 2 }, "changes still moving, 2 files still to upload", false],
-      [{}, "agreed", false],
-    ])("ends the line of %j with %j", async (result, end, red) => {
+      [{ settled: false }, "7 rows here, 7 in the cloud — changes still moving", false],
+      [
+        { settled: false, filesOwed: 2 },
+        "7 rows here, 7 in the cloud — changes still moving, 2 files still to upload",
+        false,
+      ],
+      [{}, "7 rows here, 7 in the cloud — agreed", false],
+      [{ localRows: 1, peerRows: 1 }, "1 row here, 1 in the cloud — agreed", false],
+    ])("writes %j as %j", async (result, line, red) => {
       vi.stubGlobal(
         "fetch",
         stubFetch({
@@ -570,7 +579,7 @@ describe("the stand-in section", () => {
       const verify = await panel("Check sync integrity");
       await user.click(verify.getByRole("button", { name: "Check now" }));
       const list = await verify.findByRole("status");
-      expect(list.textContent).toBe(`photos — 7 rows here, 7 in the cloud — ${end}`);
+      expect(list.textContent).toBe(`photos — ${line}`);
       expect(list.querySelector(".text-destructive") !== null).toBe(red);
     });
 
