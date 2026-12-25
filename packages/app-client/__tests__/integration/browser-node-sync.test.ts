@@ -61,6 +61,14 @@ async function browser(): Promise<BrowserNode> {
   return n;
 }
 
+const patch = (n: BrowserNode, id: string, fields: Record<string, unknown>) =>
+  answerFromReplica(n.view, {
+    method: "PATCH",
+    path: "app-data/db/scores",
+    search: "",
+    body: JSON.stringify({ where: { id }, patch: fields }),
+  });
+
 const write = (n: BrowserNode, row: Record<string, unknown>) =>
   answerFromReplica(n.view, {
     method: "POST",
@@ -69,11 +77,11 @@ const write = (n: BrowserNode, row: Record<string, unknown>) =>
     body: JSON.stringify({ row }),
   });
 
-async function rows(n: BrowserNode) {
+async function rows(n: BrowserNode, select = "id,points") {
   const answer = await answerFromReplica(n.view, {
     method: "GET",
     path: "app-data/db/scores",
-    search: "select=id,points&order=id.asc",
+    search: `select=${select}&order=id.asc`,
     body: "",
   });
   return (answer?.body as { rows: unknown[] }).rows;
@@ -104,6 +112,22 @@ describe("two browser nodes of one member", () => {
     ];
     expect(await rows(a)).toEqual(want);
     expect(await rows(b)).toEqual(want);
+  });
+
+  it("keep the changes that each made to another field of one row (SYNC-576)", async () => {
+    const [offline, computer] = [await browser(), await browser()];
+    await write(offline, { id: "s1", player: "Ada", points: 1 });
+    await round(offline);
+    await round(computer);
+    await patch(offline, "s1", { player: "Grace" });
+    await new Promise((r) => setTimeout(r, 5));
+    await patch(computer, "s1", { points: 7 });
+    await round(computer);
+    await round(offline);
+    await round(computer);
+    for (const n of [offline, computer]) {
+      expect(await rows(n, "id,player,points")).toEqual([{ id: "s1", player: "Grace", points: 7 }]);
+    }
   });
 
   it("sends each channel's exchange under the app's own path, Drive's with the channel header", async () => {

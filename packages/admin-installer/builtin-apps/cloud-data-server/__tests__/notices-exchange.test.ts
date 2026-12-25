@@ -147,6 +147,35 @@ describe("the exchange's rows notice", () => {
     ]);
   });
 
+  it("names the merged row's own change, so the device that sent an edit hears of the result", async () => {
+    const namespace = notesNamespace("notesapp");
+    const [table] = JSON.parse(namespace["tables_json"] as string) as [object];
+    const tables_json = JSON.stringify([{ ...table, fieldHlcs: true }]);
+    const at = (wallTime: number, nodeId = "phone") =>
+      serializeHLC({ wallTime, counter: 0, nodeId });
+    const stored = { ...appRow("n1", "phone", 5_000).row, _starkeep_field_hlcs: null };
+    const db = fakeDsqlWithGrants()
+      .on(NS_SELECT, [{ ...namespace, tables_json }])
+      .on(/select "app_data"\."notesapp__notes"\.\* from "app_data"\."notesapp__notes"/, [stored])
+      .on(/update "app_data"\."notesapp__notes"/, [{ written: 1 }]);
+    setDbFactory(db);
+    const sent = recordPublishes(db);
+    // The laptop changed the text last, and knows less about the deletion.
+    const fieldHlcs = { at: at(6_000, "laptop"), rest: at(1_000), fields: {} };
+    const edit = {
+      ...appRow("n1", "laptop", 6_000),
+      fieldHlcs: JSON.stringify({ ...fieldHlcs, fields: { text: at(6_000, "laptop") } }),
+    };
+    const res = await exchange("notesapp", { watermarks: {}, appSyncableRows: [edit] });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body).mergedTables).toEqual(["notesapp.notes"]);
+    expect(sent).toHaveLength(1);
+    const { hlc, origin } = sent[0]!.body as { hlc: string; origin: string };
+    expect(["laptop", "phone"]).not.toContain(origin);
+    expect(hlc > at(6_000, "laptop")).toBe(true);
+    expect(hlc.endsWith(origin)).toBe(true);
+  });
+
   it("publishes nothing when no pushed app row changed the table (R6)", async () => {
     const db = appStore(() => []);
     const sent = recordPublishes(db);

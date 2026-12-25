@@ -17,6 +17,8 @@ import {
 import {
   createInProcessSyncTransport,
   createSyncEngine,
+  type AppSyncableNamespace,
+  type AppSyncableNamespaceStore,
   type SyncExchangeRequest,
   type SyncExchangeResponse,
   type SyncTransport,
@@ -61,23 +63,20 @@ export function createNode(
   const db = new DatabaseSync(":memory:");
   initializeLocalSchema(db);
   const register = () => registerAppSyncableNamespace(db, APP, DECLARATION as never);
-  /** Set whether the registry says that this store merges the table. */
-  const mark = (merges: boolean) => {
-    register();
-    if (merges) return;
-    const table = "app_syncable_namespaces";
-    const { tables_json } = db.prepare(`SELECT tables_json FROM ${table}`).get() as {
-      tables_json: string;
-    };
-    const tables = (JSON.parse(tables_json) as Row[]).map(({ fieldHlcs: _mark, ...rest }) => rest);
-    db.prepare(`UPDATE ${table} SET tables_json = ?`).run(JSON.stringify(tables));
-  };
   register();
-  if (options.version === "old") {
-    mark(false);
-    db.exec(`ALTER TABLE ${FULL_NAME} DROP COLUMN ${COLUMN}`);
-  }
-  const namespaces = new SqliteAppSyncableNamespaceStore(db);
+  /** Whether the registry says that this store merges the table. */
+  let merges = options.version !== "old";
+  if (!merges) db.exec(`ALTER TABLE ${FULL_NAME} DROP COLUMN ${COLUMN}`);
+  const registry = new SqliteAppSyncableNamespaceStore(db);
+  const asMarked = (ns: AppSyncableNamespace): AppSyncableNamespace =>
+    merges ? ns : { ...ns, tables: ns.tables.map(({ fieldHlcs: _mark, ...table }) => table) };
+  const namespaces: AppSyncableNamespaceStore = {
+    get: (appId) => {
+      const ns = registry.get(appId);
+      return ns && asMarked(ns);
+    },
+    list: () => registry.list().map(asMarked),
+  };
   const applier = new SqliteAppSyncableApplier(db, namespaces);
   const clock = createHLCClock({
     nodeId,
@@ -90,17 +89,21 @@ export function createNode(
     clock,
     userId: () => "u",
   })({ subjectType: "app", subjectId: APP } as never)!;
-  const stored = db.prepare(`SELECT * FROM ${FULL_NAME} WHERE id = ?`);
-  const all = db.prepare(`SELECT * FROM ${FULL_NAME} ORDER BY id`);
+  /** Prepared for each read, because an update adds a column. */
+  const select = (rest: string) => db.prepare(`SELECT * FROM ${FULL_NAME} ${rest}`);
   return {
     nodeId,
     clock,
     source: { namespaces, applier },
     records: new MockDatabaseAdapter(),
     files: new MockObjectStorageAdapter(),
-    mark,
     /** Install the version that merges on an `old` node. */
-    update: register,
+    update: () => {
+      register();
+      merges = true;
+    },
+    /** Go back to a version from before the merge. The table keeps its column. */
+    goBack: () => void (merges = false),
     post: (row: Row) => view.insertRow(TABLE, row),
     patch: (id: string, patch: Row) => view.updateRow(TABLE, { id }, patch),
     remove: (id: string) => view.deleteRow(TABLE, { id }),
@@ -112,9 +115,9 @@ export function createNode(
       );
     },
     /** The stored row with the platform's columns, deleted or not. */
-    stored: (id: string) => stored.get(id) as Row | undefined,
+    stored: (id: string) => select("WHERE id = ?").get(id) as Row | undefined,
     /** Every stored row, deleted ones included. */
-    all: () => all.all() as Row[],
+    all: () => select("ORDER BY id").all() as Row[],
   };
 }
 export type Node = ReturnType<typeof createNode>;
