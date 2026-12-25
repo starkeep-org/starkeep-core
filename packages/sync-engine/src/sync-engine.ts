@@ -250,11 +250,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /** Authors this node has stopped pushing, because re-shipping is not working. */
   const refusedAuthors = new Set<string>();
   /**
-   * Whether the uploader knows the armed repair floors. Not persisted: a new
-   * process tells it again, so a stop after `verify()` stored a floor, or a
-   * floor that an older version left behind, loses no file.
+   * Whether the uploader still has what an earlier process told it, so that a
+   * stored `offered` holds. An upload queue in memory starts empty.
    */
-  let repairFilesOffered = false;
+  let queueRemembers = options.uploadQueue !== undefined;
 
   async function loadOwnWatermarks(): Promise<Watermarks> {
     if (!syncState) return {};
@@ -276,13 +275,36 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return syncState.getInboundFloors();
   }
 
-  /** Have the uploader read the files above the armed repair floors again. */
+  /**
+   * Have the uploader read the files of each armed repair again, once for each
+   * repair.
+   *
+   * At the start of an exchange, because its answer can move the peer's bytes
+   * watermark past the lost rows while they are still missing there. Not at the
+   * check that armed the repair: the repair can also bring back a row that the
+   * peer loses after the check, and that row's file must be offered too.
+   *
+   * The uploader stores its marks first and the flag follows, so a stop in
+   * between only makes the next exchange ask again. A repair that an older
+   * version stored has no flag, and gets its files the same way.
+   */
   async function offerRepairFiles(): Promise<void> {
-    uploads.readAgain(applyRepairFloors({}, await loadRepairFloors()), await loadPeerWatermarks());
+    if (!syncState) return;
+    const floors = await loadRepairFloors();
+    const waiting = Object.entries(floors).filter(([, f]) => !f.offered || !queueRemembers);
+    if (waiting.length === 0) return;
+    uploads.readAgain(
+      applyRepairFloors({}, Object.fromEntries(waiting)),
+      await loadPeerWatermarks(),
+    );
     // The uploader sees the lowered watermark now. Seen after the first
     // exchange, the drop would make it read the same files a second time.
     uploads.afterExchange(null);
-    repairFilesOffered = true;
+    await syncState.setRepairFloors({
+      ...floors,
+      ...Object.fromEntries(waiting.map(([author, f]) => [author, { ...f, offered: true }])),
+    });
+    queueRemembers = true;
   }
 
   /**
@@ -752,6 +774,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   async function exchange(options?: ExchangeOptions): Promise<ExchangeResult> {
+    await offerRepairFiles();
     // A pull-only round ships nothing and scans nothing outbound. It exists
     // so a sync session can **pull before it pushes**: `peerWatermarks` is a
     // cache of what the peer last said about itself, and after a round whose
@@ -1446,8 +1469,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // because every local signal reports a clean round.
       //
       // The floor waits for no file. A file above the peer's bytes watermark
-      // stays owed without it. For a file below that watermark, `sync()` has
-      // the uploader read again from the floor before the first round, and the
+      // stays owed without it. For a file below that watermark, the round has
+      // the uploader read again from the floor before it starts, and the
       // uploader keeps its own durable mark of what to offer again
       // (`readAgain` and rule 1 in `uploader.ts`).
       // A wait would never end for an author whose rows carry no files: the
@@ -1720,13 +1743,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // for an already-aborted signal. On a handset that is a real request over a
       // real radio, issued for a caller that has already gone away.
       if (options?.signal?.aborted) return totals;
-
-      // Before the first exchange: an answer can move the peer's bytes
-      // watermark past the lost rows while they are still missing there. Not
-      // at the check that armed the floor: the repair also brings back a row
-      // that the peer loses after the check, and that row's file must be
-      // offered too.
-      if (!repairFilesOffered) await offerRepairFiles();
 
       // Each sync asks the peer afresh which files it lacks. The memory only
       // stops one sync from asking for the same missing file every round.
@@ -2010,7 +2026,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // the ordinary outbound scan already takes, so the next `sync()` does
           // the re-shipping through the path that is already tested — LWW makes
           // everything the peer still holds a no-op.
-          repairFilesOffered = false;
           await syncState.setRepairFloors(
             armRepairFloors(await loadRepairFloors(), repairFloorsFor(missing)),
           );
