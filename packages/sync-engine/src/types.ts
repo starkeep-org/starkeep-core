@@ -980,6 +980,22 @@ export interface SyncEngine {
   verify(): Promise<VerifyResult>;
 
   /**
+   * {@link verify} for a person who waits for the answer.
+   *
+   * A check judges only when no change is on its way, and a sync clears the way.
+   * So this makes up to five tries with a sync between two of them, and stops
+   * after a sync that does not finish, unless the peer refused a row. A row that
+   * the peer refuses in three syncs in a row is not on its way: the check judges,
+   * and counts the row in {@link VerifyResult.missingAtPeer}. When every sync finished and no try
+   * settled, somebody keeps writing: {@link VerifyResult.settled} is false and
+   * both pending numbers are zero.
+   *
+   * The options go to the syncs. Like {@link sync}, this needs the engine for
+   * itself.
+   */
+  checkNow(options?: SyncOptions): Promise<CheckNowResult>;
+
+  /**
    * Pull a blob this node previously declined, on request.
    *
    * The reversal half of eliding, and the reason eliding is safe at all. An
@@ -1074,6 +1090,15 @@ export interface VerifyResult {
    */
   readonly supported: boolean;
   /**
+   * True when no side owed the other a row before the counts or after them.
+   *
+   * The counts of the two sides then describe one state, and the check judged
+   * them. False means that a change was on its way: the check named no loss and
+   * armed no repair, and a later try may say more. Also false when
+   * {@link supported} is.
+   */
+  readonly settled: boolean;
+  /**
    * Rows held locally and by the peer, over this channel.
    *
    * The pair that answers "is my library backed up?" — which a coverage
@@ -1092,8 +1117,8 @@ export interface VerifyResult {
    * lacks the row, and in {@link missingLocally} for the bucket that the row
    * left.
    *
-   * Zero while an outbound backlog exists, because a row that is still to be
-   * sent is indistinguishable from a lost one — see {@link pendingUpload}.
+   * Zero unless the check {@link settled}, because a row that is on its way is
+   * indistinguishable from a lost one — see {@link pendingUpload}.
    */
   readonly missingAtPeer: number;
   /**
@@ -1105,13 +1130,14 @@ export interface VerifyResult {
    * itself missing rows, which is the case a person most wants to know about.
    * A non-zero value arms the inbound repair; the next sync pulls the gap.
    *
-   * Zero while an inbound backlog exists — see {@link pendingDownload}.
+   * Zero unless the check {@link settled} — see {@link pendingDownload}.
    */
   readonly missingLocally: number;
   /**
-   * The same two comparisons when the channel is **not** drained: rows the peer
+   * The same two comparisons when the check did **not** settle: rows the peer
    * is behind on ({@link pendingUpload}) or we are behind on
-   * ({@link pendingDownload}), with a backlog outstanding in that direction.
+   * ({@link pendingDownload}), each zero unless a row was owed in that
+   * direction.
    *
    * Counting these as losses is the mistake this pair exists to prevent. A phone
    * mid-first-sync or a laptop back from a week offline disagrees in every
@@ -1120,11 +1146,9 @@ export interface VerifyResult {
    * ordinary round was already going to deliver. "Still to download" and
    * "missing" are different sentences and this is where they part.
    *
-   * A direction is drained when nothing is owed in it: outbound by
-   * `hasOutboundBacklog()`, inbound by the responder's `hasMore` on the
-   * zero-limit exchange `verify()` already sends. Exactly one of
-   * {@link missingAtPeer}/{@link pendingUpload} can be non-zero, and
-   * likewise for the inbound pair.
+   * An edit on its way also counts here, and can count in both. So
+   * {@link SyncEngine.checkNow} drops the two numbers once its syncs have
+   * shown that no queue is left.
    */
   readonly pendingUpload: number;
   readonly pendingDownload: number;
@@ -1141,6 +1165,15 @@ export interface VerifyResult {
   readonly filesOwed: number;
   /** True when the count stopped at its cap, so {@link filesOwed} is a floor. */
   readonly filesOwedCapped: boolean;
+}
+
+export interface CheckNowResult extends VerifyResult {
+  /**
+   * The last sync that the check ran between two tries. Absent when the first
+   * try settled, or when that sync failed. The host treats it like any sync of its own, so that a repair
+   * that stayed behind gets another sync.
+   */
+  readonly lastSync?: SyncResult;
 }
 
 export interface ExchangeOptions {

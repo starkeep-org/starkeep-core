@@ -163,7 +163,8 @@ describe("a compensating swap across two app tables", () => {
     await engine.sync();
 
     // The peer loses one row of one table and gains one of another. Its total
-    // row count is unchanged, and so is the count in this author's bucket.
+    // row count is unchanged, and so is the count in this author's bucket. The
+    // gained row is still on its way here, so a check syncs before it judges.
     loseAppRow(cloud, "test_rows", lost[1]!);
     await seedAppRow(cloud, "_starkeep_sync_records");
 
@@ -172,7 +173,7 @@ describe("a compensating swap across two app tables", () => {
 
   it("is detected, rather than cancelling out", async () => {
     const { engine } = await swapped();
-    const result = await engine.verify();
+    const result = await engine.checkNow();
 
     expect(result.supported).toBe(true);
     // The unscoped total agrees; the scoped comparison does not.
@@ -181,13 +182,13 @@ describe("a compensating swap across two app tables", () => {
 
   it("arms a repair floor for the author whose row went missing", async () => {
     const { engine, syncState } = await swapped();
-    await engine.verify();
+    await engine.checkNow();
     expect(Object.keys(await syncState.getRepairFloors())).toEqual(["L"]);
   });
 
   it("re-ships the lost row on the next sync", async () => {
     const { cloud, engine } = await swapped();
-    await engine.verify();
+    await engine.checkNow();
     await engine.sync();
     // Four rows again in the table that lost one.
     const rows = [...cloud.appRows.keys()].filter((k) => k.includes("::test_rows::"));
