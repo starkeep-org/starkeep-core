@@ -246,6 +246,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const reshipWatch = new Map<string, { shipped: HLCTimestamp; strikes: number }>();
   /** Authors this node has stopped pushing, because re-shipping is not working. */
   const refusedAuthors = new Set<string>();
+  /**
+   * Whether the uploader knows the armed repair floors. Not persisted: a new
+   * process tells it again, so a stop after `verify()` stored a floor, or a
+   * floor that an older version left behind, loses no file.
+   */
+  let repairFilesOffered = false;
 
   async function loadOwnWatermarks(): Promise<Watermarks> {
     if (!syncState) return {};
@@ -265,6 +271,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   async function loadInboundFloors(): Promise<Watermarks> {
     if (!syncState) return {};
     return syncState.getInboundFloors();
+  }
+
+  /** Have the uploader read the files above the armed repair floors again. */
+  async function offerRepairFiles(): Promise<void> {
+    uploads.readAgain(await loadRepairFloors(), await loadPeerWatermarks());
+    // The uploader sees the lowered watermark now. Seen after the first
+    // exchange, the drop would make it read the same files a second time.
+    uploads.afterExchange(null);
+    repairFilesOffered = true;
   }
 
   /**
@@ -871,7 +886,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             hlc: rec.updatedAt,
             // Rows travel ahead of their files, so a row costs no byte
             // budget: its upload is the uploader's business, paced
-            // there. Charging rows for their files is what made a row wait
+            // there. Charging rows for their files would make a row wait
             // behind every earlier file from its author.
             bytes: 0,
           });
@@ -1207,10 +1222,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
               // loser holding the better row with nothing to say so. Moving our
               // clock re-ships the merged row.
               //
-              // Not the unconditional bump the design rules out: this fires
-              // only while the snapshot names a strict subset of what we hold,
-              // and the reply to it names the union, against which the same
-              // test is false on both sides. See `applyRecordMetadata`.
+              // Not an unconditional bump: this fires only while the snapshot
+              // names a strict subset of what we hold, and the reply to it
+              // names the union, against which the same test is false on both
+              // sides. See `applyRecordMetadata`.
               if (owedBack) await changeLiveRecord(localDatabaseAdapter, held, clock);
             }
           } catch (err) {
@@ -1427,12 +1442,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // upload — the hole is still a hole — and only `haltedAuthors` says so,
       // because every local signal reports a clean round.
       //
-      // The files half of a repair belongs to the uploader. A floor lowers the
-      // watermark the uploader reads, so the uploader forgets what it sent
-      // above the floor and offers those files again (rule 1 in `uploader.ts`).
-      // The floor waits, per author, only until the peer's bytes watermark has
-      // reached it, which the round saves and which needs nothing from the
-      // uploader.
+      // The floor waits for no file. A file above the peer's bytes watermark
+      // stays owed without it. For a file below that watermark, `sync()` has
+      // the uploader read again from the floor before the first round, and the
+      // uploader keeps its own durable mark of what to offer again
+      // (`readAgain` and rule 1 in `uploader.ts`).
+      // A wait would never end for an author whose rows carry no files: the
+      // peer reports no bytes watermark for one, so the same rows would ship
+      // again in every sync.
       //
       // A floor that survives the round **advances to what this round
       // actually shipped**, because a fixed mark cannot repair a hole bigger
@@ -1461,17 +1478,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             next[nodeId] = floor;
             continue;
           }
-          const peerBytes = peerByteWatermarks?.[nodeId];
-          const filesDone = peerBytes !== undefined && compareHLC(peerBytes, floor) >= 0;
+          // Drained: the peer kept every row of the range.
+          if (!outboundHasMore) continue;
           const shipped = shippedHighWater[nodeId];
-          // Drained, and the peer holds the files up to the floor: done.
-          if (!outboundHasMore && filesDone) continue;
-          // No further than the files half allows: a floor past a file the
-          // peer lacks would stop the uploader offering it.
-          next[nodeId] =
-            outboundHasMore && filesDone && shipped !== undefined && compareHLC(shipped, floor) > 0
-              ? shipped
-              : floor;
+          next[nodeId] = shipped !== undefined && compareHLC(shipped, floor) > 0 ? shipped : floor;
         }
         if (!sameWatermarks(floors, next)) {
           progressed = true;
@@ -1701,6 +1711,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // real radio, issued for a caller that has already gone away.
       if (options?.signal?.aborted) return totals;
 
+      // Before the first exchange: an answer can move the peer's bytes
+      // watermark past the lost rows while they are still missing there. Not
+      // at the check that armed the floor: the repair also brings back a row
+      // that the peer loses after the check, and that row's file must be
+      // offered too.
+      if (!repairFilesOffered) await offerRepairFiles();
+
       // Each sync asks the peer afresh which files it lacks. The memory only
       // stops one sync from asking for the same missing file every round.
       peerLacks.clear();
@@ -1880,12 +1897,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // one-item sync round.
       const response = await transport.exchange({
         // The **floored** map, not the raw one. An outstanding inbound repair
-        // *is* an inbound backlog, and advertising as if it were not made
+        // *is* an inbound backlog. Advertising as if it were not makes
         // `hasMore` describe a node with no repair running: `inboundDrained`
-        // read true, `missingLocally` was reported as loss rather than as work
-        // in progress, and the floor was re-armed on every press — resetting a
-        // cursor that had been climbing. Two presses during a long repair meant
-        // the repair never finished.
+        // reads true, `missingLocally` is reported as loss rather than as work
+        // in progress, and every check during a long repair arms the floor
+        // again.
         watermarks: applyRepairFloors(await loadOwnWatermarks(), await loadInboundFloors()),
         limit: 0,
         requestDigest: true,
@@ -1984,12 +2000,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // the ordinary outbound scan already takes, so the next `sync()` does
           // the re-shipping through the path that is already tested — LWW makes
           // everything the peer still holds a no-op.
+          repairFilesOffered = false;
           await syncState.setRepairFloors(
             applyRepairFloors(await loadRepairFloors(), repairFloorsFor(missing)),
           );
-          // The floor lowers the watermark the uploader reads, and the uploader
-          // has to see it before a sync retires it.
-          uploads.afterExchange(null);
         }
         if (missingHere.length > 0 && inboundDrained) {
           // The symmetric repair, and it works the same way from the other end:

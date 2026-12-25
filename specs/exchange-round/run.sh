@@ -6,7 +6,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 jar=${TLA2TOOLS:-$here/tla2tools.jar}
 cfg=$1
 module=ExchangeRound
-case "$(basename "$cfg")" in bytes-*) module=BytesWatermark;; esac
+case "$(basename "$cfg")" in
+  bytes-*) module=BytesWatermark;;
+  repair-*) module=OutboundRepair;;
+esac
 mode=${2:-check}
 seconds=${3:-600}
 meta=$(mktemp -d)

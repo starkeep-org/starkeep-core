@@ -19,6 +19,7 @@ import {
 import { MockDatabaseAdapter, MockObjectStorageAdapter } from "@starkeep/storage-adapter";
 import {
   createUploader,
+  DISCOVERY_PAGE_ROWS,
   type UploadAnswer,
   type UploadBatchReport,
   type UploadItem,
@@ -158,6 +159,7 @@ async function setup(makeStore: () => UploadQueueStore, store = makeStore()) {
     queueWithoutSending,
     uploader: internals.uploader,
     afterExchange: internals.afterExchange,
+    readAgain: internals.readAgain,
     seed,
     setCloudBytes(marks: Watermarks | null) {
       cloudBytes = marks;
@@ -389,6 +391,146 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     await w.uploader.drain();
     expect(w.cloud.prepared.flat().sort()).toEqual([b.key, c.key].sort());
     expect(w.cloud.started).toEqual([b.key]);
+  });
+
+  it("reads files again from a repair floor, though the cloud's watermark never dropped", async () => {
+    const w = await setup(makeStore);
+    const older = await w.seed(2 * MB);
+    const lost = await w.seed(2 * MB);
+    const newer = await w.seed(2 * MB);
+    await w.uploader.drain();
+    w.cloud.holds.delete(lost.key);
+    w.cloud.started.length = 0;
+
+    w.readAgain({ [AUTHOR]: older.hlc }, { [AUTHOR]: newer.hlc });
+    w.setCloudBytes({ [AUTHOR]: newer.hlc });
+    w.afterExchange(w.clock.now());
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
+    expect(w.store.rescans()).toEqual({});
+  });
+
+  it("reads files again from a repair floor over several pages", async () => {
+    const w = await setup(makeStore);
+    const floor = await w.seed(100_000);
+    for (let i = 0; i < DISCOVERY_PAGE_ROWS; i += 1) await w.seed(100_000);
+    const lost = await w.seed(100_000);
+    await w.uploader.drain();
+    w.cloud.holds.delete(lost.key);
+    w.cloud.started.length = 0;
+
+    // The cloud's watermark is above the lost file from the first page on.
+    w.setCloudBytes({ [AUTHOR]: lost.hlc });
+    w.readAgain({ [AUTHOR]: floor.hlc }, { [AUTHOR]: lost.hlc });
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
+  });
+
+  it("asks only for the files above a repair floor when it never read the author's files", async () => {
+    // Another device sent these files, so discovery started above them.
+    const w = await setup(makeStore);
+    const files: Array<{ key: string; hlc: HLCTimestamp }> = [];
+    for (let i = 0; i < 6; i += 1) files.push(await w.seed(2 * MB));
+    for (const file of files) w.cloud.holds.add(file.key);
+    const newest = files[5]!.hlc;
+    w.setCloudBytes({ [AUTHOR]: newest });
+    w.afterExchange(w.clock.now());
+    await w.uploader.drain();
+    expect(w.cloud.prepared).toEqual([]);
+    expect(w.store.cursors()).toEqual({});
+
+    w.cloud.holds.delete(files[4]!.key);
+    w.readAgain({ [AUTHOR]: files[3]!.hlc }, { [AUTHOR]: newest });
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([files[4]!.key]);
+    expect(w.cloud.prepared.flat().sort()).toEqual([files[4]!.key, files[5]!.key].sort());
+  });
+
+  it("asks for the files below a repair floor that the cloud's watermark never reached", async () => {
+    const w = await setup(makeStore);
+    const held = await w.seed(2 * MB);
+    w.cloud.holds.add(held.key);
+    w.setCloudBytes({ [AUTHOR]: held.hlc });
+    w.afterExchange(w.clock.now());
+    await w.uploader.drain();
+    const owed = await w.seed(2 * MB);
+    const floor = await w.seed(2 * MB);
+    const lost = await w.seed(2 * MB);
+
+    w.readAgain({ [AUTHOR]: floor.hlc }, { [AUTHOR]: lost.hlc });
+    await w.uploader.drain();
+    expect(w.cloud.started.sort()).toEqual([owed.key, floor.key, lost.key].sort());
+    expect(w.cloud.prepared.flat()).not.toContain(held.key);
+  });
+
+  it("keeps the start of a re-read when a later repair floor is higher", async () => {
+    const w = await setup(makeStore);
+    const lost = await w.seed(2 * MB);
+    const later = await w.seed(2 * MB);
+    w.cloud.holds.add(later.key);
+    // The first floor arrives before discovery ran and before the cloud named
+    // a watermark. The watermark then passes the lost file.
+    w.readAgain({ [AUTHOR]: { ...lost.hlc, wallTime: 0 } }, { [AUTHOR]: later.hlc });
+    w.setCloudBytes({ [AUTHOR]: later.hlc });
+    w.afterExchange(w.clock.now());
+    await settle();
+
+    w.readAgain({ [AUTHOR]: lost.hlc }, { [AUTHOR]: later.hlc });
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
+  });
+
+  it("keeps a repair floor that arrives while discovery reads a page", async () => {
+    const w = await setup(makeStore);
+    const older = await w.seed(2 * MB);
+    const lost = await w.seed(2 * MB);
+    await w.uploader.drain();
+    w.cloud.holds.delete(lost.key);
+    w.cloud.started.length = 0;
+
+    // The page holds one new file. The floor arrives while the page asks
+    // whether this node has it.
+    const newer = await w.seed(2 * MB);
+    const has = w.local.has.bind(w.local);
+    let told = false;
+    w.local.has = async (key: string) => {
+      if (key === newer.key && !told) {
+        told = true;
+        w.readAgain({ [AUTHOR]: older.hlc }, { [AUTHOR]: newer.hlc });
+        w.setCloudBytes({ [AUTHOR]: newer.hlc });
+      }
+      return has(key);
+    };
+    await w.uploader.drain();
+    expect(told).toBe(true);
+    expect(w.cloud.started.sort()).toEqual([lost.key, newer.key].sort());
+  });
+
+  it("keeps a repair floor that arrives while discovery reads an empty page", async () => {
+    const w = await setup(makeStore);
+    const older = await w.seed(2 * MB);
+    const lost = await w.seed(2 * MB);
+    await w.uploader.drain();
+    w.cloud.holds.delete(lost.key);
+    w.cloud.started.length = 0;
+
+    // The first floor has no file above it, so the page is empty. A lower floor
+    // arrives before the page's answer.
+    w.readAgain({ [AUTHOR]: lost.hlc }, { [AUTHOR]: lost.hlc });
+    const querySince = w.db.querySince.bind(w.db);
+    let told = false;
+    w.db.querySince = async (...args: Parameters<typeof querySince>) => {
+      const page = await querySince(...args);
+      if (!told) {
+        told = true;
+        expect(page.rows).toEqual([]);
+        w.readAgain({ [AUTHOR]: older.hlc }, { [AUTHOR]: lost.hlc });
+        w.setCloudBytes({ [AUTHOR]: lost.hlc });
+      }
+      return page;
+    };
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
   });
 
   it("sends again a file the cloud's walk stopped at after it was sent (rule 2)", async () => {
