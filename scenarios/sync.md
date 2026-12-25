@@ -969,6 +969,18 @@ Scenario: [SYNC-576] An app keeps a field edited offline in a browser and anothe
 
 ```gherkin
 @cloud
+Scenario: [SYNC-582] A member's change after a page reload reaches the member's other devices when one computer's clock runs a day ahead
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "two browser nodes of one member > sends a change made after a reload when another computer's clock runs a day ahead (SYNC-582)"
+  # Coverage: partial. No test runs a computer beside the browser; the integration test runs two browser nodes in Node against the testkit's fake cloud, and a second node on the same copy stands in for the reloaded page.
+  Given a member uses an offline-ready app in a browser and on a computer whose clock runs a day ahead
+  And the browser and the computer changed different fields of one row, and both synced
+  When the member reloads the page in the browser, and adds a row and changes the first one again
+  Then the app shows both changes in the browser, and on the computer after both sync
+```
+
+```gherkin
+@cloud
 Scenario Outline: [SYNC-068] A member sees a change from another device in an open offline-ready app within about a minute without change notices, without a reload
   # Intent: confirmed
   # Test: packages/app-client/__tests__/browser/offline.test.ts › "the common-record routes from the copy > shows a record another device added within a round, with no call from the app (SYNC-068)"
