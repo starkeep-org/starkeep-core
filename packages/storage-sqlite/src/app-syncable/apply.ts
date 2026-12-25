@@ -137,7 +137,12 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
   ): Record<string, unknown> | undefined {
     if (!table.fieldHlcs) return undefined;
     const source = entry.op === "insert" ? (entry.row ?? {}) : (entry.where ?? {});
-    const key = keyedWhereFor(source, table.pkColumns);
+    // SQLite finds the row by the key `id` for the name `Id` too.
+    const byName = new Map(Object.entries(source).map(([k, v]) => [k.toLowerCase(), v]));
+    const named = Object.fromEntries(
+      table.pkColumns.map((column) => [column, byName.get(column.toLowerCase())]),
+    );
+    const key = keyedWhereFor(named, table.pkColumns);
     if (key === null) return undefined;
     return this.selectRows(buildRowProbe(qb, fullName, key, { fieldHlcs: true }))[0];
   }
