@@ -208,6 +208,15 @@ async function platformTableExists(db: Kysely<DdlDb>, name: string): Promise<boo
   return row !== undefined;
 }
 
+async function isRegistered(db: Kysely<DdlDb>, appId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom(CLOUD_TABLES.appRegistry)
+    .select("app_id")
+    .where("app_id", "=", appId)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 /**
  * Whether the database maps the app's IAM role to its PG role.
  *
@@ -689,6 +698,16 @@ export async function runAppInstallDdl(
       // needs the table, and it refuses without it.
       if (await platformTableExists(db, CLOUD_TABLES.retainedAppData)) {
         await db.deleteFrom(CLOUD_TABLES.retainedAppData).where("app_id", "=", appId).execute();
+      }
+
+      // An app that the registry does not hold is a first install or a
+      // reinstall, where only a new link may open a library. The uninstall ends
+      // the views, but a build from before them, after a step back, leaves them.
+      if (
+        (await platformTableExists(db, CLOUD_TABLES.libraryViews)) &&
+        !(await isRegistered(db, appId))
+      ) {
+        await db.deleteFrom(CLOUD_TABLES.libraryViews).where("app_id", "=", appId).execute();
       }
     } finally {
       await db.destroy().catch(() => {});
