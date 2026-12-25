@@ -308,7 +308,11 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
         }
         await this.getClient().query("COMMIT");
       } catch (error) {
-        await this.getClient().query("ROLLBACK");
+        // The caller and the retry need the first error, also when the
+        // connection is gone and the ROLLBACK fails as well.
+        await this.getClient()
+          .query("ROLLBACK")
+          .catch(() => {});
         throw error;
       }
     } finally {
