@@ -3114,6 +3114,7 @@ Scenario Outline: [ACCESS-594] An app developer's app receives nothing outside t
   Examples:
     | what                                                                     |
     | a document that the other member keeps                                   |
+    | a picture that Photos made of such a document                            |
     | a photo in the other member's trash, or its caption                      |
     | a crop of a photo                                                        |
     | the names of the people on a photo, also as a filter of the photo list   |

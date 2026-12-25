@@ -6562,7 +6562,9 @@ async function handleEvent(
         limit: ids.length,
       });
       const urls: Record<string, { url: string; mimeType?: string; sizeBytes?: number }> = {};
-      const shown = viewed ? await recordsOfView(result.records, db, viewed) : result.records;
+      const shown = viewed
+        ? await recordsOfView(result.records, db, viewed, (type) => canRead(grants, type))
+        : result.records;
       const readable = shown.filter((r) => canRead(grants, r.type) && r.objectStorageKey);
       // Common-data bytes the cloud does not hold yet are omitted like any other
       // id it cannot answer, and named in `awaitingUpload` so a caller can

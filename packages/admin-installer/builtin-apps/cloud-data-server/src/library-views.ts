@@ -492,12 +492,14 @@ export function labelsOfView<Id>(
 /**
  * The records among `records` whose files a view shows: an original, a smaller
  * version of one, and a picture that the app derived from one. A crop, the movie
- * of a live photo and every file below one of these stay closed.
+ * of a live photo and every file below one of these stay closed. So does a
+ * picture of an original whose type is not `readable`, such as a document.
  */
 export async function recordsOfView(
   records: readonly DataRecord[],
   db: Pick<DatabaseAdapter, "query" | "getLabelsByRecordIds">,
   view: OpenView,
+  readable: (type: string) => boolean,
 ): Promise<DataRecord[]> {
   const children = records.filter((r) => r.parentId !== null);
   if (children.length === 0) return [...records];
@@ -510,7 +512,7 @@ export async function recordsOfView(
     where: [{ column: "parent_id", predicate: { op: "is", value: null } }],
     limit: parentIds.length,
   });
-  const ofOriginal = new Set<string>(originals.map((r) => r.id));
+  const ofOriginal = new Set<string>(originals.filter((r) => readable(r.type)).map((r) => r.id));
   const labels = await db.getLabelsByRecordIds(children.map((r) => r.id));
   const derived = derivedLabel(view.appId);
   return records.filter(
