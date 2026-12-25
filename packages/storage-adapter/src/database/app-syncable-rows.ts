@@ -24,9 +24,10 @@
  * would close a cycle. Everything below needs only the fields it names.
  */
 
-import { FIELD_HLCS_COLUMN, type HLCTimestamp } from "@starkeep/protocol-primitives";
+import { FIELD_HLCS_COLUMN, serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
 import type { CompiledQuery, Kysely } from "kysely";
-import { validFieldHlcs } from "./app-row-merge.js";
+import { appRowFields, recordFieldHlcs, validFieldHlcs } from "./app-row-merge.js";
+import type { AppColumnInfo } from "./app-query-types.js";
 
 /** The part of an app-syncable wire entry these helpers read. */
 export interface KeyedRowEntry {
@@ -153,6 +154,51 @@ export function rowToWireEntry(
   return { timestamp, appId, table, op: "delete", row, where, ...beside };
 }
 
+/**
+ * The entry without a value of `FIELD_HLCS_COLUMN` inside its row. The value
+ * travels beside the row, and a table may lack the column.
+ */
+export function withoutHiddenColumn<E extends KeyedRowEntry>(entry: E): E {
+  if (entry.row === undefined || !(FIELD_HLCS_COLUMN in entry.row)) return entry;
+  const { [FIELD_HLCS_COLUMN]: _hidden, ...row } = entry.row;
+  return { ...entry, row };
+}
+
+/**
+ * What a write stores in `FIELD_HLCS_COLUMN`, for a table that has the column.
+ *
+ * An arriving row brings its own value. An app's own write records its change
+ * time for the fields that it names, and needs `held`, the row that
+ * {@link buildRowProbe} read before the write. `deleted_at` changes with a
+ * delete and with an insert that starts or restores a row. An insert over a
+ * live row says nothing about a deletion that its app did not know.
+ */
+export function fieldHlcsToStore(
+  entry: KeyedRowEntry,
+  table: { readonly pkColumns: readonly string[]; readonly columns: readonly AppColumnInfo[] },
+  write: { readonly own: boolean; readonly held?: Record<string, unknown> | undefined },
+): string | null {
+  const updatedAt = (entry.row?.["updated_at"] as string) ?? serializeHLC(entry.timestamp);
+  const name = `${entry.appId}.${entry.table}`;
+  if (!write.own) return validFieldHlcs(entry.fieldHlcs, updatedAt, name);
+  const { held } = write;
+  const overLiveRow = entry.op === "insert" && held !== undefined && held["deleted_at"] === null;
+  const named =
+    entry.op === "delete"
+      ? ["deleted_at"]
+      : Object.keys(entry.row ?? {}).filter((field) => !(overLiveRow && field === "deleted_at"));
+  return recordFieldHlcs({
+    fields: appRowFields(table),
+    named,
+    held:
+      held === undefined
+        ? null
+        : { updatedAt: String(held["updated_at"] ?? ""), fieldHlcs: held[FIELD_HLCS_COLUMN] },
+    updatedAt,
+    table: name,
+  });
+}
+
 /** Why an app's own write changed nothing. Mirrors `AppSyncableSkipReason`. */
 export type RowSkipReason = "live" | "deleted" | "missing" | "stale" | "superseded";
 
@@ -188,18 +234,22 @@ export function probeKeyFor(
 }
 
 /**
- * The read that explains a write that changed nothing: the row's tombstone and
- * stamp, by its full key, tombstones included.
+ * The read of a row's tombstone and stamp, by its full key, tombstones
+ * included. It explains a write that changed nothing. For a table with the HLC
+ * of each field it also runs before an app's own write, with `fieldHlcs`.
  *
- * Run only after an app's own write reports zero changes, and on DSQL inside
- * the write's transaction, so the answer describes the state the write saw.
+ * On DSQL it runs inside the write's transaction, so the answer describes the
+ * state the write saw.
  */
 export function buildRowProbe(
   k: Kysely<Record<string, Record<string, unknown>>>,
   table: string,
   where: Record<string, unknown>,
+  options: { readonly fieldHlcs?: boolean } = {},
 ): CompiledQuery {
-  let query = k.selectFrom(table).select(["deleted_at", "updated_at"]);
+  let query = k
+    .selectFrom(table)
+    .select(["deleted_at", "updated_at", ...(options.fieldHlcs ? [FIELD_HLCS_COLUMN] : [])]);
   for (const [column, value] of Object.entries(where)) {
     query = query.where(column, "=", value);
   }

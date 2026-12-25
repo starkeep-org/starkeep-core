@@ -43,7 +43,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import type { AppColumnInfo, ParsedQueryResult, RowQuery } from "../database/app-query-types.js";
 import type { BuildOptions } from "../database/app-query.js";
-import type { KeyedRowEntry } from "../database/app-syncable-rows.js";
+import type { KeyedRowEntry, RowWriteConditions } from "../database/app-syncable-rows.js";
 
 export {
   appSyncableJoinConformance,
@@ -55,7 +55,8 @@ export {
 
 /** The applier surface these cases exercise. */
 export interface QueryConformanceApplier {
-  apply(entry: KeyedRowEntry): Promise<void> | void;
+  /** With conditions, even empty ones, the write is an app's own. */
+  apply(entry: KeyedRowEntry, conditions?: RowWriteConditions): Promise<unknown> | unknown;
   runQuery(
     appId: string,
     table: string,
@@ -538,6 +539,38 @@ export const appSyncableQueryConformance: readonly QueryConformanceCase[] = [
       // could be cut from it, and the alias is stripped before the row is
       // returned. A leaked `__ok0` here would reach an app.
       equal(Object.keys(result.rows[0] ?? {}), ["id"], "projected keys");
+    },
+  },
+
+  {
+    name: "a row edited field by field has the columns of any other row (APP-DATA-580)",
+    async run(h) {
+      await seedQueryRows(h);
+      const timestamp = { wallTime: Date.UTC(2027, 0, 1), counter: 0, nodeId: "editor" };
+      await h.applier.apply(
+        {
+          timestamp,
+          appId: h.appId,
+          table: h.table,
+          op: "update",
+          row: { name: "edited", updated_at: serializeHLC(timestamp) },
+          where: { id: "r1" },
+        },
+        {},
+      );
+      const { result } = await rows(h, {
+        order: [{ column: "id", direction: "asc", nulls: "last" }],
+      });
+      const [edited, ...others] = result.rows;
+      equal(edited?.["name"], "edited", "the edit");
+      for (const other of others) {
+        equal(Object.keys(edited!).sort(), Object.keys(other).sort(), "columns of the edited row");
+      }
+      equal(
+        others.some((row) => "_starkeep_field_hlcs" in row),
+        false,
+        "the platform's column",
+      );
     },
   },
 

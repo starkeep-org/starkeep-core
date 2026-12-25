@@ -1,9 +1,15 @@
 import type { HLCTimestamp } from "@starkeep/protocol-primitives";
-import { cloudAppTable, serializeHLC, deserializeHLC } from "@starkeep/protocol-primitives";
+import {
+  FIELD_HLCS_COLUMN,
+  cloudAppTable,
+  serializeHLC,
+  deserializeHLC,
+} from "@starkeep/protocol-primitives";
 import type {
   AppSyncableApplier,
   AppSyncableApplyOutcome,
   AppSyncableRowEntry,
+  AppSyncableTableInfo,
   AppSyncableWriteConditions,
   AppSyncableNamespaceStore,
   ScanCapableApplier,
@@ -25,12 +31,15 @@ import {
   buildScanSinceForNode,
   classifySkippedWrite,
   collectSince,
+  fieldHlcsToStore,
+  keyedWhereFor,
   planNodeScans,
   probeKeyFor,
   requireInsertKey,
   requireKeyedWhere,
   rowToWireEntry,
   toDigestBuckets,
+  withoutHiddenColumn,
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
 } from "@starkeep/storage-adapter";
@@ -47,6 +56,9 @@ import {
   type WrittenStamp,
 } from "../node-watermarks.js";
 import { fromPgRows, pgConvertersFor, withAggregateOutputs } from "../pg-timestamps.js";
+
+/** The value of the hidden column beside a write's own columns; empty for a table without it. */
+type RecordedHlcs = Readonly<Record<string, string | null>>;
 
 /** Selected by every counted write, so the count is the number of rows written. */
 const WRITTEN = sql<number>`1`.as("written");
@@ -103,9 +115,10 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
   // idempotent. DSQL reports the conflict at COMMIT, so the transaction is the
   // retry unit.
   async apply(
-    entry: AppSyncableRowEntry,
+    received: AppSyncableRowEntry,
     conditions?: AppSyncableWriteConditions,
   ): Promise<AppSyncableApplyOutcome> {
+    const entry = withoutHiddenColumn(received);
     const ns = this.namespace.get(entry.appId);
     if (!ns) {
       throw new Error(
@@ -132,13 +145,20 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
       try {
         await this.client.query("BEGIN");
         try {
+          // An app's own change reads its row in its own transaction. Another
+          // write to the row in between conflicts at COMMIT.
+          const own = conditions !== undefined;
+          const held = own ? await this.readHeld(schemaTable, tableInfo, entry) : undefined;
+          const recorded: RecordedHlcs = tableInfo.fieldHlcs
+            ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, held }) }
+            : {};
           let changes: number;
           if (entry.op === "insert") {
-            changes = await this.applyInsert(schemaTable, pkColumns, entry, conditions);
+            changes = await this.applyInsert(schemaTable, pkColumns, entry, conditions, recorded);
           } else if (entry.op === "update") {
-            changes = await this.applyUpdate(schemaTable, pkColumns, entry, conditions);
+            changes = await this.applyUpdate(schemaTable, pkColumns, entry, conditions, recorded);
           } else {
-            changes = await this.applyDelete(schemaTable, pkColumns, entry, conditions);
+            changes = await this.applyDelete(schemaTable, pkColumns, entry, conditions, recorded);
           }
           let outcome: AppSyncableApplyOutcome = { changes };
           if (changes === 0 && conditions !== undefined) {
@@ -162,13 +182,27 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     });
   }
 
+  /** The stored row before an app's own write to a table that records the HLC of each field. */
+  private async readHeld(
+    schemaTable: string,
+    table: AppSyncableTableInfo,
+    entry: AppSyncableRowEntry,
+  ): Promise<Record<string, unknown> | undefined> {
+    if (!table.fieldHlcs) return undefined;
+    const source = entry.op === "insert" ? (entry.row ?? {}) : (entry.where ?? {});
+    const key = keyedWhereFor(source, table.pkColumns);
+    if (key === null) return undefined;
+    return (await this.run(buildRowProbe(this.qb, schemaTable, key, { fieldHlcs: true }))).rows[0];
+  }
+
   private async applyInsert(
     schemaTable: string,
     pkColumns: string[],
     entry: AppSyncableRowEntry,
     conditions: AppSyncableWriteConditions | undefined,
+    recorded: RecordedHlcs,
   ): Promise<number> {
-    const row = withNodeId(entry.row ?? {}, entry);
+    const row = { ...withNodeId(entry.row ?? {}, entry), ...recorded };
     const cols = Object.keys(row);
     if (cols.length === 0) return 0;
 
@@ -221,6 +255,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     pkColumns: readonly string[],
     entry: AppSyncableRowEntry,
     conditions: AppSyncableWriteConditions | undefined,
+    recorded: RecordedHlcs,
   ): Promise<number> {
     // node_id rides along whenever updated_at changes (it's derived from it).
     const rawPatch = entry.row ?? {};
@@ -231,7 +266,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     if (patchCols.length === 0) return 0;
 
     const incomingUpdatedAt = patch["updated_at"] as string | undefined;
-    let query = this.qb.updateTable(schemaTable).set({ ...patch });
+    let query = this.qb.updateTable(schemaTable).set({ ...patch, ...recorded });
     for (const c of whereCols) {
       query = query.where(c, "=", where[c]);
     }
@@ -258,6 +293,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     pkColumns: readonly string[],
     entry: AppSyncableRowEntry,
     conditions: AppSyncableWriteConditions | undefined,
+    recorded: RecordedHlcs,
   ): Promise<number> {
     const where = requireKeyedWhere(entry, "delete", pkColumns);
     const whereCols = Object.keys(where);
@@ -277,7 +313,12 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
       pkColumns.length > 0 &&
       pkColumns.every((column) => entry.row?.[column] !== undefined);
     if (carriesFullRow) {
-      const row = withNodeId({ ...entry.row, updated_at: ts, deleted_at: ts }, entry);
+      // A merged deletion was made before its row's last change, and says so.
+      const deletedAt = entry.row["deleted_at"] ?? ts;
+      const row = {
+        ...withNodeId({ ...entry.row, updated_at: ts, deleted_at: deletedAt }, entry),
+        ...recorded,
+      };
       const updateCols = Object.keys(row).filter((c) => !pkColumns.includes(c));
       return this.count(
         this.qb
@@ -298,7 +339,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
 
     let query = this.qb
       .updateTable(schemaTable)
-      .set({ deleted_at: ts, updated_at: ts, node_id: nodeIdOf(ts, entry) });
+      .set({ deleted_at: ts, updated_at: ts, node_id: nodeIdOf(ts, entry), ...recorded });
     for (const c of whereCols) {
       query = query.where(c, "=", where[c]);
     }

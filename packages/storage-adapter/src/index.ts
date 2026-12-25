@@ -200,6 +200,7 @@ export {
 export {
   buildRowProbe,
   classifySkippedWrite,
+  fieldHlcsToStore,
   keyedWhereFor,
   probeKeyFor,
   requireInsertKey,
@@ -207,6 +208,7 @@ export {
   rowToWireEntry,
   type KeyedRowEntry,
   type RowSkipReason,
+  withoutHiddenColumn,
   type RowWriteConditions,
 } from "./database/app-syncable-rows.js";
 
