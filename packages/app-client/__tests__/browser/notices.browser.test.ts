@@ -222,6 +222,23 @@ describe("an offline copy with change notices", () => {
     await until(shows(c, recordId), 5_000);
   });
 
+  it("runs one more round after a round during which a notice arrived", async () => {
+    // Ten minutes between rounds on the timer, so only the notice asks.
+    const c = await caughtUp();
+    await post("hold-exchanges", { ms: 2_000 });
+    const since = Date.now();
+    try {
+      const slow = c.sync();
+      await until(async () => (await counts(since)).drive >= 1);
+      await post("notice", { channel: "starkeep-drive", kind: "rows" });
+      await slow;
+      expect((await counts(since)).drive).toBe(1);
+    } finally {
+      await post("hold-exchanges", { ms: 0 });
+    }
+    await until(async () => (await counts(since)).drive === 2, 5_000);
+  });
+
   it("sends a change made while a slow round runs within a round (SYNC-427)", async () => {
     const c = await caughtUp(500);
     await post("hold-exchanges", { ms: 4_000 });
