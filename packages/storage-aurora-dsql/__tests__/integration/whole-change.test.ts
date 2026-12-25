@@ -617,16 +617,19 @@ describe("a change with a value that the database always refuses", () => {
       ["p album=a", "p album=c", "p album=later", "p width=640"],
     ],
     [["b\u0000"], ["p album=later", "p width=640"]],
-  ])("stores the other labels of the step, and the later one: %j", async (albums, shows) => {
-    const w = await world();
-    const id = await addPhoto(w.laptop, "p");
-    await settle(w);
-    await addAlbums(w.laptop, id, albums);
-    await addAlbums(w.laptop, id, ["later"]);
-    await settle(w);
-    expect(await visible(await cloudStore(watch()))).toEqual(shows);
-    expect(await visible(w.phone.db)).toEqual(shows);
-  });
+  ])(
+    "[SYNC-677] stores the other labels of the step, and the later one: %j",
+    async (albums, shows) => {
+      const w = await world();
+      const id = await addPhoto(w.laptop, "p");
+      await settle(w);
+      await addAlbums(w.laptop, id, albums);
+      await addAlbums(w.laptop, id, ["later"]);
+      await settle(w);
+      expect(await visible(await cloudStore(watch()))).toEqual(shows);
+      expect(await visible(w.phone.db)).toEqual(shows);
+    },
+  );
 
   it("stores nothing of a photo that the database refuses itself, nor of a later change", async () => {
     const w = await world();
