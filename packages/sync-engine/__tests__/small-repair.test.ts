@@ -3,10 +3,21 @@
  *
  * The end of a repair is where a mistake loses a row for good: nothing but the
  * floor names a row below both watermarks. So most of these tests lose rows at
- * every place of a span and of a page.
+ * every place of a span and of a page, and stop the device at every write.
  */
 import { describe, expect, it } from "vitest";
-import { ROUND_LIMIT, settle, world, type World } from "./sync-test-harness/repair-world.js";
+import type { StarkeepId } from "@starkeep/protocol-primitives";
+import { createMemoryUploadQueueStore, type UploadQueueStore } from "../src/upload-queue-store.js";
+import type { SyncEngine, SyncStateStore } from "../src/types.js";
+import {
+  loseRecord,
+  ROUND_LIMIT,
+  settle,
+  world,
+  type World,
+} from "./sync-test-harness/repair-world.js";
+import { createMemorySyncStateStore } from "./sync-test-harness/memory-sync-state.js";
+import { uploadAfterRound, uploaderClockFor } from "./sync-test-harness/uploader-clock.js";
 
 const DAY = 86_400_000;
 /** About ten rows in each span of the check, which covers 3.1 days. */
@@ -101,4 +112,213 @@ describe("a repair brings back every lost row of the check", () => {
     expect(missing(direction)).toEqual([]);
     expect(await armed(direction)).toEqual({});
   });
+});
+
+/** Photos of this device in both places, an older one still uploading. */
+async function photos(count: number, page: number, stores: Parameters<typeof world>[1] = {}) {
+  const w = await world("drive", { ...SPACED, ...stores });
+  const ids: StarkeepId[] = [];
+  const keys: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const id = await w.record(undefined, true);
+    ids.push(id);
+    keys.push((await w.local.db.get(id))!.objectStorageKey);
+  }
+  let uploading = true;
+  w.failures.installRule({
+    matches: (key) => uploading && key === keys[0],
+    recov: "persistent",
+    label: "old",
+  });
+  await settle(w, w.start(page));
+  const asked: string[] = [];
+  const has = w.cloud.storage.has.bind(w.cloud.storage);
+  w.cloud.storage.has = async (key) => {
+    asked.push(key);
+    return has(key);
+  };
+  return {
+    w,
+    ids,
+    keys,
+    /** Every file that a device asked the cloud about. */
+    asked,
+    lose: async (index: number): Promise<void> => {
+      loseRecord(w.cloud, ids[index]!);
+      await w.cloud.storage.delete(keys[index]!);
+    },
+    olderLands: async (): Promise<void> => {
+      uploading = false;
+      await w.cloud.storage.put(keys[0]!, new Uint8Array(8));
+    },
+    filesMissing: async (): Promise<string[]> => {
+      const missing: string[] = [];
+      for (const key of keys) if (!(await has(key))) missing.push(key);
+      return missing;
+    },
+  };
+}
+
+describe("the files of a repair", () => {
+  it("come back when single rounds carry the repair", async () => {
+    const { w, lose, olderLands, filesMissing } = await photos(40, 7);
+    await lose(3);
+    await lose(30);
+    const engine = w.start(7);
+    await engine.verify();
+    await olderLands();
+    for (let i = 0; i < 12; i += 1) await engine.exchange();
+    await uploadAfterRound(engine, uploaderClockFor(w.local));
+    expect(await w.missingInCloud()).toEqual([]);
+    expect(await filesMissing()).toEqual([]);
+  });
+
+  it("are not asked about again by each new process, while the cloud answers 503 to rows", async () => {
+    const { w, asked, lose, olderLands, filesMissing } = await photos(60, 10);
+    await olderLands();
+    await settle(w, w.start());
+    await lose(5);
+    await w.start().verify();
+    asked.length = 0;
+    w.wire.fault = (exchange) => (exchange % 2 === 0 ? "refused" : "answer-lost");
+    for (let i = 0; i < 5; i += 1) {
+      const process = w.start();
+      await expect(process.sync()).rejects.toThrow("503");
+      await uploadAfterRound(process, uploaderClockFor(w.local));
+    }
+    // Once for each file, and once for each start about the first file that the
+    // cloud has not walked past.
+    expect(asked.length).toBeLessThanOrEqual(60 + 5);
+    w.wire.fault = () => "none";
+    const last = w.start();
+    await last.sync();
+    await uploadAfterRound(last, uploaderClockFor(w.local));
+    expect(await w.missingInCloud()).toEqual([]);
+    expect(await filesMissing()).toEqual([]);
+  });
+
+  it("come back when the upload queue lives in memory and the process stops", async () => {
+    const { w, lose, olderLands, filesMissing } = await photos(40, 7);
+    await lose(3);
+    const inMemory = () => w.start(7, { uploadQueue: undefined });
+    const first = inMemory();
+    await first.verify();
+    await olderLands();
+    const signal = { aborted: false };
+    await first.sync({ signal, onRound: () => void (signal.aborted = true) });
+    const second = inMemory();
+    await second.sync();
+    await uploadAfterRound(second, uploaderClockFor(w.local));
+    expect(await w.missingInCloud()).toEqual([]);
+    expect(await filesMissing()).toEqual([]);
+  });
+});
+
+/**
+ * Stores that end the process after the given number of writes. The write
+ * itself lands. From then on, the process stores nothing, and nothing that it
+ * waits for answers, so the test waits for `died` beside the process.
+ */
+function stopAfter(writes: number) {
+  let left = writes;
+  let stopped = false;
+  let die = (): void => {};
+  const died = new Promise<"died">((resolve) => (die = () => resolve("died")));
+  const guard = <T extends object>(store: T, isAsync: boolean): T =>
+    new Proxy(store, {
+      get(target, name) {
+        const method = Reflect.get(target, name) as (...args: unknown[]) => unknown;
+        const halt = (): unknown => {
+          return isAsync ? new Promise(() => {}) : undefined;
+        };
+        return (...args: unknown[]) => {
+          const writes = /^(set|enqueue|mark|drop|prune|requeue|remove|record)/.test(String(name));
+          if (stopped && (isAsync || writes)) return halt();
+          const result = method.apply(target, args);
+          if (writes) {
+            left -= 1;
+            if (left <= 0) {
+              stopped = true;
+              die();
+              return halt();
+            }
+          }
+          return result;
+        };
+      },
+    });
+  return { guard, died, stopped: () => stopped };
+}
+
+describe("a device that stops at any stored write of a repair", () => {
+  it.each([
+    { direction: "to the cloud" as const, single: false },
+    { direction: "to the cloud" as const, single: true },
+    { direction: "to the device" as const, single: false },
+    { direction: "to the device" as const, single: true },
+  ])(
+    "loses no row and no file, $direction, single rounds: $single",
+    { timeout: 60_000 },
+    async (shape) => {
+      const { direction, single } = shape;
+      let finished = false;
+      let write = 1;
+      for (; !finished; write += 1) {
+        const queue: UploadQueueStore = createMemoryUploadQueueStore();
+        const saved: SyncStateStore = createMemorySyncStateStore();
+        const p = await photos(30, 4, { uploadQueue: queue, syncState: saved });
+        const { w } = p;
+        for (const i of [3, 18]) {
+          if (direction === "to the cloud") await p.lose(i);
+          else {
+            loseRecord(w.local, p.ids[i]!);
+            await w.local.storage.delete(p.keys[i]!);
+          }
+        }
+        const { guard, died, stopped } = stopAfter(write);
+        const first = w.start(4, {
+          syncState: guard(saved, true),
+          uploadQueue: guard(queue, false),
+        });
+        const move = async (engine: SyncEngine): Promise<void> => {
+          if (single) for (let i = 0; i < 12; i += 1) await engine.exchange();
+          else await engine.sync({ maxRounds: ROUND_LIMIT });
+          await uploadAfterRound(engine, uploaderClockFor(w.local));
+        };
+        let checked = false;
+        const life = (async () => {
+          await first.verify();
+          checked = true;
+          await p.olderLands();
+          await move(first);
+          await move(first);
+        })();
+        await Promise.race([died, life]);
+        life.catch(() => {});
+        const checkedInTime = checked;
+        finished = !stopped();
+        await p.olderLands();
+
+        const second = w.start(4);
+        // A check that did not finish is due again. A finished one is not asked
+        // twice, so an end that came too early shows.
+        if (!checkedInTime) await second.verify();
+        await move(second);
+        await move(second);
+        const here = new Set((await w.local.db.query({})).records.map((r) => r.id));
+        expect(
+          p.ids.filter((id) => !here.has(id)),
+          `rows here, write ${write}`,
+        ).toEqual([]);
+        expect(await w.missingInCloud(), `rows in the cloud, write ${write}`).toEqual([]);
+        expect(await p.filesMissing(), `files in the cloud, write ${write}`).toEqual([]);
+        for (const key of p.keys) {
+          expect(await w.local.storage.has(key), `files here, write ${write}`).toBe(true);
+        }
+        expect(await saved.getRepairFloors(), `write ${write}`).toEqual({});
+        expect(await saved.getInboundFloors(), `write ${write}`).toEqual({});
+      }
+      expect(write, "writes of the repair").toBeGreaterThan(20);
+    },
+  );
 });
