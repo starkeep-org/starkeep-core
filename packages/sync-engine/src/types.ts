@@ -746,7 +746,8 @@ export interface SyncStateStore {
    *
    * Cleared per author once a **pushing** round has drained the outbound side,
    * or passed the end that the repair names, and the peer has not halted that
-   * author's shipment part-way. The files of
+   * author's shipment part-way. Also cleared when the peer refuses the repair
+   * as such. The files of
    * the range are the uploader's work and hold no floor. Not on the peer's
    * coverage watermark, which sits *above* the floor by construction and so
    * reads "already covered" from the first round.

@@ -7,6 +7,7 @@ import {
   type HLCTimestamp,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
+import { SyncRefusedError } from "../../src/errors.js";
 import { createSyncEngine } from "../../src/sync-engine.js";
 import { createInProcessSyncTransport } from "../../src/transports/in-process-transport.js";
 import {
@@ -62,6 +63,8 @@ export async function world(
     /** How many rows the cloud's answers held. */
     received: 0,
     fault: (_exchange: number): Fault => "none",
+    /** Whether the cloud's rules refuse a push. */
+    refuses: (_push: SyncExchangeRequest): boolean => false,
   };
   const inner = createInProcessSyncTransport({
     databaseAdapter: cloud.db,
@@ -77,6 +80,9 @@ export async function world(
       wire.exchanges += 1;
       const fault = wire.fault(wire.exchanges);
       if (fault === "refused") throw new Error("/sync/exchange failed: 503");
+      if (wire.refuses(request)) {
+        throw new SyncRefusedError("/sync/exchange failed: 403 Forbidden");
+      }
       for (const r of request.records ?? []) wire.sent.push(`${r.id}@${serializeHLC(r.updatedAt)}`);
       for (const l of request.labels ?? []) {
         wire.sent.push(`${l.recordId}/${l.key}@${serializeHLC(l.updatedAt)}`);

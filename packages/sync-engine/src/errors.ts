@@ -13,6 +13,18 @@ export class SyncError extends StarkeepError {
 }
 
 /**
+ * The cloud refused a push whole with 403, because its rules forbid a row in
+ * it: a type that the app may not write, or another app's label. The same push
+ * fails again until the cloud's rules or the push change.
+ */
+export class SyncRefusedError extends SyncError {
+  constructor(message: string) {
+    super(message);
+    this.name = "SyncRefusedError";
+  }
+}
+
+/**
  * The header that carries this device's sync version, or none at version 1.
  * A missing header counts as version 1 (F44), so the two say the same, and
  * leaving it out keeps a browser's requests inside the CORS headers that
