@@ -19,6 +19,8 @@ const cloud = vi.hoisted(() => ({
   listed: [] as string[] | Error,
   /** How many views and links name the member, or why the read fails. */
   views: 0 as number | Error,
+  /** The region of each AWS client that the script made. */
+  regions: [] as string[],
   statements: [] as string[],
   deleted: [] as string[],
 }));
@@ -27,6 +29,9 @@ vi.mock("@starkeep/app-client/load-env", () => ({}));
 vi.mock("@aws-sdk/client-cognito-identity-provider", async (original) => {
   const real = await original<typeof import("@aws-sdk/client-cognito-identity-provider")>();
   class CognitoIdentityProviderClient {
+    constructor({ region }: { region: string }) {
+      cloud.regions.push(region);
+    }
     async send(command: unknown) {
       return command instanceof real.ListUsersCommand
         ? { Users: [{ Username: "member", Attributes: [] }] }
@@ -38,6 +43,9 @@ vi.mock("@aws-sdk/client-cognito-identity-provider", async (original) => {
 vi.mock("@aws-sdk/client-s3", async (original) => {
   const real = await original<typeof import("@aws-sdk/client-s3")>();
   class S3Client {
+    constructor({ region }: { region: string }) {
+      cloud.regions.push(region);
+    }
     async send(command: { input: { Prefix?: string; Delete?: { Objects: { Key: string }[] } } }) {
       if (command instanceof real.DeleteObjectsCommand) {
         cloud.deleted.push(...command.input.Delete!.Objects!.map((o) => o.Key!));
@@ -51,6 +59,9 @@ vi.mock("@aws-sdk/client-s3", async (original) => {
 });
 vi.mock("@aws-sdk/dsql-signer", () => ({
   DsqlSigner: class {
+    constructor({ region }: { region: string }) {
+      cloud.regions.push(region);
+    }
     getDbConnectAdminAuthToken = async () => "token";
   },
 }));
@@ -105,6 +116,7 @@ beforeEach(() => {
   cloud.groups = [];
   cloud.listed = [];
   cloud.views = 0;
+  cloud.regions = [];
   cloud.statements = [];
 });
 
@@ -112,7 +124,7 @@ beforeEach(() => {
 async function run(...flags: string[]): Promise<{ out: string; status: number }> {
   writeFileSync(
     join(dir, "config.json"),
-    JSON.stringify({ auroraEndpoint: "db", s3Bucket: "files", userPoolId: "pool" }),
+    JSON.stringify({ auroraEndpoint: "db", s3Bucket: "files", userPoolId: "us-west-2_pool" }),
   );
   vi.stubEnv("STARKEEP_DIR", dir);
   const argv = process.argv;
@@ -233,4 +245,10 @@ it("deletes on a cloud from before the views, and nothing when they cannot be re
   vi.resetModules();
   expect((await run()).status).toBe(1);
   expect(cloud.deleted).toEqual([]);
+});
+
+it("works in the region of the deployment, which only the user pool's ID names", async () => {
+  Object.assign(cloud, { finished: UPGRADED, running: [], keys: [] });
+  expect((await run()).status).toBe(0);
+  expect(cloud.regions).toEqual(["us-west-2", "us-west-2", "us-west-2"]);
 });
