@@ -176,6 +176,17 @@ Scenario: [SYNC-676] An app's 7,000 labels of one call reach another computer th
   Then the app on the desktop reads all 7,000 labels
 ```
 
+```gherkin
+@local @cloud @mobile
+Scenario: [SYNC-677] A member's phone gets the later labels although the cloud's database refuses one label of an earlier step
+  # Intent: unclear
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change with a value that the database always refuses > [SYNC-677] stores the other labels of the step, and the later one: %j"
+  Given an app on a member's laptop adds the labels "a" and "c" and a label with a zero character to a photo in one step
+  And the app adds the label "later" to the photo in the next step
+  When the laptop syncs, and then the member's phone syncs
+  Then the app on the phone shows the labels "a", "c" and "later" on the photo
+```
+
 ### How soon changes arrive
 
 ```gherkin
