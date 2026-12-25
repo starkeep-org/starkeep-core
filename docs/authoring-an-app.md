@@ -686,8 +686,8 @@ under its new name. When both surfaces change the same field, the later change
 wins.
 
 **A deletion wins over an edit that had not heard of it,** even when the edit is
-later. Only a `POST` of the row on a surface that has received the deletion
-brings the row back.
+later. Only a `POST` of the row brings the row back, on a surface that has
+received the deletion or on one that never held the row.
 
 The rule needs the same platform version everywhere. While the cloud or one of
 the user's devices runs a version from before the merge, the later write can
