@@ -1158,6 +1158,8 @@ Scenario: [SYNC-038] A local operator who updates a computer before the cloud se
 @local @cloud
 Scenario: [SYNC-574] A member's computer from before Starkeep recorded each field's change keeps syncing with an updated cloud
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/field-merge-versions.test.ts › "a computer from before the change times keeps syncing with an updated cloud (SYNC-574)"
+  # Coverage: partial. A stub that keeps only a row's columns plays the older computer; no test runs an older build.
   # Note: While the older computer takes part, the later change to a row can still replace the whole row.
   Given a member's desktop and cloud run a version that records when each field of an app's row changed
   And the member's laptop runs an older version
@@ -1170,6 +1172,8 @@ Scenario: [SYNC-574] A member's computer from before Starkeep recorded each fiel
 @local @cloud
 Scenario: [SYNC-575] A member's updated computer keeps syncing an app's rows with a cloud from before Starkeep recorded each field's change
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/field-merge-versions.test.ts › "two updated computers keep syncing through a cloud from before the change times (SYNC-575)"
+  # Coverage: partial. A stub that keeps only a row's columns plays the older cloud; no test runs an older build.
   # Note: Until the cloud's update, the later change to a row replaces the whole row.
   Given a member's two computers run a version that records when each field of an app's row changed
   And the cloud runs an older version
