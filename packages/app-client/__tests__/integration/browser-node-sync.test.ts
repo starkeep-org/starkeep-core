@@ -18,7 +18,7 @@ import { appSyncableTableName } from "@starkeep/storage-sqlite";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
 import { answerFromReplica } from "../../src/browser/handler.js";
-import { createBrowserNode, type BrowserNode } from "../../src/browser/node.js";
+import { changesSent, createBrowserNode, type BrowserNode } from "../../src/browser/node.js";
 
 const declaration = {
   tables: [
@@ -345,11 +345,15 @@ describe("a browser node's repair of the cloud", () => {
     lost = "s1";
     await n.appEngine!.verify();
     await write(n, { id: "s3", points: 3 });
-    // The new row goes out at once. The sync names the repair it left behind.
-    expect(await n.appEngine!.sync()).toMatchObject({
+    // The new row goes out at once. The sync names the repair it left behind,
+    // which leaves no change of this copy unsent.
+    const first = await n.appEngine!.sync();
+    expect(first).toMatchObject({
       complete: false,
       repairError: expect.stringContaining("403"),
     });
+    expect(changesSent(first)).toBe(true);
+    expect(changesSent({ ...first, repairError: undefined })).toBe(false);
     const inCloud = () => cloud.appRows("dice", "scores").map((row) => row["id"]);
     expect(inCloud().sort()).toEqual(["s2", "s3"]);
     expect(answers.refused).toBe(1);

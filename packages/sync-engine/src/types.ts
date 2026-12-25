@@ -1250,8 +1250,9 @@ export interface SyncResult {
    */
   peerCoverageDegraded?: string;
   /**
-   * Why the peer did not take a repair in this sync. Everything else went
-   * across, and the next sync tries the repair again, so a host that waits for
+   * Why the peer did not take a repair in this sync. Set only when the repair
+   * is all that is left: every new row is with the peer, so no host may call
+   * one unsent. The next sync tries the repair again, and a host that waits for
    * changes has to schedule one.
    */
   repairError?: string;

@@ -51,7 +51,7 @@ import {
   type PushTicketResponse,
 } from "@starkeep/protocol-primitives";
 import { markWiped, type SyncUpstream } from "./store.js";
-import { createBrowserNode, type BrowserNode } from "./node.js";
+import { changesSent, createBrowserNode, type BrowserNode } from "./node.js";
 import { readFact, writeFact } from "./sql.js";
 
 /** What the page sends the worker. */
@@ -325,7 +325,8 @@ async function syncOnce(): Promise<SyncOutcome> {
       const app = await node.appEngine!.sync();
       const drive = await node.driveEngine!.sync();
       // Writes made during the round stay counted.
-      if (app.complete && drive.complete) setPending(node, Math.max(0, pending(node) - before));
+      if (changesSent(app) && changesSent(drive))
+        setPending(node, Math.max(0, pending(node) - before));
       return app.complete && drive.complete ? "complete" : "partial";
     } catch (err) {
       return outcomeOf(err);

@@ -7,7 +7,12 @@
  * shows up in the cloud's exchange log at once.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { NOTICE_TIMING, SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
+import {
+  LOCAL_TABLES,
+  NOTICE_TIMING,
+  SYNC_PROTOCOL_VERSION,
+  type StarkeepId,
+} from "@starkeep/protocol-primitives";
 import { appSyncableTableName } from "@starkeep/storage-sqlite";
 import {
   startFakeCloud,
@@ -446,6 +451,43 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
       await sleep(2_500);
       expect(cloud.failures.refusedPushes).toBe(3);
       expect(inCloud()).not.toContain("lost");
+    } finally {
+      cloud.failures.refusedRows.clear();
+    }
+  }, 60_000);
+
+  it("syncs the channels after one whose repair the cloud refuses", async () => {
+    const inCloud = async (id: string) => (await cloud.adapter.get(id as StarkeepId)) !== null;
+    const { record: lost } = await createRecordWithBytes(only.app, { type: "image/jpeg" });
+    const { record: later } = await createRecordWithBytes(only.app, { type: "image/jpeg" });
+    await eventually(async () => expect(await inCloud(later.id)).toBe(true));
+    await eventually(async () => expect(await lastErrorOf(only.app, "starkeep-drive")).toBeNull());
+
+    cloud.db.exec(`DELETE FROM "${LOCAL_TABLES.records}" WHERE id = '${lost.id}'`);
+    cloud.failures.refusedRows.add(lost.id);
+    cloud.failures.refusedPushes = 0;
+    try {
+      expect((await only.app.fetch("/sync/verify", { method: "POST" })).status).toBe(200);
+      cloud.clearExchangeLog();
+      // Drive's channel goes first in "Sync now", and the app's channel follows.
+      expect(await syncNow(only.app)).toBe(false);
+      expect(cloud.failures.refusedPushes).toBe(1);
+      expect(await lastErrorOf(only.app, "starkeep-drive")).toMatch(/403/);
+      expect(await lastErrorOf(only.app, "testapp")).toBeNull();
+      const order = cloud.exchangeLog.map((e) => e.appId);
+      expect(order.lastIndexOf("testapp")).toBeGreaterThan(order.indexOf("starkeep-drive"));
+
+      // Drive's own new photo goes out beside the refused repair.
+      const { record: added } = await createRecordWithBytes(only.app, { type: "image/jpeg" });
+      await eventually(async () => expect(await inCloud(added.id)).toBe(true), {
+        timeoutMs: 5_000,
+      });
+      await eventually(
+        async () => expect(await lastErrorOf(only.app, "starkeep-drive")).toBeNull(),
+        { timeoutMs: 20_000 },
+      );
+      expect(cloud.failures.refusedPushes).toBe(3);
+      expect(await inCloud(lost.id)).toBe(false);
     } finally {
       cloud.failures.refusedRows.clear();
     }

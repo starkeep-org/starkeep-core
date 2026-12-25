@@ -44,6 +44,7 @@ import {
   createSqliteUploadQueueStore,
   createSyncEngine,
   type SyncEngine,
+  type SyncResult,
 } from "@starkeep/sync-engine";
 import type { ObjectStorageAdapter } from "@starkeep/storage-adapter";
 import { readFact, writeFact } from "./sql.js";
@@ -140,6 +141,14 @@ function replicaNodeId(raw: ReturnType<SqliteDatabaseAdapter["getRawDatabase"]>)
   const id = generateId();
   writeFact(raw, "node_id", id);
   return id;
+}
+
+/**
+ * Whether the cloud holds every change that this copy made before the sync. A
+ * repair that stays behind brings back older rows, so it leaves none unsent.
+ */
+export function changesSent(result: SyncResult): boolean {
+  return result.complete || result.repairError !== undefined;
 }
 
 export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserNode> {

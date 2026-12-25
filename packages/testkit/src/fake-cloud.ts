@@ -132,7 +132,7 @@ export interface FakeCloudFailures {
   exchangesOn: Set<string>;
   /** The marks of these apps' tables do not read. An exchange still answers 200. */
   unreadableTablesOf: Set<string>;
-  /** A push that holds an app row with one of these values fails with a 403. */
+  /** A push that holds a record or an app row with one of these values fails with a 403. */
   refusedRows: Set<string>;
   /** How many pushes `refusedRows` failed. */
   refusedPushes: number;
@@ -807,7 +807,10 @@ export async function startFakeCloud(): Promise<FakeCloud> {
           await new Promise((r) => setTimeout(r, latency.exchangeDelayMs));
         }
         const request = JSON.parse(rawBody.toString("utf8")) as SyncExchangeRequest;
-        const values = (request.appSyncableRows ?? []).flatMap((e) => Object.values(e.row ?? {}));
+        const values = [
+          ...(request.records ?? []).map((record) => record.id),
+          ...(request.appSyncableRows ?? []).flatMap((e) => Object.values(e.row ?? {})),
+        ];
         if (values.some((value) => failures.refusedRows.has(String(value)))) {
           failures.refusedPushes += 1;
           sendJson(res, 403, { error: "injected refusal" });

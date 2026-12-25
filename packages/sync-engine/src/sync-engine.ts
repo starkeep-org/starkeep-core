@@ -1954,7 +1954,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         totals.complete = false;
       }
       const [repairError] = setAside.values();
-      if (repairError !== undefined) {
+      if (totals.complete && repairError !== undefined) {
         totals.repairError = repairError;
         totals.complete = false;
       }
