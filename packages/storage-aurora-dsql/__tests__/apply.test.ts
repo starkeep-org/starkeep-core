@@ -6,6 +6,7 @@ import type {
   AppSyncableRowEntry,
 } from "@starkeep/sync-engine";
 import { DsqlAppSyncableApplier } from "../src/app-syncable/apply.js";
+import { DsqlAppSyncableNamespaceStore } from "../src/app-syncable/namespace.js";
 import type { DatabaseClient } from "../src/types.js";
 
 function occConflict(): Error {
@@ -176,6 +177,34 @@ describe("DsqlAppSyncableApplier statement shape", () => {
     expect(sqlFor(/insert into/)).toMatch(
       /"excluded"\."updated_at" > "app_data"\."notes__note"\."updated_at"/,
     );
+  });
+});
+
+/** DSQL answers a read with a conflict too, when an upgrade changed a table in between. */
+describe("an app's read after a table changed", () => {
+  it("runs again and answers", async () => {
+    client.conflictOnce(/^select/, 2);
+    const rows = await applier.runQuery("notes", "note", {
+      mode: "rows",
+      table: "note",
+      select: null,
+      joins: [],
+      where: [],
+      order: [{ column: "id", direction: "asc", nulls: "last" }],
+      limit: 1,
+      pageToken: null,
+      include: [],
+    });
+    expect(rows).toMatchObject({ mode: "rows", rows: [] });
+    expect(client.calls).toHaveLength(3);
+  });
+
+  it("reads the registry again", async () => {
+    client.conflictOnce(/app_syncable_namespaces/);
+    const store = new DsqlAppSyncableNamespaceStore(client);
+    await store.load();
+    expect(store.list()).toEqual([]);
+    expect(client.calls).toHaveLength(2);
   });
 });
 

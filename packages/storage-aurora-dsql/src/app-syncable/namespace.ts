@@ -2,6 +2,7 @@ import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import type { AppSyncableNamespace, AppSyncableNamespaceStore } from "@starkeep/sync-engine";
 import { parseAppSyncableTables } from "@starkeep/sync-engine";
 import type { DatabaseClient } from "../types.js";
+import { withOccRetry } from "../occ-retry.js";
 import { compiler as qb } from "../query-builder.js";
 
 /**
@@ -38,7 +39,9 @@ export class DsqlAppSyncableNamespaceStore implements AppSyncableNamespaceStore 
       .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
       .select(["app_id", "tables_json", "files_enabled"])
       .compile();
-    const result = await this.client.query(query.sql, [...query.parameters]);
+    const result = await withOccRetry("namespaces.load", () =>
+      this.client.query(query.sql, [...query.parameters]),
+    );
     this.cache = new Map();
     for (const row of result.rows) {
       const tables = parseAppSyncableTables(row["app_id"] as string, row["tables_json"] as string);

@@ -25,7 +25,7 @@ export {
   canWriteCategory,
 } from "@starkeep/protocol-primitives";
 import type { AccessGrants } from "@starkeep/protocol-primitives";
-import { postgresCompiler } from "@starkeep/storage-aurora-dsql";
+import { postgresCompiler, withOccRetry } from "@starkeep/storage-aurora-dsql";
 import type { RequestScope } from "./request-scope.js";
 
 /** The User-Data-Owner app id — granted all-access by id, not by grant rows. */
@@ -61,7 +61,9 @@ export async function loadAccessGrants(
     .select(["type_id", "access"])
     .where("app_id", "=", appId)
     .compile();
-  const result = await client.query(grantsQuery.sql, [...grantsQuery.parameters]);
+  const result = await withOccRetry("access-grants", () =>
+    client.query(grantsQuery.sql, [...grantsQuery.parameters]),
+  );
   const rows = (result.rows as Array<{ type_id: string; access: string }>).map((r) => ({
     typeId: r.type_id,
     access: r.access as GrantAccess,
@@ -98,6 +100,8 @@ export async function loadDeclaredLabelKeys(
     .select("key")
     .where("app_id", "=", appId)
     .compile();
-  const result = await client.query(query.sql, [...query.parameters]);
+  const result = await withOccRetry("label-keys", () =>
+    client.query(query.sql, [...query.parameters]),
+  );
   return new Set((result.rows as Array<{ key: string }>).map((r) => r.key));
 }
