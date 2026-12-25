@@ -35,8 +35,10 @@ import { describe, it, afterAll, afterEach } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   appSyncableApplierConformance,
+  appSyncableFieldHlcsConformance,
   appSyncableWriteConformance,
   type ConformanceHarness,
+  type FieldHlcsHarness,
   type WriteConformanceHarness,
 } from "@starkeep/storage-adapter/conformance";
 import type { AppSyncableNamespace, AppSyncableNamespaceStore } from "@starkeep/sync-engine";
@@ -165,6 +167,68 @@ async function makeHarness(): Promise<ConformanceHarness & WriteConformanceHarne
     peer: makeHarness,
   };
 }
+
+/** A table that records the HLC of each field, beside one that does not. */
+async function makeFieldHlcsHarness(): Promise<FieldHlcsHarness> {
+  const pg = await takeDatabase();
+  const [table, unmarkedTable] = ["marked_rows", "unmarked_rows"];
+  const columns = `user_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT, body TEXT,
+    updated_at TEXT NOT NULL, node_id TEXT NOT NULL, deleted_at TEXT, PRIMARY KEY (user_id, id)`;
+  await pg.exec(`
+    CREATE SCHEMA app_data;
+    CREATE TABLE ${APP_TABLES}${table} (${columns}, _starkeep_field_hlcs TEXT);
+    CREATE TABLE ${APP_TABLES}${unmarkedTable} (${columns});
+  `);
+  await createAppNodeWatermarks(pg, APP_TABLES);
+  const info = {
+    pkColumns: ["id"],
+    columns: (["id", "title", "body"] as const).map((name) => ({
+      name,
+      type: "text" as const,
+      notNull: name === "id",
+      primaryKey: name === "id",
+    })),
+  };
+  const ns: AppSyncableNamespace = {
+    appId: APP,
+    tables: [
+      { ...info, name: table, fieldHlcs: true },
+      { ...info, name: unmarkedTable },
+    ],
+    filesEnabled: false,
+    tableNames: [table, unmarkedTable],
+  };
+  const namespaces = { get: () => ns, list: () => [ns] };
+  return {
+    applier: new DsqlAppSyncableApplier(clientFor(pg), namespaces, "user-a") as never,
+    appId: APP,
+    table,
+    unmarkedTable,
+    async storedRow(name, id) {
+      const { rows } = await pg.query(`SELECT * FROM ${APP_TABLES}${name} WHERE id = $1`, [id]);
+      return rows[0] as Record<string, unknown> | undefined;
+    },
+    async changeAsOlderCode(id, title, updatedAt) {
+      await pg.query(`UPDATE ${APP_TABLES}${table} SET title = $1, updated_at = $2 WHERE id = $3`, [
+        title,
+        updatedAt,
+        id,
+      ]);
+    },
+  };
+}
+
+describe("the HLC of each field — the DSQL applier, executed", () => {
+  for (const testCase of appSyncableFieldHlcsConformance) {
+    it(
+      testCase.name,
+      async () => {
+        await testCase.run(await makeFieldHlcsHarness());
+      },
+      60_000,
+    );
+  }
+});
 
 describe("app-syncable applier conformance — the DSQL applier, executed", () => {
   for (const testCase of appSyncableApplierConformance) {

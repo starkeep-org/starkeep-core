@@ -83,7 +83,7 @@ async function makeHarness(): Promise<QueryConformanceHarness> {
   const metadataColumns = withOwner(METADATA_SHAPED_COLUMNS);
   await pg.exec(`
     CREATE SCHEMA app_data;
-    CREATE TABLE ${APP_TABLES}${TABLE} (${columns});
+    CREATE TABLE ${APP_TABLES}${TABLE} (${columns}, _starkeep_field_hlcs TEXT);
     CREATE INDEX idx_${TABLE}_node_watermark ON ${APP_TABLES}${TABLE} (user_id, node_id, updated_at);
     CREATE TABLE ${APP_TABLES}${METADATA_TABLE} (${metadataColumns});
     ${JOIN_TABLES.map((t) => `CREATE TABLE ${APP_TABLES}${t.name} (${withOwner(t.columns)});`).join("\n")}
@@ -93,7 +93,7 @@ async function makeHarness(): Promise<QueryConformanceHarness> {
   const ns: AppSyncableNamespace = {
     appId: APP,
     tables: [
-      { name: TABLE, pkColumns: ["id"], columns: QUERY_COLUMNS },
+      { name: TABLE, pkColumns: ["id"], columns: QUERY_COLUMNS, fieldHlcs: true },
       { name: METADATA_TABLE, pkColumns: ["record_id"], columns: METADATA_SHAPED_COLUMNS },
       ...JOIN_TABLES.map((t) => ({
         name: t.name,

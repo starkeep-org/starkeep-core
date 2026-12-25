@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { createHLCClock } from "@starkeep/protocol-primitives";
+import { createHLCClock, serializeHLC } from "@starkeep/protocol-primitives";
 import type {
   AppSyncableNamespace,
   AppSyncableNamespaceStore,
@@ -176,6 +176,56 @@ describe("DsqlAppSyncableApplier statement shape", () => {
     expect(sqlFor(/insert into/)).toMatch(
       /"excluded"\."updated_at" > "app_data"\."notes__note"\."updated_at"/,
     );
+  });
+});
+
+/**
+ * An exchange of 1,000 rows sends every statement of a row 1,000 times, within
+ * the 30 seconds that the function has. So the count per row is fixed here.
+ */
+describe("DsqlAppSyncableApplier statements per write", () => {
+  const marked: AppSyncableNamespace = {
+    ...ns,
+    tables: [
+      {
+        name: "note",
+        pkColumns: ["id"],
+        columns: [
+          { name: "id", type: "text", notNull: true, primaryKey: true },
+          { name: "body", type: "text", notNull: false, primaryKey: false },
+        ],
+        fieldHlcs: true,
+      },
+    ],
+  };
+  const kinds = () => client.calls.map((c) => c.text.split(" ")[0]);
+  const ownPatch = (): AppSyncableRowEntry => {
+    const timestamp = clock.now();
+    const updated_at = serializeHLC(timestamp);
+    const row = { body: "new", updated_at };
+    return { timestamp, appId: "notes", table: "note", op: "update", row, where: { id: "n1" } };
+  };
+
+  it("sends four statements for an arriving row, with the HLC of each field or without", async () => {
+    await applier.apply(insertEntry());
+    expect(kinds()).toEqual(["BEGIN", "insert", "insert", "COMMIT"]);
+    client.calls = [];
+    const store = { get: () => marked, list: () => [marked] };
+    await new DsqlAppSyncableApplier(client, store, "user-a").apply(insertEntry());
+    expect(kinds()).toEqual(["BEGIN", "insert", "insert", "COMMIT"]);
+  });
+
+  it("reads the row once more before an app's own write, only where it records the HLCs", async () => {
+    client.query = async (text: string) => {
+      client.calls.push({ text });
+      return { rows: text.startsWith("update") ? [{ written: 1 }] : [] };
+    };
+    await applier.apply(ownPatch(), {});
+    expect(kinds()).toEqual(["BEGIN", "update", "insert", "COMMIT"]);
+    client.calls = [];
+    const store = { get: () => marked, list: () => [marked] };
+    await new DsqlAppSyncableApplier(client, store, "user-a").apply(ownPatch(), {});
+    expect(kinds()).toEqual(["BEGIN", "select", "update", "insert", "COMMIT"]);
   });
 });
 

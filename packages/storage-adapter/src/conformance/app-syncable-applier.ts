@@ -1255,3 +1255,248 @@ export const appSyncableWriteConformance: readonly WriteConformanceCase[] = [
     },
   },
 ];
+
+// ---------------------------------------------------------------------------
+// The HLC of each field
+// ---------------------------------------------------------------------------
+
+/** One implementation, ready for the cases of the HLC of each field. The sync-engine mock keeps none. */
+export interface FieldHlcsHarness {
+  readonly applier: WriteConformanceApplier & Pick<ConformanceApplier, "scanSince">;
+  readonly appId: string;
+  /** A marked table: the key `id`, the fields `title` and `body`, and `FIELD_HLCS_COLUMN`. */
+  readonly table: string;
+  /** A table with the same fields and neither the column nor the mark. */
+  readonly unmarkedTable: string;
+  /** Every column of the stored row, deleted rows included. */
+  storedRow(table: string, id: string): Promise<Record<string, unknown> | undefined>;
+  /** Change a row of {@link table} as code from before the column does: the column stays as it is. */
+  changeAsOlderCode(id: string, title: string, updatedAt: string): Promise<void>;
+}
+
+export interface FieldHlcsCase {
+  readonly name: string;
+  run(harness: FieldHlcsHarness): Promise<void>;
+}
+
+const FIELDS = ["title", "body", "deleted_at"] as const;
+type FieldTimes = Record<(typeof FIELDS)[number], number | null>;
+
+function ownInsert(h: FieldHlcsHarness, at: number, row: Record<string, unknown>): KeyedRowEntry {
+  const ts = hlc(at);
+  return {
+    timestamp: ts,
+    appId: h.appId,
+    table: h.table,
+    op: "insert",
+    row: { id: "r1", ...row, updated_at: serialized(ts), deleted_at: null },
+  };
+}
+
+function ownUpdate(h: FieldHlcsHarness, at: number, patch: Record<string, unknown>): KeyedRowEntry {
+  const ts = hlc(at);
+  return {
+    timestamp: ts,
+    appId: h.appId,
+    table: h.table,
+    op: "update",
+    row: { ...patch, updated_at: serialized(ts) },
+    where: { id: "r1" },
+  };
+}
+
+function ownDelete(h: FieldHlcsHarness, at: number): KeyedRowEntry {
+  return {
+    timestamp: hlc(at),
+    appId: h.appId,
+    table: h.table,
+    op: "delete",
+    where: { id: "r1" },
+  };
+}
+
+/** A row as a peer sends it. */
+function arriving(
+  h: FieldHlcsHarness,
+  at: number,
+  fieldHlcs?: string,
+  row: Record<string, unknown> = {},
+): KeyedRowEntry {
+  const entry = ownInsert(h, at, { title: `title-${at}`, body: `body-${at}`, ...row });
+  return fieldHlcs === undefined ? entry : { ...entry, fieldHlcs };
+}
+
+function hlcsValue(at: number, rest: number, fields: Record<string, number> = {}): string {
+  return JSON.stringify({
+    at: serialized(hlc(at)),
+    rest: serialized(hlc(rest)),
+    fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, serialized(hlc(v))])),
+  });
+}
+
+/** Expect the row to be stored at `at`, and each field at its wall time; null for a field that no write named. */
+async function expectFieldTimes(
+  h: FieldHlcsHarness,
+  at: number,
+  expected: FieldTimes,
+  what: string,
+): Promise<void> {
+  const row = await h.storedRow(h.table, "r1");
+  expectEqual(row?.["updated_at"], serialized(hlc(at)), `${what}: updated_at`);
+  const value = row?.["_starkeep_field_hlcs"] as string | null;
+  const stored = value === null ? null : JSON.parse(value);
+  if (stored) expectEqual(stored.at, serialized(hlc(at)), `${what}: the change it belongs to`);
+  for (const field of FIELDS) {
+    const time = expected[field];
+    expectEqual(
+      stored === null ? serialized(hlc(at)) : (stored.fields[field] ?? stored.rest),
+      time === null ? "" : serialized(hlc(time)),
+      `${what}: the HLC of ${field}`,
+    );
+  }
+}
+
+const WHOLE = { title: "t", body: "b" };
+
+export const appSyncableFieldHlcsConformance: readonly FieldHlcsCase[] = [
+  {
+    name: "a new row whose write names every field stores no HLCs",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      const row = await h.storedRow(h.table, "r1");
+      expectEqual(row?.["_starkeep_field_hlcs"], null, "the stored value");
+    },
+  },
+  {
+    name: "a new row records that no write named a field yet",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, { title: "t" }), {});
+      await expectFieldTimes(h, 10, { title: 10, body: null, deleted_at: 10 }, "a partial insert");
+    },
+  },
+  {
+    name: "an insert over a live row records the named fields and not the deletion",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await h.applier.apply(ownInsert(h, 20, { title: "t2" }), {});
+      await expectFieldTimes(h, 20, { title: 20, body: 10, deleted_at: 10 }, "the second insert");
+      expectEqual((await h.storedRow(h.table, "r1"))?.["body"], "b", "the field it left out");
+    },
+  },
+  {
+    name: "an insert that brings a deleted row back records the named fields and the deletion",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await h.applier.apply(ownDelete(h, 20), {});
+      await h.applier.apply(ownInsert(h, 30, { title: "t2" }), {});
+      await expectFieldTimes(h, 30, { title: 30, body: 10, deleted_at: 30 }, "the restore");
+      expectEqual((await h.storedRow(h.table, "r1"))?.["deleted_at"], null, "the row is live");
+    },
+  },
+  {
+    name: "a patch records each named field, also one whose value stays the same",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await h.applier.apply(ownUpdate(h, 20, { title: "t" }), {});
+      await h.applier.apply(ownUpdate(h, 30, { body: "b2" }), {});
+      await expectFieldTimes(h, 30, { title: 20, body: 30, deleted_at: 10 }, "two patches");
+    },
+  },
+  {
+    name: "a delete records the deletion alone",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await h.applier.apply(ownDelete(h, 20), {});
+      await expectFieldTimes(h, 20, { title: 10, body: 10, deleted_at: 20 }, "the delete");
+    },
+  },
+  {
+    name: "a write that changes nothing leaves the HLCs alone",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await h.applier.apply(ownUpdate(h, 20, { title: "t2" }), {});
+      await h.applier.apply(ownUpdate(h, 15, { body: "late" }), {});
+      await h.applier.apply(ownUpdate(h, 30, { body: "stale" }), {
+        ifUpdatedAt: serialized(hlc(10)),
+      });
+      await h.applier.apply(ownInsert(h, 40, WHOLE), { ifAbsent: true });
+      await expectFieldTimes(h, 20, { title: 20, body: 10, deleted_at: 10 }, "three refusals");
+    },
+  },
+  {
+    name: "a write after older code changed the row counts every field at that change",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await h.applier.apply(ownUpdate(h, 20, { title: "t2" }), {});
+      await h.changeAsOlderCode("r1", "t3", serialized(hlc(30)));
+      await h.applier.apply(ownUpdate(h, 40, { body: "b2" }), {});
+      await expectFieldTimes(h, 40, { title: 30, body: 40, deleted_at: 30 }, "the next patch");
+    },
+  },
+  {
+    name: "an arriving row brings its HLCs, and the next peer gets them beside the row",
+    async run(h) {
+      const value = hlcsValue(20, 10, { title: 20 });
+      await h.applier.apply(arriving(h, 20, value));
+      await expectFieldTimes(h, 20, { title: 20, body: 10, deleted_at: 10 }, "the arriving row");
+      const { rows } = await h.applier.scanSince(h.appId, h.table, {}, 10);
+      expectEqual(rows.length, 1, "rows sent on");
+      expectEqual(rows[0]!.fieldHlcs, value, "the value beside the row");
+      expectEqual("_starkeep_field_hlcs" in rows[0]!.row!, false, "the value inside the row");
+    },
+  },
+  {
+    name: "an arriving row without HLCs, or with ones that do not fit it, counts as changed whole",
+    async run(h) {
+      const whole = (at: number) => ({ title: at, body: at, deleted_at: at });
+      await h.applier.apply(ownInsert(h, 5, { title: "t" }), {});
+      await h.applier.apply(arriving(h, 10));
+      await expectFieldTimes(h, 10, whole(10), "no value");
+      await h.applier.apply(arriving(h, 20, "{not json"));
+      await expectFieldTimes(h, 20, whole(20), "an invalid value");
+      await h.applier.apply(arriving(h, 30, hlcsValue(20, 10)));
+      await expectFieldTimes(h, 30, whole(30), "the value of another change");
+      await h.applier.apply(arriving(h, 40, hlcsValue(40, 10, { title: 50 })));
+      await expectFieldTimes(h, 40, whole(40), "a field above the row");
+    },
+  },
+  {
+    name: "a value inside an arriving row is dropped",
+    async run(h) {
+      const inside = { _starkeep_field_hlcs: hlcsValue(20, 10) };
+      await h.applier.apply(arriving(h, 20, undefined, inside));
+      await expectFieldTimes(h, 20, { title: 20, body: 20, deleted_at: 20 }, "the arriving row");
+      await h.applier.apply({ ...arriving(h, 30, undefined, inside), table: h.unmarkedTable });
+      const row = await h.storedRow(h.unmarkedTable, "r1");
+      expectEqual(row?.["title"], "title-30", "the row in the table without the column");
+    },
+  },
+  {
+    name: "a deletion that arrives keeps its own time and its HLCs",
+    async run(h) {
+      const deletedAt = serialized(hlc(20));
+      const live = arriving(h, 30, hlcsValue(30, 10, { title: 30, deleted_at: 20 }));
+      await h.applier.apply({
+        ...live,
+        op: "delete",
+        where: { id: "r1" },
+        row: { ...live.row, deleted_at: deletedAt },
+      });
+      expectEqual((await h.storedRow(h.table, "r1"))?.["deleted_at"], deletedAt, "deleted_at");
+      await expectFieldTimes(h, 30, { title: 30, body: 10, deleted_at: 20 }, "the deletion");
+    },
+  },
+  {
+    name: "a table without the mark takes every write and stores no HLCs",
+    async run(h) {
+      const there = (entry: KeyedRowEntry) => ({ ...entry, table: h.unmarkedTable });
+      await h.applier.apply(there(ownInsert(h, 10, { title: "t" })), {});
+      await h.applier.apply(there(ownUpdate(h, 20, { body: "b" })), {});
+      await h.applier.apply(there(arriving(h, 30, hlcsValue(30, 10))));
+      await h.applier.apply(there(ownDelete(h, 40)), {});
+      const row = await h.storedRow(h.unmarkedTable, "r1");
+      expectEqual(row?.["title"], "title-30", "the arriving title");
+      expectEqual(row?.["deleted_at"], serialized(hlc(40)), "the deletion");
+    },
+  },
+];

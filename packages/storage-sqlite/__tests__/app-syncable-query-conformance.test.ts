@@ -54,7 +54,7 @@ function makeHarness(): QueryConformanceHarness {
     const check = c.type === "boolean" ? ` CHECK (${c.name} IN (0, 1))` : "";
     return `${c.name} ${SQLITE_TYPES[c.type]}${check}${c.primaryKey ? " PRIMARY KEY" : ""}`;
   }).join(", ");
-  db.exec(`CREATE TABLE ${fullName} (${columns})`);
+  db.exec(`CREATE TABLE ${fullName} (${columns}, _starkeep_field_hlcs TEXT)`);
   db.exec(`CREATE INDEX idx_${fullName}_node_watermark ON ${fullName} (node_id, updated_at)`);
 
   // The metadata-shaped table: a primary key, two ordinary columns, and no
@@ -85,7 +85,7 @@ function makeHarness(): QueryConformanceHarness {
   const ns: AppSyncableNamespace = {
     appId: APP,
     tables: [
-      { name: TABLE, pkColumns: ["id"], columns: QUERY_COLUMNS },
+      { name: TABLE, pkColumns: ["id"], columns: QUERY_COLUMNS, fieldHlcs: true },
       { name: METADATA_TABLE, pkColumns: ["record_id"], columns: METADATA_SHAPED_COLUMNS },
       ...JOIN_TABLES.map((t) => ({
         name: t.name,

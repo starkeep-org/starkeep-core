@@ -13,8 +13,10 @@ import { describe, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import {
   appSyncableApplierConformance,
+  appSyncableFieldHlcsConformance,
   appSyncableWriteConformance,
   type ConformanceHarness,
+  type FieldHlcsHarness,
   type WriteConformanceHarness,
 } from "@starkeep/storage-adapter/conformance";
 import type { AppSyncableNamespace, AppSyncableNamespaceStore } from "@starkeep/common-data-api";
@@ -104,6 +106,60 @@ function makeHarness(): ConformanceHarness & WriteConformanceHarness {
     },
   };
 }
+
+/** A table that records the HLC of each field, beside one that does not. */
+function makeFieldHlcsHarness(): FieldHlcsHarness {
+  const db = new DatabaseSync(":memory:");
+  const [table, unmarkedTable] = ["marked_rows", "unmarked_rows"];
+  const columns = "id TEXT PRIMARY KEY, title TEXT, body TEXT, updated_at TEXT, deleted_at TEXT";
+  db.exec(`
+    CREATE TABLE ${appSyncableTableName(APP, table)} (${columns}, node_id TEXT, _starkeep_field_hlcs TEXT);
+    CREATE TABLE ${appSyncableTableName(APP, unmarkedTable)} (${columns}, node_id TEXT);
+  `);
+  const info = {
+    pkColumns: ["id"],
+    columns: (["id", "title", "body"] as const).map((name) => ({
+      name,
+      type: "text" as const,
+      notNull: name === "id",
+      primaryKey: name === "id",
+    })),
+  };
+  const ns: AppSyncableNamespace = {
+    appId: APP,
+    tables: [
+      { ...info, name: table, fieldHlcs: true },
+      { ...info, name: unmarkedTable },
+    ],
+    filesEnabled: false,
+    tableNames: [table, unmarkedTable],
+  };
+  const namespaces = { get: () => ns, list: () => [ns] };
+  return {
+    applier: new SqliteAppSyncableApplier(db as never, namespaces) as never,
+    appId: APP,
+    table,
+    unmarkedTable,
+    async storedRow(name, id) {
+      return db.prepare(`SELECT * FROM ${appSyncableTableName(APP, name)} WHERE id = ?`).get(id) as
+        | Record<string, unknown>
+        | undefined;
+    },
+    async changeAsOlderCode(id, title, updatedAt) {
+      db.prepare(
+        `UPDATE ${appSyncableTableName(APP, table)} SET title = ?, updated_at = ? WHERE id = ?`,
+      ).run(title, updatedAt, id);
+    },
+  };
+}
+
+describe("the HLC of each field — SQLite", () => {
+  for (const testCase of appSyncableFieldHlcsConformance) {
+    it(testCase.name, async () => {
+      await testCase.run(makeFieldHlcsHarness());
+    });
+  }
+});
 
 describe("app-syncable applier conformance — SQLite", () => {
   for (const testCase of appSyncableApplierConformance) {

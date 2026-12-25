@@ -256,6 +256,37 @@ describe("the rows that a view opens", () => {
     expect(await title()).not.toBeUndefined();
   });
 
+  // STA-22: the owner's edits by field leave their times in a column of the
+  // platform, which says when and on which device the owner changed what.
+  it("shows no viewer when and where the owner changed each field, whatever the list names", async () => {
+    await pg.exec(`
+      ALTER TABLE app_data.photos__image_enriched ADD COLUMN _starkeep_field_hlcs text;
+      ALTER TABLE app_data.photos__albums ADD COLUMN _starkeep_field_hlcs text;
+      UPDATE app_data.photos__image_enriched SET _starkeep_field_hlcs = 'ada-phone';
+      UPDATE app_data.photos__albums SET _starkeep_field_hlcs = 'ada-phone';
+      UPDATE platform.app_syncable_namespaces
+      SET tables_json = replace(tables_json, '"pkColumns"', '"fieldHlcs":true,"pkColumns"')`);
+    const view = (await findLibraryView(asked, open))!;
+    expect(await rowsOf(view, "/app-rows/image_enriched", { record: "r1" })).toEqual({
+      rows: [{ record_id: "r1", caption: "Ada at the sea" }],
+      page_token: null,
+    });
+    expect((await rowsOf(view, "/app-rows/albums")).rows).toEqual([
+      { album_id: "a1", title: "Rome", created_at_ms: 1700000000000 },
+    ]);
+
+    // No install accepts such a list. The engine refuses the name all the same.
+    const listed = JSON.parse(MANIFEST) as {
+      infraRequirements: { libraryViews: { tables: { columns: string[] }[] } };
+    };
+    listed.infraRequirements.libraryViews.tables[1]!.columns.push("_starkeep_field_hlcs");
+    await pg.query(`UPDATE platform.app_registry SET manifest = $1`, [JSON.stringify(listed)]);
+    __resetLibraryViewsForTests();
+    const wider = (await findLibraryView(asked, open))!;
+    await expect(rowsOf(wider, "/app-rows/albums")).rejects.toThrow(/_starkeep_field_hlcs/);
+    expect(sent.filter((text) => text.includes("_starkeep_field_hlcs"))).toEqual([]);
+  });
+
   it("sends each statement in a read-only transaction of its own", async () => {
     const view = (await findLibraryView(asked, open))!;
     await rowsOf(view, "/app-rows/albums");

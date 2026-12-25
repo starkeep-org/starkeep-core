@@ -1,11 +1,12 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { sql, type CompiledQuery } from "kysely";
 import type { HLCTimestamp } from "@starkeep/protocol-primitives";
-import { serializeHLC, deserializeHLC } from "@starkeep/protocol-primitives";
+import { FIELD_HLCS_COLUMN, serializeHLC, deserializeHLC } from "@starkeep/protocol-primitives";
 import type {
   AppSyncableApplier,
   AppSyncableApplyOutcome,
   AppSyncableRowEntry,
+  AppSyncableTableInfo,
   AppSyncableWriteConditions,
   AppSyncableNamespaceStore,
   ScanCapableApplier,
@@ -28,12 +29,15 @@ import {
   classifySkippedWrite,
   buildScanSinceForNode,
   collectSince,
+  fieldHlcsToStore,
+  keyedWhereFor,
   planNodeScans,
   probeKeyFor,
   requireInsertKey,
   requireKeyedWhere,
   rowToWireEntry,
   toDigestBuckets,
+  withoutHiddenColumn,
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
 } from "@starkeep/storage-adapter";
@@ -49,6 +53,9 @@ import { booleanColumnNames, fromSqliteRows, toSqliteParam } from "../row-values
 function countCompiled(db: RawDatabase, compiled: CompiledQuery): number {
   return allCompiled<unknown>(db, compiled).length;
 }
+
+/** The value of the hidden column beside a write's own columns; empty for a table without it. */
+type RecordedHlcs = Readonly<Record<string, string | null>>;
 
 /** Selected by every counted write, so the count is the number of rows written. */
 const WRITTEN = sql<number>`1`.as("written");
@@ -79,9 +86,10 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
   ) {}
 
   apply(
-    entry: AppSyncableRowEntry,
+    received: AppSyncableRowEntry,
     conditions?: AppSyncableWriteConditions,
   ): AppSyncableApplyOutcome {
+    const entry = withoutHiddenColumn(received);
     const ns = this.namespace.get(entry.appId);
     if (!ns) {
       throw new Error(`SqliteAppSyncableApplier: app "${entry.appId}" not installed`);
@@ -97,13 +105,21 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     const fullName = appSyncableTableName(entry.appId, entry.table);
     const { pkColumns } = tableInfo;
 
+    // The read, the decision and the write of an app's own change are one
+    // synchronous step here, so no other write lands in between.
+    const own = conditions !== undefined;
+    const held = own ? this.readHeld(fullName, tableInfo, entry) : undefined;
+    const recorded: RecordedHlcs = tableInfo.fieldHlcs
+      ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, held }) }
+      : {};
+
     let changes: number;
     if (entry.op === "insert") {
-      changes = this.applyInsert(fullName, pkColumns, entry, conditions);
+      changes = this.applyInsert(fullName, pkColumns, entry, conditions, recorded);
     } else if (entry.op === "update") {
-      changes = this.applyUpdate(fullName, pkColumns, entry, conditions);
+      changes = this.applyUpdate(fullName, pkColumns, entry, conditions, recorded);
     } else {
-      changes = this.applyDelete(fullName, pkColumns, entry, conditions);
+      changes = this.applyDelete(fullName, pkColumns, entry, conditions, recorded);
     }
     if (changes > 0 || conditions === undefined) return { changes };
 
@@ -113,13 +129,27 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     return { changes: 0, skipped: classifySkippedWrite(entry.op, probe, conditions) };
   }
 
+  /** The stored row before an app's own write to a table that records the HLC of each field. */
+  private readHeld(
+    fullName: string,
+    table: AppSyncableTableInfo,
+    entry: AppSyncableRowEntry,
+  ): Record<string, unknown> | undefined {
+    if (!table.fieldHlcs) return undefined;
+    const source = entry.op === "insert" ? (entry.row ?? {}) : (entry.where ?? {});
+    const key = keyedWhereFor(source, table.pkColumns);
+    if (key === null) return undefined;
+    return this.selectRows(buildRowProbe(qb, fullName, key, { fieldHlcs: true }))[0];
+  }
+
   private applyInsert(
     fullName: string,
     pkColumns: string[],
     entry: AppSyncableRowEntry,
     conditions: AppSyncableWriteConditions | undefined,
+    recorded: RecordedHlcs,
   ): number {
-    const row = withNodeId(entry.row ?? {}, entry);
+    const row = { ...withNodeId(entry.row ?? {}, entry), ...recorded };
     const cols = Object.keys(row);
     if (cols.length === 0) return 0;
 
@@ -177,6 +207,7 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     pkColumns: readonly string[],
     entry: AppSyncableRowEntry,
     conditions: AppSyncableWriteConditions | undefined,
+    recorded: RecordedHlcs,
   ): number {
     // node_id rides along whenever updated_at changes (it's derived from it).
     const rawPatch = entry.row ?? {};
@@ -188,7 +219,7 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
 
     // Only apply if the incoming updated_at is strictly newer (LWW).
     const incomingUpdatedAt = patch["updated_at"] as string | undefined;
-    let query = qb.updateTable(fullName).set({ ...patch });
+    let query = qb.updateTable(fullName).set({ ...patch, ...recorded });
     for (const c of whereCols) {
       query = query.where(c, "=", where[c]);
     }
@@ -220,6 +251,7 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     pkColumns: readonly string[],
     entry: AppSyncableRowEntry,
     conditions: AppSyncableWriteConditions | undefined,
+    recorded: RecordedHlcs,
   ): number {
     const where = requireKeyedWhere(entry, "delete", pkColumns);
     const whereCols = Object.keys(where);
@@ -250,7 +282,12 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
       pkColumns.length > 0 &&
       pkColumns.every((column) => entry.row?.[column] !== undefined);
     if (carriesFullRow) {
-      const row = withNodeId({ ...entry.row, updated_at: ts, deleted_at: ts }, entry);
+      // A merged deletion was made before its row's last change, and says so.
+      const deletedAt = entry.row["deleted_at"] ?? ts;
+      const row = {
+        ...withNodeId({ ...entry.row, updated_at: ts, deleted_at: deletedAt }, entry),
+        ...recorded,
+      };
       const updateCols = Object.keys(row).filter((c) => !pkColumns.includes(c));
       return countCompiled(
         this.db,
@@ -274,7 +311,7 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
 
     let query = qb
       .updateTable(fullName)
-      .set({ deleted_at: ts, updated_at: ts, node_id: nodeIdOf(ts, entry) });
+      .set({ deleted_at: ts, updated_at: ts, node_id: nodeIdOf(ts, entry), ...recorded });
     for (const c of whereCols) {
       query = query.where(c, "=", where[c]);
     }
