@@ -32,6 +32,25 @@ describe("loadAccessGrants", () => {
     expect(grants.writableTypes.size).toBe(0);
   });
 
+  it("reads the grants again when a table changed in between", async () => {
+    const answers = scriptedClient([{ type_id: "image/jpeg", access: "read" }]);
+    let calls = 0;
+    const client: DatabaseClient = {
+      ...answers,
+      async query(text, values) {
+        if (++calls === 1) {
+          throw Object.assign(new Error("schema has been updated by another transaction"), {
+            code: "OC001",
+          });
+        }
+        return answers.query(text, values);
+      },
+    };
+    const grants = await loadAccessGrants(client, testScope("photos", "u1"));
+    expect([...grants.readableTypes]).toEqual(["image/jpeg"]);
+    expect(calls).toBe(2);
+  });
+
   it("maps read rows to readableTypes only and readwrite rows to both", async () => {
     const grants = await loadAccessGrants(
       scriptedClient([

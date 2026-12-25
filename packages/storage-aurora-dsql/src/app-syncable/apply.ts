@@ -95,10 +95,15 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     this.qb = ownerScopedCompiler(ownerId);
   }
 
+  /**
+   * Run one statement. A read of its own retries on a conflict, which DSQL
+   * answers after an upgrade or an install changed a table. A statement of
+   * {@link apply} leaves the conflict to the retry of its whole transaction.
+   */
   private async run(compiled: CompiledQuery): Promise<{ rows: Record<string, unknown>[] }> {
-    return (await this.client.query(compiled.sql, [...compiled.parameters])) as {
-      rows: Record<string, unknown>[];
-    };
+    return (await withOccRetry("applier.run", () =>
+      this.client.query(compiled.sql, [...compiled.parameters]),
+    )) as { rows: Record<string, unknown>[] };
   }
 
   /**

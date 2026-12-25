@@ -13,3 +13,5 @@ The stores record when each field of an app's row changed, in the platform's new
 Migration `0003_field_hlcs` adds the column to every table that an app declared in a SQLite store, and an app's install creates it. `AppSyncableTableInfo.fieldHlcs` says that a table has the column, and `AppSyncableRowEntry.fieldHlcs` carries the value beside the row. No read returns the column, no query or write can name it, and an app's manifest cannot declare it.
 
 An upgrade that reaches a store behind a later one now prints "added upgrade <id>" instead of the same upgrade twice.
+
+In the cloud, an app's read runs again when an upgrade changed a table in between, instead of failing.
