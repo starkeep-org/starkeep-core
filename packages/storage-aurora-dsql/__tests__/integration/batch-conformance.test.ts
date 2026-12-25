@@ -7,7 +7,8 @@
 import { afterAll, afterEach, describe, it } from "vitest";
 import {
   batchConformance,
-  type BatchHarness,
+  batchInterruptionConformance,
+  type InterruptibleBatchHarness,
   type Interruption,
 } from "@starkeep/storage-adapter/conformance/batch";
 import { AuroraDsqlDatabaseAdapter } from "../../src/adapter.js";
@@ -21,7 +22,7 @@ const pool = createDatabasePool();
 afterEach(() => pool.releaseAll());
 afterAll(() => pool.closeAll());
 
-async function open(): Promise<BatchHarness> {
+async function open(): Promise<InterruptibleBatchHarness> {
   const pg = await pool.takeDatabase();
   await createCloudSchema(pg);
   let plan: { at: number; how: Interruption } | null = null;
@@ -64,8 +65,6 @@ async function open(): Promise<BatchHarness> {
     get adapter() {
       return adapter;
     },
-    // Each request of the cloud has a connection of its own.
-    sharesConnection: false,
     statements: {
       interrupt(at, how) {
         plan = { at, how };
@@ -85,7 +84,7 @@ async function open(): Promise<BatchHarness> {
 }
 
 describe("batch contract — AuroraDsqlDatabaseAdapter", () => {
-  for (const { name, run } of batchConformance) {
+  for (const { name, run } of [...batchConformance, ...batchInterruptionConformance]) {
     it(name, () => run(open));
   }
 });
