@@ -7,7 +7,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { operatorSession } from "@/lib/operator-session";
 import { throwIfNotSignedIn } from "@/lib/admin-session-client";
-import type { LibraryView } from "@starkeep/operator/library-views";
+
+/** A view as the route answers it. */
+interface LibraryView {
+  id: string;
+  ownerEmail: string;
+  viewerEmail: string;
+  app: { id: string; name: string };
+}
 
 async function call(path: string, body: Record<string, unknown> = {}): Promise<LibraryView[]> {
   await operatorSession();

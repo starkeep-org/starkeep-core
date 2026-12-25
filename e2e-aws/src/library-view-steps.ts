@@ -8,8 +8,9 @@
  *
  * The test cloud needs Photos and Probe (`app-cloud-run.ts install`). Three
  * accounts take part: the owner of the photos, the viewer and a stranger. The
- * steps hold ACCESS-590 to ACCESS-597 and ACCESS-603 against the deployed data
- * server, STS, S3 and DSQL, which no local test has:
+ * steps hold ACCESS-590 to ACCESS-598, ACCESS-602, ACCESS-603, ACCESS-608 and
+ * ACCESS-609 against the deployed data server, STS, S3 and DSQL, which no local
+ * test has:
  *
  * - The viewer reads the list, a photo that arrives later, a caption, the albums
  *   and a file. The names of people and a crop stay closed.
@@ -18,6 +19,11 @@
  * - A link ends after an hour at most, and the view ends within two minutes in
  *   every container of the data server.
  * - The accept page works in Chromium through the real sign-in page.
+ * - The operator lists and ends a view in Admin and with `starkeep user views`.
+ * - A deleted account leaves no view, as the owner and as the viewer. The step
+ *   makes an account of its own for this.
+ * - An uninstall of Photos that keeps the data ends every view and link. The
+ *   step installs Photos again.
  *
  * The accounts and the photos stay for a try by hand, and no view does. The
  * passwords are in `library-view-accounts.json` in the run state of the prefix.
@@ -32,14 +38,21 @@ import { crc32, deflateSync } from "node:zlib";
 import {
   AdminAddUserToGroupCommand,
   AdminCreateUserCommand,
+  AdminDeleteUserCommand,
+  AdminDisableUserCommand,
+  AdminRemoveUserFromGroupCommand,
   AdminSetUserPasswordCommand,
   CognitoIdentityProviderClient,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { regionFromUserPoolId } from "@starkeep/admin-installer";
+import { signInTestAdmin } from "./admin-user.js";
+import { callLibraryViewsRoute } from "./admin-web-users.js";
 import { chromium, watchPageProblems } from "./browser.js";
+import { runCliProcess } from "./cli-process.js";
 import { cloudAppTokens, sessionCookieHeader } from "./cloud-app-session.js";
 import { refusalMessage, refuseUnlessDisposable, whyNotDisposable } from "./disposable-stack.js";
 import { AWS_TESTS_ENABLED, REGION, STACK_PREFIX } from "./env.js";
+import { runInstallCli, type AdminSession } from "./installers.js";
 import { liveDeployments } from "./region.js";
 import {
   acquireRunLock,
@@ -51,6 +64,7 @@ import {
 } from "./run-state.js";
 import { stackDatabase } from "./stack-database.js";
 
+const E2E_AWS = resolve(fileURLToPath(import.meta.url), "../..");
 const APP = "photos";
 const OTHER_APP = "probe";
 const VIEWS = "/api/library-views";
@@ -76,33 +90,43 @@ async function accountsOf(
   if (existsSync(path)) {
     return JSON.parse(readFileSync(path, "utf-8")) as Record<Person, Account>;
   }
-  const cognito = new CognitoIdentityProviderClient({
-    region: regionFromUserPoolId(config.userPoolId),
-  });
   const accounts = {} as Record<Person, Account>;
   const run = randomBytes(2).toString("hex");
   for (const person of ["owner", "viewer", "stranger"] as const) {
-    const Username = `photos-${person}-${run}@starkeep.test`;
-    const password = `View-${randomBytes(9).toString("base64url")}!a1`;
-    const pool = { UserPoolId: config.userPoolId, Username };
-    await cognito.send(
-      new AdminCreateUserCommand({
-        ...pool,
-        MessageAction: "SUPPRESS",
-        UserAttributes: [
-          { Name: "email", Value: Username },
-          { Name: "email_verified", Value: "true" },
-        ],
-      }),
-    );
-    await cognito.send(
-      new AdminSetUserPasswordCommand({ ...pool, Password: password, Permanent: true }),
-    );
-    await cognito.send(new AdminAddUserToGroupCommand({ ...pool, GroupName: "starkeep-users" }));
-    accounts[person] = { email: Username, password };
+    accounts[person] = await addAccount(config, `photos-${person}-${run}@starkeep.test`);
   }
   writeFileSync(path, JSON.stringify(accounts, null, 2), { mode: 0o600 });
   return accounts;
+}
+
+const cognitoOf = (config: TestStackConfig) =>
+  new CognitoIdentityProviderClient({ region: regionFromUserPoolId(config.userPoolId) });
+
+/** A member with a library, whose password works at once. */
+async function addAccount(
+  config: TestStackConfig,
+  email: string,
+): Promise<Account & { readonly sub: string }> {
+  const cognito = cognitoOf(config);
+  const password = `View-${randomBytes(9).toString("base64url")}!a1`;
+  const pool = { UserPoolId: config.userPoolId, Username: email };
+  const { User } = await cognito.send(
+    new AdminCreateUserCommand({
+      ...pool,
+      MessageAction: "SUPPRESS",
+      UserAttributes: [
+        { Name: "email", Value: email },
+        { Name: "email_verified", Value: "true" },
+      ],
+    }),
+  );
+  await cognito.send(
+    new AdminSetUserPasswordCommand({ ...pool, Password: password, Permanent: true }),
+  );
+  await cognito.send(new AdminAddUserToGroupCommand({ ...pool, GroupName: "starkeep-users" }));
+  const sub = User?.Attributes?.find((a) => a.Name === "sub")?.Value;
+  assert.ok(sub, `${email} has no sub`);
+  return { email, password, sub };
 }
 
 /** A picture of a sun over hills, so that a person can tell the photos of a try apart. */
@@ -324,7 +348,19 @@ async function endAll(person: Session): Promise<void> {
   }
 }
 
-async function steps(config: TestStackConfig, accounts: Record<Person, Account>): Promise<void> {
+/** Give a view, and accept it. Returns the ID of the view. */
+async function connect(from: Session, to: Session): Promise<string> {
+  const { id, code } = await from.ok(from.app("POST", VIEWS));
+  await to.ok(to.app("POST", `${VIEWS}/accept`, { code }));
+  return id as string;
+}
+
+async function steps(
+  paths: RunPaths,
+  config: TestStackConfig,
+  accounts: Record<Person, Account>,
+  admin: AdminSession,
+): Promise<void> {
   const origin = config.publicBaseUrl!.replace(/\/+$/, "");
   const signIn = async ({ email, password }: Account) =>
     new Session(origin, sessionCookieHeader(await cloudAppTokens(config, email, password)));
@@ -514,8 +550,113 @@ async function steps(config: TestStackConfig, accounts: Record<Person, Account>)
     }
   });
 
-  // The try by hand starts without a view.
-  await endAll(owner);
+  /** The views that name this person, as Admin's list shows them. */
+  const listedFor = async (email: string) =>
+    (await callLibraryViewsRoute(paths, "LIST", {})).filter((v) =>
+      [v.ownerEmail, v.viewerEmail].includes(email),
+    );
+  const userViews = (...args: string[]) =>
+    runCliProcess("pnpm", ["tsx", "../packages/cli/src/bin.ts", "user", "views", ...args], {
+      label: `starkeep user views ${args.join(" ")}`.trim(),
+      timeoutMs: 180_000,
+      cwd: E2E_AWS,
+      // The command needs no data server, and this port has none.
+      env: {
+        ...process.env,
+        STARKEEP_DIR: paths.dataDir,
+        STARKEEP_PORT: "9",
+        STARKEEP_LOCAL_DATA_SERVER_URL: "http://127.0.0.1:9",
+      },
+    });
+
+  await step("list and end a view as the operator", async () => {
+    await endAll(owner);
+    const pair = { ownerEmail: accounts.owner.email, viewerEmail: accounts.viewer.email };
+    const inAdmin = await connect(owner, viewer);
+    // A link that waits is no view, so the operator's list leaves it out.
+    await owner.ok(owner.app("POST", VIEWS));
+    const app = { id: APP, name: "Photos" };
+    assert.deepEqual(await listedFor(pair.ownerEmail), [{ id: inAdmin, ...pair, app }]);
+    await callLibraryViewsRoute(paths, "END", { id: inAdmin });
+    assert.deepEqual(await listedFor(pair.ownerEmail), []);
+
+    const inTerminal = await connect(owner, viewer);
+    const table = await userViews();
+    const line = table.split("\n").find((l) => l.startsWith(inTerminal));
+    assert.deepEqual(line?.split(/ {2,}/), [inTerminal, pair.ownerEmail, pair.viewerEmail, APP]);
+    await userViews("--end", inTerminal);
+    assert.ok(!(await userViews()).includes(inTerminal));
+    assert.deepEqual((await viewer.ok(viewer.app("GET", VIEWS))).received, []);
+  });
+
+  await step("a deleted account leaves no view on either side", async () => {
+    const email = `photos-leaver-${randomBytes(3).toString("hex")}@starkeep.test`;
+    const pool = { UserPoolId: config.userPoolId, Username: email };
+    const cognito = cognitoOf(config);
+    const { sub, ...account } = await addAccount(config, email);
+    try {
+      const leaver = await signIn(account);
+      await addPhoto(leaver, 90, "leaver.png");
+      await connect(leaver, viewer);
+      await connect(owner, leaver);
+      assert.equal((await listedFor(email)).length, 2);
+      await cognito.send(new AdminDisableUserCommand(pool));
+      await cognito.send(
+        new AdminRemoveUserFromGroupCommand({ ...pool, GroupName: "starkeep-users" }),
+      );
+      const said = await runCliProcess(
+        "pnpm",
+        ["tsx", "scripts/clear-user-cloud-data.ts", "--user", sub, "--yes"],
+        {
+          label: "clear-user-cloud-data",
+          timeoutMs: 180_000,
+          cwd: resolve(E2E_AWS, "../packages/admin-installer"),
+          env: { ...process.env, STARKEEP_DIR: paths.dataDir },
+        },
+      );
+      assert.match(said, /deleted 2 rows from platform\.library_views/);
+      assert.deepEqual(await listedFor(email), []);
+      for (const person of [owner, viewer]) {
+        const { given, received } = await person.ok(person.app("GET", VIEWS));
+        assert.ok(!JSON.stringify([given, received]).includes(email));
+      }
+      await cognito.send(new AdminDeleteUserCommand(pool));
+      const again = await signIn(await addAccount(config, email));
+      assert.deepEqual(await again.ok(again.app("GET", VIEWS)), { given: [], received: [] });
+    } finally {
+      // A failed step says more than an account that is already gone.
+      await cognito
+        .send(new AdminDeleteUserCommand(pool))
+        .catch((err: unknown) => console.error(`${email} may still exist:`, err));
+    }
+  });
+
+  await step("an uninstall that keeps the data ends every view and link", async () => {
+    await endAll(owner);
+    const before = await libraryOf(owner);
+    const old = await connect(owner, viewer);
+    const { code } = await owner.ok(owner.app("POST", VIEWS));
+    await runInstallCli("cli-uninstall-app", [APP], paths, admin);
+    assert.deepEqual(await listedFor(accounts.owner.email), []);
+    await runInstallCli("cli-install-app", [APP], paths, admin);
+
+    const [ownerAgain, viewerAgain] = [await signIn(accounts.owner), await signIn(accounts.viewer)];
+    assert.deepEqual(await libraryOf(ownerAgain), before);
+    assert.deepEqual(await ownerAgain.ok(ownerAgain.app("GET", VIEWS)), {
+      given: [],
+      received: [],
+    });
+    assert.deepEqual(refusal(await viewerAgain.app("GET", `${VIEWS}/${old}/library`)), NO_VIEW);
+    assert.equal((await viewerAgain.app("POST", `${VIEWS}/accept`, { code })).status, 404);
+    assert.deepEqual(
+      (await libraryOf(viewerAgain)).map((r) => r.id),
+      viewersPhotos,
+    );
+    const next = await connect(ownerAgain, viewerAgain);
+    assert.ok((await libraryOf(viewerAgain, `${VIEWS}/${next}`)).length > 0);
+    // The try by hand starts without a view.
+    await endAll(ownerAgain);
+  });
 }
 
 async function main(): Promise<void> {
@@ -530,7 +671,8 @@ async function main(): Promise<void> {
     const database = await stackDatabase(STACK_PREFIX, REGION);
     const reason = whyNotDisposable(STACK_PREFIX, liveDeployments(), database);
     if (reason) throw new Error(refusalMessage(reason));
-    await steps(config, await accountsOf(paths, config));
+    const { session } = await signInTestAdmin(paths, config);
+    await steps(paths, config, await accountsOf(paths, config), session);
     console.log(`The accounts for a try by hand are in ${accountsPath(paths)}`);
   } finally {
     releaseRunLock(paths);
