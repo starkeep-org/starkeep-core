@@ -4,11 +4,11 @@ A model of the Drive channel's `/sync/exchange` round, checked exhaustively with
 
 > What you ship must be a contiguous prefix, in HLC order, per author, across everything the coverage watermark covers.
 
-The model checks that rule end to end. It covers the requester's scan and cut, the cloud's statement-by-statement apply on DSQL, the cloud's own scan and cut, the coverage report, and the requester's watermark updates. Rounds from several devices interleave on the cloud, and the cloud can die or lose its response at any point. Either side can refuse a row: the cloud halts that row's author for the round and carries on with the others, and the device carries on past the row and holds that author's watermark below it. The device can also apply a response one row at a time, with its own writes and a crash landing in between.
+The model checks that rule end to end. It covers the requester's scan and cut, the cloud's apply on DSQL, the cloud's own scan and cut, the coverage report, and the requester's watermark updates. Rounds from several devices interleave on the cloud, and the cloud can die or lose its response at any point. Either side can refuse a row: the cloud halts that row's author for the round and carries on with the others, and the device carries on past the row and holds that author's watermark below it. The device can also apply a response one row at a time, with its own writes and a crash landing in between.
 
 ## Findings
 
-Findings 1 to 3 are in the responder's apply (`in-process-transport.ts`, step 1), which is also the cloud's code path (`cloud-data-server/src/api-handler.ts` builds the same transport). Finding 4 is in the requester's, and no path in the code reached it. Finding 6 is in the scans of both sides. Each has been reproduced against the real engine and responder in `packages/sync-engine/__tests__/exchange-round-findings.test.ts`, and an independent review of the code found no mechanism that prevents or automatically repairs them. Findings 1, 3, 4 and 6 are now fixed (fixes B, A, E and F in `FIXES.md`); finding 2 is not.
+Findings 1 to 3 are in the responder's apply (`in-process-transport.ts`, step 1), which is also the cloud's code path (`cloud-data-server/src/api-handler.ts` builds the same transport). Finding 4 is in the requester's, and no path in the code reached it. Finding 6 is in the scans of both sides. Each has been reproduced against the real engine and responder in `packages/sync-engine/__tests__/exchange-round-findings.test.ts`, and an independent review of the code found no mechanism that prevents or automatically repairs them. Findings 1, 3, 4 and 6 are now fixed (fixes B, A, E and F in `FIXES.md`). Finding 2 is fixed in the responder (fix C), and remains where a side stores its own deletion or restore.
 
 ### 1. Records are applied before labels, so the cloud's coverage can claim a label it lacks
 
@@ -37,9 +37,11 @@ The responder applied every record in a shipment, then every label. Each write i
 
 ### 2. One HLC can be split across statements
 
-A batch shares one HLC: `sdk.setLabels` takes a single `clock.now()` for the whole call, however many rows it writes. The responder writes the batch one row per transaction, and after the first row lands, coverage claims the whole timestamp. A crash or a concurrent reader in that window loses the rest of the batch, by the same two routes as above (`models/finding-batch-crash.cfg`, `CloudNoLoss`; `models/finding-batch-concurrent.cfg`, `DeviceNoGap`). This happens in today's code without any record in the shipment, and it survives the merged order the design describes.
+A batch shares one HLC: `sdk.setLabels` takes a single `clock.now()` for the whole call, however many rows it writes. Before fix C, the responder wrote the batch one row per transaction, and after the first row landed, coverage claimed the whole timestamp. A crash or a concurrent reader in that window loses the rest of the batch, by the same two routes as above (`models/finding-batch-crash.cfg`, `CloudNoLoss`; `models/finding-batch-concurrent.cfg`, `DeviceNoGap`). This happened without any record in the shipment, and it survived the merged order of fix B.
 
-`cutRound` and `collectSince` already treat one HLC as indivisible on the sending side, for this very reason. The apply on the receiving side has to do the same.
+The responder now stores the records and labels of one HLC in one transaction (`store-change.ts`). A change above 2,500 rows lands in parts, and the last part raises the marks. The models `one-cloud`, `one-crash` and `one-writers` hold the one transaction, and `deferred-bound` holds the parts.
+
+`cutRound` and `collectSince` already treat one HLC as indivisible on the sending side, for this very reason. The apply on the receiving side now does the same.
 
 ### 3. The LWW check and the write are separate transactions: a lost update
 
@@ -103,11 +105,11 @@ Not automatically. `verify()` compares per-bucket row counts across records and 
 
 ### What passes
 
-`FIXES.md` proposes fixes and the order to make them in. In brief, these are guarded writes (`GuardedWrite = TRUE`), merged per-author apply order (`MergedApply = TRUE`), and one of two ways of keeping an HLC whole. The simpler, one transaction per HLC (`ApplyUnit = "timestamp"`), does not fit DSQL's 3,000-row transaction cap as `setLabels` stands. The other is deferred coverage: rows commit one at a time, coverage is raised once a whole HLC has been applied, and the cloud's scans never ship a row above its own coverage (`ApplyUnit = "deferred"`). Every `fixed-*` and `deferred-*` model passes; `mutant-nocap` shows that the scan cap is needed as well as the deferred raise.
+`FIXES.md` proposes fixes and the order to make them in. In brief, these are guarded writes (`GuardedWrite = TRUE`), merged per-author apply order (`MergedApply = TRUE`), and one of two ways of keeping an HLC whole. The simpler is one transaction per HLC (`ApplyUnit = "timestamp"`). The other is deferred coverage, for a change above DSQL's 3,000-row transaction cap: rows commit one at a time, coverage is raised once a whole HLC has been applied, and the cloud's scans never ship a row above its own coverage (`ApplyUnit = "deferred"`). Every `fixed-*` and `deferred-*` model passes; `mutant-nocap` shows that the scan cap is needed as well as the deferred raise.
 
 The apply failures do not open a new window on the cloud. A halt keeps a contiguous prefix of the author's run, as a crash does, and leaves the other authors alone (`halt-relay`, `halt-crash`). The device applying one row at a time is safe too, with crashes (`rows-concurrent`) and with a failed row whose HLC is its own (`rows-fail`). `witness-converged-after-failures` shows that every device can still converge after a refusal on each side.
 
-Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 are ordinary ones. Fix C is a proposal checked against the model: the two tests for finding 2 are still `it.fails`, and they will start failing, as a prompt to remove `.fails`, once it is made. The models with `BOUND` in `gen-models.sh` describe the code as it stands. `merged-crash` and `merged-concurrent` are the smallest of them, and pass because every HLC in them is a single row.
+Fixes A, B, C, E and F are implemented, and the tests for all findings are ordinary ones. One further test stays `it.fails`: a restore that the cloud stores itself still takes two transactions. The models `one-*` describe the responder as it stands, and `deferred-bound` its split of a large change. The other models with `BOUND` in `gen-models.sh` write one row per transaction, as an app's rows still land. `merged-crash` and `merged-concurrent` are the smallest of them, and pass because every HLC in them is a single row.
 
 ## Results
 
@@ -117,7 +119,7 @@ Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 ar
 | -------------------------------- | --------------------------------------------------------------------------- | ---------------- | --------------- | ----- |
 | finding-crash                    | records then labels, guarded writes, 1 crash                                | CloudNoLoss      | 349             | 13    |
 | finding-concurrent               | records then labels, guarded writes, 2 devices                              | DeviceNoGap      | 464             | 10    |
-| merged-crash                     | the code today: merged, one statement per row, scans under the bound; crash | pass             | 1,102           | 24    |
+| merged-crash                     | before fix C: merged, one statement per row, scans under the bound; 1 crash | pass             | 1,102           | 24    |
 | merged-concurrent                | as above, 2 devices                                                         | pass             | 7,794           | 38    |
 | finding-batch-crash              | batch of 2 sharing an HLC, guarded writes, 1 crash                          | CloudNoLoss      | 96              | 11    |
 | finding-batch-concurrent         | batch of 2 sharing an HLC, guarded writes, 2 devices                        | DeviceNoGap      | 153             | 12    |
@@ -155,9 +157,12 @@ Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 ar
 | bound-limit1                     | as above, 2 writers, Limit 1, 1 crash                                       | pass             | 3,259,926       | 57    |
 | bound-hlc-skew                   | as above, 2 writers, HLCs not in real-time order                            | pass             | 2,186,305       | 52    |
 | bound-rows-fail                  | as above, rows fail on the device and in the cloud                          | pass             | 551,722         | 73    |
-| finding-batch-bound              | the code today: fix F, and a batch of 2 sharing an HLC                      | DeviceNoGap      | 468             | 13    |
+| finding-batch-bound              | before fix C: fix F, and a batch of 2 sharing an HLC                        | DeviceNoGap      | 468             | 13    |
 | finding-scan-deferred            | deferred coverage, the cloud reads one table after the other                | DeviceNoGap      | 1,181           | 13    |
 | deferred-bound                   | deferred coverage and fix F, label batch, 1 crash                           | pass             | 397,966         | 46    |
+| one-cloud                        | the code today: one transaction per HLC (fix C); 2 records, 1 label         | pass             | 32,939          | 37    |
+| one-crash                        | as above, a label batch, 1 crash                                            | pass             | 309,869         | 43    |
+| one-writers                      | as above, 2 writers                                                         | pass             | 84,277          | 43    |
 | mutant-nocap                     | deferred coverage without the scan cap                                      | DeviceNoGap      | 170             | 11    |
 | mutant-notrim                    | `collectSince` without the HLC-boundary trim                                | CloudNoLoss      | 188             | 10    |
 | mutant-split                     | `cutRound` cutting items, not whole timestamps                              | CloudNoLoss      | 170             | 9     |
@@ -202,6 +207,25 @@ Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 ar
 | repair-finding-refused           | a refused repair never ends                                                 | RepairEnds       | 2,742           | -     |
 | repair-mutant-away               | an outage counts as a refusal                                               | NoRowForgotten   | 2,323           | 22    |
 | repair-witness-gives-up          | a refused repair ended, and the new rows went out                           | reached          | 2,210           | 28    |
+| cloudrows-fields-writers         | `CloudRows`: an app row merged field by field, 2 writes                     | pass             | 10,279          | 17    |
+| cloudrows-fields-writes          | as above, 3 writes                                                          | pass             | 426,131         | 25    |
+| cloudrows-fields-rows            | as above, 2 rows                                                            | pass             | 38,845          | 17    |
+| cloudrows-fields-crash           | as above, 1 crash, and rounds that only pull                                | pass             | 59,265          | 20    |
+| cloudrows-fields-skew            | as above, HLCs not in real-time order                                       | pass             | 34,087          | 17    |
+| cloudrows-fields-settles         | as above, and the exchanges end                                             | pass             | 10,279          | 17    |
+| cloudrows-record-merge           | a record that two devices delete, restore or change, 3 writes               | pass             | 15,335          | 25    |
+| cloudrows-record-refused         | the cloud refuses the deletion of a record; 1 crash                         | pass             | 7,925           | 19    |
+| cloudrows-record-slot            | two stand-ins for one slot; 1 crash                                         | pass             | 33,161          | 22    |
+| cloudrows-slot-settles           | as above with one container, and the exchanges end                          | pass             | 921             | 21    |
+| cloudrows-refused-settles        | a refused deletion with one container, and the exchanges end                | pass             | 331             | 17    |
+| cloudrows-finding-change         | before fix C: a record and its label land in two transactions               | EqualAtRest      | 221             | 10    |
+| cloudrows-change-whole           | the code today: a record and its label land in one; 1 crash                 | pass             | 52,933          | 19    |
+| cloudrows-change-refused         | as above, and the cloud refuses the deletion                                | pass             | 77,381          | 24    |
+| cloudrows-mutant-time            | a merged row keeps the time of the pushed row                               | EqualAtRest      | 4,947           | 11    |
+| cloudrows-mutant-raise           | a merged row does not raise the cloud's mark                                | Settles          | 13,479          | -     |
+| cloudrows-witness-cloud          | the cloud merges fields of two devices                                      | reached          | 911             | 7     |
+| cloudrows-witness-device         | a device merges fields                                                      | reached          | -               | -     |
+| cloudrows-witness-rest           | nobody owes a row after all writes                                          | reached          | 4,992           | 11    |
 
 The mutants show the model catches the rules the code's comments call load-bearing. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
 
@@ -216,9 +240,14 @@ The mutants show the model catches the rules the code's comments call load-beari
 - **NoRowForgotten** (`OutboundRepair.tla`). A lost row that a check has seen, or that its damaged spans cover, is in the cloud, or lies above the armed floor or the cloud's rows watermark, where a later round sends it.
 - **NoRowForgotten** (`BytesWatermark.tla`). A lost row that the armed repair covers is back on the device, or lies above the position that the device advertises. A row that the device loses behind the repair waits for the next check.
 - **NoFileForgotten** (`OutboundRepair.tla`). The file of a repaired row is in the cloud, or the upload queue, discovery or the cloud's own walk still leads to it.
-- **RepairEnds** (`OutboundRepair.tla`), the only liveness property. Every armed repair ends. It assumes weak fairness for the steps of a sync alone: a step that stays possible happens. Uploads get no fairness, so any upload may fail for ever. Stops and losses are bounded.
+- **EqualAtRest** (`CloudRows.tla`). Once nobody owes a row, the cloud and every device hold the same rows.
+- **NoChangeLost** (`CloudRows.tla`). Then every field holds its last write, and a record lives when its last action was an addition or a restore. A refused deletion leaves the record live, and a slot that got a stand-in keeps one.
+- **OneInSlot** (`CloudRows.tla`). No side ever holds two live stand-ins for one slot.
+- **MergesEnd** (`CloudRows.tla`). No history uses up the model's times, so no merge answers another one for ever.
+- **Settles** (`CloudRows.tla`), a liveness property. The exchanges end once the writes end, when each step of a sync that stays possible happens.
+- **RepairEnds** (`OutboundRepair.tla`), a liveness property. Every armed repair ends. It assumes weak fairness for the steps of a sync alone: a step that stays possible happens. Uploads get no fairness, so any upload may fail for ever. Stops and losses are bounded.
 
-Convergence is not checked as a liveness property. `witness-converged` shows that convergence is reachable, not that it is guaranteed.
+`ExchangeRound.tla` does not check convergence as a liveness property. `witness-converged` shows that convergence is reachable, not that it is guaranteed. `CloudRows.tla` checks it as `Settles`, for a few small shapes.
 
 ## Action-to-code map
 
@@ -230,8 +259,8 @@ Convergence is not checked as a liveness property. `witness-converged` shows tha
 | `Cut`                                  | `cutRound` in `round-cut.ts`                                                                                                                                                                                                                  |
 | `Start(n, push)`                       | `exchange()` in `sync-engine/src/sync-engine.ts`, outbound half; the pull-first round is `exchange({ push: false })` in `sync()`                                                                                                              |
 | `CloudRead(n)`, `CloudWrite(n)`        | `in-process-transport.ts`, step 1, before fix A: `get` / `getLabel`, the LWW comparison, then `put` / `putLabel`, each its own DSQL transaction; the coverage raise is `buildWatermarkRaises` in `storage-aurora-dsql/src/node-watermarks.ts` |
-| `CloudApply(n)`                        | The same apply with the comparison inside the write (fix A), optionally one transaction per HLC (`ApplyUnit = "timestamp"`)                                                                                                                   |
-| `CloudRaise(n)`                        | Proposed fix C2: the deferred coverage raise after an HLC's last row                                                                                                                                                                          |
+| `CloudApply(n)`                        | The same apply with the comparison inside the write (fix A), with one transaction per HLC (`ApplyUnit = "timestamp"`), as `storeChange` in `store-change.ts` does                                                                             |
+| `CloudRaise(n)`                        | `store-change.ts`: the last part of a large change raises the marks                                                                                                                                                                           |
 | `DeviceMarks(n)` to `DeviceScanLab(n)` | `exchange()`, outbound half, one read at a time: `scanBound` over the marks of all tables, the scans in their order, and `cutRound` with the bound                                                                                            |
 | `CloudMarks(n)` to `CloudScanLab(n)`   | `in-process-transport.ts`, steps 2 to 4, one read at a time. On DSQL the coverage report comes from the marks, which the store keeps                                                                                                          |
 | `CloudRespond(n)`                      | The same steps 2 to 4 at one moment, for the models with `CloudScan = "atomic"`                                                                                                                                                               |
@@ -239,6 +268,8 @@ Convergence is not checked as a liveness property. `witness-converged` shows tha
 | `CloudHalt(n)`                         | `in-process-transport.ts`, step 1: an app row that fails, or names an unknown app, halts its author (`haltedAuthors`). The model lets any row halt, which admits more behaviours than the code has                                            |
 | `ReceiveStart(n)` to `ReceiveEnd(n)`   | `exchange()`, inbound half, row by row (`DeviceApply = "rows"`): the merged per-author sort, one guarded write per row, `markBroken` and `continue` for a row that fails, then `ownSafeAdvance` and the watermark writes                      |
 | `Receive(n)`                           | `exchange()`, inbound half, as one step (`DeviceApply = "atomic"`): LWW apply, `ownSafeAdvance` into `setWatermarks`, and the authoritative replace into `setPeerWatermarks`                                                                  |
+
+`CloudRows.tla` names the function that it follows above each definition: `mergeAppRows`, `mergeRecord`, `admitIncomingStandIn` and the exchange's steps.
 
 `OutboundRepair.tla` has its own actions:
 
@@ -260,12 +291,13 @@ Convergence is not checked as a liveness property. `witness-converged` shows tha
 - Byte budgets. Rows cost 0 bytes in both cuts.
 - Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a refused new row, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`; `refusedAuthors`. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
-- The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots).
+- The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots, a merged app row), in `ExchangeRound.tla`. `CloudRows.tla` models it with each side's scans as one step, a round that ships all that a side owes, two fields for each row, and at most three writes.
+- A value that the database refuses. The responder then stores the rest of the change in one transaction, or in parts under the held-back mark, so no other device sees another order of steps. `whole-change.test.ts` in `storage-aurora-dsql` stops the cloud before each of these transactions.
 - Deletion. A tombstone is just another LWW version here. The rule that the user's last deletion, addition or restore wins, and the new change time that such a merge gives, live in `sync-engine/src/merge-record.ts`; `deletion-model.test.ts` runs every history of up to four steps on one record, and checks that every side ends in the last action and that nothing is sent afterwards.
 - Hard deletes of cloud rows.
 
 - The marks of the tables, read one table at a time. The model reads them at one moment. The code merges the highest one per writer from several reads, all before the first scan, which is as safe while each store takes in one writer's rows in the order of their times.
-- A store that takes in one writer's rows out of order. The bound rests on that order, and `finding-batch-bound` shows the one known exception: a batch with one HLC that lands in two statements (finding 2).
+- A store that takes in one writer's rows out of order. The bound rests on that order, and `finding-batch-bound` shows the one known exception: rows of one HLC that land in two transactions (finding 2).
 - Marks that do not read. The code then ships nothing, or fails the exchange.
 - How long a dropped row waits. The model has no time, so it shows that the row can still arrive and not when.
 
@@ -276,7 +308,7 @@ You need Java 11 or later and `tla2tools.jar`. Set `TLA2TOOLS` to the jar's path
 ```sh
 ./gen-models.sh                       # regenerate models/*.cfg from the table in the script
 ./check-all.sh                        # every model, compared with expected.txt (about 40 minutes with two workers)
-QUICK=1 ./check-all.sh                # only the models tiered "quick" (about two minutes with two workers)
+QUICK=1 ./check-all.sh                # only the models tiered "quick" (about ten minutes with one worker on a busy computer)
 ./check-all.sh fixed                  # only the models whose name contains "fixed"
 ./run.sh models/finding-crash.cfg     # one model, with TLC's full trace
 ```

@@ -1,11 +1,11 @@
 # Proposed fixes
 
-This note proposes fixes for the findings 1 to 4 and 6 in `README.md`, and for the absence of anything that heals them. Each fix has been checked against the model. Fixes A, B, E and F are implemented; the others are not yet. They are offered for discussion, because two of them change the DSQL write path.
+This note proposes fixes for the findings 1 to 4 and 6 in `README.md`, and for the absence of anything that heals them. Each fix has been checked against the model. Fixes A, B, C, E and F are implemented; fix D is not yet.
 
 ## The findings, briefly
 
 1. **Records before labels.** The responder applies every record in a shipment before any label. A label whose HLC is below one of those records is claimed by the cloud's coverage before it lands.
-2. **One HLC split across statements.** The responder writes one row per transaction, and the first row of a batch sharing one HLC lifts coverage to that HLC. This happens today: a labels-only shipment is enough.
+2. **One HLC split across statements.** The responder wrote one row per transaction, and the first row of a batch sharing one HLC lifted coverage to that HLC. A labels-only shipment was enough.
 3. **Lost update.** The responder's LWW check (`get`) and its write (`put` or `putLabel`) are separate transactions, and the write is an unconditional upsert. A round that read the row before another round wrote a newer version then overwrites that version. The newer write has already raised coverage, so its author never re-ships it, and the replicas disagree from then on.
 4. **The requester can claim a row it failed to apply.** The device carries on past a row that will not apply and advances that author's watermark to the HLC of the row before it. When that row shares the failed row's HLC, the watermark claims the failed row. No path in the code reaches this today, because the only row that can fail on a device is a record, and a record sorts first among the rows sharing its HLC.
 5. **A row that lands between two table scans gets lost** (finding 6 in `README.md`). A side reads its records, a record and a later label of one writer land, and the side then reads and ships the label alone. The receiver's mark passes the record.
@@ -47,6 +47,8 @@ This is what `docs/system-design.md` already describes. It fixes finding 1 for i
 Model: `MergedApply = TRUE`.
 
 ## Fix C: never let coverage, or a reader, see part of an HLC (finding 2)
+
+**Status: implemented** for the responder's apply. `storeChange` in `sync-engine/src/store-change.ts` stores the records, their metadata and the labels of one author and one HLC with one `DatabaseAdapter.batch` (C1). A change above 2,500 rows lands in parts, and the last part raises the marks (C2). The writes of a side's own deletions and restores are still open. The rest of this section is the proposal as it was made.
 
 There are two ways to achieve this. The model passes both.
 
@@ -96,7 +98,7 @@ Model: `CloudScan = "bounded"` and `DeviceScan = "bounded"`. `finding-scan-cloud
 ## Suggested order
 
 1. **Fix A.** It is small, independent of the others, and removes a permanent divergence.
-2. **Fixes B and C2 together.** The `it.fails` tests should then pass, and vitest will flag them so that `.fails` can be removed.
+2. **Fixes B and C** (implemented, except for the deletions and restores that a side stores itself).
 3. **Fix D.**
 4. **Fix E**, independent of the others (implemented, #204).
 5. **Fix F**, independent of the others (implemented).
