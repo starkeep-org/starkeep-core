@@ -29,3 +29,10 @@ export {
   type FakeNoticeBroker,
   type FakeNoticeBrokerOptions,
 } from "./fake-notice-broker.js";
+export {
+  createFakeSharedData,
+  type FakePerson,
+  type FakeSharedData,
+  type FakeSharedDataOptions,
+  type FakeSharedTable,
+} from "./fake-shared-data.js";
