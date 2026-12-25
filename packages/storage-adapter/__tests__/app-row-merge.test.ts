@@ -21,13 +21,17 @@ const value = (atHlc: string, rest: string, fields: Record<string, string> = {})
 
 const FIELDS = ["title", "due", "note", "deleted_at"];
 const TABLE = "todo.todos";
+const column = (name: string, primaryKey = false) =>
+  ({ name, type: "text", notNull: false, primaryKey }) as const;
+const INFO = {
+  pkColumns: ["id"],
+  columns: [column("id", true), column("title"), column("due"), column("note")],
+};
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("appRowFields", () => {
   it("names the declared columns and the deletion, without the key and the platform's columns", () => {
-    const column = (name: string, primaryKey = false) =>
-      ({ name, type: "text", notNull: false, primaryKey }) as const;
     expect(
       appRowFields({
         pkColumns: ["id"],
@@ -40,6 +44,16 @@ describe("appRowFields", () => {
         ],
       }),
     ).toEqual(["title", "deleted_at"]);
+  });
+
+  it("names a field that only the table has, and no column of the platform", () => {
+    const stored = ["user_id", "id", "title", "dropped", "updated_at", "node_id", "deleted_at"];
+    const info = { pkColumns: ["id"], columns: [column("id", true), column("title")] };
+    expect(appRowFields(info, [...stored, "_starkeep_field_hlcs"])).toEqual([
+      "title",
+      "deleted_at",
+      "dropped",
+    ]);
   });
 });
 
@@ -122,6 +136,16 @@ describe("recordFieldHlcs", () => {
     });
   });
 
+  it("keeps the entry of a name that neither the declaration nor the table knows", () => {
+    const held = { updatedAt: at(3), fieldHlcs: value(at(3), at(1), { gone: at(2) }) };
+    expect(record(["title"], held)).toEqual({
+      at: at(5),
+      rest: at(1),
+      fields: { title: at(5), gone: at(2) },
+    });
+    expect(record(FIELDS, held)).toEqual({ at: at(5), rest: at(5), fields: { gone: at(2) } });
+  });
+
   it("works for a field named as a property that every object has", () => {
     const stored = recordFieldHlcs({
       fields: ["constructor", "__proto__", "deleted_at"],
@@ -161,7 +185,7 @@ describe("mergeAppRows", () => {
   ): AppRowVersion => ({ row: row(updatedAt, columns), updatedAt, fieldHlcs });
   const merge = (held: AppRowVersion, incoming: AppRowVersion): AppRowMerge =>
     mergeAppRows(held, incoming, {
-      fields: FIELDS,
+      info: INFO,
       table: TABLE,
       clock: createHLCClock({ nodeId: "cloud", wallClockFunction: () => 1 }),
     });
@@ -275,14 +299,32 @@ describe("mergeAppRows", () => {
     expect(merge(byOldCode, dated)).toEqual({ outcome: "keep" });
   });
 
-  it("stores no value of a column that the declaration does not name", () => {
-    const incoming = {
+  it("merges a field that only the table has, and never one that the table lacks", () => {
+    const withNote = (v: AppRowVersion, dropped: string, more = {}) => ({
+      ...v,
+      row: { ...v.row, dropped, ...more },
+    });
+    const edited = version(at(3, "b"), value(at(3, "b"), at(1), { dropped: at(3, "b") }));
+    const held = withNote(renamed, "old");
+    const result = merged(held, withNote(edited, "edited", { elsewhere: "x" }));
+    expect(result.row).toMatchObject({ title: "New", dropped: "edited" });
+    expect(result.row).not.toHaveProperty("elsewhere");
+    expect(JSON.parse(result.fieldHlcs!)).toMatchObject({
+      rest: at(1),
+      fields: { title: at(2), dropped: at(3, "b") },
+    });
+  });
+
+  it("keeps the later entry of a name that nobody knows, and no value inside the row", () => {
+    const ours = { ...renamed, fieldHlcs: value(at(2), at(1), { title: at(2), gone: at(2) }) };
+    const theirs = {
       ...dated,
-      row: { ...dated.row, created_by: "someone", _starkeep_field_hlcs: "x" },
+      row: { ...dated.row, _starkeep_field_hlcs: "x" },
+      fieldHlcs: value(at(3, "b"), at(1), { due: at(3, "b"), gone: at(1) }),
     };
-    const result = merged({ ...renamed, row: { ...renamed.row, created_by: "me" } }, incoming);
-    expect(result.row["created_by"]).toBe("me");
+    const result = merged(ours, theirs);
     expect(result.row).not.toHaveProperty("_starkeep_field_hlcs");
+    expect(JSON.parse(result.fieldHlcs!).fields).toMatchObject({ gone: at(2) });
   });
 
   it("keeps the stored value of a field that the arriving row does not carry", () => {

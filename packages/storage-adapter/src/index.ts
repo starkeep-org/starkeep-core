@@ -199,6 +199,7 @@ export {
 
 export {
   buildRowProbe,
+  buildStoredRowRead,
   classifySkippedWrite,
   fieldHlcsToStore,
   keyedWhereFor,
@@ -206,7 +207,9 @@ export {
   requireInsertKey,
   requireKeyedWhere,
   rowToWireEntry,
+  storedRowOf,
   type KeyedRowEntry,
+  type StoredRow,
   type RowSkipReason,
   withoutHiddenColumn,
   type RowWriteConditions,
@@ -218,6 +221,7 @@ export {
   recordFieldHlcs,
   validFieldHlcs,
   type AppRowMerge,
+  type AppRowTable,
   type AppRowVersion,
 } from "./database/app-row-merge.js";
 

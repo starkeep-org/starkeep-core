@@ -38,7 +38,13 @@
  * what is live. See {@link ConformanceHarness}.
  */
 
-import { serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
+import {
+  createHLCClock,
+  deserializeHLC,
+  serializeHLC,
+  type HLCTimestamp,
+} from "@starkeep/protocol-primitives";
+import { mergeAppRows, type AppRowTable, type AppRowVersion } from "../database/app-row-merge.js";
 import type { KeyedRowEntry } from "../database/app-syncable-rows.js";
 import type { DigestBucket } from "../database/digest-queries.js";
 
@@ -1266,6 +1272,10 @@ export interface FieldHlcsHarness {
   readonly appId: string;
   /** A marked table: the key `id`, the fields `title` and `body`, and `FIELD_HLCS_COLUMN`. */
   readonly table: string;
+  /** A marked table like {@link table} with one column more, `note`. {@link declare} names its fields. */
+  readonly changingTable: string;
+  /** Change which fields of {@link changingTable} the app declares, as an app's other version does. */
+  declare(fields: readonly string[]): void;
   /** A table with the same fields and neither the column nor the mark. */
   readonly unmarkedTable: string;
   /** Every column of the stored row, deleted rows included. */
@@ -1357,6 +1367,57 @@ async function expectFieldTimes(
 }
 
 const WHOLE = { title: "t", body: "b" };
+
+/** The wall time that a stored value gives a field, or null for a field that no write named. */
+function timeOf(value: unknown, updatedAt: string, field: string): number | null {
+  const stored = typeof value === "string" ? JSON.parse(value) : null;
+  const time: string = stored === null ? updatedAt : (stored.fields[field] ?? stored.rest);
+  return time === "" ? null : deserializeHLC(time).wallTime;
+}
+
+/** The registry's entry of a table with the key `id` and these fields. */
+function tableOf(fields: readonly string[]): AppRowTable {
+  const column = (name: string) => ({
+    name,
+    type: "text" as const,
+    notNull: name === "id",
+    primaryKey: name === "id",
+  });
+  return { pkColumns: ["id"], columns: ["id", ...fields].map(column) };
+}
+
+/** The row that a peer gets from the harness's changing table. */
+async function sentVersion(h: FieldHlcsHarness): Promise<AppRowVersion> {
+  const { rows } = await h.applier.scanSince(h.appId, h.changingTable, {}, 10);
+  expectEqual(rows.length, 1, "rows sent");
+  const row = rows[0]!.row!;
+  return { row, updatedAt: String(row["updated_at"]), fieldHlcs: rows[0]!.fieldHlcs };
+}
+
+/**
+ * A row whose fields all changed at 10, of an app that declares `note` no
+ * longer. Answers a write to the row that checks the fields' times after it.
+ */
+async function rowWithDroppedNote(h: FieldHlcsHarness) {
+  const write = async (
+    entry: KeyedRowEntry,
+    expected: Record<string, number | null>,
+    from: "own" | "peer" = "own",
+  ) => {
+    await h.applier.apply({ ...entry, table: h.changingTable }, from === "own" ? {} : undefined);
+    const row = await h.storedRow(h.changingTable, "r1");
+    const at = entry.timestamp.wallTime;
+    expectEqual(row?.["updated_at"], serialized(entry.timestamp), `the write at ${at}`);
+    for (const [field, time] of Object.entries(expected)) {
+      const stored = timeOf(row?.["_starkeep_field_hlcs"], serialized(entry.timestamp), field);
+      expectEqual(stored, time, `the HLC of ${field} after the write at ${at}`);
+    }
+  };
+  h.declare(["title", "body", "note"]);
+  await write(ownInsert(h, 10, { ...WHOLE, note: "n" }), { title: 10, note: 10 });
+  h.declare(["title", "body"]);
+  return write;
+}
 
 export const appSyncableFieldHlcsConformance: readonly FieldHlcsCase[] = [
   {
@@ -1503,6 +1564,101 @@ export const appSyncableFieldHlcsConformance: readonly FieldHlcsCase[] = [
       // The next own change starts from the arriving row, not from the outdated value.
       await h.applier.apply(ownInsert(h, 60, { title: "t6" }), {});
       await expectFieldTimes(h, 60, { title: 60, body: 50, deleted_at: 60 }, "the next change");
+    },
+  },
+  {
+    name: "a field that the app stopped declaring keeps its HLC through every write of the app",
+    async run(h) {
+      const write = await rowWithDroppedNote(h);
+      await write(ownUpdate(h, 20, { title: "t2" }), { title: 20, note: 10 });
+      await write(ownInsert(h, 30, WHOLE), { title: 30, note: 10, deleted_at: 10 });
+      await write(ownDelete(h, 40), { title: 30, note: 10, deleted_at: 40 });
+      await write(ownInsert(h, 50, WHOLE), { title: 50, note: 10, deleted_at: 50 });
+      // A later version of the app declares the field again.
+      h.declare(["title", "body", "note"]);
+      await write(ownUpdate(h, 60, { body: "b6" }), { body: 60, note: 10 });
+      await write(ownUpdate(h, 70, { note: "n7" }), { body: 60, note: 70 });
+      h.declare(["title", "body"]);
+      await write(ownUpdate(h, 80, { title: "t8" }), { title: 80, body: 60, note: 70 });
+    },
+  },
+  {
+    name: "an empty or outdated value counts a dropped field at the row's change, and later writes keep that",
+    async run(h) {
+      const write = await rowWithDroppedNote(h);
+      await write(ownUpdate(h, 20, { title: "t2" }), { note: 10 });
+      const arrived = arriving(h, 30, undefined, { note: "n3" });
+      await write(arrived, { title: 30, note: 30 }, "peer");
+      await write(ownInsert(h, 40, WHOLE), { title: 40, body: 40, note: 30 });
+      const outdated = arriving(h, 50, hlcsValue(40, 10), { note: "n5" });
+      await write(outdated, { title: 50, note: 50 }, "peer");
+      await write(ownDelete(h, 60), { title: 50, note: 50, deleted_at: 60 });
+    },
+  },
+  {
+    name: "a merge keeps another device's edit of a field that this app stopped declaring",
+    async run(h) {
+      const write = await rowWithDroppedNote(h);
+      const row = { id: "r1", ...WHOLE, note: "edited", deleted_at: null };
+      const edited = {
+        row: { ...row, updated_at: serialized(hlc(15)) },
+        updatedAt: serialized(hlc(15)),
+        fieldHlcs: hlcsValue(15, 10, { note: 15 }),
+      };
+      await write(ownInsert(h, 20, { title: "t2", body: "b2" }), { title: 20, body: 20 });
+      const ours = await sentVersion(h);
+      const clock = createHLCClock({ nodeId: "merger", wallClockFunction: () => 100 });
+      const merge = (held: AppRowVersion, incoming: AppRowVersion, fields: readonly string[]) => {
+        const context = { info: tableOf(fields), clock, table: "rows" };
+        const merged = mergeAppRows(held, incoming, context);
+        if (merged.outcome !== "merged") throw new Error(`expected a merge, got ${merged.outcome}`);
+        expectEqual(merged.row["title"], "t2", "the title that the app wrote");
+        expectEqual(merged.row["note"], "edited", "the note that the other device edited");
+        return { ...merged, updatedAt: serialized(merged.timestamp) };
+      };
+      merge(edited, ours, ["title", "body", "note"]);
+      // The device whose app dropped the field merges too, and passes the edit on.
+      const passedOn = merge(ours, edited, ["title", "body"]);
+      expectEqual(timeOf(passedOn.fieldHlcs, passedOn.updatedAt, "note"), 15, "the note's HLC");
+      const older = {
+        row: { ...edited.row, note: "newest", updated_at: serialized(hlc(17)) },
+        updatedAt: serialized(hlc(17)),
+        fieldHlcs: hlcsValue(17, 10, { note: 17 }),
+      };
+      const again = mergeAppRows(older, passedOn, {
+        info: tableOf(["title", "body", "note"]),
+        clock,
+        table: "rows",
+      });
+      if (again.outcome !== "merged") throw new Error(`expected a merge, got ${again.outcome}`);
+      expectEqual(again.row["note"], "newest", "a still later edit of the note");
+    },
+  },
+  {
+    name: "a new row says that no write named a field that its app stopped declaring",
+    async run(h) {
+      h.declare(["title", "body"]);
+      await h.applier.apply({ ...ownInsert(h, 20, WHOLE), table: h.changingTable }, {});
+      const ours = await sentVersion(h);
+      expectEqual(timeOf(ours.fieldHlcs, ours.updatedAt, "note"), null, "the HLC of note");
+      expectEqual(timeOf(ours.fieldHlcs, ours.updatedAt, "title"), 20, "the HLC of title");
+      // Another device, whose app still declares the field, made a row with the same key before.
+      const other = arriving(h, 10, undefined, { note: "theirs" });
+      const theirs = { row: other.row!, updatedAt: serialized(hlc(10)), fieldHlcs: null };
+      const clock = createHLCClock({ nodeId: "merger", wallClockFunction: () => 100 });
+      for (const [held, incoming, fields] of [
+        [theirs, ours, ["title", "body", "note"]],
+        [ours, theirs, ["title", "body"]],
+      ] as const) {
+        const merged = mergeAppRows(held, incoming, {
+          info: tableOf(fields),
+          clock,
+          table: "rows",
+        });
+        if (merged.outcome !== "merged") throw new Error(`expected a merge, got ${merged.outcome}`);
+        expectEqual(merged.row["note"], "theirs", "the other device's note");
+        expectEqual(merged.row["title"], "t", "the later title");
+      }
     },
   },
   {
