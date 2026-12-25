@@ -16,14 +16,10 @@
  * existing viewers see, in both directions (F291).
  */
 import { ApiError, type ChangesPlan } from "@starkeep/common-data-api";
-import {
-  CLOUD_TABLES,
-  typeCategory,
-  type DataRecord,
-  type RecordLabel,
-} from "@starkeep/protocol-primitives";
+import { CLOUD_TABLES, type DataRecord, type RecordLabel } from "@starkeep/protocol-primitives";
 import type { DatabaseAdapter } from "@starkeep/storage-adapter";
 import { postgresCompiler, withOccRetry } from "@starkeep/storage-aurora-dsql";
+import { viewedCategories } from "../../../src/viewed-categories";
 import { within, type OpenPlatformClient } from "./account-apps.js";
 
 const TABLE = CLOUD_TABLES.libraryViews;
@@ -128,7 +124,7 @@ export function offerOfManifest(manifest: unknown): ViewOffer | null {
     : [];
   const types = grants.flatMap((g) => (isObject(g) && Array.isArray(g.types) ? g.types : []));
   if (!types.every((t): t is string => typeof t === "string")) return null;
-  return offerFrom([...new Set(types.map((t) => typeCategory(t)))], requirements.libraryViews);
+  return offerFrom(viewedCategories(types), requirements.libraryViews);
 }
 
 // --- Who may use a view -------------------------------------------------------

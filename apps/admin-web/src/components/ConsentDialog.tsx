@@ -33,7 +33,7 @@ import {
   publicSiteConsent,
   type AppSurface,
   type ConsentAddress,
-  type DeployedManifest,
+  type DeployedApp,
   type DependencyPlan,
   type LocalAppEntry,
   type ManifestSummary,
@@ -87,8 +87,8 @@ export function ConsentDialog({
   address?: ConsentAddress;
   /** Marks the file access as approved on this computer (APP-LIFE-311). */
   approvedLocally?: boolean;
-  /** The manifest that a cloud install replaces, or null for a first install. */
-  deployed?: DeployedManifest;
+  /** The app that a cloud install replaces, or null for a first install. */
+  deployed?: DeployedApp;
   /** Shown below the title, ahead of the file access. */
   children?: ReactNode;
   onApprove: () => void;

@@ -1581,12 +1581,15 @@ app, and change nothing. The manifest lists what such a view opens:
 - **`labelKeys`** names keys that `infraRequirements.labelKeys` declares.
 - **`consent`** holds two short texts for the install dialog, such as "People whom
   you let view your recipes also see notes and collections." The dialog prints the
-  exact tables, columns and labels below the sentence. `extras` is required with a
+  kinds of files from `fileAccess`, such as "Files: images", and the exact tables,
+  columns and labels below the sentence. `extras` is required with a
   table or a label key, and refused without one.
 
 An update that adds to the list opens the addition to people who already have a
 view. The install dialog tells the operator so. An update that removes something
-closes it within two minutes.
+closes it within two minutes. An update without `libraryViews` closes every view
+and deletes none, so a later version with a list opens them again. The dialog of
+that version tells the operator when a view remains.
 
 Your app's server sends these requests to the cloud data server, below
 `/apps/<appId>/data/library-views`. Only a server with a signed-in member

@@ -120,6 +120,14 @@ describe("the consent dialog and the terminal install say the same words", () =>
       { kind: "skip", reason: "none" },
     ],
     ["views of a library", { libraryViews }, { kind: "skip", reason: "none" }],
+    [
+      "views of a library with files",
+      {
+        libraryViews,
+        fileAccess: [{ types: ["image/png", "video/mp4"], access: "read", rationale: "photos" }],
+      },
+      { kind: "skip", reason: "none" },
+    ],
     ["a public website", { publicSite: { bundleDir: "site" } }, { kind: "skip", reason: "none" }],
     [
       "a public website with its sandbox off",
@@ -155,11 +163,15 @@ describe("the consent dialog and the terminal install say the same words", () =>
 describe("the dialog of a cloud update that adds to the views of a library", () => {
   const line =
     "People who already view another person's photos in Notes will also see what this version adds.";
-  const before = entry({ libraryViews: { ...libraryViews, labelKeys: [] } }).manifest;
+  const before = { manifest: entry({ libraryViews: { ...libraryViews, labelKeys: [] } }).manifest };
+  const without = entry({}).manifest;
 
   it.each([
     ["the addition", before, true],
-    ["nothing without an addition", entry({ libraryViews }).manifest, false],
+    ["nothing without an addition", { manifest: entry({ libraryViews }).manifest }, false],
+    // ACCESS-645
+    ["of old views after a version without a list", { manifest: without, hasViews: true }, true],
+    ["nothing when no old view remains", { manifest: without, hasViews: false }, false],
     ["nothing on a first install", null, false],
   ] as const)("tells the operator %s", async (_case, deployed, says) => {
     const app = entry({ libraryViews });

@@ -81,6 +81,7 @@ let running = false;
 let cloudBehind = true;
 let cloudManifest: ManifestSummary = approved;
 let cloudCodeBehind = false;
+let cloudHasViews = false;
 let cloudMobileOnly = false;
 /** The cloud holds both the web app and the mobile app. */
 let cloudBoth = false;
@@ -96,6 +97,7 @@ beforeEach(() => {
   cloudBehind = true;
   cloudManifest = approved;
   cloudCodeBehind = false;
+  cloudHasViews = false;
   cloudMobileOnly = false;
   cloudBoth = false;
   cloudList = "ok";
@@ -116,6 +118,7 @@ beforeEach(() => {
               manifest: cloudManifest,
               behind: cloudBehind,
               codeBehind: cloudCodeBehind,
+              hasViews: cloudHasViews,
             },
           ],
         });
@@ -226,6 +229,26 @@ describe("Start when both installs are behind", () => {
     expect(within(dialog).queryByText(line)).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   });
+
+  it.each([true, false])(
+    "speaks of old views after a version without a list only when one remains: %s (ACCESS-645)",
+    async (remains) => {
+      cloudHasViews = remains;
+      const again: ManifestSummary = {
+        ...folder,
+        infraRequirements: {
+          ...folder.infraRequirements,
+          libraryViews: { consent: { library: "scores" } },
+        },
+      };
+      await show({ ...CHANGED, folderManifest: again });
+      const { user, dialog } = await start();
+      expect(within(dialog).getByText("You can let another person view your scores.")).toBeTruthy();
+      const line = within(dialog).queryByText(/^People who already view another person's scores/);
+      expect(line !== null).toBe(remains);
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    },
+  );
 
   it("warns, and skips the cloud, when the operator unchecks it", async () => {
     await show();

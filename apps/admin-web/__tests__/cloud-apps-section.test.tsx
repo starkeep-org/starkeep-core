@@ -73,6 +73,7 @@ let registry: Array<{
   version?: string;
   manifest?: unknown;
   ownAddress?: string | null;
+  hasViews?: boolean;
 }>;
 
 /** What `GET /api/apps/photos/dependencies` answers. */
@@ -782,9 +783,9 @@ describe("an app with a public site", () => {
   });
 
   /** Chooses Redeploy on an app whose folder changed from `deployed` to `folder`. */
-  async function redeploy(deployed: unknown, folder: LocalAppEntry) {
+  async function redeploy(deployed: unknown, folder: LocalAppEntry, hasViews = false) {
     await renderWith(
-      [{ appId: "photos", webApp: true, mobileApp: false, manifest: deployed }],
+      [{ appId: "photos", webApp: true, mobileApp: false, manifest: deployed, hasViews }],
       [folder],
     );
     await vi.waitFor(async () =>
@@ -804,6 +805,18 @@ describe("an app with a public site", () => {
     await approve();
     await vi.waitFor(() => expect(installs).toHaveLength(1));
   });
+
+  it.each([true, false])(
+    "speaks of old views in a redeploy after a version without a list only when one remains: %s (ACCESS-645)",
+    async (remains) => {
+      const again = withSite(true);
+      again.manifest!.infraRequirements!.libraryViews = { consent: { library: "photos" } };
+      await redeploy(NOTES.manifest, again, remains);
+      expect(screen.getByText("You can let another person view your photos.")).toBeTruthy();
+      const line = screen.queryByText(/^People who already view another person's photos in Photos/);
+      expect(line !== null).toBe(remains);
+    },
+  );
 
   // SITES-031
   it("asks before a redeploy whose manifest turns a public site's sandbox off", async () => {

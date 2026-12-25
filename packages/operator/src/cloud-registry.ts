@@ -143,6 +143,8 @@ export type CloudApp = ReturnType<typeof registryApp> & {
   codeBehind: boolean | null;
   /** The folder the comparison used, or null when none holds the app. */
   folder: string | null;
+  /** Whether somebody views another person's library in the app (STA-461). */
+  hasViews: boolean;
 };
 
 /**
@@ -168,6 +170,7 @@ export async function listCloudApps(
       }
       throw err;
     });
+  const viewed = await appsWithViews(pool);
   const folders = await appFolders();
   return result.rows.map((r) => {
     const folder = folders.get(r.app_id);
@@ -176,8 +179,31 @@ export async function listCloudApps(
       // Only a web app runs the folder's code in the cloud.
       source: r.web_app === true ? sourceFingerprint(folder.dir) : null,
     };
-    return { ...registryApp(r), ...behindFolder(r, now, deployment), folder: folder?.dir ?? null };
+    return {
+      ...registryApp(r),
+      ...behindFolder(r, now, deployment),
+      folder: folder?.dir ?? null,
+      hasViews: viewed.has(r.app_id),
+    };
   });
+}
+
+/** The apps in which somebody views another person's library. A waiting link is no view. */
+async function appsWithViews(pool: pg.Pool): Promise<ReadonlySet<string>> {
+  const query = compiler
+    .selectFrom(CLOUD_TABLES.libraryViews)
+    .select("app_id")
+    .distinct()
+    .where("viewer_user_id", "is not", null)
+    .compile();
+  try {
+    const { rows } = await pool.query<{ app_id: string }>(query.sql, [...query.parameters]);
+    return new Set(rows.map((r) => r.app_id));
+  } catch (err) {
+    // 42P01 = undefined_table: a cloud from before the views has none.
+    if ((err as { code?: string }).code === "42P01") return new Set();
+    throw err;
+  }
 }
 
 /**
