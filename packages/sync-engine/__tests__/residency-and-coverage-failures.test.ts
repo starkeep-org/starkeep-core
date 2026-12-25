@@ -332,7 +332,7 @@ describe("an unreadable common-record stream", () => {
 });
 
 // ---------------------------------------------------------------------------
-// R12 — the responder's coverage report
+// The responder's coverage report
 // ---------------------------------------------------------------------------
 
 describe("a responder that cannot read its own coverage", () => {
@@ -417,9 +417,8 @@ describe("a responder that cannot read its own coverage", () => {
     const engine = brokenCoverage(local, cloud, createMemorySyncStateStore());
 
     const result = await engine.sync();
-    // The only evidence used to be a `console.warn` on the responder — which in
-    // the deployment that matters is a Lambda, so it landed in CloudWatch and
-    // nowhere a user or the local node would ever see it.
+    // A `console.warn` on the responder reaches only its own log, which neither
+    // a user nor the local node ever sees.
     expect(result.peerCoverageDegraded).toContain("test_rows");
   });
 

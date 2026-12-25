@@ -39,7 +39,7 @@ import { guardNodeWatermarks } from "../../src/node-watermarks.js";
 import { PG_RAW_PARSERS } from "../../src/pg-timestamps.js";
 import { createAppNodeWatermarks } from "../pg-cloud-schema.js";
 
-/** Seeds 60 and 388 lost a row for good before a round held back what landed during its scans. */
+/** Seeds 60 and 388 lose a row for good when a round ships what landed during its scans. */
 const SEEDS = [...Array.from({ length: 99 }, (_, i) => i + 1), 388];
 const STEPS = 45;
 

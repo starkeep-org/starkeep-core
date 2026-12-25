@@ -21,9 +21,9 @@
  *
  * ## Why sorting and cutting is not enough
  *
- * It is tempting — and was, for a while — to say "sort the candidates globally by
- * HLC and stop when the budget runs out; the invariant holds because the cut is
- * at a point in timestamp order". It does not hold. Cutting a sorted list yields a
+ * It is tempting to say "sort the candidates globally by HLC and stop when the
+ * budget runs out; the invariant holds because the cut is at a point in
+ * timestamp order". It does not hold. Cutting a sorted list yields a
  * contiguous prefix only if the list is a *complete* enumeration below the cut.
  * Give each scan its own limit and it is not: the record scan can stop inside
  * author `aaa` while the label scan runs on to `bbb`, and the merged list then
@@ -45,8 +45,8 @@
  * the round's first scan began ({@link scanBound}).
  *
  * Both halves of the protocol call this — the requester deciding what to push and
- * the responder deciding what to ship back. They had diverged, and the responder's
- * copy was wrong. One module, two callers, no second opinion.
+ * the responder deciding what to ship back. One module, two callers, no second
+ * opinion.
  */
 
 import { compareHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
@@ -186,14 +186,11 @@ function withinCeiling(
  * cannot detect it — the watermark it holds is exactly the watermark it would
  * hold had the shipment been complete.
  *
- * This is not hypothetical. A record and its labels are written by one request
- * against one clock, and a batch of labels is written with a *single*
- * `clock.now()` shared by every row in it, so equal timestamps across items are
- * the normal case rather than a collision. A handset was found holding two
- * rendition records whose `photos/rendition` label had been cut away this way;
- * with the label gone the records stopped being renditions to every reader —
- * they escaped the grid's rendition filter and became unclassifiable to
- * residency.
+ * A record and its labels are written by one request against one clock, and a
+ * batch of labels is written with a *single* `clock.now()` shared by every row in it, so equal timestamps across items are
+ * the normal case rather than a collision. A rendition record whose
+ * `photos/rendition` label is cut away this way is no rendition to any reader:
+ * it escapes the grid's rendition filter, and residency cannot classify it.
  *
  * Producers should still keep a label's HLC strictly above its record's, and the
  * write paths do. That is a narrower guarantee than this one: it orders two
@@ -241,9 +238,9 @@ export function cutRound<T>(
     }
     const group = eligible.slice(start, end);
     const groupBytes = group.reduce((n, item) => n + item.bytes, 0);
-    // The first group goes whatever it costs, for the same reason the first
-    // item used to: a timestamp larger than the whole budget would otherwise
-    // stall the channel forever rather than making rounds smaller.
+    // The first group goes whatever it costs: a timestamp larger than the whole
+    // budget would otherwise stall the channel forever rather than making
+    // rounds smaller.
     const overBudget =
       taken.length > 0 &&
       (taken.length + group.length > budget.maxItems || bytes + groupBytes > budget.maxBytes);

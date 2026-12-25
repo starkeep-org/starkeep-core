@@ -72,7 +72,7 @@ CONSTANTS
                  \*        record can (its put or metadata throws) and a label
                  \*        cannot, so {"rec"} is the code as written.
   BelowBroken,   \* FALSE: a failed row's author advances to the HLC of the
-                 \*        last row tried before it (ownSafeAdvance before fix E).
+                 \*        last row tried before it (ownSafeAdvance without fix E).
                  \* TRUE:  only to the last HLC strictly below the failed
                  \*        row's, so no row sharing its HLC is claimed (today).
   GuardedWrite,  \* FALSE: the LWW check (get) and the write (put / putLabel)
@@ -81,7 +81,7 @@ CONSTANTS
                  \* TRUE:  the comparison and the write are one atomic step.
   CloudScan,     \* How the cloud reads its two tables for a response.
                  \* "atomic":  both tables at one moment (a snapshot).
-                 \* "tables":  one table after the other (before the bound).
+                 \* "tables":  one table after the other (without the bound).
                  \* "bounded": the marks first, then one table after the other,
                  \*        and the round drops every row above the marks (today).
   DeviceScan,    \* The same three ways for a device's own two tables.
