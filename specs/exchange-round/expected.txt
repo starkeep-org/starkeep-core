@@ -8,7 +8,7 @@ finding-batch-concurrent      DeviceNoGap                 quick
 finding-lww-race              CloudNoLoss                 quick
 fixed-crash                   pass                        quick
 fixed-concurrent              pass                        quick
-fixed-batches                 pass                        quick
+fixed-batches                 pass                        slow
 fixed-labelbatch              pass                        quick
 fixed-two-writers             pass                        slow
 fixed-hlc-skew                pass                        slow
@@ -17,7 +17,7 @@ deferred-crash                pass                        quick
 deferred-concurrent           pass                        quick
 deferred-batch-crash          pass                        quick
 deferred-batch-concurrent     pass                        quick
-deferred-batches              pass                        quick
+deferred-batches              pass                        slow
 deferred-labelbatch           pass                        quick
 deferred-two-writers          pass                        slow
 deferred-relay                pass                        slow
@@ -102,7 +102,7 @@ cloudrows-slot-settles        pass                        quick
 cloudrows-refused-settles     pass                        quick
 cloudrows-finding-change      EqualAtRest                 quick
 cloudrows-change-whole        pass                        quick
-cloudrows-change-refused      pass                        quick
+cloudrows-change-refused      pass                        slow
 cloudrows-mutant-time         EqualAtRest                 quick
 cloudrows-mutant-raise        Settles                     quick
 cloudrows-witness-cloud       WitnessMergedByCloud        quick
