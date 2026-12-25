@@ -131,6 +131,8 @@ export function computeCeilings(
  * read, and the peer's watermark would pass the row that the round lacks. A
  * writer stores its rows in the order of their change times, so each row at or
  * below the bound was in its table before the first scan, and the scans see it.
+ * Rows that share one time and land in several statements are the exception: the
+ * first one lifts the mark for all of them (STA-364).
  *
  * Read the marks of **every** table that the round scans, before the first
  * scan. An author without a mark had no row then, so {@link cutRound} ships
