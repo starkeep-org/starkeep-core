@@ -14,6 +14,7 @@ import {
 import {
   compareHLC,
   deserializeHLC,
+  FIELD_HLCS_COLUMN,
   serializeHLC,
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
@@ -61,9 +62,6 @@ export interface TableSpec {
   /** Columns that the table has and the namespace does not declare. */
   readonly undeclared?: readonly string[];
 }
-
-// Mirror of `FIELD_HLCS_COLUMN` from `@starkeep/common-data-api`.
-const FIELD_HLCS = "_starkeep_field_hlcs";
 
 /** Columns the sync runtime owns on every app-syncable table. */
 const SYNC_COLUMNS: readonly AppSyncableColumnInfo[] = [
@@ -194,14 +192,16 @@ export function makeMockAppSource(appId: string, tables: readonly TableSpec[]): 
         if (ifUpdatedAt !== undefined && row?.["updated_at"] !== ifUpdatedAt) {
           return { changes: 0, skipped: "stale" };
         }
-        hlcs = { [FIELD_HLCS]: fieldHlcsToStore(entry, info, { own, stored: { row, columns } }) };
+        hlcs = {
+          [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, info, { own, stored: { row, columns } }),
+        };
         const arriving = merge && !own ? arrivingRowOf(entry, info.pkColumns) : null;
         if (merge && arriving && row) {
           const context = { info, clock: merge.clock, table: entry.table };
           const result = mergeAppRows(storedVersionOf(row), arriving.version, context);
           if (result.outcome === "keep") return { changes: 0 };
           if (result.outcome === "merged") {
-            Object.assign(row, result.changes, { [FIELD_HLCS]: result.fieldHlcs });
+            Object.assign(row, result.changes, { [FIELD_HLCS_COLUMN]: result.fieldHlcs });
             return { changes: 1, timestamp: result.timestamp };
           }
         }
