@@ -3105,6 +3105,7 @@ Scenario: [ACCESS-593] An app developer's app reads exactly what the approved li
 Scenario Outline: [ACCESS-594] An app developer's app receives nothing outside the approved list through a view
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "what a view opens > answers nothing outside the approved list (ACCESS-594)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "what a view opens > gives no link to a picture that the app made of a closed record (ACCESS-594)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of a view > knows exactly these reads of records"
   # Note: The manifest's list decides, so a table or a column that the app adds later stays closed until a cloud operator approves a list that names it.
   Given a member views another member's library in Photos
