@@ -3198,6 +3198,7 @@ Scenario Outline: [ACCESS-597] A member's view of another library closes soon af
 @cloud
 Scenario: [ACCESS-598] A cloud operator sees who views whose library, and ends a view
   # Intent: confirmed
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "the views between members > [ACCESS-598] show both people and the app, and go when the operator ends one"
   Given a member views another member's library in Photos
   When the cloud operator opens the Cloud Users section
   Then the section shows both email addresses and the app of the view
@@ -3209,6 +3210,7 @@ Scenario: [ACCESS-598] A cloud operator sees who views whose library, and ends a
 @cloud
 Scenario: [ACCESS-609] A cloud operator lists and ends views from the terminal
   # Intent: confirmed
+  # Test: packages/cli/__tests__/user-views-command.test.ts › "lists each view with its ID, both people and the app, and ends one (ACCESS-609)"
   Given a member views another member's library in Photos
   When the cloud operator runs "starkeep user views"
   Then the output lists the view with its id, both email addresses and the app
@@ -3220,7 +3222,7 @@ Scenario: [ACCESS-609] A cloud operator lists and ends views from the terminal
 Scenario: [ACCESS-599] A cloud operator finds no way to let one member view another's library
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-library-views.test.ts › "the table of the views of a library > the installer's role sees and ends them, and opens none (ACCESS-599)"
-  # Coverage: partial. The test checks the database. No test looks through the Cloud Users section or the command.
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "the views between members > [ACCESS-599] offer no way to start one"
   # Note: The rule covers Starkeep's own tools. The holder of the AWS account's credentials can still act as the administrator of the database, and a cloud operator can still set a new password for an account.
   Given two members of the deployment have no view between them
   When the cloud operator looks for a way to start one in the Cloud Users section or with "starkeep user"
@@ -3252,6 +3254,7 @@ Scenario Outline: [ACCESS-601] A member's view pauses while one of the two peopl
 @cloud
 Scenario Outline: [ACCESS-602] A cloud operator who deletes an account and its cloud library ends every view of that account
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/clear-user-cloud-data-script.test.ts › "ends the views that the member gave and holds, before the rows go (ACCESS-602)"
   Given a member views another member's library in Photos
   And a cloud operator disabled the account of <person>
   When the cloud operator deletes the account and its cloud library
@@ -3268,6 +3271,7 @@ Scenario Outline: [ACCESS-602] A cloud operator who deletes an account and its c
 @cloud
 Scenario: [ACCESS-608] A cloud operator who uninstalls an app ends every view in the app
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "uninstall DDL > ends every view in the app, on a cloud that has the table of views (ACCESS-608)"
   Given a member views another member's library in Photos
   When the cloud operator uninstalls Photos from the cloud, keeping its data, and installs Photos again
   Then the member sees only the member's own library
