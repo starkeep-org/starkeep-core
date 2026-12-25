@@ -1,9 +1,13 @@
 import {
+  arrivingRowOf,
   collectSince,
+  fieldHlcsToStore,
+  mergeAppRows,
   mergeDigestBuckets,
   planNodeScans,
   requireKeyedWhere,
   rowToWireEntry,
+  storedVersionOf,
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
 } from "@starkeep/storage-adapter";
@@ -52,7 +56,14 @@ export interface TableSpec {
    * the field exists so the mock namespace is the same shape as a real one.
    */
   readonly columns?: readonly AppSyncableColumnInfo[];
+  /** The table records the HLC of each field, and a peer's rows merge. */
+  readonly fieldHlcs?: true;
+  /** Columns that the table has and the namespace does not declare. */
+  readonly undeclared?: readonly string[];
 }
+
+// Mirror of `FIELD_HLCS_COLUMN` from `@starkeep/common-data-api`.
+const FIELD_HLCS = "_starkeep_field_hlcs";
 
 /** Columns the sync runtime owns on every app-syncable table. */
 const SYNC_COLUMNS: readonly AppSyncableColumnInfo[] = [
@@ -108,6 +119,7 @@ export function makeMockAppSource(appId: string, tables: readonly TableSpec[]): 
       name: t.name,
       pkColumns: [...t.pkColumns],
       columns: columnsFor(t),
+      ...(t.fieldHlcs ? { fieldHlcs: true as const } : {}),
     })),
     filesEnabled: tables.some((t) => t.name === FILE_RECORDS_TABLE),
     tableNames: tables.map((t) => t.name),
@@ -159,18 +171,46 @@ export function makeMockAppSource(appId: string, tables: readonly TableSpec[]): 
   }
 
   const applier: AppSyncableApplier & ScanCapableApplier = {
-    async apply(entry) {
+    async apply(entry, conditions, merge) {
       const ns_ = namespaces.get(entry.appId);
       if (!ns_) throw new Error(`mock applier: app "${entry.appId}" not installed`);
-      if (!ns_.tables.some((t) => t.name === entry.table)) {
+      const info = ns_.tables.find((t) => t.name === entry.table);
+      if (!info) {
         throw new Error(
           `mock applier: table "${entry.table}" not declared for app "${entry.appId}"`,
         );
       }
 
+      const own = conditions !== undefined;
+      // What this write stores beside the entry's row, where the table has the column.
+      let hlcs: Record<string, unknown> = {};
+      if (info.fieldHlcs) {
+        const row = rows.get(keyFor(entry.appId, entry.table, { ...entry.where, ...entry.row }));
+        const undeclared = tables.find((t) => t.name === entry.table)?.undeclared ?? [];
+        const columns = [...info.columns.map((c) => c.name), ...undeclared];
+        const live = row !== undefined && row["deleted_at"] === null;
+        const { ifAbsent, ifUpdatedAt } = conditions ?? {};
+        if (ifAbsent && live) return { changes: 0, skipped: "live" };
+        if (ifUpdatedAt !== undefined && row?.["updated_at"] !== ifUpdatedAt) {
+          return { changes: 0, skipped: "stale" };
+        }
+        hlcs = { [FIELD_HLCS]: fieldHlcsToStore(entry, info, { own, stored: { row, columns } }) };
+        const arriving = merge && !own ? arrivingRowOf(entry, info.pkColumns) : null;
+        if (merge && arriving && row) {
+          const context = { info, clock: merge.clock, table: entry.table };
+          const result = mergeAppRows(storedVersionOf(row), arriving.version, context);
+          if (result.outcome === "keep") return { changes: 0 };
+          if (result.outcome === "merged") {
+            Object.assign(row, result.changes, { [FIELD_HLCS]: result.fieldHlcs });
+            return { changes: 1, timestamp: result.timestamp };
+          }
+        }
+      }
+
       if (entry.op === "insert") {
         const incoming = { ...(entry.row ?? {}) };
         if (Object.keys(incoming).length === 0) return;
+        Object.assign(incoming, hlcs);
         if (typeof incoming["updated_at"] !== "string") {
           // The SQL appliers would store NULL here and every scan, watermark
           // and digest reading the column would then misbehave in its own way.
@@ -183,15 +223,19 @@ export function makeMockAppSource(appId: string, tables: readonly TableSpec[]): 
         const key = keyFor(entry.appId, entry.table, incoming);
         const existing = rows.get(key);
         // UPSERT … ON CONFLICT DO UPDATE WHERE excluded.updated_at > table.updated_at
-        if (existing && updatedAtOf(existing) >= updatedAtOf(incoming)) return;
-        rows.set(key, existing ? { ...existing, ...incoming } : incoming);
-        return;
+        if (existing && updatedAtOf(existing) >= updatedAtOf(incoming)) return { changes: 0 };
+        // Like a SQL row, a new one has a null in each column that nobody wrote.
+        const undeclared = tables.find((t) => t.name === entry.table)?.undeclared ?? [];
+        const empty = Object.fromEntries(undeclared.map((column) => [column, null]));
+        rows.set(key, { ...(existing ?? empty), ...incoming });
+        return { changes: 1 };
       }
 
       if (entry.op === "update") {
         const where = requireKeyedWhere(entry, "update", pkColumnsFor(entry.table));
         const patch = { ...(entry.row ?? {}) };
         if (Object.keys(patch).length === 0) return;
+        Object.assign(patch, hlcs);
         if (patch["updated_at"]) {
           patch["node_id"] = nodeIdOf(patch["updated_at"], entry);
         }
@@ -207,7 +251,7 @@ export function makeMockAppSource(appId: string, tables: readonly TableSpec[]): 
       const where = requireKeyedWhere(entry, "delete", pkColumns);
       const ts = (entry.row?.["updated_at"] as string | undefined) ?? serializeHLC(entry.timestamp);
       const found = matching(entry.appId, entry.table, where);
-      if (found.length === 0 && entry.row !== undefined && pkColumns.length > 0) {
+      if (entry.row !== undefined && pkColumns.length > 0) {
         // A tombstone for a row this store never held still has to land, or the
         // two sides count different numbers of rows in the same bucket forever
         // — see `applyDelete` in the SQLite applier for what that costs. The
@@ -215,16 +259,22 @@ export function makeMockAppSource(appId: string, tables: readonly TableSpec[]): 
         const materialized: Record<string, unknown> = {
           ...entry.row,
           updated_at: ts,
-          deleted_at: ts,
+          deleted_at: entry.row["deleted_at"] ?? ts,
+          ...hlcs,
         };
         if (pkColumns.every((c) => materialized[c] !== undefined)) {
+          if (found[0] && updatedAtOf(found[0]) >= ts) return { changes: 0 };
           materialized["node_id"] = nodeIdOf(ts, entry);
-          rows.set(keyFor(entry.appId, entry.table, materialized), materialized);
-          return;
+          rows.set(keyFor(entry.appId, entry.table, materialized), {
+            ...found[0],
+            ...materialized,
+          });
+          return { changes: 1 };
         }
       }
       for (const row of found) {
         if (updatedAtOf(row) >= ts) continue;
+        Object.assign(row, hlcs);
         row["deleted_at"] = ts;
         row["updated_at"] = ts;
         row["node_id"] = nodeIdOf(ts, entry);

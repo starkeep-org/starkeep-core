@@ -11,11 +11,18 @@ export interface BuildSideOptions {
   readonly appId: string;
 }
 
+const TEST_ROW_COLUMNS = ["id", "payload", "created_at"].map((name) => ({
+  name,
+  type: "text" as const,
+  notNull: name === "id",
+  primaryKey: name === "id",
+}));
+
 /**
  * Build one side (local or cloud) of the harness: clock, database adapter,
  * a failing-wrappable object storage, and an in-memory app-syncable source
  * that always declares the reserved file-records table plus a generic
- * `test_rows` table for AW cases.
+ * `test_rows` table for AW cases, whose rows merge field by field.
  */
 export async function buildSide(opts: BuildSideOptions): Promise<Side> {
   const clock = createHLCClock({
@@ -31,7 +38,7 @@ export async function buildSide(opts: BuildSideOptions): Promise<Side> {
 
   const appSource = makeMockAppSource(opts.appId, [
     { name: FILE_RECORDS_TABLE, pkColumns: ["id"] },
-    { name: "test_rows", pkColumns: ["id"] },
+    { name: "test_rows", pkColumns: ["id"], columns: TEST_ROW_COLUMNS, fieldHlcs: true },
   ]);
 
   return {

@@ -14,6 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   appSyncableApplierConformance,
   appSyncableFieldHlcsConformance,
+  appSyncableMergeConformance,
   appSyncableWriteConformance,
   type ConformanceHarness,
   type FieldHlcsHarness,
@@ -157,6 +158,14 @@ function makeFieldHlcsHarness(): FieldHlcsHarness {
 
 describe("the HLC of each field — SQLite", () => {
   for (const testCase of appSyncableFieldHlcsConformance) {
+    it(testCase.name, async () => {
+      await testCase.run(makeFieldHlcsHarness());
+    });
+  }
+});
+
+describe("the merge of a peer's row — SQLite", () => {
+  for (const testCase of appSyncableMergeConformance) {
     it(testCase.name, async () => {
       await testCase.run(makeFieldHlcsHarness());
     });

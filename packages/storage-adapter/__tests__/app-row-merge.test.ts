@@ -192,7 +192,7 @@ describe("mergeAppRows", () => {
   const merged = (held: AppRowVersion, incoming: AppRowVersion) => {
     const result = merge(held, incoming);
     if (result.outcome !== "merged") throw new Error(`expected a merge, got ${result.outcome}`);
-    return result;
+    return { ...result, row: { ...held.row, ...result.changes } as Record<string, unknown> };
   };
   const asVersion = (result: ReturnType<typeof merged>): AppRowVersion => ({
     row: result.row,

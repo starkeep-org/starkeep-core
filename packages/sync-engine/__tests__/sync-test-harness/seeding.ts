@@ -563,19 +563,17 @@ async function applyAwTombState(
 
   async function tombstoneAw(side: Side, hlc: HLCTimestamp): Promise<void> {
     const hlcStr = serializeHLC(hlc);
-    await side.applier.apply({
-      timestamp: hlc,
-      appId: spec.appId,
-      table: "test_rows",
-      op: "delete",
-      row: {
-        id,
-        payload: "tombstone",
-        updated_at: hlcStr,
-        deleted_at: hlcStr,
+    await side.applier.apply(
+      {
+        timestamp: hlc,
+        appId: spec.appId,
+        table: "test_rows",
+        op: "delete",
+        row: { updated_at: hlcStr },
+        where: { id },
       },
-      where: { id },
-    });
+      {},
+    );
   }
 
   if (tomb === "cd" || tomb === "bd" || tomb === "bd-diff-ts") {
@@ -594,18 +592,21 @@ async function applyAwTombState(
     hlcByCloud.set(id, tHlc);
     const uHlc = local.clock.now();
     const hlcStr = serializeHLC(uHlc);
-    await local.applier.apply({
-      timestamp: uHlc,
-      appId: spec.appId,
-      table: "test_rows",
-      op: "insert",
-      row: {
-        id,
-        payload: "local-updated",
-        updated_at: hlcStr,
-        deleted_at: null,
+    await local.applier.apply(
+      {
+        timestamp: uHlc,
+        appId: spec.appId,
+        table: "test_rows",
+        op: "insert",
+        row: {
+          id,
+          payload: "local-updated",
+          updated_at: hlcStr,
+          deleted_at: null,
+        },
       },
-    });
+      {},
+    );
     hlcByLocal.set(id, uHlc);
   }
 }

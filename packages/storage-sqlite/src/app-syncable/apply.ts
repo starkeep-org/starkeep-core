@@ -5,6 +5,7 @@ import { FIELD_HLCS_COLUMN, serializeHLC, deserializeHLC } from "@starkeep/proto
 import type {
   AppSyncableApplier,
   AppSyncableApplyOutcome,
+  AppSyncableMerge,
   AppSyncableRowEntry,
   AppSyncableTableInfo,
   AppSyncableWriteConditions,
@@ -23,6 +24,7 @@ import {
   type BuildOptions,
   type ParsedQuery,
   type ParsedQueryResult,
+  arrivingRowOf,
   buildBucketDigest,
   buildNodeWatermarks,
   buildRowProbe,
@@ -32,15 +34,18 @@ import {
   collectSince,
   fieldHlcsToStore,
   keyedWhereFor,
+  mergeAppRows,
   planNodeScans,
   probeKeyFor,
   requireInsertKey,
   requireKeyedWhere,
   rowToWireEntry,
   storedRowOf,
+  storedVersionOf,
   toDigestBuckets,
   withoutHiddenColumn,
   DEFAULT_BUCKET_PREFIX_LENGTH,
+  type ArrivingRow,
   type DigestBucket,
   type StoredRow,
 } from "@starkeep/storage-adapter";
@@ -77,7 +82,9 @@ function allCompiled<T>(db: RawDatabase, compiled: CompiledQuery): T[] {
  * All writes use the LWW (last-write-wins) rule based on the HLC-serialized
  * `updated_at` column: an incoming entry is only applied if its timestamp is
  * strictly greater than the row's current `updated_at`. This makes the applier
- * idempotent — replaying the same entry twice is a no-op.
+ * idempotent — replaying the same entry twice is a no-op. A peer's row merges
+ * with the stored one field by field instead, when the caller asks for it and
+ * the table records the HLC of each field.
  *
  * Delete is soft: the `deleted_at` column is set rather than removing the row
  * so that the inline-HLC pull path can propagate tombstones to other clients.
@@ -91,6 +98,7 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
   apply(
     received: AppSyncableRowEntry,
     conditions?: AppSyncableWriteConditions,
+    merge?: AppSyncableMerge,
   ): AppSyncableApplyOutcome {
     const entry = withoutHiddenColumn(received);
     const ns = this.namespace.get(entry.appId);
@@ -108,10 +116,15 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     const fullName = appSyncableTableName(entry.appId, entry.table);
     const { pkColumns } = tableInfo;
 
-    // The read, the decision and the write of an app's own change are one
-    // synchronous step here, so no other write lands in between.
+    // The read, the decision and the write are one synchronous step here, so
+    // no other write lands in between.
     const own = conditions !== undefined;
-    const stored = own ? this.readStored(fullName, tableInfo, entry) : undefined;
+    const arriving = merge && !own && tableInfo.fieldHlcs ? arrivingRowOf(entry, pkColumns) : null;
+    if (merge && arriving) {
+      const merged = this.mergeStored(fullName, tableInfo, arriving, merge);
+      if (merged) return merged;
+    }
+    const stored = own ? this.readBeforeWrite(fullName, tableInfo, entry) : undefined;
     const recorded: RecordedHlcs = tableInfo.fieldHlcs
       ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, stored }) }
       : {};
@@ -132,8 +145,33 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     return { changes: 0, skipped: classifySkippedWrite(entry.op, probe, conditions) };
   }
 
+  /**
+   * Merge a peer's row into the stored one, or answer null when the peer's row
+   * lands as it is: no row has its key, or it holds everything that the stored
+   * one holds under a later change.
+   */
+  private mergeStored(
+    fullName: string,
+    table: AppSyncableTableInfo,
+    { key, version }: ArrivingRow,
+    { clock }: AppSyncableMerge,
+  ): AppSyncableApplyOutcome | null {
+    const held = storedRowOf(this.selectRows(buildStoredRowRead(qb, fullName, key))[0]).row;
+    if (held === undefined) return null;
+    const context = { info: table, clock, table: fullName };
+    const result = mergeAppRows(storedVersionOf(held), version, context);
+    if (result.outcome === "keep") return { changes: 0 };
+    if (result.outcome === "take") return null;
+    let query = qb
+      .updateTable(fullName)
+      .set({ ...result.changes, [FIELD_HLCS_COLUMN]: result.fieldHlcs });
+    for (const [column, value] of Object.entries(key)) query = query.where(column, "=", value);
+    const changes = countCompiled(this.db, query.returning(WRITTEN).compile());
+    return { changes, timestamp: result.timestamp };
+  }
+
   /** What the table holds before an app's own write, when it records the HLC of each field. */
-  private readStored(
+  private readBeforeWrite(
     fullName: string,
     table: AppSyncableTableInfo,
     entry: AppSyncableRowEntry,

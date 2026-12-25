@@ -2,6 +2,7 @@ export type {
   AppSyncableRowEntry,
   AppSyncableApplier,
   AppSyncableApplyOutcome,
+  AppSyncableMerge,
   AppSyncableSkipReason,
   AppSyncableWriteConditions,
   ScanCapableApplier,

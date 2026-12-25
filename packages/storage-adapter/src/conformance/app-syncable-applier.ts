@@ -42,10 +42,11 @@ import {
   createHLCClock,
   deserializeHLC,
   serializeHLC,
+  type HLCClock,
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
 import { mergeAppRows, type AppRowTable, type AppRowVersion } from "../database/app-row-merge.js";
-import type { KeyedRowEntry } from "../database/app-syncable-rows.js";
+import type { KeyedRowEntry, StoredAppRows } from "../database/app-syncable-rows.js";
 import type { DigestBucket } from "../database/digest-queries.js";
 
 /** The applier surface these cases exercise. */
@@ -853,6 +854,7 @@ export const appSyncableApplierConformance: readonly ConformanceCase[] = [
 export interface WriteConformanceOutcome {
   readonly changes: number;
   readonly skipped?: "live" | "deleted" | "missing" | "stale" | "superseded";
+  readonly timestamp?: HLCTimestamp;
 }
 
 /** The applier surface the write cases exercise. */
@@ -860,7 +862,9 @@ export interface WriteConformanceApplier {
   apply(
     entry: KeyedRowEntry,
     conditions?: { readonly ifAbsent?: boolean; readonly ifUpdatedAt?: string },
+    merge?: { readonly clock: HLCClock; readonly stored?: StoredAppRows },
   ): Promise<WriteConformanceOutcome | void> | WriteConformanceOutcome | void;
+  readStored?(entries: readonly KeyedRowEntry[]): Promise<StoredAppRows>;
 }
 
 /**
@@ -1266,7 +1270,7 @@ export const appSyncableWriteConformance: readonly WriteConformanceCase[] = [
 // The HLC of each field
 // ---------------------------------------------------------------------------
 
-/** One implementation, ready for the cases of the HLC of each field. The sync-engine mock keeps none. */
+/** One implementation, ready for the cases of the HLC of each field and of the merge. */
 export interface FieldHlcsHarness {
   readonly applier: WriteConformanceApplier & Pick<ConformanceApplier, "scanSince">;
   readonly appId: string;
@@ -1612,9 +1616,10 @@ export const appSyncableFieldHlcsConformance: readonly FieldHlcsCase[] = [
         const context = { info: tableOf(fields), clock, table: "rows" };
         const merged = mergeAppRows(held, incoming, context);
         if (merged.outcome !== "merged") throw new Error(`expected a merge, got ${merged.outcome}`);
-        expectEqual(merged.row["title"], "t2", "the title that the app wrote");
-        expectEqual(merged.row["note"], "edited", "the note that the other device edited");
-        return { ...merged, updatedAt: serialized(merged.timestamp) };
+        const row = { ...held.row, ...merged.changes };
+        expectEqual(row["title"], "t2", "the title that the app wrote");
+        expectEqual(row["note"], "edited", "the note that the other device edited");
+        return { row, updatedAt: serialized(merged.timestamp), fieldHlcs: merged.fieldHlcs };
       };
       merge(edited, ours, ["title", "body", "note"]);
       // The device whose app dropped the field merges too, and passes the edit on.
@@ -1631,7 +1636,8 @@ export const appSyncableFieldHlcsConformance: readonly FieldHlcsCase[] = [
         table: "rows",
       });
       if (again.outcome !== "merged") throw new Error(`expected a merge, got ${again.outcome}`);
-      expectEqual(again.row["note"], "newest", "a still later edit of the note");
+      const last = { ...older.row, ...again.changes };
+      expectEqual(last["note"], "newest", "a still later edit of the note");
     },
   },
   {
@@ -1656,8 +1662,9 @@ export const appSyncableFieldHlcsConformance: readonly FieldHlcsCase[] = [
           table: "rows",
         });
         if (merged.outcome !== "merged") throw new Error(`expected a merge, got ${merged.outcome}`);
-        expectEqual(merged.row["note"], "theirs", "the other device's note");
-        expectEqual(merged.row["title"], "t", "the later title");
+        const row = { ...held.row, ...merged.changes };
+        expectEqual(row["note"], "theirs", "the other device's note");
+        expectEqual(row["title"], "t", "the later title");
       }
     },
   },
@@ -1687,6 +1694,203 @@ export const appSyncableFieldHlcsConformance: readonly FieldHlcsCase[] = [
       const row = await h.storedRow(h.unmarkedTable, "r1");
       expectEqual(row?.["title"], "title-30", "the arriving title");
       expectEqual(row?.["deleted_at"], serialized(hlc(40)), "the deletion");
+    },
+  },
+];
+
+// ---------------------------------------------------------------------------
+// The merge of a peer's row with the stored one, field by field
+// ---------------------------------------------------------------------------
+
+/**
+ * Apply an entry as an exchange does: with this node's clock, and with the
+ * stored rows read before, where the store reads them so. The clock stands
+ * behind every row of these cases.
+ */
+async function applyMerging(
+  h: FieldHlcsHarness,
+  entry: KeyedRowEntry,
+  between: () => Promise<unknown> = async () => {},
+): Promise<WriteConformanceOutcome | void> {
+  const clock = createHLCClock({ nodeId: "merger", wallClockFunction: () => 1 });
+  const stored = await h.applier.readStored?.([entry]);
+  await between();
+  return h.applier.apply(entry, undefined, { clock, ...(stored ? { stored } : {}) });
+}
+
+/** The row of a peer that changed `patch` at `at`, on top of {@link WHOLE} at 10. */
+function edited(h: FieldHlcsHarness, at: number, patch: Record<string, unknown>): KeyedRowEntry {
+  const times = Object.fromEntries(Object.keys(patch).map((field) => [field, at]));
+  const entry = arriving(h, at, hlcsValue(at, 10, times), WHOLE);
+  return { ...entry, row: { ...entry.row, ...patch } };
+}
+
+/** The row of a peer that deleted it at `at`, on top of {@link WHOLE} at 10. */
+function deletedBy(h: FieldHlcsHarness, at: number): KeyedRowEntry {
+  const deletion = edited(h, at, { deleted_at: serialized(hlc(at)) });
+  return { ...deletion, op: "delete", where: { id: "r1" } };
+}
+
+async function expectRow(
+  h: FieldHlcsHarness,
+  expected: Record<string, unknown>,
+  what: string,
+): Promise<Record<string, unknown>> {
+  const row = await h.storedRow(h.table, "r1");
+  for (const [field, value] of Object.entries(expected)) {
+    expectEqual(row?.[field], value, `${what}: ${field}`);
+  }
+  return row!;
+}
+
+/** Expect the row to be a change of this node, above `above`, that the outcome and the next scan name too. */
+async function expectMerged(
+  h: FieldHlcsHarness,
+  outcome: WriteConformanceOutcome | void,
+  above: number,
+): Promise<void> {
+  const row = await expectRow(h, { node_id: "merger" }, "the merged row");
+  const updatedAt = String(row["updated_at"]);
+  if (!(updatedAt > serialized(hlc(above))))
+    fail(`the merged row's change ${updatedAt} is too low`);
+  if (!outcome?.timestamp) fail("a merge names the HLC of the row that it stored");
+  expectEqual(serialized(outcome.timestamp), updatedAt, "the outcome's HLC");
+  expectEqual(outcome.changes, 1, "the merge's count");
+  const { rows } = await h.applier.scanSince(h.appId, h.table, {}, 10);
+  expectEqual(rows.length, 1, "rows sent on");
+  expectEqual(serialized(rows[0]!.timestamp), updatedAt, "the HLC sent on");
+}
+
+export const appSyncableMergeConformance: readonly FieldHlcsCase[] = [
+  {
+    name: "a merge stores a row or a deletion that no stored row meets as it is",
+    async run(h) {
+      for (const entry of [edited(h, 20, { title: "t2" }), deletedBy(h, 20)]) {
+        const peer = { ...entry, table: entry.op === "delete" ? h.changingTable : h.table };
+        expectOutcome(await applyMerging(h, peer), { changes: 1 }, `a new ${entry.op}`);
+        const row = await h.storedRow(peer.table, "r1");
+        expectEqual(row?.["updated_at"], serialized(hlc(20)), "its change");
+        expectEqual(row?.["_starkeep_field_hlcs"], entry.fieldHlcs, "its HLCs");
+        expectEqual(row?.["deleted_at"], entry.row!["deleted_at"], "its deletion");
+      }
+    },
+  },
+  ...(["title", "body"] as const).map((first) => ({
+    name: `a merge keeps two devices' edits of different fields, and settles, when the ${first} arrives first`,
+    async run(h: FieldHlcsHarness) {
+      const title = edited(h, 20, { title: "t2" });
+      const body = edited(h, 30, { body: "b3" });
+      const arrivals = first === "title" ? [title, body] : [body, title];
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await applyMerging(h, arrivals[0]!);
+      await expectMerged(h, await applyMerging(h, arrivals[1]!), 30);
+      const row = await expectRow(h, { title: "t2", body: "b3", deleted_at: null }, "both edits");
+      const updatedAt = String(row["updated_at"]);
+      const time = (field: string) => timeOf(row["_starkeep_field_hlcs"], updatedAt, field);
+      expectEqual(time("title"), 20, "the title's HLC");
+      expectEqual(time("body"), 30, "the body's HLC");
+      expectEqual(time("deleted_at"), 10, "the deletion's HLC");
+      for (const again of arrivals) {
+        expectOutcome(await applyMerging(h, again), { changes: 0 }, "the same row again");
+      }
+      await expectRow(h, row, "after both arrived again");
+    },
+  })),
+  {
+    name: "a merge takes a later row that holds everything, and leaves its change as it is",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      const taken = await applyMerging(h, edited(h, 20, { title: "t2" }));
+      expectOutcome(taken, { changes: 1 }, "a later row");
+      await expectFieldTimes(h, 20, { title: 20, body: 10, deleted_at: 10 }, "the later row");
+      // An older device names no field, so its row counts as changed whole.
+      expectOutcome(await applyMerging(h, arriving(h, 30)), { changes: 1 }, "an older device");
+      await expectFieldTimes(h, 30, { title: 30, body: 30, deleted_at: 30 }, "its row");
+      expectOutcome(
+        await applyMerging(h, edited(h, 25, { title: "late" })),
+        { changes: 0 },
+        "an earlier edit",
+      );
+      await expectRow(h, { title: "title-30", updated_at: serialized(hlc(30)) }, "the kept row");
+    },
+  },
+  {
+    name: "a merge raises the row's change when the peer holds less under a later one",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await h.applier.apply(ownUpdate(h, 20, { title: "t2" }), {});
+      await expectMerged(h, await applyMerging(h, arriving(h, 40, hlcsValue(40, 10), WHOLE)), 40);
+      await expectRow(h, { title: "t2", body: "b" }, "the stored edit");
+    },
+  },
+  {
+    name: "a merge combines newer fields that arrive under an earlier change of the row",
+    async run(h) {
+      await applyMerging(h, arriving(h, 40, hlcsValue(40, 10), WHOLE));
+      await expectMerged(h, await applyMerging(h, edited(h, 20, { title: "t2" })), 40);
+      await expectRow(h, { title: "t2", body: "b" }, "the peer's edit");
+    },
+  },
+  {
+    name: "a deletion holds against a later edit that had not heard of it, whichever arrives",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await applyMerging(h, deletedBy(h, 20));
+      await expectMerged(h, await applyMerging(h, edited(h, 30, { title: "t3" })), 30);
+      await expectRow(h, { title: "t3", deleted_at: serialized(hlc(20)) }, "the edit came later");
+      const { rows } = await h.applier.scanSince(h.appId, h.table, {}, 10);
+      expectEqual(rows[0]!.op, "delete", "what the next peer gets");
+      // A device that has heard of the deletion writes the row again.
+      const restored = { title: "t5", body: "b5", deleted_at: null };
+      expectOutcome(
+        await applyMerging(h, edited(h, 1000, restored)),
+        { changes: 1 },
+        "the row written again",
+      );
+      await expectRow(h, restored, "the row written again");
+      // The edit is here first, and the earlier deletion arrives.
+      await h.applier.apply(ownUpdate(h, 1200, { title: "t7" }), {});
+      await expectMerged(h, await applyMerging(h, deletedBy(h, 1100)), 1200);
+      await expectRow(h, { title: "t7", deleted_at: serialized(hlc(1100)) }, "deleted before");
+    },
+  },
+  {
+    name: "a merge of a row that changed after it was read keeps that change too",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      const change = () => h.applier.apply(ownUpdate(h, 25, { body: "b2" }), {});
+      const outcome = await applyMerging(h, edited(h, 30, { title: "t3" }), async () => change());
+      await expectMerged(h, outcome, 30);
+      await expectRow(h, { title: "t3", body: "b2" }, "both changes");
+      const row = { ...ownInsert(h, 40, { title: "mine" }), table: h.changingTable };
+      const partial = { ...edited(h, 50, { body: "theirs" }), table: h.changingTable };
+      await applyMerging(h, partial, async () => h.applier.apply(row, {}));
+      const both = await h.storedRow(h.changingTable, "r1");
+      expectEqual(both?.["title"], "mine", "the title of the row that was new in between");
+      expectEqual(both?.["body"], "theirs", "the peer's body");
+    },
+  },
+  {
+    name: "a table without the mark keeps the later whole row, also with a clock",
+    async run(h) {
+      const there = (entry: KeyedRowEntry) => ({ ...entry, table: h.unmarkedTable });
+      await applyMerging(h, there(edited(h, 20, { title: "t2" })));
+      expectOutcome(
+        await applyMerging(h, there(edited(h, 30, { body: "b3" }))),
+        { changes: 1 },
+        "the later row",
+      );
+      const row = await h.storedRow(h.unmarkedTable, "r1");
+      expectEqual(row?.["title"], "t", "the earlier edit is gone");
+      expectEqual(row?.["updated_at"], serialized(hlc(30)), "the later row's change");
+    },
+  },
+  {
+    name: "a peer's row without a clock replaces the stored one when it is later",
+    async run(h) {
+      await h.applier.apply(edited(h, 20, { title: "t2" }));
+      await h.applier.apply(edited(h, 30, { body: "b3" }));
+      await expectRow(h, { title: "t", body: "b3", updated_at: serialized(hlc(30)) }, "the later");
     },
   },
 ];

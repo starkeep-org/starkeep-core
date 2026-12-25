@@ -33,7 +33,7 @@ import type {
   SyncRecordItem,
   Watermarks,
 } from "../types.js";
-import { COMMON_DATA_DIGEST_SCOPE } from "../types.js";
+import { COMMON_DATA_DIGEST_SCOPE, appTableScope } from "../types.js";
 import { advanceWatermark } from "../watermarks.js";
 import {
   advanceBytesWatermark,
@@ -59,8 +59,9 @@ export interface InProcessTransportOptions {
   readonly clock: HLCClock;
   /**
    * When provided, the transport synthesizes app-syncable row entries on
-   * exchange (by scanning updated_at per table) and applies incoming rows on
-   * apply (LWW UPSERT).
+   * exchange (by scanning updated_at per table) and applies incoming rows. A
+   * row of a table with the mark `fieldHlcs` merges with the stored one field by
+   * field, and the later row wins in every other table.
    */
   readonly appSyncableSource?: {
     readonly namespaces: AppSyncableNamespaceStore;
@@ -179,8 +180,8 @@ export interface ByteWalkReport {
  *   - Scan local records the caller hasn't seen (per-nodeId watermark filter).
  *   - Return `responderWatermarks`: this side's coverage per nodeId.
  *
- * Labels and app rows resolve by plain HLC last-writer-wins. The response names
- * no rejected rows.
+ * Labels resolve by plain HLC last-writer-wins, and app rows as
+ * `appSyncableSource` says. The response names no rejected rows.
  */
 export function createInProcessSyncTransport(options: InProcessTransportOptions): SyncTransport {
   const {
@@ -397,6 +398,11 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       //    guard.
       const haltedNodes = new Set<string>();
       const appliedRecords: DataRecord[] = [];
+      const appRows = request.appSyncableRows ?? [];
+      const mergedTables = (appSyncableSource?.namespaces.list() ?? []).flatMap((ns) =>
+        ns.tables.filter((t) => t.fieldHlcs).map((t) => appTableScope(ns.appId, t.name)),
+      );
+      const stored = await appSyncableSource?.applier.readStored?.(appRows);
       const appliedLabels: RecordLabel[] = [];
 
       // Whether the row applied; false halts its author.
@@ -409,7 +415,10 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         }
         clock.receive(entry.timestamp);
         try {
-          await appSyncableSource.applier.apply(entry);
+          await appSyncableSource.applier.apply(entry, undefined, {
+            clock,
+            ...(stored ? { stored } : {}),
+          });
         } catch (err) {
           console.warn(
             `[sync] exchange apply appSyncableRow failed (app=${entry.appId} table=${entry.table}): ${(err as Error).message}; halting node ${entry.timestamp.nodeId} this round`,
@@ -534,7 +543,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       const inboundByNode = groupInboundByNodeId(
         syncCommonRecords ? (request.records ?? []) : [],
         syncCommonRecords ? (request.labels ?? []) : [],
-        request.appSyncableRows ?? [],
+        appRows,
       );
       for (const [nodeId, items] of inboundByNode) {
         for (const item of items) {
@@ -752,7 +761,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
                 console.warn(
                   `[sync] in-process transport getNodeWatermarks failed for ${ns.appId}.${tableInfo.name}: ${(err as Error).message}`,
                 );
-                unreadableCoverage.push(`${ns.appId}.${tableInfo.name}`);
+                unreadableCoverage.push(appTableScope(ns.appId, tableInfo.name));
               }
             }
           }
@@ -801,7 +810,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
           if (typeof scanCapable.bucketDigest === "function") {
             for (const ns of appSyncableSource.namespaces.list()) {
               for (const tableInfo of ns.tables) {
-                const scope = `${ns.appId}.${tableInfo.name}`;
+                const scope = appTableScope(ns.appId, tableInfo.name);
                 scopes.push(scope);
                 try {
                   buckets.push(
@@ -836,6 +845,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         records,
         labels,
         appSyncableRows,
+        ...(mergedTables.length > 0 ? { mergedTables } : {}),
         responderWatermarks,
         // Omitted when this side cannot say which files it holds, which tells
         // the requester to stop pushing. See `walkByteCoverage`.

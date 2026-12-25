@@ -202,6 +202,14 @@ function sanitizeExchangeResponse(body: unknown): SyncExchangeResponse {
       throw fail('field "haltedAuthors" is not an array of node ids');
     }
   }
+  // It decides whether this device merges or keeps the later row, so a value
+  // that is no list of names is refused rather than read as "none".
+  const mergedTables = raw["mergedTables"];
+  if (mergedTables !== undefined && mergedTables !== null) {
+    if (!Array.isArray(mergedTables) || mergedTables.some((t) => typeof t !== "string")) {
+      throw fail('field "mergedTables" is not an array of table names');
+    }
+  }
   // Absent means complete, which is what every responder too old to send it
   // means. Present and not a boolean is refused rather than coerced: the whole
   // value of the field is that `false` changes how the coverage map is merged,

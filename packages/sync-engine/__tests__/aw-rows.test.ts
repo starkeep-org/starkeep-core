@@ -88,7 +88,7 @@ describe("AW — app-syncable rows", () => {
     expect(await w.residency("cloud")).toBe("tombstoned");
   });
 
-  it("S2-014: AW bd + both-diverged — later tombstone wins", async () => {
+  it("S2-014: AW bd + both-diverged — later deletion stays, beside the later payload", async () => {
     const w = await setupCase({
       dt: "AW",
       presence: "both-diverged",
@@ -97,19 +97,24 @@ describe("AW — app-syncable rows", () => {
     const localBefore = await w.getAppRow("local");
     await w.exchange({ rounds: 1 });
     const cloudAfter = await w.getAppRow("cloud");
-    expect(cloudAfter?.timestamp).toEqual(localBefore!.timestamp);
+    expect(cloudAfter?.op).toBe("delete");
+    expect(cloudAfter?.row?.["deleted_at"]).toBe(localBefore!.row!["deleted_at"]);
+    expect(cloudAfter?.row?.["payload"]).toBe("base-cloud");
+    expect(await w.getAppRow("local")).toEqual(cloudAfter);
   });
 
-  it("S2-015: AW cdu + both-diverged — LWW on timestamp; local update beats cloud delete", async () => {
+  it("S2-015: AW cdu + both-diverged — cloud delete holds against a later local update", async () => {
     const w = await setupCase({
       dt: "AW",
       presence: "both-diverged",
       tomb: "cdu",
     });
     await w.exchange({ rounds: 1 });
-    const cloudAfter = await w.getAppRow("cloud");
-    expect(cloudAfter?.op).toBe("insert");
-    expect(cloudAfter?.row?.["payload"]).toBe("local-updated");
+    for (const side of ["local", "cloud"] as const) {
+      const row = await w.getAppRow(side);
+      expect(row?.op).toBe("delete");
+      expect(row?.row?.["payload"]).toBe("local-updated");
+    }
   });
 
   // ---- S4 watermark reset ----
@@ -138,15 +143,17 @@ describe("AW — app-syncable rows", () => {
 });
 
 describe("S7 — AW conflict-deleted-vs-updated", () => {
-  it("S7-001: both-same, local-update wins (later HLC) — cloud accepts update, tombstone discarded", async () => {
+  it("S7-001: both-same, a later local update does not undo the cloud's deletion", async () => {
     const w = await setupCase({ dt: "AW", presence: "both-same" });
-    // Cloud deletes first, then local updates — local's HLC is later.
+    // The local app updates later and has not heard of the deletion.
     await w.driveOperation({ side: "cloud", verb: "soft-delete" });
     await w.driveOperation({ side: "local", verb: "update" });
     await w.exchange({ rounds: 1 });
-    const cloudAfter = await w.getAppRow("cloud");
-    expect(cloudAfter?.op).toBe("insert");
-    expect(cloudAfter?.row?.["payload"]).toBe("local-updated");
+    for (const side of ["local", "cloud"] as const) {
+      const row = await w.getAppRow(side);
+      expect(row?.op).toBe("delete");
+      expect(row?.row?.["payload"]).toBe("local-updated");
+    }
   });
 
   it("S7-002: both-same, cloud-delete wins (later HLC) — local accepts tombstone, update discarded", async () => {
@@ -158,14 +165,16 @@ describe("S7 — AW conflict-deleted-vs-updated", () => {
     expect(await w.residency("local")).toBe("tombstoned");
   });
 
-  it("S7-003: both-diverged, local-update wins", async () => {
+  it("S7-003: both-diverged, a later local update does not undo the cloud's deletion", async () => {
     const w = await setupCase({ dt: "AW", presence: "both-diverged" });
     await w.driveOperation({ side: "cloud", verb: "soft-delete" });
     await w.driveOperation({ side: "local", verb: "update" });
     await w.exchange({ rounds: 1 });
-    const cloudAfter = await w.getAppRow("cloud");
-    expect(cloudAfter?.op).toBe("insert");
-    expect(cloudAfter?.row?.["payload"]).toBe("local-updated");
+    for (const side of ["local", "cloud"] as const) {
+      const row = await w.getAppRow(side);
+      expect(row?.op).toBe("delete");
+      expect(row?.row?.["payload"]).toBe("local-updated");
+    }
   });
 
   it("S7-004: both-diverged, cloud-delete wins", async () => {
@@ -176,7 +185,7 @@ describe("S7 — AW conflict-deleted-vs-updated", () => {
     expect(await w.residency("local")).toBe("tombstoned");
   });
 
-  it("S7-005: 2r idempotency — local-update wins, r2 is no-op", async () => {
+  it("S7-005: 2r idempotency — local update of a deleted row, r2 is no-op", async () => {
     const w = await setupCase({ dt: "AW", presence: "both-same" });
     await w.driveOperation({ side: "cloud", verb: "soft-delete" });
     await w.driveOperation({ side: "local", verb: "update" });

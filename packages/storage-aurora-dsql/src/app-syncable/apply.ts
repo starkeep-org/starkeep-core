@@ -8,6 +8,7 @@ import {
 import type {
   AppSyncableApplier,
   AppSyncableApplyOutcome,
+  AppSyncableMerge,
   AppSyncableRowEntry,
   AppSyncableTableInfo,
   AppSyncableWriteConditions,
@@ -26,24 +27,32 @@ import {
   type BuildOptions,
   type ParsedQuery,
   type ParsedQueryResult,
+  GUARDED_WRITE_ATTEMPTS,
+  arrivingRowOf,
   buildBucketDigest,
   buildRowProbe,
   buildScanSinceForNode,
   buildStoredRowRead,
+  buildStoredRowsRead,
   classifySkippedWrite,
   collectSince,
   fieldHlcsToStore,
   keyedWhereFor,
+  mergeAppRows,
   planNodeScans,
   probeKeyFor,
   requireInsertKey,
   requireKeyedWhere,
   rowToWireEntry,
+  storedRowKey,
   storedRowOf,
+  storedVersionOf,
   toDigestBuckets,
   withoutHiddenColumn,
   DEFAULT_BUCKET_PREFIX_LENGTH,
+  type ArrivingRow,
   type DigestBucket,
+  type StoredAppRows,
   type StoredRow,
 } from "@starkeep/storage-adapter";
 import { sql, type CompiledQuery } from "kysely";
@@ -56,12 +65,21 @@ import {
   appSource,
   buildWatermarkRaises,
   readAppWatermarks,
+  writtenStamp,
   type WrittenStamp,
 } from "../node-watermarks.js";
 import { fromPgRows, pgConvertersFor, withAggregateOutputs } from "../pg-timestamps.js";
 
 /** The value of the hidden column beside a write's own columns; empty for a table without it. */
 type RecordedHlcs = Readonly<Record<string, string | null>>;
+
+/** The write that lands a peer's row, and the stamp that the row then has. */
+interface Landing {
+  readonly write: CompiledQuery;
+  readonly stamp: WrittenStamp;
+  /** The HLC of a merged row. */
+  readonly timestamp?: HLCTimestamp;
+}
 
 /** Selected by every counted write, so the count is the number of rows written. */
 const WRITTEN = sql<number>`1`.as("written");
@@ -70,7 +88,8 @@ const WRITTEN = sql<number>`1`.as("written");
  * DSQL-backed implementation of `AppSyncableApplier`.
  *
  * Tables live in `app_data.<app>__<table>` (see `cloudAppTable`).
- * All writes use LWW based on the HLC-serialized `updated_at` column.
+ * All writes use LWW based on the HLC-serialized `updated_at` column, except a
+ * peer's row that {@link DsqlAppSyncableApplier.merge} merges field by field.
  * Deletes are soft: `deleted_at` and `updated_at` are set rather than removing
  * the row so that tombstones propagate to other clients via pull.
  *
@@ -126,6 +145,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
   async apply(
     received: AppSyncableRowEntry,
     conditions?: AppSyncableWriteConditions,
+    merge?: AppSyncableMerge,
   ): Promise<AppSyncableApplyOutcome> {
     const entry = withoutHiddenColumn(received);
     const ns = this.namespace.get(entry.appId);
@@ -144,6 +164,10 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
 
     const schemaTable = cloudAppTable(entry.appId, entry.table);
     const { pkColumns } = tableInfo;
+    if (merge && conditions === undefined && tableInfo.fieldHlcs) {
+      const arriving = arrivingRowOf(entry, pkColumns);
+      if (arriving) return this.merge(tableInfo, entry, arriving, merge);
+    }
 
     // A write that loses LWW lands no row with this stamp, so its raise
     // records nothing, which understates and is safe.
@@ -157,7 +181,9 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           // An app's own change reads its row in its own transaction. Another
           // write to the row in between conflicts at COMMIT.
           const own = conditions !== undefined;
-          const stored = own ? await this.readStored(schemaTable, tableInfo, entry) : undefined;
+          const stored = own
+            ? await this.readBeforeWrite(schemaTable, tableInfo, entry)
+            : undefined;
           const recorded: RecordedHlcs = tableInfo.fieldHlcs
             ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, stored }) }
             : {};
@@ -191,8 +217,140 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     });
   }
 
+  /**
+   * One statement per table, so that a changed row of an exchange costs no
+   * statement more than a new one. A table that will not read is left out:
+   * {@link merge} then reads its rows one by one, and a failure there stops
+   * that row's author alone.
+   */
+  async readStored(entries: readonly AppSyncableRowEntry[]): Promise<StoredAppRows> {
+    const byTable = new Map<
+      AppSyncableTableInfo,
+      { readonly appId: string; readonly keys: Record<string, unknown>[] }
+    >();
+    for (const entry of entries) {
+      const table = this.namespace.get(entry.appId)?.tables.find((t) => t.name === entry.table);
+      const arriving = table?.fieldHlcs ? arrivingRowOf(entry, table.pkColumns) : null;
+      if (!table || !arriving) continue;
+      const read = byTable.get(table) ?? { appId: entry.appId, keys: [] };
+      read.keys.push(arriving.key);
+      byTable.set(table, read);
+    }
+    const stored = new Map<string, Record<string, unknown> | null>();
+    for (const [{ name, pkColumns, columns }, { appId, keys }] of byTable) {
+      const keyOf = (row: Record<string, unknown>) => storedRowKey(appId, name, pkColumns, row);
+      try {
+        const { rows } = await this.run(
+          buildStoredRowsRead(this.qb, cloudAppTable(appId, name), pkColumns, keys),
+        );
+        for (const key of keys) stored.set(keyOf(key), null);
+        const sent = fromPgRows(rows, pgConvertersFor(columns));
+        for (const [i, row] of rows.entries()) stored.set(keyOf(sent[i]!), row);
+      } catch (err) {
+        console.warn(
+          `[app-syncable] could not read the stored rows of ${appId}.${name} before an exchange: ` +
+            (err as Error).message,
+        );
+      }
+    }
+    return stored;
+  }
+
+  /**
+   * Merge a peer's row with the stored one. Each write lands only on the row
+   * that the merge saw, so a write by another container in between is never
+   * lost: the row is then read and merged again.
+   *
+   * `stored` serves the first attempt. A later one, also after a conflict at
+   * COMMIT, reads the row inside its transaction. The clock gives every attempt
+   * a new time, which sorts after the row that the attempt saw.
+   */
+  private async merge(
+    table: AppSyncableTableInfo,
+    entry: AppSyncableRowEntry,
+    arriving: ArrivingRow,
+    { clock, stored }: AppSyncableMerge,
+  ): Promise<AppSyncableApplyOutcome> {
+    const { appId } = entry;
+    const { pkColumns } = table;
+    const schemaTable = cloudAppTable(appId, table.name);
+    const { key, version } = arriving;
+    let known = stored?.get(storedRowKey(appId, table.name, pkColumns, key));
+
+    /** How the peer's row lands beside `held`, or null when the stored row has everything. */
+    const landingOf = (held: Record<string, unknown> | null): Landing | null => {
+      const asSent = {
+        ...withNodeId({ ...version.row, updated_at: version.updatedAt }, entry),
+        [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, table, { own: false }),
+      };
+      const stamp = { nodeId: nodeIdOf(version.updatedAt, entry), stamp: version.updatedAt };
+      if (held === null) {
+        const insert = this.qb
+          .insertInto(schemaTable)
+          .values(asSent)
+          .onConflict((oc) => oc.columns(pkColumns as never[]).doNothing());
+        return { write: insert.returning(WRITTEN).compile(), stamp };
+      }
+      const context = { info: table, clock, table: `${appId}.${table.name}` };
+      const result = mergeAppRows(storedVersionOf(held), version, context);
+      if (result.outcome === "keep") return null;
+      const changes: Record<string, unknown> =
+        result.outcome === "take"
+          ? Object.fromEntries(Object.entries(asSent).filter(([c]) => !pkColumns.includes(c)))
+          : { ...result.changes, [FIELD_HLCS_COLUMN]: result.fieldHlcs };
+      let update = this.qb.updateTable(schemaTable).set(changes);
+      for (const [column, value] of Object.entries(key)) update = update.where(column, "=", value);
+      const write = update
+        .where("updated_at", "=", held["updated_at"])
+        .returning(WRITTEN)
+        .compile();
+      if (result.outcome === "take") return { write, stamp };
+      return { write, stamp: writtenStamp(result.timestamp), timestamp: result.timestamp };
+    };
+
+    return withOccRetry("applier.merge", async () => {
+      let landing = known === undefined ? undefined : landingOf(known);
+      known = undefined;
+      if (landing === null) return { changes: 0 };
+      try {
+        await this.client.query("BEGIN");
+        try {
+          for (let attempt = 1; attempt <= GUARDED_WRITE_ATTEMPTS; attempt += 1) {
+            if (landing === undefined) {
+              const read = await this.run(buildStoredRowRead(this.qb, schemaTable, key));
+              landing = landingOf(storedRowOf(read.rows[0]).row ?? null);
+            }
+            if (landing === null) {
+              await this.client.query("ROLLBACK");
+              return { changes: 0 };
+            }
+            const changes = await this.count(landing.write);
+            if (changes > 0) {
+              const source = appSource(appId, table.name);
+              for (const raise of buildWatermarkRaises(this.qb, source, [landing.stamp])) {
+                await this.run(raise);
+              }
+              await this.client.query("COMMIT");
+              const { timestamp } = landing;
+              return timestamp ? { changes, timestamp } : { changes };
+            }
+            landing = undefined;
+          }
+          throw new Error(
+            `a row of ${appId}.${table.name} kept changing during ${GUARDED_WRITE_ATTEMPTS} writes`,
+          );
+        } catch (error) {
+          await this.client.query("ROLLBACK");
+          throw error;
+        }
+      } finally {
+        this.watermarks.delete(appId);
+      }
+    });
+  }
+
   /** What the table holds before an app's own write, when it records the HLC of each field. */
-  private async readStored(
+  private async readBeforeWrite(
     schemaTable: string,
     table: AppSyncableTableInfo,
     entry: AppSyncableRowEntry,

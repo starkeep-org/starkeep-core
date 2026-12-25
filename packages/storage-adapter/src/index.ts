@@ -198,8 +198,10 @@ export {
 } from "./database/change-queries.js";
 
 export {
+  arrivingRowOf,
   buildRowProbe,
   buildStoredRowRead,
+  buildStoredRowsRead,
   classifySkippedWrite,
   fieldHlcsToStore,
   keyedWhereFor,
@@ -207,8 +209,12 @@ export {
   requireInsertKey,
   requireKeyedWhere,
   rowToWireEntry,
+  storedRowKey,
   storedRowOf,
+  storedVersionOf,
+  type ArrivingRow,
   type KeyedRowEntry,
+  type StoredAppRows,
   type StoredRow,
   type RowSkipReason,
   withoutHiddenColumn,
