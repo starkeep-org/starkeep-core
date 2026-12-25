@@ -1,0 +1,11 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 1rem;
+  max-width: 40rem;
+}
+#status {
+  min-height: 1.5em;
+}
+li {
+  margin: 0.25rem 0;
+}
