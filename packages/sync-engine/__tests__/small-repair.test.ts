@@ -636,6 +636,29 @@ describe("a repair that the cloud refuses", () => {
     expect(await w.floors()).toEqual([]);
   });
 
+  it("sends nothing more when the caller stops the sync during the refused push", async () => {
+    const { w, ids, lose } = await photos(40, 10);
+    await lose(5);
+    const engine = w.start();
+    await engine.verify();
+    const added = await w.record();
+    const signal = { aborted: false };
+    const lost = names(ids[5]!);
+    w.wire.refuses = (push) => {
+      if (lost(push)) signal.aborted = true;
+      return lost(push);
+    };
+    const before = w.wire.exchanges;
+    await expect(engine.sync({ signal })).rejects.toThrow("403");
+    // The round that only pulls, and the refused push.
+    expect(w.wire.exchanges - before).toBe(2);
+    expect(await w.cloud.db.get(added)).toBeNull();
+    expect(await refusals(w)).toEqual([undefined]);
+
+    await engine.sync();
+    expect(await w.cloud.db.get(added)).not.toBeNull();
+  });
+
   it.each(["another device", "this device"])(
     "leaves the other writer's repair, though one push held rows of both: %s",
     async (writer) => {
