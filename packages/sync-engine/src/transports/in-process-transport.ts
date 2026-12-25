@@ -558,15 +558,16 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
           const settled: Awaited<ReturnType<typeof settleRecord>>[] = [];
           for (const record of records) settled.push(await settleRecord(record));
           const operations = settled.flatMap((s) => s.operations);
-          if (operations.length + labels.length === 0) return;
           for (const s of settled) if (s.wrote) written.set(s.held.id, s.held);
           let overtaken: unknown;
           try {
             const result = await storeChange(databaseAdapter, {
               operations,
               labels,
-              times: [at, ...settled.map((s) => s.held.updatedAt)],
-              resumed: settled.some((s) => !s.wrote),
+              at: {
+                ...(records.length > 0 ? { records: at } : {}),
+                ...(labels.length > 0 ? { labels: at } : {}),
+              },
             });
             appliedLabels.push(...result.labels);
             if (result.stored) {

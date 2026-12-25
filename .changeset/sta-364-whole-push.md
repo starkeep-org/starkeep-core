@@ -8,4 +8,4 @@ The cloud stores a pushed change whole or not at all. Three labels that an app s
 
 When the database refuses a value for good, such as a label with a zero byte, the cloud stores the rest of the change without that label, or without the metadata that holds the value. The sync reports the error, and the later changes arrive.
 
-`DatabaseAdapter.batch` takes a second, optional parameter `raise`. `false` keeps the writers' marks in Aurora DSQL below a part of a change, and a list of times raises them after the last part. Other stores read the marks from the rows and ignore it. The transport now stores records and labels with `batch` only, so a store of your own that serves as the responder needs its `batch`.
+`DatabaseAdapter.batch` takes a second, optional parameter. `holdBack` names the time of a change and keeps the writer's marks in Aurora DSQL below it while its parts land. `raise` lifts the marks to that time with the last part. Other stores read the marks from the rows and ignore both. The transport now stores records and labels with `batch` only, so a store of your own that serves as the responder needs its `batch`.

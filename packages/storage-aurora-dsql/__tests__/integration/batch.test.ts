@@ -178,14 +178,14 @@ describe("batch, for one part of a change", () => {
       { type: "putLabels", labels: own.slice(2) },
     ];
     for (const part of parts) {
-      expect((await db.batch([part], { raise: false })).stored).toBe(true);
+      expect((await db.batch([part], { holdBack: record.updatedAt })).stored).toBe(true);
       expect(await marks()).toEqual(before);
     }
     expect((await db.getLabelsByRecordIds([record.id])).get(record.id)).toHaveLength(3);
     expect(statements.filter((s) => s === "COMMIT")).toHaveLength(3);
 
     // Every row is stored, so this batch only raises the marks.
-    await db.batch([], { raise: [record.updatedAt] });
+    await db.batch([], { raise: { records: record.updatedAt, labels: record.updatedAt } });
     const [records, labelMarks] = await marks();
     expect(records!["phone"]).toEqual(record.updatedAt);
     expect(labelMarks!["phone"]).toEqual(record.updatedAt);
@@ -193,8 +193,20 @@ describe("batch, for one part of a change", () => {
 
   it("raises no mark to a time that no stored row has", async () => {
     const before = await marks();
-    await db.batch([], { raise: [clock.now()] });
+    const at = clock.now();
+    await db.batch([], { raise: { records: at, labels: at } });
     expect(await marks()).toEqual(before);
+  });
+
+  it("raises the mark for a row of another time in the part", async () => {
+    const [record, other] = [photo(), photo()];
+    await db.batch(
+      [record, other].map((r) => ({ type: "put", record: r }) as const),
+      {
+        holdBack: other.updatedAt,
+      },
+    );
+    expect((await db.getNodeWatermarks())["phone"]).toEqual(record.updatedAt);
   });
 });
 
