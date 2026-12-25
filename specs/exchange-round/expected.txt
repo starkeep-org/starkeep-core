@@ -34,6 +34,7 @@ finding-scan-device           CloudNoLoss                 quick
 bound-cloud                   pass                        quick
 bound-device                  pass                        quick
 bound-crash                   pass                        quick
+bound-writers                 pass                        quick
 bound-relay                   pass                        slow
 bound-limit1                  pass                        slow
 bound-hlc-skew                pass                        slow

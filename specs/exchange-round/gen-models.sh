@@ -79,9 +79,11 @@ mk finding-scan-cloud    "$LOSS" ApplyUnit=\"statement\" NumNodes=2 CloudScan=\"
 mk finding-scan-device   "$LOSS" ApplyUnit=\"statement\" DeviceScan=\"tables\"
 # --- The bound on one side at a time, then on both with crashes, two writers,
 #     small rounds, change times out of real-time order, and failed rows.
+#     bound-writers fails when one writer's mark counts for another writer.
 mk bound-cloud           "$MOVES" ApplyUnit=\"statement\" NumNodes=2 CloudScan=\"bounded\"
 mk bound-device          "$MOVES" ApplyUnit=\"statement\" DeviceScan=\"bounded\"
 mk bound-crash           "$MOVES" ApplyUnit=\"statement\" NumNodes=2 MaxCrashes=1 $BOUND
+mk bound-writers         "$MOVES" ApplyUnit=\"statement\" NumNodes=2 "Writers={1,2}" NumRec=2 MaxTime=3 MaxWrites=3 Limit=2 CloudScan=\"bounded\"
 mk bound-relay           "$SAFE" ApplyUnit=\"statement\" NumNodes=2 "Writers={1,2}" MaxTime=3 MaxWrites=3 Limit=2 $BOUND
 mk bound-limit1          "$SAFE" ApplyUnit=\"statement\" NumNodes=2 "Writers={1,2}" MaxTime=3 MaxWrites=3 Limit=1 MaxCrashes=1 $BOUND
 mk bound-hlc-skew        "$SAFE" ApplyUnit=\"statement\" NumNodes=2 "Writers={1,2}" MaxTime=4 MaxWrites=3 Limit=2 RealTimeHLC=FALSE $BOUND

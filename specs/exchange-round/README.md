@@ -136,6 +136,7 @@ Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 ar
 | bound-cloud                      | fix F on the cloud alone, 2 devices                                         | pass             | 3,944           | 32    |
 | bound-device                     | fix F on the device alone                                                   | pass             | 271             | 17    |
 | bound-crash                      | fix F on both sides, as in the code today; 1 crash                          | pass             | 35,581          | 38    |
+| bound-writers                    | fix F on the cloud alone, 2 writers, 2 records + 1 label, Limit 2           | pass             | 1,008,445       | 44    |
 | bound-relay                      | as above, 2 writers, Limit 2                                                | pass             | 597,385         | 52    |
 | bound-limit1                     | as above, 2 writers, Limit 1, 1 crash                                       | pass             | 3,259,926       | 57    |
 | bound-hlc-skew                   | as above, 2 writers, HLCs not in real-time order                            | pass             | 2,186,305       | 52    |
@@ -174,7 +175,7 @@ The mutants show the model catches the rules the code's comments call load-beari
 - **CloudNoLoss.** The cloud lacks a version only while something will still bring it: a shipment in flight, or a device that holds an equal or newer version and does not believe the cloud has it.
 - **CloudCoverageHonestAtRest.** With nothing in flight, the cloud's coverage claims no version it lacks, apart from superseded ones. This is not a loss in itself. It is the window both findings come through, and it fails first whenever either loss is possible, so the finding and mutant models leave it out to show the loss itself.
 
-- **QuietRoundShips.** A side that owes rows ships at least one in a round during which nobody writes, so the bound of fix F holds no row back for good. The models `bound-cloud`, `bound-device` and `bound-crash` check it. A table left out of the marks breaks it, and breaks none of the invariants above.
+- **QuietRoundShips.** A side that owes rows ships at least one in a round during which nobody writes, so the bound of fix F holds no row back for good. The models `bound-cloud`, `bound-device`, `bound-crash` and `bound-writers` check it. A table left out of the marks breaks it, and breaks none of the invariants above.
 - **NoFileForgotten** (`BytesWatermark.tla`). A row held without its file sits above where a later full round starts looking. The rows watermark has passed the row, so nothing else remembers the file.
 
 Liveness is not checked. `witness-converged` shows that convergence is reachable, not that it is guaranteed.
