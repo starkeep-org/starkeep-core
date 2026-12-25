@@ -72,7 +72,8 @@ describe("putSnapshot with replaces, on Postgres", () => {
     await db.delete(read.id, deletedAt);
     const stale = { ...read, updatedAt: clock.now() };
     expect(await db.putSnapshot(stale, { replaces: read.updatedAt })).toBe(false);
-    expect(await db.get(read.id)).toMatchObject({ deletedAt, version: read.version });
+    const { liveSince, version } = read;
+    expect(await db.get(read.id)).toMatchObject({ deletedAt, liveSince, version });
     expect(await changeLiveRecord(db, read, clock, () => ({ fidelity: 1 }))).toBeNull();
   });
 

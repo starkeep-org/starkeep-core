@@ -20,7 +20,7 @@ export interface BaseRecord {
    * `deletedAt`: a deletion stands against every change except a later
    * addition or restore. An automatic write leaves it alone.
    *
-   * Absent on a row that older code wrote, in a store and in a sync message.
+   * Absent on a row that older code wrote last, in a store and in a sync message.
    * Such a row counts as added at its last change. New code sets it with every
    * addition, restore and automatic write.
    */

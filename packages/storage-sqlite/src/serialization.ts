@@ -15,8 +15,13 @@ export interface SqliteRow {
   /** Denormalized `updatedAt.nodeId`; must be rewritten with `updated_at`. */
   node_id: string;
   deleted_at: string | null;
-  /** Null on a row that older code wrote; see `DataRecord.liveSince`. */
+  /** Null on a row that older code inserted; see `DataRecord.liveSince`. */
   live_since: string | null;
+  /**
+   * The `updated_at` that `live_since` was written with. Older code moves
+   * `updated_at` alone, and `live_since` then no longer counts.
+   */
+  live_since_as_of: string | null;
   version: number;
   content_hash: string;
   object_storage_key: string;
@@ -49,6 +54,7 @@ export function recordToRow(record: DataRecord): SqliteRow {
     node_id: record.updatedAt.nodeId,
     deleted_at: record.deletedAt ? serializeHLC(record.deletedAt) : null,
     live_since: record.liveSince ? serializeHLC(record.liveSince) : null,
+    live_since_as_of: record.liveSince ? serializeHLC(record.updatedAt) : null,
     version: record.version,
     content_hash: record.contentHash,
     object_storage_key: record.objectStorageKey,
@@ -75,7 +81,9 @@ export function rowToRecord(row: SqliteRow): DataRecord {
     createdAt: deserializeHLC(row.created_at),
     updatedAt: deserializeHLC(row.updated_at),
     deletedAt: row.deleted_at ? deserializeHLC(row.deleted_at) : null,
-    ...(row.live_since ? { liveSince: deserializeHLC(row.live_since) } : {}),
+    ...(row.live_since && row.live_since_as_of === row.updated_at
+      ? { liveSince: deserializeHLC(row.live_since) }
+      : {}),
     version: row.version,
     contentHash: row.content_hash,
     objectStorageKey: row.object_storage_key,

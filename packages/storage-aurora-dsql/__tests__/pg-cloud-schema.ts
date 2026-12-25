@@ -24,6 +24,7 @@ export async function createCloudSchema(pg: PGlite): Promise<void> {
   await pg.exec(`
     ALTER SCHEMA shared RENAME TO common_data;
     ALTER TABLE common_data.records ADD COLUMN live_since text;
+    ALTER TABLE common_data.records ADD COLUMN live_since_as_of text;
     CREATE SCHEMA IF NOT EXISTS platform;
     ALTER TABLE common_data.access_grants SET SCHEMA platform;
     ALTER TABLE common_data.app_label_keys SET SCHEMA platform;

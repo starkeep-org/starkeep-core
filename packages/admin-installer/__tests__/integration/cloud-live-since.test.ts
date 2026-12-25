@@ -4,7 +4,7 @@
  */
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { defineMigration, type Migration } from "@starkeep/storage-adapter";
+import type { Migration } from "@starkeep/storage-adapter";
 import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglite-reset";
 import { openDsqlOnPglite, type DsqlOnPglite } from "../helpers/dsql-on-pglite";
 import { appPgRole } from "../../src/cloud-app-tables";
@@ -35,18 +35,22 @@ const run = (migrations: readonly Migration[], options = {}) =>
     ...options,
   });
 
+const addPhoto = () =>
+  pg.exec(`INSERT INTO common_data.records (user_id, id, type, created_at, updated_at, node_id,
+      content_hash, object_storage_key, size_bytes, origin_app_id)
+    VALUES ('u1', 'r1', 'image', 'c', 'u', 'n', 'h', 'common-data/u1/h', 1, 'photos')`);
+
 /** A cloud before the upgrade that holds one photo. */
 beforeEach(async () => {
   cluster.changesLeft = null;
   await dropAllUserSchemas(pg);
   await run(EARLIER, { allowBreaking: true, objectsMoved: ["0002_common_data"] });
-  await pg.exec(`INSERT INTO common_data.records (user_id, id, type, created_at, updated_at, node_id,
-      content_hash, object_storage_key, size_bytes, origin_app_id)
-    VALUES ('u1', 'r1', 'image', 'c', 'u', 'n', 'h', 'common-data/u1/h', 1, 'photos')`);
+  await addPhoto();
 });
 
 const photos = async () =>
-  (await pg.query(`SELECT id, updated_at, live_since FROM common_data.records`)).rows;
+  (await pg.query(`SELECT id, updated_at, live_since, live_since_as_of FROM common_data.records`))
+    .rows;
 
 it("comes with no question, leaves every photo as it was, and finishes after a stop anywhere", async () => {
   let stops = 0;
@@ -61,14 +65,25 @@ it("comes with no question, leaves every photo as it was, and finishes after a s
   }
   expect(stops).toBeGreaterThan(1);
   expect((await run(THROUGH)).ran).toEqual([]);
-  expect(await photos()).toEqual([{ id: "r1", updated_at: "u", live_since: null }]);
+  expect(await photos()).toEqual([
+    { id: "r1", updated_at: "u", live_since: null, live_since_as_of: null },
+  ]);
 });
 
-it("leaves a lower number free for an upgrade that arrives later", async () => {
-  expect((await run(THROUGH)).ran).toEqual([ID]);
-  const late = defineMigration({
-    id: "0007_note",
-    steps: [{ kind: "addColumn", table: "common_data.records", column: "note", type: "text" }],
-  });
-  expect((await run([...EARLIER, late, ...THROUGH.slice(-1)])).ran).toEqual(["0007_note"]);
+it("leaves 0007_library_views to arrive later, on a cloud that has this upgrade already", async () => {
+  const VIEWS = "0007_library_views";
+  await dropAllUserSchemas(pg);
+  await run(
+    THROUGH.filter((m) => m.id !== VIEWS),
+    { allowBreaking: true, objectsMoved: ["0002_common_data"] },
+  );
+  await addPhoto();
+  await pg.exec(`UPDATE common_data.records SET live_since = 'l', live_since_as_of = 'u'`);
+
+  expect((await run(THROUGH)).ran).toEqual([VIEWS]);
+  expect((await pg.query(`SELECT id FROM platform.library_views`)).rows).toEqual([]);
+  expect(await photos()).toEqual([
+    { id: "r1", updated_at: "u", live_since: "l", live_since_as_of: "u" },
+  ]);
+  expect((await run(THROUGH)).ran).toEqual([]);
 });
