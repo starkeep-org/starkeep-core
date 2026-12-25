@@ -1403,6 +1403,14 @@ export const appSyncableFieldHlcsConformance: readonly FieldHlcsCase[] = [
     },
   },
   {
+    name: "a patch of the whole row that the app read says nothing about a deletion",
+    async run(h) {
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await h.applier.apply(ownUpdate(h, 20, { ...WHOLE, deleted_at: null }), {});
+      await expectFieldTimes(h, 20, { title: 20, body: 20, deleted_at: 10 }, "the patch");
+    },
+  },
+  {
     name: "a delete records the deletion alone",
     async run(h) {
       await h.applier.apply(ownInsert(h, 10, WHOLE), {});
