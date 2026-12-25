@@ -521,6 +521,48 @@ describe("rows that a sync could not bring across", () => {
       expect(await repairs(w)).toEqual({});
     },
   );
+
+  /** Makes the cloud store every row but `id`, and halt the row's writer there. */
+  const cannotStore = (w: World, id: string) => {
+    const apply = w.cloud.applier.apply.bind(w.cloud.applier);
+    w.cloud.applier.apply = async (entry, ...rest) => {
+      if (entry.row?.["id"] === id) throw new Error("the row does not store");
+      return apply(entry, ...rest);
+    };
+  };
+
+  it("count one refusal for a sync of several rounds", async () => {
+    const { w, restart } = await agreed("app");
+    const engine = restart(2);
+    cannotStore(w, await write("app", w.local));
+    for (let i = 0; i < 8; i += 1) await write("app", w.cloud);
+    expect((await engine.sync()).rounds).toBeGreaterThan(3);
+    expect(await engine.verify()).toMatchObject({ settled: false, missingAtPeer: 0 });
+  });
+
+  it("count from zero again once the cloud took a push", async () => {
+    const { w, engine, hooks } = await agreed("drive");
+    await write("drive", w.local);
+    hooks.refuse = (request) => (request.records ?? []).length > 0;
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 1 });
+    hooks.refuse = () => false;
+    await engine.sync();
+    await write("drive", w.local);
+    hooks.refuse = (request) => (request.records ?? []).length > 0;
+    await expect(engine.sync()).rejects.toThrow(/403/);
+    expect(await engine.verify()).toMatchObject({ settled: false, missingAtPeer: 0 });
+  });
+
+  it("do not use up the refusals of a repair beside them", async () => {
+    const { w, engine, hooks, rows } = await agreed("app");
+    const old = rows["the cloud"][1]!;
+    lose("app", w.cloud, old);
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 1 });
+    hooks.refuse = (request) => carries(request, old);
+    cannotStore(w, await write("app", w.local));
+    expect((await engine.checkNow()).settled).toBe(false);
+    expect(await w.syncState.getRepairFloors()).toMatchObject({ C: { refusals: 1 } });
+  });
 });
 
 /** A small seeded generator, so a failing run repeats. */
