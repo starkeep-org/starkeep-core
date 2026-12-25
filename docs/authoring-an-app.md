@@ -677,13 +677,21 @@ Each data server accepts writes on its own and syncs with the others later. The
 local data server on each machine and the cloud data server are separate
 surfaces, so a user can change one row on two surfaces before they sync.
 
-**The newer write wins the whole row.** The platform stamps every write with a
-hybrid logical clock (HLC) in `updated_at`, ships each changed row in full, and
-keeps the row with the later stamp. The platform never merges columns, so the
-earlier write's changes disappear, including changes to columns that the later
-write never touched. Suppose a user renames an item on the desktop and archives
-the same item in the cloud before the two sync. After sync, both surfaces keep
-the rename or the archive, not both.
+**The latest change of each field wins.** The platform stamps every write with a
+hybrid logical clock (HLC) and records the stamp for each field that the write
+names. When two versions of a row meet, each field keeps its later change.
+Suppose a user renames an item on the desktop and archives the same item in the
+cloud before the two sync. After sync, both surfaces show the item archived
+under its new name. When both surfaces change the same field, the later change
+wins.
+
+**A deletion wins over an edit that had not heard of it,** even when the edit is
+later. Only a `POST` of the row on a surface that has received the deletion
+brings the row back.
+
+The rule needs the same platform version everywhere. While the cloud or one of
+the user's devices runs a version from before the merge, the later write can
+still replace the whole row.
 
 The rest of this section lists the patterns that keep the rule from losing data.
 
@@ -691,11 +699,13 @@ The rest of this section lists the patterns that keep the rule from losing data.
 `/app-data/db/<table>`:
 
 - `POST` with `{"row": {...}}` upserts a row. On an existing key, the write
-  overwrites every column the body names and clears any deletion. Add
+  overwrites every column the body names and clears any deletion. Every column in
+  the body counts as changed, also one whose value stays the same. Add
   `"ifAbsent": true` to write only when no row holds the key (see "Seed with
   `ifAbsent`" below).
 - `PATCH` with `{"where": {...}, "patch": {...}}` writes only the columns in
-  `patch`. The `where` must name the whole primary key.
+  `patch`, and only those count as changed. The `where` must name the whole
+  primary key.
 - `DELETE` with `{"where": {...}}` records a deletion, and the deletion syncs.
   The `where` must name the whole primary key.
 
@@ -732,16 +742,15 @@ again.
 Edit with `PATCH`, and name only the changed columns. Never read a row, change
 one field and `POST` the whole row back. Two clients of one data server, such as
 two browser tabs or a browser and a headless client on the cloud surface, then
-overwrite each other's edits. `PATCH` prevents that loss on one surface. Across
-surfaces, the whole-row rule above still applies.
+overwrite each other's edits. The same happens between two surfaces, because a
+`POST` of the whole row counts every column as changed.
 
-**Split fields that change independently into their own table.** Two fields of
-one row may get edited on different surfaces at about the same time, such as an
-item's name and its archived flag. Keep the second field in a separate table
-keyed by the parent's id. Each table resolves conflicts on its own, so both
-edits survive. Starkeep's own labels follow this pattern (`system-design.md`,
-section "Sync semantics"). A split costs an extra write and an extra read, so
-split only fields that face a real chance of concurrent edits.
+**Write fields that belong together in one write.** The platform merges fields
+one by one and knows nothing of their meaning. A crop's left, top, width and
+height only make sense together, so name all four in every write that changes one
+of them. One write gives its fields one stamp, so sync keeps all four of one
+write and never mixes two crops. A value that must never merge in parts can also
+live in one column, for example as JSON.
 
 **Expect duplicates wherever the app assumes uniqueness.** The platform enforces
 no uniqueness beyond the primary key, and no platform could enforce it across
@@ -786,8 +795,8 @@ PATCH /app-data/db/exercises
 A 409 means another write landed first. Read the row again, recompute, and
 retry. `DELETE` accepts `ifUpdatedAt` too. The guard covers clients of one data
 server only. A row arriving over sync also changes `updated_at`, and two
-surfaces never compare stamps with each other, so the whole-row rule above
-still decides conflicts across surfaces.
+surfaces never compare stamps with each other, so the rule above decides
+conflicts across surfaces: the later change of the column wins.
 
 **Sort ordered lists with a primary-key tiebreak.** Two surfaces that each
 append to a list before syncing can write the same position. Sort by the
@@ -797,8 +806,7 @@ order. Compute display numbers such as "Day 3" from the sorted order rather than
 storing them.
 
 **Use fractional order keys for lists that users reorder often.** Renumbering
-integer positions rewrites every row in the list. A reorder on one surface then
-overwrites any concurrent edit to any item on another surface, and two
+integer positions rewrites the position of every row in the list, so two
 concurrent reorders can interleave row by row into an order nobody chose. A
 fractional order key is a string that sorts between its two neighbors, so a move
 rewrites only the moved row with one `PATCH`. A fractional-indexing library
