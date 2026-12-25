@@ -373,6 +373,32 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     await eventually(async () => expect(await lastError()).toBeNull(), { timeoutMs: 20_000 });
   }, 60_000);
 
+  it('tries again on its timer after "Sync now" met an app\'s table that the cloud could not read', async () => {
+    const testapp = async () =>
+      (await syncStatus(only.app)).perApp.find((e) => e.appId === "testapp");
+    await eventually(async () => expect((await testapp())?.lastError).toBeNull(), {
+      timeoutMs: 20_000,
+    });
+    // The channel has left its timer, so nothing but "Sync now" asks.
+    await sleep(2_500);
+    cloud.clearExchangeLog();
+    await sleep(2_500);
+    expect(cloud.exchangeLog).toEqual([]);
+
+    cloud.failures.unreadableTablesOf.add("testapp");
+    try {
+      const res = await only.app.fetch("/sync/now", { method: "POST" });
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { complete: boolean }).complete).toBe(false);
+      expect((await testapp())?.lastError).toMatch(/could not read/);
+    } finally {
+      cloud.failures.unreadableTablesOf.delete("testapp");
+    }
+    await eventually(async () => expect((await testapp())?.lastError).toBeNull(), {
+      timeoutMs: 20_000,
+    });
+  }, 60_000);
+
   it("holds the drains of a burst of bytes notices, and fetches once the burst's gap ends (SYNC-423)", async () => {
     await sleep(8_000);
     cloud.clearExchangeLog();

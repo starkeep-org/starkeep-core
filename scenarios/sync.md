@@ -1126,7 +1126,8 @@ Scenario: [SYNC-027] A member's computer resumes syncing within five minutes aft
 Scenario: [SYNC-650] A member's changes in an app go on to the cloud after the cloud could not read the app's data for a while
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > tries again on its timer after the cloud could not read an app's table"
-  # Coverage: partial. The test reads the computer's sync status and its next exchange, not the member's other device.
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > tries again on its timer after "Sync now" met an app's table that the cloud could not read"
+  # Coverage: partial. The tests read the computer's sync status, not the member's other device.
   # Note: The computer retries with the delays of SYNC-027.
   Given a member's computer uploads many changes of one app
   And the cloud cannot read the app's data for a minute

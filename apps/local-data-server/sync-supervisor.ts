@@ -23,6 +23,7 @@ import {
 import type {
   ExchangeResult,
   SyncEngine,
+  SyncResult,
   SyncStateStore,
   AppSyncableNamespace,
   AppSyncableNamespaceStore,
@@ -715,10 +716,12 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
    * that the cloud reads again, so the channel needs its timer (SYNC-027).
    */
   async function syncChannel(entry: EngineEntry): Promise<void> {
-    const result = await entry.engine.sync({
-      signal: signalFor(entry),
-      onRound: roundLogger(entry),
-    });
+    failOnUnreadTables(
+      await entry.engine.sync({ signal: signalFor(entry), onRound: roundLogger(entry) }),
+    );
+  }
+
+  function failOnUnreadTables(result: SyncResult): void {
     if (result.stalled && result.peerCoverageDegraded) {
       throw new Error("The cloud could not read all of the app's tables. Sync tries again.");
     }
@@ -1166,6 +1169,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
               `[sync] exchangeAll stalled for app=${entry.appId}: a round made no progress with work outstanding`,
             );
           }
+          failOnUnreadTables(r);
           entry.lastExchangeAt = new Date().toISOString();
           entry.lastError = null;
         } catch (err) {
@@ -1176,6 +1180,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           }
           entry.lastError = (err as Error).message;
           console.error(`[sync] exchangeAll failed for app=${entry.appId}:`, err);
+          // A channel that waited for notices has no timer yet.
+          if (!entry.tickTimer && !entry.stopped) scheduleTick(entry);
         }
       }
       return { applied, shipped, complete };
