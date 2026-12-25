@@ -45,7 +45,7 @@ import { manifestDigest } from "@starkeep/admin-installer/manifest-approval";
 import type { AppSurface } from "@starkeep/admin-installer/operations";
 import { cloudInstalled, readCloudApps, runCloud } from "../cloud";
 import { cleanUpOldFiles } from "./cloud-cleanup";
-import { refuseMoveBeforeBreaking } from "./cloud-database";
+import { checkMoveOfCloud } from "./cloud-database";
 import { flag, stringFlag, type Command, type ParsedArgs } from "../command";
 import { consentAddress, MOVE_ADDRESS_FLAGS, moveAddressOf } from "./apps";
 import { CliError, EXIT_FAILED, ReportedFailure, usageError } from "../errors";
@@ -831,7 +831,7 @@ async function updatePlatform(
         });
         // The cloud moves with the checkout, and no migration runs backward.
         if (scope.cloud && cloudInstalled()) {
-          await refuseMoveBeforeBreaking(io, root, plan.commit, to);
+          await checkMoveOfCloud(io, root, plan.commit, to);
         }
         moved = moveRepo(io, plan);
         held = heldBy(plan.before, plan.upstream);

@@ -1472,6 +1472,32 @@ export const appSyncableFieldHlcsConformance: readonly FieldHlcsCase[] = [
     },
   },
   {
+    name: "a row with a value inside, from older code on an upgraded store, clears the HLCs held before",
+    async run(h) {
+      const whole = (at: number) => ({ title: at, body: at, deleted_at: at });
+      await h.applier.apply(ownInsert(h, 10, WHOLE), {});
+      await h.applier.apply(ownUpdate(h, 20, { title: "t2" }), {});
+      await expectFieldTimes(h, 20, { title: 20, body: 10, deleted_at: 10 }, "the held row");
+      // The older code changed the row and left the value of the change before.
+      const outdated = { _starkeep_field_hlcs: hlcsValue(20, 10, { title: 20 }) };
+      await h.applier.apply(arriving(h, 30, undefined, outdated));
+      await expectFieldTimes(h, 30, whole(30), "an outdated value");
+      // It passes on a row that newer code wrote, with the value that fits it.
+      const fitting = { _starkeep_field_hlcs: hlcsValue(40, 10, { title: 40 }) };
+      await h.applier.apply(arriving(h, 40, undefined, fitting));
+      await expectFieldTimes(h, 40, whole(40), "a value that fits");
+      const deleted = arriving(h, 50, undefined, {
+        ...outdated,
+        deleted_at: serialized(hlc(50)),
+      });
+      await h.applier.apply({ ...deleted, op: "delete", where: { id: "r1" } });
+      await expectFieldTimes(h, 50, whole(50), "a deletion");
+      // The next own change starts from the arriving row, not from the outdated value.
+      await h.applier.apply(ownInsert(h, 60, { title: "t6" }), {});
+      await expectFieldTimes(h, 60, { title: 60, body: 50, deleted_at: 60 }, "the next change");
+    },
+  },
+  {
     name: "a deletion that arrives keeps its own time and its HLCs",
     async run(h) {
       const deletedAt = serialized(hlc(20));

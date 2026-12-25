@@ -303,6 +303,10 @@ describe("an update that continues in a new process", () => {
 
 describe("a --to move of the platform past the cloud database's upgrades (STA-295)", () => {
   const RENAME = "0900_rename_tables";
+  const DEVICES_MISS_ROWS =
+    "Devices with an older version get no changes to apps' own data until you update the cloud again. No data is lost.";
+  const without0006 = <T>(of: readonly T[], id: (item: T) => string) =>
+    of.filter((item) => !id(item).startsWith("0006_"));
 
   function withCloud(body: () => Promise<void>) {
     return async () => {
@@ -358,5 +362,37 @@ describe("a --to move of the platform past the cloud database's upgrades (STA-29
       expect(code).toBe(0);
       expect(continued.head).toBe("c1c1c1c1".padEnd(40, "0"));
     }),
+  );
+
+  it.each([
+    {
+      name: "warns that older devices miss apps' changes after a move before upgrade 0006, and moves (CLOUD-SETUP-581)",
+      cloudHas: true,
+      commitHas: false,
+      warned: true,
+    },
+    {
+      name: "says nothing about older devices when the cloud lacks upgrade 0006",
+      cloudHas: false,
+      commitHas: false,
+      warned: false,
+    },
+    {
+      name: "says nothing about older devices when the commit knows upgrade 0006",
+      cloudHas: true,
+      commitHas: true,
+      warned: false,
+    },
+  ])("$name", ({ cloudHas, commitHas, warned }) =>
+    withCloud(async () => {
+      const ledger = fakeCloudDatabase.ledger!.filter((row) => row.id !== RENAME);
+      fakeCloudDatabase.ledger = cloudHas ? ledger : without0006(ledger, (row) => row.id);
+      continued.migrationFiles = commitHas ? KNOWN_FILES : without0006(KNOWN_FILES, (f) => f);
+      const { code, err } = await run(["update", "--platform", "--to", "c1c1c1c1"]);
+      expect(code, err).toBe(0);
+      expect(err.split(DEVICES_MISS_ROWS)).toHaveLength(warned ? 2 : 1);
+      expect(continued.head).toBe("c1c1c1c1".padEnd(40, "0"));
+      expect(continued.calls).toBe(1);
+    })(),
   );
 });

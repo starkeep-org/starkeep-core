@@ -22,6 +22,7 @@ import {
 import { SYNC_PROTOCOL_VERSION, CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import {
   COMMON_DATA_MIGRATION_ID,
+  FIELD_HLCS_MIGRATION_ID,
   cleanupId,
 } from "@starkeep/admin-installer/dsql-migrations/catalog";
 import { BASELINE_ID } from "@starkeep/storage-adapter";
@@ -292,13 +293,21 @@ export async function cloudServes(io: Io): Promise<boolean> {
 /** The checkout's folder of cloud migrations, one file per migration ID. */
 const CLOUD_MIGRATIONS_FOLDER = "packages/admin-installer/src/dsql-migrations";
 
+/** What a move to code before {@link FIELD_HLCS_MIGRATION_ID} costs (CLOUD-SETUP-581). */
+const DEVICES_MISS_ROWS =
+  "Devices with an older version get no changes to apps' own data until you update the cloud again. No data is lost.";
+
 /**
- * Refuse a `--to` move to a commit that lacks a migration that changed the
- * cloud's stored data: that commit's code cannot read the cloud's layout,
- * and no migration runs backward (STA-295, CLOUD-SETUP-219). `named` is the
- * commit as the person typed it.
+ * Check a `--to` move of the cloud against the migrations it holds, since no
+ * migration runs backward. `named` is the commit as the person typed it.
+ *
+ * - A commit that lacks a migration that changed stored data is refused: its
+ *   code cannot read the cloud's layout (STA-295, CLOUD-SETUP-219).
+ * - A commit that lacks the column for the HLC of each field gets a warning:
+ *   its code sends the column inside each row, and a device whose tables lack
+ *   the column refuses such a row.
  */
-export async function refuseMoveBeforeBreaking(
+export async function checkMoveOfCloud(
   io: Io,
   root: string,
   commit: string,
@@ -315,4 +324,6 @@ export async function refuseMoveBeforeBreaking(
       `The cloud database holds upgrade ${unknown.id}, which ${named} does not know. Pick a later commit.`,
     );
   }
+  const holds = ledger.some((row) => row.id === FIELD_HLCS_MIGRATION_ID);
+  if (holds && !known.has(FIELD_HLCS_MIGRATION_ID)) io.warn(DEVICES_MISS_ROWS);
 }

@@ -167,7 +167,7 @@ The update pulls each repository with `git pull --ff-only`. The platform goes fi
 - `--bootstrap` applies the bootstrap stack's update, after you confirm. On its own, the option updates only the bootstrap stack.
 - `--local` or `--cloud` limits the update to one place.
 - `--redeploy-apps` redeploys each app's cloud surfaces and restarts each running local app, even when nothing changed. Use the option after a platform change that every cloud app needs.
-- `--to <commit>` moves the platform's or the named apps' repository to a commit on its branch or upstream, and applies the commit.
+- `--to <commit>` moves the platform's or the named apps' repository to a commit on its branch or upstream, and applies the commit. When the cloud holds upgrade `0006_field_hlcs` and the commit does not know that upgrade, the command warns you: devices with an older version get no changes to apps' own data until you update the cloud again. No data is lost.
 - `--yes` approves new access and the bootstrap stack's update without asking. A run without a terminal needs `--yes` when the update has a question.
 - `--drop-unpushed` lets `--to` drop commits that no remote holds.
 - `--force` deploys even when the redeploy would remove commits the cloud runs, such as a feature branch's commits.
