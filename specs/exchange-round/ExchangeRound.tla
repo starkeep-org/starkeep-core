@@ -79,6 +79,12 @@ CONSTANTS
                  \*        are separate transactions, and the write is an
                  \*        unconditional upsert (today).
                  \* TRUE:  the comparison and the write are one atomic step.
+  CloudScan,     \* How the cloud reads its two tables for a response.
+                 \* "atomic":  both tables at one moment (a snapshot).
+                 \* "tables":  one table after the other (before the bound).
+                 \* "bounded": the marks first, then one table after the other,
+                 \*        and the round drops every row above the marks (today).
+  DeviceScan,    \* The same three ways for a device's own two tables.
   \* Mutants. Each one breaks a single rule; TLC must catch every one.
   MutPerStreamCeiling, \* ceiling per stream instead of the minimum
   MutSplitTimestamps,  \* cutRound takes items, not whole timestamps
@@ -87,6 +93,8 @@ CONSTANTS
 
 ASSUME ApplyUnit \in {"statement", "timestamp", "deferred"}
 ASSUME DeviceApply \in {"atomic", "rows"}
+ASSUME CloudScan \in {"atomic", "tables", "bounded"}
+ASSUME DeviceScan \in {"atomic", "tables", "bounded"}
 ASSUME MaxDeviceFails > 0 => DeviceApply = "rows"
 ASSUME ~GuardedWrite => ApplyUnit = "statement"
 ASSUME NumNodes >= 1 /\ Limit >= 1 /\ BatchMax >= 1 /\ Writers \subseteq 1..NumNodes
@@ -120,10 +128,12 @@ VARIABLES
   adv,      \* adv[n][a]: HLC of a's last row tried before its first failure (ownSafeAdvance)
   brk,      \* brk[n]: authors with a failed row this response (brokenAt)
   halts,    \* rows the cloud has refused so far
-  dfails    \* rows devices have refused so far
+  dfails,   \* rows devices have refused so far
+  st,       \* st[n]: what the scans of n's round have read so far, by key
+  upto      \* upto[n]: the bound of those scans, per author (Inf: none)
 
 vars == <<author, nwrites, written, db, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes,
-          inbox, adv, brk, halts, dfails>>
+          inbox, adv, brk, halts, dfails, st, upto>>
 
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -250,6 +260,8 @@ Init ==
   /\ brk     = [n \in Nodes |-> {}]
   /\ halts   = 0
   /\ dfails  = 0
+  /\ st      = [n \in Nodes |-> [k \in Keys |-> 0]]
+  /\ upto    = [n \in Nodes |-> [a \in Nodes |-> 0]]
 
 \* An app on device n writes the rows S under one HLC t. clock.now() is above
 \* everything the device holds, because every applied row went through
@@ -264,15 +276,43 @@ Write(n, S, t) ==
   /\ nwrites' = nwrites + 1
   /\ written' = written \cup {<<k, t>> : k \in S}
   /\ db'      = [db EXCEPT ![n] = [k \in Keys |-> IF k \in S THEN t ELSE @[k]]]
-  /\ UNCHANGED <<own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails>>
+  /\ UNCHANGED <<own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* sync-engine.ts exchange(): scan, cut, send. A pull-only round
 \* (push = FALSE) ships nothing.
 Start(n, push) ==
   /\ pc[n] = "idle"
+  /\ push => DeviceScan = "atomic"
   /\ pc'    = [pc EXCEPT ![n] = "applying"]
   /\ queue' = [queue EXCEPT ![n] =
                  IF push THEN SortItems(Shipment(db[n], peer[n])) ELSE << >>]
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+
+\* The same round with the device's tables read one after the other: the marks
+\* (used only by "bounded"), the records, then the labels, the cut and the send.
+\* The device's apps may write between any two of these steps. A row that the
+\* bound drops stays in its table, and a later round of any time brings it.
+NoBound == [a \in Nodes |-> Inf]
+Marks(T) == [a \in Nodes |-> Max({0} \cup {T[k] : k \in {j \in Keys : T[j] > 0 /\ Author(T[j]) = a}})]
+Read(T, old, s) == [k \in Keys |-> IF Stream(k) = s THEN T[k] ELSE old[k]]
+DeviceMarks(n) ==
+  /\ pc[n] = "idle"
+  /\ DeviceScan # "atomic"
+  /\ upto' = [upto EXCEPT ![n] = IF DeviceScan = "bounded" THEN Marks(db[n]) ELSE NoBound]
+  /\ pc'   = [pc EXCEPT ![n] = "devrec"]
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st>>
+DeviceScanRec(n) ==
+  /\ pc[n] = "devrec"
+  /\ st' = [st EXCEPT ![n] = Read(db[n], [k \in Keys |-> 0], "rec")]
+  /\ pc' = [pc EXCEPT ![n] = "devlab"]
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, upto>>
+DeviceScanLab(n) ==
+  /\ pc[n] = "devlab"
+  /\ LET T == Read(db[n], st[n], "lab")
+     IN  queue' = [queue EXCEPT ![n] = SortItems(ShipmentCapped(T, peer[n], upto[n]))]
+  /\ pc' = [pc EXCEPT ![n] = "applying"]
+  /\ st' = [st EXCEPT ![n] = [k \in Keys |-> 0]]
+  /\ upto' = [upto EXCEPT ![n] = [a \in Nodes |-> 0]]
   /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails>>
 
 \* in-process-transport.ts step 1: one put, LWW on HLC. A put that wins
@@ -311,7 +351,7 @@ CloudApply(n) ==
          /\ pr' = IF ApplyUnit = "deferred"
                      /\ (len = Len(queue[n]) \/ queue[n][len + 1][2] # t)
                   THEN [pr EXCEPT ![n] = t] ELSE pr
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, pc, rd, resp, crashes, inbox, adv, brk, halts, dfails>>
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, pc, rd, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* in-process-transport.ts step 1: an app row that fails, or names an app the
 \* cloud does not know, halts its author for the round. The model lets any row
@@ -329,14 +369,14 @@ CloudHalt(n) ==
      IN  queue' = [queue EXCEPT ![n] = SelectSeq(@, LAMBDA it : Author(it[2]) # a)]
   /\ halts' = halts + 1
   /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, pc, rd, pr, resp, crashes,
-                 inbox, adv, brk, dfails>>
+                 inbox, adv, brk, dfails, st, upto>>
 
 \* "deferred": the coverage raise, its own statement after the HLC's rows.
 CloudRaise(n) ==
   /\ pr[n] # 0
   /\ cwm' = [cwm EXCEPT ![Author(pr[n])] = IF pr[n] > @ THEN pr[n] ELSE @]
   /\ pr'  = [pr EXCEPT ![n] = 0]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, pc, queue, rd, resp, crashes, inbox, adv, brk, halts, dfails>>
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, pc, queue, rd, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* Today's apply, in two transactions: `databaseAdapter.get` (or getLabel),
 \* the LWW comparison in JavaScript, then `put` (or putLabel), an upsert that
@@ -348,7 +388,7 @@ CloudRead(n) ==
   /\ queue[n] # << >>
   /\ rd[n] = -1
   /\ rd' = [rd EXCEPT ![n] = cdb[Head(queue[n])[1]]]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, pc, queue, pr, resp, crashes, inbox, adv, brk, halts, dfails>>
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, pc, queue, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 CloudWrite(n) ==
   /\ ~GuardedWrite
@@ -362,16 +402,44 @@ CloudWrite(n) ==
          ELSE UNCHANGED <<cdb, cwm>>
   /\ queue' = [queue EXCEPT ![n] = Tail(@)]
   /\ rd'    = [rd EXCEPT ![n] = -1]
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, pc, pr, resp, crashes, inbox, adv, brk, halts, dfails>>
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, pc, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* in-process-transport.ts steps 2-4: scan above the requester's advertised
-\* watermarks, cut, and report coverage over the post-apply state.
+\* watermarks, cut, and report coverage over the post-apply state, all at one
+\* moment. The steps CloudMarks to CloudScanLab below take them apart.
 CloudRespond(n) ==
+  /\ CloudScan = "atomic"
   /\ pc[n] = "applying"
   /\ queue[n] = << >>
   /\ pr[n] = 0
   /\ resp' = [resp EXCEPT ![n] = [items |-> CloudShipment(own[n]), cov |-> cwm]]
   /\ pc'   = [pc EXCEPT ![n] = "responded"]
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, st, upto>>
+
+\* The same with the cloud's tables read one after the other. Other containers
+\* may write between any two of these steps. The coverage report comes from the
+\* marks, because the DSQL store reads them once and keeps them.
+CloudMarks(n) ==
+  /\ CloudScan # "atomic"
+  /\ pc[n] = "applying"
+  /\ queue[n] = << >>
+  /\ pr[n] = 0
+  /\ upto' = [upto EXCEPT ![n] = IF CloudScan = "bounded" THEN cwm ELSE NoBound]
+  /\ resp' = [resp EXCEPT ![n] = [items |-> {}, cov |-> cwm]]
+  /\ pc'   = [pc EXCEPT ![n] = "cloudrec"]
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails, st>>
+CloudScanRec(n) ==
+  /\ pc[n] = "cloudrec"
+  /\ st' = [st EXCEPT ![n] = Read(cdb, [k \in Keys |-> 0], "rec")]
+  /\ pc' = [pc EXCEPT ![n] = "cloudlab"]
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, upto>>
+CloudScanLab(n) ==
+  /\ pc[n] = "cloudlab"
+  /\ LET T == Read(cdb, st[n], "lab")
+     IN  resp' = [resp EXCEPT ![n].items = ShipmentCapped(T, own[n], upto[n])]
+  /\ pc' = [pc EXCEPT ![n] = "responded"]
+  /\ st' = [st EXCEPT ![n] = [k \in Keys |-> 0]]
+  /\ upto' = [upto EXCEPT ![n] = [a \in Nodes |-> 0]]
   /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, crashes, inbox, adv, brk, halts, dfails>>
 
 \* The Lambda dies mid-apply, or the response never arrives. Whatever was
@@ -379,7 +447,7 @@ CloudRespond(n) ==
 \* With DeviceApply = "rows", the device may also die while it applies the
 \* response: the rows it wrote stay written, and no watermark moves.
 Crash(n) ==
-  /\ pc[n] \in {"applying", "responded", "receiving"}
+  /\ pc[n] \in {"applying", "cloudrec", "cloudlab", "responded", "receiving"}
   /\ crashes < MaxCrashes
   /\ pc'      = [pc EXCEPT ![n] = "idle"]
   /\ queue'   = [queue EXCEPT ![n] = << >>]
@@ -387,7 +455,7 @@ Crash(n) ==
   /\ pr'      = [pr EXCEPT ![n] = 0]
   /\ inbox'   = [inbox EXCEPT ![n] = << >>]
   /\ crashes' = crashes + 1
-  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, resp, adv, brk, halts, dfails>>
+  /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, resp, adv, brk, halts, dfails, st, upto>>
 
 \* sync-engine.ts inbound: LWW apply, advance the own watermark per author to
 \* the last item applied (ownSafeAdvance), replace the peer cache with the
@@ -405,7 +473,7 @@ Receive(n) ==
                         Max({@[a]} \cup {it[2] : it \in {i \in its : Author(i[2]) = a}})]]
   /\ peer' = [peer EXCEPT ![n] = resp[n].cov]
   /\ pc'   = [pc EXCEPT ![n] = "idle"]
-  /\ UNCHANGED <<author, nwrites, written, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails>>
+  /\ UNCHANGED <<author, nwrites, written, cdb, cwm, queue, rd, pr, resp, crashes, inbox, adv, brk, halts, dfails, st, upto>>
 
 \* DeviceApply = "rows": the same, one row at a time. ReceiveStart sorts the
 \* response per author in HLC order; ReceiveRow writes one row under LWW (a
@@ -423,7 +491,7 @@ ReceiveStart(n) ==
   /\ adv'   = [adv EXCEPT ![n] = [a \in Nodes |-> 0]]
   /\ brk'   = [brk EXCEPT ![n] = {}]
   /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, queue, rd, pr, resp, crashes,
-                 halts, dfails>>
+                 halts, dfails, st, upto>>
 
 ReceiveRow(n) ==
   /\ pc[n] = "receiving"
@@ -435,7 +503,7 @@ ReceiveRow(n) ==
          /\ adv' = IF a \in brk[n] THEN adv ELSE [adv EXCEPT ![n][a] = t]
   /\ inbox' = [inbox EXCEPT ![n] = Tail(@)]
   /\ UNCHANGED <<author, nwrites, written, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes,
-                 brk, halts, dfails>>
+                 brk, halts, dfails, st, upto>>
 
 ReceiveFail(n) ==
   /\ pc[n] = "receiving"
@@ -452,7 +520,7 @@ ReceiveFail(n) ==
   /\ inbox'  = [inbox EXCEPT ![n] = Tail(@)]
   /\ dfails' = dfails + 1
   /\ UNCHANGED <<author, nwrites, written, db, own, peer, cdb, cwm, pc, queue, rd, pr, resp, crashes,
-                 halts>>
+                 halts, st, upto>>
 
 ReceiveEnd(n) ==
   /\ pc[n] = "receiving"
@@ -461,7 +529,7 @@ ReceiveEnd(n) ==
   /\ peer' = [peer EXCEPT ![n] = resp[n].cov]
   /\ pc'   = [pc EXCEPT ![n] = "idle"]
   /\ UNCHANGED <<author, nwrites, written, db, cdb, cwm, queue, rd, pr, resp, crashes,
-                 inbox, adv, brk, halts, dfails>>
+                 inbox, adv, brk, halts, dfails, st, upto>>
 
 Next ==
   \/ \E n \in Nodes, t \in 1..MaxTime, S \in SUBSET Keys :
@@ -469,6 +537,8 @@ Next ==
   \/ \E n \in Nodes, push \in BOOLEAN : Start(n, push)
   \/ \E n \in Nodes : \/ CloudApply(n) \/ CloudRead(n) \/ CloudWrite(n) \/ CloudRaise(n)
                      \/ CloudRespond(n) \/ Crash(n) \/ Receive(n) \/ CloudHalt(n)
+                     \/ DeviceMarks(n) \/ DeviceScanRec(n) \/ DeviceScanLab(n)
+                     \/ CloudMarks(n) \/ CloudScanRec(n) \/ CloudScanLab(n)
                      \/ ReceiveStart(n) \/ ReceiveRow(n) \/ ReceiveFail(n) \/ ReceiveEnd(n)
 
 Spec == Init /\ [][Next]_vars
@@ -485,7 +555,7 @@ TypeOK ==
   /\ peer \in [Nodes -> [Nodes -> Times]]
   /\ cdb \in [Keys -> Times]
   /\ cwm \in [Nodes -> Times]
-  /\ pc \in [Nodes -> {"idle", "applying", "responded", "receiving"}]
+  /\ pc \in [Nodes -> {"idle", "devrec", "devlab", "applying", "cloudrec", "cloudlab", "responded", "receiving"}]
 
 \* A device's rows watermark never claims a version it lacks. The cloud ships
 \* author a's rows only above own[n][a], so a claimed version that is missing
