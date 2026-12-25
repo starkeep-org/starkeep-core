@@ -165,6 +165,7 @@ export {
 
 export {
   applyRepairFloors,
+  armRepairFloors,
   bucketsPeerIsMissing,
   buildBucketDigest,
   digestIsScoped,
@@ -177,6 +178,8 @@ export {
   totalRows,
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
+  type RepairFloor,
+  type RepairFloors,
   type DigestDb,
 } from "./database/digest-queries.js";
 

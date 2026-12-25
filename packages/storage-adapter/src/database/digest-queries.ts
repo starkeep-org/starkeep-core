@@ -219,8 +219,31 @@ function bucketKey(b: { nodeId: string; bucket: string; scope?: string }): strin
 }
 
 /**
+ * One author's repair: the place it starts from, moved up as it goes.
+ *
+ * The position alone is a whole repair, and one without the other fields runs
+ * up to the author's newest row. A version that knows no other field reads the
+ * position and repairs more than it has to.
+ */
+export interface RepairFloor extends HLCTimestamp {
+  /**
+   * The end of the last disagreeing bucket. No row above it is known to be
+   * lost, so the repair is over once every row up to here has gone across.
+   */
+  readonly end?: HLCTimestamp;
+  /**
+   * The uploader has stored that it must read the files of this repair again.
+   * Only a repair towards the cloud carries it.
+   */
+  readonly offered?: boolean;
+}
+
+/** The repairs under way in one direction, per author. */
+export type RepairFloors = Record<string, RepairFloor>;
+
+/**
  * The lowest disagreeing bucket per author, as an exclusive HLC floor to
- * re-ship from.
+ * re-ship from, with the end of the highest one.
  *
  * Taking the lowest disagreeing bucket rather than repairing each one
  * separately keeps repair to a single monotonic re-ship per author, which is
@@ -231,8 +254,8 @@ function bucketKey(b: { nodeId: string; bucket: string; scope?: string }): strin
  * Returning the bucket start itself would skip a row landing exactly on the
  * boundary — the one row a repair is least able to afford to miss.
  */
-export function repairFloorsFor(missing: readonly DigestBucket[]): Record<string, HLCTimestamp> {
-  const floors: Record<string, HLCTimestamp> = {};
+export function repairFloorsFor(missing: readonly DigestBucket[]): RepairFloors {
+  const floors: RepairFloors = {};
   for (const b of missing) {
     // The prefix is the leading hex digits of a 12-digit wall-clock reading;
     // padding with zeros gives the earliest millisecond in the bucket.
@@ -242,12 +265,53 @@ export function repairFloorsFor(missing: readonly DigestBucket[]): Record<string
       bucketStartMs <= 0
         ? { wallTime: 0, counter: 0, nodeId: b.nodeId }
         : { wallTime: bucketStartMs - 1, counter: MAX_HLC_COUNTER, nodeId: b.nodeId };
+    const end: HLCTimestamp = {
+      wallTime: parseInt(b.bucket.padEnd(WALL_TIME_HEX_DIGITS, "f"), 16),
+      counter: MAX_HLC_COUNTER,
+      nodeId: b.nodeId,
+    };
     const existing = floors[b.nodeId];
-    if (existing === undefined || compareHLC(floor, existing) < 0) {
-      floors[b.nodeId] = floor;
-    }
+    floors[b.nodeId] = {
+      ...(existing === undefined || compareHLC(floor, existing) < 0 ? floor : positionOf(existing)),
+      end: existing?.end && compareHLC(existing.end, end) > 0 ? existing.end : end,
+    };
   }
   return floors;
+}
+
+/** The place of a repair alone, without its other fields. */
+function positionOf({ wallTime, counter, nodeId }: RepairFloor): HLCTimestamp {
+  return { wallTime, counter, nodeId };
+}
+
+/**
+ * The end of two repairs of one author together: the higher one. A repair
+ * without an end runs up to the newest row, and so do the two together.
+ */
+function laterEnd(a: RepairFloor, b: RepairFloor): { end?: HLCTimestamp } {
+  if (a.end === undefined || b.end === undefined) return {};
+  return { end: compareHLC(a.end, b.end) > 0 ? a.end : b.end };
+}
+
+/**
+ * Add the repairs of a check to the outbound ones under way. An author with
+ * both starts at the lower place and stops at the later end. The files of a
+ * newly armed repair count as not offered, because the cloud can have lost one
+ * since the uploader last read them.
+ */
+export function armRepairFloors(outstanding: RepairFloors, fresh: RepairFloors): RepairFloors {
+  const out = { ...outstanding };
+  for (const [nodeId, floor] of Object.entries(fresh)) {
+    const current = out[nodeId];
+    out[nodeId] =
+      current === undefined
+        ? floor
+        : {
+            ...positionOf(compareHLC(floor, current) < 0 ? floor : current),
+            ...laterEnd(current, floor),
+          };
+  }
+  return out;
 }
 
 /**
@@ -265,7 +329,7 @@ export function repairFloorsFor(missing: readonly DigestBucket[]): Record<string
  */
 export function applyRepairFloors(
   watermarks: Record<string, HLCTimestamp>,
-  floors: Record<string, HLCTimestamp>,
+  floors: RepairFloors,
 ): Record<string, HLCTimestamp> {
   if (Object.keys(floors).length === 0) return watermarks;
   const out = { ...watermarks };
@@ -279,7 +343,9 @@ export function applyRepairFloors(
     // can actually make. A floor derived any other way (a mid-range bucket, a
     // per-bucket repair) would have this line assert coverage over rows we
     // never received, and the peer would never send them again.
-    if (current === undefined || compareHLC(floor, current) < 0) out[nodeId] = floor;
+    if (current === undefined || compareHLC(floor, current) < 0) {
+      out[nodeId] = positionOf(floor);
+    }
   }
   return out;
 }
@@ -302,17 +368,22 @@ export function applyRepairFloors(
  * bottom of the lowest disagreeing bucket again. Pressing "Check backup" twice
  * during a long repair meant the repair never finished.
  *
+ * The end is the later of the two, so no span of either check is left out.
+ *
  * An author with no floor outstanding takes the fresh one outright — that is a
  * repair being armed, not a cursor being reset.
  */
-export function raiseInboundFloors(
-  outstanding: Record<string, HLCTimestamp>,
-  fresh: Record<string, HLCTimestamp>,
-): Record<string, HLCTimestamp> {
+export function raiseInboundFloors(outstanding: RepairFloors, fresh: RepairFloors): RepairFloors {
   const out = { ...outstanding };
   for (const [nodeId, floor] of Object.entries(fresh)) {
     const current = out[nodeId];
-    if (current === undefined || compareHLC(floor, current) > 0) out[nodeId] = floor;
+    out[nodeId] =
+      current === undefined
+        ? floor
+        : {
+            ...positionOf(compareHLC(floor, current) > 0 ? floor : current),
+            ...laterEnd(current, floor),
+          };
   }
   return out;
 }
