@@ -345,14 +345,23 @@ describe("a browser node's repair of the cloud", () => {
     lost = "s1";
     await n.appEngine!.verify();
     await write(n, { id: "s3", points: 3 });
-    expect((await n.appEngine!.sync()).complete).toBe(true);
+    // The new row goes out at once. The sync names the repair it left behind.
+    expect(await n.appEngine!.sync()).toMatchObject({
+      complete: false,
+      repairError: expect.stringContaining("403"),
+    });
     const inCloud = () => cloud.appRows("dice", "scores").map((row) => row["id"]);
     expect(inCloud().sort()).toEqual(["s2", "s3"]);
     expect(answers.refused).toBe(1);
 
-    await write(n, { id: "s4", points: 4 });
     await n.appEngine!.sync();
+    expect((await n.appEngine!.sync()).complete).toBe(true);
+    expect(answers.refused).toBe(3);
+
+    // The third refusal ended the repair.
+    await write(n, { id: "s4", points: 4 });
+    expect((await n.appEngine!.sync()).complete).toBe(true);
     expect(inCloud().sort()).toEqual(["s2", "s3", "s4"]);
-    expect(answers.refused).toBe(1);
+    expect(answers.refused).toBe(3);
   });
 });

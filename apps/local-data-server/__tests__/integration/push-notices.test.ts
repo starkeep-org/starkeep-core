@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NOTICE_TIMING, SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
+import { appSyncableTableName } from "@starkeep/storage-sqlite";
 import {
   startFakeCloud,
   startFakeNoticeBroker,
@@ -408,6 +409,46 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     await eventually(async () => expect((await testapp())?.lastError).toBeNull(), {
       timeoutMs: 20_000,
     });
+  }, 60_000);
+
+  it("sends new rows beside a repair that the cloud refuses, and ends the repair on its timer", async () => {
+    const add = async (note_id: string) => {
+      const res = await only.app.fetch("/app-data/db/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ row: { note_id, body: "hi" } }),
+      });
+      expect(res.status).toBeLessThan(300);
+    };
+    const inCloud = () => cloud.appRows("testapp", "notes").map((row) => row["note_id"]);
+    await add("lost");
+    await add("later");
+    await eventually(() => expect(inCloud()).toEqual(expect.arrayContaining(["lost", "later"])));
+    await eventually(async () => expect(await lastErrorOf(only.app, "testapp")).toBeNull());
+
+    cloud.db.exec(
+      `DELETE FROM "${appSyncableTableName("testapp", "notes")}" WHERE note_id = 'lost'`,
+    );
+    cloud.failures.refusedRows.add("lost");
+    try {
+      expect((await only.app.fetch("/sync/verify", { method: "POST" })).status).toBe(200);
+      await add("new");
+      await eventually(() => expect(inCloud()).toContain("new"), { timeoutMs: 5_000 });
+      await eventually(async () => expect(await lastErrorOf(only.app, "testapp")).toMatch(/403/), {
+        timeoutMs: 5_000,
+      });
+
+      // No notice comes, and the timer brings the second and the third try.
+      await eventually(async () => expect(await lastErrorOf(only.app, "testapp")).toBeNull(), {
+        timeoutMs: 20_000,
+      });
+      expect(cloud.failures.refusedPushes).toBe(3);
+      await sleep(2_500);
+      expect(cloud.failures.refusedPushes).toBe(3);
+      expect(inCloud()).not.toContain("lost");
+    } finally {
+      cloud.failures.refusedRows.clear();
+    }
   }, 60_000);
 
   it('waits for notices again once "Sync now" succeeds after a failed one', async () => {

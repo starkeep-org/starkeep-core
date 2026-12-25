@@ -747,8 +747,7 @@ export interface SyncStateStore {
    * Cleared per author once a **pushing** round has drained the outbound side,
    * or passed the end that the repair names, and the peer has not halted that
    * author's shipment part-way. Also cleared when the peer refuses the repair
-   * as such. The files of
-   * the range are the uploader's work and hold no floor. Not on the peer's
+   * in three syncs in a row, which the entry counts. The files of the range are the uploader's work and hold no floor. Not on the peer's
    * coverage watermark, which sits *above* the floor by construction and so
    * reads "already covered" from the first round.
    */
@@ -1250,6 +1249,12 @@ export interface SyncResult {
    * Carries the scopes it named. See `SyncExchangeResponse.coverageComplete`.
    */
   peerCoverageDegraded?: string;
+  /**
+   * Why the peer did not take a repair in this sync. Everything else went
+   * across, and the next sync tries the repair again, so a host that waits for
+   * changes has to schedule one.
+   */
+  repairError?: string;
 }
 
 export interface SyncEngineOptions {

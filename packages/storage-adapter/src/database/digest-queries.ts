@@ -236,6 +236,11 @@ export interface RepairFloor extends HLCTimestamp {
    * Only a repair towards the cloud carries it.
    */
   readonly offered?: boolean;
+  /**
+   * How many syncs in a row the peer refused this repair and took the round
+   * without it. Only a repair towards the cloud carries it.
+   */
+  readonly refusals?: number;
 }
 
 /** The repairs under way in one direction, per author. */

@@ -140,12 +140,14 @@ describe("the request that goes out", () => {
   });
 
   it.each([
-    { status: 403, refused: true },
-    { status: 401, refused: false },
-    { status: 429, refused: false },
-    { status: 503, refused: false },
-  ])("names a $status a refusal of the push: $refused", async ({ status, refused }) => {
-    const fetchStub = stubFetch(null, { status, text: "words" });
+    { answer: "the cloud's rules", status: 403, text: '{"error":"forbidden"}', refused: true },
+    { answer: "a fault in the cloud", status: 500, text: '{"error":"fault"}', refused: true },
+    { answer: "a busy cloud", status: 503, text: '{"error":"busy"}', refused: false },
+    { answer: "a rate limit", status: 429, text: '{"error":"slow down"}', refused: false },
+    { answer: "a gateway", status: 500, text: '{"message":"fault"}', refused: false },
+    { answer: "a proxy", status: 502, text: "<html></html>", refused: false },
+  ])("tells whether $answer refuses the push", async ({ status, text, refused }) => {
+    const fetchStub = stubFetch(null, { status, text });
     const err = await createHttpSyncTransport({
       baseUrl: "https://cloud.example",
       fetch: fetchStub.impl,

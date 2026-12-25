@@ -114,9 +114,10 @@ const unsubscribe = syncEngine.changeNotifier.subscribe((event) => {
 
 ### Errors
 
-| Error       | Description                                                  |
-| ----------- | ------------------------------------------------------------ |
-| `SyncError` | General sync operation failure (e.g. non-2xx HTTP response). |
+| Error              | Description                                                                   |
+| ------------------ | ----------------------------------------------------------------------------- |
+| `SyncError`        | General sync operation failure (e.g. non-2xx HTTP response).                  |
+| `SyncRefusedError` | The cloud itself answered an exchange with an error, and was not merely busy. |
 
 ## Testing
 

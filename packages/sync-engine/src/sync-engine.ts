@@ -80,6 +80,9 @@ const DEFAULT_MAX_ROUNDS = 10_000;
  * reproduce.
  */
 const RESHIP_STRIKES_BEFORE_REFUSAL = 3;
+
+/** Syncs in a row that may refuse a repair before the repair ends. */
+const MAX_REPAIR_REFUSALS = 3;
 import type {
   AcquireResult,
   AppSyncableRowEntry,
@@ -257,11 +260,17 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    */
   let queueRemembers = options.uploadQueue !== undefined;
   /**
-   * Set once the peer refused a push that held the repairs of several authors.
-   * Each round then repairs one author, which shows whose repair the peer
-   * refuses. Not persisted: a restart costs one more refused push.
+   * Set once a push that held the repairs of several authors failed. Each round
+   * then repairs one author, which shows whose repair the peer does not take.
+   * Lasts until the next sync.
    */
   let repairOneByOne = false;
+  /**
+   * Authors whose repair failed alone, with the error. The next sync tries
+   * again: more rounds of the same sync would count one fault of the cloud
+   * several times.
+   */
+  const setAside = new Map<string, string>();
 
   async function loadOwnWatermarks(): Promise<Watermarks> {
     if (!syncState) return {};
@@ -782,6 +791,25 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   /**
+   * The peer refused the repair of `author` and took the same round without it.
+   * A fault of a moment looks the same, so only a repair that the peer refuses
+   * in {@link MAX_REPAIR_REFUSALS} syncs in a row ends.
+   */
+  async function countRefusal(author: string, err: SyncRefusedError): Promise<void> {
+    const { [author]: floor, ...others } = await loadRepairFloors();
+    if (!syncState || !floor) return;
+    const refusals = (floor.refusals ?? 0) + 1;
+    const ends = refusals >= MAX_REPAIR_REFUSALS;
+    if (ends) setAside.delete(author);
+    console.warn(
+      `[sync] the peer refused the repair of ${author}, ${refusals} in a row${ends ? ", so it ends" : ""}: ${err.message}`,
+    );
+    await syncState.setRepairFloors(
+      ends ? others : { ...others, [author]: { ...floor, refusals } },
+    );
+  }
+
+  /**
    * One round. `withRepairs` false leaves the repairs towards the peer out of
    * it: their rows stay here, and their floors keep their place.
    */
@@ -845,7 +873,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
     }
 
-    const armed = Object.entries(await loadRepairFloors());
+    const armed = Object.entries(await loadRepairFloors()).filter(([a]) => !setAside.has(a));
     const repairs: RepairFloors = Object.fromEntries(
       !withRepairs ? [] : repairOneByOne ? armed.slice(0, 1) : armed,
     );
@@ -1090,20 +1118,17 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         maxBytes,
       });
     } catch (err) {
-      // The peer refuses a push whole, so one row of a repair that its rules
-      // forbid would hold back every new row behind it for good. The round
-      // runs again without the repair. Only when the peer takes that one was
-      // the repair at fault. When a new row is at fault, that round throws too,
-      // and every repair stays.
+      // The peer fails a push whole, so one row of a repair that it never
+      // takes would hold back every new row behind it for good. The round runs
+      // again without the repair. When that round fails too, as in an outage
+      // or with a new row at fault, it throws, and every repair stays.
       const inPush = Object.keys(repairs).filter((author) => shippedHighWater[author]);
-      if (!(err instanceof SyncRefusedError) || inPush.length === 0) throw err;
+      if (inPush.length === 0) throw err;
+      if (inPush.length === 1) setAside.set(inPush[0]!, (err as Error).message);
+      else repairOneByOne = true;
       const result = await exchangeRound(options, false);
-      if (inPush.length > 1) {
-        repairOneByOne = true;
-      } else {
-        console.warn(`[sync] the peer refused the repair of ${inPush[0]}, so it ends`, err.message);
-        const { [inPush[0]!]: _refused, ...left } = await loadRepairFloors();
-        await syncState?.setRepairFloors(left);
+      if (inPush.length === 1 && err instanceof SyncRefusedError) {
+        await countRefusal(inPush[0]!, err);
       }
       return { ...result, progressed: true };
     }
@@ -1603,7 +1628,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // unusable as a stall detector, which is what `sync()` needs it for.
       shipped: outboundRecords.length + outboundLabels.length + outboundAppRows.length,
       hasMore: response.hasMore,
-      // A repair that this round left out is still owed to the peer.
+      // A repair that this round left out goes with a later one.
       outboundHasMore: outboundHasMore || (push && armed.length > Object.keys(repairs).length),
       elided: elidedCount,
       progressed,
@@ -1654,7 +1679,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     exchangeRound(options, true);
 
   return {
-    exchange,
+    exchange(options) {
+      setAside.clear();
+      return exchange(options);
+    },
 
     /**
      * See {@link SyncEngine.fetchBlob}. Thin on purpose: the whole value is in
@@ -1791,6 +1819,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // stops one sync from asking for the same missing file every round.
       peerLacks.clear();
       unconfirmedShipments = {};
+      setAside.clear();
+      repairOneByOne = false;
 
       // Highest position shipped per author across this whole sync, for the
       // repeat-shipment backstop below. Accumulated across rounds rather than
@@ -1921,6 +1951,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         // have done plenty of other work. What it means is that some of this
         // node's rows are not reaching the peer and no further retry is going to
         // change that on its own.
+        totals.complete = false;
+      }
+      const [repairError] = setAside.values();
+      if (repairError !== undefined) {
+        totals.repairError = repairError;
         totals.complete = false;
       }
 
@@ -2165,9 +2200,14 @@ function passedEnd(floor: RepairFloor, reached: HLCTimestamp | undefined): boole
   return floor.end !== undefined && reached !== undefined && compareHLC(reached, floor.end) >= 0;
 }
 
-/** The repair, continued from `reached` where that is further than it was. */
+/**
+ * The repair, continued from `reached` where that is further than it was. The
+ * peer took rows of it, so its refusals count anew.
+ */
 function climbTo(floor: RepairFloor, reached: HLCTimestamp | undefined): RepairFloor {
-  return reached !== undefined && compareHLC(reached, floor) > 0 ? { ...floor, ...reached } : floor;
+  if (reached === undefined || compareHLC(reached, floor) <= 0) return floor;
+  const { refusals: _taken, ...rest } = floor;
+  return { ...rest, ...reached };
 }
 
 /** Two digests built over the same set of data planes, in any order. */

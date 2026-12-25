@@ -244,10 +244,13 @@ async function randomRepair(seed: number): Promise<string[]> {
     const before = new Set(await w.missingInCloud());
     await write();
     const added = (await w.missingInCloud()).filter((key) => !before.has(key));
-    if (!(await engine.sync({ maxRounds: ROUND_LIMIT })).complete) problems.push("a stuck sync");
+    // The new row goes out at once, and the third refusal ends the repair.
+    let result = await engine.sync({ maxRounds: ROUND_LIMIT });
     const missing = await w.missingInCloud();
     if (added.some((key) => missing.includes(key))) problems.push("a new row stayed behind");
     if (missing.length > 0 && !refused) problems.push("a row is missing");
+    for (let i = 0; i < 2; i += 1) result = await engine.sync({ maxRounds: ROUND_LIMIT });
+    if (!result.complete) problems.push("a stuck sync");
     w.wire.refuses = () => false;
     await engine.verify();
   }
@@ -302,7 +305,9 @@ describe("a repair towards the cloud covers every missing row", () => {
     await engine.verify();
     w.wire.exchanges = 0;
     w.wire.fault = (n) => (n === exchange ? fault : "none");
-    await expect(engine.sync({ maxRounds: ROUND_LIMIT })).rejects.toThrow("503");
+    const failed = await engine.sync({ maxRounds: ROUND_LIMIT }).catch((err: Error) => err);
+    const said = failed instanceof Error ? failed.message : failed.repairError;
+    expect(said, "the sync names the fault").toContain("503");
     expect(await w.floors(), "the repair is still owed").toEqual(["L"]);
 
     await engine.sync({ maxRounds: ROUND_LIMIT });

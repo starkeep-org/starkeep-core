@@ -436,9 +436,21 @@ const names =
   (push: SyncExchangeRequest): boolean =>
     (push.records ?? []).some((r) => ids.includes(r.id));
 
+/** Syncs once for each of the `times`, and names the ones that failed. */
+async function syncs(w: World, times: number, engine = w.start()): Promise<string[]> {
+  const failed: string[] = [];
+  for (let i = 0; i < times; i += 1) {
+    await engine.sync({ maxRounds: ROUND_LIMIT }).catch((err: Error) => failed.push(err.message));
+  }
+  return failed;
+}
+
+const refusals = async (w: World): Promise<Array<number | undefined>> =>
+  Object.values(await w.syncState.getRepairFloors()).map((floor) => floor.refusals);
+
 describe("a repair that the cloud refuses", () => {
   it.each([{ single: false }, { single: true }])(
-    "ends, and a new photo reaches the cloud, in single rounds: $single",
+    "lets a new photo out at once and ends at the third refusal, single rounds: $single",
     async ({ single }) => {
       const { w, ids, keys, asked, lose, olderLands } = await photos(40, 10);
       await olderLands();
@@ -448,12 +460,26 @@ describe("a repair that the cloud refuses", () => {
       w.wire.refuses = names(ids[5]!);
       const engine = w.start();
       await engine.verify();
+      const move = async (): Promise<void> => {
+        if (single) await engine.exchange();
+        else {
+          const { complete, repairError } = await engine.sync({ maxRounds: ROUND_LIMIT });
+          // A sync is complete once no repair is left behind.
+          const owed = (await w.floors()).length > 0;
+          expect({ complete, named: repairError?.includes("403") ?? false }).toEqual({
+            complete: !owed,
+            named: owed,
+          });
+        }
+        await uploadAfterRound(engine, uploaderClockFor(w.local));
+      };
       const added = await w.record(undefined, true);
-      if (single) for (let i = 0; i < 4; i += 1) await engine.exchange();
-      else expect(await engine.sync({ maxRounds: ROUND_LIMIT })).toMatchObject({ complete: true });
-      await uploadAfterRound(engine, uploaderClockFor(w.local));
-
+      await move();
       expect(await w.cloud.db.get(added)).not.toBeNull();
+      expect(await refusals(w)).toEqual([1]);
+      await move();
+      expect(await refusals(w)).toEqual([2]);
+      await move();
       expect(await w.missingInCloud()).toEqual([ids[5]]);
       expect(await w.floors()).toEqual([]);
 
@@ -467,15 +493,81 @@ describe("a repair that the cloud refuses", () => {
     },
   );
 
-  it("keeps the pages that the cloud took before the refusal", async () => {
+  it("lets a photo out that is taken after a check found a label that the database never takes", async () => {
+    const w = await world("drive", SPACED);
+    const ids: StarkeepId[] = [];
+    for (let i = 0; i < 5; i += 1) ids.push(await w.record());
+    await settle(w);
+    const put = w.cloud.db.putLabel.bind(w.cloud.db);
+    w.cloud.db.putLabel = async (label) => {
+      if (label.key === "refused") throw new Error("invalid byte sequence: 0x00");
+      return put(label);
+    };
+    const at = w.local.clock.now();
+    const photo = (await w.local.db.get(ids[2]!))!;
+    for (const key of ["kept", "refused"]) {
+      await w.local.db.putLabel({
+        recordId: photo.id,
+        appId: photo.originAppId,
+        key,
+        value: "x",
+        recordType: photo.type,
+        nodeId: at.nodeId,
+        createdAt: at,
+        updatedAt: at,
+        deletedAt: null,
+      });
+    }
+    // An ordinary sync passes the label, because the cloud's position covers it.
+    expect(await syncs(w, 2)).toHaveLength(1);
+    expect(await w.missingInCloud()).toEqual([`${photo.id}/refused`]);
+
+    await w.start().verify();
+    expect(await w.floors()).toEqual(["L"]);
+    const added = await w.record();
+    expect(await syncs(w, 1)).toEqual([]);
+    expect(await w.cloud.db.get(added)).not.toBeNull();
+    expect(await syncs(w, 2)).toEqual([]);
+    expect(await w.floors()).toEqual([]);
+  });
+
+  it("counts on after a restart", async () => {
+    const { w, ids, lose } = await photos(40, 10);
+    await lose(5);
+    w.wire.refuses = names(ids[5]!);
+    await w.start().verify();
+    for (const counted of [[1], [2], []]) {
+      expect(await syncs(w, 1, w.start())).toEqual([]);
+      expect(await refusals(w)).toEqual(counted);
+    }
+  });
+
+  it("counts anew after the cloud took a page of the repair", async () => {
     const { w, ids, lose } = await photos(60, 10);
     await lose(3);
     await lose(45);
+    w.wire.refuses = names(ids[3]!);
+    await w.start().verify();
+    await syncs(w, 2);
+    expect(await refusals(w)).toEqual([2]);
+
+    // The cloud takes the first page now, and refuses a later one.
     w.wire.refuses = names(ids[45]!);
-    const engine = w.start();
-    await engine.verify();
-    expect((await engine.sync({ maxRounds: ROUND_LIMIT })).complete).toBe(true);
+    await syncs(w, 1);
+    expect(await refusals(w)).toEqual([1]);
     expect(await w.missingInCloud()).toEqual([ids[45]]);
+    await syncs(w, 2);
+    expect(await w.floors()).toEqual([]);
+  });
+
+  it("ends a repair of the version before in the same way", async () => {
+    const { w, ids, lose } = await photos(40, 10);
+    await lose(5);
+    await w.start().verify();
+    const { wallTime, counter, nodeId } = (await w.syncState.getRepairFloors())["L"]!;
+    await w.syncState.setRepairFloors({ L: { wallTime, counter, nodeId } });
+    w.wire.refuses = names(ids[5]!);
+    expect(await syncs(w, 3)).toEqual([]);
     expect(await w.floors()).toEqual([]);
   });
 
@@ -486,8 +578,8 @@ describe("a repair that the cloud refuses", () => {
     await engine.verify();
     const added = await w.record();
     w.wire.refuses = names(added);
-    await expect(engine.sync()).rejects.toThrow("403");
-    expect(await w.floors()).toEqual(["L"]);
+    expect(await syncs(w, 5, engine)).toHaveLength(5);
+    expect(await refusals(w)).toEqual([undefined]);
 
     w.wire.refuses = () => false;
     await w.start(50).sync();
@@ -495,20 +587,53 @@ describe("a repair that the cloud refuses", () => {
     expect(await w.missingInCloud()).toEqual([]);
   });
 
-  it("stays when the cloud answers 503 to the round without the repair", async () => {
-    const { w, ids, lose } = await photos(40, 50);
-    await lose(35);
-    const engine = w.start(50);
-    await engine.verify();
-    let refused = false;
-    w.wire.refuses = (push) => {
-      const refuses = names(ids[35]!)(push);
-      refused ||= refuses;
-      return refuses;
-    };
-    w.wire.fault = () => (refused ? "refused" : "none");
-    await expect(engine.sync()).rejects.toThrow("503");
-    expect(await w.floors()).toEqual(["L"]);
+  it("stays during an outage of many syncs", async () => {
+    const { w, ids, lose } = await photos(40, 10);
+    await lose(5);
+    await w.start().verify();
+    // The database is away: the cloud answers every push with its own error.
+    w.wire.refuses = (push) => (push.records ?? []).length > 0;
+    await w.record();
+    expect(await syncs(w, 10)).toHaveLength(10);
+    w.wire.refuses = () => false;
+    w.wire.fault = () => "refused";
+    expect(await syncs(w, 10)).toHaveLength(10);
+    expect(await refusals(w)).toEqual([undefined]);
+
+    w.wire.fault = () => "none";
+    await syncs(w, 1);
+    expect(await w.cloud.db.get(ids[5]!)).not.toBeNull();
+    expect(await w.floors()).toEqual([]);
+  });
+
+  it("stays while a busy cloud takes the new rows and not the repair", async () => {
+    const { w, ids, lose } = await photos(40, 10);
+    await lose(5);
+    await w.start().verify();
+    let busy = true;
+    const lost = names(ids[5]!);
+    w.wire.busy = (push) => busy && lost(push);
+    const engine = w.start();
+    for (let i = 0; i < 5; i += 1) {
+      const added = await w.record();
+      expect(await syncs(w, 1, engine)).toEqual([]);
+      expect(await w.cloud.db.get(added)).not.toBeNull();
+    }
+    expect(await refusals(w)).toEqual([undefined]);
+
+    // A busy answer between two refusals leaves the count as it is.
+    w.wire.refuses = (push) => !busy && lost(push);
+    busy = false;
+    await syncs(w, 1, engine);
+    busy = true;
+    await syncs(w, 4, engine);
+    expect(await refusals(w)).toEqual([1]);
+
+    w.wire.refuses = () => false;
+    busy = false;
+    await syncs(w, 1, engine);
+    expect(await w.missingInCloud()).toEqual([]);
+    expect(await w.floors()).toEqual([]);
   });
 
   it.each(["another device", "this device"])(
@@ -527,16 +652,17 @@ describe("a repair that the cloud refuses", () => {
       loseRecord(w.cloud, older[2]!);
       loseRecord(w.cloud, mine[2]!);
       loseRecord(w.cloud, mine[25]!);
-      const forbidden = writer === "this device" ? mine[2]! : older[2]!;
-      w.wire.refuses = names(forbidden);
+      w.wire.refuses = names(writer === "this device" ? mine[2]! : older[2]!);
       await engine.verify();
       const added = await w.record();
-      expect((await engine.sync({ maxRounds: ROUND_LIMIT })).complete).toBe(true);
-      // A repair ends as a whole, so the refused writer's later loss stays too.
-      expect(await w.missingInCloud()).toEqual(
-        writer === "this device" ? [mine[2], mine[25]] : [older[2]],
-      );
+      expect((await engine.sync({ maxRounds: ROUND_LIMIT })).repairError).toContain("403");
+      // A repair stops as a whole, so the refused writer's later loss stays too.
+      const left = writer === "this device" ? [mine[2], mine[25]] : [older[2]];
+      expect(await w.missingInCloud()).toEqual(left);
       expect(await w.cloud.db.get(added)).not.toBeNull();
+      expect(await refusals(w)).toEqual([1]);
+      await syncs(w, 2, engine);
+      expect(await w.missingInCloud()).toEqual(left);
       expect(await w.floors()).toEqual([]);
     },
   );
