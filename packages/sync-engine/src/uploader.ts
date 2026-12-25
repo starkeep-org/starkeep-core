@@ -464,11 +464,6 @@ export function shortKey(key: string): string {
   return (key.split("/").pop() ?? key).slice(0, 12);
 }
 
-/**
- * Whether an error says the network failed rather than the request. A request
- * the far end answered carries its status in the message; a network failure
- * carries none.
- */
 /** Two maps holding the same positions for the same authors. */
 function sameMarks(a: Watermarks, b: Watermarks): boolean {
   const authors = Object.keys(a);
@@ -478,6 +473,11 @@ function sameMarks(a: Watermarks, b: Watermarks): boolean {
   );
 }
 
+/**
+ * Whether an error says the network failed rather than the request. A request
+ * the far end answered carries its status in the message; a network failure
+ * carries none.
+ */
 function isNetworkError(err: unknown): boolean {
   const e = err as { name?: string; message?: string };
   const message = e?.message ?? String(err);
@@ -660,8 +660,8 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     const cursors = store.cursors();
     const rescans = store.rescans();
     // Above the higher of the cursor and the cloud's watermark: rows the cloud
-    // has walked past are not owed. An author being read again after the
-    // watermark dropped follows its cursor alone. See rule 1 in `reconcile`.
+    // has walked past are not owed. An author being read again follows its
+    // cursor alone. See rule 1 in `reconcile`, and `readAgain`.
     const from: Watermarks = { ...cloud };
     for (const author of Object.keys(rescans)) delete from[author];
     for (const [author, cursor] of Object.entries(cursors)) {

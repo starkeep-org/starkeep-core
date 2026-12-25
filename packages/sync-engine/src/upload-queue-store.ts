@@ -137,10 +137,10 @@ export interface UploadQueueStore {
   seenCloud(): Watermarks;
   setSeenCloud(watermarks: Watermarks): void;
   /**
-   * Authors whose files discovery is reading again after the cloud's
-   * watermark dropped, each with the point the re-read must reach. Until then
-   * discovery follows its cursor alone, not the cloud's watermark, which can
-   * climb back above a hole before the re-read gets there.
+   * Authors whose files discovery is reading again, after the cloud's
+   * watermark dropped or for a repair, each with the point the re-read must
+   * reach. Until then discovery follows its cursor alone, not the cloud's
+   * watermark, which can climb back above a hole before the re-read gets there.
    */
   rescans(): Watermarks;
   setRescan(author: string, hlc: HLCTimestamp | null): void;

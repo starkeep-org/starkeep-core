@@ -743,11 +743,11 @@ export interface SyncStateStore {
    * scan take `min(peerWatermarks, repairFloors)` and re-ship a range with no
    * second code path and no branch through the scan itself.
    *
-   * Cleared per author once a **pushing** round has drained the outbound side,
-   * the peer has not halted that author's shipment part-way, and the peer's
-   * bytes watermark has reached the floor, so the peer holds the files too. Not
-   * on the peer's coverage watermark, which sits *above* the floor by
-   * construction and so reads "already covered" from the first round.
+   * Cleared per author once a **pushing** round has drained the outbound side
+   * and the peer has not halted that author's shipment part-way. The files of
+   * the range are the uploader's work and hold no floor. Not on the peer's
+   * coverage watermark, which sits *above* the floor by construction and so
+   * reads "already covered" from the first round.
    */
   getRepairFloors(): Promise<Watermarks>;
   setRepairFloors(floors: Watermarks): Promise<void>;
