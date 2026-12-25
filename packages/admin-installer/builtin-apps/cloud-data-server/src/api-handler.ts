@@ -4914,7 +4914,13 @@ async function handleEvent(
           canRead(grants, record.type)
         );
       };
-      return ok(await readViewRows(viewedRows, rows, shows));
+      try {
+        return ok(await readViewRows(viewedRows, rows, shows));
+      } catch (err) {
+        const status = clientErrorStatus(err);
+        if (status === null) throw err;
+        return clientErr((err as Error).message, status);
+      }
     }
 
     // Clamp a requested presigned-URL TTL (seconds) to the remaining STS

@@ -571,6 +571,8 @@ describe("what a view opens", () => {
       });
       expect(res.status, JSON.stringify(query)).toBe(400);
     }
+    const badToken = { query: { page_token: "no token" } };
+    expect((await call("bob", "GET", `${at}/app-rows/albums`, badToken)).status).toBe(400);
     const album = { label: "photos/album", labelValue: "rome" };
     const res = await call("bob", "GET", `${at}/records`, { query: { label: album.label } });
     expect(res.body.records).toMatchObject([{ id: sea.id }]);
