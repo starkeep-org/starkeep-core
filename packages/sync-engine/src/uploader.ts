@@ -843,12 +843,14 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
    */
   function readAgain(floors: Watermarks, peerRows: Watermarks): void {
     for (const [author, floor] of Object.entries(floors)) {
-      const target = peerRows[author];
-      if (target === undefined) continue;
       // A cursor below the floor stays: it has not read that far yet. No
       // cursor means that discovery reads from the beginning.
       const cursor = store.cursors()[author];
       if (cursor !== undefined && compareHLC(cursor, floor) > 0) store.setCursor(author, floor);
+      // The cloud holds no row of this author, so its bytes watermark starts
+      // from nothing and hides no file.
+      const target = peerRows[author];
+      if (target === undefined) continue;
       const rescan = store.rescans()[author];
       if (rescan === undefined || compareHLC(target, rescan) > 0) store.setRescan(author, target);
     }
