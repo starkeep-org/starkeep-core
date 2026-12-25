@@ -115,6 +115,45 @@ describe("registerAppSyncableNamespace", () => {
       expect(mark(db, "todos")).toBeUndefined();
     });
 
+    it("records a field that an app names in another case, as SQLite changes it", async () => {
+      const db = freshDb();
+      registerAppSyncableNamespace(db, "todo", todos("title", "note"));
+      const applier = new SqliteAppSyncableApplier(db, new SqliteAppSyncableNamespaceStore(db));
+      const entry = (wallTime: number) => {
+        const timestamp = { wallTime, counter: 0, nodeId: "laptop" };
+        const at = serializeHLC(timestamp);
+        return { at, entry: { timestamp, appId: "todo", table: "todos" } };
+      };
+      const first = entry(1);
+      await applier.apply(
+        {
+          ...first.entry,
+          op: "insert",
+          row: { id: "t1", title: "Old", note: "n", updated_at: first.at, deleted_at: null },
+        },
+        {},
+      );
+      const second = entry(2);
+      await applier.apply(
+        {
+          ...second.entry,
+          op: "update",
+          row: { Title: "New", updated_at: second.at },
+          where: { id: "t1" },
+        },
+        {},
+      );
+      const row = db
+        .prepare(`SELECT title, ${COLUMN} AS hlcs FROM ${appSyncableTableName("todo", "todos")}`)
+        .get() as { title: string; hlcs: string };
+      expect(row.title).toBe("New");
+      expect(JSON.parse(row.hlcs)).toEqual({
+        at: second.at,
+        rest: first.at,
+        fields: { title: second.at },
+      });
+    });
+
     it("never marks a table that lacks the column", () => {
       const db = freshDb();
       const table = appSyncableTableName("todo", "todos");
