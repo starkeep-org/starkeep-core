@@ -19,6 +19,7 @@ import {
   DEFAULT_STAND_IN_STANDARDS,
   generateId,
   grantsOfAppAccess,
+  maxHLC,
   parseAppAccess,
   type AppAccess,
 } from "@starkeep/protocol-primitives";
@@ -159,20 +160,23 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   const applier = new SqliteAppSyncableApplier(raw, only);
   const driveState = createSqliteSyncStateStore({ db: raw });
   const nodeId = o.nodeId ?? replicaNodeId(raw);
-  const clock = createHLCClock({ nodeId });
   // The clock starts again with each worker. It has to stay above every time
   // that this copy gave a change, or the cloud takes later changes for ones that
   // it has. A stored row's time only rises, so the highest one is above them all.
-  const newest = [
+  // The clock takes over that one alone: a clock that runs ahead has 65,536
+  // steps in all, and `receive` uses one for each time it is given.
+  const byTable = await Promise.all([
     adapter.getNodeWatermarks(),
     adapter.getLabelNodeWatermarks(),
     ...only
       .list()
       .flatMap((ns) => ns.tables.map((t) => applier.getNodeWatermarks(o.appId, t.name))),
-  ];
-  for (const byWriter of await Promise.all(newest)) {
-    for (const hlc of Object.values(byWriter)) clock.receive(hlc);
-  }
+  ]);
+  const held = byTable.flatMap((byWriter) => Object.values(byWriter));
+  const clock = createHLCClock({
+    nodeId,
+    ...(held.length > 0 ? { initialState: held.reduce((a, b) => maxHLC(a, b)) } : {}),
+  });
 
   const transport = (channel: string) =>
     createHttpSyncTransport({
