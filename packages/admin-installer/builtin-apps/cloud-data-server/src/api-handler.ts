@@ -4852,8 +4852,8 @@ async function handleEvent(
           auroraEndpoint,
           region,
           subject.libraryId,
+          toClose,
         );
-        toClose.push(() => appSyncableSource!.client.end());
       }
       return appSyncableSource;
     }
@@ -7839,12 +7839,14 @@ async function buildAppSyncableSource(
   hostname: string,
   region: string,
   libraryId: LibraryId,
+  toClose: Array<() => Promise<void>>,
 ): Promise<{
   namespaces: DsqlAppSyncableNamespaceStore;
   applier: DsqlAppSyncableApplier;
   client: DatabaseClient;
 }> {
   const client = await clientFactory.createClient({ hostname, region });
+  toClose.push(() => client.end());
   const namespaces = new DsqlAppSyncableNamespaceStore(client);
   await namespaces.load();
   const applier = new DsqlAppSyncableApplier(client, namespaces, libraryId);

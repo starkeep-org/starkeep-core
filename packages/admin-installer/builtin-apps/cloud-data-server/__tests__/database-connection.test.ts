@@ -166,6 +166,18 @@ describe("a failure after the request reached the database", () => {
     expect(res.statusCode).toBe(500);
     expect(res.headers).not.toHaveProperty("Retry-After");
   });
+
+  it("closes each connection when the database refuses the read of the apps' tables", async () => {
+    const answers = db.query!;
+    db.query = async (text, values) => {
+      if (/app_syncable_namespaces/.test(text)) throw refused();
+      return answers(text, values);
+    };
+    const res = await handler(appCall("photos", "GET", "/app-data/files", userToken), context);
+    expect(res.statusCode).toBe(500);
+    expect(db.connects).toBeGreaterThan(0);
+    expect(db.ends).toBe(db.connects);
+  });
 });
 
 describe("the check for a cloud upgrade", () => {
