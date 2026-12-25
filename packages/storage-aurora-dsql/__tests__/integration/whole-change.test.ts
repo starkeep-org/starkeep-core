@@ -517,6 +517,22 @@ describe("a change with more rows than one transaction takes", () => {
     await allShow(w, ["p width=640", "small width=none"]);
   }, 60_000);
 
+  // The repeated push no longer writes the record, so the change fits one
+  // transaction, which has to raise the mark of the record as well.
+  it("deletes a photo with 2,499 labels everywhere after a stop between the parts", async () => {
+    const w = await world();
+    const id = await addPhoto(
+      w.laptop,
+      "p",
+      Array.from({ length: 2_499 }, (_, i) => `v${i}`),
+    );
+    await settle(w);
+    await deletePhoto(w.laptop, id);
+    expect(await pushInterrupted(w, 2, INTERRUPTIONS["the cloud stops"])).toBe(true);
+    await settle(w);
+    await allShow(w, []);
+  }, 60_000);
+
   // Aurora DSQL refuses a zero byte in a text. The cloud's function ends after 30
   // seconds, so the push must not look for the refused labels one by one.
   describe("with labels that the database always refuses", () => {
