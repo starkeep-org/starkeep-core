@@ -711,6 +711,32 @@ describe("the files of a repair towards the cloud", () => {
     await finish(w.start());
   });
 
+  it("arrive together when an older version's repair stopped after the cloud named no row of the device", async () => {
+    // The cloud lost every photo while the first still uploaded. The first
+    // answer after the check then names no position for the device.
+    const w = await world("drive");
+    const keys: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const id = await w.record(undefined, true);
+      keys.push((await w.local.db.get(id))!.objectStorageKey);
+    }
+    w.failures.installRule({ matches: (key) => key === keys[0], recov: "persistent", label: "old" });
+    const engine = w.start();
+    await settle(w, engine);
+    for (const { id } of (await w.local.db.query({})).records) loseRecord(w.cloud, id);
+    for (const key of keys) await w.cloud.storage.delete(key);
+    const signal = { aborted: false };
+    await engine.sync({ signal, onRound: () => void (signal.aborted = true) });
+    expect(await w.syncState.getPeerWatermarks()).toEqual({});
+    await w.syncState.setRepairFloors({ L: { wallTime: 0, counter: 0, nodeId: "L" } });
+
+    w.failures.clearRules();
+    const updated = w.start();
+    await updated.sync({ maxRounds: ROUND_LIMIT });
+    await uploadAfterRound(updated, uploaderClockFor(w.local));
+    expect(await stored(w, keys)).toEqual(keys);
+  });
+
   it("arrive when a second check runs during the repair", async () => {
     const { w, engine, olderLands, finish } = await olderStillUploading();
     await engine.verify();
