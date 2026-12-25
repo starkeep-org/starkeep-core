@@ -221,15 +221,15 @@ Convergence is not checked as a liveness property. `witness-converged` shows tha
 
 `OutboundRepair.tla` has its own actions:
 
-| Action                               | Code                                                                                                                                |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `Check`, `CheckLook`                 | `verify()` in `sync-engine.ts`: `setRepairFloors`, then `uploads.afterExchange(null)`                                               |
-| `StartSync`                          | The start of `sync()`: `uploads.readAgain` for a floor that this process has not passed on (`ReadAgain`), then the pull-first round |
-| `Exchange`                           | One `exchange()` with the cloud's apply and `walkByteCoverage` in `in-process-transport.ts`                                         |
-| `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                 |
-| `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                        |
-| `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                       |
-| `Stop`                               | The device stops, or an answer gets lost on the way back                                                                            |
+| Action                               | Code                                                                                                                                         |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Check`                              | `verify()` in `sync-engine.ts`: `setRepairFloors`                                                                                            |
+| `StartSync`, `FirstLook`             | The start of `sync()`: `uploads.readAgain` for a floor that this process has not passed on (`ReadAgain`), then `uploads.afterExchange(null)` |
+| `Exchange`                           | One `exchange()` with the cloud's apply and `walkByteCoverage` in `in-process-transport.ts`                                                  |
+| `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                          |
+| `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                                 |
+| `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                |
+| `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                     |
 
 ## What is not modelled
 
