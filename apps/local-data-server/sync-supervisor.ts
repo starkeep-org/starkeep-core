@@ -23,6 +23,7 @@ import {
 import type {
   ExchangeResult,
   SyncEngine,
+  SyncResult,
   SyncStateStore,
   AppSyncableNamespace,
   AppSyncableNamespaceStore,
@@ -636,15 +637,21 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   }
 
   function scheduleTick(entry: EngineEntry): void {
-    if (paused) return;
+    if (paused || entry.stopped) return;
+    if (entry.tickTimer) clearTimeout(entry.tickTimer);
+    entry.tickTimer = null;
     // A channel whose notice subscription holds waits for a notice or the
-    // next renewal's catch-up instead of its idle timer (R11). A failed drain
+    // next renewal's catch-up instead of its idle timer. A failed drain
     // still backs off on the timer (SYNC-027), and a closed version gate keeps
     // the timer, so the gate's health check reopens sync within about a
     // minute of the cloud's update (SYNC-076).
     if (noticeWaits(entry)) return;
-    if (entry.tickTimer) clearTimeout(entry.tickTimer);
     entry.tickTimer = setTimeout(() => runExchangeOnce(entry), entry.backoffMs);
+  }
+
+  /** Starts the timer of each channel that has none, such as after the version gate closed. */
+  function scheduleMissingTicks(): void {
+    for (const entry of engines.values()) if (!entry.tickTimer) scheduleTick(entry);
   }
 
   /**
@@ -709,6 +716,23 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     }
   }
 
+  /**
+   * One sync of a channel. It throws when the engine gave up because the cloud
+   * could not read one of the channel's tables: no notice tells this computer
+   * that the cloud reads again, so the channel needs its timer (SYNC-027).
+   */
+  async function syncChannel(entry: EngineEntry): Promise<void> {
+    failOnUnreadTables(
+      await entry.engine.sync({ signal: signalFor(entry), onRound: roundLogger(entry) }),
+    );
+  }
+
+  function failOnUnreadTables(result: SyncResult): void {
+    if (result.stalled && result.peerCoverageDegraded) {
+      throw new Error("The cloud could not read all of the app's tables. Sync tries again.");
+    }
+  }
+
   async function driveDrain(entry: EngineEntry): Promise<void> {
     try {
       // A closed gate skips the round without an error: the cloud is reachable,
@@ -723,7 +747,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       // large first sync take hours of wall clock doing nothing in between.
       // The loop stops as soon as both directions are drained, which in steady
       // state is after the first (pull-only) round.
-      await entry.engine.sync({ signal: signalFor(entry), onRound: roundLogger(entry) });
+      await syncChannel(entry);
       entry.lastExchangeAt = new Date().toISOString();
       entry.lastError = null;
       entry.backoffMs = exchangeIntervalMs;
@@ -1078,7 +1102,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           }
           await withEngine(entry, async () => {
             try {
-              await entry.engine.sync({ signal: signalFor(entry), onRound: roundLogger(entry) });
+              await syncChannel(entry);
               entry.lastExchangeAt = new Date().toISOString();
               entry.lastError = null;
               entry.backoffMs = exchangeIntervalMs;
@@ -1102,8 +1126,10 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       let complete = true;
       // "Sync now" asks the cloud's version at once rather than waiting out
       // the gate's poll.
-      if (!(await gateOpen(() => versionGate.refresh())))
+      if (!(await gateOpen(() => versionGate.refresh()))) {
+        scheduleMissingTicks();
         return { applied, shipped, complete: false };
+      }
       for (const entry of engines.values()) {
         try {
           // Bounded, and cancellable by /sync/pause. A round is deliberately
@@ -1126,6 +1152,24 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           // on a pause, which a request cannot outwait.
           const uploader = entry.engine.uploader;
           uploader.nudge();
+          if (r.stalled) {
+            // Not an error — the watermarks are intact and the next attempt
+            // resumes — but it is the difference between "done" and "wedged",
+            // and silence here is how a stuck transfer looks like success.
+            console.warn(
+              `[sync] exchangeAll stalled for app=${entry.appId}: a round made no progress with work outstanding`,
+            );
+          }
+          // Settled before the wait for the uploads: an exchange that fails during
+          // that wait keeps its error and its timer.
+          failOnUnreadTables(r);
+          entry.lastExchangeAt = new Date().toISOString();
+          entry.lastError = null;
+          if (r.complete) {
+            entry.backoffMs = exchangeIntervalMs;
+            // The wait of an earlier failure ends, and a channel with notices needs no timer.
+            if (entry.tickTimer) scheduleTick(entry);
+          }
           const uploadDeadline = Date.now() + SYNC_NOW_UPLOAD_MS;
           const engineSignal = signalFor(entry);
           const uploads = await uploader.drain({
@@ -1143,24 +1187,17 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           if (uploads.queued.fast.count + uploads.queued.full.count + uploads.inFlight.count > 0) {
             complete = false;
           }
-          if (r.stalled) {
-            // Not an error — the watermarks are intact and the next attempt
-            // resumes — but it is the difference between "done" and "wedged",
-            // and silence here is how a stuck transfer looks like success.
-            console.warn(
-              `[sync] exchangeAll stalled for app=${entry.appId}: a round made no progress with work outstanding`,
-            );
-          }
-          entry.lastExchangeAt = new Date().toISOString();
-          entry.lastError = null;
         } catch (err) {
           complete = false;
           if (err instanceof SyncVersionMismatchError) {
             versionGate.block(err);
+            scheduleMissingTicks();
             break;
           }
           entry.lastError = (err as Error).message;
           console.error(`[sync] exchangeAll failed for app=${entry.appId}:`, err);
+          // A channel that waited for notices has no timer yet.
+          if (!entry.tickTimer) scheduleTick(entry);
         }
       }
       return { applied, shipped, complete };

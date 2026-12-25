@@ -122,8 +122,8 @@ jobs:
 
   # The TLA+ model of the exchange round (specs/exchange-round), so that the
   # spec is rechecked whenever it, or the protocol it describes, changes. Runs
-  # the models tiered "quick" in expected.txt (about a minute); the four slow
-  # ones take up to seven minutes each and are run by hand. The jar is pinned
+  # the models tiered "quick" in expected.txt (some minutes); the slow
+  # ones take up to nine minutes each and are run by hand. The jar is pinned
   # by checksum, since the release is a pre-release whose assets could change.
   # Advisory; branch protection requires the two Tier 1 jobs only.
   exchange-round-model:

@@ -390,6 +390,58 @@ describe("rescan() dropping an app during its drain", () => {
   }, 20_000);
 });
 
+describe("the timer of an app dropped during its drain", () => {
+  it("does not start again once that drain ends", async () => {
+    const intervalMs = 54_321;
+    const held: Array<() => void> = [];
+    const server = createServer((req, res) => {
+      if (answersHealth(req, res)) return;
+      req.resume();
+      const refuse = () => res.writeHead(500, { "Content-Type": "application/json" }).end("{}");
+      if ((req.url ?? "").includes("/apps/bbb-app/")) held.push(refuse);
+      else refuse();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    let installed = [{ appId: "bbb-app" }];
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      supervisor = await build({
+        apps: installed,
+        installed: () => installed,
+        exchangeIntervalMs: intervalMs,
+        cloudUrl: `http://127.0.0.1:${port}`,
+      });
+      supervisor.start();
+      // Drive's channel has failed and waits on its timer, and the app's drain runs.
+      const idleTimers = () =>
+        timers.mock.calls.filter(
+          ([, ms]) => ms !== undefined && ms >= intervalMs && ms % intervalMs === 0,
+        ).length;
+      await vi.waitFor(
+        () => {
+          expect(held).toHaveLength(1);
+          expect(supervisor!.status().perApp[0]!.lastError).not.toBeNull();
+        },
+        { timeout: 10_000, interval: 2 },
+      );
+      await new Promise((r) => setImmediate(r));
+      const before = idleTimers();
+      installed = [];
+      supervisor.rescan();
+      held[0]!();
+      await supervisor.stopAppAndDrain("bbb-app");
+      await new Promise((r) => setTimeout(r, 50));
+      expect(idleTimers()).toBe(before);
+    } finally {
+      timers.mockRestore();
+      await supervisor?.stop();
+      supervisor = null;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 20_000);
+});
+
 describe("stopAppAndDrain()", () => {
   // Deleting an app's data clears its watermarks. A drain that `rescan()` left
   // running would write them back after the deletion, so the deletion waits on

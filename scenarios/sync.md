@@ -119,6 +119,42 @@ Scenario: [SYNC-009] An app on another computer reads a label set on the first c
   Then the app on the second computer finds the photo by the label "reviewed" after the next sync
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-646] A member's labelled photo reaches a computer that synced while the photo arrived in the cloud
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/scan-bound.test.ts › "a row that another container stores between two scans reaches the device > a photo, then its label"
+  # Coverage: partial. The test places the photo and its label between two reads of the cloud's stores and reads the laptop's store, not an app's screen.
+  Given a member signed a desktop and a laptop in to the same deployment
+  And the laptop is syncing with the cloud
+  When a photo and its label from the desktop arrive in the cloud during the laptop's sync
+  Then the laptop shows the photo with its label after the laptop's next sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-647] A member's new album reaches a computer that synced while the album and its first photo arrived in the cloud
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/scan-bound.test.ts › "a row that another container stores between two scans reaches the device > rows of two tables"
+  # Coverage: partial. The test places a row of each table between two reads of the cloud's stores and reads the laptop's tables, not the app's screen.
+  Given a member uses an app that keeps albums and their photos in two tables on a desktop and a laptop
+  And the laptop is syncing with the cloud
+  When a new album and then its first photo from the desktop arrive in the cloud during the laptop's sync
+  Then the app on the laptop shows the album with the photo after the laptop's next sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-648] A member's labelled photo added while the computer syncs reaches the member's other computer
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/exchange-round-findings.test.ts › "exchange round: a write between two table scans > a photo stored on the device between its own reads reaches the cloud"
+  # Coverage: partial. The test uses stores in memory and reads what the cloud holds, not the laptop's screen.
+  Given a member signed a desktop and a laptop in to the same deployment
+  And the desktop is syncing with the cloud
+  When an app on the desktop adds a photo and then its label during the sync
+  Then the laptop shows the photo with its label after both computers sync again
+```
+
 ### How soon changes arrive
 
 ```gherkin
@@ -1077,11 +1113,28 @@ Scenario: [SYNC-026] A member's changes made while the computer was offline reac
 Scenario: [SYNC-027] A member's computer resumes syncing within five minutes after the cloud comes back, without a restart
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > backs off on its timer while one channel's exchanges fail, and waits for notices again once one succeeds (SYNC-027)"
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > waits for notices again once "Sync now" succeeds after a failed one"
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > retries an exchange that failed while "Sync now" waited for uploads"
   # Note: While sync fails, the computer retries with a delay that doubles up to five minutes, and the first success returns it to the usual 30-second rhythm.
   Given a member's computer kept running through an hour in which the cloud did not answer
   And the cloud now answers again
   When the member adds a document on another device
   Then the document reaches the computer within about five minutes
+  And nobody restarted the computer's data server
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-650] A member's changes in an app go on to the cloud after the cloud could not read the app's data for a while
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > tries again on its timer after the cloud could not read an app's table"
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > tries again on its timer after "Sync now" met an app's table that the cloud could not read"
+  # Coverage: partial. The tests read the computer's sync status, not the member's other device.
+  # Note: The computer retries with the delays of SYNC-027.
+  Given a member's computer uploads many changes of one app
+  And the cloud cannot read the app's data for a minute
+  When the cloud can read the app's data again
+  Then the rest of the changes reaches the cloud within about five minutes
   And nobody restarted the computer's data server
 ```
 
@@ -1343,6 +1396,7 @@ Scenario: [SYNC-076] A member's changes made on a computer while sync waited for
   # Test: packages/sync-engine/__tests__/sync-version.test.ts › "the sync version gate (F9) > asks the cloud once a minute while closed, and opens without a restart once the versions match (SYNC-076)"
   # Test: apps/local-data-server/__tests__/integration/sync-version.test.ts › "a cloud from before sync versions > gets nothing from a newer computer, not even at its start, until the cloud updates (SYNC-075, SYNC-076)"
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > resumes on its timer once an older cloud updates, without a notice (SYNC-076)"
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > resumes on its timer once the cloud updates, after "Sync now" found it older (SYNC-076)"
   # Coverage: partial. The tests show the computer's change reach the cloud without a restart; the member's other devices wait for tier 3.
   Given a member's computer stopped syncing because the cloud runs an older sync version
   And the member added documents on the computer since

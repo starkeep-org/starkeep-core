@@ -44,7 +44,13 @@ import {
   type FileRow,
   type FileRowSources,
 } from "../file-rows.js";
-import { computeCeilings, cutRound, type RoundItem, type StreamTruncation } from "../round-cut.js";
+import {
+  computeCeilings,
+  cutRound,
+  scanBound,
+  type RoundItem,
+  type StreamTruncation,
+} from "../round-cut.js";
 import { groupInboundByNodeId } from "../inbound-order.js";
 import { DEFAULT_RESPONDER_MAX_ITEMS, DEFAULT_RESPONDER_MAX_BYTES } from "../exchange-request.js";
 
@@ -596,6 +602,33 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       const candidates: RoundItem<OutboundRow>[] = [];
       let unreadableStream = false;
 
+      // The marks of every table, before the first scan: rows that other
+      // writers store during the scans wait for the next round. See `scanBound`.
+      const marks: Watermarks[] = [];
+      if (syncCommonRecords) {
+        marks.push(
+          await databaseAdapter.getNodeWatermarks(),
+          await databaseAdapter.getLabelNodeWatermarks(),
+        );
+      }
+      if (appSyncableSource) {
+        const scanCapable = appSyncableSource.applier as ScanCapableApplier;
+        if (typeof scanCapable.scanSince === "function") {
+          for (const ns of appSyncableSource.namespaces.list()) {
+            for (const tableInfo of ns.tables) {
+              try {
+                marks.push(await scanCapable.getNodeWatermarks(ns.appId, tableInfo.name));
+              } catch (err) {
+                console.warn(
+                  `[sync] in-process transport could not read the marks of ${ns.appId}.${tableInfo.name}: ${(err as Error).message}`,
+                );
+                unreadableStream = true;
+              }
+            }
+          }
+        }
+      }
+
       // Per-app channels (syncCommonRecords=false) never scan or ship common
       // records or labels.
       if (syncCommonRecords) {
@@ -656,7 +689,10 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
 
       const cut = unreadableStream
         ? { taken: [] as RoundItem<OutboundRow>[], hasMore: true }
-        : cutRound(candidates, computeCeilings(truncations), { maxBytes, maxItems: limit });
+        : cutRound(candidates, computeCeilings(truncations), scanBound(marks), {
+            maxBytes,
+            maxItems: limit,
+          });
       const hasMore = cut.hasMore;
 
       let records: SyncRecordItem[] = [];

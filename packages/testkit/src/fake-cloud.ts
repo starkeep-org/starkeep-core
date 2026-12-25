@@ -119,6 +119,8 @@ export interface FakeCloudExchangeLogEntry {
 export interface FakeCloudLatency {
   /** Milliseconds to hold each /sync/exchange before answering it. */
   exchangeDelayMs: number;
+  /** Milliseconds to hold each batch of upload presigns before answering it. */
+  presignDelayMs: number;
 }
 
 export interface FakeCloudFailures {
@@ -128,6 +130,8 @@ export interface FakeCloudFailures {
   allExchanges: boolean;
   /** Every /sync/exchange call on a channel this set names fails with a 500. */
   exchangesOn: Set<string>;
+  /** The marks of these apps' tables do not read. An exchange still answers 200. */
+  unreadableTablesOf: Set<string>;
   /** Fail this many upcoming blob-download presigns (GET path) with a 500. */
   blobGets: number;
   /** Fail this many upcoming blob-upload presigns (PUT path) with a 500. */
@@ -355,13 +359,14 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   const exchangeLog: FakeCloudExchangeLogEntry[] = [];
   const blobPutLog: string[] = [];
   const appRequestLog: string[] = [];
-  const latency: FakeCloudLatency = { exchangeDelayMs: 0 };
+  const latency: FakeCloudLatency = { exchangeDelayMs: 0, presignDelayMs: 0 };
   const inFlightExchanges = new Map<string, number>();
   const peakExchanges = new Map<string, number>();
   const failures: FakeCloudFailures = {
     exchanges: 0,
     allExchanges: false,
     exchangesOn: new Set(),
+    unreadableTablesOf: new Set(),
     blobGets: 0,
     blobPuts: 0,
     deploymentSettings: false,
@@ -450,6 +455,13 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   // channel carries common records and nothing app-specific; a per-app channel
   // carries only that app's rows.
   const transports = new Map<string, SyncTransport>();
+  // The applier's own scans read the marks through `this`, so they fail too.
+  const syncApplier: typeof applier = Object.create(applier);
+  syncApplier.getNodeWatermarks = async (appId, table) => {
+    if (failures.unreadableTablesOf.has(appId)) throw new Error("injected mark-read failure");
+    return applier.getNodeWatermarks(appId, table);
+  };
+
   function transportFor(appId: string): SyncTransport {
     let transport = transports.get(appId);
     if (transport) return transport;
@@ -486,7 +498,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
                   return ns ? [ns] : [];
                 },
               },
-              applier,
+              applier: syncApplier,
             },
           });
     transports.set(appId, transport);
@@ -848,6 +860,9 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         failures.blobPuts -= 1;
         sendJson(res, 500, { error: "injected blob-put failure" });
         return;
+      }
+      if (latency.presignDelayMs > 0) {
+        await new Promise((r) => setTimeout(r, latency.presignDelayMs));
       }
       const { items } = JSON.parse(rawBody.toString("utf8")) as {
         items: Array<{ key: string; sign?: false }>;

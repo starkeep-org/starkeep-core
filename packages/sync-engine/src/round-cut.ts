@@ -21,9 +21,9 @@
  *
  * ## Why sorting and cutting is not enough
  *
- * It is tempting — and was, for a while — to say "sort the candidates globally by
- * HLC and stop when the budget runs out; the invariant holds because the cut is
- * at a point in timestamp order". It does not hold. Cutting a sorted list yields a
+ * It is tempting to say "sort the candidates globally by HLC and stop when the
+ * budget runs out; the invariant holds because the cut is at a point in
+ * timestamp order". It does not hold. Cutting a sorted list yields a
  * contiguous prefix only if the list is a *complete* enumeration below the cut.
  * Give each scan its own limit and it is not: the record scan can stop inside
  * author `aaa` while the label scan runs on to `bbb`, and the merged list then
@@ -41,14 +41,17 @@
  * {@link computeCeilings} takes the **minimum** across streams: an author's
  * ceiling is the lowest point any stream can still vouch for.
  * {@link cutRound} drops everything above the ceiling, then spends the round's
- * byte and item budgets in HLC order.
+ * byte and item budgets in HLC order. It also drops everything that landed after
+ * the round's first scan began ({@link scanBound}).
  *
  * Both halves of the protocol call this — the requester deciding what to push and
- * the responder deciding what to ship back. They had diverged, and the responder's
- * copy was wrong. One module, two callers, no second opinion.
+ * the responder deciding what to ship back. One module, two callers, no second
+ * opinion.
  */
 
 import { compareHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
+import type { Watermarks } from "./types.js";
+import { mergeWatermarks } from "./watermarks.js";
 
 /**
  * How far one stream's scan got, per author.
@@ -84,7 +87,8 @@ export interface CutResult<T> {
    * Something was held back — by a ceiling, by the byte budget, or by the item
    * cap. The caller's signal to come back for another round, never a cursor:
    * what was held back is re-selected from the top next time, because the peer's
-   * watermark has not advanced past it.
+   * watermark has not advanced past it. A row above the {@link scanBound} alone
+   * does not count.
    */
   readonly hasMore: boolean;
 }
@@ -118,6 +122,32 @@ export function computeCeilings(
   return ceilings;
 }
 
+/**
+ * The highest change time per author that any of a round's tables held before
+ * the round's first scan, from the marks of all of them.
+ *
+ * The scans run one after the other, and other writers store rows meanwhile. A
+ * later scan can then return a row above one that landed in a table already
+ * read, and the peer's watermark would pass the row that the round lacks. A
+ * writer stores its rows in the order of their change times, so each row at or
+ * below the bound was in its table before the first scan, and the scans see it.
+ * Rows that share one time and land in several statements are the exception: the
+ * first one lifts the mark for all of them (STA-364).
+ *
+ * Read the marks of **every** table that the round scans, before the first
+ * scan. An author without a mark had no row then, so {@link cutRound} ships
+ * nothing of it.
+ */
+export function scanBound(marks: readonly Watermarks[]): Watermarks {
+  return marks.reduce<Watermarks>(mergeWatermarks, {});
+}
+
+/** Whether `item` landed before the round's first scan, by {@link scanBound}. */
+function withinBound(item: RoundItem<unknown>, bound: Watermarks): boolean {
+  const mark = bound[item.hlc.nodeId];
+  return mark !== undefined && compareHLC(item.hlc, mark) <= 0;
+}
+
 /** Whether `item` sits at or below its author's ceiling. */
 function withinCeiling(
   item: RoundItem<unknown>,
@@ -130,8 +160,8 @@ function withinCeiling(
 }
 
 /**
- * Choose the round's shipment: everything at or below its author's ceiling,
- * earliest first, until a budget is spent.
+ * Choose the round's shipment: everything at or below its author's ceiling and
+ * the round's {@link scanBound}, earliest first, until a budget is spent.
  *
  * The sort is load-bearing and all streams have to be in it rather than one
  * appended after another — deferring a label whose HLC precedes a shipped record
@@ -156,14 +186,11 @@ function withinCeiling(
  * cannot detect it — the watermark it holds is exactly the watermark it would
  * hold had the shipment been complete.
  *
- * This is not hypothetical. A record and its labels are written by one request
- * against one clock, and a batch of labels is written with a *single*
- * `clock.now()` shared by every row in it, so equal timestamps across items are
- * the normal case rather than a collision. A handset was found holding two
- * rendition records whose `photos/rendition` label had been cut away this way;
- * with the label gone the records stopped being renditions to every reader —
- * they escaped the grid's rendition filter and became unclassifiable to
- * residency.
+ * A record and its labels are written by one request against one clock, and a
+ * batch of labels is written with a *single* `clock.now()` shared by every row in it, so equal timestamps across items are
+ * the normal case rather than a collision. A rendition record whose
+ * `photos/rendition` label is cut away this way is no rendition to any reader:
+ * it escapes the grid's rendition filter, and residency cannot classify it.
  *
  * Producers should still keep a label's HLC strictly above its record's, and the
  * write paths do. That is a narrower guarantee than this one: it orders two
@@ -182,11 +209,17 @@ function withinCeiling(
 export function cutRound<T>(
   items: readonly RoundItem<T>[],
   ceilings: ReadonlyMap<string, HLCTimestamp | null>,
+  bound: Watermarks,
   budget: RoundBudget,
 ): CutResult<T> {
   const eligible: RoundItem<T>[] = [];
   let heldByCeiling = false;
   for (const item of items) {
+    // An item above the bound landed during the round, so it is no backlog of
+    // this round and sets no `hasMore`. Whatever announces a row that lands just
+    // after a round brings it, and a writer that never pauses cannot keep the
+    // two sides asking each other for one more round.
+    if (!withinBound(item, bound)) continue;
     if (withinCeiling(item, ceilings)) eligible.push(item);
     else heldByCeiling = true;
   }
@@ -205,9 +238,9 @@ export function cutRound<T>(
     }
     const group = eligible.slice(start, end);
     const groupBytes = group.reduce((n, item) => n + item.bytes, 0);
-    // The first group goes whatever it costs, for the same reason the first
-    // item used to: a timestamp larger than the whole budget would otherwise
-    // stall the channel forever rather than making rounds smaller.
+    // The first group goes whatever it costs: a timestamp larger than the whole
+    // budget would otherwise stall the channel forever rather than making
+    // rounds smaller.
     const overBudget =
       taken.length > 0 &&
       (taken.length + group.length > budget.maxItems || bytes + groupBytes > budget.maxBytes);

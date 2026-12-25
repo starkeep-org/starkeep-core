@@ -146,6 +146,7 @@ function appChannel(
   cloud: Side,
   syncState: SyncStateStore,
   cloudApplier = cloud.applier,
+  maxItems?: number,
 ) {
   const transport = createInProcessSyncTransport({
     databaseAdapter: cloud.db,
@@ -163,6 +164,7 @@ function appChannel(
     syncState,
     syncCommonRecords: false,
     appSyncableSource: { namespaces: local.namespaces, applier: local.applier },
+    ...(maxItems === undefined ? {} : { maxItems }),
   });
 }
 
@@ -330,7 +332,7 @@ describe("an unreadable common-record stream", () => {
 });
 
 // ---------------------------------------------------------------------------
-// R12 — the responder's coverage report
+// The responder's coverage report
 // ---------------------------------------------------------------------------
 
 describe("a responder that cannot read its own coverage", () => {
@@ -347,12 +349,10 @@ describe("a responder that cannot read its own coverage", () => {
   }
 
   /**
-   * `failingDirectMethod` and not `failingMethod`: the finding is about a
-   * responder that still *takes* rows while being unable to report what it
-   * holds. `failingMethod` binds to the proxy, so the applier's own
-   * `this.getNodeWatermarks(...)` inside `scanSince` would fail too, and a
-   * responder whose scan is broken as well never hands anything back for the
-   * requester to re-ship — the defect disappears behind a bigger one.
+   * `failingDirectMethod` and not `failingMethod`: the applier's own read of
+   * the marks inside `scanSince` still works, so only the reads that the
+   * responder makes itself fail. The block "a table that the cloud cannot
+   * read" covers a table whose scan fails too.
    */
   function brokenCoverageApplier(cloud: Side) {
     return failingDirectMethod(cloud.applier, "getNodeWatermarks", {
@@ -392,50 +392,23 @@ describe("a responder that cannot read its own coverage", () => {
   });
 
   /**
-   * The finding itself: the endless re-ship is **bounded**, and it takes both
-   * fixes to bound it.
-   *
-   * Before `coverageComplete`, the omitted author became a floor of `undefined`
-   * on the requester, so the next scan started from the beginning of that
-   * author's history. Nothing noticed — `progressed` is true because re-shipping
-   * *is* progress, `sync()` returns `complete: true`, and the supervisor resets
-   * its backoff and does it again 30 seconds later, forever.
-   *
-   * `coverageComplete` plus merge-upward does not, on its own, stop it here, and
-   * that is not a gap in the fix. On a per-app channel the *entire* coverage
-   * report comes from the failing scope, so the prior map is empty on the first
-   * sync and `max(prior, reported)` is still empty. Round 3 says as much when it
-   * asks for the backstop — "it also covers the case fix 1 cannot". So the
-   * assertion is written against the pair: the syncs keep re-shipping, and then
-   * they stop, having named the author rather than reporting success.
+   * The omitted author has no floor on the requester, because on a per-app
+   * channel the whole report comes from the failing scope. So every round
+   * selects the author's rows from the start. The sync repeats that shipment
+   * once and stops, and each later sync does the same until the report reads.
    */
-  it("stops re-shipping the same rows, rather than doing it on every tick", async () => {
+  it("stops re-shipping the same rows, rather than doing it up to the cap on rounds", async () => {
     const { local, cloud } = await twoSides();
     await seedAppRow(local);
     await seedAppRow(local);
-    const syncState = createMemorySyncStateStore();
-    const engine = brokenCoverage(local, cloud, syncState);
+    const engine = brokenCoverage(local, cloud, createMemorySyncStateStore());
 
-    const first = await engine.sync();
-    expect(first.shipped).toBeGreaterThan(0);
-    // Still shipping: the peer's report named no coverage at all for this
-    // author, so there is nothing to merge upward and the scan floor holds.
-    expect(first.refusedAuthors ?? []).toEqual([]);
-
-    const second = await engine.sync();
-    expect(second.shipped).toBeGreaterThan(0);
-
-    // The third drained sync that re-shipped ground already shipped is the one
-    // that trips the backstop.
-    const third = await engine.sync();
-    expect(third.refusedAuthors).toContain("L");
-    expect(third.complete).toBe(false);
-
-    // And the refusal is what actually stops the traffic — not just a label on
-    // a round that ships anyway.
-    const fourth = await engine.sync();
-    expect(fourth.shipped).toBe(0);
-    expect(fourth.refusedAuthors).toContain("L");
+    for (let i = 0; i < 4; i += 1) {
+      const result = await engine.sync();
+      expect(result).toMatchObject({ rounds: 3, shipped: 4, complete: false, stalled: true });
+      // Nobody gives up on the author: the rows ship once the report reads.
+      expect(result.refusedAuthors).toBeUndefined();
+    }
   });
 
   it("surfaces the degradation instead of leaving it in the responder's log", async () => {
@@ -444,9 +417,8 @@ describe("a responder that cannot read its own coverage", () => {
     const engine = brokenCoverage(local, cloud, createMemorySyncStateStore());
 
     const result = await engine.sync();
-    // The only evidence used to be a `console.warn` on the responder — which in
-    // the deployment that matters is a Lambda, so it landed in CloudWatch and
-    // nowhere a user or the local node would ever see it.
+    // A `console.warn` on the responder reaches only its own log, which neither
+    // a user nor the local node ever sees.
     expect(result.peerCoverageDegraded).toContain("test_rows");
   });
 
@@ -460,6 +432,89 @@ describe("a responder that cannot read its own coverage", () => {
     // the round useless, and refusing the whole exchange would convert a
     // degraded report into a total sync outage for that app.
     expect([...cloud.appRows.keys()].length).toBeGreaterThan(0);
+  });
+});
+
+describe("a table that the cloud cannot read", () => {
+  /**
+   * The watermark read fails for the applier's own scan too, as in the real
+   * stores, whose `scanSince` plans from it. The cloud then takes rows, ships
+   * none, asks for another round, and cannot say what it holds.
+   */
+  const unreadable = (cloud: Side) =>
+    failingMethod(cloud.applier, "getNodeWatermarks", {
+      message: "[test] cannot read the marks",
+    });
+
+  it("ends the sync after one repeat of a shipment that the cloud cannot confirm", async () => {
+    const { local, cloud } = await twoSides();
+    await seedAppRow(local);
+    const engine = appChannel(local, cloud, createMemorySyncStateStore(), unreadable(cloud));
+
+    const result = await engine.sync({ maxRounds: 50 });
+
+    // One round that pulls, the shipment, and one repeat of it.
+    expect(result).toMatchObject({ rounds: 3, shipped: 2, complete: false, stalled: true });
+    expect(result.peerCoverageDegraded).toContain("test_rows");
+    expect(result.refusedAuthors).toBeUndefined();
+    expect(cloud.appRows.size).toBe(1);
+  });
+
+  it("goes on with the upload when the cloud reads the table again", async () => {
+    const { local, cloud } = await twoSides();
+    for (let i = 0; i < 6; i += 1) await seedAppRow(local);
+    // The reads fail during the first shipment only. Round 1 pulls.
+    let failing = false;
+    const applier = new Proxy(cloud.applier, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop !== "getNodeWatermarks") return value;
+        return (...args: [string, string]) =>
+          failing
+            ? Promise.reject(new Error("[test] no marks"))
+            : target.getNodeWatermarks(...args);
+      },
+    });
+    const engine = appChannel(local, cloud, createMemorySyncStateStore(), applier, 2);
+
+    const result = await engine.sync({
+      maxRounds: 50,
+      onRound: (_round, rounds) => {
+        failing = rounds === 1;
+      },
+    });
+
+    expect(result).toMatchObject({ complete: true, stalled: false });
+    expect(cloud.appRows.size).toBe(6);
+  });
+
+  it("keeps the number of rounds of a large upload to a cloud that reads its tables", async () => {
+    const { local, cloud } = await twoSides();
+    for (let i = 0; i < 100; i += 1) await seedAppRow(local);
+    const engine = appChannel(local, cloud, createMemorySyncStateStore(), cloud.applier, 10);
+    const result = await engine.sync();
+    // One round that pulls, and ten rows in each of ten more.
+    expect(result).toMatchObject({ rounds: 11, shipped: 100, complete: true });
+  });
+
+  it("leaves the common records and the other apps of the same sync alone", async () => {
+    // Each app and Drive sync on a channel of their own, with an engine and a
+    // state of their own, and the cloud reads only the channel's tables.
+    const { local, cloud } = await twoSides();
+    await seedAppRow(local);
+    const id = await seedRecord(local);
+    const broken = appChannel(local, cloud, createMemorySyncStateStore(), unreadable(cloud));
+    const drive = driveChannel(local, cloud, createMemorySyncStateStore());
+
+    const [appResult, driveResult] = await Promise.all([
+      broken.sync({ maxRounds: 50 }),
+      drive.sync(),
+    ]);
+
+    expect(appResult.complete).toBe(false);
+    expect(driveResult).toMatchObject({ rounds: 2, shipped: 1, complete: true });
+    expect(driveResult.peerCoverageDegraded).toBeUndefined();
+    expect(await cloud.db.get(id)).not.toBeNull();
   });
 });
 

@@ -123,7 +123,13 @@ import {
 } from "@starkeep/storage-adapter";
 import { mergeRecord } from "./merge-record.js";
 import { advanceWatermark } from "./watermarks.js";
-import { computeCeilings, cutRound, type RoundItem, type StreamTruncation } from "./round-cut.js";
+import {
+  computeCeilings,
+  cutRound,
+  scanBound,
+  type RoundItem,
+  type StreamTruncation,
+} from "./round-cut.js";
 import type { BlobCandidate, ResidencyVerdict } from "./residency-policy.js";
 import { planByteWindow } from "./byte-window.js";
 import {
@@ -460,6 +466,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * have arrived. Cleared when a sync starts.
    */
   const peerLacks = new Map<string, number>();
+
+  /**
+   * How far this sync shipped each author's rows without a whole coverage
+   * report from the peer. Cleared when a sync starts.
+   */
+  let unconfirmedShipments: Watermarks = {};
 
   function rememberBounded<T>(store: Map<T, number>, key: T): void {
     if (store.size >= TRANSFER_MEMORY_LIMIT) store.clear();
@@ -809,6 +821,37 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const candidates: RoundItem<OutboundItem>[] = [];
     let unreadableStream = false;
 
+    // The marks of every table, before the first scan: rows that this node's
+    // apps store during the scans wait for the next round. See `scanBound`.
+    const marks: Watermarks[] = [];
+    if (push && syncCommonRecords) {
+      try {
+        marks.push(
+          await localDatabaseAdapter.getNodeWatermarks(),
+          await localDatabaseAdapter.getLabelNodeWatermarks(),
+        );
+      } catch (err) {
+        console.warn(
+          `[sync] exchange could not read the marks of the common records: ${(err as Error).message}`,
+        );
+        unreadableStream = true;
+      }
+    }
+    if (push && appSyncableSource) {
+      for (const ns of appSyncableSource.namespaces.list()) {
+        for (const tableInfo of ns.tables) {
+          try {
+            marks.push(await appSyncableSource.applier.getNodeWatermarks(ns.appId, tableInfo.name));
+          } catch (err) {
+            console.warn(
+              `[sync] exchange could not read the marks of ${ns.appId}.${tableInfo.name}: ${(err as Error).message}`,
+            );
+            unreadableStream = true;
+          }
+        }
+      }
+    }
+
     // Only the Drive channel ships common records. Per-app channels set
     // syncCommonRecords=false and leave this empty — they carry only
     // app-specific rows.
@@ -892,7 +935,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
     const cut = unreadableStream
       ? { taken: [] as RoundItem<OutboundItem>[], hasMore: true }
-      : cutRound(candidates, computeCeilings(truncations), { maxBytes, maxItems });
+      : cutRound(candidates, computeCeilings(truncations), scanBound(marks), {
+          maxBytes,
+          maxItems,
+        });
     if (cut.hasMore) outboundHasMore = true;
 
     const cappedRecords: AnyRecord[] = [];
@@ -1303,6 +1349,21 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       outboundRecords.filter((r) => !haltedByPeer.has(r.updatedAt.nodeId)).length +
       outboundLabels.filter((l) => !haltedByPeer.has(l.updatedAt.nodeId)).length +
       outboundAppRows.filter((e) => !haltedByPeer.has(e.timestamp.nodeId)).length;
+    // A peer that cannot read its own coverage confirms no shipment, so the
+    // next round offers the same rows again. One repeat brings a reading that
+    // failed once. After that, a shipment that reaches no higher than the ones
+    // before it is no progress, or the two sides would repeat it up to the cap
+    // on rounds. The next sync tries again.
+    const unconfirmed = response.coverageComplete === false;
+    const repeated =
+      unconfirmed &&
+      Object.entries(shippedHighWater).every(([nodeId, hlc]) => {
+        const sent = unconfirmedShipments[nodeId];
+        return sent !== undefined && compareHLC(hlc, sent) <= 0;
+      });
+    if (unconfirmed) {
+      unconfirmedShipments = mergeWatermarksUpward(unconfirmedShipments, shippedHighWater);
+    }
     // File work counts when bytes moved or a bytes watermark did. A file
     // offered again and found already there moves nothing, and counting it
     // would keep a round loop running over files nobody can advance.
@@ -1312,7 +1373,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         !sameWatermarks(priorPeerByteWatermarks, response.responderByteWatermarks));
     let progressed =
       appliedIds.length > 0 ||
-      acceptedOutbound > 0 ||
+      (acceptedOutbound > 0 && !repeated) ||
       elidedCount > 0 ||
       download.transferred > 0 ||
       download.moved ||
@@ -1336,8 +1397,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // `coverageComplete: false` says the responder could not read some scope
       // of its own coverage, so the map is a lower bound rather than the
       // truth. Replacing with a lower bound would re-ship the requester's
-      // whole library every tick: an omitted author became a floor of
-      // `undefined` and the next scan started from the beginning of that
+      // whole library every tick: an omitted author becomes a floor of
+      // `undefined` and the next scan starts from the beginning of that
       // author's history. Taking `max(prior, reported)` instead can only fail
       // in the harmless direction — an omitted table understates the union, it
       // cannot invent coverage the peer does not have, and if the peer really
@@ -1454,7 +1515,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       landed: download.transferred,
       landedBytes: download.transferredBytes,
       bytesHasMore: download.hasMore,
-      // All three streams, including labels. Counting two of the three made
+      // All three streams, including labels. Counting two of the three makes
       // `shipped` unusable as a progress signal on a label-heavy round — the
       // caller sees a frozen counter while the round is doing real work — and
       // unusable as a stall detector, which is what `sync()` needs it for.
@@ -1635,15 +1696,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       };
 
       // Checked here as well as at the top of the loop, because the loop is not
-      // the first thing that runs: an already-aborted signal used to buy one
-      // full exchange — the pull-only round below — before anything looked at
-      // it. On a handset that is a real request over a real radio, issued for a
-      // caller that had already gone away.
+      // the first thing that runs: the pull-only round below would otherwise run
+      // for an already-aborted signal. On a handset that is a real request over a
+      // real radio, issued for a caller that has already gone away.
       if (options?.signal?.aborted) return totals;
 
       // Each sync asks the peer afresh which files it lacks. The memory only
       // stops one sync from asking for the same missing file every round.
       peerLacks.clear();
+      unconfirmedShipments = {};
 
       // Highest position shipped per author across this whole sync, for the
       // repeat-shipment backstop below. Accumulated across rounds rather than
@@ -1724,8 +1785,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         // swallowed into a `false` return (deliberately: it must hold only the
         // bytes watermark while its row applies, so it is not an error at this
         // layer and "break on error" never fires), leaving a round that retries
-        // it, lands nothing, and reports it still owed — identically, forever. Before the loop existed the poll interval bounded that to
-        // one retry per tick; the loop removed the bound without replacing it.
+        // it, lands nothing, and reports it still owed — identically, forever.
         //
         // So terminate on an *observation* instead: a round that applied
         // nothing, shipped nothing and declined nothing has left the world
