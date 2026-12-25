@@ -146,6 +146,7 @@ function appChannel(
   cloud: Side,
   syncState: SyncStateStore,
   cloudApplier = cloud.applier,
+  maxItems?: number,
 ) {
   const transport = createInProcessSyncTransport({
     databaseAdapter: cloud.db,
@@ -163,6 +164,7 @@ function appChannel(
     syncState,
     syncCommonRecords: false,
     appSyncableSource: { namespaces: local.namespaces, applier: local.applier },
+    ...(maxItems === undefined ? {} : { maxItems }),
   });
 }
 
@@ -460,6 +462,89 @@ describe("a responder that cannot read its own coverage", () => {
     // the round useless, and refusing the whole exchange would convert a
     // degraded report into a total sync outage for that app.
     expect([...cloud.appRows.keys()].length).toBeGreaterThan(0);
+  });
+});
+
+describe("a table that the cloud cannot read", () => {
+  /**
+   * The watermark read fails for the applier's own scan too, as in the real
+   * stores, whose `scanSince` plans from it. The cloud then takes rows, ships
+   * none, asks for another round, and cannot say what it holds.
+   */
+  const unreadable = (cloud: Side) =>
+    failingMethod(cloud.applier, "getNodeWatermarks", {
+      message: "[test] cannot read the marks",
+    });
+
+  it("ends the sync after one repeat of a shipment that the cloud cannot confirm", async () => {
+    const { local, cloud } = await twoSides();
+    await seedAppRow(local);
+    const engine = appChannel(local, cloud, createMemorySyncStateStore(), unreadable(cloud));
+
+    const result = await engine.sync({ maxRounds: 50 });
+
+    // One round that pulls, the shipment, and one repeat of it.
+    expect(result).toMatchObject({ rounds: 3, shipped: 2, complete: false, stalled: true });
+    expect(result.peerCoverageDegraded).toContain("test_rows");
+    expect(result.refusedAuthors).toBeUndefined();
+    expect(cloud.appRows.size).toBe(1);
+  });
+
+  it("goes on with the upload when the cloud reads the table again", async () => {
+    const { local, cloud } = await twoSides();
+    for (let i = 0; i < 6; i += 1) await seedAppRow(local);
+    // The reads fail during the first shipment only. Round 1 pulls.
+    let failing = false;
+    const applier = new Proxy(cloud.applier, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (prop !== "getNodeWatermarks") return value;
+        return (...args: [string, string]) =>
+          failing
+            ? Promise.reject(new Error("[test] no marks"))
+            : target.getNodeWatermarks(...args);
+      },
+    });
+    const engine = appChannel(local, cloud, createMemorySyncStateStore(), applier, 2);
+
+    const result = await engine.sync({
+      maxRounds: 50,
+      onRound: (_round, rounds) => {
+        failing = rounds === 1;
+      },
+    });
+
+    expect(result).toMatchObject({ complete: true, stalled: false });
+    expect(cloud.appRows.size).toBe(6);
+  });
+
+  it("keeps the number of rounds of a large upload to a cloud that reads its tables", async () => {
+    const { local, cloud } = await twoSides();
+    for (let i = 0; i < 100; i += 1) await seedAppRow(local);
+    const engine = appChannel(local, cloud, createMemorySyncStateStore(), cloud.applier, 10);
+    const result = await engine.sync();
+    // One round that pulls, and ten rows in each of ten more.
+    expect(result).toMatchObject({ rounds: 11, shipped: 100, complete: true });
+  });
+
+  it("leaves the common records and the other apps of the same sync alone", async () => {
+    // Each app and Drive sync on a channel of their own, with an engine and a
+    // state of their own, and the cloud reads only the channel's tables.
+    const { local, cloud } = await twoSides();
+    await seedAppRow(local);
+    const id = await seedRecord(local);
+    const broken = appChannel(local, cloud, createMemorySyncStateStore(), unreadable(cloud));
+    const drive = driveChannel(local, cloud, createMemorySyncStateStore());
+
+    const [appResult, driveResult] = await Promise.all([
+      broken.sync({ maxRounds: 50 }),
+      drive.sync(),
+    ]);
+
+    expect(appResult.complete).toBe(false);
+    expect(driveResult).toMatchObject({ rounds: 2, shipped: 1, complete: true });
+    expect(driveResult.peerCoverageDegraded).toBeUndefined();
+    expect(await cloud.db.get(id)).not.toBeNull();
   });
 });
 

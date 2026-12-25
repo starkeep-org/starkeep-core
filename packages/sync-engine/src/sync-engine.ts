@@ -461,6 +461,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    */
   const peerLacks = new Map<string, number>();
 
+  /**
+   * How far this sync shipped each author's rows without a whole coverage
+   * report from the peer. Cleared when a sync starts.
+   */
+  let unconfirmedShipments: Watermarks = {};
+
   function rememberBounded<T>(store: Map<T, number>, key: T): void {
     if (store.size >= TRANSFER_MEMORY_LIMIT) store.clear();
     store.set(key, Date.now());
@@ -1303,6 +1309,21 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       outboundRecords.filter((r) => !haltedByPeer.has(r.updatedAt.nodeId)).length +
       outboundLabels.filter((l) => !haltedByPeer.has(l.updatedAt.nodeId)).length +
       outboundAppRows.filter((e) => !haltedByPeer.has(e.timestamp.nodeId)).length;
+    // A peer that cannot read its own coverage confirms no shipment, so the
+    // next round offers the same rows again. One repeat brings a reading that
+    // failed once. After that, a shipment that reaches no higher than the ones
+    // before it is no progress, or the two sides would repeat it up to the cap
+    // on rounds. The next sync tries again.
+    const unconfirmed = response.coverageComplete === false;
+    const repeated =
+      unconfirmed &&
+      Object.entries(shippedHighWater).every(([nodeId, hlc]) => {
+        const sent = unconfirmedShipments[nodeId];
+        return sent !== undefined && compareHLC(hlc, sent) <= 0;
+      });
+    if (unconfirmed) {
+      unconfirmedShipments = mergeWatermarksUpward(unconfirmedShipments, shippedHighWater);
+    }
     // File work counts when bytes moved or a bytes watermark did. A file
     // offered again and found already there moves nothing, and counting it
     // would keep a round loop running over files nobody can advance.
@@ -1312,7 +1333,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         !sameWatermarks(priorPeerByteWatermarks, response.responderByteWatermarks));
     let progressed =
       appliedIds.length > 0 ||
-      acceptedOutbound > 0 ||
+      (acceptedOutbound > 0 && !repeated) ||
       elidedCount > 0 ||
       download.transferred > 0 ||
       download.moved ||
@@ -1644,6 +1665,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // Each sync asks the peer afresh which files it lacks. The memory only
       // stops one sync from asking for the same missing file every round.
       peerLacks.clear();
+      unconfirmedShipments = {};
 
       // Highest position shipped per author across this whole sync, for the
       // repeat-shipment backstop below. Accumulated across rounds rather than
