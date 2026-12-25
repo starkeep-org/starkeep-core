@@ -207,7 +207,11 @@ export function mergeAppRows(
   },
 ): AppRowMerge {
   const { info, clock, table } = context;
-  const fields = appRowFields(info, Object.keys(held.row));
+  // An app can declare a field before its table has the column. Such a field
+  // has no value here, and a time for it would make each row win over the other.
+  const fields = appRowFields(info, Object.keys(held.row)).filter(
+    (field) => field in held.row || field in incoming.row,
+  );
   const ours = read(held.fieldHlcs, held.updatedAt, table);
   const theirs = read(incoming.fieldHlcs, incoming.updatedAt, table);
   const byField = new Map<string, string>();
