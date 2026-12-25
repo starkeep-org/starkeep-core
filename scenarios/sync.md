@@ -1851,6 +1851,19 @@ Scenario: [SYNC-663] A member's phone keeps sending photos after a check, althou
   Then the photo appears on the member's computer after both sync
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-705] A member's computer keeps sending new photos and notes after a check, although the cloud refuses an older photo
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > syncs the channels after one whose repair the cloud refuses"
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > sends new rows beside a repair that the cloud refuses, and ends the repair on its timer"
+  # Coverage: partial. The tests inject the cloud's refusal and read the cloud, not a phone's screen. The second test refuses an older note instead of a photo.
+  Given the cloud lost a photo that a member's computer holds, and refuses the photo when the computer sends it again
+  And the local operator's "Check now" reported "1 the cloud is missing"
+  When the member adds a new photo and writes a note in an app on the computer
+  Then the new photo and the note appear on the member's phone after both sync
+```
+
 ## What the logs show
 
 ```gherkin
