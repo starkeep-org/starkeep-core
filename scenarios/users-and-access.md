@@ -3274,6 +3274,7 @@ Scenario Outline: [ACCESS-602] A cloud operator who deletes an account and its c
 Scenario: [ACCESS-608] A cloud operator who uninstalls an app ends every view in the app
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "uninstall DDL > ends every view in the app, on a cloud that has the table of views (ACCESS-608)"
+  # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "uninstall DDL > leaves no old view to a reinstall, also after an uninstall by a build that knew none (ACCESS-608)"
   Given a member views another member's library in Photos
   When the cloud operator uninstalls Photos from the cloud, keeping its data, and installs Photos again
   Then the member sees only the member's own library
