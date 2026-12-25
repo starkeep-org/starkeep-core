@@ -720,7 +720,11 @@ describe("the files of a repair towards the cloud", () => {
       const id = await w.record(undefined, true);
       keys.push((await w.local.db.get(id))!.objectStorageKey);
     }
-    w.failures.installRule({ matches: (key) => key === keys[0], recov: "persistent", label: "old" });
+    w.failures.installRule({
+      matches: (key) => key === keys[0],
+      recov: "persistent",
+      label: "old",
+    });
     const engine = w.start();
     await settle(w, engine);
     for (const { id } of (await w.local.db.query({})).records) loseRecord(w.cloud, id);
