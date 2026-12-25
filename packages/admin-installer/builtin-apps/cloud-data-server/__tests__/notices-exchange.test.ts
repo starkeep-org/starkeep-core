@@ -156,7 +156,8 @@ describe("the exchange's rows notice", () => {
     const stored = { ...appRow("n1", "phone", 5_000).row, _starkeep_field_hlcs: null };
     const db = fakeDsqlWithGrants()
       .on(NS_SELECT, [{ ...namespace, tables_json }])
-      .on(/select "app_data"\."notesapp__notes"\.\* from "app_data"\."notesapp__notes"/, [stored])
+      .on(/from \(select 1\) .*join "app_data"\."notesapp__notes"/, [stored])
+      .on(/"_starkeep_field_hlcs" from "app_data"\."notesapp__notes"/, [stored])
       .on(/update "app_data"\."notesapp__notes"/, [{ written: 1 }]);
     setDbFactory(db);
     const sent = recordPublishes(db);

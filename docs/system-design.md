@@ -159,7 +159,7 @@ Every table that an app declares has the column `_starkeep_field_hlcs`, in which
 
 **Versions decide who merges.** The exchange's answer names in `mergedTables` the tables that the responder merges. A device merges only those, and stores nothing about the answer. With a cloud from before the merge, the later row therefore replaces the whole row, as that cloud does. A device from before the merge sends no times, so its whole row counts as changed at `updated_at`, and it accepts a merged row as a later one. The file index `_starkeep_sync_records` never merges.
 
-**The cloud reads the stored rows of an exchange first,** with one statement per table. Each row then takes one transaction of four statements, whether it is new, changed or merged. A write lands only while the row still has the `updated_at` that the merge saw. A row that another container changed in between is read and merged again, at most five times.
+**The cloud reads the change times of an exchange's stored rows first,** with two statements per table. It leaves the app's values in the database, because the stored rows can be far larger than the arriving ones. Each row then takes one transaction of four statements, whether it is new, changed or merged. A write lands only while the row still has the `updated_at` that the merge saw. A row that another container changed in between is read and merged again, at most five times.
 
 The cloud's push handler rejects app-syncable rows whose `appId` is not present in the app-syncable namespaces registry — i.e., rows for an app that is not installed in the cloud. Pull is symmetric: app-specific rows for an app not installed at the destination are not delivered there.
 
