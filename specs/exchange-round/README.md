@@ -39,7 +39,7 @@ The responder applied every record in a shipment, then every label. Each write i
 
 A batch shares one HLC: `sdk.setLabels` takes a single `clock.now()` for the whole call, however many rows it writes. Before fix C, the responder wrote the batch one row per transaction, and after the first row landed, coverage claimed the whole timestamp. A crash or a concurrent reader in that window loses the rest of the batch, by the same two routes as above (`models/finding-batch-crash.cfg`, `CloudNoLoss`; `models/finding-batch-concurrent.cfg`, `DeviceNoGap`). This happened without any record in the shipment, and it survived the merged order of fix B.
 
-The responder now stores the records and labels of one HLC in one transaction (`store-change.ts`). A change above 2,500 rows lands in parts, and the last part raises the marks. The models `one-cloud`, `one-crash` and `one-writers` hold the one transaction, and `deferred-bound` holds the parts.
+The responder now stores the records and labels of one HLC in one transaction (`store-change.ts`). A change above 2,500 rows lands in parts, and the last part raises the marks. The models `one-cloud`, `one-crash` and `one-writers` hold the one transaction, and `deferred-bound` holds the parts. The last transaction raises the marks to the time of the change in each of its tables, whichever try stored the rows, and never to the time of another writer. `cloudrows-parts` holds this rule. `cloudrows-finding-few` and `cloudrows-finding-many` hold two rules that lose rows after a stop between the parts.
 
 `cutRound` and `collectSince` already treat one HLC as indivisible on the sending side, for this very reason. The apply on the receiving side now does the same.
 
@@ -219,8 +219,12 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | cloudrows-slot-settles           | as above with one container, and the exchanges end                          | pass             | 921             | 21    |
 | cloudrows-refused-settles        | a refused deletion with one container, and the exchanges end                | pass             | 331             | 17    |
 | cloudrows-finding-change         | before fix C: a record and its label land in two transactions               | EqualAtRest      | 221             | 10    |
-| cloudrows-change-whole           | the code today: a record and its label land in one; 1 crash                 | pass             | 52,933          | 19    |
+| cloudrows-change-whole           | the code today: a record and its label land in one; 1 crash                 | pass             | 53,517          | 19    |
 | cloudrows-change-refused         | as above, and the cloud refuses the deletion                                | pass             | 77,381          | 24    |
+| cloudrows-parts                  | the code today: the same change in two parts; 1 stop, and a repeat          | pass             | 51,049          | 21    |
+| cloudrows-parts-refused          | as above, and the cloud refuses the deletion                                | pass             | 93,841          | 26    |
+| cloudrows-finding-few            | a repeat raises only the marks of the rows that it writes                   | EqualAtRest      | 837             | 12    |
+| cloudrows-finding-many           | a repeat raises the mark of another device's unfinished change              | EqualAtRest      | 22,001          | 12    |
 | cloudrows-mutant-time            | a merged row keeps the higher of the two times                              | EqualAtRest      | 4,947           | 11    |
 | cloudrows-mutant-raise           | a merged row does not raise the cloud's mark                                | Settles          | 13,479          | -     |
 | cloudrows-witness-cloud          | the cloud merges fields of two devices                                      | reached          | 911             | 7     |
@@ -297,7 +301,7 @@ The mutants show the model catches the rules the code's comments call load-beari
 - Hard deletes of cloud rows.
 
 - The marks of the tables, read one table at a time. The model reads them at one moment. The code merges the highest one per writer from several reads, all before the first scan, which is as safe while each store takes in one writer's rows in the order of their times.
-- A mark for each table. The model keeps one mark per writer, but Aurora DSQL keeps one for records and one for labels. After a stop between the parts of a large change, the repeated push has to raise both. `whole-change.test.ts` in `storage-aurora-dsql` covers it.
+- A mark for each table, in `ExchangeRound.tla`. Aurora DSQL keeps one for records and one for labels, as `CloudRows.tla` does. Its split puts one row into each transaction, so a change of two rows needs two.
 - A store that takes in one writer's rows out of order. The bound rests on that order, and `finding-batch-bound` shows the one known exception: rows of one HLC that land in two transactions (finding 2).
 - Marks that do not read. The code then ships nothing, or fails the exchange.
 - How long a dropped row waits. The model has no time, so it shows that the row can still arrive and not when.
