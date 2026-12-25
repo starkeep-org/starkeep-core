@@ -291,6 +291,28 @@ describe("a row that another container writes in between", () => {
     expect(String(row!["updated_at"]) > other).toBe(true);
   });
 
+  it("keeps the value of a column that an upgrade adds between the two reads", async () => {
+    await exchange([sent("todos", 1, todo("a"), [])]);
+    let reads = 0;
+    before = async (text) => {
+      if (!text.startsWith("select") || (reads += 1) !== 2) return;
+      await pg.exec(`ALTER TABLE app_data.app__todos ADD COLUMN note TEXT`);
+      const hlcs = { at: other, rest: serializeHLC(at(1)), fields: { note: other } };
+      await pg.query(
+        `UPDATE app_data.app__todos SET note = 'Theirs', updated_at = $1, node_id = 'cloud-2', _starkeep_field_hlcs = $2`,
+        [other, JSON.stringify(hlcs)],
+      );
+    };
+    // The phone has not heard of the column, and its row is later in every field that it knows.
+    const later = sent("todos", 6, todo("a", { title: "Mine" }), []);
+    const { fieldHlcs: _every, ...whole } = later;
+    await exchange([whole]);
+    const [row] = await rowsOf("todos");
+    // The phone's change time stands for a row without the note, so this row needs another one.
+    expect(row).toMatchObject({ title: "Mine", note: "Theirs", node_id: "cloud-1" });
+    expect(JSON.parse(String(row!["_starkeep_field_hlcs"])).fields).toEqual({ note: other });
+  });
+
   it("ends in an error when the row changes before every write", async () => {
     await exchange([sent("todos", 1, todo("a"), [])]);
     let second = 10;
