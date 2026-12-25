@@ -220,7 +220,7 @@ describe("an inbound write that fails holds the author's watermark", () => {
       syncCommonRecords: true,
     });
     const breakingEngine = createSyncEngine({
-      localDatabaseAdapter: failingMethod(local.db, "put", {
+      localDatabaseAdapter: failingMethod(local.db, "putSnapshot", {
         message: "[test] disk is full",
         failFor: 1,
       }),
@@ -266,7 +266,7 @@ describe("an inbound write that fails holds the author's watermark", () => {
     // `exchange()` before any other author's items were processed, so
     // everything queued behind the bad row stopped moving too — which is how
     // one unappliable record became "no sync for this app, in either
-    // direction". Failing the first `put` and nothing after it is that shape:
+    // direction". Failing the first `putSnapshot` and nothing after it is that shape:
     // the record behind it has to land in the same round.
     const syncState = createMemorySyncStateStore();
     const transport = createInProcessSyncTransport({
@@ -276,7 +276,7 @@ describe("an inbound write that fails holds the author's watermark", () => {
       syncCommonRecords: true,
     });
     const engine = createSyncEngine({
-      localDatabaseAdapter: failingMethod(local.db, "put", {
+      localDatabaseAdapter: failingMethod(local.db, "putSnapshot", {
         message: "[test] disk is full",
         failFor: 1,
       }),
