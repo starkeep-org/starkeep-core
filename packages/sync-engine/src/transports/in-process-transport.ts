@@ -638,9 +638,10 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
           console.warn(`[sync] in-process transport onApplied failed: ${(err as Error).message}`);
         }
       }
-      // Every change is stored as far as the database takes it. The requester
-      // still hears of the refused value once: its next round starts from this
-      // side's coverage.
+      // Every change is stored as far as the database takes it, and the requester
+      // still hears of the refused value. It sends the change again until this
+      // side's coverage passes it, which takes a stored row of the same time or a
+      // later one.
       if (refusal !== undefined) throw refusal;
 
       // 2. Scan what the caller hasn't seen — records, then labels, then
