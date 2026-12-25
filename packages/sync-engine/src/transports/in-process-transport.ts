@@ -585,13 +585,13 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       const maxBytes = request.maxBytes ?? DEFAULT_RESPONDER_MAX_BYTES;
 
       // Assembled exactly the way the requester assembles its own shipment, via
-      // the same module. It used to be a sequence of per-stream budgets —
-      // records trimmed to bytes, then labels against whatever item budget was
-      // left, then app rows — and that shape cannot express the invariant. A
-      // byte trim leaves the item budget untouched, so the label scan ran on and
-      // shipped labels whose HLCs sat *above* the records the trim had just
-      // withheld. The caller applied both, advanced its watermark to the label,
-      // and never saw those records again.
+      // the same module. A sequence of per-stream budgets — records trimmed to
+      // bytes, then labels against whatever item budget is left, then app rows —
+      // cannot express the invariant. A byte trim leaves the item budget
+      // untouched, so the label scan would run on and ship labels whose HLCs sit
+      // *above* the records the trim has just withheld. The caller would apply
+      // both, advance its watermark to the label, and never see those records
+      // again.
       const truncations: StreamTruncation[] = [];
       const candidates: RoundItem<OutboundRow>[] = [];
       let unreadableStream = false;
@@ -695,25 +695,24 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       //    channels.
       //
       //    A failed per-scope query omits its nodes, and **says so** through
-      //    `coverageComplete`. The omission on its own was correct about
+      //    `coverageComplete`. The omission on its own would be correct about
       //    correctness and silent about volume: an absent author is a floor of
       //    `undefined` on the requester, whose next outbound scan therefore
       //    starts from the beginning of that author's history — and since the
       //    requester replaces rather than merges the map, nothing anywhere
       //    notices. `progressed` is true (re-shipping the library *is*
       //    progress), `sync()` reports `complete: true`, the supervisor resets
-      //    its backoff, and the next tick does it again. The only evidence was a
-      //    console warning on the responder, which in the deployment that
+      //    its backoff, and the next tick does it again. The only evidence would
+      //    be a console warning on the responder, which in the deployment that
       //    matters is a Lambda.
       //
-      //    Two different facts were being encoded in one absence:
+      //    One absence can stand for two different facts:
       //      - "I hold nothing from node N."  True and important — it is what
       //        makes re-ship after peer-side loss work, and the requester's
       //        authoritative-replace rule exists to serve it.
       //      - "I could not read my own coverage for scope S."  Unknown. It must
       //        not lower anything.
-      //    The response type gave no way to say the second, so it said the
-      //    first. `coverageComplete: false` is that missing sentence.
+      //    `coverageComplete: false` says the second.
       //
       //    Deliberately **not** failing the exchange instead. The coverage
       //    report being unreadable does not make the round useless: the inbound
@@ -727,9 +726,8 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         // would let the watermark overstate coverage — the requester would
         // stop re-shipping labels the responder never received.
         //
-        // Caught, where it used to be bare. The identical fault threw out of the
-        // exchange here and was swallowed four lines below, so one of the two
-        // was wrong by inspection; now both report through the same field.
+        // Caught, as the read of an app's tables below is: both report through
+        // the same field.
         try {
           for (const hlc of Object.values(await databaseAdapter.getNodeWatermarks())) {
             advanceWatermark(responderWatermarks, hlc);
@@ -851,8 +849,8 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         // the requester to stop pushing. See `walkByteCoverage`.
         ...(responderByteWatermarks ? { responderByteWatermarks } : {}),
         hasMore,
-        // Omitted when the report is whole, so the common response stays the
-        // shape it was and an older requester is unaffected. A single boolean is
+        // Omitted when the report is whole, so the common response has no
+        // field that an older requester does not know. A single boolean is
         // the honest granularity: the watermarks are a per-node union *across*
         // scopes, so a per-scope gap cannot be attributed to particular nodes —
         // if any scope failed, the whole map is a lower bound rather than the
@@ -867,7 +865,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         // Whose items we stopped applying. The watermark already tells the
         // requester to re-ship; this tells it the round did not land, which is
         // the difference between "backup complete" and "nothing got through".
-        // Omitted when empty so the common response stays the shape it was.
+        // Omitted when empty, for an older requester.
         ...(haltedNodes.size > 0 ? { haltedAuthors: [...haltedNodes] } : {}),
         // Echo the width actually used *and* what was counted, so a requester
         // can refuse to compare rather than compare buckets that mean different
