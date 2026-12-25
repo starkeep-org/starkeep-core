@@ -2049,6 +2049,9 @@ async function platformClient(
   return client;
 }
 
+/** Postgres's code for a text that its encoding cannot hold. */
+const INVALID_TEXT = "22021";
+
 /** The event of a request that asks for what `plain` names, and for nothing of its own. */
 function withPlainRequest(event: APIGatewayEvent, plain: PlainRequest): APIGatewayEvent {
   return {
@@ -3966,6 +3969,7 @@ async function handleEvent(
   // — combined with pg.Client's emit-or-throw default — can kill a worker
   // mid-handler and make API Gateway return a default 500.
   const toClose: Array<() => Promise<void>> = [];
+  let throughView = false;
   try {
     let method = event.requestContext.http.method.toUpperCase();
     const rawPath = event.rawPath;
@@ -4520,6 +4524,7 @@ async function handleEvent(
     // list of reads. A read of records goes on as a plain request that comes from
     // this list, never from the request.
     if (viewed) {
+      throughView = true;
       const address = viewAddress(subPath);
       let read: ReturnType<typeof viewRead> = null;
       try {
@@ -7492,6 +7497,11 @@ async function handleEvent(
     if (isAccessDenied(e)) {
       console.warn("Handler access denied:", (e as Error).message);
       return clientErr("AccessDenied", 403);
+    }
+    // Postgres refuses a text with a NUL character. A view writes nothing, so the
+    // text came with the request, as an ID or inside a page token.
+    if (throughView && (e as { code?: unknown } | null)?.code === INVALID_TEXT) {
+      return clientErr("The request holds a character that no value can hold", 400);
     }
     console.error("Handler error:", e);
     const notReached = databaseNotReachedAnswer(e);

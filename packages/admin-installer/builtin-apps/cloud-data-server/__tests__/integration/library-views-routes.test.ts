@@ -592,6 +592,25 @@ describe("what a view opens", () => {
     expect(Object.keys(own.body.urls)).toEqual([page.id]);
   });
 
+  it("refuses a value that no text of the database can hold, wherever a read takes one", async () => {
+    const view = await startView("ada", "bob");
+    const at = `${VIEWS}/${view}`;
+    const bad = "a\u0000b";
+    const token = { order: "album_id.asc.last", keys: [{ isNull: false, value: bad }] };
+    const page_token = Buffer.from(JSON.stringify(token)).toString("base64url");
+    for (const [method, path, options] of [
+      ["GET", "/records", { query: { page_token: bad } }],
+      ["GET", "/records", { query: { where: JSON.stringify({ id: bad }) } }],
+      ["GET", "/records", { query: { where: JSON.stringify({ id: { in: [bad] } }) } }],
+      ["POST", "/records/file-urls", { body: { ids: [bad] } }],
+      ["GET", "/app-rows/image_enriched", { query: { record: bad } }],
+      ["GET", "/app-rows/albums", { query: { page_token } }],
+    ] as const) {
+      const res = await call("bob", method, `${at}${path}`, options);
+      expect(res.status, `${path} ${JSON.stringify(options)}`).toBe(400);
+    }
+  });
+
   it.each([0, -1, -1e300, 0.5, 59, 100.7, 1e300, null, "60", true, [60]])(
     "gives a link of expiresIn %j a life of at most an hour, or refuses it",
     async (expiresIn) => {
