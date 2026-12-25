@@ -166,22 +166,6 @@ describe("a failure after the request reached the database", () => {
     expect(res.statusCode).toBe(500);
     expect(res.headers).not.toHaveProperty("Retry-After");
   });
-
-  it("answers 500 when a connection that had opened cannot be replaced (CLOUD-RUN-103)", async () => {
-    db.connections = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
-    db.always = timedOut();
-    const answers = db.query!;
-    db.query = async (text, values) => {
-      if (/access_grants/.test(text)) throw refused();
-      return answers(text, values);
-    };
-    const res = await handler(
-      appCall("photos", "POST", "/data/records", userToken, PHOTO),
-      context,
-    );
-    expect(res.statusCode).toBe(500);
-    expect(db.connects).toBe(5);
-  });
 });
 
 describe("the check for a cloud upgrade", () => {
@@ -212,20 +196,6 @@ describe("the check for a cloud upgrade", () => {
     open();
     await vi.advanceTimersByTimeAsync(0);
     expect(db.ends).toBe(1);
-  });
-
-  it("closes a connection that replaces a refused one after the limit", async () => {
-    let open = () => {};
-    db.connections = [Promise.resolve(), new Promise<void>((resolve) => (open = resolve))];
-    db.query = async () => {
-      throw refused();
-    };
-    await answersAfterTheLimit();
-    const before = db.ends;
-    db.query = async () => ({ rows: [] });
-    open();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(db.ends).toBe(before + 1);
   });
 
   it("gives up after 5 seconds on a statement that hangs, and closes the connection (CLOUD-RUN-104)", async () => {

@@ -51,7 +51,6 @@ import {
 } from "./platform-state.js";
 import {
   CONNECT_LIMIT_MS,
-  DatabaseNotReached,
   closeClient,
   databaseNotReachedAnswer,
   noteStatement,
@@ -1202,13 +1201,12 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
     // (admin-installer/src/dsql-ddl.ts), and that mapping takes time to
     // propagate into DSQL's connection authorizer. Until it does, connect()
     // rejects with SQLSTATE 28000 ("unable to accept connection, access
-    // denied"). This is distinct from the query-time 28000 retry below, which
-    // reconnects an already-authorized role whose DbConnect token has expired —
-    // here the *first* connection is refused. Retry with bounded backoff so a
-    // just-installed app becomes usable without a hard 500. The budget stays
-    // well under the API Gateway ~30s integration timeout; propagation longer
-    // than that is a gate-at-install concern, not something to absorb per
-    // request.
+    // denied"). Retry with bounded backoff so a just-installed app becomes
+    // usable without a hard 500. Only the connection is retried: a statement
+    // that the database refuses fails the request, because a new connection
+    // would not know the open transaction (STA-543). The budget stays well under
+    // the API Gateway ~30s integration timeout; propagation longer than that is
+    // a gate-at-install concern, not something to absorb per request.
     //
     // A connect refused for the session's token itself gets one renewal of
     // the session first, with no wait: the cached session may belong to a
@@ -1280,43 +1278,18 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
       }
     };
 
-    let inner = await createPgClient();
-    let ended = false;
-    // A view sends each statement in a read-only transaction. The transaction
-    // belongs in here, because a new connection below must open it again.
+    const client = await createPgClient();
+    // A view sends each statement in a read-only transaction of its own.
     const reading = creds.session.reached !== null && creds.session.reached.reaches !== "own";
     const inTurn = oneAfterTheOther();
-    const send = async (text: string, values?: unknown[]) =>
-      reading
-        ? await inTurn(() => queryReadOnly(inner, text, values))
-        : await inner.query(text, values);
-
     return {
       async query(text, values) {
-        try {
-          const result = await send(text, values);
-          return { rows: result.rows };
-        } catch (err: unknown) {
-          const code = (err as { code?: string })?.code;
-          if (code === "28000" || code === "28P01") {
-            await closeClient(inner).catch(() => {});
-            // The request already had a connection, so a failure here never
-            // means that its work did not start.
-            inner = await createPgClient().catch((failure: unknown) => {
-              throw failure instanceof DatabaseNotReached ? failure.cause : failure;
-            });
-            // The caller may have stopped waiting and closed the client.
-            if (ended) await closeClient(inner);
-            const result = await send(text, values);
-            return { rows: result.rows };
-          }
-          throw err;
-        }
+        const { rows } = reading
+          ? await inTurn(() => queryReadOnly(client, text, values))
+          : await client.query(text, values);
+        return { rows };
       },
-      async end() {
-        ended = true;
-        await closeClient(inner);
-      },
+      end: () => closeClient(client),
     };
   }
 }
