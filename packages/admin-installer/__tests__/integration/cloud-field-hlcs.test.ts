@@ -61,7 +61,9 @@ import { applyBaselineDdl, installerPgUser } from "../../src/dsql-schema-init";
 const ID = "0006_field_hlcs";
 const COLUMN = "_starkeep_field_hlcs";
 const INSTALLER = installerPgUser("sktest");
-const BEFORE = CLOUD_MIGRATIONS.slice(0, 5);
+const BEFORE = CLOUD_MIGRATIONS.filter((m) => m.id < ID);
+const THROUGH = CLOUD_MIGRATIONS.filter((m) => m.id <= ID);
+const LATER = CLOUD_MIGRATIONS.filter((m) => m.id > ID);
 
 let cluster: DsqlOnPglite;
 let pg: PGlite;
@@ -97,6 +99,7 @@ const run = (options: CloudMigrateOptions = {}) =>
   migrateCloudDatabase(cluster.db, {
     installer: INSTALLER,
     baseline: () => applyBaselineDdl(cluster.db as never, INSTALLER),
+    migrations: THROUGH,
     ...options,
   });
 
@@ -205,7 +208,7 @@ describe("the upgrade that adds the column for the HLC of each field", () => {
 
   it("runs before the deploy when an upgrade after it changes stored data", async () => {
     const breaking = defineMigration({
-      id: "0007_later",
+      id: "0009_later",
       pendingChanges: "carried",
       steps: [
         { kind: "renameColumn", table: "platform.accounts", from: "all_apps", to: "every_app" },
@@ -213,7 +216,10 @@ describe("the upgrade that adds the column for the HLC of each field", () => {
     });
     const migrations = [...CLOUD_MIGRATIONS, breaking];
     const early = await run({ beforeDeploy: true, allowBreaking: true, migrations });
-    expect(early).toMatchObject({ ran: [ID, "0007_later"], deferred: [] });
+    expect(early).toMatchObject({
+      ran: [ID, "0007_library_views", "0008_record_live_since", "0009_later"],
+      deferred: [],
+    });
   });
 
   it("finishes at the next run after a stop at any statement", async () => {
@@ -262,6 +268,59 @@ describe("the upgrade that adds the column for the HLC of each field", () => {
     );
     await run();
     expect(await marked("todo")).toEqual(["todos"]);
+  });
+});
+
+describe("the upgrade on a cloud that has later ones", () => {
+  const linesOf = async (options: CloudMigrateOptions) => {
+    const lines: string[] = [];
+    const result = await run({
+      ...options,
+      onEvent: (e) => void (e.type === "line" && lines.push(e.message)),
+    });
+    return { ...result, lines };
+  };
+  const all = { migrations: CLOUD_MIGRATIONS };
+
+  it("leaves the later ones to the run before the deploy, and comes after it", async () => {
+    const early = await linesOf({ ...all, beforeDeploy: true });
+    expect(early).toMatchObject({ ran: LATER.map((m) => m.id), deferred: [ID] });
+    expect(early.lines).toEqual([
+      `Cloud database: upgraded 0005_account_apps → ${LATER.at(-1)!.id}.`,
+    ]);
+    expect(await withColumn()).toEqual([]);
+
+    const late = await linesOf(all);
+    expect(late).toMatchObject({ ran: [ID], deferred: [], head: LATER.at(-1)!.id });
+    expect(late.lines).toEqual([`Cloud database: added upgrade ${ID}.`]);
+    expect(await withColumn()).toEqual(EVERY_TABLE);
+    expect(await marked("todo")).toEqual(["todos", "lists"]);
+    expect((await linesOf(all)).lines).toEqual([`Cloud database: current, ${LATER.at(-1)!.id}.`]);
+  });
+
+  it("comes to a cloud that an earlier release brought to the later ones, wherever a run stopped", async () => {
+    const earlierRelease = { migrations: [...BEFORE, ...LATER] };
+    await run(earlierRelease);
+    await pg.exec(`INSERT INTO platform.library_views (id, owner_user_id, owner_email, app_id, created_at_ms)
+      VALUES ('v1', 'u', 'u@example.com', 'todo', 1)`);
+    let stops = 0;
+    for (; ; stops += 1) {
+      cluster.changesLeft = stops;
+      const stopped = await run(all).then(
+        () => false,
+        () => true,
+      );
+      cluster.changesLeft = null;
+      if (!stopped) break;
+    }
+    expect(stops).toBeGreaterThan(5);
+    expect(await withColumn()).toEqual(EVERY_TABLE);
+    expect(await marked("todo")).toEqual(["todos", "lists"]);
+    expect(await marked("9lives")).toEqual(["cats"]);
+    expect(await rowsOf(`SELECT id FROM platform.library_views`)).toEqual([{ id: "v1" }]);
+    expect(await rowsOf(`SELECT id, title FROM app_data.todo__todos`)).toEqual([
+      { id: "t1", title: "Old" },
+    ]);
   });
 });
 

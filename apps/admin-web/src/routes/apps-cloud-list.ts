@@ -34,8 +34,7 @@ export function cloudDatabaseRefusal(
     return aheadMessage(CLOUD_STORE, comparison.unknownBreaking.id, "this checkout");
   }
   if (comparison.pending.length > 0) {
-    const newest = catalog[catalog.length - 1]!.id;
-    return behindMessage(CLOUD_STORE, comparison.head, newest);
+    return behindMessage(CLOUD_STORE, comparison.head, comparison.pending.at(-1)!.id);
   }
   return null;
 }

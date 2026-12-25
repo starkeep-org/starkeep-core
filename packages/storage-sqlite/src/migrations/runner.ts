@@ -41,6 +41,7 @@ import {
   movesObjects,
   newestKnown,
   objectsNotMovedMessage,
+  ranLine,
   recordedLine,
   refuseStepKinds,
   unknownLayoutMessage,
@@ -510,7 +511,8 @@ export function migrateLocalStore(
     if (newest !== BASELINE_ID) line(upgradedLine(store, BASELINE_ID, newest));
   } else if (pending.length > 0) {
     outcome = "upgraded";
-    line(upgradedLine(store, comparison.head ?? "no upgrade", newest));
+    const ids = pending.map((m) => m.id);
+    line(ranLine(store, comparison.head, newest, ids));
   } else {
     outcome = "current";
     line(currentLine(store, comparison.head ?? newest));

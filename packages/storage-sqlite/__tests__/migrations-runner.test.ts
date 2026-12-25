@@ -7,7 +7,7 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { MigrationError, defineMigration } from "@starkeep/storage-adapter";
+import { MigrationError, defineMigration, type Migration } from "@starkeep/storage-adapter";
 import { SqliteAppSyncableApplier } from "../src/app-syncable/apply.js";
 import { SqliteAppSyncableNamespaceStore } from "../src/app-syncable/namespace.js";
 import { LOCAL_MIGRATIONS } from "../src/migrations/local.js";
@@ -355,9 +355,12 @@ describe("the column that holds the HLC of each field", () => {
   });
 
   /** A store of the release before, with an app's tables as that release created them. */
-  function storeBefore(tables: Record<string, string[]>): DatabaseSync {
+  function storeBefore(
+    tables: Record<string, string[]>,
+    migrations: readonly Migration[] = LOCAL_MIGRATIONS.slice(0, 2),
+  ): DatabaseSync {
     const db = new DatabaseSync(":memory:");
-    migrateLocalStore(db as never, { migrations: LOCAL_MIGRATIONS.slice(0, 2), objects: "none" });
+    migrateLocalStore(db as never, { migrations, objects: "none" });
     for (const [table, columns] of Object.entries(tables)) {
       db.exec(
         `CREATE TABLE todo_syncable_${table} (${["id", ...columns, ...SYSTEM]
@@ -426,6 +429,38 @@ describe("the column that holds the HLC of each field", () => {
     ]);
   });
 
+  it("comes to a store that already holds a later upgrade, and keeps what that one stored", () => {
+    const later = LOCAL_MIGRATIONS.filter((m) => m.id !== "0003_field_hlcs");
+    expect(later.at(-1)!.id > "0003_field_hlcs").toBe(true);
+    const db = storeBefore({ todos: ["title"] }, later);
+    db.prepare("INSERT INTO todo_syncable_todos VALUES ('t1', 'Old', ?, 'laptop', NULL)").run(T1);
+    db.exec(`INSERT INTO common_data_records
+        (id, type, created_at, updated_at, node_id, content_hash, object_storage_key, size_bytes,
+         origin_app_id, live_since, live_since_as_of)
+      VALUES ('r1', 'image/jpeg', '${T1}', '${T1}', 'laptop', 'h', 'common-data/h', 1, 'photos',
+         '${T1}', '${T1}')`);
+    const lines: string[] = [];
+    const open = () =>
+      migrateLocalStore(db as never, {
+        objects: "none",
+        onEvent: (e) => void (e.type === "line" && lines.push(e.message)),
+      });
+
+    expect(open().ran).toEqual(["0003_field_hlcs"]);
+    expect(open().ran).toEqual([]);
+    expect(lines).toEqual([
+      "data.db: added upgrade 0003_field_hlcs.",
+      `data.db: current, ${later.at(-1)!.id}.`,
+    ]);
+    expect(marks(db)).toEqual({ todos: true });
+    expect(
+      db.prepare("SELECT id, title, _starkeep_field_hlcs FROM todo_syncable_todos").all(),
+    ).toEqual([{ id: "t1", title: "Old", _starkeep_field_hlcs: null }]);
+    expect(
+      db.prepare("SELECT live_since, live_since_as_of FROM common_data_records").all(),
+    ).toEqual([{ live_since: T1, live_since_as_of: T1 }]);
+  });
+
   it("gives one result when the upgrade runs a second time", () => {
     const db = storeBefore({ todos: ["title"] });
     upgrade(db);
@@ -437,6 +472,17 @@ describe("the column that holds the HLC of each field", () => {
     db.exec("DELETE FROM platform_schema_migrations WHERE id = '0003_field_hlcs'");
     upgrade(db);
     expect(state()).toEqual(once);
+  });
+
+  it("leaves an entry from before typed columns to the app's next install", () => {
+    const db = storeBefore({ todos: ["title"] });
+    const entry = JSON.stringify([{ name: "todos", pkColumns: ["id"] }]);
+    db.prepare("UPDATE platform_app_syncable_namespaces SET tables_json = ?").run(entry);
+    upgrade(db);
+    expect(columnsOf(db, "todos")).not.toContain("_starkeep_field_hlcs");
+    expect(db.prepare("SELECT tables_json FROM platform_app_syncable_namespaces").get()).toEqual({
+      tables_json: entry,
+    });
   });
 
   it("stays away from the file index, from a table that declares the name and from a missing table", () => {

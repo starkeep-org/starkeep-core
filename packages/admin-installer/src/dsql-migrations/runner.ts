@@ -46,6 +46,7 @@ import {
   movesObjects,
   newestKnown,
   objectsNotMovedMessage,
+  ranLine,
   recordedLine,
   refuseStepKinds,
   unknownLayoutMessage,
@@ -561,9 +562,8 @@ export async function migrateCloudDatabase(
   for (const migration of pending) await runMigration(db, run, migration, input);
 
   const partial = stopped || deferred.length > 0;
-  const newest = partial
-    ? (pending[pending.length - 1]?.id ?? comparison.head ?? BASELINE_ID)
-    : (newestKnown([...migrations]) ?? BASELINE_ID);
+  const reached = [...pending, ...(comparison.head === null ? [] : [{ id: comparison.head }])];
+  const newest = newestKnown(partial ? reached : [...migrations]) ?? BASELINE_ID;
   const line = (message: string) => input.onEvent?.({ type: "line", message });
   let outcome: CloudMigrateResult["outcome"];
   if (ledger === null && !adopt) {
@@ -575,7 +575,8 @@ export async function migrateCloudDatabase(
     if (newest !== BASELINE_ID) line(upgradedLine(CLOUD_STORE, BASELINE_ID, newest));
   } else if (pending.length > 0) {
     outcome = "upgraded";
-    line(upgradedLine(CLOUD_STORE, comparison.head ?? "no upgrade", newest));
+    const ids = pending.map((m) => m.id);
+    line(ranLine(CLOUD_STORE, comparison.head, newest, ids));
   } else {
     outcome = "current";
     // With deferred migrations, the run after the deploy reports the upgrade.
