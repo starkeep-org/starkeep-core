@@ -54,7 +54,10 @@ afterEach(async () => {
   await cloud.close();
 });
 
-async function browser(path = ":memory:"): Promise<BrowserNode> {
+async function browser(
+  path = ":memory:",
+  fetch: typeof globalThis.fetch = globalThis.fetch,
+): Promise<BrowserNode> {
   const signed: string[] = [];
   const n = await createBrowserNode({
     driver: nodeSqliteDriver,
@@ -63,6 +66,7 @@ async function browser(path = ":memory:"): Promise<BrowserNode> {
     declaration: declaration as never,
     userId: "user-1",
     cloudOrigin: cloud.url,
+    fetch,
     sign: async (channel) => {
       signed.push(channel);
       return channel === "dice" ? {} : { "X-Starkeep-Sync-Channel": channel };
@@ -260,5 +264,95 @@ describe("two browser nodes of one member", () => {
       cloud.exchangeLog.filter((e) => e.appId === appId).reduce((n, e) => n + e.inAppRows, 0);
     expect(sent("dice")).toBe(1);
     expect(sent("starkeep-drive")).toBe(0);
+  });
+});
+
+describe("a browser node's repair of the cloud", () => {
+  /** The cloud's answer to a push that its rules forbid, with how often it gave it. */
+  function refusing(forbids: (push: Record<string, Array<Record<string, unknown>>>) => boolean) {
+    const answers = { refused: 0 };
+    const fetch = (async (input: string, init: RequestInit) => {
+      if (forbids(JSON.parse(init.body as string))) {
+        answers.refused += 1;
+        return new Response(JSON.stringify({ error: "forbidden" }), { status: 403 });
+      }
+      return globalThis.fetch(input, init);
+    }) as typeof globalThis.fetch;
+    return { answers, fetch };
+  }
+
+  it("sends its own label back and leaves another app's label to the device that wrote it", async () => {
+    const { answers, fetch } = refusing((push) =>
+      (push["labels"] ?? []).some((label) => label["appId"] !== "dice"),
+    );
+    const n = await browser(":memory:", fetch);
+    const clock = createHLCClock({ nodeId: "computer" });
+    const photo = createDataRecord(
+      {
+        type: "image/jpeg",
+        originAppId: "photos",
+        contentHash: "h",
+        objectStorageKey: "",
+        sizeBytes: 0,
+      },
+      clock,
+    );
+    const label = (appId: string, value: string, at: ReturnType<typeof clock.now>) => ({
+      recordId: photo.id,
+      appId,
+      key: "faces",
+      value,
+      recordType: photo.type,
+      createdAt: at,
+      updatedAt: at,
+      deletedAt: null,
+    });
+    await cloud.adapter.put(photo);
+    await cloud.adapter.putLabel(label("photos", "Ann", clock.now()));
+    await cloud.adapter.putLabel(label("photos", "Bob", clock.now()));
+    await round(n);
+    const own = createHLCClock({ nodeId: n.nodeId });
+    await n.adapter.putLabel(label("dice", "Ann", own.now()));
+    await n.adapter.putLabel(label("dice", "Bob", own.now()));
+    await round(n);
+    const held = async () =>
+      ((await cloud.adapter.getLabelsByRecordIds([photo.id])).get(photo.id) ?? []).map(
+        (l) => `${l.appId} ${l.value}`,
+      );
+    expect(await held()).toHaveLength(4);
+
+    // The later labels stay, so no ordinary sync sees the loss.
+    cloud.db.exec(`DELETE FROM "${LOCAL_TABLES.recordLabels}" WHERE value = 'Ann'`);
+    expect((await held()).sort()).toEqual(["dice Bob", "photos Bob"]);
+    expect((await n.driveEngine!.verify()).divergentBuckets).toBe(2);
+    expect((await n.driveEngine!.sync()).complete).toBe(true);
+    expect((await held()).sort()).toEqual(["dice Ann", "dice Bob", "photos Bob"]);
+    expect(answers.refused).toBe(0);
+  });
+
+  it("goes on sending new rows after the cloud refused a repaired one", async () => {
+    let lost = "none";
+    const { answers, fetch } = refusing((push) =>
+      (push["appSyncableRows"] ?? []).some(
+        (entry) => (entry["row"] as { id?: string } | undefined)?.id === lost,
+      ),
+    );
+    const n = await browser(":memory:", fetch);
+    await write(n, { id: "s1", points: 1 });
+    await write(n, { id: "s2", points: 2 });
+    await round(n);
+    cloud.db.exec(`DELETE FROM "${appSyncableTableName("dice", "scores")}" WHERE id = 's1'`);
+    lost = "s1";
+    await n.appEngine!.verify();
+    await write(n, { id: "s3", points: 3 });
+    expect((await n.appEngine!.sync()).complete).toBe(true);
+    const inCloud = () => cloud.appRows("dice", "scores").map((row) => row["id"]);
+    expect(inCloud().sort()).toEqual(["s2", "s3"]);
+    expect(answers.refused).toBe(1);
+
+    await write(n, { id: "s4", points: 4 });
+    await n.appEngine!.sync();
+    expect(inCloud().sort()).toEqual(["s2", "s3", "s4"]);
+    expect(answers.refused).toBe(1);
   });
 });

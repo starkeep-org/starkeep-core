@@ -201,6 +201,7 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
         syncCommonRecords: false,
         residency: ELIDE_EVERY_FILE,
         uploadQueue: createSqliteUploadQueueStore({ db: raw, channel: o.appId }),
+        repairAuthor: nodeId,
         appSyncableSource: { namespaces: only, applier },
       })
     : null;
@@ -214,6 +215,7 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
         syncState: driveState,
         residency: ELIDE_EVERY_FILE,
         uploadQueue: createSqliteUploadQueueStore({ db: raw, channel: DRIVE_CHANNEL }),
+        repairAuthor: nodeId,
       })
     : null;
 
