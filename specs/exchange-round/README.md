@@ -83,6 +83,13 @@ The receiver takes the label's time as its mark for that writer. It then asks on
 
 `models/finding-scan-cloud.cfg` shows this loss on the way down (`DeviceNoGap`), and `models/finding-scan-device.cfg` shows it on the way up, where an app writes on the device during the device's own scans (`CloudNoLoss`). Fix F reads the marks of all tables before the first scan and drops every row above them (`scanBound` in `round-cut.ts`). Every `bound-*` model passes. The model forces no second round after a drop: the row stays in its table, and any later round brings it.
 
+### 7. A repair towards the cloud never ended, and could leave a file behind
+
+`OutboundRepair.tla` models a check that finds a row missing in the cloud, and the repair that sends the row again. It shows two faults and the code's answer to both. `packages/sync-engine/__tests__/outbound-repair-ends.test.ts` replays them.
+
+- **The repair waited for files, so it never ended.** The floor moved only once the cloud's bytes watermark had reached it. The cloud names no such watermark for an author whose rows carry no files, so the device sent the same rows in every round (`models/repair-finding-wait.cfg`). A wait for only the files that the device still owes keeps the loop beside an upload that fails for long (`models/repair-finding-owed.cfg`). The floor now follows the rows alone.
+- **A repaired row could stay without its file.** The uploader read a file again only when it saw the cloud's bytes watermark drop. An older upload that still runs at the check keeps the watermark below the floor, so there is no drop. When that upload lands before the repair, the watermark passes the lost row, and nothing names the row's file again (`models/repair-finding-file.cfg`, depth 34). `sync()` now has the uploader read again from the floor before its first round.
+
 ### Does anything heal these?
 
 Not automatically. `verify()` compares per-bucket row counts across records and labels, and on the right device it repairs findings 1, 2 and 6: on the writer for a label the cloud lacks, and on the reader for a label a second device lacks. However, it runs only when someone presses the button in the admin UI (`sync-supervisor.ts` says "on request only", with no timer), and no app calls it. Finding 3 is invisible to it, because both sides hold the same number of rows. In findings 1, 2 and 6, `sync()` returned `complete: true` and logs nothing.
@@ -166,6 +173,15 @@ Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 ar
 | bytes-witness-owed               | every row held, a file owed, after a rows-only round                        | reached          | 2,181           | 15    |
 | bytes-witness-all                | every file held after rounds ending rows-only                               | reached          | 5,721           | 25    |
 | bytes-witness-repaired           | a repair finished with files still owed                                     | reached          | 19,040          | 20    |
+| repair-finding-wait              | `OutboundRepair`: the floor waits for the cloud's bytes watermark           | RepairEnds       | 657             | -     |
+| repair-finding-owed              | the floor waits for files that the device owes                              | RepairEnds       | 6,221           | -     |
+| repair-finding-file              | the uploader reads again only after a drop of the watermark                 | NoFileForgotten  | about 30,000    | 34    |
+| repair-fixed                     | the code today: 1 loss, 1 stop, two rows per request                        | pass             | 250,702         | 63    |
+| repair-fixed-ends                | as above, one row per request, and every repair ends                        | pass             | 76,543          | 61    |
+| repair-fixed-two                 | as repair-fixed, 2 losses, 2 stops                                          | pass             | 2,972,464       | 77    |
+| repair-mutant-early              | the floor ends after the first round that pushes                            | NoRowForgotten   | about 36,000    | 38    |
+| repair-witness-second            | two losses, both repaired                                                   | reached          | about 40,000    | 29    |
+| repair-witness-file              | a repair finished with its file still owed                                  | reached          | about 19,000    | 29    |
 
 The mutants show the model catches the rules the code's comments call load-bearing. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
 
@@ -177,8 +193,11 @@ The mutants show the model catches the rules the code's comments call load-beari
 
 - **QuietRoundShips.** A side that owes rows ships at least one in a round during which nobody writes, so the bound of fix F holds no row back for good. The models `bound-cloud`, `bound-device`, `bound-crash` and `bound-writers` check it. A table left out of the marks breaks it, and breaks none of the invariants above.
 - **NoFileForgotten** (`BytesWatermark.tla`). A row held without its file sits above where a later full round starts looking. The rows watermark has passed the row, so nothing else remembers the file.
+- **NoRowForgotten** (`OutboundRepair.tla`). A lost row that a check has seen is in the cloud, or lies above the armed floor or the cloud's rows watermark, where a later round sends it.
+- **NoFileForgotten** (`OutboundRepair.tla`). The file of a repaired row is in the cloud, or the upload queue, discovery or the cloud's own walk still leads to it.
+- **RepairEnds** (`OutboundRepair.tla`), the only liveness property. Every armed repair ends. It assumes weak fairness for the steps of a sync alone: a step that stays possible happens. Uploads get no fairness, so any upload may fail for ever. Stops and losses are bounded.
 
-Liveness is not checked. `witness-converged` shows that convergence is reachable, not that it is guaranteed.
+Convergence is not checked as a liveness property. `witness-converged` shows that convergence is reachable, not that it is guaranteed.
 
 ## Action-to-code map
 
@@ -200,11 +219,23 @@ Liveness is not checked. `witness-converged` shows that convergence is reachable
 | `ReceiveStart(n)` to `ReceiveEnd(n)`   | `exchange()`, inbound half, row by row (`DeviceApply = "rows"`): the merged per-author sort, one guarded write per row, `markBroken` and `continue` for a row that fails, then `ownSafeAdvance` and the watermark writes                      |
 | `Receive(n)`                           | `exchange()`, inbound half, as one step (`DeviceApply = "atomic"`): LWW apply, `ownSafeAdvance` into `setWatermarks`, and the authoritative replace into `setPeerWatermarks`                                                                  |
 
+`OutboundRepair.tla` has its own actions:
+
+| Action                               | Code                                                                                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Check`, `CheckLook`                 | `verify()` in `sync-engine.ts`: `setRepairFloors`, then `uploads.afterExchange(null)`                                               |
+| `StartSync`                          | The start of `sync()`: `uploads.readAgain` for a floor that this process has not passed on (`ReadAgain`), then the pull-first round |
+| `Exchange`                           | One `exchange()` with the cloud's apply and `walkByteCoverage` in `in-process-transport.ts`                                         |
+| `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                 |
+| `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                        |
+| `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                       |
+| `Stop`                               | The device stops, or an answer gets lost on the way back                                                                            |
+
 ## What is not modelled
 
 - App-syncable tables. A third stream would behave like the label stream; the responder merges it into the same per-author order. Its rows can fail on a device, which labels cannot, but each app write takes its own HLC.
 - Byte budgets. Rows cost 0 bytes in both cuts.
-- Outbound repair floors, digests, the uploader and the responder's bytes watermark. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
+- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`; `refusedAuthors`. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots).
 - Deletion. A tombstone is just another LWW version here. The rule that the user's last deletion, addition or restore wins, and the new change time that such a merge gives, live in `sync-engine/src/merge-record.ts`; `deletion-model.test.ts` runs every history of up to four steps on one record, and checks that every side ends in the last action and that nothing is sent afterwards.
