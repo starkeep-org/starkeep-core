@@ -886,7 +886,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             hlc: rec.updatedAt,
             // Rows travel ahead of their files, so a row costs no byte
             // budget: its upload is the uploader's business, paced
-            // there. Charging rows for their files is what made a row wait
+            // there. Charging rows for their files would make a row wait
             // behind every earlier file from its author.
             bytes: 0,
           });
@@ -1222,10 +1222,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
               // loser holding the better row with nothing to say so. Moving our
               // clock re-ships the merged row.
               //
-              // Not the unconditional bump the design rules out: this fires
-              // only while the snapshot names a strict subset of what we hold,
-              // and the reply to it names the union, against which the same
-              // test is false on both sides. See `applyRecordMetadata`.
+              // Not an unconditional bump: this fires only while the snapshot
+              // names a strict subset of what we hold, and the reply to it
+              // names the union, against which the same test is false on both
+              // sides. See `applyRecordMetadata`.
               if (owedBack) await changeLiveRecord(localDatabaseAdapter, held, clock);
             }
           } catch (err) {
@@ -1897,12 +1897,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // one-item sync round.
       const response = await transport.exchange({
         // The **floored** map, not the raw one. An outstanding inbound repair
-        // *is* an inbound backlog, and advertising as if it were not made
+        // *is* an inbound backlog. Advertising as if it were not makes
         // `hasMore` describe a node with no repair running: `inboundDrained`
-        // read true, `missingLocally` was reported as loss rather than as work
-        // in progress, and the floor was re-armed on every press — resetting a
-        // cursor that had been climbing. Two presses during a long repair meant
-        // the repair never finished.
+        // reads true, `missingLocally` is reported as loss rather than as work
+        // in progress, and every check during a long repair arms the floor
+        // again.
         watermarks: applyRepairFloors(await loadOwnWatermarks(), await loadInboundFloors()),
         limit: 0,
         requestDigest: true,
