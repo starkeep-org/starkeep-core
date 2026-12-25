@@ -754,17 +754,19 @@ Scenario: [SYNC-017] An app's change made right after the data server restarts s
 
 ```gherkin
 @local @cloud
-Scenario: [SYNC-018] An app's row edited on one computer after another computer deleted it comes back everywhere
+Scenario: [SYNC-018] An app's row deleted on one computer stays deleted when another computer that had not heard of the deletion edits it later
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/field-merge.test.ts › "a deletion of an app's row > holds against a later edit that had not heard of it (SYNC-018)"
   Given an app developer's app runs on two of a member's computers that have not synced for a while
   When the app deletes a row on the first computer, and later edits the same row on the second computer
-  Then after both computers sync, the app reads the edited row on both computers and in the cloud
+  Then after both computers sync, the row is gone from the app's reads on both computers and in the cloud
 ```
 
 ```gherkin
 @local @cloud
 Scenario: [SYNC-019] An app's row deleted on one computer after another computer edited it stays deleted everywhere
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/field-merge.test.ts › "a deletion of an app's row > holds against an earlier edit (SYNC-019)"
   Given an app developer's app runs on two of a member's computers that have not synced for a while
   When the app edits a row on the first computer, and later deletes the same row on the second computer
   Then after both computers sync, the row is gone from the app's reads on both computers and in the cloud
@@ -772,13 +774,65 @@ Scenario: [SYNC-019] An app's row deleted on one computer after another computer
 
 ```gherkin
 @local @cloud
-Scenario: [SYNC-020] An app's row edited in different columns on two computers keeps only the later row
+Scenario: [SYNC-020] An app's row edited in different columns on two computers keeps both edits everywhere
   # Intent: confirmed
-  # Suboptimal: The earlier edit to a different column is lost on every device. Revisit keeping each column's latest edit. Until then, an app developer keeps fields that change independently in separate rows.
-  # Note: A row travels whole, so the later row replaces every column of the earlier one, even columns the later change did not touch.
+  # Test: packages/app-client/__tests__/integration/field-merge.test.ts › "two versions of an app's row > keeps edits of different fields on two computers (SYNC-020)"
   Given an app developer's app runs on two of a member's computers that have not synced for a while
   When the app renames a workout on the first computer, and later marks the same workout archived on the second computer
-  Then after both computers sync, the app reads the workout archived under its old name on both computers and in the cloud
+  Then after both computers sync, the app reads the workout archived under its new name on both computers and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-570] An app keeps edits that three devices made to three fields of one row
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/field-merge.test.ts › "two versions of an app's row > keeps edits of three fields on three devices (SYNC-570)"
+  Given an app developer's app runs on a member's laptop, desktop and phone, which have not synced for a while
+  When the app changes a todo's title on the laptop, its due date on the desktop and its note on the phone
+  Then after all three sync, the app reads the new title, due date and note on every device and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-571] An app keeps two fields that two computers wrote to a row that neither had seen
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/field-merge.test.ts › "two versions of an app's row > keeps two fields of a row that neither computer had seen (SYNC-571)"
+  Given an app developer's app keeps one row per photo, and no computer holds a row for the photo "sunset.jpg" yet
+  And the member's two computers are offline
+  When the app writes the photo's caption on the first computer, and later the photo's title on the second computer
+  Then after both computers reconnect and sync, the app reads the caption and the title on both computers and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-572] An app that saves four fields in one write never reads a mix of two such writes
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/field-merge.test.ts › "two versions of an app's row > never mixes the fields of two writes that name the same ones (SYNC-572)"
+  Given an app developer's app saves a crop as left, top, width and height in one write
+  And two of a member's computers are offline and hold the same crop
+  When the app saves a crop on the first computer, and later another crop with the same left edge on the second computer
+  Then after both computers reconnect and sync, the app reads all four values of the second computer's crop on both computers and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-573] An app that writes a deleted row again finds the row on every device
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/field-merge.test.ts › "a deletion of an app's row > ends when a device that has heard of it writes the row again (SYNC-573)"
+  Given an app developer's app deleted a row on one of a member's computers, and the deletion reached the member's other computer and the cloud
+  When the app writes the row again on the other computer
+  Then after both computers sync, the app reads the row with the new values on both computers and in the cloud
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-577] An app keeps edits to other fields when one computer's clock runs a day ahead
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/field-merge.test.ts › "two versions of an app's row > keeps an edit of another field when one clock runs a day ahead (SYNC-577)"
+  Given an app developer's app runs on two of a member's computers, and the first computer's clock runs a day ahead
+  And both computers are offline
+  When the app changes a todo's title on the first computer, and later marks the todo as done on the second computer
+  Then after both computers reconnect and sync, the app reads the todo as done under its new title on both computers and in the cloud
 ```
 
 ## An app's own data across devices
@@ -899,6 +953,18 @@ Scenario: [SYNC-067] A member's row changed offline in a browser and on a comput
   When the member sets a row's title to "Draft" in the browser, and a minute later to "Final" on the computer
   And the browser reconnects
   Then the app reads "Final" in the browser, on the computer, and in the cloud after the next sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-576] An app keeps a field edited offline in a browser and another field edited on a computer
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "two browser nodes of one member > keep the changes that each made to another field of one row (SYNC-576)"
+  # Coverage: partial. No test runs a computer beside the browser; the integration test runs two browser nodes in Node against the testkit's fake cloud.
+  Given a member uses an offline-ready app in a browser and on a computer, and both hold the same todo
+  And the browser has no network
+  When the member changes the todo's title in the browser, and marks the todo as done on the computer
+  Then after the browser reconnects and both sync, both show the todo as done under its new title
 ```
 
 ```gherkin

@@ -263,7 +263,7 @@ Scenario: [APP-DATA-012] Deleting a key no row ever held gets a not-found answer
 @local @cloud
 Scenario: [APP-DATA-013] A guarded patch or delete whose stamp is out of date gets a conflict and changes nothing
   # Intent: confirmed
-  # Note: The guard covers clients of one data server. Across surfaces, the newer write still wins the whole row.
+  # Note: The guard covers clients of one data server. Across surfaces, the later change of each field wins (SYNC-020).
   Given an app developer's app read the task "t1" with its "updated_at" stamp
   And another tab of the app changed the task since that read
   When the app sends a patch or a delete of "t1" with "ifUpdatedAt" set to the stamp it read
