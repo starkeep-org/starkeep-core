@@ -74,6 +74,17 @@ async function syncStatus(app: InstalledApp): Promise<SyncStatus> {
   return (await (await app.fetch("/sync/status")).json()) as SyncStatus;
 }
 
+/** Presses "Sync now", and tells whether every channel finished. */
+async function syncNow(app: InstalledApp): Promise<boolean> {
+  const res = await app.fetch("/sync/now", { method: "POST" });
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { complete: boolean }).complete;
+}
+
+async function lastErrorOf(app: InstalledApp, appId: string): Promise<string | null | undefined> {
+  return (await syncStatus(app)).perApp.find((e) => e.appId === appId)?.lastError;
+}
+
 const CHANNELS = ["starkeep-drive", "testapp"];
 
 /**
@@ -398,6 +409,44 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
       timeoutMs: 20_000,
     });
   }, 60_000);
+
+  it('waits for notices again once "Sync now" succeeds after a failed one', async () => {
+    cloud.failures.exchangesOn.add("testapp");
+    try {
+      // Pressed three times during one failure.
+      await Promise.all([1, 2, 3].map(() => syncNow(only.app)));
+      expect(await lastErrorOf(only.app, "testapp")).not.toBeNull();
+    } finally {
+      cloud.failures.exchangesOn.delete("testapp");
+    }
+    expect(await syncNow(only.app)).toBe(true);
+    await sleep(200);
+    cloud.clearExchangeLog();
+    await sleep(5_000);
+    expect(cloud.exchangeLog).toEqual([]);
+  }, 30_000);
+
+  it('starts no timer beside an exchange that waited for a failed "Sync now" and succeeded', async () => {
+    cloud.failures.unreadableTablesOf.add("testapp");
+    cloud.latency.exchangeDelayMs = 500;
+    try {
+      cloud.clearExchangeLog();
+      const pressed = syncNow(only.app);
+      // Drive's channel goes first, so the app's exchange runs after its entry.
+      await eventually(() => expect(driveExchanges(cloud)).toHaveLength(1), { intervalMs: 20 });
+      await sleep(100);
+      await cloud.publishNotice("testapp", "rows", "another-node");
+      expect(await pressed).toBe(false);
+      cloud.failures.unreadableTablesOf.delete("testapp");
+      cloud.clearExchangeLog();
+      await eventually(async () => expect(await lastErrorOf(only.app, "testapp")).toBeNull());
+      await sleep(5_000);
+      expect(cloud.exchangeLog).toHaveLength(1);
+    } finally {
+      cloud.failures.unreadableTablesOf.delete("testapp");
+      cloud.latency.exchangeDelayMs = 0;
+    }
+  }, 30_000);
 
   it("holds the drains of a burst of bytes notices, and fetches once the burst's gap ends (SYNC-423)", async () => {
     await sleep(8_000);

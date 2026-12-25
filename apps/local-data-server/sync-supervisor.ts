@@ -638,13 +638,14 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
   function scheduleTick(entry: EngineEntry): void {
     if (paused) return;
+    if (entry.tickTimer) clearTimeout(entry.tickTimer);
+    entry.tickTimer = null;
     // A channel whose notice subscription holds waits for a notice or the
     // next renewal's catch-up instead of its idle timer (R11). A failed drain
     // still backs off on the timer (SYNC-027), and a closed version gate keeps
     // the timer, so the gate's health check reopens sync within about a
     // minute of the cloud's update (SYNC-076).
     if (noticeWaits(entry)) return;
-    if (entry.tickTimer) clearTimeout(entry.tickTimer);
     entry.tickTimer = setTimeout(() => runExchangeOnce(entry), entry.backoffMs);
   }
 
@@ -1172,6 +1173,11 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           failOnUnreadTables(r);
           entry.lastExchangeAt = new Date().toISOString();
           entry.lastError = null;
+          if (r.complete) {
+            entry.backoffMs = exchangeIntervalMs;
+            // The wait of an earlier failure ends, and a channel with notices needs no timer.
+            if (entry.tickTimer) scheduleTick(entry);
+          }
         } catch (err) {
           complete = false;
           if (err instanceof SyncVersionMismatchError) {
