@@ -208,7 +208,9 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           await this.client.query("COMMIT");
           return outcome;
         } catch (error) {
-          await this.client.query("ROLLBACK");
+          // The caller and the retry need the first error, also when the
+          // connection is gone and the ROLLBACK fails as well.
+          await this.client.query("ROLLBACK").catch(() => {});
           throw error;
         }
       } finally {
@@ -346,7 +348,9 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
             `a row of ${appId}.${table.name} kept changing during ${GUARDED_WRITE_ATTEMPTS} writes`,
           );
         } catch (error) {
-          await this.client.query("ROLLBACK");
+          // The caller and the retry need the first error, also when the
+          // connection is gone and the ROLLBACK fails as well.
+          await this.client.query("ROLLBACK").catch(() => {});
           throw error;
         }
       } finally {

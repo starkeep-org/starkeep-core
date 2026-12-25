@@ -84,6 +84,24 @@ describe("DsqlAppSyncableApplier OCC retry", () => {
     expect(raises[0]!.text).toContain(`'note' as "table_name"`);
   });
 
+  it.each([
+    ["a write", undefined],
+    ["a merge", { clock }],
+  ])("reports the first error of %s when the ROLLBACK fails as well", async (_, merge) => {
+    const merging = { ...ns, tables: [{ ...ns.tables[0]!, fieldHlcs: true }] };
+    const store = { ...namespaceStore, get: () => merging };
+    applier = new DsqlAppSyncableApplier(client, store, "user-a");
+    client.query = async (text: string) => {
+      client.calls.push({ text });
+      if (text === "BEGIN") return { rows: [] };
+      throw new Error(text === "ROLLBACK" ? "not queryable" : "Connection terminated unexpectedly");
+    };
+    await expect(applier.apply(insertEntry(), undefined, merge)).rejects.toThrow(
+      "Connection terminated unexpectedly",
+    );
+    expect(client.calls.at(-1)!.text).toBe("ROLLBACK");
+  });
+
   it("does not retry a non-OCC error", async () => {
     client.query = async (text: string) => {
       client.calls.push({ text });
