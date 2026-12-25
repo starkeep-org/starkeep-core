@@ -242,6 +242,25 @@ describe("SqliteDatabaseAdapter", () => {
       expect(await adapter.get(record.id)).not.toBeNull();
     });
 
+    it("says that the disk is full, and stores nothing of the batch", async () => {
+      const record = createDataRecord(baseInput(), clock);
+      const raw = adapter.getRawDatabase();
+      const size = raw.prepare("PRAGMA page_count").get() as { page_count: number };
+      raw.exec(`PRAGMA max_page_count = ${size.page_count + 4}`);
+      const hlc = clock.now();
+      const target = { recordId: record.id, appId: "test", key: "k", recordType: record.type, hlc };
+      // One label for each operation: after such a statement, SQLite ends the transaction itself.
+      const labels = Array.from({ length: 1_000 }, (_, i) => ({
+        type: "upsertLabels" as const,
+        labels: [{ ...target, value: String(i) }],
+      }));
+      await expect(adapter.batch([{ type: "put", record }, ...labels])).rejects.toThrow(
+        "database or disk is full",
+      );
+      expect(await adapter.get(record.id)).toBeNull();
+      expect((await adapter.queryLabels({})).labels).toEqual([]);
+    });
+
     it("stores more labels than one statement of SQLite can carry", async () => {
       const record = createDataRecord(baseInput(), clock);
       const hlc = clock.now();
