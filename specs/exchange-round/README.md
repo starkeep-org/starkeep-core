@@ -85,10 +85,16 @@ The receiver takes the label's time as its mark for that writer. It then asks on
 
 ### 7. A repair towards the cloud never ended, and could leave a file behind
 
-`OutboundRepair.tla` models a check that finds a row missing in the cloud, and the repair that sends the row again. It shows two faults and the code's answer to both. `packages/sync-engine/__tests__/outbound-repair-ends.test.ts` replays them.
+`OutboundRepair.tla` models a check that finds a row missing in the cloud, and the repair that sends the row again. It shows three faults and the code's answer to each. `outbound-repair-ends.test.ts` and `small-repair.test.ts` in `packages/sync-engine/__tests__/` replay them.
 
 - **The repair waited for files, so it never ended.** The floor moved only once the cloud's bytes watermark had reached it. The cloud names no such watermark for an author whose rows carry no files, so the device sent the same rows in every round (`models/repair-finding-wait.cfg`). A wait for only the files that the device still owes keeps the loop beside an upload that fails for long (`models/repair-finding-owed.cfg`). The floor now follows the rows alone.
-- **A repaired row could stay without its file.** The uploader read a file again only when it saw the cloud's bytes watermark drop. An older upload that still runs at the check keeps the watermark below the floor, so there is no drop. When that upload lands before the repair, the watermark passes the lost row, and nothing names the row's file again (`models/repair-finding-file.cfg`, depth 33). The first sync after the check now has the uploader read again from the floor, before its first round, and so does the first sync of a new process. The check itself is too early: the repair also brings back a row that the cloud loses after the check, and that row's file needs the same reading (with the reading at the check, `models/repair-fixed-two.cfg` would fail).
+- **A repaired row could stay without its file.** The uploader read a file again only when it saw the cloud's bytes watermark drop. An older upload that still runs at the check keeps the watermark below the floor, so there is no drop. When that upload lands before the repair, the watermark passes the lost row, and nothing names the row's file again (`models/repair-finding-file.cfg`). The first round after the check now has the uploader read again from the floor, before the round asks the cloud. The check itself is too early: the repair also brings back a row that the cloud loses after the check, and that row's file needs the same reading.
+- **A repair by single rounds could leave the file behind.** The uploader read again only at the start of a whole sync, so a caller of single rounds brought the row back alone (`models/repair-finding-single.cfg`). Each round now looks for a floor whose files are not offered.
+
+Two stored values keep a repair small, and each has its own way to lose something:
+
+- **The end.** A check stores the end of the last damaged span, and the repair ends once a round passed the end. An end at the first damaged row loses the later ones (`models/repair-mutant-end.cfg`, and `models/bytes-mutant-end.cfg` for a repair of the device). A floor without an end, from an older version, runs up to the newest row. Each model of today's code takes both kinds.
+- **The flag that the files are offered.** The uploader stores its marks first, and the flag follows. In the other order, a stop between the two forgets the files (`models/repair-mutant-flag.cfg`).
 
 ### Does anything heal these?
 
@@ -164,24 +170,32 @@ Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 ar
 | witness-device-fail              | a row fails on a device                                                     | reached          | 3,824           | 9     |
 | witness-converged-bound          | as witness-converged, with fix F and Limit 1                                | reached          | 137,740         | 17    |
 | witness-converged-after-failures | as witness-converged, after a halt and a device failure                     | reached          | 9,706           | 16    |
-| bytes-full-rounds                | `BytesWatermark`: full rounds, upgrade, 1 crash, 1 repair                   | pass             | 47,691          | 37    |
-| bytes-rows-only                  | the code today: and rows-only rounds, 2 crashes, a failed scan              | pass             | 886,930         | 39    |
-| bytes-finding-scan-seed          | a failed scan saves nothing; no bytes watermark yet                         | NoFileForgotten  | 179             | 9     |
-| bytes-finding-scan-floor         | a failed scan saves nothing; during a repair                                | NoFileForgotten  | 267             | 6     |
-| bytes-mutant-noseed              | a rows-only round does not save a missing bytes watermark                   | NoFileForgotten  | 197             | 9     |
-| bytes-mutant-nofloor             | a rows-only round does not lower to the repair floor                        | NoFileForgotten  | 8,352           | 16    |
-| bytes-witness-owed               | every row held, a file owed, after a rows-only round                        | reached          | 2,181           | 15    |
+| bytes-full-rounds                | `BytesWatermark`: full rounds, upgrade, 1 crash, 1 repair                   | pass             | 66,238          | 33    |
+| bytes-rows-only                  | the code today: and rows-only rounds, 2 crashes, a failed scan, three rows  | pass             | 370,143         | 40    |
+| bytes-rows-only-wide             | as above, four rows                                                         | pass             | 2,219,358       | 43    |
+| bytes-finding-scan-seed          | a failed scan saves nothing; no bytes watermark yet                         | NoFileForgotten  | 87              | 6     |
+| bytes-finding-scan-floor         | a failed scan saves nothing; during a repair                                | NoFileForgotten  | 264             | 5     |
+| bytes-mutant-noseed              | a rows-only round does not save a missing bytes watermark                   | NoFileForgotten  | 98              | 6     |
+| bytes-mutant-nofloor             | a rows-only round does not lower to the repair floor                        | NoFileForgotten  | 7,332           | 14    |
+| bytes-mutant-end                 | a repair ends at the first damaged row                                      | NoRowForgotten   | about 32,000    | 19    |
+| bytes-mutant-join                | a second check moves the floor of a repair under way                        | NoFileForgotten  | about 30,000    | 15    |
+| bytes-witness-owed               | every row held, a file owed, after a rows-only round                        | reached          | 2,423           | 13    |
 | bytes-witness-all                | every file held after rounds ending rows-only                               | reached          | 5,721           | 25    |
-| bytes-witness-repaired           | a repair finished with files still owed                                     | reached          | 19,040          | 20    |
-| repair-finding-wait              | `OutboundRepair`: the floor waits for the cloud's bytes watermark           | RepairEnds       | 672             | -     |
-| repair-finding-owed              | the floor waits for files that the device owes                              | RepairEnds       | 6,523           | -     |
-| repair-finding-file              | the uploader reads again only after a drop of the watermark                 | NoFileForgotten  | about 28,000    | 33    |
-| repair-fixed                     | the code today: 1 loss, 1 stop, two rows per request                        | pass             | 257,409         | 63    |
-| repair-fixed-ends                | as above, one row per request, and every repair ends                        | pass             | 79,039          | 62    |
-| repair-fixed-two                 | as repair-fixed, 2 losses, 2 stops                                          | pass             | 2,609,007       | 77    |
-| repair-mutant-early              | the floor ends after the first round that pushes                            | NoRowForgotten   | about 38,000    | 38    |
-| repair-witness-second            | two losses, both repaired                                                   | reached          | about 34,000    | 28    |
-| repair-witness-file              | a repair finished with its file still owed                                  | reached          | about 19,000    | 28    |
+| bytes-witness-repaired           | a repair finished with files still owed                                     | reached          | about 24,000    | 19    |
+| bytes-witness-end                | a repair ends before the newest row                                         | reached          | 6,914           | 14    |
+| repair-finding-wait              | `OutboundRepair`: the floor waits for the cloud's bytes watermark           | RepairEnds       | 1,069           | -     |
+| repair-finding-owed              | the floor waits for files that the device owes                              | RepairEnds       | 10,710          | -     |
+| repair-finding-file              | the uploader reads again only after a drop of the watermark                 | NoFileForgotten  | 4,610           | 15    |
+| repair-finding-single            | single rounds do not have the uploader read again                           | NoFileForgotten  | 3,778           | 15    |
+| repair-fixed                     | the code today: 1 loss, 1 stop, single rounds, two rows per request         | pass             | 169,811         | 43    |
+| repair-fixed-ends                | as above, one row per request, and every repair ends                        | pass             | 55,963          | 49    |
+| repair-fixed-two                 | as repair-fixed, 2 losses, 2 stops, a file for every row                    | pass             | 10,906,849      | 65    |
+| repair-mutant-early              | the floor ends after the first round that pushes                            | NoRowForgotten   | 1,578           | 31    |
+| repair-mutant-end                | a repair ends at the first damaged row                                      | NoRowForgotten   | 2,685           | 32    |
+| repair-mutant-flag               | the flag is stored before the uploader's marks                              | NoFileForgotten  | about 38,000    | 18    |
+| repair-witness-second            | two losses, both repaired                                                   | reached          | 1,540           | 21    |
+| repair-witness-file              | a repair finished with its file still owed                                  | reached          | about 23,000    | 20    |
+| repair-witness-end               | a repair ends before the newest row                                         | reached          | 492             | 21    |
 
 The mutants show the model catches the rules the code's comments call load-bearing. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
 
@@ -193,7 +207,8 @@ The mutants show the model catches the rules the code's comments call load-beari
 
 - **QuietRoundShips.** A side that owes rows ships at least one in a round during which nobody writes, so the bound of fix F holds no row back for good. The models `bound-cloud`, `bound-device`, `bound-crash` and `bound-writers` check it. A table left out of the marks breaks it, and breaks none of the invariants above.
 - **NoFileForgotten** (`BytesWatermark.tla`). A row held without its file sits above where a later full round starts looking. The rows watermark has passed the row, so nothing else remembers the file.
-- **NoRowForgotten** (`OutboundRepair.tla`). A lost row that a check has seen is in the cloud, or lies above the armed floor or the cloud's rows watermark, where a later round sends it.
+- **NoRowForgotten** (`OutboundRepair.tla`). A lost row that a check has seen, or that its damaged spans cover, is in the cloud, or lies above the armed floor or the cloud's rows watermark, where a later round sends it.
+- **NoRowForgotten** (`BytesWatermark.tla`). A lost row that the armed repair covers is back on the device, or lies above the position that the device advertises. A row that the device loses behind the repair waits for the next check.
 - **NoFileForgotten** (`OutboundRepair.tla`). The file of a repaired row is in the cloud, or the upload queue, discovery or the cloud's own walk still leads to it.
 - **RepairEnds** (`OutboundRepair.tla`), the only liveness property. Every armed repair ends. It assumes weak fairness for the steps of a sync alone: a step that stays possible happens. Uploads get no fairness, so any upload may fail for ever. Stops and losses are bounded.
 
@@ -221,21 +236,22 @@ Convergence is not checked as a liveness property. `witness-converged` shows tha
 
 `OutboundRepair.tla` has its own actions:
 
-| Action                               | Code                                                                                                                                         |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Check`                              | `verify()` in `sync-engine.ts`: `setRepairFloors`                                                                                            |
-| `StartSync`, `FirstLook`             | The start of `sync()`: `uploads.readAgain` for a floor that this process has not passed on (`ReadAgain`), then `uploads.afterExchange(null)` |
-| `Exchange`                           | One `exchange()` with the cloud's apply and `walkByteCoverage` in `in-process-transport.ts`                                                  |
-| `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                          |
-| `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                                 |
-| `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                |
-| `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                     |
+| Action                               | Code                                                                                                                                                  |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Check`                              | `verify()` in `sync-engine.ts`: `armRepairFloors` and `setRepairFloors`                                                                               |
+| `Start`                              | `sync()`, whose first round only pulls, or a single `exchange()` that pushes                                                                          |
+| `Tell`, `StoreFlag`, `FirstLook`     | `offerRepairFiles` at the start of a round: `uploads.readAgain`, the stored flag `offered`, and `uploads.afterExchange(null)`, which runs beside them |
+| `Exchange`                           | One `exchange()` with the cloud's apply and `walkByteCoverage` in `in-process-transport.ts`                                                           |
+| `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                                   |
+| `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                                          |
+| `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                         |
+| `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                              |
 
 ## What is not modelled
 
 - App-syncable tables. A third stream would behave like the label stream; the responder merges it into the same per-author order. Its rows can fail on a device, which labels cannot, but each app write takes its own HLC.
 - Byte budgets. Rows cost 0 bytes in both cuts.
-- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
+- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a refused repair, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`; `refusedAuthors`. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots).
 - Deletion. A tombstone is just another LWW version here. The rule that the user's last deletion, addition or restore wins, and the new change time that such a merge gives, live in `sync-engine/src/merge-record.ts`; `deletion-model.test.ts` runs every history of up to four steps on one record, and checks that every side ends in the last action and that nothing is sent afterwards.
