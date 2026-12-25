@@ -12,6 +12,7 @@ import {
   isGrantableCategory,
   protocolSatisfies,
 } from "@starkeep/protocol-primitives";
+import { appSharedDataProblems } from "./app-shared-data.js";
 import { libraryViewsProblems } from "./library-views.js";
 import { declaredHandlerRoutes, publicPathRoutePath } from "./routes.js";
 
@@ -338,6 +339,7 @@ export function validateManifest(raw: unknown): ValidationResult {
   }
 
   errors.push(...libraryViewsProblems(manifest));
+  errors.push(...appSharedDataProblems(manifest));
 
   // A public site lives in the cloud's app assets bucket, behind the cloud's
   // CloudFront. A computer has no address on the internet to publish it at.

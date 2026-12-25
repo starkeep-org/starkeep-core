@@ -400,70 +400,94 @@ export const syncableTableIndexSchema = z.strictObject({
     .max(8),
 });
 
-export const syncableTableSchema = z
-  .strictObject({
-    // Becomes "<appId>_syncable_<name>" in the local SQLite schema.
-    name: z.string().regex(/^[a-z_][a-z0-9_]*$/),
-    columns: z.array(syncableTableColumnSchema).min(1),
-    /**
-     * Indexes to create alongside the table.
-     *
-     * The query grammar makes an expensive question cheap to *ask*; an index is
-     * what makes it cheap to answer. A filter or a grouped count over an
-     * unindexed column is a full scan whatever the grammar looks like, so an
-     * app that ships a new filter without a matching index has moved the cost
-     * rather than removed it.
-     */
-    indexes: z.array(syncableTableIndexSchema).default([]),
-  })
-  // A query names a column by `<table>.<column>`, so one name must mean one
-  // column. The DDL would refuse the duplicate too, but only at install time.
-  .refine((table) => new Set(table.columns.map((c) => c.name)).size === table.columns.length, {
-    message: `A syncable table must not declare two columns with one name.`,
-  })
-  // An index naming a column the table does not declare would be a DDL failure
-  // at install time, on the operator's machine, with a Postgres error message.
-  // Refused here, where the message can name the manifest.
-  .refine(
-    (table) =>
-      table.indexes.every((index) =>
-        index.columns.every(
-          (column) =>
-            table.columns.some((c) => c.name === column) ||
-            RESERVED_SYNC_COLUMNS.has(column) ||
-            column === "node_id",
-        ),
-      ),
-    {
-      message:
-        `An index may only name columns the table declares, or the sync runtime's ` +
-        `own updated_at, deleted_at and node_id.`,
-    },
-  )
-  // A syncable table without a primary key is not a table the sync protocol can
-  // carry, and the failure is silent and compounding rather than loud. With no
-  // key there is no conflict target, so the applier's `ON CONFLICT DO NOTHING`
-  // has nothing to conflict on and every replay of the same wire entry inserts
-  // another row — and a repair round, a re-ship after a lost response and a
-  // watermark reset are all replays. The duplicates then make the two sides'
-  // bucket counts disagree permanently, `verify()` reports divergence, the
-  // repair re-ships, and the re-ship duplicates again.
-  //
-  // Deletes cannot propagate either: a tombstone has to name the row it
-  // retracts, `rowToWireEntry` correctly refuses to emit a keyless one (the
-  // alternative wiped the peer's table), so the deletion stays on the node that
-  // made it forever.
-  //
-  // Refused here rather than handled downstream because this is the only place
-  // that can make it *unrepresentable*. Every consumer below — the SQLite and
-  // DSQL DDL, both appliers, `rowToWireEntry` — has a branch for the keyless
-  // case, and none of them can do anything useful in it.
-  .refine((table) => table.columns.some((c) => c.primaryKey), {
-    message:
-      `A syncable table must declare at least one column with "primaryKey": true. ` +
-      `Without one the row has no identity: replays duplicate it and deletions ` +
-      `never leave the node that made them.`,
-  });
+/** What every table of an app declares, personal or shared. */
+const syncableTableFields = {
+  // Becomes "<appId>_syncable_<name>" in the local SQLite schema.
+  name: z.string().regex(/^[a-z_][a-z0-9_]*$/),
+  columns: z.array(syncableTableColumnSchema).min(1),
+  /**
+   * Indexes to create alongside the table.
+   *
+   * The query grammar makes an expensive question cheap to *ask*; an index is
+   * what makes it cheap to answer. A filter or a grouped count over an
+   * unindexed column is a full scan whatever the grammar looks like, so an
+   * app that ships a new filter without a matching index has moved the cost
+   * rather than removed it.
+   */
+  indexes: z.array(syncableTableIndexSchema).default([]),
+};
+
+/** The start of the names that the platform gives to its own tables of an app. */
+const PLATFORM_TABLE_PREFIX = "_starkeep_";
+
+interface DeclaredTable {
+  name: string;
+  columns: { name: string; primaryKey: boolean }[];
+  indexes: { columns: string[] }[];
+}
+
+/** The rules that hold for every table of an app, personal or shared. */
+function withTableRules<O extends DeclaredTable, I>(schema: z.ZodType<O, z.ZodTypeDef, I>) {
+  return (
+    schema
+      // A shared table's stored name starts with this prefix, so a personal
+      // table with such a name could take its place.
+      .refine((table) => !table.name.startsWith(PLATFORM_TABLE_PREFIX), {
+        message: `Table names that start with "${PLATFORM_TABLE_PREFIX}" belong to Starkeep.`,
+        path: ["name"],
+      })
+      // A query names a column by `<table>.<column>`, so one name must mean one
+      // column. The DDL would refuse the duplicate too, but only at install time.
+      .refine((table) => new Set(table.columns.map((c) => c.name)).size === table.columns.length, {
+        message: `A syncable table must not declare two columns with one name.`,
+      })
+      // An index naming a column the table does not declare would be a DDL failure
+      // at install time, on the operator's machine, with a Postgres error message.
+      // Refused here, where the message can name the manifest.
+      .refine(
+        (table) =>
+          table.indexes.every((index) =>
+            index.columns.every(
+              (column) =>
+                table.columns.some((c) => c.name === column) ||
+                RESERVED_SYNC_COLUMNS.has(column) ||
+                column === "node_id",
+            ),
+          ),
+        {
+          message:
+            `An index may only name columns the table declares, or the sync runtime's ` +
+            `own updated_at, deleted_at and node_id.`,
+        },
+      )
+      // A syncable table without a primary key is not a table the sync protocol can
+      // carry, and the failure is silent and compounding rather than loud. With no
+      // key there is no conflict target, so the applier's `ON CONFLICT DO NOTHING`
+      // has nothing to conflict on and every replay of the same wire entry inserts
+      // another row — and a repair round, a re-ship after a lost response and a
+      // watermark reset are all replays. The duplicates then make the two sides'
+      // bucket counts disagree permanently, `verify()` reports divergence, the
+      // repair re-ships, and the re-ship duplicates again.
+      //
+      // Deletes cannot propagate either: a tombstone has to name the row it
+      // retracts, `rowToWireEntry` correctly refuses to emit a keyless one (the
+      // alternative wiped the peer's table), so the deletion stays on the node that
+      // made it forever.
+      //
+      // Refused here rather than handled downstream because this is the only place
+      // that can make it *unrepresentable*. Every consumer below — the SQLite and
+      // DSQL DDL, both appliers, `rowToWireEntry` — has a branch for the keyless
+      // case, and none of them can do anything useful in it.
+      .refine((table) => table.columns.some((c) => c.primaryKey), {
+        message:
+          `A syncable table must declare at least one column with "primaryKey": true. ` +
+          `Without one the row has no identity: replays duplicate it and deletions ` +
+          `never leave the node that made them.`,
+      })
+  );
+}
+
+export const syncableTableSchema = withTableRules(z.strictObject(syncableTableFields));
 
 export const appSpecificSyncableSchema = z.strictObject({
   // A join or subquery names a table by its manifest name, so one name must
@@ -479,6 +503,51 @@ export const appSpecificSyncableSchema = z.strictObject({
   // app-specific data leave this false. (Common data is always file-backed
   // and is not controlled by this flag.)
   files: z.boolean().default(false),
+});
+
+const CHANGE_RULES = ["author", "everyone"] as const;
+const CHOOSE_A_RULE = 'Choose "author" or "everyone".';
+
+/**
+ * Who may change an entry of a shared table: its author, or every user of the
+ * app. An admin may also delete an entry under "author". The rule has no
+ * default, so an app cannot open its entries to everyone by leaving it out.
+ */
+const changeBySchema = z.enum(CHANGE_RULES, {
+  errorMap: (_issue, { data }) => {
+    if (data === undefined) {
+      return { message: 'Say who may change an entry: "author" or "everyone".' };
+    }
+    if (data === "app") return { message: `The rule "app" is not available yet. ${CHOOSE_A_RULE}` };
+    return {
+      message: `This version of Starkeep does not know the rule ${JSON.stringify(data)}. ${CHOOSE_A_RULE}`,
+    };
+  },
+});
+
+/** A table whose entries all users of the app keep together. */
+export const appSharedTableSchema = withTableRules(
+  z.strictObject({ ...syncableTableFields, changeBy: changeBySchema }),
+);
+
+/**
+ * Data that all users of the app read and write together, in the cloud alone.
+ * `app-shared-data.ts` checks the entry against the rest of the manifest.
+ */
+export const appSharedDataSchema = z.strictObject({
+  tables: z
+    .array(appSharedTableSchema)
+    .default([])
+    .refine((tables) => new Set(tables.map((t) => t.name)).size === tables.length, {
+      message: `Two shared tables must not share one name.`,
+    }),
+  files: z
+    .literal(false, {
+      errorMap: () => ({
+        message: 'Shared files are not available yet. Set "files" to false or leave it out.',
+      }),
+    })
+    .default(false),
 });
 
 /**
@@ -613,6 +682,8 @@ export const infraRequirementsSchema = z.strictObject({
   // sts:AssumeRole on ${StackPrefix}-app-* roles — only allowed for the cloud-data-server built-in app.
   brokerPower: z.boolean().default(false),
   appSpecificSyncable: appSpecificSyncableSchema.default({}),
+  /** Without the entry, no user of the app sees an entry of another one. */
+  appSharedData: appSharedDataSchema.optional(),
   sharedResources: z.array(sharedResourceRequirementSchema).default([]),
   /**
    * Label keys this app may write into `common_data.record_labels`. Capped at 64 —
@@ -771,6 +842,8 @@ export type PublicSite = z.infer<typeof publicSiteSchema>;
 export type SyncableTableColumn = z.infer<typeof syncableTableColumnSchema>;
 export type SyncableTable = z.infer<typeof syncableTableSchema>;
 export type AppSpecificSyncable = z.infer<typeof appSpecificSyncableSchema>;
+export type AppSharedTable = z.infer<typeof appSharedTableSchema>;
+export type AppSharedData = z.infer<typeof appSharedDataSchema>;
 export type LocalRun = z.infer<typeof localRunSchema>;
 export type InstallCommand = z.infer<typeof installCommandSchema>;
 export type PermissionEntry = z.infer<typeof permissionEntrySchema>;

@@ -1634,3 +1634,154 @@ describe("the list for views of a library", () => {
     }
   });
 });
+
+describe("app shared data", () => {
+  const results = {
+    name: "results",
+    changeBy: "author",
+    columns: [
+      { name: "id", type: "text", primaryKey: true, notNull: true },
+      { name: "points", type: "integer", notNull: true },
+    ],
+  };
+  const todos = {
+    name: "todos",
+    changeBy: "everyone",
+    columns: [
+      { name: "id", type: "text", primaryKey: true, notNull: true },
+      { name: "title", type: "text", notNull: true },
+      { name: "done", type: "boolean", notNull: true },
+    ],
+  };
+  const drafts = {
+    name: "drafts",
+    columns: [
+      { name: "id", type: "text", primaryKey: true, notNull: true },
+      { name: "created_by", type: "text" },
+    ],
+  };
+  function withShared(appSharedData: unknown, over: Record<string, unknown> = {}, infra = {}) {
+    return minimal({
+      protocolMinVersion: "1.4.0",
+      targets: ["local", "cloud"],
+      infraRequirements: {
+        appSpecificSyncable: { tables: [drafts] },
+        appSharedData,
+        ...infra,
+      },
+      ...over,
+    });
+  }
+  const errorsOf = (raw: unknown) => {
+    const result = validateManifest(raw);
+    expect(result.valid).toBe(result.errors.length === 0);
+    return result.errors;
+  };
+
+  it("accepts shared tables under both rules, beside personal tables", () => {
+    const raw = withShared({ tables: [results, todos] });
+    expect(errorsOf(raw)).toEqual([]);
+    const shared = validateManifest(raw).manifest!.infraRequirements.appSharedData!;
+    expect(shared.tables.map((t) => [t.name, t.changeBy])).toEqual([
+      ["results", "author"],
+      ["todos", "everyone"],
+    ]);
+    expect(shared.files).toBe(false);
+  });
+
+  it("leaves an app without the entry as it was", () => {
+    const { manifest } = validateManifest(minimal({}));
+    expect(manifest!.infraRequirements).not.toHaveProperty("appSharedData");
+  });
+
+  it("refuses shared tables that break a rule, naming the field or the table (APP-LIFE-639)", () => {
+    const { changeBy: _rule, ...withoutRule } = results;
+    const withColumn = (name: string) => ({
+      ...results,
+      columns: [...results.columns, { name, type: "text" }],
+    });
+    const at = "infraRequirements.appSharedData";
+    const rows: Array<[string, unknown, string]> = [
+      [
+        "no rule",
+        withShared({ tables: [withoutRule] }),
+        `${at}.tables.0.changeBy: Say who may change an entry: "author" or "everyone".`,
+      ],
+      [
+        "an unknown rule",
+        withShared({ tables: [{ ...results, changeBy: "team" }] }),
+        `${at}.tables.0.changeBy: This version of Starkeep does not know the rule "team". ` +
+          `Choose "author" or "everyone".`,
+      ],
+      [
+        "a personal table with the same name",
+        withShared({ tables: [{ ...todos, name: "drafts" }] }),
+        `${at}.tables["drafts"]: appSpecificSyncable has a table with the same name.`,
+      ],
+      [
+        "a column that the platform writes",
+        withShared({ tables: [withColumn("created_by")] }),
+        `${at}.tables["results"]: rename the column "created_by". Starkeep keeps the author`,
+      ],
+      [
+        "no cloud target",
+        withShared({ tables: [results] }, { targets: ["local"] }),
+        `${at} is declared but targets omits "cloud".`,
+      ],
+      [
+        "a protocol version from before app shared data",
+        withShared({ tables: [results] }, { protocolMinVersion: "1.3.0" }),
+        `${at} needs protocolMinVersion "1.4.0" or later (got "1.3.0")`,
+      ],
+    ];
+    for (const [what, raw, message] of rows) {
+      const errors = errorsOf(raw);
+      expect(errors, what).toHaveLength(1);
+      expect(errors[0], what).toContain(message);
+    }
+  });
+
+  it('says in plain words that the rule "app" and shared files do not exist yet (APP-LIFE-639)', () => {
+    expect(errorsOf(withShared({ tables: [{ ...results, changeBy: "app" }] }))).toEqual([
+      'infraRequirements.appSharedData.tables.0.changeBy: The rule "app" is not available yet. ' +
+        'Choose "author" or "everyone".',
+    ]);
+    for (const files of ["everyone", true]) {
+      expect(errorsOf(withShared({ tables: [results], files })), String(files)).toEqual([
+        "infraRequirements.appSharedData.files: Shared files are not available yet. " +
+          'Set "files" to false or leave it out.',
+      ]);
+    }
+  });
+
+  it("holds a shared table to the rules of every table", () => {
+    const rows: Array<[string, unknown, string]> = [
+      ["no key", { ...results, columns: [results.columns[1]] }, '"primaryKey": true'],
+      [
+        "a column twice",
+        { ...results, columns: [...results.columns, results.columns[1]] },
+        "two columns with one name",
+      ],
+      [
+        "an index on an undeclared column",
+        { ...results, indexes: [{ columns: ["team"] }] },
+        "An index may only name columns",
+      ],
+      ["a misspelled key", { ...results, index: [] }, 'did you mean "indexes"?'],
+    ];
+    for (const [what, table, message] of rows) {
+      expect(errorsOf(withShared({ tables: [table] })).join("\n"), what).toContain(message);
+    }
+    expect(errorsOf(withShared({ tables: [results, results] })).join("\n")).toContain(
+      "must not share one name",
+    );
+  });
+
+  it("keeps table names that start with _starkeep_ for the platform", () => {
+    const message = 'Table names that start with "_starkeep_" belong to Starkeep.';
+    const name = "_starkeep_set_todos";
+    expect(errorsOf(withShared({ tables: [{ ...todos, name }] })).join("\n")).toContain(message);
+    const personal = { appSpecificSyncable: { tables: [{ ...drafts, name }] } };
+    expect(errorsOf(withShared(undefined, {}, personal)).join("\n")).toContain(message);
+  });
+});
