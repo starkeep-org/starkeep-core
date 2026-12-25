@@ -49,6 +49,7 @@ import {
   NO_COMMON_DATA,
   NO_COMMON_DATA_MESSAGE,
   appNotAllowedMessage,
+  FIELD_HLCS_COLUMN,
   LOCAL_TABLES,
   type AnyRecord,
   type DeploymentSettings,
@@ -1071,9 +1072,10 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     appRows(appId, table) {
       const fullName = appSyncableTableName(appId, table);
       try {
-        return db
+        const rows = db
           .prepare(sqliteCompiler.selectFrom(fullName).selectAll().compile().sql)
           .all() as Array<Record<string, unknown>>;
+        return rows.map(({ [FIELD_HLCS_COLUMN]: _hidden, ...row }) => row);
       } catch {
         return [];
       }
