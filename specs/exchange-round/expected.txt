@@ -11,7 +11,7 @@ fixed-concurrent              pass                        quick
 fixed-batches                 pass                        quick
 fixed-labelbatch              pass                        quick
 fixed-two-writers             pass                        slow
-fixed-hlc-skew                pass                        quick
+fixed-hlc-skew                pass                        slow
 fixed-relay                   pass                        slow
 deferred-crash                pass                        quick
 deferred-concurrent           pass                        quick
@@ -34,7 +34,7 @@ finding-scan-device           CloudNoLoss                 quick
 bound-cloud                   pass                        quick
 bound-device                  pass                        quick
 bound-crash                   pass                        quick
-bound-writers                 pass                        quick
+bound-writers                 pass                        slow
 bound-relay                   pass                        slow
 bound-limit1                  pass                        slow
 bound-hlc-skew                pass                        slow
@@ -90,7 +90,7 @@ repair-finding-refused RepairEnds quick
 repair-mutant-away NoRowForgotten quick
 repair-witness-gives-up WitnessGivesUp quick
 cloudrows-fields-writers      pass                        quick
-cloudrows-fields-writes       pass                        quick
+cloudrows-fields-writes       pass                        slow
 cloudrows-fields-rows         pass                        quick
 cloudrows-fields-crash        pass                        quick
 cloudrows-fields-skew         pass                        quick
@@ -99,7 +99,7 @@ cloudrows-record-merge        pass                        quick
 cloudrows-record-refused      pass                        quick
 cloudrows-record-slot         pass                        quick
 cloudrows-slot-settles        pass                        quick
-cloudrows-refused-settles     pass                        slow
+cloudrows-refused-settles     pass                        quick
 cloudrows-finding-change      EqualAtRest                 quick
 cloudrows-change-whole        pass                        quick
 cloudrows-change-refused      pass                        quick
