@@ -273,6 +273,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return syncState.getInboundFloors();
   }
 
+  /** Have the uploader read the files above the armed repair floors again. */
+  async function offerRepairFiles(): Promise<void> {
+    uploads.readAgain(await loadRepairFloors(), await loadPeerWatermarks());
+    repairFilesOffered = true;
+  }
+
   /**
    * Bucketed row counts over **this channel's** data plane.
    *
@@ -1434,10 +1440,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // because every local signal reports a clean round.
       //
       // The floor waits for no file. A file above the peer's bytes watermark
-      // stays owed without it. For a file below that watermark, `sync()` has
-      // the uploader read again from the floor before the first round, and the
-      // uploader keeps its own durable mark of what to offer again
-      // (`readAgain` and rule 1 in `uploader.ts`).
+      // stays owed without it. For a file below that watermark, the check that
+      // armed the floor has the uploader read again from it, and the uploader
+      // keeps its own durable mark of what to offer again (`readAgain` and
+      // rule 1 in `uploader.ts`). A new process tells it again before its first
+      // round.
       // A wait would never end for an author whose rows carry no files: the
       // peer reports no bytes watermark for one, so the same rows would ship
       // again in every sync.
@@ -1704,10 +1711,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
       // Before the first exchange: an answer can move the peer's bytes
       // watermark past the lost rows while they are still missing there.
-      if (!repairFilesOffered) {
-        uploads.readAgain(await loadRepairFloors(), await loadPeerWatermarks());
-        repairFilesOffered = true;
-      }
+      if (!repairFilesOffered) await offerRepairFiles();
 
       // Each sync asks the peer afresh which files it lacks. The memory only
       // stops one sync from asking for the same missing file every round.
@@ -1996,8 +2000,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           await syncState.setRepairFloors(
             applyRepairFloors(await loadRepairFloors(), repairFloorsFor(missing)),
           );
-          // Lets the uploader look at the lowered watermark now. The next sync
-          // tells it of the floor in any case.
+          await offerRepairFiles();
+          // The uploader sees the lowered watermark now. Seen first in the next
+          // sync, the drop would make it read the same files a second time.
           uploads.afterExchange(null);
         }
         if (missingHere.length > 0 && inboundDrained) {

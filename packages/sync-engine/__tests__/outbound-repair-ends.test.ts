@@ -759,6 +759,24 @@ describe("the files of a repair towards the cloud", () => {
     await finish(engine);
   });
 
+  it("are asked about once when the uploader works between the check and the sync", async () => {
+    const { w, engine, keys } = await lostPhotos(25, [12]);
+    const asked: string[] = [];
+    const has = w.cloud.storage.has.bind(w.cloud.storage);
+    w.cloud.storage.has = async (key) => {
+      asked.push(key);
+      return has(key);
+    };
+    await uploadAfterRound(engine, uploaderClockFor(w.local));
+    const { rounds } = await engine.sync({ maxRounds: ROUND_LIMIT });
+    await uploadAfterRound(engine, uploaderClockFor(w.local));
+    expect(new Set(asked).size).toBe(25);
+    // After each round, the uploader asks once more about the first file above
+    // the cloud's bytes watermark, which the repair lowers to its own place.
+    expect(asked.length).toBeLessThanOrEqual(25 + rounds);
+    expect(await stored(w, keys)).toEqual(keys);
+  });
+
   it("go once, and no file that the cloud holds goes again", async () => {
     const { w, engine, lost, olderLands, finish } = await olderStillUploading();
     await engine.verify();
