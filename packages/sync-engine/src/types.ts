@@ -13,6 +13,7 @@ import type {
   DatabaseAdapter,
   DigestBucket,
   ObjectStorageAdapter,
+  RepairFloors,
   StoredAppRows,
 } from "@starkeep/storage-adapter";
 import type { BlobCandidate, ResidencyVerdict } from "./residency-policy.js";
@@ -743,14 +744,15 @@ export interface SyncStateStore {
    * scan take `min(peerWatermarks, repairFloors)` and re-ship a range with no
    * second code path and no branch through the scan itself.
    *
-   * Cleared per author once a **pushing** round has drained the outbound side
-   * and the peer has not halted that author's shipment part-way. The files of
+   * Cleared per author once a **pushing** round has drained the outbound side,
+   * or passed the end that the repair names, and the peer has not halted that
+   * author's shipment part-way. The files of
    * the range are the uploader's work and hold no floor. Not on the peer's
    * coverage watermark, which sits *above* the floor by construction and so
    * reads "already covered" from the first round.
    */
-  getRepairFloors(): Promise<Watermarks>;
-  setRepairFloors(floors: Watermarks): Promise<void>;
+  getRepairFloors(): Promise<RepairFloors>;
+  setRepairFloors(floors: RepairFloors): Promise<void>;
 
   /**
    * The inbound mirror of {@link getRepairFloors}: per-author floors applied to
@@ -766,8 +768,8 @@ export interface SyncStateStore {
    * separate from `peerWatermarks` — that map is recomputed from what lands
    * every round and would swallow the correction immediately.
    */
-  getInboundFloors(): Promise<Watermarks>;
-  setInboundFloors(floors: Watermarks): Promise<void>;
+  getInboundFloors(): Promise<RepairFloors>;
+  setInboundFloors(floors: RepairFloors): Promise<void>;
 
   /**
    * This node's **bytes watermark**: per author, every file this node wants,

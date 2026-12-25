@@ -19,8 +19,10 @@ import { describe, it, expect } from "vitest";
 import { serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
 import {
   applyRepairFloors,
+  armRepairFloors,
   bucketsPeerIsMissing,
   mergeDigestBuckets,
+  raiseInboundFloors,
   repairFloorsFor,
   totalRows,
   DEFAULT_BUCKET_PREFIX_LENGTH,
@@ -134,7 +136,7 @@ describe("repairFloorsFor", () => {
 
   it("floors the earliest bucket at zero rather than underflowing", () => {
     const floors = repairFloorsFor([bucket("L", "00000", 1)]);
-    expect(floors["L"]).toEqual({ wallTime: 0, counter: 0, nodeId: "L" });
+    expect(floors["L"]).toMatchObject({ wallTime: 0, counter: 0, nodeId: "L" });
   });
 
   it("gives each author its own floor", () => {
@@ -146,8 +148,62 @@ describe("repairFloorsFor", () => {
     expect(floors["C"]!.wallTime).toBeGreaterThan(floors["L"]!.wallTime);
   });
 
+  it("ends at the last possible change time of the highest disagreeing bucket", () => {
+    const early = 1_500_000_000_000;
+    const late = 1_900_000_000_000;
+    for (const order of [
+      [early, late],
+      [late, early],
+    ]) {
+      const { end } = repairFloorsFor(order.map((t) => bucket("L", bucketOf(t), 1)))["L"]!;
+      expect(serializeHLC(end!).startsWith(bucketOf(late))).toBe(true);
+      const next: HLCTimestamp = { wallTime: end!.wallTime + 1, counter: 0, nodeId: "L" };
+      expect(serializeHLC(next).startsWith(bucketOf(late))).toBe(false);
+      expect(end!.counter).toBe(0xffff);
+    }
+  });
+
   it("returns nothing when nothing disagrees", () => {
     expect(repairFloorsFor([])).toEqual({});
+  });
+});
+
+/** Two repairs of one author, from different checks. */
+describe("a repair joined with one under way", () => {
+  const at = (wallTime: number): HLCTimestamp => ({ wallTime, counter: 0, nodeId: "L" });
+  const underWay = { ...at(300), end: at(500), offered: true };
+
+  it("starts towards the cloud at the lower place and stops at the later end", () => {
+    const joined = (floor: number, end: number) =>
+      armRepairFloors({ L: underWay }, { L: { ...at(floor), end: at(end) } });
+    expect(joined(100, 200)).toEqual({ L: { ...at(100), end: at(500) } });
+    expect(joined(400, 900)).toEqual({ L: { ...at(300), end: at(900) } });
+  });
+
+  it("goes on from the higher place towards the device, up to the later end", () => {
+    const joined = (floor: number, end: number) =>
+      raiseInboundFloors(
+        { L: { ...at(300), end: at(500) } },
+        { L: { ...at(floor), end: at(end) } },
+      );
+    expect(joined(100, 200)).toEqual({ L: { ...at(300), end: at(500) } });
+    expect(joined(400, 900)).toEqual({ L: { ...at(400), end: at(900) } });
+  });
+
+  it("runs up to the newest row when one of the two names no end, as from an older version", () => {
+    const old = { L: at(300) };
+    const fresh = { L: { ...at(100), end: at(200) } };
+    expect(armRepairFloors(old, fresh)).toEqual({ L: at(100) });
+    expect(raiseInboundFloors(old, fresh)).toEqual({ L: at(300) });
+  });
+
+  it("keeps the repairs of other authors as they are", () => {
+    const other = { ...at(1), nodeId: "C", offered: true };
+    expect(armRepairFloors({ C: other }, { L: at(5) })).toEqual({ C: other, L: at(5) });
+  });
+
+  it("gives a scan the place alone, which can go over the wire", () => {
+    expect(applyRepairFloors({}, { L: underWay })).toEqual({ L: at(300) });
   });
 });
 

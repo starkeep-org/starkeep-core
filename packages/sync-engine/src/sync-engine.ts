@@ -107,6 +107,7 @@ import {
   GUARDED_WRITE_ATTEMPTS,
   applyRecordMetadata,
   applyRepairFloors,
+  armRepairFloors,
   bucketsPeerIsMissing,
   deleteRecordMetadata,
   restoreRecordMetadata,
@@ -120,6 +121,8 @@ import {
   totalRows,
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
+  type RepairFloor,
+  type RepairFloors,
 } from "@starkeep/storage-adapter";
 import { mergeRecord } from "./merge-record.js";
 import { advanceWatermark } from "./watermarks.js";
@@ -263,19 +266,19 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return syncState.getPeerWatermarks();
   }
 
-  async function loadRepairFloors(): Promise<Watermarks> {
+  async function loadRepairFloors(): Promise<RepairFloors> {
     if (!syncState) return {};
     return syncState.getRepairFloors();
   }
 
-  async function loadInboundFloors(): Promise<Watermarks> {
+  async function loadInboundFloors(): Promise<RepairFloors> {
     if (!syncState) return {};
     return syncState.getInboundFloors();
   }
 
   /** Have the uploader read the files above the armed repair floors again. */
   async function offerRepairFiles(): Promise<void> {
-    uploads.readAgain(await loadRepairFloors(), await loadPeerWatermarks());
+    uploads.readAgain(applyRepairFloors({}, await loadRepairFloors()), await loadPeerWatermarks());
     // The uploader sees the lowered watermark now. Seen after the first
     // exchange, the drop would make it read the same files a second time.
     uploads.afterExchange(null);
@@ -1451,6 +1454,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // peer reports no bytes watermark for one, so the same rows would ship
       // again in every sync.
       //
+      // A floor also retires once the shipment passed its `end`, where the last
+      // damaged span stops. An author ships as one unbroken run from the floor,
+      // so a run that reached the end left no row of the span behind.
+      //
       // A floor that survives the round **advances to what this round
       // actually shipped**, because a fixed mark cannot repair a hole bigger
       // than one round.
@@ -1470,7 +1477,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // must not move.
       if (push) {
         const floors = await loadRepairFloors();
-        const next: Watermarks = {};
+        const next: RepairFloors = {};
         for (const [nodeId, floor] of Object.entries(floors)) {
           // Halted: the hole may still be below what shipped. Neither
           // advance nor retire.
@@ -1481,7 +1488,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // Drained: the peer kept every row of the range.
           if (!outboundHasMore) continue;
           const shipped = shippedHighWater[nodeId];
-          next[nodeId] = shipped !== undefined && compareHLC(shipped, floor) > 0 ? shipped : floor;
+          if (passedEnd(floor, shipped)) continue;
+          next[nodeId] = climbTo(floor, shipped);
         }
         if (!sameWatermarks(floors, next)) {
           progressed = true;
@@ -1503,13 +1511,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // which is exactly where the next request should resume.
       const inbound = await loadInboundFloors();
       if (Object.keys(inbound).length > 0) {
-        const next: Watermarks = {};
+        const next: RepairFloors = {};
         for (const [nodeId, floor] of Object.entries(inbound)) {
-          // Retire only when the peer has nothing further and this author's
-          // run was unbroken — the one event meaning the gap is filled.
-          if (!response.hasMore && !inboundBrokeFor.has(nodeId)) continue;
+          // Retire only when this author's run was unbroken, and the peer has
+          // nothing further or the run passed the end of the damaged spans.
           const landed = ownSafeAdvance.get(nodeId);
-          next[nodeId] = landed && compareHLC(landed, floor) > 0 ? landed : floor;
+          if (!inboundBrokeFor.has(nodeId) && (!response.hasMore || passedEnd(floor, landed))) {
+            continue;
+          }
+          next[nodeId] = climbTo(floor, landed);
         }
         if (!sameWatermarks(inbound, next)) progressed = true;
         await syncState.setInboundFloors(next);
@@ -2002,7 +2012,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // everything the peer still holds a no-op.
           repairFilesOffered = false;
           await syncState.setRepairFloors(
-            applyRepairFloors(await loadRepairFloors(), repairFloorsFor(missing)),
+            armRepairFloors(await loadRepairFloors(), repairFloorsFor(missing)),
           );
         }
         if (missingHere.length > 0 && inboundDrained) {
@@ -2086,6 +2096,16 @@ function sameWatermarks(a: Watermarks, b: Watermarks): boolean {
     if (compareHLC(left, right) !== 0) return false;
   }
   return true;
+}
+
+/** Whether a repair's unbroken run of rows up to `reached` covers all of it. */
+function passedEnd(floor: RepairFloor, reached: HLCTimestamp | undefined): boolean {
+  return floor.end !== undefined && reached !== undefined && compareHLC(reached, floor.end) >= 0;
+}
+
+/** The repair, continued from `reached` where that is further than it was. */
+function climbTo(floor: RepairFloor, reached: HLCTimestamp | undefined): RepairFloor {
+  return reached !== undefined && compareHLC(reached, floor) > 0 ? { ...floor, ...reached } : floor;
 }
 
 /** Two digests built over the same set of data planes, in any order. */
@@ -2329,9 +2349,9 @@ async function transferOutcomeSafe(
  * entry already means "from the beginning", and taking the floor outright
  * would claim the files below it.
  */
-function lowerBytesToFloors(bytes: Watermarks, floors: Watermarks): Watermarks {
+function lowerBytesToFloors(bytes: Watermarks, floors: RepairFloors): Watermarks {
   const out: Watermarks = { ...bytes };
-  for (const [author, floor] of Object.entries(floors)) {
+  for (const [author, floor] of Object.entries(applyRepairFloors({}, floors))) {
     const current = out[author];
     if (current !== undefined && compareHLC(floor, current) < 0) out[author] = floor;
   }
