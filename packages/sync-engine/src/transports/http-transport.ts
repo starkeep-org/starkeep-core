@@ -53,7 +53,9 @@ export function createHttpSyncTransport(options: HttpSyncTransportOptions): Sync
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       const message = `${path} failed: ${response.status} ${response.statusText} ${text}`;
-      throw response.status === 403 ? new SyncRefusedError(message) : new SyncError(message);
+      throw isRefusal(response.status, text)
+        ? new SyncRefusedError(message)
+        : new SyncError(message);
     }
 
     return (await response.json()) as TResponse;
@@ -226,4 +228,18 @@ function sanitizeExchangeResponse(body: unknown): SyncExchangeResponse {
     labels: (raw["labels"] as SyncExchangeResponse["labels"]) ?? [],
     appSyncableRows: (raw["appSyncableRows"] as SyncExchangeResponse["appSyncableRows"]) ?? [],
   };
+}
+
+/**
+ * Whether an error answer comes from the cloud's own code, which names an
+ * `error` in a JSON body. A gateway's own answer, such as the one for a
+ * function that ran out of time, names none.
+ */
+function isRefusal(status: number, body: string): boolean {
+  if (status === 429 || status === 503) return false;
+  try {
+    return typeof (JSON.parse(body) as { error?: unknown } | null)?.error === "string";
+  } catch {
+    return false;
+  }
 }

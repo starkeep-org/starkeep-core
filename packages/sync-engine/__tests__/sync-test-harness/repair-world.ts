@@ -63,6 +63,8 @@ export async function world(
     /** How many rows the cloud's answers held. */
     received: 0,
     fault: (_exchange: number): Fault => "none",
+    /** Whether the cloud answers 503 to a push. */
+    busy: (_push: SyncExchangeRequest): boolean => false,
     /** Whether the cloud's rules refuse a push. */
     refuses: (_push: SyncExchangeRequest): boolean => false,
   };
@@ -80,6 +82,7 @@ export async function world(
       wire.exchanges += 1;
       const fault = wire.fault(wire.exchanges);
       if (fault === "refused") throw new Error("/sync/exchange failed: 503");
+      if (wire.busy(request)) throw new Error("/sync/exchange failed: 503");
       if (wire.refuses(request)) {
         throw new SyncRefusedError("/sync/exchange failed: 403 Forbidden");
       }
@@ -90,7 +93,10 @@ export async function world(
       for (const e of request.appSyncableRows ?? []) {
         wire.sent.push(`${e.table}/${String(e.row?.["id"])}@${serializeHLC(e.timestamp)}`);
       }
-      const response = await inner.exchange(request);
+      const response = await inner.exchange(request).catch((err: Error) => {
+        // The cloud's own answer to a fault in its code or its database.
+        throw new SyncRefusedError(`/sync/exchange failed: 500 ${err.message}`);
+      });
       wire.received +=
         response.records.length +
         (response.labels?.length ?? 0) +

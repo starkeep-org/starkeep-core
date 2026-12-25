@@ -13,9 +13,10 @@ export class SyncError extends StarkeepError {
 }
 
 /**
- * The cloud refused a push whole with 403, because its rules forbid a row in
- * it: a type that the app may not write, or another app's label. The same push
- * fails again until the cloud's rules or the push change.
+ * The cloud itself answered an exchange with an error: its rules forbid a row
+ * of the push, its database cannot store one, or its code failed. Never thrown
+ * for a busy cloud (429, 503) or for the answer of a gateway in front of it,
+ * because neither says anything about the push.
  */
 export class SyncRefusedError extends SyncError {
   constructor(message: string) {
