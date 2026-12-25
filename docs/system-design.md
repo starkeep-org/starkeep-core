@@ -152,7 +152,7 @@ Every table that an app declares has the column `_starkeep_field_hlcs`, in which
 
 **Two versions of a row merge field by field.** `mergeAppRows` in `@starkeep/storage-adapter` holds the rule, and the cloud and every device apply it to a row that arrives:
 
-- Each field keeps the value with the later change time. Fields that one write named together have one time, so they stay together.
+- Each field keeps the value with the later change time. Fields that one write named together have one time, so they stay together, unless another write names only some of them.
 - `deleted_at` is a field like the others. A deletion therefore holds against an edit that had not heard of it, also when the edit is later. The row lives again when an app writes the deleted row again.
 - The arriving row replaces the stored one unchanged when it holds every newest field under a later `updated_at`. The stored row stays when it holds every newest field already.
 - Otherwise the node stores a merged row under a new `updated_at` of its own, which sorts after both. One `updated_at` therefore always names one content. Two nodes that merge the same two versions store the same fields under two times, and the later one wins everywhere without another merge.
