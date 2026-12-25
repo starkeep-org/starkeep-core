@@ -1,6 +1,6 @@
 # Proposed fixes
 
-This note proposes fixes for the four findings in `README.md`, and for the absence of anything that heals them. Each fix has been checked against the model. Fixes A, B and E are implemented; the others are not yet. They are offered for discussion, because two of them change the DSQL write path.
+This note proposes fixes for the findings 1 to 4 and 6 in `README.md`, and for the absence of anything that heals them. Each fix has been checked against the model. Fixes A, B, E and F are implemented; the others are not yet. They are offered for discussion, because two of them change the DSQL write path.
 
 ## The findings, briefly
 
@@ -8,10 +8,11 @@ This note proposes fixes for the four findings in `README.md`, and for the absen
 2. **One HLC split across statements.** The responder writes one row per transaction, and the first row of a batch sharing one HLC lifts coverage to that HLC. This happens today: a labels-only shipment is enough.
 3. **Lost update.** The responder's LWW check (`get`) and its write (`put` or `putLabel`) are separate transactions, and the write is an unconditional upsert. A round that read the row before another round wrote a newer version then overwrites that version. The newer write has already raised coverage, so its author never re-ships it, and the replicas disagree from then on.
 4. **The requester can claim a row it failed to apply.** The device carries on past a row that will not apply and advances that author's watermark to the HLC of the row before it. When that row shares the failed row's HLC, the watermark claims the failed row. No path in the code reaches this today, because the only row that can fail on a device is a record, and a record sorts first among the rows sharing its HLC.
+5. **A row that lands between two table scans gets lost** (finding 6 in `README.md`). A side reads its records, a record and a later label of one writer land, and the side then reads and ships the label alone. The receiver's mark passes the record.
 
-Moreover, **nothing heals any of this automatically.** `verify()` compares digests that include labels, and on the right device it does repair findings 1 and 2. However, it runs only when someone presses the button in the admin UI (`sync-supervisor.ts` says "on request only", with no timer), and no app calls it.
+Moreover, **nothing heals any of this automatically.** `verify()` compares digests that include labels, and on the right device it does repair findings 1, 2 and 6. However, it runs only when someone presses the button in the admin UI (`sync-supervisor.ts` says "on request only", with no timer), and no app calls it.
 
-In findings 1 and 2, `sync()` returns `complete: true` and logs nothing. Each finding has a TLA+ counterexample and a reproduction against the real engine and responder in `packages/sync-engine/__tests__/exchange-round-findings.test.ts`.
+In findings 1, 2 and 6, `sync()` returned `complete: true` and logs nothing. Each finding has a TLA+ counterexample and a reproduction against the real engine and responder in `packages/sync-engine/__tests__/exchange-round-findings.test.ts`.
 
 ## Fix A: compare and write in one statement (finding 3)
 
@@ -57,6 +58,8 @@ There are two ways to achieve this. The model passes both.
 2. After the last row of each (author, HLC) run, one statement raises that author's coverage entry to that HLC. It does so whether or not the rows were newly written, because a re-shipped run that is already present must still complete it. Otherwise a crash between the rows and the raise would leave the run hidden forever.
 3. The responder's scans treat its own coverage as one more `StreamTruncation`: no row above the cloud's coverage for its author is shipped. A run that is still being applied is therefore invisible to every other device, and a crash leaves coverage low, so the requester re-ships the run.
 
+The third change is done: fix F takes the marks before the scans, and the round ships no row above them. The model `deferred-bound` passes with both.
+
 The third change is needed as well as the deferred raise: `mutant-nocap` drops it, and TLC finds the concurrent reader again.
 
 Not every write on the apply path belongs to a shipped run. The responder also writes rows under the cloud's own clock: the refusal that `keepLiveOnTombstone` writes, and the tombstone of a losing stand-in (`tombstoneOf`). Those rows are authored by the cloud's node id, so no shipped run will ever raise that author's coverage, and under the third change they would stay above it and be hidden from every reader, including the requester that needs the verdict. These writes must therefore keep their inline raise. They take a fresh HLC each, so a single write is a whole run and the inline raise cannot expose part of one. The model leaves cloud-authored rows out (README, "What is not modelled"), so it would not catch a C2 that forgot this; the implementation needs a test for it. C2 needs no large transactions. It does change `guardNodeWatermarks`, which today refuses a commit that skipped a raise; the sync apply path would be exempt, with the raise as its own guarded statement.
@@ -80,11 +83,20 @@ The rows that applied at that HLC are re-shipped and absorbed by LWW, as every o
 
 Model: `BelowBroken = TRUE`, now the default. `finding-device-batch` fails without it, and `fixed-device-batch` and `fixed-device-wide` pass with it. The replay in `exchange-round-findings.test.ts`, which stamps two records with one HLC, is an ordinary test.
 
+## Fix F: hold back what lands during the scans (finding 6)
+
+**Status: implemented.** Before its first scan, a side takes the marks of every table that the round scans, and `scanBound` keeps the highest one per writer. `cutRound` takes this bound as a required argument and drops every row above it. A dropped row stays in its table and arrives with a later round. It asks for no second round, because a busy writer would otherwise keep a sync running.
+
+The bound is also the third change of fix C2. On DSQL it costs no further statement, because the store keeps the marks it read and the coverage report uses the same ones.
+
+Model: `CloudScan = "bounded"` and `DeviceScan = "bounded"`. `finding-scan-cloud` and `finding-scan-device` fail with "tables", the order before the fix, and every `bound-*` model passes. Fix F alone does not close finding 2 (`finding-batch-bound`), and fix C2 without the bound does not close finding 6 (`finding-scan-deferred`).
+
 ## Suggested order
 
 1. **Fix A.** It is small, independent of the others, and removes a permanent divergence.
 2. **Fixes B and C2 together.** The `it.fails` tests should then pass, and vitest will flag them so that `.fails` can be removed.
 3. **Fix D.**
 4. **Fix E**, independent of the others (implemented, #204).
+5. **Fix F**, independent of the others (implemented).
 
 For each step, the spec's constants should be set to match the code and `./check-all.sh` rerun, so that the model keeps describing what is deployed.
