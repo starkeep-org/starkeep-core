@@ -1152,6 +1152,24 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           // on a pause, which a request cannot outwait.
           const uploader = entry.engine.uploader;
           uploader.nudge();
+          if (r.stalled) {
+            // Not an error — the watermarks are intact and the next attempt
+            // resumes — but it is the difference between "done" and "wedged",
+            // and silence here is how a stuck transfer looks like success.
+            console.warn(
+              `[sync] exchangeAll stalled for app=${entry.appId}: a round made no progress with work outstanding`,
+            );
+          }
+          // Settled before the wait for the uploads: an exchange that fails during
+          // that wait keeps its error and its timer.
+          failOnUnreadTables(r);
+          entry.lastExchangeAt = new Date().toISOString();
+          entry.lastError = null;
+          if (r.complete) {
+            entry.backoffMs = exchangeIntervalMs;
+            // The wait of an earlier failure ends, and a channel with notices needs no timer.
+            if (entry.tickTimer) scheduleTick(entry);
+          }
           const uploadDeadline = Date.now() + SYNC_NOW_UPLOAD_MS;
           const engineSignal = signalFor(entry);
           const uploads = await uploader.drain({
@@ -1168,22 +1186,6 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           });
           if (uploads.queued.fast.count + uploads.queued.full.count + uploads.inFlight.count > 0) {
             complete = false;
-          }
-          if (r.stalled) {
-            // Not an error — the watermarks are intact and the next attempt
-            // resumes — but it is the difference between "done" and "wedged",
-            // and silence here is how a stuck transfer looks like success.
-            console.warn(
-              `[sync] exchangeAll stalled for app=${entry.appId}: a round made no progress with work outstanding`,
-            );
-          }
-          failOnUnreadTables(r);
-          entry.lastExchangeAt = new Date().toISOString();
-          entry.lastError = null;
-          if (r.complete) {
-            entry.backoffMs = exchangeIntervalMs;
-            // The wait of an earlier failure ends, and a channel with notices needs no timer.
-            if (entry.tickTimer) scheduleTick(entry);
           }
         } catch (err) {
           complete = false;

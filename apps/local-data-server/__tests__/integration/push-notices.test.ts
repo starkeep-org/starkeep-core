@@ -448,6 +448,35 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     }
   }, 30_000);
 
+  it('retries an exchange that failed while "Sync now" waited for uploads', async () => {
+    cloud.latency.presignDelayMs = 4_000;
+    try {
+      await createRecordWithBytes(only.app, { type: "image/jpeg" });
+      await sleep(300);
+      cloud.clearExchangeLog();
+      let waiting = true;
+      const pressed = syncNow(only.app).finally(() => (waiting = false));
+      await eventually(() => expect(driveExchanges(cloud)).not.toEqual([]), { intervalMs: 20 });
+      await sleep(400);
+      cloud.failures.exchangesOn.add("starkeep-drive");
+      await cloud.publishNotice("starkeep-drive", "rows", "another-node");
+      await eventually(
+        async () => expect(await lastErrorOf(only.app, "starkeep-drive")).not.toBeNull(),
+        { intervalMs: 50 },
+      );
+      expect(waiting).toBe(true);
+      await pressed;
+      expect(await lastErrorOf(only.app, "starkeep-drive")).not.toBeNull();
+    } finally {
+      cloud.failures.exchangesOn.delete("starkeep-drive");
+      cloud.latency.presignDelayMs = 0;
+    }
+    // No notice comes again, so only the channel's timer brings the change.
+    await eventually(async () => expect(await lastErrorOf(only.app, "starkeep-drive")).toBeNull(), {
+      timeoutMs: 20_000,
+    });
+  }, 60_000);
+
   it('resumes on its timer once the cloud updates, after "Sync now" found it older (SYNC-076)', async () => {
     cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION - 1;
     try {

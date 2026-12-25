@@ -119,6 +119,8 @@ export interface FakeCloudExchangeLogEntry {
 export interface FakeCloudLatency {
   /** Milliseconds to hold each /sync/exchange before answering it. */
   exchangeDelayMs: number;
+  /** Milliseconds to hold each batch of upload presigns before answering it. */
+  presignDelayMs: number;
 }
 
 export interface FakeCloudFailures {
@@ -357,7 +359,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   const exchangeLog: FakeCloudExchangeLogEntry[] = [];
   const blobPutLog: string[] = [];
   const appRequestLog: string[] = [];
-  const latency: FakeCloudLatency = { exchangeDelayMs: 0 };
+  const latency: FakeCloudLatency = { exchangeDelayMs: 0, presignDelayMs: 0 };
   const inFlightExchanges = new Map<string, number>();
   const peakExchanges = new Map<string, number>();
   const failures: FakeCloudFailures = {
@@ -858,6 +860,9 @@ export async function startFakeCloud(): Promise<FakeCloud> {
         failures.blobPuts -= 1;
         sendJson(res, 500, { error: "injected blob-put failure" });
         return;
+      }
+      if (latency.presignDelayMs > 0) {
+        await new Promise((r) => setTimeout(r, latency.presignDelayMs));
       }
       const { items } = JSON.parse(rawBody.toString("utf8")) as {
         items: Array<{ key: string; sign?: false }>;
