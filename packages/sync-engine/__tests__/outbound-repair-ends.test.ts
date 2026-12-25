@@ -142,6 +142,7 @@ describe("a repair towards the cloud ends", () => {
   });
 });
 
+const DAY = 86_400_000;
 /** Raise it, and Vitest's `--testTimeout`, for a longer search. */
 const SEEDS = Number(process.env.REPAIR_SEEDS ?? 200);
 
@@ -153,7 +154,8 @@ async function randomRepair(seed: number): Promise<string[]> {
     return ((state ^ (state >>> 13)) >>> 0) / 2 ** 32 < p;
   };
   const channel: Channel = chance(0.5) ? "app" : "drive";
-  const w = await world(channel);
+  // Small steps keep every row in one span of the check, large ones make many.
+  const w = await world(channel, { stepMs: chance(0.4) ? 1 : chance(0.5) ? DAY / 10 : DAY });
   const page = chance(0.5) ? 3 : PAGE;
   const files = chance(0.3) ? 0 : 0.4;
   const write = async (): Promise<void> => {
@@ -183,17 +185,43 @@ async function randomRepair(seed: number): Promise<string[]> {
     channel === "app"
       ? w.cloud.appRows
       : (w.cloud.db as unknown as { store: Map<string, unknown> }).store;
+  const lost: string[] = [];
+  const share = chance(0.5) ? 0.2 : 0.05;
+  const refusing = chance(0.25);
+  const newest = [...held.keys()].at(-1);
   for (const [key, row] of [...held]) {
-    if (!chance(0.2)) continue;
+    if (!chance(share)) continue;
+    // Without its newest row, the cloud's own mark drops, and ordinary sync
+    // owes the row again: a refusal is then no matter of the repair.
+    if (refusing && key === newest) continue;
     held.delete(key);
+    lost.push(key.split("::").at(-1)!);
     const fields = row as { object_storage_key?: string; objectStorageKey?: string };
     const file = fields.object_storage_key ?? fields.objectStorageKey;
     if (file && chance(0.5)) await w.cloud.storage.delete(file);
   }
   await engine.verify();
 
+  // The cloud's rules forbid one of the lost rows for a while.
+  const forbidden = refusing ? lost[lost.length >> 1] : undefined;
+  let refused = false;
+  w.wire.refuses = (push) => {
+    const rows = [
+      ...(push.records ?? []).map((record) => record.id as string),
+      ...(push.appSyncableRows ?? []).map((entry) => String(entry.row?.["id"])),
+    ];
+    const refuses = forbidden !== undefined && rows.includes(forbidden);
+    refused ||= refuses;
+    return refuses;
+  };
+
   for (let step = 0; step < 6; step += 1) {
     w.wire.fault = () => (chance(0.15) ? "refused" : chance(0.15) ? "answer-lost" : "none");
+    if (chance(0.1)) await engine.verify().catch(() => {});
+    if (chance(0.5)) {
+      for (let i = 0; i < 3; i += 1) await engine.exchange().catch(() => {});
+      continue;
+    }
     const signal = { aborted: false };
     await engine
       .sync({
@@ -212,6 +240,17 @@ async function randomRepair(seed: number): Promise<string[]> {
   w.wire.fault = () => "none";
   slow = false;
   const problems: string[] = [];
+  if (forbidden !== undefined) {
+    const before = new Set(await w.missingInCloud());
+    await write();
+    const added = (await w.missingInCloud()).filter((key) => !before.has(key));
+    if (!(await engine.sync({ maxRounds: ROUND_LIMIT })).complete) problems.push("a stuck sync");
+    const missing = await w.missingInCloud();
+    if (added.some((key) => missing.includes(key))) problems.push("a new row stayed behind");
+    if (missing.length > 0 && !refused) problems.push("a row is missing");
+    w.wire.refuses = () => false;
+    await engine.verify();
+  }
   const healed = await engine.sync({ maxRounds: ROUND_LIMIT });
   if (!healed.complete) problems.push("the repair did not end");
   if ((await w.missingInCloud()).length > 0) problems.push("a row is missing");

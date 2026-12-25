@@ -323,6 +323,80 @@ describe("a device that stops at any stored write of a repair", () => {
   );
 });
 
+/** Raise it, and Vitest's `--testTimeout`, for a longer search. */
+const SEEDS = Number(process.env.REPAIR_SEEDS ?? 200);
+
+describe("a repair of the device", () => {
+  it.each([5, 28])("stays while the device fails to store lost row %i of 30", async (lost) => {
+    const { w, missing, lose, armed } = await appRows(30, 10);
+    lose("to the device", [lost]);
+    const engine = w.start();
+    await engine.verify();
+    const apply = w.local.applier.apply.bind(w.local.applier);
+    w.local.applier.apply = async (entry, ...rest) => {
+      if (missing("to the device")[0]?.endsWith(String(entry.row?.["id"]))) {
+        throw new Error("the disk is full");
+      }
+      return apply(entry, ...rest);
+    };
+    expect((await engine.sync({ maxRounds: ROUND_LIMIT })).complete).toBe(false);
+    expect(Object.keys(await armed("to the device"))).toEqual(["L"]);
+
+    w.local.applier.apply = apply;
+    await w.start().sync();
+    expect(missing("to the device")).toEqual([]);
+    expect(await armed("to the device")).toEqual({});
+  });
+
+  it("covers every row and file beside stops, lost answers, writes and second checks", async () => {
+    const failed: Record<string, number[]> = {};
+    for (let seed = 1; seed <= SEEDS; seed += 1) {
+      let state = Math.imul(seed, 0x9e3779b1);
+      const chance = (p: number): boolean => {
+        state = (Math.imul(state ^ (state >>> 15), 0x85ebca6b) + 0x9e3779b9) | 0;
+        return ((state ^ (state >>> 13)) >>> 0) / 2 ** 32 < p;
+      };
+      const page = chance(0.5) ? 3 : 10;
+      const p = await photos(chance(0.5) ? 12 : 40, page, { stepMs: chance(0.3) ? 1 : DAY / 3 });
+      const { w } = p;
+      await p.olderLands();
+      const share = chance(0.5) ? 0.2 : 0.05;
+      for (const [i, id] of p.ids.entries()) {
+        if (!chance(share)) continue;
+        loseRecord(w.local, id);
+        await w.local.storage.delete(p.keys[i]!);
+      }
+      let engine = w.start(page);
+      await engine.verify();
+      for (let step = 0; step < 6; step += 1) {
+        w.wire.fault = () => (chance(0.15) ? "refused" : chance(0.15) ? "answer-lost" : "none");
+        const signal = { aborted: false };
+        const options = { downloadFiles: chance(0.6) };
+        if (chance(0.5)) await engine.exchange(options).catch(() => {});
+        else {
+          const onRound = (): void => void (signal.aborted = chance(0.3));
+          await engine.sync({ ...options, signal, onRound }).catch(() => {});
+        }
+        if (chance(0.2)) await w.record(undefined, true);
+        if (chance(0.1)) await engine.verify().catch(() => {});
+        if (chance(0.3)) engine = w.start(page);
+      }
+      w.wire.fault = () => "none";
+      for (let i = 0; i < 2; i += 1) await engine.sync({ maxRounds: 200 });
+      const problems = new Set<string>();
+      for (const [i, id] of p.ids.entries()) {
+        if ((await w.local.db.get(id)) === null) problems.add("a row is missing");
+        if (!(await w.local.storage.has(p.keys[i]!))) problems.add("a file is missing");
+      }
+      if (Object.keys(await w.syncState.getInboundFloors()).length > 0) {
+        problems.add("the repair is still armed");
+      }
+      for (const problem of problems) (failed[problem] ??= []).push(seed);
+    }
+    expect(failed).toEqual({});
+  });
+});
+
 /** A push that names one of the records. */
 const names =
   (...ids: string[]) =>
@@ -404,28 +478,35 @@ describe("a repair that the cloud refuses", () => {
     expect(await w.floors()).toEqual(["L"]);
   });
 
-  it("leaves the repairs of the other writers, though one push held rows of all", async () => {
-    const w = await world("drive", SPACED);
-    const older: StarkeepId[] = [];
-    for (let i = 0; i < 30; i += 1) {
-      const hlc: HLCTimestamp = { wallTime: 1000 + i, counter: 0, nodeId: "other-device" };
-      older.push(await w.record(hlc));
-    }
-    const mine: StarkeepId[] = [];
-    for (let i = 0; i < 30; i += 1) mine.push(await w.record());
-    const engine = w.start();
-    await settle(w, engine);
-    loseRecord(w.cloud, older[2]!);
-    loseRecord(w.cloud, mine[2]!);
-    loseRecord(w.cloud, mine[25]!);
-    w.wire.refuses = names(older[2]!);
-    await engine.verify();
-    const added = await w.record();
-    expect((await engine.sync({ maxRounds: ROUND_LIMIT })).complete).toBe(true);
-    expect(await w.missingInCloud()).toEqual([older[2]]);
-    expect(await w.cloud.db.get(added)).not.toBeNull();
-    expect(await w.floors()).toEqual([]);
-  });
+  it.each(["another device", "this device"])(
+    "leaves the other writer's repair, though one push held rows of both: %s",
+    async (writer) => {
+      const w = await world("drive", SPACED);
+      const older: StarkeepId[] = [];
+      for (let i = 0; i < 30; i += 1) {
+        const hlc: HLCTimestamp = { wallTime: 1000 + i, counter: 0, nodeId: "other-device" };
+        older.push(await w.record(hlc));
+      }
+      const mine: StarkeepId[] = [];
+      for (let i = 0; i < 30; i += 1) mine.push(await w.record());
+      const engine = w.start();
+      await settle(w, engine);
+      loseRecord(w.cloud, older[2]!);
+      loseRecord(w.cloud, mine[2]!);
+      loseRecord(w.cloud, mine[25]!);
+      const forbidden = writer === "this device" ? mine[2]! : older[2]!;
+      w.wire.refuses = names(forbidden);
+      await engine.verify();
+      const added = await w.record();
+      expect((await engine.sync({ maxRounds: ROUND_LIMIT })).complete).toBe(true);
+      // A repair ends as a whole, so the refused writer's later loss stays too.
+      expect(await w.missingInCloud()).toEqual(
+        writer === "this device" ? [mine[2], mine[25]] : [older[2]],
+      );
+      expect(await w.cloud.db.get(added)).not.toBeNull();
+      expect(await w.floors()).toEqual([]);
+    },
+  );
 });
 
 describe("a device that repairs only its own rows", () => {
