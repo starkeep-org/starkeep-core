@@ -495,6 +495,9 @@ describe("rows that a sync could not bring across", () => {
         });
         await engine.sync().catch(() => {});
       }
+      if (how === "with the whole push") {
+        expect(await w.syncState.getRepairFloors(), "a repair that cannot go out").toEqual({});
+      }
       // A loss here is still found and repaired beside the refused row.
       lose(channel, w.local, rows["the cloud"][1]!);
       expect(await engine.checkNow()).toMatchObject({
