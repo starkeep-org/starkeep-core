@@ -439,9 +439,11 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
       expect((await only.app.fetch("/sync/verify", { method: "POST" })).status).toBe(200);
       await add("new");
       await eventually(() => expect(inCloud()).toContain("new"), { timeoutMs: 5_000 });
-      await eventually(async () => expect(await lastErrorOf(only.app, "testapp")).toMatch(/403/), {
-        timeoutMs: 5_000,
-      });
+      await eventually(
+        async () =>
+          expect(await lastErrorOf(only.app, "testapp")).toMatch(/did not take a repair: .*403/),
+        { timeoutMs: 5_000 },
+      );
 
       // No notice comes, and the timer brings the second and the third try.
       await eventually(async () => expect(await lastErrorOf(only.app, "testapp")).toBeNull(), {

@@ -729,7 +729,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   }
 
   function failOnWorkWithoutNotice(result: SyncResult): void {
-    if (result.repairError !== undefined) throw new Error(result.repairError);
+    if (result.repairError !== undefined) {
+      throw new Error(`The cloud did not take a repair: ${result.repairError}`);
+    }
     if (result.stalled && result.peerCoverageDegraded) {
       throw new Error("The cloud could not read all of the app's tables. Sync tries again.");
     }
