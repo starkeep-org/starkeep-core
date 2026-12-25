@@ -1807,6 +1807,22 @@ Scenario: [SYNC-061] A local operator who checks again during a long repair does
   And a later check says "agreed" once the computer has finished
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-680] A local operator reads in the data server's log that a repair of the cloud ends
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/outbound-repair-ends.test.ts › "a repair towards the cloud ends > on the channel of an app that declares files and stored none"
+  # Test: packages/sync-engine/__tests__/outbound-repair-ends.test.ts › "a repair towards the cloud ends > when it needs three pages"
+  # Test: packages/sync-engine/__tests__/outbound-repair-ends.test.ts › "a repair towards the cloud ends > on Drive's channel of a device that wrote only labels"
+  # Test: packages/sync-engine/__tests__/outbound-repair-ends.test.ts › "a repair towards the cloud ends > on the first sync after an update, for a repair that an older version left behind"
+  # Coverage: partial. The tests assert the rows that each sync sends, not the log's lines.
+  Given a local operator's check reported "1 the cloud is missing" for the example app
+  And the computer has synced once since the check
+  When nobody changes anything, and the local operator reads the data server's log after the computer's next sync
+  Then the log's lines "app=example-app" of the first sync name the sent rows after "shipped="
+  And the log holds no line "app=example-app" for the next sync
+```
+
 ## What the logs show
 
 ```gherkin

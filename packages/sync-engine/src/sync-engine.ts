@@ -1427,12 +1427,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // upload — the hole is still a hole — and only `haltedAuthors` says so,
       // because every local signal reports a clean round.
       //
-      // The files half of a repair belongs to the uploader. A floor lowers the
-      // watermark the uploader reads, so the uploader forgets what it sent
-      // above the floor and offers those files again (rule 1 in `uploader.ts`).
-      // The floor waits, per author, only until the peer's bytes watermark has
-      // reached it, which the round saves and which needs nothing from the
-      // uploader.
+      // The floor waits for no file. A file above the peer's bytes watermark
+      // stays owed without it. For a file below that watermark, `verify()` has
+      // the uploader read the lowered watermark, and the uploader then keeps
+      // its own durable mark of what to offer again (rule 1 in `uploader.ts`).
+      // A wait would never end for an author whose rows carry no files: the
+      // peer reports no bytes watermark for one, so the same rows would ship
+      // again in every sync.
       //
       // A floor that survives the round **advances to what this round
       // actually shipped**, because a fixed mark cannot repair a hole bigger
@@ -1461,17 +1462,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             next[nodeId] = floor;
             continue;
           }
-          const peerBytes = peerByteWatermarks?.[nodeId];
-          const filesDone = peerBytes !== undefined && compareHLC(peerBytes, floor) >= 0;
+          // Drained: the peer kept every row of the range.
+          if (!outboundHasMore) continue;
           const shipped = shippedHighWater[nodeId];
-          // Drained, and the peer holds the files up to the floor: done.
-          if (!outboundHasMore && filesDone) continue;
-          // No further than the files half allows: a floor past a file the
-          // peer lacks would stop the uploader offering it.
-          next[nodeId] =
-            outboundHasMore && filesDone && shipped !== undefined && compareHLC(shipped, floor) > 0
-              ? shipped
-              : floor;
+          next[nodeId] = shipped !== undefined && compareHLC(shipped, floor) > 0 ? shipped : floor;
         }
         if (!sameWatermarks(floors, next)) {
           progressed = true;
