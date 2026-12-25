@@ -696,6 +696,25 @@ Scenario: [SYNC-615] A member finds a deleted photo in the Trash for 30 days aft
   And the photo's file stays until that day
 ```
 
+```gherkin
+@local @cloud
+Scenario Outline: [SYNC-644] A member who restores a photo while a computer or the cloud is back on an older version keeps it after the next update
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/older-version-restore.test.ts › "a stay of a computer on an older version > [SYNC-644] keeps a photo restored there when the update comes before the next sync"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/older-version-restore.test.ts › "a stay of the cloud on an older version > [SYNC-644] keeps a photo restored there when the update comes before the next sync"
+  # Coverage: partial. The tests run the older version's own statement on a computer's store and on Postgres. No test deploys an older version to a real cloud or starts an older local data server.
+  Given a member's laptop, desktop and cloud run the current version and hold a photo in the Trash
+  And an operator returned <place> to an earlier version, and the member restored the photo there
+  And the operator updated <place> again before the restore reached the other devices
+  When the laptop and the desktop sync
+  Then the laptop, the desktop and the cloud list the photo
+
+  Examples:
+    | place      |
+    | the laptop |
+    | the cloud  |
+```
+
 ### An app's own rows
 
 ```gherkin

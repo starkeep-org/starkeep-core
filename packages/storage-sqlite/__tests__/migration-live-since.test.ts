@@ -33,9 +33,9 @@ function photo(over: Partial<DataRecord> = {}): DataRecord {
   return { ...row, ...over };
 }
 
-/** Write a row as the code before the column does, which names every column it knows. */
+/** Write a row as the code before the columns does, which names every column it knows. */
 function insertAsOlderCode(db: DatabaseSync, record: DataRecord): void {
-  const { live_since: _, ...row } = recordToRow(record);
+  const { live_since: _, live_since_as_of: __, ...row } = recordToRow(record);
   const names = Object.keys(row);
   db.prepare(
     `INSERT INTO common_data_records (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
@@ -48,8 +48,8 @@ async function open(db: DatabaseSync): Promise<SqliteDatabaseAdapter> {
   return adapter;
 }
 
-describe("the column of a record's last addition or restore", () => {
-  it("comes empty to a library, and keeps every row as it was", async () => {
+describe("the columns of a record's last addition or restore", () => {
+  it("come empty to a library, and keep every row as it was", async () => {
     const db = new DatabaseSync(":memory:");
     migrateLocalStore(db as never, { migrations: EARLIER });
     const at = clock.now();
@@ -64,7 +64,7 @@ describe("the column of a record's last addition or restore", () => {
     expect(readLocalLedger(db as never)?.map((r) => r.id)).toContain(ID);
   });
 
-  it("takes the rows of code that does not know it", async () => {
+  it("take the rows of code that does not know them", async () => {
     const db = new DatabaseSync(":memory:");
     const adapter = await open(db);
     const row = photo();
@@ -72,7 +72,7 @@ describe("the column of a record's last addition or restore", () => {
     expect(await adapter.get(row.id)).toStrictEqual(row);
   });
 
-  it("leaves a lower number free for an upgrade that arrives later", () => {
+  it("leave a lower number free for an upgrade that arrives later", () => {
     const db = new DatabaseSync(":memory:");
     migrateLocalStore(db as never, { migrations: LOCAL_MIGRATIONS });
     const late = defineMigration({

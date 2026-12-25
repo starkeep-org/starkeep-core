@@ -351,7 +351,20 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
         .updateTable(CLOUD_TABLES.records)
         // A tombstone frees its stand-in slot, the same rule `standInSlot`
         // applies on a full-row write.
-        .set({ deleted_at: ts, updated_at: ts, node_id: hlc.nodeId, stand_in_slot: null })
+        .set((eb) => ({
+          deleted_at: ts,
+          updated_at: ts,
+          node_id: hlc.nodeId,
+          stand_in_slot: null,
+          // Moves with `updated_at`, so `live_since` still counts. A row that
+          // older code changed keeps its mismatch.
+          live_since_as_of: eb
+            .case()
+            .when("live_since_as_of", "=", eb.ref("updated_at"))
+            .then(ts)
+            .else(eb.ref("live_since_as_of"))
+            .end(),
+        }))
         .where("id", "=", id)
         .compile(),
     );
