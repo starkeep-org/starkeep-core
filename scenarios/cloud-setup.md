@@ -1877,6 +1877,18 @@ Scenario: [CLOUD-SETUP-219] A cloud operator cannot return the cloud to code fro
 
 ```gherkin
 @cloud
+Scenario: [CLOUD-SETUP-581] A cloud operator who returns the cloud to code from before Starkeep recorded each field's change learns what older devices miss
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-continues.test.ts › "a --to move of the platform past the cloud database's upgrades (STA-295) > warns that older devices miss apps' changes after a move before upgrade 0006, and moves (CLOUD-SETUP-581)"
+  # Coverage: partial. The test covers the warning and the move of the checkout. No test redeploys an older cloud.
+  Given the cloud's database holds the upgrade that lets Starkeep record each field's change
+  When the cloud operator runs "starkeep update --platform --to <commit from before that upgrade>"
+  Then the output says "Devices with an older version get no changes to apps' own data until you update the cloud again. No data is lost."
+  And the cloud runs the code of that commit
+```
+
+```gherkin
+@cloud
 Scenario: [CLOUD-SETUP-228] A cloud operator whose cloud skipped the release that first recorded upgrades reaches the newest upgrade in one update
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/dsql-migrations.test.ts › "a cluster from before the ledger > is stamped and upgraded in one run when the build holds a later upgrade (CLOUD-SETUP-228)"
