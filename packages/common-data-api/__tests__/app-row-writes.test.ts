@@ -78,6 +78,13 @@ describe("the column that holds the HLC of each field", () => {
     expect(wakeUps).toEqual([]);
   });
 
+  it("is refused in another case too, because SQLite takes any case for the column", async () => {
+    const cased = { _Starkeep_Field_HLCs: "{}" };
+    await expect(ops.insertRow("notes", { id: "n1", ...cased })).rejects.toThrow(refusal);
+    await expect(ops.updateRow("notes", { id: "n1" }, cased)).rejects.toThrow(refusal);
+    expect(applied).toEqual([]);
+  });
+
   it("is unknown to a read's select, where and order (APP-DATA-580)", async () => {
     for (const params of [
       { select: "id,_starkeep_field_hlcs" },
