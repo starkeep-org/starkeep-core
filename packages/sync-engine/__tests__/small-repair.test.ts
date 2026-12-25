@@ -348,6 +348,39 @@ describe("a repair of the device", () => {
     expect(await armed("to the device")).toEqual({});
   });
 
+  it("keeps the file of a returned row when a stop and a second check follow", async () => {
+    // Days apart, so the check finds the two lost rows in two spans.
+    const p = await photos(30, 4, { stepMs: DAY });
+    const { w } = p;
+    await p.olderLands();
+    const lost = [3, 28];
+    for (const i of lost) {
+      loseRecord(w.local, p.ids[i]!);
+      await w.local.storage.delete(p.keys[i]!);
+    }
+    await w.start(4).verify();
+
+    // The first lost row lands without its file, and the device stops before
+    // it stores a mark.
+    const syncState = Object.create(w.syncState) as SyncStateStore;
+    syncState.setByteWatermarks = async () => {
+      throw new Error("the device stopped");
+    };
+    await expect(w.start(4, { syncState }).exchange({ downloadFiles: false })).rejects.toThrow(
+      "the device stopped",
+    );
+    expect(await w.local.storage.has(p.keys[3]!)).toBe(false);
+    expect(await w.local.db.get(p.ids[3]!)).not.toBeNull();
+
+    const next = w.start(4);
+    await next.verify();
+    await next.sync({ maxRounds: ROUND_LIMIT });
+    for (const i of lost) {
+      expect(await w.local.db.get(p.ids[i]!), `row ${i}`).not.toBeNull();
+      expect(await w.local.storage.has(p.keys[i]!), `file ${i}`).toBe(true);
+    }
+  });
+
   it("covers every row and file beside stops, lost answers, writes and second checks", async () => {
     const failed: Record<string, number[]> = {};
     for (let seed = 1; seed <= SEEDS; seed += 1) {
