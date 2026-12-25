@@ -3,6 +3,9 @@
  * fake cloud (STA-95). The nodes run over Node's SQLite driver here; the
  * browser tests run the worker over the WebAssembly build.
  */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
@@ -43,11 +46,11 @@ afterEach(async () => {
   await cloud.close();
 });
 
-async function browser(): Promise<BrowserNode> {
+async function browser(path = ":memory:"): Promise<BrowserNode> {
   const signed: string[] = [];
   const n = await createBrowserNode({
     driver: nodeSqliteDriver,
-    path: ":memory:",
+    path,
     appId: "dice",
     declaration: declaration as never,
     userId: "user-1",
@@ -127,6 +130,40 @@ describe("two browser nodes of one member", () => {
     await round(computer);
     for (const n of [offline, computer]) {
       expect(await rows(n, "id,player,points")).toEqual([{ id: "s1", player: "Grace", points: 7 }]);
+    }
+  });
+
+  it("sends a change made after a reload when another computer's clock runs a day ahead (SYNC-582)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "browser-copy-"));
+    try {
+      const page = await browser(join(dir, "copy.db"));
+      // A node's clock keeps the `Date.now` that it finds when it opens.
+      const now = Date.now;
+      Date.now = () => now() + 24 * 60 * 60 * 1000;
+      const computer = await browser().finally(() => (Date.now = now));
+      await write(page, { id: "s1", player: "Ada", points: 1 });
+      await round(page);
+      await round(computer);
+      // Each changes another field, so the page merges the row under a time of its own.
+      await patch(page, "s1", { player: "Grace" });
+      await patch(computer, "s1", { points: 7 });
+      await round(computer);
+      await round(page);
+      expect(page.nodeId).toBe(cloud.appRows("dice", "scores")[0]!["node_id"]);
+
+      await nodes.splice(nodes.indexOf(page), 1)[0]!.close();
+      const reloaded = await browser(join(dir, "copy.db"));
+      await write(reloaded, { id: "s2", player: "Lin", points: 3 });
+      expect((await patch(reloaded, "s1", { player: "Joan" }))?.status).toBe(200);
+      await round(reloaded);
+      await round(computer);
+      expect(await rows(computer, "id,player,points")).toEqual([
+        { id: "s1", player: "Joan", points: 7 },
+        { id: "s2", player: "Lin", points: 3 },
+      ]);
+    } finally {
+      for (const n of nodes.splice(0)) await n.close();
+      await rm(dir, { recursive: true, force: true });
     }
   });
 
