@@ -85,13 +85,14 @@ The receiver takes the label's time as its mark for that writer. It then asks on
 
 ### 7. A repair towards the cloud never ended, and could leave a file behind
 
-`OutboundRepair.tla` models a check that finds a row missing in the cloud, and the repair that sends the row again. It shows three faults and the code's answer to each. `outbound-repair-ends.test.ts` and `small-repair.test.ts` in `packages/sync-engine/__tests__/` replay them.
+`OutboundRepair.tla` models a check that finds a row missing in the cloud, and the repair that sends the row again. It shows four faults and the code's answer to each. `outbound-repair-ends.test.ts` and `small-repair.test.ts` in `packages/sync-engine/__tests__/` replay them.
 
 - **The repair waited for files, so it never ended.** The floor moved only once the cloud's bytes watermark had reached it. The cloud names no such watermark for an author whose rows carry no files, so the device sent the same rows in every round (`models/repair-finding-wait.cfg`). A wait for only the files that the device still owes keeps the loop beside an upload that fails for long (`models/repair-finding-owed.cfg`). The floor now follows the rows alone.
 - **A repaired row could stay without its file.** The uploader read a file again only when it saw the cloud's bytes watermark drop. An older upload that still runs at the check keeps the watermark below the floor, so there is no drop. When that upload lands before the repair, the watermark passes the lost row, and nothing names the row's file again (`models/repair-finding-file.cfg`). The first round after the check now has the uploader read again from the floor, before the round asks the cloud. The check itself is too early: the repair also brings back a row that the cloud loses after the check, and that row's file needs the same reading.
 - **A repair by single rounds could leave the file behind.** The uploader read again only at the start of a whole sync, so a caller of single rounds brought the row back alone (`models/repair-finding-single.cfg`). Each round now looks for a floor whose files are not offered.
+- **A row that the cloud never takes stopped every later push.** The cloud fails a push whole, so each sync failed at the repair and no new row went out (`models/repair-finding-refused.cfg`). A push that fails with the repair in it now runs once more without it, and a repair that the cloud refuses in several syncs in a row ends. A cloud that is away must not count, or an outage ends the repair and loses the row (`models/repair-mutant-away.cfg`). The rows of a repair that ends this way wait for a later check. The model ends a repair at the second refusal, the code at the third.
 
-Two stored values keep a repair small, and each has its own way to lose something:
+Two more stored values keep a repair small, and each has its own way to lose something:
 
 - **The end.** A check stores the end of the last damaged span, and the repair ends once a round passed the end. An end at the first damaged row loses the later ones (`models/repair-mutant-end.cfg`, and `models/bytes-mutant-end.cfg` for a repair of the device). A floor without an end, from an older version, runs up to the newest row. Each model of today's code takes both kinds.
 - **The flag that the files are offered.** The uploader stores its marks first, and the flag follows. In the other order, a stop between the two forgets the files (`models/repair-mutant-flag.cfg`).
@@ -196,6 +197,11 @@ Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 ar
 | repair-witness-second            | two losses, both repaired                                                   | reached          | 1,540           | 21    |
 | repair-witness-file              | a repair finished with its file still owed                                  | reached          | about 23,000    | 20    |
 | repair-witness-end               | a repair ends before the newest row                                         | reached          | 492             | 21    |
+| repair-refused                   | a row that the cloud never takes, 1 stop, and every repair ends             | pass             | 76,499          | 52    |
+| repair-away                      | the cloud goes away and comes back, twice                                   | pass             | 44,770          | 47    |
+| repair-finding-refused           | a refused repair never ends                                                 | RepairEnds       | 2,742           | -     |
+| repair-mutant-away               | an outage counts as a refusal                                               | NoRowForgotten   | 2,323           | 22    |
+| repair-witness-gives-up          | a refused repair ended, and the new rows went out                           | reached          | 2,210           | 28    |
 
 The mutants show the model catches the rules the code's comments call load-bearing. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
 
@@ -236,22 +242,23 @@ Convergence is not checked as a liveness property. `witness-converged` shows tha
 
 `OutboundRepair.tla` has its own actions:
 
-| Action                               | Code                                                                                                                                                  |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Check`                              | `verify()` in `sync-engine.ts`: `armRepairFloors` and `setRepairFloors`                                                                               |
-| `Start`                              | `sync()`, whose first round only pulls, or a single `exchange()` that pushes                                                                          |
-| `Tell`, `StoreFlag`, `FirstLook`     | `offerRepairFiles` at the start of a round: `uploads.readAgain`, the stored flag `offered`, and `uploads.afterExchange(null)`, which runs beside them |
-| `Exchange`                           | One `exchange()` with the cloud's apply and `walkByteCoverage` in `in-process-transport.ts`                                                           |
-| `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                                   |
-| `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                                          |
-| `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                         |
-| `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                              |
+| Action                               | Code                                                                                                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Check`                              | `verify()` in `sync-engine.ts`: `armRepairFloors` and `setRepairFloors`                                                                                |
+| `Start`                              | `sync()`, whose first round only pulls, or a single `exchange()` that pushes                                                                           |
+| `Tell`, `StoreFlag`, `FirstLook`     | `offerRepairFiles` at the start of a round: `uploads.readAgain`, the stored flag `offered`, and `uploads.afterExchange(null)`, which runs beside them  |
+| `Exchange`                           | One `exchange()` with the cloud's apply and `walkByteCoverage` in `in-process-transport.ts`                                                            |
+| `Refuse`, `Silent`, `Again`          | The `catch` around the push in `exchangeRound()`: the cloud's own error (`SyncRefusedError`), any other failure, and the same round without the repair |
+| `SaveBytes`, `SaveRows`, `SaveFloor` | `savePeerByteWatermarks`, `setPeerWatermarks` and `setRepairFloors` in `exchange()`                                                                    |
+| `Look`                               | `reconcile` and `checkPins` in `uploader.ts`                                                                                                           |
+| `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                          |
+| `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                               |
 
 ## What is not modelled
 
 - App-syncable tables. A third stream would behave like the label stream; the responder merges it into the same per-author order. Its rows can fail on a device, which labels cannot, but each app write takes its own HLC.
 - Byte budgets. Rows cost 0 bytes in both cuts.
-- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a refused repair, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
+- Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a refused new row, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
 - `coverageComplete = false`; `refusedAuthors`. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots).
 - Deletion. A tombstone is just another LWW version here. The rule that the user's last deletion, addition or restore wins, and the new change time that such a merge gives, live in `sync-engine/src/merge-record.ts`; `deletion-model.test.ts` runs every history of up to four steps on one record, and checks that every side ends in the last action and that nothing is sent afterwards.

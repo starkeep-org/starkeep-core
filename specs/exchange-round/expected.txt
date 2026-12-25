@@ -81,3 +81,8 @@ repair-mutant-flag NoFileForgotten quick
 repair-witness-second WitnessSecondRepair quick
 repair-witness-file WitnessEndsBeforeFile quick
 repair-witness-end WitnessEndsBeforeNewest quick
+repair-refused pass quick
+repair-away pass quick
+repair-finding-refused RepairEnds quick
+repair-mutant-away NoRowForgotten quick
+repair-witness-gives-up WitnessGivesUp quick

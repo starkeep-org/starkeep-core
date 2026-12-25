@@ -14,6 +14,9 @@
 (* below it. A mark above a lost row therefore hides the row's file, and   *)
 (* the uploader reads again from the floor. A flag stored with the floor   *)
 (* says that the uploader has its marks, so a restart does not ask again.  *)
+(* A push that fails with the repair in it runs once more without it. A    *)
+(* repair that the cloud refuses in some syncs in a row ends, and its rows *)
+(* wait for a later check. A cloud that is away never counts.              *)
 (*                                                                         *)
 (* Modelled: rows with and without files, uploads that may fail for ever,  *)
 (* whole syncs and single rounds with their separate saves, a stop between *)
@@ -21,8 +24,8 @@
 (* during a repair, a loss of a row or of a row with its file, and a check *)
 (* at any time between rounds.                                             *)
 (*                                                                         *)
-(* Not modelled: several authors, halted authors, a refused repair, a file *)
-(* lost alone (no check sees it), files kept out of the cloud, and         *)
+(* Not modelled: several authors, halted authors, a refused new row, a     *)
+(* file lost alone (no check sees it), files kept out of the cloud, and    *)
 (* discovery in pages.                                                     *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
@@ -43,24 +46,34 @@ CONSTANTS
               \* each round, which then stores the flag. "flagfirst": the
               \* same, the flag stored first. "sync": whole syncs alone.
               \* "none": nobody
-  Single      \* single rounds happen beside whole syncs
+  Single,     \* single rounds happen beside whole syncs
+  Refuses,    \* the cloud never again takes a row that it lost
+  MaxAways,   \* how often the cloud goes away or comes back
+  Counts,     \* the syncs in a row whose failure ends a repair: "refused": an
+              \* error of the cloud's own, when the round without the repair
+              \* landed. "failed": any failure
+  MaxRefusals, GivesUp \* the repair ends at this count, if at all
 
 VARIABLES
   top,        \* the device holds rows 1..top and their files
   crow, cfile, cbytes, \* the cloud: rows, files, stored bytes mark (0 = none)
   prow, pbytes, floor, \* the device's saves: the cloud's two marks, the floor
-  end, offered,        \* stored with the floor: its end, and the flag
+  end, offered, refusals, \* stored with the floor: its end, the flag, the count
   queue, cursor, seen, rescan, \* the uploader's store
   pc, push, high, more, \* a running process: gone after a stop
+  aside,      \* why this sync left the repair out: "no", "refused", "away"
   known,      \* lost rows whose files the repair must bring back
   seenLost,   \* lost rows that a check has seen, or that its spans cover
+  bad,        \* rows that the cloud never takes
+  away, aways, \* whether the cloud answers nothing now
   stops, losses
 
 cloud == <<crow, cfile, cbytes>>
-saves == <<prow, pbytes, floor, end, offered>>
+saves == <<prow, pbytes, floor, end, offered, refusals>>
 upl   == <<queue, cursor, seen, rescan>>
-proc  == <<pc, push, high, more>>
-lost  == <<known, seenLost>>
+proc  == <<pc, push, high, more, aside>>
+env   == <<bad, away, aways>>
+lost  == <<known, seenLost, env>>
 vars  == <<top, cloud, saves, upl, proc, lost, stops, losses>>
 
 None == -1
@@ -71,21 +84,22 @@ Max2(x, y) == IF x > y THEN x ELSE y
 First(S, n) == {t \in S : Cardinality({u \in S : u < t}) < n}
 Lowered(w) == IF floor = None THEN w ELSE Min2(w, floor)
 Owed == {t \in 1..top : t > Lowered(prow)}
+New  == {t \in 1..top : t > prow}
 
 \* walkFrom in in-process-transport.ts: over file rows, up to the first
 \* missing file, from the stored mark lowered to the rows mark.
 Walk(rows) ==
   LET from == Min2(cbytes, Max(rows))
       seenRows == {t \in rows \cap Files : t > from}
-      bad  == seenRows \ cfile
-  IN  Max2(from, Max({t \in seenRows : \A b \in bad : t < b}))
+      gaps == seenRows \ cfile
+  IN  Max2(from, Max({t \in seenRows : \A b \in gaps : t < b}))
 
 Init ==
   /\ top = 0 /\ crow = {} /\ cfile = {} /\ cbytes = 0
-  /\ prow = 0 /\ pbytes = 0 /\ floor = None /\ end = None /\ offered = FALSE
+  /\ prow = 0 /\ pbytes = 0 /\ floor = None /\ end = None /\ offered = FALSE /\ refusals = 0
   /\ queue = {} /\ cursor = 0 /\ seen = 0 /\ rescan = None
   /\ pc = "idle" /\ push = FALSE /\ high = 0 /\ more = FALSE
-  /\ known = {} /\ seenLost = {} /\ stops = 0 /\ losses = 0
+  /\ aside = "no" /\ known = {} /\ seenLost = {} /\ bad = {} /\ away = FALSE /\ aways = 0 /\ stops = 0 /\ losses = 0
 
 Write ==
   /\ top < MaxTime /\ top' = top + 1
@@ -103,6 +117,7 @@ TellUploader ==
 \* flag is not stored. Without a backlog a sync sends nothing.
 Start ==
   /\ pc = "idle" /\ Owed # {}
+  /\ aside' = "no"
   /\ push' \in (IF Single THEN BOOLEAN ELSE {FALSE})
   /\ pc' = IF /\ floor # None /\ ~offered
               /\ Offer \in {"round", "flagfirst"} \/ (Offer = "sync" /\ ~push')
@@ -111,11 +126,11 @@ Start ==
 Tell ==
   /\ pc \in {"tell", "telllast"} /\ TellUploader
   /\ pc' = IF pc = "tell" THEN "offer" ELSE "look1"
-  /\ UNCHANGED <<top, cloud, saves, queue, seen, push, high, more, lost, stops, losses>>
+  /\ UNCHANGED <<top, cloud, saves, queue, seen, push, high, more, aside, lost, stops, losses>>
 StoreFlag ==
   /\ pc \in {"offer", "flag", "flagfirst"} /\ offered' = TRUE
   /\ pc' = CASE pc = "offer" -> "look1" [] pc = "flag" -> "send" [] OTHER -> "telllast"
-  /\ UNCHANGED <<top, cloud, prow, pbytes, floor, end, upl, push, high, more, lost, stops, losses>>
+  /\ UNCHANGED <<top, cloud, prow, pbytes, floor, end, refusals, upl, push, high, more, aside, lost, stops, losses>>
 \* The uploader looks at the lowered mark, before or after the flag is stored,
 \* and before the round's answer arrives.
 FirstLook ==
@@ -126,38 +141,80 @@ FirstLook ==
             ELSE UNCHANGED <<cursor, rescan>>
          /\ seen' = mark
   /\ pc' = IF pc = "offer" THEN "flag" ELSE "send"
-  /\ UNCHANGED <<top, cloud, saves, queue, push, high, more, lost, stops, losses>>
+  /\ UNCHANGED <<top, cloud, saves, queue, push, high, more, aside, lost, stops, losses>>
 
 \* The request, the cloud's apply and its walk.
+Land(sent, owed) ==
+  LET rows == crow \cup sent
+  IN  /\ crow' = rows /\ cbytes' = Walk(rows)
+      /\ high' = Max(sent) /\ more' = (push /\ sent # owed)
+Rest == <<top, cfile, saves, upl, lost, stops, losses>>
 Exchange ==
-  /\ pc = "send"
-  /\ LET sent == IF push THEN First(Owed, Limit) ELSE {}
-         rows == crow \cup sent
-     IN  /\ crow' = rows /\ cbytes' = Walk(rows)
-         /\ high' = Max(sent) /\ more' = (push /\ sent # Owed)
-  /\ pc' = "bytes"
-  /\ UNCHANGED <<top, cfile, saves, upl, push, lost, stops, losses>>
+  /\ pc = "send" /\ ~away
+  /\ LET owed == IF aside = "no" THEN Owed ELSE New
+         sent == IF push THEN First(owed, Limit) ELSE {}
+     IN  /\ sent \cap bad = {} /\ Land(sent, owed)
+  /\ pc' = "bytes" /\ UNCHANGED <<push, aside, Rest>>
+
+\* The cloud refuses a row of the repair. It keeps the rows before that row.
+\* No new row is bad, so only a push of the repair fails here.
+Refuse ==
+  /\ pc = "send" /\ ~away /\ push /\ aside = "no"
+  /\ LET sent == First(Owed, Limit)
+         kept == {t \in sent : \A b \in sent \cap bad : t < b}
+     IN  /\ sent \cap bad # {} /\ crow' = crow \cup kept
+         /\ cbytes' = Walk(crow \cup kept)
+  /\ aside' = "refused" /\ pc' = "again"
+  /\ UNCHANGED <<push, high, more, Rest>>
+\* No answer. A round without a repair in it ends the sync.
+Silent ==
+  /\ pc = "send" /\ away
+  /\ IF push /\ floor # None /\ aside = "no"
+     THEN aside' = "away" /\ pc' = "again"
+          /\ refusals' = IF Counts = "failed" THEN Min2(refusals + 1, MaxRefusals) ELSE refusals
+     ELSE UNCHANGED <<aside, refusals>> /\ pc' = "idle"
+  /\ IF GivesUp /\ refusals' = MaxRefusals
+     THEN floor' = None /\ end' = None /\ offered' = FALSE
+     ELSE UNCHANGED <<floor, end, offered>>
+  /\ UNCHANGED <<top, cloud, prow, pbytes, upl, push, high, more, lost, stops, losses>>
+\* The same round once more, without the repair.
+Again ==
+  /\ pc = "again"
+  /\ IF away
+     THEN pc' = "idle" /\ UNCHANGED <<crow, cbytes, high, more>>
+     ELSE pc' = "bytes" /\ Land(First(New, Limit), New)
+  /\ UNCHANGED <<push, aside, Rest>>
 
 SaveBytes ==
   /\ pc = "bytes" /\ pbytes' = cbytes /\ pc' = "rows"
-  /\ UNCHANGED <<top, cloud, prow, floor, end, offered, upl, push, high, more, lost, stops, losses>>
+  /\ UNCHANGED <<top, cloud, prow, floor, end, offered, refusals, upl, push, high, more, aside, lost, stops, losses>>
 SaveRows ==
   /\ pc = "rows" /\ prow' = Max(crow) /\ pc' = "floor"
-  /\ UNCHANGED <<top, cloud, pbytes, floor, end, offered, upl, push, high, more, lost, stops, losses>>
+  /\ UNCHANGED <<top, cloud, pbytes, floor, end, offered, refusals, upl, push, high, more, aside, lost, stops, losses>>
 
 FilesDone ==
   CASE Rule \in {"rows", "early"} -> TRUE
     [] Rule = "peer" -> pbytes # 0 /\ pbytes >= floor
     [] Rule = "owed" -> {t \in Files : t > pbytes /\ t <= Min2(floor, top)} = {}
+\* A round that left the repair out counts a refusal. The rows that a repair
+\* gives up with a bad row wait for a later check.
 SaveFloor ==
   /\ pc = "floor"
-  /\ floor' = IF ~push \/ floor = None \/ ~FilesDone THEN floor
-              ELSE IF ~more \/ Rule = "early" \/ (end # None /\ high >= end)
-                   THEN None ELSE Max2(floor, high)
+  /\ LET counts == /\ aside = "refused" /\ push /\ floor # None
+                    /\ Counts = "refused"
+         count  == IF counts THEN Min2(refusals + 1, MaxRefusals) ELSE refusals
+         gives  == counts /\ GivesUp /\ count = MaxRefusals
+         takes  == push /\ aside = "no" /\ floor # None /\ FilesDone
+         ends   == takes /\ (~more \/ Rule = "early" \/ (end # None /\ high >= end))
+     IN  /\ floor' = IF ends \/ gives THEN None ELSE IF takes THEN Max2(floor, high) ELSE floor
+         /\ refusals' = IF floor' = None \/ (takes /\ high > floor) THEN 0 ELSE count
+         /\ aside' = IF counts THEN "away" ELSE aside
+         /\ seenLost' = IF gives /\ bad # {} THEN {} ELSE seenLost
+         /\ known' = IF gives /\ bad # {} THEN known \cap crow ELSE known
   /\ end' = IF floor' = None THEN None ELSE end
   /\ offered' = (offered /\ floor' # None)
   /\ pc' = "look"
-  /\ UNCHANGED <<top, cloud, prow, pbytes, upl, push, high, more, lost, stops, losses>>
+  /\ UNCHANGED <<top, cloud, prow, pbytes, upl, push, high, more, env, stops, losses>>
 
 \* reconcile in uploader.ts: a mark that dropped is read again (rule 1), and
 \* the first file above the mark goes to the front (rule 2). It reads local
@@ -174,7 +231,7 @@ Look ==
   /\ push' = TRUE
   /\ pc' \in IF push /\ ~more THEN {"idle"}
              ELSE IF push /\ Single THEN {"idle", "send"} ELSE {"send"}
-  /\ UNCHANGED <<top, cloud, saves, high, more, lost, stops, losses>>
+  /\ UNCHANGED <<top, cloud, saves, high, more, aside, lost, stops, losses>>
 
 \* discoverPage: above the cursor, or the cloud's mark where that is higher.
 ReadFrom == IF rescan # None THEN cursor ELSE Max2(cursor, Lowered(pbytes))
@@ -193,7 +250,7 @@ Upload(t) ==
 Stop ==
   /\ stops < MaxStops /\ pc # "idle"
   /\ stops' = stops + 1 /\ pc' = "idle"
-  /\ push' = FALSE /\ high' = 0 /\ more' = FALSE
+  /\ push' = FALSE /\ high' = 0 /\ more' = FALSE /\ aside' = "no"
   /\ UNCHANGED <<top, cloud, saves, upl, lost, losses>>
 
 \* The cloud loses a row, alone or with its file. A repair whose files are not
@@ -207,9 +264,10 @@ Lose ==
                    THEN known \cup {t} ELSE known \ {t}
        /\ seenLost' = IF floor # None /\ t > floor /\ (end = None \/ t <= end)
                       THEN seenLost \cup {t} ELSE seenLost \ {t}
+       /\ bad' \in IF Refuses /\ t < Max(crow) THEN {{t}} ELSE {bad}
        /\ \/ cfile' = cfile
           \/ t \in cfile \ queue /\ cfile' = cfile \ {t}
-  /\ UNCHANGED <<top, cbytes, saves, upl, proc, stops>>
+  /\ UNCHANGED <<top, cbytes, saves, upl, proc, away, aways, stops>>
 
 \* verify(): judges only when the device owes nothing. A span of the check
 \* covers several rows, so the floor may lie further below the loss.
@@ -223,13 +281,18 @@ Check ==
                        [] EndAt = "none" -> {None}
          /\ known' = known \cup gone /\ seenLost' = seenLost \cup gone
   /\ cbytes' = Walk(crow)
-  /\ offered' = FALSE
-  /\ UNCHANGED <<top, crow, cfile, prow, pbytes, upl, pc, push, high, more, stops, losses>>
+  /\ offered' = FALSE /\ refusals' = 0
+  /\ UNCHANGED <<top, crow, cfile, prow, pbytes, upl, proc, env, stops, losses>>
 
-Round == \/ Start \/ Tell \/ StoreFlag \/ FirstLook \/ Exchange
+\* The cloud goes away, or comes back.
+Turn ==
+  /\ aways < MaxAways /\ aways' = aways + 1 /\ away' = ~away
+  /\ UNCHANGED <<top, cloud, saves, upl, proc, known, seenLost, bad, stops, losses>>
+
+Round == \/ Start \/ Tell \/ StoreFlag \/ FirstLook \/ Exchange \/ Refuse \/ Silent \/ Again
          \/ SaveBytes \/ SaveRows \/ SaveFloor \/ Look
 Uploader == Discover \/ \E t \in Files : Upload(t)
-Next == Write \/ Round \/ Uploader \/ Stop \/ Lose \/ Check
+Next == Write \/ Round \/ Uploader \/ Stop \/ Lose \/ Check \/ Turn
 
 \* A round goes on unless the device stops. Uploads get no fairness, so any
 \* upload may fail for ever. A stop, a write, a loss and a check never have
@@ -239,7 +302,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Round)
 TypeOK ==
   /\ top \in 0..MaxTime /\ crow \subseteq 1..top /\ cfile \subseteq Files
   /\ prow \in 0..MaxTime /\ pbytes \in 0..MaxTime /\ cbytes \in 0..MaxTime
-  /\ end \in None..MaxTime /\ offered \in BOOLEAN
+  /\ end \in None..MaxTime /\ offered \in BOOLEAN /\ refusals \in 0..MaxRefusals
   /\ floor \in None..MaxTime /\ rescan \in None..MaxTime
   /\ queue \subseteq 1..top /\ cursor \in 0..MaxTime
 
@@ -264,4 +327,5 @@ WitnessEndsBeforeFile ==
 WitnessEndsBeforeNewest ==
   ~ (/\ pc = "look" /\ push /\ more /\ floor = None /\ prow < top
      /\ known # {} /\ known \subseteq crow)
+WitnessGivesUp == ~ (Refuses /\ pc = "look" /\ aside = "away" /\ floor = None /\ prow = MaxTime)
 =============================================================================
