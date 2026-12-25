@@ -315,6 +315,15 @@ describe("mergeAppRows", () => {
     });
   });
 
+  it("comes to rest when the app declares a field that neither table has yet", () => {
+    const info = { ...INFO, columns: [...INFO.columns, column("color")] };
+    const clock = createHLCClock({ nodeId: "cloud", wallClockFunction: () => 1 });
+    const held = version(at(2), null);
+    const later = version(at(3, "b"), null, { title: "New" });
+    expect(mergeAppRows(held, later, { info, clock, table: TABLE })).toEqual({ outcome: "take" });
+    expect(mergeAppRows(later, held, { info, clock, table: TABLE })).toEqual({ outcome: "keep" });
+  });
+
   it("keeps the later entry of a name that nobody knows, and no value inside the row", () => {
     const ours = { ...renamed, fieldHlcs: value(at(2), at(1), { title: at(2), gone: at(2) }) };
     const theirs = {
