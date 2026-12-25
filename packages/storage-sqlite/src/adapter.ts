@@ -550,7 +550,12 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
       database.exec("COMMIT");
       return result;
     } catch (error) {
-      database.exec("ROLLBACK");
+      try {
+        database.exec("ROLLBACK");
+      } catch {
+        // After some errors, such as a full disk, SQLite has ended the
+        // transaction itself. The caller needs the first error.
+      }
       throw error;
     }
   }
