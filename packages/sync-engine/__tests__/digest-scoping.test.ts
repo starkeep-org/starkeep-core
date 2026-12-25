@@ -176,7 +176,7 @@ describe("a compensating swap across two app tables", () => {
 
     expect(result.supported).toBe(true);
     // The unscoped total agrees; the scoped comparison does not.
-    expect(result.divergentBuckets).toBeGreaterThan(0);
+    expect(result.missingAtPeer).toBeGreaterThan(0);
   });
 
   it("arms a repair floor for the author whose row went missing", async () => {
@@ -204,7 +204,7 @@ describe("a compensating swap across two app tables", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(true);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBe(0);
   });
 });
@@ -263,7 +263,7 @@ describe("a compensating swap between a record and a label", () => {
     expect(result.supported).toBe(true);
     // If this ever starts failing, the limit has been closed and this case
     // should become an assertion that the loss *is* detected.
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(await cloud.db.get(ids[1]!)).toBeNull();
   });
 
@@ -280,7 +280,7 @@ describe("a compensating swap between a record and a label", () => {
 
     loseRecord(cloud, ids[1]!);
     const result = await engine.verify();
-    expect(result.divergentBuckets).toBeGreaterThan(0);
+    expect(result.missingAtPeer).toBeGreaterThan(0);
   });
 });
 
@@ -335,7 +335,7 @@ describe("comparing against a peer whose digest carries no scopes", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(true);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBe(0);
     expect(await syncState.getRepairFloors()).toEqual({});
     expect(await syncState.getInboundFloors()).toEqual({});
@@ -494,7 +494,7 @@ describe("every verify() refusal", () => {
     // Nothing claimed in either direction. A zero beside `supported: false` is
     // "not checked"; a zero beside `supported: true` is "checked and clean", and
     // the whole reason the flag exists is that a caller must be able to tell.
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBe(0);
     // And nothing armed on the way to the refusal, which is the part a
     // per-cause test does not assert.

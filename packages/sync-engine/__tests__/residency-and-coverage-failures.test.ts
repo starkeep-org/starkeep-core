@@ -276,7 +276,7 @@ describe("an unreadable common-record stream", () => {
     // unreadable table as a drained outbound side and report every bucket it
     // holds as loss on the peer's end.
     expect(result.supported).toBe(false);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
   });
 
   it("makes sync() hold the round rather than throwing out of it", async () => {

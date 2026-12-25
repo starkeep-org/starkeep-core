@@ -184,7 +184,8 @@ export function mergeDigestBuckets(buckets: readonly DigestBucket[]): DigestBuck
 }
 
 /**
- * Buckets where the peer holds fewer rows than we do.
+ * Buckets where the peer holds fewer rows than we do, each with the number of
+ * rows that the peer lacks as its count.
  *
  * Deliberately one-directional. A bucket where the *peer* has more than us is
  * not a hole on their side — it is ordinary data we have not pulled yet, and
@@ -197,7 +198,9 @@ export function bucketsPeerIsMissing(
 ): DigestBucket[] {
   const peerCounts = new Map<string, number>();
   for (const b of peer) peerCounts.set(bucketKey(b), b.count);
-  return local.filter((b) => b.count > (peerCounts.get(bucketKey(b)) ?? 0));
+  return local
+    .map((b) => ({ ...b, count: b.count - (peerCounts.get(bucketKey(b)) ?? 0) }))
+    .filter((b) => b.count > 0);
 }
 
 /**

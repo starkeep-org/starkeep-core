@@ -190,7 +190,7 @@ describe("verify() is scoped to the channel", () => {
     expect(result.supported).toBe(true);
     // The local common record is invisible to this channel in both directions.
     expect(result.localRows).toBe(0);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBe(0);
   });
 
@@ -239,7 +239,7 @@ describe("verify() is scoped to the channel", () => {
     // a count comparison can see it.
     cloud.appRows.delete("test-app::test_rows::r1");
     const after = await engine.verify();
-    expect(after.divergentBuckets).toBeGreaterThan(0);
+    expect(after.missingAtPeer).toBeGreaterThan(0);
     expect(after.peerRows).toBe(2);
   });
 });

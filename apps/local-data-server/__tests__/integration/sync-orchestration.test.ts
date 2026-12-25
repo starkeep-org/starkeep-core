@@ -190,7 +190,7 @@ describe("nudge routing and pause/resume (long tick interval)", () => {
           supported: boolean;
           localRows: number;
           peerRows: number;
-          divergentBuckets: number;
+          missingAtPeer: number;
           missingLocally: number;
         } | null;
         error: string | null;
@@ -205,7 +205,7 @@ describe("nudge routing and pause/resume (long tick interval)", () => {
       // Both counts present and both directions answered — the point of the
       // route is that "is the cloud missing anything" and "am I missing
       // anything" are different questions with different answers.
-      expect(typeof channel.result?.divergentBuckets).toBe("number");
+      expect(typeof channel.result?.missingAtPeer).toBe("number");
       expect(typeof channel.result?.missingLocally).toBe("number");
     }
   });

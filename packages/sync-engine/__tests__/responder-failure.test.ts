@@ -214,7 +214,7 @@ describe("a round the responder dropped", () => {
       if (key.endsWith("::r2")) cloudApp.rows.delete(key);
     }
     const verified = await device.engine.verify();
-    expect(verified.divergentBuckets).toBeGreaterThan(0);
+    expect(verified.missingAtPeer).toBeGreaterThan(0);
     expect(Object.keys(await device.syncState.getRepairFloors())).toEqual(["device-1"]);
 
     // Now the repair ships fine and is discarded on arrival.

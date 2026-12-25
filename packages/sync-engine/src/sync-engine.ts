@@ -205,7 +205,7 @@ const NOT_VERIFIED: VerifyResult = {
   supported: false,
   localRows: 0,
   peerRows: 0,
-  divergentBuckets: 0,
+  missingAtPeer: 0,
   missingLocally: 0,
   pendingUpload: 0,
   pendingDownload: 0,
@@ -2074,7 +2074,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const peerDigest = response.digest;
       if (!peerDigest) {
         // A peer that cannot answer is not a peer that agrees. Reporting
-        // `divergentBuckets: 0` here would read as "verified clean".
+        // `missingAtPeer: 0` here would read as "verified clean".
         return NOT_VERIFIED;
       }
       if (
@@ -2212,10 +2212,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         supported: true,
         localRows: totalRows(localDigest),
         peerRows: totalRows(comparablePeerDigest),
-        divergentBuckets: outboundDrained ? missing.length : 0,
-        missingLocally: inboundDrained ? missingHere.length : 0,
-        pendingUpload: outboundDrained ? 0 : missing.length,
-        pendingDownload: inboundDrained ? 0 : missingHere.length,
+        missingAtPeer: outboundDrained ? totalRows(missing) : 0,
+        missingLocally: inboundDrained ? totalRows(missingHere) : 0,
+        pendingUpload: outboundDrained ? 0 : totalRows(missing),
+        pendingDownload: inboundDrained ? 0 : totalRows(missingHere),
         filesOwed: filesOwed.count,
         filesOwedCapped: filesOwed.capped,
       };
