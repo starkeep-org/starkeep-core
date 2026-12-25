@@ -359,8 +359,8 @@ export function applyRepairFloors(
  * Merge fresh inbound floors into the ones already outstanding, keeping the
  * **higher** of the two per author.
  *
- * The inbound floor is not a fixed mark like its outbound twin — it is a
- * *cursor*. What a node advertises is what the responder scans above, and the
+ * The inbound floor is not a fixed mark — it is a *cursor*, like its outbound
+ * twin. What a node advertises is what the responder scans above, and the
  * node's own watermark cannot move the floor along (it already sits above the
  * hole, which is what made the hole invisible), so the exchange loop climbs the
  * floor to wherever each round's contiguous run reached. Leave it where it is
@@ -370,8 +370,8 @@ export function applyRepairFloors(
  * {@link applyRepairFloors} takes the *lower* of two values, which is right for
  * lowering a coverage watermark and exactly wrong for merging into a cursor: a
  * `verify()` run during a repair would replace the climbed position with the
- * bottom of the lowest disagreeing bucket again. Pressing "Check backup" twice
- * during a long repair meant the repair never finished.
+ * bottom of the lowest disagreeing bucket again, and a check that runs again
+ * and again during a long repair would keep the repair from ever finishing.
  *
  * The end is the later of the two, so no span of either check is left out.
  *
