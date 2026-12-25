@@ -13,7 +13,7 @@
  *
  * A view opens what the app's present manifest offers. The cloud operator
  * approves that list with each update of the app, so an update changes what
- * existing viewers see, in both directions (F291).
+ * existing viewers see, in both directions (ACCESS-606, ACCESS-607).
  */
 import { ApiError, type ChangesPlan } from "@starkeep/common-data-api";
 import { CLOUD_TABLES, type DataRecord, type RecordLabel } from "@starkeep/protocol-primitives";

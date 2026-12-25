@@ -404,16 +404,16 @@ export function validateManifest(raw: unknown): ValidationResult {
 
   // --- Anonymous routes ------------------------------------------------
   //
-  // No author can make a route anonymous. The schema refuses `auth: "public"`
-  // (retired 2026-11-13, item K), and the only anonymous routes left are the
-  // ones a `session` handler's `publicPaths` derive. Each entry becomes its
-  // own unauthenticated route, more specific than the gated catch-all, so the
-  // declaration is the reach. The rules below bound that reach to platform
-  // pages and static files. The bound is on paths, not on code: the app's
-  // server still answers the platform pages through the platform's helpers,
-  // and must mount nothing else under them. An endpoint an app guarded itself,
-  // such as an MCP endpoint, would reopen the 2026-08-23 exposure one route at
-  // a time. An outside client calls a `delegated` route instead.
+  // No author can make a route anonymous. The schema refuses `auth: "public"`,
+  // and the only anonymous routes are the ones that a `session` handler's
+  // `publicPaths` derive. Each entry becomes its own unauthenticated route,
+  // more specific than the gated catch-all, so the declaration is the reach.
+  // The rules below bound that reach to platform pages and static files. The
+  // bound is on paths, not on code: the app's server still answers the
+  // platform pages through the platform's helpers, and must mount nothing else
+  // under them. An endpoint an app guarded itself, such as an MCP endpoint,
+  // would open the app's data to the internet one route at a time. An outside
+  // client calls a `delegated` route instead.
   for (const handler of manifest.infraRequirements.compute.handlers) {
     const where = `infraRequirements.compute.handlers["${handler.name}"]`;
     // What the manifest wrote down, before publicPaths derivation — needed to

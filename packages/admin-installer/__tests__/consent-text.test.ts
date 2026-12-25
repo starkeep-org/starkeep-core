@@ -1,7 +1,7 @@
 /**
  * The consent words for the permissions only a cloud install creates: the
  * public website, background jobs, the offline copy and views of a member's
- * library (F13a). A local install shows none of them; a cloud install shows
+ * library. A local install shows none of them; a cloud install shows
  * each, and the offline copy's lines name the shared address's exposure.
  */
 import { describe, expect, it } from "vitest";

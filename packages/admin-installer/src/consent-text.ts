@@ -38,8 +38,8 @@ export interface ConsentLibraryViews {
 }
 
 /**
- * Where the approved install acts. A local install shows no cloud-only line
- * (F13a). A cloud install names its web app's address when it knows it:
+ * Where the approved install acts. A local install shows no cloud-only line.
+ * A cloud install names its web app's address when it knows it:
  * `shared` adds the shared address's exposure to the offline lines.
  */
 export type ConsentTarget =
