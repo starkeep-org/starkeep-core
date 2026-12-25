@@ -657,7 +657,8 @@ describe("a change with a value that the database always refuses", () => {
       await settle(w);
       await addAlbums(w.laptop, id, albums);
       await addAlbums(w.laptop, id, ["later"]);
-      await settle(w);
+      await expect(w.laptop.engine.sync()).rejects.toThrow(/invalid byte sequence/);
+      await w.phone.engine.sync();
       expect(await visible(await cloudStore(watch()))).toEqual(shows);
       expect(await visible(w.phone.db)).toEqual(shows);
     },
