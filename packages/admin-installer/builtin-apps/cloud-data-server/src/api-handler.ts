@@ -1176,10 +1176,11 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
         connectionTimeoutMillis: CONNECT_LIMIT_MS,
       });
       // Without an 'error' listener, an async socket failure (idle timeout,
-      // network blip) emits 'error' on the Client with no handler → Node throws uncaughtException → the Lambda worker dies
-      // mid-invocation and API Gateway returns its default 500. Attach a
-      // no-op-with-log listener so socket errors stay async failures we can
-      // surface in CloudWatch instead of process-killers.
+      // network blip) emits 'error' on the Client with no handler → Node
+      // throws uncaughtException → the Lambda worker dies mid-invocation and
+      // API Gateway returns its default 500. Attach a no-op-with-log listener
+      // so socket errors stay async failures we can surface in CloudWatch
+      // instead of process-killers.
       client.on("error", (err) => {
         console.warn("[cds] pg client async error:", (err as Error).message);
       });
