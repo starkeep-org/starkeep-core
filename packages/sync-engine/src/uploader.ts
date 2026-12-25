@@ -812,14 +812,17 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
       if (before !== undefined && (after === undefined || compareHLC(after, before) < 0)) {
         store.dropSentAbove(author, after ?? null);
         // The re-read starts at the new value. A cursor below it stays: it has
-        // not read that far yet.
+        // not read that far yet. So does a missing cursor while a re-read
+        // waits, because that re-read starts from the beginning.
         const cursor = store.cursors()[author];
-        if (cursor === undefined || after === undefined || compareHLC(cursor, after) > 0) {
-          store.setCursor(author, after ?? null);
-        }
+        const target = store.rescans()[author];
+        const lower =
+          cursor === undefined
+            ? target === undefined
+            : after === undefined || compareHLC(cursor, after) > 0;
+        if (lower) store.setCursor(author, after ?? null);
         // Read again up to where the cloud's walk had been. Past that point
         // the ordinary rule applies.
-        const target = store.rescans()[author];
         if (target === undefined || compareHLC(before, target) > 0) store.setRescan(author, before);
         console.log(
           `[upload] the cloud's bytes watermark for ${author} dropped; reading its files again`,
