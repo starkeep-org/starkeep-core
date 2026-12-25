@@ -76,16 +76,18 @@ Write ==
   /\ top < MaxTime /\ top' = top + 1
   /\ UNCHANGED <<cloud, saves, upl, proc, known, stops, losses>>
 
+\* readAgain in uploader.ts. A cursor of 0 means that discovery never read the
+\* author: it then starts at the cloud's mark, unless a re-read still waits.
+TellUploader ==
+  /\ cursor' = Min2(IF cursor = 0 /\ rescan = None THEN seen ELSE cursor, floor)
+  /\ rescan' = Max2(rescan, prow)
+
 \* sync() with a backlog: the uploader reads again from a floor it was not told
 \* of, then a round that only pulls. Without a backlog a sync sends nothing.
-\* A cursor of 0 means that discovery never read the author. The reading then
-\* starts at the cloud's mark, unless a re-read still waits.
 StartSync ==
   /\ pc = "idle" /\ Owed # {}
   /\ IF ReadAgain /\ ~told /\ floor # None
-     THEN /\ cursor' = Min2(IF cursor = 0 /\ rescan = None THEN seen ELSE cursor, floor)
-          /\ rescan' = Max2(rescan, prow)
-     ELSE UNCHANGED <<cursor, rescan>>
+     THEN TellUploader ELSE UNCHANGED <<cursor, rescan>>
   /\ told' = TRUE /\ push' = FALSE /\ pc' = "send"
   /\ UNCHANGED <<top, cloud, saves, queue, seen, high, more, known, stops, losses>>
 
@@ -174,9 +176,14 @@ Check ==
   /\ told' = FALSE
   /\ pc' = "check"
   /\ UNCHANGED <<top, crow, cfile, prow, pbytes, upl, push, high, more, stops, losses>>
-\* The check has the uploader look at the lowered mark.
+\* The check tells the uploader of the floor, so the next sync need not.
+CheckTell ==
+  /\ pc = "check" /\ told' = TRUE /\ pc' = "checked"
+  /\ IF ReadAgain THEN TellUploader ELSE UNCHANGED <<cursor, rescan>>
+  /\ UNCHANGED <<top, cloud, saves, queue, seen, push, high, more, known, stops, losses>>
+\* Then the uploader looks at the lowered mark.
 CheckLook ==
-  /\ pc = "check"
+  /\ pc = "checked"
   /\ LET mark == Lowered(pbytes)
      IN  /\ IF mark < seen
             THEN cursor' = Min2(cursor, mark) /\ rescan' = Max2(rescan, seen)
@@ -186,7 +193,7 @@ CheckLook ==
   /\ UNCHANGED <<top, cloud, saves, queue, push, high, more, told, known, stops, losses>>
 
 Round == \/ StartSync \/ Exchange \/ SaveBytes \/ SaveRows \/ SaveFloor \/ Look
-         \/ CheckLook
+         \/ CheckTell \/ CheckLook
 Uploader == Discover \/ \E t \in Files : Upload(t)
 Next == Write \/ Round \/ Uploader \/ Stop \/ Lose \/ Check
 

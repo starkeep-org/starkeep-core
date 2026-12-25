@@ -88,7 +88,7 @@ The receiver takes the label's time as its mark for that writer. It then asks on
 `OutboundRepair.tla` models a check that finds a row missing in the cloud, and the repair that sends the row again. It shows two faults and the code's answer to both. `packages/sync-engine/__tests__/outbound-repair-ends.test.ts` replays them.
 
 - **The repair waited for files, so it never ended.** The floor moved only once the cloud's bytes watermark had reached it. The cloud names no such watermark for an author whose rows carry no files, so the device sent the same rows in every round (`models/repair-finding-wait.cfg`). A wait for only the files that the device still owes keeps the loop beside an upload that fails for long (`models/repair-finding-owed.cfg`). The floor now follows the rows alone.
-- **A repaired row could stay without its file.** The uploader read a file again only when it saw the cloud's bytes watermark drop. An older upload that still runs at the check keeps the watermark below the floor, so there is no drop. When that upload lands before the repair, the watermark passes the lost row, and nothing names the row's file again (`models/repair-finding-file.cfg`, depth 34). `sync()` now has the uploader read again from the floor before its first round.
+- **A repaired row could stay without its file.** The uploader read a file again only when it saw the cloud's bytes watermark drop. An older upload that still runs at the check keeps the watermark below the floor, so there is no drop. When that upload lands before the repair, the watermark passes the lost row, and nothing names the row's file again (`models/repair-finding-file.cfg`, depth 35). The check now has the uploader read again from the floor, and so does the first sync of a new process.
 
 ### Does anything heal these?
 
@@ -173,15 +173,15 @@ Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 ar
 | bytes-witness-owed               | every row held, a file owed, after a rows-only round                        | reached          | 2,181           | 15    |
 | bytes-witness-all                | every file held after rounds ending rows-only                               | reached          | 5,721           | 25    |
 | bytes-witness-repaired           | a repair finished with files still owed                                     | reached          | 19,040          | 20    |
-| repair-finding-wait              | `OutboundRepair`: the floor waits for the cloud's bytes watermark           | RepairEnds       | 657             | -     |
-| repair-finding-owed              | the floor waits for files that the device owes                              | RepairEnds       | 6,221           | -     |
-| repair-finding-file              | the uploader reads again only after a drop of the watermark                 | NoFileForgotten  | about 30,000    | 34    |
-| repair-fixed                     | the code today: 1 loss, 1 stop, two rows per request                        | pass             | 249,779         | 63    |
-| repair-fixed-ends                | as above, one row per request, and every repair ends                        | pass             | 76,179          | 61    |
-| repair-fixed-two                 | as repair-fixed, 2 losses, 2 stops                                          | pass             | 2,960,477       | 77    |
-| repair-mutant-early              | the floor ends after the first round that pushes                            | NoRowForgotten   | about 36,000    | 38    |
+| repair-finding-wait              | `OutboundRepair`: the floor waits for the cloud's bytes watermark           | RepairEnds       | 702             | -     |
+| repair-finding-owed              | the floor waits for files that the device owes                              | RepairEnds       | 6,770           | -     |
+| repair-finding-file              | the uploader reads again only after a drop of the watermark                 | NoFileForgotten  | about 33,000    | 35    |
+| repair-fixed                     | the code today: 1 loss, 1 stop, two rows per request                        | pass             | 275,050         | 64    |
+| repair-fixed-ends                | as above, one row per request, and every repair ends                        | pass             | 82,796          | 63    |
+| repair-fixed-two                 | as repair-fixed, 2 losses, 2 stops                                          | pass             | 3,195,636       | 79    |
+| repair-mutant-early              | the floor ends after the first round that pushes                            | NoRowForgotten   | about 42,000    | 39    |
 | repair-witness-second            | two losses, both repaired                                                   | reached          | about 40,000    | 29    |
-| repair-witness-file              | a repair finished with its file still owed                                  | reached          | about 19,000    | 29    |
+| repair-witness-file              | a repair finished with its file still owed                                  | reached          | about 22,000    | 29    |
 
 The mutants show the model catches the rules the code's comments call load-bearing. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
 
