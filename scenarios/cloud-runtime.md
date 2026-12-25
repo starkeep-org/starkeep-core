@@ -760,13 +760,27 @@ Scenario: [CLOUD-RUN-102] An app hears "try again" when no database connection o
 Scenario: [CLOUD-RUN-103] An app hears no "try again" after its request may have stored something
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/database-connection.test.ts › "a failure after the request reached the database > answers 500 when the database stops answering after it received a write (CLOUD-RUN-103)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/database-connection.test.ts › "a failure after the request reached the database > answers 500 when a connection that had opened cannot be replaced (CLOUD-RUN-103)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-delegation.test.ts › "while no further database connection opens > answers 500 once the call recorded the delegation's use (CLOUD-RUN-103)"
   # Note: `docs/authoring-an-app.md` › "Limits on what your Lambda can return" promises that a 503 means the work never started.
   Given an app developer's app is installed in the cloud
   And the database stops answering after it received a write of the app's request
   When the cloud answers the app's request
   Then the app does not receive a 503 answer
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-700] An app's upload that the database refuses in the middle stores nothing
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/refused-sign-in.test.ts › "stores nothing of an upload refused at any statement, answers 500, and stores the next one (CLOUD-RUN-700)"
+  # Coverage: partial. The test stands in for the refusal; no test gets one from a real database on an open connection.
+  # Note: The cloud stores a photo's metadata and labels after the photo, each in a step of its own. A refusal there answers 500 and keeps the photo (STA-364).
+  Given an app developer's app is installed in the cloud
+  And the cloud's database refuses the sign-in once, after it received a part of the app's upload
+  When the app uploads a photo without metadata or labels
+  Then the app receives a 500 answer
+  And the member's library holds nothing of the photo
+  And the app's next upload of the photo succeeds
 ```
 
 ```gherkin

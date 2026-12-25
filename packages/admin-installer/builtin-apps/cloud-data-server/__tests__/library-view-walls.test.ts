@@ -36,8 +36,6 @@ const HASH = "ab".repeat(32);
 const db = vi.hoisted(() => ({
   connections: [] as Array<{ session: string; sent: Array<string | { text: string }> }>,
   answer: (_text: string): Record<string, unknown>[] => [],
-  /** The next statement that matches meets a sign-in that ran out, once. */
-  expiresAt: null as RegExp | null,
 }));
 
 vi.mock("@aws-sdk/dsql-signer", () => ({
@@ -63,10 +61,6 @@ vi.mock("pg", async (importOriginal) => {
       this.log.push(statement);
       await new Promise((resolve) => setImmediate(resolve));
       const text = typeof statement === "string" ? statement : statement.text;
-      if (db.expiresAt?.test(text)) {
-        db.expiresAt = null;
-        throw Object.assign(new Error("access denied"), { code: "28000" });
-      }
       return { rows: db.answer(text) };
     }
     async end() {}
@@ -148,7 +142,6 @@ beforeEach(() => {
   off.closedList = null;
   off.grants = null;
   db.connections.length = 0;
-  db.expiresAt = null;
   db.answer = (text) => {
     if (text.includes('"platform"."library_views"')) {
       return [
@@ -277,21 +270,6 @@ describe("the database connection of a view", () => {
     expect((await call(viewer, "GET", records)).statusCode).toBe(200);
     const connections = sentOnView();
     expect(connections.length).toBeGreaterThanOrEqual(2);
-    connections.forEach(expectReadOnly);
-  });
-
-  it("opens the transaction again on a new connection, after the sign-in ran out", async () => {
-    db.expiresAt = /from "common_data"\."records"/;
-    expect((await call(viewer, "GET", records)).statusCode).toBe(200);
-    expect(db.expiresAt).toBeNull();
-    const connections = sentOnView();
-    const cut = connections.findIndex((sent) => sent.at(-1) === "ROLLBACK");
-    expect(cut).toBeGreaterThanOrEqual(0);
-    const refused = connections.splice(cut, 1)[0]!;
-    expect(refused.at(-3)).toBe("BEGIN READ ONLY");
-    expect(
-      connections.some((sent) => JSON.stringify(sent).includes('common_data\\".\\"records')),
-    ).toBe(true);
     connections.forEach(expectReadOnly);
   });
 
