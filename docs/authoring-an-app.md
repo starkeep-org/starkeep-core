@@ -1572,7 +1572,8 @@ app, and change nothing. The manifest lists what such a view opens:
 ```
 
 - **Records.** A view opens the originals in the categories of `fileAccess`, with their
-  metadata and stand-ins. A child record, such as a crop, stays closed.
+  metadata and stand-ins. A child record opens only with your app's label key
+  `derived`, such as a poster. Every other child, such as a crop, stays closed.
 - **`tables`** names tables of `appSpecificSyncable` and the columns that the
   viewer may read. List the table's key. Leave out each column that the member
   would not expect another person to read. `onlyWhere` limits the rows. With
