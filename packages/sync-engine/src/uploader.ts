@@ -416,8 +416,9 @@ export interface UploaderInternals {
   readonly uploader: Uploader;
   /**
    * Reconcile against the watermark the round just saved. `exchangeStartedAt`
-   * is when the exchange that saved it began, or null when no exchange ran
-   * (a repair floor armed by `verify()`).
+   * is when the exchange that saved it began, or null when no exchange ran:
+   * a sync calls this before its first round, because a repair floor lowers
+   * the watermark.
    */
   afterExchange(exchangeStartedAt: number | null): void;
   /**
@@ -844,7 +845,7 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
   function readAgain(floors: Watermarks, peerRows: Watermarks): void {
     for (const [author, floor] of Object.entries(floors)) {
       const rescan = store.rescans()[author];
-      // A place below the floor stays: discovery has not read that far yet.
+      // A place below the floor stays: discovery may not have read further.
       // Without a cursor, discovery has read only above the cloud's watermark,
       // and the cloud holds the files below it. A re-read without a cursor
       // still starts from the beginning.

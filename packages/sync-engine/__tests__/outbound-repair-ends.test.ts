@@ -323,8 +323,8 @@ describe("a repair towards the cloud ends", () => {
   });
 
   it("on the first sync after an update, for a repair that an older version left behind", async () => {
-    // An older version kept the floor below the first lost row and sent the
-    // first page again in every round.
+    // An older version can leave a stored floor below the first lost row,
+    // however many rounds it ran.
     const w = await world("app");
     await appWithHoles(w, 25);
     await w.syncState.setRepairFloors({ L: { wallTime: 0, counter: 0, nodeId: "L" } });
@@ -332,7 +332,7 @@ describe("a repair towards the cloud ends", () => {
   });
 });
 
-/** Raise it for a longer search. 20,000 take about 40 seconds. */
+/** Raise it, and Vitest's `--testTimeout`, for a longer search. */
 const SEEDS = Number(process.env.REPAIR_SEEDS ?? 200);
 
 /** One repair among random faults. Answers what went wrong, or nothing. */
