@@ -45,6 +45,7 @@ import type {
   UploadTier,
 } from "./upload-queue-store.js";
 import type { Watermarks } from "./types.js";
+import { advanceWatermark } from "./watermarks.js";
 
 // ---------------------------------------------------------------------------
 // Engine defaults. The phone and the desktop use the same values (decision 4).
@@ -845,11 +846,15 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
   function readAgain(floors: Watermarks, peerRows: Watermarks): void {
     for (const [author, floor] of Object.entries(floors)) {
       const rescan = store.rescans()[author];
-      // A place below the floor stays: discovery may not have read further.
-      // Without a cursor, discovery has read only above the cloud's watermark,
-      // and the cloud holds the files below it. A re-read without a cursor
-      // still starts from the beginning.
-      const read = store.cursors()[author] ?? (rescan ? undefined : store.seenCloud()[author]);
+      // A place below the floor stays: discovery may not have read further. The
+      // place is the higher of the cursor and the cloud's watermark, because
+      // discovery passes over the files below that watermark, which the cloud
+      // holds. While a re-read waits, the cursor alone counts, and without one
+      // the re-read starts from the beginning.
+      const place = { ...store.cursors() };
+      const seen = store.seenCloud()[author];
+      if (rescan === undefined && seen !== undefined) advanceWatermark(place, seen);
+      const read = place[author];
       if (read !== undefined) store.setCursor(author, compareHLC(read, floor) > 0 ? floor : read);
       // The cloud holds no row of this author, so its bytes watermark starts
       // from nothing and hides no file.
