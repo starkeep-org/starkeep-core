@@ -248,7 +248,7 @@ it("deletes on a cloud from before the views, and nothing when they cannot be re
 });
 
 it("works in the region of the deployment, which only the user pool's ID names", async () => {
-  Object.assign(cloud, { finished: UPGRADED, running: [], keys: [] });
+  Object.assign(cloud, { finished: UPGRADED, running: [], keys: [`common-data/${USER}/image/a`] });
   expect((await run()).status).toBe(0);
   expect(cloud.regions).toEqual(["us-west-2", "us-west-2", "us-west-2"]);
 });
