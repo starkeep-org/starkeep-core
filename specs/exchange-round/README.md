@@ -176,9 +176,9 @@ Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 ar
 | repair-finding-wait              | `OutboundRepair`: the floor waits for the cloud's bytes watermark           | RepairEnds       | 657             | -     |
 | repair-finding-owed              | the floor waits for files that the device owes                              | RepairEnds       | 6,221           | -     |
 | repair-finding-file              | the uploader reads again only after a drop of the watermark                 | NoFileForgotten  | about 30,000    | 34    |
-| repair-fixed                     | the code today: 1 loss, 1 stop, two rows per request                        | pass             | 250,702         | 63    |
-| repair-fixed-ends                | as above, one row per request, and every repair ends                        | pass             | 76,543          | 61    |
-| repair-fixed-two                 | as repair-fixed, 2 losses, 2 stops                                          | pass             | 2,972,464       | 77    |
+| repair-fixed                     | the code today: 1 loss, 1 stop, two rows per request                        | pass             | 249,779         | 63    |
+| repair-fixed-ends                | as above, one row per request, and every repair ends                        | pass             | 76,179          | 61    |
+| repair-fixed-two                 | as repair-fixed, 2 losses, 2 stops                                          | pass             | 2,960,477       | 77    |
 | repair-mutant-early              | the floor ends after the first round that pushes                            | NoRowForgotten   | about 36,000    | 38    |
 | repair-witness-second            | two losses, both repaired                                                   | reached          | about 40,000    | 29    |
 | repair-witness-file              | a repair finished with its file still owed                                  | reached          | about 19,000    | 29    |
