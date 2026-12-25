@@ -809,12 +809,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     );
   }
 
+  type RoundOptions = ExchangeOptions & Pick<SyncOptions, "signal">;
+
   /**
    * One round. `withRepairs` false leaves the repairs towards the peer out of
-   * it: their rows stay here, and their floors keep their place.
+   * it: their rows stay here, and their floors keep their place. A `signal`
+   * that aborted keeps a failed round from running again.
    */
   async function exchangeRound(
-    options: ExchangeOptions | undefined,
+    options: RoundOptions | undefined,
     withRepairs: boolean,
   ): Promise<ExchangeResult> {
     if (withRepairs) await offerRepairFiles();
@@ -1123,7 +1126,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // again without the repair. When that round fails too, as in an outage
       // or with a new row at fault, it throws, and every repair stays.
       const inPush = Object.keys(repairs).filter((author) => shippedHighWater[author]);
-      if (inPush.length === 0) throw err;
+      if (inPush.length === 0 || options?.signal?.aborted) throw err;
       if (inPush.length === 1) setAside.set(inPush[0]!, (err as Error).message);
       else repairOneByOne = true;
       const result = await exchangeRound(options, false);
@@ -1675,7 +1678,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     };
   }
 
-  const exchange = (options?: ExchangeOptions): Promise<ExchangeResult> =>
+  const exchange = (options?: RoundOptions): Promise<ExchangeResult> =>
     exchangeRound(options, true);
 
   return {
@@ -1868,7 +1871,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
       for (let round = pullFirst ? 1 : 0; round < maxRounds; round += 1) {
         if (options?.signal?.aborted) return totals;
-        const result = await exchange({ downloadFiles });
+        const result = await exchange({ downloadFiles, signal: options?.signal });
         totals.rounds += 1;
         totals.applied += result.applied;
         totals.shipped += result.shipped;
