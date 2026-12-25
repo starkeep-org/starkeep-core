@@ -315,9 +315,9 @@ describe("exchange round: findings from the TLA+ model", () => {
 
   // models/finding-lww-race.cfg
   //
-  // The responder's LWW check is a `get` followed by a `put`, and `put` is an
-  // unconditional upsert in its own transaction. A round that read the row
-  // before another round wrote a newer version then overwrites that version.
+  // The responder reads a row and writes it in separate transactions. A round
+  // that read the row before another round wrote a newer version must not
+  // overwrite that version.
   it("a concurrent older write does not overwrite a newer one on the cloud", async () => {
     const { A, B, C } = await sides("A", "B", "C");
     const id = await seedRecord(A);
@@ -381,9 +381,9 @@ describe("exchange round: findings from the TLA+ model", () => {
     return result.rows.map((r) => String(r["record_id"]));
   }
 
-  // Fix A, the responder's re-read. A tombstone that the guard keeps out must
-  // not cascade to the metadata: the cascade follows the row the cloud holds
-  // after the write, not the snapshot that lost.
+  // The responder merges again when its write is refused. A tombstone that then
+  // loses must not cascade to the metadata: the cascade follows the row the
+  // cloud holds after the write, not the snapshot that lost.
   it("a tombstone kept out by a newer live row leaves the cloud's metadata live", async () => {
     const { A, B, C } = await sides("A", "B", "C");
     const id = await seedRecord(A);
@@ -426,10 +426,10 @@ describe("exchange round: findings from the TLA+ model", () => {
     expect(await liveMetadataIds(C)).toEqual([id]);
   });
 
-  // Fix A on the requester. A local edit can land between the inbound loop's
-  // get and its write; the device keeps its edit, does not cascade the losing
-  // tombstone to its metadata, does not count the row as applied, and the edit
-  // still reaches the cloud.
+  // A local restore can land between the requester's inbound get and its
+  // write; the device keeps the restore, does not cascade the losing
+  // tombstone to its metadata, does not count the row as applied, and the
+  // restore still reaches the cloud.
   it("a local restore landing mid-apply survives an older inbound tombstone", async () => {
     const { A, L, C } = await sides("A", "L", "C");
     const id = await seedRecord(A);

@@ -530,9 +530,7 @@ describe("record registration", () => {
   });
 
   it("writes labels supplied on create, without a second request", async () => {
-    // Successor to the old `label` column round-trip. The record and its
-    // labels share a request but not a transaction — see §4a of the plan for
-    // why a transaction would buy nothing durable here.
+    // The record and its labels share a request but not a transaction.
     const db = fakeDsqlWithGrants(grants)
       .on(RECORDS_INSERT, writtenRecord)
       .on(/from "platform"\."app_label_keys"/, [

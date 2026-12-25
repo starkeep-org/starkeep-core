@@ -2198,17 +2198,16 @@ async function main() {
         // derived one instead of leaning on the index alone.
         //
         // One rule, not two. A second check on `(parent_id, content_hash)`
-        // stood here, collapsing two names for one derived file under one
-        // parent, and it is gone rather than kept: it asserted "one object key,
-        // at most one live record", which this system does not have and cannot
-        // be given here. Object keys are `common-data/<category>/<shard>/<hash>` —
-        // no parent, no filename — so two copies of one file under two names
-        // already share an object, which is what allowing file copies *means*.
-        // A rule enforcing that invariant among children only preserves a
-        // fragment of a guarantee nothing can rely on, and pays for the
-        // fragment with the same wrong answer this check was just fixed to stop
-        // giving: a caller registering `md_x.jpg` handed back `sm_x.jpg` and
-        // told it was a duplicate.
+        // would collapse two names for one derived file under one parent. It
+        // would assert "one object key, at most one live record", which this
+        // system does not have and cannot be given here. Object keys are
+        // `common-data/<category>/<shard>/<hash>` — no parent, no filename — so
+        // two copies of one file under two names already share an object, which
+        // is what allowing file copies *means*.
+        // A rule enforcing that invariant among children only would preserve a
+        // fragment of a guarantee nothing can rely on, and pay for the
+        // fragment with a wrong answer: a caller registering `md_x.jpg` handed
+        // back `sm_x.jpg` and told it was a duplicate.
         if (contentHash && /^[a-f0-9]{64}$/.test(contentHash)) {
           const dup = await databaseAdapter.query({
             filters: [

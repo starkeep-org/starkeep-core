@@ -85,11 +85,10 @@ export async function applyRecordDelete(
     clock.receive(record.updatedAt);
     const hlc = clock.now();
     await db.delete(record.id as StarkeepId, hlc);
-    // Tombstoned, not destroyed. The metadata row used to be the one thing a
-    // delete hard-deleted, which made restore permanently incomplete: dimensions
-    // and a ThumbHash are reported by an app over the bytes, and the platform
-    // cannot re-derive either. The reaper performs the hard delete at the end of
-    // the retention window, with everything else.
+    // Tombstoned, not destroyed, so that a restore is complete: dimensions and a
+    // ThumbHash are reported by an app over the bytes, and the platform cannot
+    // re-derive either. The reaper performs the hard delete at the end of the
+    // retention window, with everything else.
     await deleteRecordMetadata(db, record, hlc);
     await db.tombstoneLabelsForRecord(record.id as StarkeepId, hlc);
     deleted.push({ ...record, updatedAt: hlc, deletedAt: hlc, version: record.version + 1 });

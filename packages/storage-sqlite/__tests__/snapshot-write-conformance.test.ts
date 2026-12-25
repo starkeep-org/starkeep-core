@@ -2,12 +2,13 @@
  * The sync apply path's writes, `putSnapshot` and `putLabel`, run against
  * every adapter that can be run offline.
  *
- * Both decide last-writer-wins inside the write: an existing row is replaced
- * only by a strictly later `updatedAt`. The apply paths compare in JavaScript
- * first, but that read and the write are separate transactions, and an
- * unconditional upsert let a concurrent older write overwrite a newer one
- * (`specs/exchange-round`, finding 3). These tests pin the guard on both the
- * mock and SQLite, because the sync engine's tests run against the mock.
+ * Both decide inside the write which row they replace. `putSnapshot` replaces
+ * only the row that its caller read, and `putLabel` only a row with an earlier
+ * `updatedAt`. The apply paths compare in JavaScript first, but that read and
+ * the write are separate transactions, and an unconditional upsert would write
+ * over a row that landed in between (`specs/exchange-round`, finding 3). These
+ * tests pin the guard on both the mock and SQLite, because the sync engine's
+ * tests run against the mock.
  *
  * DSQL cannot join in offline. Its statement carries the same guard, pinned in
  * `storage-aurora-dsql/__tests__`.
