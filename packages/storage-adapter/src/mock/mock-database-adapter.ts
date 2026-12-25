@@ -579,11 +579,9 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
    * matching the `ON CONFLICT DO UPDATE SET <supplied columns>` both SQL
    * adapters compile.
    *
-   * This used to replace the whole row, which made the mock the only backend
-   * where writing one column erased the rest. The metadata a sync round carries
-   * is deliberately partial (null columns are stripped before sending), so a
-   * mock that replaced would have reported the merge working while the real
-   * backends did something else.
+   * The metadata a sync round carries is deliberately partial (null columns are
+   * stripped before sending), so a mock that replaced the whole row would erase
+   * columns that the real backends keep.
    */
   async putMetadata(recordType: string, row: MetadataRow): Promise<void> {
     this.putMetadataNow(recordType, row);
