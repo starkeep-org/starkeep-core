@@ -557,6 +557,14 @@ describe("a change with more rows than one transaction takes", () => {
       }
     });
 
+    // The first try stores two parts, and the second try finds their labels stored.
+    it("announces every stored label when the refused one is in the last part", async () => {
+      const w = await manyLabels(LABELS, (i) => (i === LABELS - 1 ? "v\u0000" : `v${i}`));
+      w.laptop.cloud.applied = 0;
+      await expect(w.laptop.engine.exchange()).rejects.toThrow(/invalid byte sequence/);
+      expect(w.laptop.cloud.applied).toBe(LABELS - 1);
+    }, 60_000);
+
     it("holds back every part until the last one, and a repeat ends with the same rows", async () => {
       // The refused label is in the last part, so the first try stores two.
       const valueOf = (i: number) => (i === LABELS - 1 ? "v\u0000" : `v${i}`);

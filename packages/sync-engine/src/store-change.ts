@@ -6,7 +6,7 @@
  * ask for the rest (`specs/exchange-round`, finding 2).
  */
 import type { HLCTimestamp, RecordLabel } from "@starkeep/protocol-primitives";
-import type { BatchOperation, DatabaseAdapter } from "@starkeep/storage-adapter";
+import type { BatchOperation, BatchOptions, DatabaseAdapter } from "@starkeep/storage-adapter";
 
 /**
  * The most rows of a change that one transaction stores. Aurora DSQL changes at
@@ -42,22 +42,35 @@ export interface StoredChange {
  * record that the database refuses still fails the change.
  */
 export async function storeChange(db: DatabaseAdapter, change: ChangeRows): Promise<StoredChange> {
-  try {
-    return await storeParts(db, change);
-  } catch (error) {
-    if (!refusesValue(error)) throw error;
-    const rest = withoutRefused(change);
-    if (rest === null) throw error;
-    return { ...(await storeChange(db, rest)), refusal: error };
+  // Kept across the tries: the next one finds the labels of a stored part there
+  // already, and reports them no more.
+  const won: RecordLabel[] = [];
+  let refusal: unknown;
+  for (let rest = change; ; ) {
+    try {
+      return { stored: await storeParts(db, rest, won), labels: won, refusal };
+    } catch (error) {
+      const less = refusesValue(error) ? withoutRefused(rest) : null;
+      if (less === null) throw error;
+      refusal ??= error;
+      rest = less;
+    }
   }
 }
 
+/** Whether every part was stored. The labels that won go into `won`. */
 async function storeParts(
   db: DatabaseAdapter,
   { operations, labels, times }: ChangeRows,
-): Promise<StoredChange> {
+  won: RecordLabel[],
+): Promise<boolean> {
+  const store = async (part: BatchOperation[], options?: BatchOptions) => {
+    const result = await db.batch(part, options);
+    won.push(...result.labels);
+    return result.stored;
+  };
   if (operations.length + labels.length <= MAX_CHANGE_ROWS) {
-    return db.batch([...operations, { type: "putLabels", labels }]);
+    return store([...operations, { type: "putLabels", labels }]);
   }
   const parts: BatchOperation[][] = [];
   for (let i = 0; i < operations.length; i += MAX_CHANGE_ROWS) {
@@ -66,14 +79,11 @@ async function storeParts(
   for (let i = 0; i < labels.length; i += MAX_CHANGE_ROWS) {
     parts.push([{ type: "putLabels", labels: labels.slice(i, i + MAX_CHANGE_ROWS) }]);
   }
-  const won: RecordLabel[] = [];
   for (const [i, part] of parts.entries()) {
     const last = i === parts.length - 1;
-    const result = await db.batch(part, { raise: last ? times : false });
-    if (!result.stored) return { stored: false, labels: won };
-    won.push(...result.labels);
+    if (!(await store(part, { raise: last ? times : false }))) return false;
   }
-  return { stored: true, labels: won };
+  return true;
 }
 
 /**
