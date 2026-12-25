@@ -67,8 +67,7 @@ export interface AppSyncableTableInfo {
    *
    * A registry row written before this field existed carries none, and the
    * namespace stores refuse to load one rather than degrading to a second,
-   * weaker grammar for it. Reinstalling the app rewrites the row, which is the
-   * whole migration; the repo keeps no migration ledger by design.
+   * weaker grammar for it. Reinstalling the app rewrites the row.
    */
   readonly columns: readonly AppSyncableColumnInfo[];
   /**

@@ -181,7 +181,7 @@ export function namespaceOf(id: string): string | null {
 
 /**
  * Check a migration's shape and return it. A breaking migration must state
- * what it does with changes not yet synced (R58, promise 3).
+ * what it does with changes not yet synced.
  */
 export function defineMigration(migration: Migration): Migration {
   if (!MIGRATION_ID.test(migration.id)) {

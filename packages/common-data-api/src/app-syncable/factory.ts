@@ -234,15 +234,11 @@ export function createAppSpecificFactory(
      * **Returning the checked value rather than only its verdict** is what makes
      * `boolean` writable. `checkValue` accepts `true`, `false`, `0` and `1` and
      * normalizes all four to a JavaScript boolean, which is the one form both
-     * appliers know how to bind — the same normalization the read path has
-     * always applied to a predicate value. An earlier version called
-     * `checkValue` for its error message and passed the caller's row through
-     * untouched, so a `true` reached SQLite's driver, which binds no boolean.
+     * appliers know how to bind — the same normalization the read path applies
+     * to a predicate value.
      *
      * Only declared columns are checked. An undeclared key is left to the
-     * applier, which fails on it as it always has — narrowing that is a
-     * separate decision with its own migration. The one exception is the
-     * platform's {@link FIELD_HLCS_COLUMN}: the table has it, so the applier
+     * applier, which fails on it. The one exception is the platform's {@link FIELD_HLCS_COLUMN}: the table has it, so the applier
      * would store the app's value. SQLite takes the name in any case.
      */
     function validateRow(table: string, row: Record<string, unknown>): Record<string, unknown> {

@@ -1,5 +1,5 @@
 /**
- * The cloud database's migration runner (STA-295, plan D4, D7).
+ * The cloud database's migration runner (STA-295).
  *
  * Runs over the installer's `admin` connection inside the cloud data server
  * install. Aurora DSQL allows one DDL statement per transaction and 3,000
@@ -78,7 +78,7 @@ export interface CloudMigrateOptions {
    * without refusing. `starkeep update --platform` passes it for a cloud
    * from before the ledger, whose code never reads the maintenance flag: the
    * install then deploys code that holds the cloud, and a second install
-   * runs the breaking migration (R59, CLOUD-SETUP-228).
+   * runs the breaking migration (CLOUD-SETUP-228).
    */
   stopBeforeBreaking?: boolean;
   /** The run comes before the deploy, and leaves the `afterDeploy` migrations to the one after it. */

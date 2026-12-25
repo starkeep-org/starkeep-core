@@ -1,7 +1,7 @@
 /**
  * The cloud database's migrations as IDs and kinds, with no dependencies, so
  * the cloud data server's bundle and admin-web can judge the ledger without
- * loading the runner (STA-295, plan D1, D10). A test holds this list to
+ * loading the runner (STA-295). A test holds this list to
  * `CLOUD_MIGRATIONS`, and the `--to` guard reads the IDs at another commit
  * from the file names in this folder.
  */
