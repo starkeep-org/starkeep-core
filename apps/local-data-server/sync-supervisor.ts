@@ -649,6 +649,11 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     entry.tickTimer = setTimeout(() => runExchangeOnce(entry), entry.backoffMs);
   }
 
+  /** Starts the timer of each channel that has none, such as after the version gate closed. */
+  function scheduleMissingTicks(): void {
+    for (const entry of engines.values()) if (!entry.tickTimer) scheduleTick(entry);
+  }
+
   /**
    * The abort signal one engine's drains read.
    *
@@ -1121,8 +1126,10 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       let complete = true;
       // "Sync now" asks the cloud's version at once rather than waiting out
       // the gate's poll.
-      if (!(await gateOpen(() => versionGate.refresh())))
+      if (!(await gateOpen(() => versionGate.refresh()))) {
+        scheduleMissingTicks();
         return { applied, shipped, complete: false };
+      }
       for (const entry of engines.values()) {
         try {
           // Bounded, and cancellable by /sync/pause. A round is deliberately
@@ -1182,6 +1189,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           complete = false;
           if (err instanceof SyncVersionMismatchError) {
             versionGate.block(err);
+            scheduleMissingTicks();
             break;
           }
           entry.lastError = (err as Error).message;

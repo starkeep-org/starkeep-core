@@ -448,6 +448,21 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     }
   }, 30_000);
 
+  it('resumes on its timer once the cloud updates, after "Sync now" found it older (SYNC-076)', async () => {
+    cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION - 1;
+    try {
+      expect(await syncNow(only.app)).toBe(false);
+      expect((await syncStatus(only.app)).updateRequired).toBe("cloud");
+    } finally {
+      cloud.platform.syncProtocolVersion = SYNC_PROTOCOL_VERSION;
+    }
+    // The closed gate asks the cloud's health once a minute.
+    await eventually(async () => expect((await syncStatus(only.app)).updateRequired).toBeNull(), {
+      timeoutMs: 75_000,
+      intervalMs: 500,
+    });
+  }, 90_000);
+
   it("holds the drains of a burst of bytes notices, and fetches once the burst's gap ends (SYNC-423)", async () => {
     await sleep(8_000);
     cloud.clearExchangeLog();
