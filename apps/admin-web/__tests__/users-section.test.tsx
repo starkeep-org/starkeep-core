@@ -4,7 +4,7 @@
  * The dashboard's Users section.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("@/lib/operator-session", () => ({
@@ -29,12 +29,15 @@ let users: Array<Record<string, unknown>>;
 const answered = () => users.map((u) => (u.apps === "all" && !u.data ? { ...u, apps: [] } : u));
 /** The apps the cloud has installed, or null while its database does not answer. */
 let cloudApps: Array<{ id: string; name: string; usesCommonData: boolean }> | null;
+/** The views between members. */
+let views: Array<Record<string, unknown>>;
 /** What the route of this path answers instead of doing its work. */
 let refusal: { url: string; status: number; error: string } | null;
 
 beforeEach(() => {
   calls = [];
   refusal = null;
+  views = [];
   cloudApps = [
     { id: "photos", name: "Photos", usesCommonData: true },
     { id: "planner", name: "Planner", usesCommonData: false },
@@ -68,6 +71,8 @@ beforeEach(() => {
       calls.push({ url, body });
       if (refusal?.url === url)
         return Response.json({ error: refusal.error }, { status: refusal.status });
+      if (url === "/api/users/views/end") views = views.filter((v) => v.id !== body.id);
+      if (url.startsWith("/api/users/views/")) return Response.json({ views });
       if (url === "/api/users") {
         users = [
           ...users,
@@ -462,5 +467,56 @@ describe("an account's apps", () => {
     await user.click(screen.getByRole("button", { name: "Add user" }));
     expect(await screen.findByText(/Created kim@example.com/)).toBeTruthy();
     expect(calls.find((c) => c.url === "/api/users")!.body.apps).toEqual(["photos"]);
+  });
+});
+
+describe("the views between members", () => {
+  const VIEW = {
+    id: "v1",
+    ownerEmail: "ada@example.com",
+    viewerEmail: "bob@example.com",
+    app: { id: "photos", name: "Photos" },
+  };
+  const listed = () => screen.queryByRole("list", { name: "Views between members" });
+
+  it("[ACCESS-598] show both people and the app, and go when the operator ends one", async () => {
+    views = [VIEW, { ...VIEW, id: "v2", viewerEmail: "cyd@example.com" }];
+    const user = await open();
+    const rows = async () =>
+      within(await screen.findByRole("list", { name: "Views between members" }))
+        .getAllByRole("listitem")
+        .map((row) => row.textContent);
+    expect(await rows()).toEqual([
+      "bob@example.com views the library of ada@example.comPhotosEnd",
+      "cyd@example.com views the library of ada@example.comPhotosEnd",
+    ]);
+    await user.click(screen.getByRole("button", { name: /^End: bob@example.com/ }));
+    await waitFor(async () => expect(await rows()).toHaveLength(1));
+    expect(calls.at(-1)).toEqual({ url: "/api/users/views/end", body: { id: "v1" } });
+    await user.click(screen.getByRole("button", { name: /^End: cyd@example.com/ }));
+    await waitFor(() => expect(listed()).toBeNull());
+  });
+
+  it("[ACCESS-599] offer no way to start one", async () => {
+    await open();
+    await screen.findByRole("list", { name: "Users" });
+    await waitFor(() => expect(calls.at(-1)!.url).toBe("/api/users/views/list"));
+    expect(listed()).toBeNull();
+    expect(screen.queryByText(/views/i)).toBeNull();
+  });
+
+  it("stay listed when the end fails, and a failed read says so", async () => {
+    views = [VIEW];
+    const user = await open();
+    const end = await screen.findByRole("button", { name: /^End: / });
+    refusal = { url: "/api/users/views/end", status: 500, error: "no answer" };
+    await user.click(end);
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not end the view.");
+    expect(listed()).toBeTruthy();
+    cleanup();
+    refusal = { url: "/api/users/views/list", status: 500, error: "no answer" };
+    await open();
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not load views.");
+    expect(await screen.findByRole("list", { name: "Users" })).toBeTruthy();
   });
 });

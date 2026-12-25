@@ -17,6 +17,8 @@ const cloud = vi.hoisted(() => ({
   groups: [] as string[],
   /** The installed apps on the member's list, or why the read fails. */
   listed: [] as string[] | Error,
+  /** How many views and links name the member, or why the read fails. */
+  views: 0 as number | Error,
   statements: [] as string[],
   deleted: [] as string[],
 }));
@@ -66,6 +68,12 @@ vi.mock("pg", () => ({
           expect(values).toEqual([USER]);
           return { rows: cloud.listed.map((app_id) => ({ app_id })) };
         }
+        if (/library_views/.test(text)) {
+          if (cloud.views instanceof Error) throw cloud.views;
+          expect(text).toMatch(/ WHERE owner_user_id = \$1 OR viewer_user_id = \$1$/);
+          expect(values).toEqual([USER]);
+          return { rows: [{ n: cloud.views }], rowCount: cloud.views };
+        }
         if (/information_schema\.tables/.test(text)) return { rows: [{ n: 1 }] };
         if (/schema_migrations/.test(text)) {
           const row = (id: string, finished_at: string | null) => ({ id, finished_at });
@@ -96,6 +104,7 @@ beforeEach(() => {
   cloud.deleted = [];
   cloud.groups = [];
   cloud.listed = [];
+  cloud.views = 0;
   cloud.statements = [];
 });
 
@@ -187,6 +196,41 @@ it("deletes on a cloud from before the lists of apps", async () => {
 it("deletes nothing when the list of apps cannot be read", async () => {
   Object.assign(cloud, { finished: UPGRADED, running: [], listed: new Error("connection lost") });
   cloud.keys = [`common-data/${USER}/image/a`];
+  expect((await run()).status).toBe(1);
+  expect(cloud.deleted).toEqual([]);
+});
+
+const viewsDeleted = () =>
+  cloud.statements.filter((s) => s.startsWith("DELETE FROM platform.library_views"));
+
+it("ends the views that the member gave and holds, before the rows go (ACCESS-602)", async () => {
+  Object.assign(cloud, { finished: UPGRADED, running: [], views: 3 });
+  cloud.keys = [`common-data/${USER}/image/a`];
+  const { out, status } = await run();
+  expect(status).toBe(0);
+  expect(out).toContain("deleted 3 rows from platform.library_views");
+  expect(viewsDeleted()).toHaveLength(1);
+  expect(cloud.statements.find((s) => s.startsWith("DELETE"))).toBe(viewsDeleted()[0]);
+});
+
+it("ends no view while the member is not shut out, and for one app's files alone", async () => {
+  Object.assign(cloud, { finished: UPGRADED, running: [], views: 3, listed: ["photos"] });
+  cloud.keys = [`apps/photos/${USER}/a`];
+  expect((await run()).status).toBe(1);
+  cloud.listed = [];
+  vi.resetModules();
+  expect((await run("--apps-only", "photos")).status).toBe(0);
+  expect(viewsDeleted()).toEqual([]);
+});
+
+it("deletes on a cloud from before the views, and nothing when they cannot be read", async () => {
+  const missing = Object.assign(new Error("no such table"), { code: "42P01" });
+  Object.assign(cloud, { finished: UPGRADED, running: [], views: missing });
+  cloud.keys = [`common-data/${USER}/image/a`];
+  expect((await run()).status).toBe(0);
+  expect(cloud.deleted).toEqual(cloud.keys);
+  Object.assign(cloud, { views: new Error("connection lost"), deleted: [] });
+  vi.resetModules();
   expect((await run()).status).toBe(1);
   expect(cloud.deleted).toEqual([]);
 });

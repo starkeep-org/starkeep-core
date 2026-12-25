@@ -768,6 +768,20 @@ describe("uninstall DDL", () => {
     }
   });
 
+  it("ends every view in the app, on a cloud that has the table of views (ACCESS-608)", async () => {
+    const ends = () =>
+      state.queries.filter((q) => q.text.startsWith('delete from "platform"."library_views"'));
+    await uninstallPhotos();
+    expect(ends()).toEqual([]);
+    state.answers = [
+      { match: 'from "information_schema"."tables"', rows: [{ table_name: "library_views" }] },
+    ];
+    await uninstallPhotos();
+    expect(ends()).toEqual([
+      { text: 'delete from "platform"."library_views" where "app_id" = $1', params: ["photos"] },
+    ]);
+  });
+
   it("revokes the app's grants and login, and keeps its tables and PG role", async () => {
     state.pgRoleExists = true;
     state.iamMappingExists = true;

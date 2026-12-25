@@ -39,6 +39,7 @@ import {
   type CloudAppName,
 } from "./AccountApps";
 import { AdminSignInButton } from "./AdminSignInButton";
+import { LibraryViews } from "./LibraryViews";
 
 interface UserView {
   readonly username: string;
@@ -409,6 +410,8 @@ export function UsersSection() {
             ))}
           </ul>
         )}
+
+        {list.kind === "ready" && <LibraryViews />}
 
         {editing?.apps && cloudApps && (
           <EditAppsDialog
