@@ -178,6 +178,8 @@ export interface DatabaseAdapter {
    * A `putSnapshot` whose guard finds another row undoes the whole batch, and
    * the result says `stored: false`. The caller then reads again, merges again
    * and sends a new batch. An error undoes the whole batch too, and rejects.
+   * When the connection ends during the commit, the batch rejects and is stored
+   * whole or not at all, so the caller reads again before it repeats.
    *
    * A list and not a callback: all writers of a computer share one SQLite
    * connection, so a transaction that waits for its caller would take in the
