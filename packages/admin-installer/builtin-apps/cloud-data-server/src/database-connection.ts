@@ -118,9 +118,6 @@ export function noteStatement(text: string): void {
  *    calls. Aurora DSQL refuses the same setting for a whole connection.
  * 3. The extended protocol takes one statement per message, so no text can end
  *    the transaction and write after it.
- *
- * `client` is the raw connection, and never one that connects again by itself:
- * the SELECT would then run on the new connection, outside of the transaction.
  */
 export async function queryReadOnly(
   client: Pick<pg.ClientBase, "query">,
