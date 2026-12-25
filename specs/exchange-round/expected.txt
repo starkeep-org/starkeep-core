@@ -108,3 +108,7 @@ cloudrows-mutant-raise        Settles                     quick
 cloudrows-witness-cloud       WitnessMergedByCloud        quick
 cloudrows-witness-device      WitnessMergedByDevice       quick
 cloudrows-witness-rest        WitnessRest                 quick
+cloudrows-parts               pass                        quick
+cloudrows-parts-refused       pass                        quick
+cloudrows-finding-few         EqualAtRest                 quick
+cloudrows-finding-many        EqualAtRest                 quick

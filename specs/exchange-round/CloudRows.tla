@@ -9,6 +9,7 @@
 (*                     one slot (SameSlot).                                *)
 (* Containers of the cloud are writers with clocks of their own. Rows that *)
 (* one change writes share one time; ApplyUnit says how they commit.       *)
+(* The cloud keeps one mark for each writer and table, as Aurora DSQL does. *)
 (* ExchangeRound.tla covers the scans, the cut and the budgets. Here the   *)
 (* scans of a side are one step, and a round ships all that a side owes.   *)
 (***************************************************************************)
@@ -27,7 +28,12 @@ CONSTANTS
   Protected,     \* rows whose deletion the cloud refuses
   SameSlot,      \* the rows of SlotRows are stand-ins for one slot
   Seeded,        \* rows that every node holds at the start
-  ApplyUnit,     \* "change" (one transaction per time) or "row" (before fix C)
+  ApplyUnit,     \* "change" (one transaction per time), "row" (before fix C), or
+                 \* "parts" (a transaction holds one row, and the last one raises the marks)
+  RaiseRule,     \* the marks that a change raises when it fits one transaction:
+                 \* "change": its own time in each of its tables
+                 \* "written": only the times of the rows that this transaction writes
+                 \* "held": also the time of a record that needs no write
   \* Mutants
   MutKeepTime,   \* a merged row keeps the higher of the two times
   MutNoRaise     \* the cloud's own version raises no mark
@@ -41,8 +47,9 @@ SlotRows == Rows \ LabelRows
 ASSUME Kind = "records" => NumCols = 2   \* 1: live since, 2: deleted at
 None == [at |-> 0, x |-> [c \in Cols |-> 0]]
 
-VARIABLES author, clk, hist, nw, dev, cl, cov, own, peer, pc, srv, queue, known, resp, crashes, spent
-vars == <<author, clk, hist, nw, dev, cl, cov, own, peer, pc, srv, queue, known, resp, crashes, spent>>
+VARIABLES author, clk, hist, nw, dev, cl, cov, own, peer, pc, srv, queue, known, resp, crashes, spent,
+  split          \* the tables of the change that a request is storing in parts, or none
+vars == <<author, clk, hist, nw, dev, cl, cov, own, peer, pc, srv, queue, known, resp, crashes, spent, split>>
 
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -57,11 +64,13 @@ NewTime(au, floor) ==
 
 Live(v) == v.at > 0 /\ v.x[1] > v.x[2]
 IsRecord(r) == Kind = "records" /\ r \notin LabelRows
+Tables == {"records", "labels"}
+TableOf(r) == IF r \in LabelRows THEN "labels" ELSE "records"
 
 (***************************************************************************)
 (* A store: the rows, the times in use, the clock, the marks to raise.     *)
 (***************************************************************************)
-Put(s, r, v) == [s EXCEPT !.rows[r] = v, !.raise = @ \cup {v.at}]
+Put(s, r, v) == [s EXCEPT !.rows[r] = v, !.raise = @ \cup {<<TableOf(r), v.at>>}]
 Receive1(s, t) == [s EXCEPT !.clk = Top(@, t)]
 \* Take a new time as writer n, and hand it to F; without one, note it.
 Stamp(s, n, F(_, _)) ==
@@ -142,6 +151,8 @@ Sorted(S) == IF S = {} THEN << >>
 Owed(rows, marks) ==
   {[r |-> r, v |-> rows[r]] : r \in {q \in Rows : rows[q].at > 0 /\ rows[q].at > marks[author[rows[q].at]]}}
 Raised(marks, au, ts) == [a \in Nodes |-> Max({marks[a]} \cup {t \in ts : au[t] = a})]
+\* What the cloud reports: the higher mark of the two tables.
+Cover == [a \in Nodes |-> Max({cov[b][a] : b \in Tables})]
 
 (***************************************************************************)
 (* Actions                                                                 *)
@@ -155,7 +166,8 @@ Init ==
   /\ hist = {} /\ nw = 0 /\ crashes = 0 /\ spent = FALSE
   /\ dev = [d \in Devs |-> [r \in Rows |-> SeedRow(r)]]
   /\ cl = [r \in Rows |-> SeedRow(r)]
-  /\ cov = SeedMarks
+  /\ cov = [b \in Tables |-> IF \E r \in Seeded : TableOf(r) = b THEN SeedMarks ELSE [a \in Nodes |-> 0]]
+  /\ split = [d \in Devs |-> {}]
   /\ own = [d \in Devs |-> SeedMarks] /\ peer = [d \in Devs |-> SeedMarks]
   /\ pc = [d \in Devs |-> "idle"] /\ srv = [d \in Devs |-> 0]
   /\ queue = [d \in Devs |-> << >>] /\ known = [d \in Devs |-> NoRead]
@@ -178,42 +190,64 @@ Write(d, S, t) ==
        /\ dev' = [dev EXCEPT ![d] = [r \in Rows |-> IF r \in S THEN f[r] ELSE @[r]]]
        /\ hist' = hist \cup {[r |-> r, v |-> f[r]] : r \in S}
   /\ author' = [author EXCEPT ![t] = d] /\ clk' = [clk EXCEPT ![d] = t] /\ nw' = nw + 1
-  /\ UNCHANGED <<cl, cov, own, peer, pc, srv, queue, known, resp, crashes, spent>>
+  /\ UNCHANGED <<cl, cov, own, peer, pc, srv, queue, known, resp, crashes, spent, split>>
 
 Start(d, c, push) ==
   /\ pc[d] = "idle" /\ ~spent
   /\ \A e \in Devs : srv[e] # c           \* a container serves one request at a time
-  /\ (Owed(dev[d], peer[d]) # {} \/ Owed(cl, own[d]) # {} \/ peer[d] # cov)
+  /\ (Owed(dev[d], peer[d]) # {} \/ Owed(cl, own[d]) # {} \/ peer[d] # Cover)
   /\ pc' = [pc EXCEPT ![d] = "applying"] /\ srv' = [srv EXCEPT ![d] = c]
   /\ LET q == IF push THEN Sorted(Owed(dev[d], peer[d])) ELSE << >>
      IN  /\ queue' = [queue EXCEPT ![d] = q]
          /\ known' = [known EXCEPT ![d] = IF q = << >> THEN NoRead ELSE cl]
-  /\ UNCHANGED <<author, clk, hist, nw, dev, cl, cov, own, peer, resp, crashes, spent>>
+  /\ UNCHANGED <<author, clk, hist, nw, dev, cl, cov, own, peer, resp, crashes, spent, split>>
 
 RECURSIVE RunLen(_, _)
 RunLen(q, t) == IF q = << >> \/ Head(q).v.at # t THEN 0 ELSE 1 + RunLen(Tail(q), t)
+\* Whether an item still has to be written. A label is written in every try.
+Needs(it) == ~IsRecord(it.r) \/ cl[it.r].at = 0 \/ MergeRecord(cl[it.r], it.v).write
 Apply(d) ==
   /\ pc[d] = "applying" /\ queue[d] # << >> /\ ~spent
-  /\ LET len == IF ApplyUnit = "change" THEN RunLen(queue[d], Head(queue[d]).v.at) ELSE 1
+  /\ LET t == Head(queue[d]).v.at
+         len == IF ApplyUnit = "row" THEN 1 ELSE RunLen(queue[d], t)
+         run == SubSeq(queue[d], 1, len)
+         later == SubSeq(queue[d], len + 1, Len(queue[d]))
+         tables == split[d] \cup {TableOf(run[k].r) : k \in 1..len}
+         todo == IF ApplyUnit = "parts" /\ split[d] = {} THEN SelectSeq(run, Needs) ELSE run
+         \* One of several parts, with more to come.
+         part == ApplyUnit = "parts" /\ Len(todo) > 1
+         now == IF part THEN <<Head(todo)>> ELSE todo
          s0 == [rows |-> cl, author |-> author, clk |-> clk[srv[d]], raise |-> {}, spent |-> FALSE]
-         s == StoreAll(s0, srv[d], SubSeq(queue[d], 1, len), known[d], TRUE)
-         ts == IF MutNoRaise THEN {t \in s.raise : s.author[t] \in Devs} ELSE s.raise
+         s == StoreAll(s0, srv[d], now, known[d], TRUE)
+         change == {<<b, t>> : b \in {u \in tables : \E r \in Rows : TableOf(r) = u /\ s.rows[r].at = t}}
+         held == {<<"records", cl[run[k].r].at>> : k \in {j \in 1..len : ~Needs(run[j])}}
+         ts == IF part THEN {p \in s.raise : p[2] # t}
+               ELSE IF MutNoRaise THEN {p \in s.raise : s.author[p[2]] \in Devs}
+               ELSE IF ApplyUnit = "row" THEN s.raise
+               ELSE IF split[d] # {} \/ RaiseRule = "change" THEN s.raise \cup change
+               ELSE IF RaiseRule = "held" /\ held # {} THEN s.raise \cup change \cup held
+               ELSE s.raise
      IN  /\ spent' = s.spent
-         /\ IF s.spent THEN UNCHANGED <<cl, author, clk, cov, queue>>
+         /\ IF s.spent THEN UNCHANGED <<cl, author, clk, cov, queue, split>>
             ELSE /\ cl' = s.rows /\ author' = s.author
                  /\ clk' = [clk EXCEPT ![srv[d]] = s.clk]
-                 /\ cov' = Raised(cov, s.author, ts)
-                 /\ queue' = [queue EXCEPT ![d] = SubSeq(@, len + 1, Len(@))]
+                 /\ cov' = [b \in Tables |-> Raised(cov[b], s.author, {p[2] : p \in {q \in ts : q[1] = b}})]
+                 /\ queue' = [queue EXCEPT ![d] = IF part THEN Tail(todo) \o later ELSE later]
+                 /\ split' = [split EXCEPT ![d] = IF part THEN tables ELSE {}]
   /\ UNCHANGED <<hist, nw, dev, own, peer, pc, srv, known, resp, crashes>>
 
 \* The scans under the bound: no row above the marks (round-cut.ts scanBound).
+\* A table whose own mark the device has reached is not read (planNodeScans).
 Respond(d) ==
   /\ pc[d] = "applying" /\ queue[d] = << >>
   /\ resp' = [resp EXCEPT ![d] =
-       [items |-> Sorted({it \in Owed(cl, own[d]) : it.v.at <= cov[author[it.v.at]]}), cov |-> cov]]
+       [items |-> Sorted({it \in Owed(cl, own[d]) :
+                    LET a == author[it.v.at]
+                    IN  it.v.at <= Cover[a] /\ cov[TableOf(it.r)][a] > own[d][a]}),
+        cov |-> Cover]]
   /\ pc' = [pc EXCEPT ![d] = "responded"] /\ srv' = [srv EXCEPT ![d] = 0]
   /\ known' = [known EXCEPT ![d] = NoRead]
-  /\ UNCHANGED <<author, clk, hist, nw, dev, cl, cov, own, peer, queue, crashes, spent>>
+  /\ UNCHANGED <<author, clk, hist, nw, dev, cl, cov, own, peer, queue, crashes, spent, split>>
 
 Receive(d) ==
   /\ pc[d] = "responded" /\ ~spent
@@ -228,7 +262,7 @@ Receive(d) ==
                  /\ peer' = [peer EXCEPT ![d] = resp[d].cov]
                  /\ pc' = [pc EXCEPT ![d] = "idle"]
                  /\ resp' = [resp EXCEPT ![d] = [items |-> << >>, cov |-> SeedMarks]]
-  /\ UNCHANGED <<hist, nw, cl, cov, srv, queue, known, crashes>>
+  /\ UNCHANGED <<hist, nw, cl, cov, srv, queue, known, crashes, split>>
 
 \* The function stops, or its answer gets lost.
 Crash(d) ==
@@ -237,6 +271,7 @@ Crash(d) ==
   /\ queue' = [queue EXCEPT ![d] = << >>] /\ known' = [known EXCEPT ![d] = NoRead]
   /\ resp' = [resp EXCEPT ![d] = [items |-> << >>, cov |-> SeedMarks]]
   /\ crashes' = crashes + 1
+  /\ split' = [split EXCEPT ![d] = {}]
   /\ UNCHANGED <<author, clk, hist, nw, dev, cl, cov, own, peer, spent>>
 
 Push(d) == \E c \in Conts : Start(d, c, TRUE)
@@ -252,7 +287,7 @@ Spec == Init /\ [][Next]_vars
 CanPush(d) ==
   /\ pc[d] = "idle" /\ ~spent
   /\ \E c \in Conts : \A e \in Devs : srv[e] # c
-  /\ (Owed(dev[d], peer[d]) # {} \/ Owed(cl, own[d]) # {} \/ peer[d] # cov)
+  /\ (Owed(dev[d], peer[d]) # {} \/ Owed(cl, own[d]) # {} \/ peer[d] # Cover)
 RoundsEnd(d) == []<>(pc[d] = "idle" \/ spent)
 Pushes(d) == <>[]~CanPush(d) \/ []<><<pc[d] = "idle" /\ pc'[d] = "applying">>_vars
 FairSpec == Spec /\ \A d \in Devs : RoundsEnd(d) /\ Pushes(d)
