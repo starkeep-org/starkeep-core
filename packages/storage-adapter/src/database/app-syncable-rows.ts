@@ -25,9 +25,13 @@
  */
 
 import { FIELD_HLCS_COLUMN, serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
-import type { CompiledQuery, Kysely } from "kysely";
-import { appRowFields, recordFieldHlcs, validFieldHlcs } from "./app-row-merge.js";
-import type { AppColumnInfo } from "./app-query-types.js";
+import { sql, type CompiledQuery, type Kysely } from "kysely";
+import {
+  appRowFields,
+  recordFieldHlcs,
+  validFieldHlcs,
+  type AppRowTable,
+} from "./app-row-merge.js";
 
 /** The part of an app-syncable wire entry these helpers read. */
 export interface KeyedRowEntry {
@@ -168,21 +172,21 @@ export function withoutHiddenColumn<E extends KeyedRowEntry>(entry: E): E {
  * What a write stores in `FIELD_HLCS_COLUMN`, for a table that has the column.
  *
  * An arriving row brings its own value. An app's own write records its change
- * time for the fields that it names, and needs `held`, the row that
- * {@link buildRowProbe} read before the write. `deleted_at` changes with a
+ * time for the fields that it names, and needs `stored`, which
+ * {@link buildStoredRowRead} read before the write. `deleted_at` changes with a
  * delete and with an insert that starts or restores a row. A null in it over a
  * live row, from any insert or from a patch of the whole row that the app read,
  * says nothing about a deletion that the app did not know.
  */
 export function fieldHlcsToStore(
   entry: KeyedRowEntry,
-  table: { readonly pkColumns: readonly string[]; readonly columns: readonly AppColumnInfo[] },
-  write: { readonly own: boolean; readonly held?: Record<string, unknown> | undefined },
+  table: AppRowTable,
+  write: { readonly own: boolean; readonly stored?: StoredRow | undefined },
 ): string | null {
   const updatedAt = (entry.row?.["updated_at"] as string) ?? serializeHLC(entry.timestamp);
   const name = `${entry.appId}.${entry.table}`;
   if (!write.own) return validFieldHlcs(entry.fieldHlcs, updatedAt, name);
-  const { held } = write;
+  const held = write.stored?.row;
   const row = entry.row ?? {};
   const overLiveRow = held !== undefined && held["deleted_at"] === null;
   const staysLive = (field: string) =>
@@ -191,7 +195,7 @@ export function fieldHlcsToStore(
     entry.op === "delete" ? ["deleted_at"] : Object.keys(row).filter((field) => !staysLive(field));
   // SQLite writes the column `title` for the name `Title` too.
   const written = new Set(named.map((field) => field.toLowerCase()));
-  const fields = appRowFields(table);
+  const fields = appRowFields(table, write.stored?.columns);
   return recordFieldHlcs({
     fields,
     named: fields.filter((field) => written.has(field.toLowerCase())),
@@ -240,8 +244,7 @@ export function probeKeyFor(
 
 /**
  * The read of a row's tombstone and stamp, by its full key, tombstones
- * included. It explains a write that changed nothing. For a table with the HLC
- * of each field it also runs before an app's own write, with `fieldHlcs`.
+ * included. It explains a write that changed nothing.
  *
  * On DSQL it runs inside the write's transaction, so the answer describes the
  * state the write saw.
@@ -250,15 +253,49 @@ export function buildRowProbe(
   k: Kysely<Record<string, Record<string, unknown>>>,
   table: string,
   where: Record<string, unknown>,
-  options: { readonly fieldHlcs?: boolean } = {},
 ): CompiledQuery {
-  let query = k
-    .selectFrom(table)
-    .select(["deleted_at", "updated_at", ...(options.fieldHlcs ? [FIELD_HLCS_COLUMN] : [])]);
+  let query = k.selectFrom(table).select(["deleted_at", "updated_at"]);
   for (const [column, value] of Object.entries(where)) {
     query = query.where(column, "=", value);
   }
   return query.limit(1).compile();
+}
+
+/** What a table holds under a key before an app's own write. */
+export interface StoredRow {
+  /** Every column of the table, also one that the app declares no longer. */
+  readonly columns: readonly string[];
+  /** The stored row, deleted or not, or undefined when no row has the key. */
+  readonly row: Record<string, unknown> | undefined;
+}
+
+/**
+ * The read before an app's own write to a table with the HLC of each field, by
+ * the row's full key. The left join answers one row also when no row has the
+ * key, so {@link storedRowOf} learns the table's columns in every case. An
+ * upgrade can change the table at any time, so nobody keeps the names.
+ */
+export function buildStoredRowRead(
+  k: Kysely<Record<string, Record<string, unknown>>>,
+  table: string,
+  key: Record<string, unknown>,
+): CompiledQuery {
+  return k
+    .selectFrom(sql<Record<string, unknown>>`(select 1)`.as("one"))
+    .leftJoin(table, (join) =>
+      Object.entries(key).reduce(
+        (on, [column, value]) => on.on(`${table}.${column}`, "=", value as never),
+        join,
+      ),
+    )
+    .selectAll(table)
+    .compile();
+}
+
+/** The answer of {@link buildStoredRowRead}. Every stored row has an `updated_at`. */
+export function storedRowOf(answer: Record<string, unknown> | undefined): StoredRow {
+  const row = answer?.["updated_at"] == null ? undefined : answer;
+  return { columns: Object.keys(answer ?? {}), row };
 }
 
 /**

@@ -110,29 +110,29 @@ function makeHarness(): ConformanceHarness & WriteConformanceHarness {
 /** A table that records the HLC of each field, beside one that does not. */
 function makeFieldHlcsHarness(): FieldHlcsHarness {
   const db = new DatabaseSync(":memory:");
-  const [table, unmarkedTable] = ["marked_rows", "unmarked_rows"];
+  const [table, unmarkedTable, changingTable] = ["marked_rows", "unmarked_rows", "changing_rows"];
   const columns = "id TEXT PRIMARY KEY, title TEXT, body TEXT, updated_at TEXT, deleted_at TEXT";
   db.exec(`
     CREATE TABLE ${appSyncableTableName(APP, table)} (${columns}, node_id TEXT, _starkeep_field_hlcs TEXT);
     CREATE TABLE ${appSyncableTableName(APP, unmarkedTable)} (${columns}, node_id TEXT);
+    CREATE TABLE ${appSyncableTableName(APP, changingTable)} (${columns}, note TEXT, node_id TEXT, _starkeep_field_hlcs TEXT);
   `);
-  const info = {
+  const declared = (fields: readonly string[]) => ({
     pkColumns: ["id"],
-    columns: (["id", "title", "body"] as const).map((name) => ({
+    columns: ["id", ...fields].map((name) => ({
       name,
       type: "text" as const,
       notNull: name === "id",
       primaryKey: name === "id",
     })),
-  };
+  });
+  const info = declared(["title", "body"]);
+  const changing = { ...info, name: changingTable, fieldHlcs: true as const };
   const ns: AppSyncableNamespace = {
     appId: APP,
-    tables: [
-      { ...info, name: table, fieldHlcs: true },
-      { ...info, name: unmarkedTable },
-    ],
+    tables: [{ ...info, name: table, fieldHlcs: true }, { ...info, name: unmarkedTable }, changing],
     filesEnabled: false,
-    tableNames: [table, unmarkedTable],
+    tableNames: [table, unmarkedTable, changingTable],
   };
   const namespaces = { get: () => ns, list: () => [ns] };
   return {
@@ -140,6 +140,8 @@ function makeFieldHlcsHarness(): FieldHlcsHarness {
     appId: APP,
     table,
     unmarkedTable,
+    changingTable,
+    declare: (fields) => void Object.assign(changing, declared(fields)),
     async storedRow(name, id) {
       return db.prepare(`SELECT * FROM ${appSyncableTableName(APP, name)} WHERE id = ?`).get(id) as
         | Record<string, unknown>

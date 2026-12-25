@@ -29,6 +29,7 @@ import {
   buildBucketDigest,
   buildRowProbe,
   buildScanSinceForNode,
+  buildStoredRowRead,
   classifySkippedWrite,
   collectSince,
   fieldHlcsToStore,
@@ -38,10 +39,12 @@ import {
   requireInsertKey,
   requireKeyedWhere,
   rowToWireEntry,
+  storedRowOf,
   toDigestBuckets,
   withoutHiddenColumn,
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
+  type StoredRow,
 } from "@starkeep/storage-adapter";
 import { sql, type CompiledQuery } from "kysely";
 import type { DatabaseClient } from "../types.js";
@@ -153,9 +156,9 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           // An app's own change reads its row in its own transaction. Another
           // write to the row in between conflicts at COMMIT.
           const own = conditions !== undefined;
-          const held = own ? await this.readHeld(schemaTable, tableInfo, entry) : undefined;
+          const stored = own ? await this.readStored(schemaTable, tableInfo, entry) : undefined;
           const recorded: RecordedHlcs = tableInfo.fieldHlcs
-            ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, held }) }
+            ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, stored }) }
             : {};
           let changes: number;
           if (entry.op === "insert") {
@@ -187,17 +190,17 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     });
   }
 
-  /** The stored row before an app's own write to a table that records the HLC of each field. */
-  private async readHeld(
+  /** What the table holds before an app's own write, when it records the HLC of each field. */
+  private async readStored(
     schemaTable: string,
     table: AppSyncableTableInfo,
     entry: AppSyncableRowEntry,
-  ): Promise<Record<string, unknown> | undefined> {
+  ): Promise<StoredRow | undefined> {
     if (!table.fieldHlcs) return undefined;
     const source = entry.op === "insert" ? (entry.row ?? {}) : (entry.where ?? {});
     const key = keyedWhereFor(source, table.pkColumns);
     if (key === null) return undefined;
-    return (await this.run(buildRowProbe(this.qb, schemaTable, key, { fieldHlcs: true }))).rows[0];
+    return storedRowOf((await this.run(buildStoredRowRead(this.qb, schemaTable, key))).rows[0]);
   }
 
   private async applyInsert(

@@ -14,6 +14,7 @@
  */
 import {
   FIELD_HLCS_COLUMN,
+  OWNER_COLUMN,
   deserializeHLC,
   serializeHLC,
   type HLCClock,
@@ -36,13 +37,22 @@ interface FieldHlcs {
   readonly fields: ReadonlyMap<string, string>;
 }
 
-/** The fields of an app's table that carry an HLC of their own: the declared ones and `deleted_at`. */
-export function appRowFields(table: {
+/** What a registry entry says of an app's table. */
+export interface AppRowTable {
   readonly pkColumns: readonly string[];
   readonly columns: readonly AppColumnInfo[];
-}): string[] {
-  const names = table.columns.map((c) => c.name);
-  return [...new Set([...names, "deleted_at"])].filter(
+}
+
+/**
+ * The fields of an app's table that carry an HLC of their own: the declared
+ * ones, `deleted_at`, and every other field among `stored`, the columns that
+ * the table has. A table keeps the column of a field that its app declares no
+ * longer, and another device's app can still edit that field.
+ */
+export function appRowFields(table: AppRowTable, stored: readonly string[] = []): string[] {
+  const declared = table.columns.map((c) => c.name);
+  const others = stored.filter((name) => name !== FIELD_HLCS_COLUMN && name !== OWNER_COLUMN);
+  return [...new Set([...declared, "deleted_at", ...others])].filter(
     (name) => !NO_FIELDS.has(name) && !table.pkColumns.includes(name),
   );
 }
@@ -97,8 +107,20 @@ function hlcOf(hlcs: FieldHlcs | null, field: string, updatedAt: string): string
   return hlcs === null ? updatedAt : (hlcs.fields.get(field) ?? hlcs.rest);
 }
 
-/** The value to store. The HLC that most fields share becomes `rest`, the higher one of a tie. */
-function write(byField: ReadonlyMap<string, string>, updatedAt: string): string | null {
+/**
+ * The value to store. The HLC that most fields share becomes `rest`, the higher
+ * one of a tie. `before` holds the values that this one replaces: their entries
+ * for names that are not among the fields stay, the higher one of two.
+ */
+function write(
+  byField: ReadonlyMap<string, string>,
+  updatedAt: string,
+  before: readonly (FieldHlcs | null)[],
+): string | null {
+  const unknown = new Map<string, string>();
+  for (const [name, hlc] of before.flatMap((hlcs) => [...(hlcs?.fields ?? [])])) {
+    if (!byField.has(name) && hlc >= (unknown.get(name) ?? NEVER)) unknown.set(name, hlc);
+  }
   const count = new Map<string, number>();
   for (const hlc of byField.values()) count.set(hlc, (count.get(hlc) ?? 0) + 1);
   let rest = updatedAt;
@@ -106,8 +128,9 @@ function write(byField: ReadonlyMap<string, string>, updatedAt: string): string 
     const most = count.get(rest) ?? 0;
     if (n > most || (n === most && hlc > rest)) rest = hlc;
   }
-  if (rest === updatedAt && count.size <= 1) return null;
-  const fields = Object.fromEntries([...byField].filter(([, hlc]) => hlc !== rest));
+  if (rest === updatedAt && count.size <= 1 && unknown.size === 0) return null;
+  const listed = [...byField].filter(([, hlc]) => hlc !== rest);
+  const fields = Object.fromEntries([...listed, ...unknown]);
   return JSON.stringify({ at: updatedAt, rest, fields });
 }
 
@@ -118,6 +141,7 @@ function write(byField: ReadonlyMap<string, string>, updatedAt: string): string 
  * the write deletes the row or brings it back.
  */
 export function recordFieldHlcs(change: {
+  /** From {@link appRowFields}, with the table's columns. */
   readonly fields: readonly string[];
   readonly named: readonly string[];
   /** The stored row before the write, or null for a new row. */
@@ -139,6 +163,7 @@ export function recordFieldHlcs(change: {
       ]),
     ),
     updatedAt,
+    [before],
   );
 }
 
@@ -176,13 +201,13 @@ export function mergeAppRows(
   held: AppRowVersion,
   incoming: AppRowVersion,
   context: {
-    /** From {@link appRowFields}. */
-    readonly fields: readonly string[];
+    readonly info: AppRowTable;
     readonly clock: HLCClock;
     readonly table: string;
   },
 ): AppRowMerge {
-  const { fields, clock, table } = context;
+  const { info, clock, table } = context;
+  const fields = appRowFields(info, Object.keys(held.row));
   const ours = read(held.fieldHlcs, held.updatedAt, table);
   const theirs = read(incoming.fieldHlcs, incoming.updatedAt, table);
   const byField = new Map<string, string>();
@@ -215,5 +240,10 @@ export function mergeAppRows(
     node_id: timestamp.nodeId,
   };
   delete row[FIELD_HLCS_COLUMN];
-  return { outcome: "merged", timestamp, row, fieldHlcs: write(byField, updatedAt) };
+  return {
+    outcome: "merged",
+    timestamp,
+    row,
+    fieldHlcs: write(byField, updatedAt, [ours, theirs]),
+  };
 }

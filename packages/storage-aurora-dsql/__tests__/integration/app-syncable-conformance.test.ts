@@ -171,32 +171,32 @@ async function makeHarness(): Promise<ConformanceHarness & WriteConformanceHarne
 /** A table that records the HLC of each field, beside one that does not. */
 async function makeFieldHlcsHarness(): Promise<FieldHlcsHarness> {
   const pg = await takeDatabase();
-  const [table, unmarkedTable] = ["marked_rows", "unmarked_rows"];
+  const [table, unmarkedTable, changingTable] = ["marked_rows", "unmarked_rows", "changing_rows"];
   const columns = `user_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT, body TEXT,
     updated_at TEXT NOT NULL, node_id TEXT NOT NULL, deleted_at TEXT, PRIMARY KEY (user_id, id)`;
   await pg.exec(`
     CREATE SCHEMA app_data;
     CREATE TABLE ${APP_TABLES}${table} (${columns}, _starkeep_field_hlcs TEXT);
     CREATE TABLE ${APP_TABLES}${unmarkedTable} (${columns});
+    CREATE TABLE ${APP_TABLES}${changingTable} (${columns}, note TEXT, _starkeep_field_hlcs TEXT);
   `);
   await createAppNodeWatermarks(pg, APP_TABLES);
-  const info = {
+  const declared = (fields: readonly string[]) => ({
     pkColumns: ["id"],
-    columns: (["id", "title", "body"] as const).map((name) => ({
+    columns: ["id", ...fields].map((name) => ({
       name,
       type: "text" as const,
       notNull: name === "id",
       primaryKey: name === "id",
     })),
-  };
+  });
+  const info = declared(["title", "body"]);
+  const changing = { ...info, name: changingTable, fieldHlcs: true as const };
   const ns: AppSyncableNamespace = {
     appId: APP,
-    tables: [
-      { ...info, name: table, fieldHlcs: true },
-      { ...info, name: unmarkedTable },
-    ],
+    tables: [{ ...info, name: table, fieldHlcs: true }, { ...info, name: unmarkedTable }, changing],
     filesEnabled: false,
-    tableNames: [table, unmarkedTable],
+    tableNames: [table, unmarkedTable, changingTable],
   };
   const namespaces = { get: () => ns, list: () => [ns] };
   return {
@@ -204,6 +204,8 @@ async function makeFieldHlcsHarness(): Promise<FieldHlcsHarness> {
     appId: APP,
     table,
     unmarkedTable,
+    changingTable,
+    declare: (fields) => void Object.assign(changing, declared(fields)),
     async storedRow(name, id) {
       const { rows } = await pg.query(`SELECT * FROM ${APP_TABLES}${name} WHERE id = $1`, [id]);
       return rows[0] as Record<string, unknown> | undefined;

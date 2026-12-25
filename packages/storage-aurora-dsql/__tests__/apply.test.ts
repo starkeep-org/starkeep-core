@@ -258,6 +258,44 @@ describe("DsqlAppSyncableApplier statements per write", () => {
   });
 });
 
+/** An app's own write repeats as a whole, so a repeat reads the row and the table's columns again. */
+describe("DsqlAppSyncableApplier read before an app's own write", () => {
+  it("runs again with the write when the catalog changes at the same time", async () => {
+    const info = {
+      name: "note",
+      pkColumns: ["id"],
+      columns: [
+        { name: "id", type: "text", notNull: true, primaryKey: true },
+        { name: "body", type: "text", notNull: false, primaryKey: false },
+      ],
+      fieldHlcs: true,
+    } as const;
+    const marked = { ...ns, tables: [info] } as unknown as AppSyncableNamespace;
+    const absent = { id: null, body: null, updated_at: null, deleted_at: null };
+    let reads = 0;
+    const sent: unknown[] = [];
+    client.query = async (text: string, values?: unknown[]) => {
+      client.calls.push({ text });
+      if (text.startsWith("select")) {
+        reads += 1;
+        if (reads === 1)
+          throw Object.assign(new Error("schema has been updated"), { code: "OC001" });
+        return { rows: [{ ...absent, dropped: null }] };
+      }
+      if (text.startsWith("insert") && text.includes("app_data")) sent.push(...(values ?? []));
+      return { rows: [{ written: 1 }] };
+    };
+    const store = { get: () => marked, list: () => [marked] };
+    const applierOfMarked = new DsqlAppSyncableApplier(client, store, "user-a");
+    expect(await applierOfMarked.apply(insertEntry(), {})).toMatchObject({ changes: 1 });
+    expect(client.calls.map((c) => c.text.split(" ")[0])).toEqual([
+      ...["BEGIN", "select", "ROLLBACK"],
+      ...["BEGIN", "select", "insert", "insert", "COMMIT"],
+    ]);
+    expect(sent.some((v) => typeof v === "string" && v.includes('"dropped":""'))).toBe(true);
+  });
+});
+
 describe("DsqlAppSyncableApplier scanSince", () => {
   it("reports no ceiling and no rows for a table with nothing owed", async () => {
     // getNodeWatermarks finds no authors, so no scan is even planned.

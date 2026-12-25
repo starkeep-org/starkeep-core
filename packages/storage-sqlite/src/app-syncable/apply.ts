@@ -28,6 +28,7 @@ import {
   buildRowProbe,
   classifySkippedWrite,
   buildScanSinceForNode,
+  buildStoredRowRead,
   collectSince,
   fieldHlcsToStore,
   keyedWhereFor,
@@ -36,10 +37,12 @@ import {
   requireInsertKey,
   requireKeyedWhere,
   rowToWireEntry,
+  storedRowOf,
   toDigestBuckets,
   withoutHiddenColumn,
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
+  type StoredRow,
 } from "@starkeep/storage-adapter";
 import { compiler as qb } from "../query-builder.js";
 import { appSyncableTableName } from "./namespace.js";
@@ -108,9 +111,9 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     // The read, the decision and the write of an app's own change are one
     // synchronous step here, so no other write lands in between.
     const own = conditions !== undefined;
-    const held = own ? this.readHeld(fullName, tableInfo, entry) : undefined;
+    const stored = own ? this.readStored(fullName, tableInfo, entry) : undefined;
     const recorded: RecordedHlcs = tableInfo.fieldHlcs
-      ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, held }) }
+      ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, stored }) }
       : {};
 
     let changes: number;
@@ -129,12 +132,12 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     return { changes: 0, skipped: classifySkippedWrite(entry.op, probe, conditions) };
   }
 
-  /** The stored row before an app's own write to a table that records the HLC of each field. */
-  private readHeld(
+  /** What the table holds before an app's own write, when it records the HLC of each field. */
+  private readStored(
     fullName: string,
     table: AppSyncableTableInfo,
     entry: AppSyncableRowEntry,
-  ): Record<string, unknown> | undefined {
+  ): StoredRow | undefined {
     if (!table.fieldHlcs) return undefined;
     const source = entry.op === "insert" ? (entry.row ?? {}) : (entry.where ?? {});
     // SQLite finds the row by the key `id` for the name `Id` too.
@@ -144,7 +147,7 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     );
     const key = keyedWhereFor(named, table.pkColumns);
     if (key === null) return undefined;
-    return this.selectRows(buildRowProbe(qb, fullName, key, { fieldHlcs: true }))[0];
+    return storedRowOf(this.selectRows(buildStoredRowRead(qb, fullName, key))[0]);
   }
 
   private applyInsert(
