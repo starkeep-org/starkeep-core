@@ -50,6 +50,7 @@ import {
   COMMON_DATA_SCHEMA,
   DATA_GROUP,
 } from "@starkeep/protocol-primitives";
+import { regionFromUserPoolId } from "../src/cognito-auth.js";
 import { requireAppDataMoved } from "../src/dsql-migrations/state.js";
 
 const args = process.argv.slice(2);
@@ -66,8 +67,8 @@ const config = JSON.parse(
     join(process.env.STARKEEP_DIR ?? join(homedir(), ".starkeep"), "config.json"),
     "utf8",
   ),
-) as { auroraEndpoint: string; s3Bucket: string; userPoolId: string; region?: string };
-const region = config.region ?? "us-east-2";
+) as { auroraEndpoint: string; s3Bucket: string; userPoolId: string };
+const region = regionFromUserPoolId(config.userPoolId);
 
 /** DSQL caps the rows one transaction may change, and each DELETE here is one transaction. */
 const DSQL_ROW_LIMIT = 3000;
