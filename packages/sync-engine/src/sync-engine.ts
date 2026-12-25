@@ -101,9 +101,13 @@ const RESHIP_STRIKES_BEFORE_REFUSAL = 3;
 
 /** Syncs in a row that may refuse a repair before the repair ends. */
 const MAX_REPAIR_REFUSALS = 3;
+
+/** Tries of one {@link SyncEngine.checkNow} to find a moment without changes. */
+const CHECK_TRIES = 5;
 import type {
   AcquireResult,
   AppSyncableRowEntry,
+  CheckNowResult,
   ExchangeOptions,
   ExchangeResult,
   FileSyncEngine,
@@ -148,7 +152,7 @@ import {
 } from "@starkeep/storage-adapter";
 import { SyncRefusedError } from "./errors.js";
 import { mergeRecord } from "./merge-record.js";
-import { advanceWatermark } from "./watermarks.js";
+import { advanceWatermark, mergeWatermarks } from "./watermarks.js";
 import {
   computeCeilings,
   cutRound,
@@ -203,6 +207,7 @@ interface OutboundBacklog {
  */
 const NOT_VERIFIED: VerifyResult = {
   supported: false,
+  settled: false,
   localRows: 0,
   peerRows: 0,
   missingAtPeer: 0,
@@ -273,6 +278,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const reshipWatch = new Map<string, { shipped: HLCTimestamp; strikes: number }>();
   /** Authors this node has stopped pushing, because re-shipping is not working. */
   const refusedAuthors = new Set<string>();
+  /**
+   * Per author: up to where this node holds rows that the peer itself refused,
+   * and in how many syncs in a row. `wholePush` says that the peer refused the
+   * push as a whole, so that no row of any author goes across beside it. In
+   * memory only, like {@link reshipWatch}: the next syncs count again.
+   */
+  const refusedRows = new Map<string, { upTo: HLCTimestamp; syncs: number; wholePush: boolean }>();
+  /** The authors that this sync already counted in {@link refusedRows}. */
+  const refusedThisSync = new Set<string>();
   /**
    * Whether the uploader still has what an earlier process told it, so that a
    * stored `offered` holds. An upload queue in memory starts empty.
@@ -416,9 +430,21 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * mean holding a snapshot of `MAX(updated_at)` across rounds while rows are
    * being written underneath — trading two index-only reads for a staleness
    * bug on the scan the whole design rests on. Pay the reads.
+   *
+   * The check passes the rows that are not on their way, although the peer's
+   * coverage does not show them. A repair sends `sent` rows again, so its floor
+   * goes below them. The peer refuses `refused` rows also in a repair.
    */
-  async function hasOutboundBacklog(): Promise<OutboundBacklog> {
-    const peerWatermarks = applyRepairFloors(await loadPeerWatermarks(), await loadRepairFloors());
+  async function hasOutboundBacklog(
+    { sent, refused }: { sent: Watermarks; refused: Watermarks } = { sent: {}, refused: {} },
+  ): Promise<OutboundBacklog> {
+    const peerWatermarks = mergeWatermarks(
+      applyRepairFloors(
+        mergeWatermarks(await loadPeerWatermarks(), sent),
+        await loadRepairFloors(),
+      ),
+      refused,
+    );
     // `readable` exists because the two callers want opposite things from a
     // stream that would not read. `sync()` only needs to know whether to spend a
     // pull-first round, and guessing "no backlog" there costs nothing — the
@@ -846,6 +872,32 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     );
   }
 
+  /** The peer's own answer was that it does not take the rows of `authors`. */
+  function noteRefusedRows(
+    authors: Iterable<string>,
+    newest: Watermarks,
+    wholePush: boolean,
+  ): void {
+    for (const author of authors) {
+      const upTo = newest[author];
+      if (!upTo) continue;
+      const before = refusedRows.get(author)?.syncs ?? 0;
+      refusedRows.set(author, {
+        upTo,
+        syncs: refusedThisSync.has(author) ? before : before + 1,
+        wholePush,
+      });
+      refusedThisSync.add(author);
+    }
+  }
+
+  /**
+   * Refusals that no longer look like a fault of a moment. Three syncs in a
+   * row, by the rule that also ends a refused repair.
+   */
+  const standingRefusals = () =>
+    [...refusedRows].filter(([, { syncs }]) => syncs >= MAX_REPAIR_REFUSALS);
+
   type RoundOptions = ExchangeOptions & Pick<SyncOptions, "signal">;
 
   /**
@@ -1172,7 +1224,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // again without the repair. When that round fails too, as in an outage
       // or with a new row at fault, it throws, and every repair stays.
       const inPush = Object.keys(repairs).filter((author) => shippedHighWater[author]);
-      if (inPush.length === 0 || options?.signal?.aborted) throw err;
+      if (inPush.length === 0 || options?.signal?.aborted) {
+        // Every author, and not only those of this page: the page goes first
+        // again next time, so nothing behind it goes out either.
+        if (err instanceof SyncRefusedError && Object.keys(shippedHighWater).length > 0) {
+          const newest = scanBound(marks);
+          noteRefusedRows(Object.keys(newest), newest, true);
+        }
+        throw err;
+      }
       if (inPush.length === 1) setAside.set(inPush[0]!, (err as Error).message);
       else repairOneByOne = true;
       const result = await exchangeRound(options, false);
@@ -1192,6 +1252,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       console.warn(
         `[sync] peer halted ${haltedByPeer.size} author(s) this round: ${[...haltedByPeer].join(", ")}`,
       );
+      noteRefusedRows(haltedByPeer, scanBound(marks), false);
+    }
+    if (push) {
+      for (const author of refusedRows.keys()) {
+        if (!haltedByPeer.has(author)) refusedRows.delete(author);
+      }
     }
 
     // ---------------------------------------------------------------------
@@ -1733,7 +1799,248 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const exchange = (options?: RoundOptions): Promise<ExchangeResult> =>
     exchangeRound(options, true);
 
-  return {
+  /**
+   * A check is the deliberate "try again": it is what a person runs when they
+   * think sync is wrong, and it is about to compare row counts and arm repairs
+   * off the answer. Holding a refusal across it would mean the repair it arms
+   * cannot ship. Clearing here rather than on a timer keeps the re-arm attached
+   * to an intent rather than to a schedule.
+   *
+   * The strikes start over, and the shipped positions stay: {@link judge} reads
+   * them.
+   */
+  function retryRefusedAuthors(): void {
+    for (const [author, { shipped }] of reshipWatch)
+      reshipWatch.set(author, { shipped, strikes: 0 });
+    refusedAuthors.clear();
+  }
+
+  /**
+   * One try of the check. See {@link SyncEngine.verify}.
+   *
+   * The two sides count at two moments, so a row that changes in between looks
+   * lost on one of them. Both sides therefore say before and after the counts
+   * whether they owe the other a row. A change gets a time above every earlier
+   * one of its author, so a change that one count holds and the other lacks is
+   * a row that one side owes at the second look.
+   */
+  async function judge(): Promise<VerifyResult> {
+    // Two kinds of rows lie above the peer's coverage for good. As rows still
+    // owed, they would keep every check from finding a loss.
+    //
+    // The first kind arrived with a finished sync, and the peer holds a newer
+    // version by another author, which this node then lacks. The second kind
+    // the peer refuses in every sync, so the peer lacks it. A sync that failed
+    // in any other way leaves its rows owed, because they may have arrived.
+    const refusals = standingRefusals();
+    const still = {
+      sent: Object.fromEntries([...reshipWatch].map(([author, w]) => [author, w.shipped])),
+      refused: Object.fromEntries(refusals.map(([author, { upTo }]) => [author, upTo])),
+    };
+    const owedBefore = await hasOutboundBacklog(still);
+    if (!owedBefore.readable) {
+      // A table we could not read is not a table with nothing owed in it, and
+      // "drained" is what the comparison below would take from it — arming
+      // repair floors and reporting divergence against a question we never
+      // answered. Same family as the digest guard further down.
+      console.warn("[sync] outbound backlog unreadable; skipping verification");
+      return NOT_VERIFIED;
+    }
+    // Ask the peer for its counts while sending nothing. This is an integrity
+    // check, not a sync round: mixing it into a pushing round would make the
+    // comparison a moving target, since the peer's counts would include rows
+    // this very request had just delivered.
+    //
+    // The prefix length goes on the wire rather than being assumed. Both
+    // sides bucketing by a different width would make every bucket disagree —
+    // a full-library "repair" reported as catastrophic divergence — and there
+    // would be nothing in the response to notice it by.
+    //
+    // `limit: 0` is what makes "sending nothing" also mean "receiving
+    // nothing", and the mechanism is worth naming because it is not
+    // `cutRound`: that always takes a first item regardless of budget, so an
+    // empty round cannot come from the budget alone. It comes from
+    // `collectSince`'s `limit <= 0` branch, which pins every author's ceiling
+    // to `null` — nothing safe to ship for anyone — and `cutRound` then has
+    // no item to take. Removing that branch would silently turn this into a
+    // one-item sync round.
+    const request = {
+      // The **floored** map, not the raw one. An outstanding inbound repair
+      // *is* an inbound backlog. Advertising as if it were not makes
+      // `hasMore` describe a node with no repair running: `inboundDrained`
+      // reads true, `missingLocally` is reported as loss rather than as work
+      // in progress, and every check during a long repair arms the floor
+      // again.
+      watermarks: applyRepairFloors(await loadOwnWatermarks(), await loadInboundFloors()),
+      limit: 0,
+    };
+    const response = await transport.exchange({
+      ...request,
+      requestDigest: true,
+      digestPrefixLength: DEFAULT_BUCKET_PREFIX_LENGTH,
+    });
+
+    const peerDigest = response.digest;
+    if (!peerDigest) {
+      // A peer that cannot answer is not a peer that agrees. Reporting
+      // `missingAtPeer: 0` here would read as "verified clean".
+      return NOT_VERIFIED;
+    }
+    if (
+      response.digestPrefixLength !== undefined &&
+      response.digestPrefixLength !== DEFAULT_BUCKET_PREFIX_LENGTH
+    ) {
+      // Buckets that mean different things cannot be compared. Better to
+      // report "not verified" than to compare them and act on the result.
+      console.warn(
+        `[sync] digest prefix mismatch (asked ${DEFAULT_BUCKET_PREFIX_LENGTH}, peer used ${response.digestPrefixLength}); skipping verification`,
+      );
+      return NOT_VERIFIED;
+    }
+
+    // The width we asked for, passed rather than defaulted: the two values
+    // are the same constant, and passing it is what keeps them from drifting
+    // apart if either side ever stops using the default.
+    const local = await localBucketDigest(DEFAULT_BUCKET_PREFIX_LENGTH);
+    if (!local.complete) {
+      // A table we could not count locally would read as rows the peer has
+      // and we do not — the loudest possible false alarm, and one that would
+      // arm an inbound repair over the whole library. "Not checked" is the
+      // honest answer.
+      console.warn("[sync] local digest incomplete; skipping verification");
+      return NOT_VERIFIED;
+    }
+    if (response.digestScopes !== undefined && !sameScopes(local.scopes, response.digestScopes)) {
+      // Same reasoning as the prefix-length check above, one level up: both
+      // sides sum their *own* tables into shared buckets, so a table set that
+      // differs — an app upgraded on one end, a table added — makes every
+      // bucket disagree in both directions over a schema difference. Refusing
+      // is the only answer that does not manufacture a whole-library repair.
+      console.warn(
+        `[sync] digest scope mismatch (ours ${local.scopes.join(",")}, peer ${response.digestScopes.join(",")}); skipping verification`,
+      );
+      return NOT_VERIFIED;
+    }
+    // Compare at the finest granularity **both** sides can express.
+    //
+    // A scoped digest keys counts by `(author, bucket, scope)`, which is what
+    // stops one table's loss being masked by another table's write inside the
+    // same 3.1-day bucket. A peer running an older build sends unscoped
+    // buckets; comparing those against scoped ones would make every bucket
+    // disagree over a missing *field* and manufacture the whole-library repair
+    // the prefix-length and scope-set guards exist to prevent. So when either
+    // side cannot name its scopes, both fold — the compensating swap stays
+    // undetectable against such a peer, which is a limit of talking to it.
+    const bothScoped = digestIsScoped(local.buckets) && digestIsScoped(peerDigest);
+    const localDigest = bothScoped ? local.buckets : foldDigestScopes(local.buckets);
+    const comparablePeerDigest = bothScoped ? peerDigest : foldDigestScopes(peerDigest);
+
+    // Two comparisons, because they are two different questions and only one
+    // of them is a repair trigger.
+    //
+    // `missing` — buckets where the peer holds fewer rows than we do — is what
+    // arms an outbound repair. It is deliberately one-directional: a bucket
+    // where the *peer* has more is ordinary data we have not pulled yet, and
+    // treating that as corruption would make every mid-sync check look like a
+    // disaster.
+    //
+    // `missingLocally` is the mirror, and it is the one a person means by "is
+    // my library backed up?" — it says whether *we* are whole. Reusing the
+    // repair trigger for that reads "clean" to a node that is itself missing
+    // rows, which is precisely the case worth knowing about.
+    const missing = bucketsPeerIsMissing(localDigest, comparablePeerDigest);
+    const missingHere = bucketsPeerIsMissing(comparablePeerDigest, localDigest);
+
+    // Neither comparison can tell a hole from a queue or from a change on its
+    // way. Mid-first-sync every bucket of the backlog disagrees, and one edit
+    // moves a row out of one bucket and into another. So a difference is a loss
+    // only if no side owed the other a row before the counts or after them.
+    //
+    // The peer's `hasMore` in the zero-limit exchange means "the peer has rows
+    // for us" and nothing else: `collectSince`'s `limit <= 0` branch pins every
+    // author's ceiling to `null`, and a ceiling exists per author
+    // `planNodeScans` found something owed for. The peer reads it before its
+    // counts, so that answer cannot stand for the look after them.
+    const owedAfter = await hasOutboundBacklog(still);
+    if (!owedAfter.readable) {
+      console.warn("[sync] outbound backlog unreadable; skipping verification");
+      return NOT_VERIFIED;
+    }
+    const peerAfter = await transport.exchange(request);
+    const outboundOwed = owedBefore.owed || owedAfter.owed;
+    const inboundOwed = response.hasMore || peerAfter.hasMore;
+    const settled = !outboundOwed && !inboundOwed;
+
+    if (syncState && settled) {
+      // A push that the peer refuses whole carries no repair across, and the
+      // attempt would only double each failing request.
+      const unsendable = new Set(refusals.filter(([, r]) => r.wholePush).map(([author]) => author));
+      const repairable = missing.filter(
+        ({ nodeId }) =>
+          !unsendable.has(nodeId) &&
+          (options.repairAuthor === undefined || nodeId === options.repairAuthor),
+      );
+      if (repairable.length > 0) {
+        // Arm the repair rather than performing it. The floors lower the bound
+        // the ordinary outbound scan already takes, so the next `sync()` does
+        // the re-shipping through the path that is already tested — LWW makes
+        // everything the peer still holds a no-op.
+        await syncState.setRepairFloors(
+          armRepairFloors(await loadRepairFloors(), repairFloorsFor(repairable)),
+        );
+      }
+      if (missingHere.length > 0) {
+        // The symmetric repair, and it works the same way from the other end:
+        // what we *advertise* as our own coverage is what the responder scans
+        // above, so lowering it makes the peer re-ship into the hole. Nothing
+        // else can — our watermark is unchanged by a loss underneath it, so
+        // the peer believes we have the row.
+        //
+        // `raiseInboundFloors`, not `applyRepairFloors`: this floor is a
+        // cursor the exchange loop climbs, and taking the *lower* of the two
+        // — right for lowering a coverage watermark — would drop a repair
+        // already halfway through back to the bottom of the range.
+        await syncState.setInboundFloors(
+          raiseInboundFloors(await loadInboundFloors(), repairFloorsFor(missingHere)),
+        );
+      }
+    }
+
+    // Rows do not wait for their files, so matching rows say nothing
+    // about bytes. The peer's bytes watermark from this same exchange says
+    // which of our files it holds; a peer that has never reported one holds
+    // none we know of.
+    let filesOwed: { readonly count: number; readonly capped: boolean } | null;
+    try {
+      filesOwed = await countOwedFiles(
+        response.responderByteWatermarks ?? (await loadPeerByteWatermarks()) ?? {},
+      );
+    } catch (err) {
+      console.warn(`[sync] could not count owed files: ${(err as Error).message}`);
+      filesOwed = null;
+    }
+    if (filesOwed === null) {
+      // Same family as the digest guards above: an uncounted backlog is not
+      // an empty one, and "backed up" is what zero would read as.
+      console.warn("[sync] owed files uncountable; skipping verification");
+      return NOT_VERIFIED;
+    }
+
+    return {
+      supported: true,
+      settled,
+      localRows: totalRows(localDigest),
+      peerRows: totalRows(comparablePeerDigest),
+      missingAtPeer: settled ? totalRows(missing) : 0,
+      missingLocally: settled ? totalRows(missingHere) : 0,
+      pendingUpload: outboundOwed ? totalRows(missing) : 0,
+      pendingDownload: inboundOwed ? totalRows(missingHere) : 0,
+      filesOwed: filesOwed.count,
+      filesOwedCapped: filesOwed.capped,
+    };
+  }
+
+  const engine: SyncEngine = {
     exchange(options) {
       setAside.clear();
       return exchange(options);
@@ -1875,6 +2182,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       peerLacks.clear();
       unconfirmedShipments = {};
       setAside.clear();
+      refusedThisSync.clear();
       repairOneByOne = false;
 
       // Highest position shipped per author across this whole sync, for the
@@ -2022,209 +2330,46 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     },
 
     async verify(): Promise<VerifyResult> {
-      // A verification is the deliberate "try again": it is what a person runs
-      // when they think sync is wrong, and it is about to compare row counts and
-      // arm repairs off the answer. Holding a refusal across it would mean the
-      // repair it arms cannot ship. Clearing here rather than on a timer keeps
-      // the re-arm attached to an intent rather than to a schedule.
-      reshipWatch.clear();
-      refusedAuthors.clear();
-      // Whether *we* still owe the peer anything, asked before the comparison
-      // so the answer describes the same moment the digests do.
-      const outboundBacklog = await hasOutboundBacklog();
-      if (!outboundBacklog.readable) {
-        // A table we could not read is not a table with nothing owed in it, and
-        // "drained" is what the comparison below would take from it — arming
-        // repair floors and reporting divergence against a question we never
-        // answered. Same family as the digest guard further down.
-        console.warn("[sync] outbound backlog unreadable; skipping verification");
-        return NOT_VERIFIED;
-      }
-      // Ask the peer for its counts while sending nothing. This is an integrity
-      // check, not a sync round: mixing it into a pushing round would make the
-      // comparison a moving target, since the peer's counts would include rows
-      // this very request had just delivered.
-      //
-      // The prefix length goes on the wire rather than being assumed. Both
-      // sides bucketing by a different width would make every bucket disagree —
-      // a full-library "repair" reported as catastrophic divergence — and there
-      // would be nothing in the response to notice it by.
-      //
-      // `limit: 0` is what makes "sending nothing" also mean "receiving
-      // nothing", and the mechanism is worth naming because it is not
-      // `cutRound`: that always takes a first item regardless of budget, so an
-      // empty round cannot come from the budget alone. It comes from
-      // `collectSince`'s `limit <= 0` branch, which pins every author's ceiling
-      // to `null` — nothing safe to ship for anyone — and `cutRound` then has
-      // no item to take. Removing that branch would silently turn this into a
-      // one-item sync round.
-      const response = await transport.exchange({
-        // The **floored** map, not the raw one. An outstanding inbound repair
-        // *is* an inbound backlog. Advertising as if it were not makes
-        // `hasMore` describe a node with no repair running: `inboundDrained`
-        // reads true, `missingLocally` is reported as loss rather than as work
-        // in progress, and every check during a long repair arms the floor
-        // again.
-        watermarks: applyRepairFloors(await loadOwnWatermarks(), await loadInboundFloors()),
-        limit: 0,
-        requestDigest: true,
-        digestPrefixLength: DEFAULT_BUCKET_PREFIX_LENGTH,
-      });
+      retryRefusedAuthors();
+      return judge();
+    },
 
-      const peerDigest = response.digest;
-      if (!peerDigest) {
-        // A peer that cannot answer is not a peer that agrees. Reporting
-        // `missingAtPeer: 0` here would read as "verified clean".
-        return NOT_VERIFIED;
-      }
-      if (
-        response.digestPrefixLength !== undefined &&
-        response.digestPrefixLength !== DEFAULT_BUCKET_PREFIX_LENGTH
-      ) {
-        // Buckets that mean different things cannot be compared. Better to
-        // report "not verified" than to compare them and act on the result.
-        console.warn(
-          `[sync] digest prefix mismatch (asked ${DEFAULT_BUCKET_PREFIX_LENGTH}, peer used ${response.digestPrefixLength}); skipping verification`,
-        );
-        return NOT_VERIFIED;
-      }
-
-      // The width we asked for, passed rather than defaulted: the two values
-      // are the same constant, and passing it is what keeps them from drifting
-      // apart if either side ever stops using the default.
-      const local = await localBucketDigest(DEFAULT_BUCKET_PREFIX_LENGTH);
-      if (!local.complete) {
-        // A table we could not count locally would read as rows the peer has
-        // and we do not — the loudest possible false alarm, and one that would
-        // arm an inbound repair over the whole library. "Not checked" is the
-        // honest answer.
-        console.warn("[sync] local digest incomplete; skipping verification");
-        return NOT_VERIFIED;
-      }
-      if (response.digestScopes !== undefined && !sameScopes(local.scopes, response.digestScopes)) {
-        // Same reasoning as the prefix-length check above, one level up: both
-        // sides sum their *own* tables into shared buckets, so a table set that
-        // differs — an app upgraded on one end, a table added — makes every
-        // bucket disagree in both directions over a schema difference. Refusing
-        // is the only answer that does not manufacture a whole-library repair.
-        console.warn(
-          `[sync] digest scope mismatch (ours ${local.scopes.join(",")}, peer ${response.digestScopes.join(",")}); skipping verification`,
-        );
-        return NOT_VERIFIED;
-      }
-      // Compare at the finest granularity **both** sides can express.
-      //
-      // A scoped digest keys counts by `(author, bucket, scope)`, which is what
-      // stops one table's loss being masked by another table's write inside the
-      // same 3.1-day bucket. A peer running an older build sends unscoped
-      // buckets; comparing those against scoped ones would make every bucket
-      // disagree over a missing *field* and manufacture the whole-library repair
-      // the prefix-length and scope-set guards exist to prevent. So when either
-      // side cannot name its scopes, both fold — the compensating swap stays
-      // undetectable against such a peer, which is a limit of talking to it.
-      const bothScoped = digestIsScoped(local.buckets) && digestIsScoped(peerDigest);
-      const localDigest = bothScoped ? local.buckets : foldDigestScopes(local.buckets);
-      const comparablePeerDigest = bothScoped ? peerDigest : foldDigestScopes(peerDigest);
-
-      // Two comparisons, because they are two different questions and only one
-      // of them is a repair trigger.
-      //
-      // `missing` — buckets where the peer holds fewer rows than we do — is what
-      // arms an outbound repair. It is deliberately one-directional: a bucket
-      // where the *peer* has more is ordinary data we have not pulled yet, and
-      // treating that as corruption would make every mid-sync check look like a
-      // disaster.
-      //
-      // `missingLocally` is the mirror, and it is the one a person means by "is
-      // my library backed up?" — it says whether *we* are whole. Reusing the
-      // repair trigger for that reads "clean" to a node that is itself missing
-      // rows, which is precisely the case worth knowing about.
-      const missing = bucketsPeerIsMissing(localDigest, comparablePeerDigest);
-      const missingHere = bucketsPeerIsMissing(comparablePeerDigest, localDigest);
-
-      // Neither comparison can tell a hole from a queue on its own, and the
-      // backlog is what separates them. A bucket the peer is short on is loss
-      // only if we owe it nothing; a bucket we are short on is loss only if it
-      // owes us nothing. Mid-first-sync every bucket of the backlog disagrees,
-      // and reporting that as loss — and arming a repair over it — turns the
-      // ordinary state of a phone catching up into a whole-library alarm.
-      //
-      // `inboundBacklog` comes from the zero-limit exchange this method already
-      // sent: `collectSince`'s `limit <= 0` branch pins every author's ceiling
-      // to `null`, and a ceiling exists per author `planNodeScans` found
-      // something owed for — so `hasMore` here means "the peer has rows for us"
-      // and nothing else. Both flags describe the same moment as the digests.
-      const outboundDrained = !outboundBacklog.owed;
-      const inboundDrained = !response.hasMore;
-
-      if (syncState) {
-        const repairable =
-          options.repairAuthor === undefined
-            ? missing
-            : missing.filter((bucket) => bucket.nodeId === options.repairAuthor);
-        if (repairable.length > 0 && outboundDrained) {
-          // Arm the repair rather than performing it. The floors lower the bound
-          // the ordinary outbound scan already takes, so the next `sync()` does
-          // the re-shipping through the path that is already tested — LWW makes
-          // everything the peer still holds a no-op.
-          await syncState.setRepairFloors(
-            armRepairFloors(await loadRepairFloors(), repairFloorsFor(repairable)),
-          );
+    async checkNow(options?: SyncOptions): Promise<CheckNowResult> {
+      // Once, and not at each try: the tries sync in between, and the count of
+      // repeated shipments has to see those syncs as a row of syncs.
+      retryRefusedAuthors();
+      let result = await judge();
+      let lastSync: SyncResult | undefined;
+      for (let tries = 1; tries < CHECK_TRIES; tries += 1) {
+        if (!result.supported || result.settled) break;
+        try {
+          lastSync = await engine.sync(options);
+        } catch (err) {
+          // The rows stay owed, and the next try says so. An outage fails that
+          // try as well, which tells the caller.
+          console.warn(`[sync] a sync of the check failed: ${(err as Error).message}`);
+          lastSync = undefined;
         }
-        if (missingHere.length > 0 && inboundDrained) {
-          // The symmetric repair, and it works the same way from the other end:
-          // what we *advertise* as our own coverage is what the responder scans
-          // above, so lowering it makes the peer re-ship into the hole. Nothing
-          // else can — our watermark is unchanged by a loss underneath it, so
-          // the peer believes we have the row.
-          //
-          // `raiseInboundFloors`, not `applyRepairFloors`: this floor is a
-          // cursor the exchange loop climbs, and taking the *lower* of the two
-          // — right for lowering a coverage watermark — would drop a repair
-          // already halfway through back to the bottom of the range.
-          await syncState.setInboundFloors(
-            raiseInboundFloors(await loadInboundFloors(), repairFloorsFor(missingHere)),
-          );
-        }
+        result = await judge();
+        // More syncs at once would not finish a long queue, and each of them
+        // would count one more refusal of the same repair. They do show whether
+        // the peer refuses a row again and again.
+        const refusing = refusedThisSync.size > 0 && setAside.size === 0;
+        if (!lastSync?.complete && !refusing) break;
       }
-
-      // Rows do not wait for their files, so matching rows say nothing
-      // about bytes. The peer's bytes watermark from this same exchange says
-      // which of our files it holds; a peer that has never reported one holds
-      // none we know of.
-      let filesOwed: { readonly count: number; readonly capped: boolean } | null;
-      try {
-        filesOwed = await countOwedFiles(
-          response.responderByteWatermarks ?? (await loadPeerByteWatermarks()) ?? {},
-        );
-      } catch (err) {
-        console.warn(`[sync] could not count owed files: ${(err as Error).message}`);
-        filesOwed = null;
+      if (!result.settled && lastSync?.complete) {
+        // The two sides exchanged everything and wrote again meanwhile. The
+        // numbers belong to rows that moved during the counts, not to a queue.
+        result = { ...result, pendingUpload: 0, pendingDownload: 0 };
       }
-      if (filesOwed === null) {
-        // Same family as the digest guards above: an uncounted backlog is not
-        // an empty one, and "backed up" is what zero would read as.
-        console.warn("[sync] owed files uncountable; skipping verification");
-        return NOT_VERIFIED;
-      }
-
-      return {
-        supported: true,
-        localRows: totalRows(localDigest),
-        peerRows: totalRows(comparablePeerDigest),
-        missingAtPeer: outboundDrained ? totalRows(missing) : 0,
-        missingLocally: inboundDrained ? totalRows(missingHere) : 0,
-        pendingUpload: outboundDrained ? 0 : totalRows(missing),
-        pendingDownload: inboundDrained ? 0 : totalRows(missingHere),
-        filesOwed: filesOwed.count,
-        filesOwedCapped: filesOwed.capped,
-      };
+      return { ...result, ...(lastSync ? { lastSync } : {}) };
     },
 
     changeNotifier,
 
     uploader: uploads.uploader,
   };
+  return engine;
 }
 
 /**
