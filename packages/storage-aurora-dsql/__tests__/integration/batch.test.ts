@@ -1,0 +1,182 @@
+/**
+ * What `batch` does on Aurora DSQL alone: the database reports a conflict only
+ * at COMMIT, and it changes at most 3,000 rows in one transaction. PGlite does
+ * neither, so the client here plays the conflict, and the limit's test reads
+ * the statements. `batch-conformance.test.ts` holds what every store promises.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import {
+  createDataRecord,
+  createHLCClock,
+  type DataRecord,
+  type RecordLabel,
+} from "@starkeep/protocol-primitives";
+import { StorageError } from "@starkeep/storage-adapter";
+import { AuroraDsqlDatabaseAdapter } from "../../src/adapter.js";
+import { guardNodeWatermarks } from "../../src/node-watermarks.js";
+import { createCloudSchema } from "../pg-cloud-schema.js";
+
+let pg: PGlite;
+let db: AuroraDsqlDatabaseAdapter;
+let statements: string[];
+/** Runs instead of the next COMMIT, which then answers with a conflict. */
+let otherWriter: (() => Promise<void>) | null;
+const clock = createHLCClock({ nodeId: "phone" });
+const cloud = createHLCClock({ nodeId: "tablet" });
+
+async function connect(query: PGlite["query"]): Promise<AuroraDsqlDatabaseAdapter> {
+  const adapter = new AuroraDsqlDatabaseAdapter(
+    { hostname: "pglite", region: "local" },
+    {
+      createClient: async () =>
+        guardNodeWatermarks({
+          async query(text, values) {
+            const result = await query(text, values as unknown[] | undefined);
+            return { rows: result.rows as Record<string, unknown>[] };
+          },
+          async end() {},
+        }),
+    },
+    "member",
+  );
+  await adapter.init();
+  return adapter;
+}
+
+beforeAll(async () => {
+  pg = new PGlite();
+  await pg.waitReady;
+  await createCloudSchema(pg);
+  const direct = pg.query.bind(pg);
+  db = await connect((async (text: string, values?: unknown[]) => {
+    statements.push(text);
+    if (text === "COMMIT" && otherWriter) {
+      const write = otherWriter;
+      otherWriter = null;
+      await direct("ROLLBACK");
+      await write();
+      throw Object.assign(new Error("change conflicts with another transaction"), {
+        code: "OC000",
+      });
+    }
+    return direct(text, values);
+  }) as PGlite["query"]);
+});
+beforeEach(() => {
+  statements = [];
+  otherWriter = null;
+});
+afterAll(async () => {
+  await pg.close();
+});
+
+let n = 0;
+function photo(): DataRecord {
+  return createDataRecord(
+    {
+      type: "image/jpeg",
+      originAppId: "photos",
+      contentHash: String(++n).padStart(64, "0"),
+      objectStorageKey: `common-data/image/aa/${n}`,
+      mimeType: "image/jpeg",
+      sizeBytes: 1,
+    },
+    clock,
+  );
+}
+
+function labels(record: DataRecord, count: number): RecordLabel[] {
+  const updatedAt = clock.now();
+  return Array.from({ length: count }, (_, i) => ({
+    recordId: record.id,
+    appId: "photos",
+    key: "tag",
+    value: String(i),
+    recordType: record.type,
+    createdAt: updatedAt,
+    updatedAt,
+    nodeId: updatedAt.nodeId,
+    deletedAt: null,
+  }));
+}
+
+describe("batch, when COMMIT reports a conflict", () => {
+  it("repeats the whole transaction, and names each label once", async () => {
+    const record = photo();
+    const three = labels(record, 3);
+    otherWriter = async () => {};
+    const result = await db.batch([
+      { type: "put", record },
+      { type: "putLabels", labels: three },
+    ]);
+    expect(result.stored).toBe(true);
+    expect(result.labels).toHaveLength(3);
+    expect(statements.filter((s) => s === "BEGIN")).toHaveLength(2);
+    expect(
+      statements.filter((s) => s.startsWith('insert into "common_data"."records"')),
+    ).toHaveLength(2);
+    expect((await db.getLabelsByRecordIds([record.id])).get(record.id)).toHaveLength(3);
+    expect((await db.getLabelNodeWatermarks())["phone"]).toEqual(three[0]!.updatedAt);
+  });
+
+  it("stores nothing when the other writer changed the guarded photo", async () => {
+    const read = photo();
+    await db.put(read);
+    const theirs = { ...read, version: 2, updatedAt: cloud.now() };
+    const other = await connect(pg.query.bind(pg));
+    otherWriter = () => other.put(theirs);
+    const result = await db.batch([
+      { type: "putLabels", labels: labels(read, 3) },
+      {
+        type: "putSnapshot",
+        record: { ...read, updatedAt: clock.now() },
+        replaces: read.updatedAt,
+      },
+    ]);
+    expect(result).toEqual({ stored: false, labels: [] });
+    expect(await db.get(read.id)).toEqual(theirs);
+    expect(await db.getLabelsByRecordIds([read.id])).toEqual(new Map());
+  });
+});
+
+describe("batch, at the limit of 3,000 rows for one transaction", () => {
+  it("stores 2,999 labels, which the mark of their writer makes 3,000 rows", async () => {
+    const record = photo();
+    const result = await db.batch([{ type: "putLabels", labels: labels(record, 2_999) }]);
+    expect(result.labels).toHaveLength(2_999);
+  });
+
+  it("refuses one row more before the first statement", async () => {
+    const record = photo();
+    const batch = db.batch([{ type: "putLabels", labels: labels(record, 3_000) }]);
+    await expect(batch).rejects.toThrow(StorageError);
+    await expect(batch).rejects.toThrow("batch changes 3001 rows with its marks");
+    expect(statements).toEqual([]);
+  });
+
+  it("counts every named row of a mixed batch, and one mark for each table, type and author", async () => {
+    const record = photo();
+    const hlc = record.updatedAt;
+    const target = { recordId: record.id, appId: "photos", recordType: record.type, hlc };
+    // Nine rows of the other operations, and the marks of a record and of the labels.
+    const others = 9 + 2;
+    const mixed = (count: number) =>
+      db.batch([
+        { type: "put", record },
+        { type: "putMetadata", recordType: record.type, row: { recordId: record.id, width: 1 } },
+        { type: "tombstoneMetadata", typeId: record.type, recordId: record.id, hlc },
+        { type: "restoreMetadata", typeId: record.type, recordId: record.id },
+        { type: "upsertLabels", labels: [{ ...target, key: "set", value: "" }] },
+        { type: "replaceLabelValues", replacements: [{ ...target, key: "k", values: ["a", "b"] }] },
+        { type: "retractLabels", retractions: [{ ...target, key: "set" }] },
+        { type: "delete", id: record.id, hlc },
+        { type: "tombstoneLabels", recordId: record.id, hlc },
+        { type: "restoreLabels", recordId: record.id, deletedAt: hlc, hlc },
+        { type: "putLabels", labels: labels(record, count) },
+      ]);
+    await expect(mixed(3_001 - others)).rejects.toThrow("batch changes 3001 rows");
+    expect(statements).toEqual([]);
+    expect((await mixed(3_000 - others)).stored).toBe(true);
+  });
+});

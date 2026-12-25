@@ -28,7 +28,7 @@
 
 import { sql, type CompiledQuery, type Kysely } from "kysely";
 import type { HLCTimestamp, RecordLabel, StarkeepId } from "@starkeep/protocol-primitives";
-import { serializeHLC } from "@starkeep/protocol-primitives";
+import { compareHLC, serializeHLC } from "@starkeep/protocol-primitives";
 import type { LabelRetraction, LabelUpsert, LabelValueReplacement } from "./types.js";
 import { decodeLabelScanCursor, encodeLabelScanCursor } from "./label-cursor.js";
 import { labelToRow, rowToLabel, type LabelRow } from "./label-row.js";
@@ -44,10 +44,16 @@ export interface LabelDialect {
 
 export const DEFAULT_SCAN_LIMIT = 500;
 
+/**
+ * The most label rows one statement carries. SQLite binds at most 32,766
+ * values in a statement, and a label has nine columns.
+ */
+const ROWS_PER_STATEMENT = 3_000;
+
 const PK_COLUMNS = ["record_id", "app_id", "key", "value"] as const;
 
 /** Last write wins for a repeated primary key — see {@link buildLabelUpsert}. */
-function dedupeUpserts(labels: LabelUpsert[]): LabelUpsert[] {
+function dedupeUpserts(labels: readonly LabelUpsert[]): readonly LabelUpsert[] {
   if (labels.length < 2) return labels;
   const byPk = new Map<string, LabelUpsert>();
   // Keyed on the full four-column PK, `value` included: two values of one key
@@ -79,7 +85,7 @@ function dedupeUpserts(labels: LabelUpsert[]): LabelUpsert[] {
 export function buildLabelUpsert(
   k: Kysely<LabelDb>,
   dialect: LabelDialect,
-  labels: LabelUpsert[],
+  labels: readonly LabelUpsert[],
 ): CompiledQuery {
   return k
     .insertInto(dialect.table)
@@ -107,6 +113,18 @@ export function buildLabelUpsert(
       })),
     )
     .compile();
+}
+
+/**
+ * {@link buildLabelUpsert} for any number of labels: one statement for up to
+ * {@link ROWS_PER_STATEMENT} of them, to run in one transaction.
+ */
+export function buildLabelUpserts(
+  k: Kysely<LabelDb>,
+  dialect: LabelDialect,
+  labels: readonly LabelUpsert[],
+): CompiledQuery[] {
+  return statementParts(labels).map((part) => buildLabelUpsert(k, dialect, part));
 }
 
 /**
@@ -168,13 +186,55 @@ export function buildLabelSnapshotUpsert(
   dialect: LabelDialect,
   label: RecordLabel,
 ): CompiledQuery {
-  const row: LabelRow = labelToRow(label);
-  const updateColumns = (Object.keys(row) as Array<keyof LabelRow>).filter(
+  return buildSnapshotUpsert(k, dialect, [label], ["updated_at"]);
+}
+
+/**
+ * {@link buildLabelSnapshotUpsert} for many labels: one statement for up to
+ * {@link ROWS_PER_STATEMENT} of them, to run in one transaction. `rowToLabel`
+ * reads a returned row, and only the written labels return one.
+ *
+ * Of several versions of one label, the newest goes into the statement,
+ * because Postgres rejects a statement that touches one row twice.
+ */
+export function buildLabelSnapshotUpserts(
+  k: Kysely<LabelDb>,
+  dialect: LabelDialect,
+  labels: readonly RecordLabel[],
+): CompiledQuery[] {
+  const newest = new Map<string, RecordLabel>();
+  for (const l of labels) {
+    const pk = JSON.stringify([l.recordId, l.appId, l.key, l.value]);
+    const other = newest.get(pk);
+    if (!other || compareHLC(l.updatedAt, other.updatedAt) > 0) newest.set(pk, l);
+  }
+  return statementParts([...newest.values()]).map((part) =>
+    buildSnapshotUpsert(k, dialect, part, Object.keys(labelToRow(part[0]!))),
+  );
+}
+
+/** `rows` in lists that one statement each can carry. */
+function statementParts<T>(rows: readonly T[]): T[][] {
+  const parts: T[][] = [];
+  for (let i = 0; i < rows.length; i += ROWS_PER_STATEMENT) {
+    parts.push(rows.slice(i, i + ROWS_PER_STATEMENT));
+  }
+  return parts;
+}
+
+function buildSnapshotUpsert(
+  k: Kysely<LabelDb>,
+  dialect: LabelDialect,
+  labels: readonly RecordLabel[],
+  returning: string[],
+): CompiledQuery {
+  const rows = labels.map((label) => ({ ...labelToRow(label) }));
+  const updateColumns = Object.keys(rows[0]!).filter(
     (c) => !(PK_COLUMNS as readonly string[]).includes(c),
   );
   return k
     .insertInto(dialect.table)
-    .values({ ...row })
+    .values(rows)
     .onConflict((oc) =>
       oc
         .columns([...PK_COLUMNS])
@@ -183,7 +243,7 @@ export function buildLabelSnapshotUpsert(
         )
         .where(sql.ref("excluded.updated_at"), ">", sql.ref(`${dialect.table}.updated_at`)),
     )
-    .returning("updated_at")
+    .returning(returning)
     .compile();
 }
 

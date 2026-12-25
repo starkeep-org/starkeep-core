@@ -21,6 +21,11 @@
       "types": "./dist/conformance/app-syncable-query.d.ts",
       "import": "./dist/conformance/app-syncable-query.js",
       "require": "./dist/conformance/app-syncable-query.cjs"
+    },
+    "./conformance/batch": {
+      "types": "./dist/conformance/batch.d.ts",
+      "import": "./dist/conformance/batch.js",
+      "require": "./dist/conformance/batch.cjs"
     }
   },
   "files": [

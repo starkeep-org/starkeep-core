@@ -24,6 +24,7 @@ import type {
   Query,
   QueryResult,
   BatchOperation,
+  BatchResult,
   Transaction,
   LabelUpsert,
   LabelRetraction,
@@ -69,6 +70,8 @@ import {
   buildLabelRetraction,
   buildLabelValueReplacementTombstone,
   buildLabelSnapshotUpsert,
+  buildLabelSnapshotUpserts,
+  buildLabelUpserts,
   buildLabelUpsert,
   buildLabelsByRecordIds,
   buildQueryLabels,
@@ -193,6 +196,9 @@ const LABELS: LabelDialect = {
 };
 
 const RECORDS = LOCAL_TABLES.records;
+
+/** Ends a batch whose `putSnapshot` found another row. */
+class GuardFailed extends Error {}
 
 export class SqliteDatabaseAdapter implements DatabaseAdapter {
   private database: RawDatabase | null = null;
@@ -335,6 +341,10 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
   }
 
   async delete(id: StarkeepId, hlc: HLCTimestamp): Promise<void> {
+    this.deleteRecord(id, hlc);
+  }
+
+  private deleteRecord(id: StarkeepId, hlc: HLCTimestamp): void {
     const ts = serializeHLC(hlc);
     const query = qb
       .updateTable(LOCAL_TABLES.records)
@@ -517,21 +527,95 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
     );
   }
 
-  async batch(operations: BatchOperation[]): Promise<void> {
-    this.getDatabase().exec("BEGIN");
+  async batch(operations: readonly BatchOperation[]): Promise<BatchResult> {
     try {
-      for (const operation of operations) {
-        if (operation.type === "put") {
-          await this.put(operation.record);
-        } else {
-          await this.delete(operation.id, operation.hlc);
-        }
-      }
-      this.getDatabase().exec("COMMIT");
+      const labels = this.inTransaction(() => operations.flatMap((o) => this.write(o)));
+      return { stored: true, labels };
     } catch (error) {
-      this.getDatabase().exec("ROLLBACK");
+      if (error instanceof GuardFailed) return { stored: false, labels: [] };
       throw error;
     }
+  }
+
+  /**
+   * Run `write` in one transaction. Synchronous by design: every caller in the
+   * process shares this connection, so a transaction that waits would take in
+   * the writes of others, and undo them with its own.
+   */
+  private inTransaction<T>(write: () => T): T {
+    const database = this.getDatabase();
+    database.exec("BEGIN");
+    try {
+      const result = write();
+      database.exec("COMMIT");
+      return result;
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  /** Run one operation of a batch, and return the labels that a `putLabels` wrote. */
+  private write(operation: BatchOperation): RecordLabel[] {
+    switch (operation.type) {
+      case "put":
+        this.upsertRecord(operation.record, "always");
+        return [];
+      case "putSnapshot":
+        if (!this.upsertRecord(operation.record, operation.replaces)) throw new GuardFailed();
+        return [];
+      case "delete":
+        this.deleteRecord(operation.id, operation.hlc);
+        return [];
+      case "putMetadata":
+        this.upsertMetadata(operation.recordType, operation.row);
+        return [];
+      case "tombstoneMetadata":
+        this.setMetadataTombstone(
+          operation.typeId,
+          operation.recordId,
+          serializeHLC(operation.hlc),
+        );
+        return [];
+      case "restoreMetadata":
+        this.setMetadataTombstone(operation.typeId, operation.recordId, null);
+        return [];
+      case "putLabels":
+        return buildLabelSnapshotUpserts(qb, LABELS, operation.labels).flatMap((query) =>
+          this.allRows<LabelRow>(query.sql, ...query.parameters).map(rowToLabel),
+        );
+      case "upsertLabels":
+        for (const query of buildLabelUpserts(qb, LABELS, operation.labels)) {
+          this.runCompiled(query);
+        }
+        return [];
+      case "retractLabels":
+        this.retract(operation.retractions);
+        return [];
+      case "replaceLabelValues":
+        this.replaceValues(operation.replacements);
+        return [];
+      case "tombstoneLabels":
+        this.runCompiled(
+          buildTombstoneLabelsForRecord(qb, LABELS, operation.recordId, operation.hlc),
+        );
+        return [];
+      case "restoreLabels":
+        this.runCompiled(
+          buildRestoreLabelsForRecord(
+            qb,
+            LABELS,
+            operation.recordId,
+            operation.deletedAt,
+            operation.hlc,
+          ),
+        );
+        return [];
+    }
+  }
+
+  private runCompiled(query: { sql: string; parameters: readonly unknown[] }): void {
+    this.runStmt(query.sql, ...query.parameters);
   }
 
   async transaction<T>(callback: (transaction: Transaction) => Promise<T>): Promise<T> {
@@ -554,6 +638,10 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
   }
 
   async putMetadata(recordType: string, row: MetadataRow): Promise<void> {
+    this.upsertMetadata(recordType, row);
+  }
+
+  private upsertMetadata(recordType: string, row: MetadataRow): void {
     const table = sqliteMetadataTableName(recordType);
     const values = metadataValues(recordType, row);
     const updateColumns = Object.keys(values).filter((c) => c !== "record_id");
@@ -635,10 +723,11 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
   }
 
   async retractLabels(retractions: LabelRetraction[]): Promise<void> {
-    for (const r of retractions) {
-      const query = buildLabelRetraction(qb, LABELS, r);
-      this.runStmt(query.sql, ...query.parameters);
-    }
+    this.retract(retractions);
+  }
+
+  private retract(retractions: readonly LabelRetraction[]): void {
+    for (const r of retractions) this.runCompiled(buildLabelRetraction(qb, LABELS, r));
   }
 
   async replaceLabelValues(replacements: LabelValueReplacement[]): Promise<void> {
@@ -646,31 +735,27 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
     // Tombstone-then-upsert per key, all in one transaction: a reader must never
     // see the moment where the old values are gone and the new ones are not yet
     // there, which for a single-valued key is the key appearing to be unset.
-    this.getDatabase().exec("BEGIN");
-    try {
-      for (const r of replacements) {
-        const tombstone = buildLabelValueReplacementTombstone(qb, LABELS, r);
-        this.runStmt(tombstone.sql, ...tombstone.parameters);
-        if (r.values.length > 0) {
-          const upsert = buildLabelUpsert(
-            qb,
-            LABELS,
-            r.values.map((value) => ({
-              recordId: r.recordId,
-              appId: r.appId,
-              key: r.key,
-              value,
-              recordType: r.recordType,
-              hlc: r.hlc,
-            })),
-          );
-          this.runStmt(upsert.sql, ...upsert.parameters);
-        }
-      }
-      this.getDatabase().exec("COMMIT");
-    } catch (error) {
-      this.getDatabase().exec("ROLLBACK");
-      throw error;
+    this.inTransaction(() => this.replaceValues(replacements));
+  }
+
+  private replaceValues(replacements: readonly LabelValueReplacement[]): void {
+    for (const r of replacements) {
+      this.runCompiled(buildLabelValueReplacementTombstone(qb, LABELS, r));
+      if (r.values.length === 0) continue;
+      this.runCompiled(
+        buildLabelUpsert(
+          qb,
+          LABELS,
+          r.values.map((value) => ({
+            recordId: r.recordId,
+            appId: r.appId,
+            key: r.key,
+            value,
+            recordType: r.recordType,
+            hlc: r.hlc,
+          })),
+        ),
+      );
     }
   }
 

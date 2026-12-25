@@ -42,7 +42,7 @@ const result = await objectStorage.get("photos/sunset.jpg");
 | `get(identifier)`           | Retrieve a record by id, or `null`                  |
 | `delete(identifier)`        | Delete a record by id                               |
 | `query(query)`              | Query records with filters, sorting, and pagination |
-| `batch(operations)`         | Execute multiple put/delete operations atomically   |
+| `batch(operations)`         | Store a list of writes in one transaction           |
 | `transaction(callback)`     | Run operations inside a transaction                 |
 | `runMigrations(migrations)` | Apply pending schema migrations                     |
 
@@ -78,7 +78,7 @@ const result = await objectStorage.get("photos/sunset.jpg");
 
 ### Key Types
 
-`Query`, `QueryResult`, `Filter`, `SortField`, `SortDirection`, `BatchOperation`, `Migration`, `Transaction`, `PutOptions`, `GetResult`, `ListOptions`, `ListResult`, `SignedUrlOptions`
+`Query`, `QueryResult`, `Filter`, `SortField`, `SortDirection`, `BatchOperation`, `BatchResult`, `Migration`, `Transaction`, `PutOptions`, `GetResult`, `ListOptions`, `ListResult`, `SignedUrlOptions`
 
 ## Testing
 
