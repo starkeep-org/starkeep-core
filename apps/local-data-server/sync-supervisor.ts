@@ -637,7 +637,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
   }
 
   function scheduleTick(entry: EngineEntry): void {
-    if (paused) return;
+    if (paused || entry.stopped) return;
     if (entry.tickTimer) clearTimeout(entry.tickTimer);
     entry.tickTimer = null;
     // A channel whose notice subscription holds waits for a notice or the
@@ -1195,7 +1195,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           entry.lastError = (err as Error).message;
           console.error(`[sync] exchangeAll failed for app=${entry.appId}:`, err);
           // A channel that waited for notices has no timer yet.
-          if (!entry.tickTimer && !entry.stopped) scheduleTick(entry);
+          if (!entry.tickTimer) scheduleTick(entry);
         }
       }
       return { applied, shipped, complete };
