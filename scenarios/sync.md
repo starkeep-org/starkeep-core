@@ -155,6 +155,27 @@ Scenario: [SYNC-648] A member's labelled photo added while the computer syncs re
   Then the laptop shows the photo with its label after both computers sync again
 ```
 
+```gherkin
+@local @cloud @mobile
+Scenario: [SYNC-670] A member's phone gets every label of one step when it syncs while the labels arrive in the cloud
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change that a device pushes > [SYNC-670] brings every label of one step to a phone that syncs while they arrive"
+  Given a member's laptop and phone hold the same photo
+  And the member adds the labels "Family", "Beach" and "2024" to the photo in one step on the laptop
+  When the phone syncs while the cloud takes the labels in, and syncs once more later
+  Then the phone shows all three labels on the photo
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-676] An app's 7,000 labels of one call reach another computer that syncs while they arrive in the cloud
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change with more rows than one transaction takes > [SYNC-676] brings a device that syncs ahead of any part all labels or none"
+  Given an app developer's app adds 7,000 labels in one call on a member's laptop
+  When the member's desktop syncs while the cloud takes the labels in, and syncs once more later
+  Then the app on the desktop reads all 7,000 labels
+```
+
 ### How soon changes arrive
 
 ```gherkin
@@ -1185,6 +1206,17 @@ Behaviors owned elsewhere:
 - Signing a computer out and back in: ACCESS-068 and ACCESS-078 in [users-and-access.md](users-and-access.md).
 - A member removed from the data group and added back: ACCESS-008 and ACCESS-009 in [users-and-access.md](users-and-access.md).
 - A computer failing once to decide about one file's bytes: RESIDENCY-013 in [residency-and-stand-ins.md](residency-and-stand-ins.md).
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-671] A member's labels reach the other computer although the cloud stopped while it took them in
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change that a device pushes > [SYNC-671] keeps every label of one step when the cloud stops while it stores them"
+  Given a member adds three labels to a photo in one step on the laptop
+  And the cloud stops after it began to take the labels in
+  When the laptop syncs again, and then the member's desktop syncs
+  Then the desktop shows all three labels on the photo
+```
 
 ## Getting the library back
 

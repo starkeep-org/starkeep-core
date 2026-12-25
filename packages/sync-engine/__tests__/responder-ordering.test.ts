@@ -25,7 +25,7 @@ import {
   type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
-import type { DatabaseAdapter } from "@starkeep/storage-adapter";
+import type { BatchOperation, DatabaseAdapter } from "@starkeep/storage-adapter";
 import { createSyncEngine } from "../src/sync-engine.js";
 import { createInProcessSyncTransport } from "../src/transports/in-process-transport.js";
 import { createMemorySyncStateStore } from "./sync-test-harness/memory-sync-state.js";
@@ -62,9 +62,8 @@ function authoredRecord(side: Side, nodeId: string, wallTime: number): AnyRecord
 }
 
 /**
- * Refuse the write of one record id (`put`, or `putSnapshot`, which is what
- * the apply path calls), leaving every other method — and the adapter's own
- * internal calls — untouched.
+ * Refuse each batch that writes one record id, which is how the apply path
+ * stores a record. Every other method stays untouched.
  *
  * Narrower than `failingMethod`: the question here is not "what does this
  * adapter do when writes fail", it is what the *responder* does when one row of
@@ -77,10 +76,12 @@ function refusingPutFor(db: DatabaseAdapter, id: StarkeepId): DatabaseAdapter {
     get(target, prop) {
       const value = Reflect.get(target, prop, target);
       if (typeof value !== "function") return value;
-      if (prop === "put" || prop === "putSnapshot") {
-        return async (record: AnyRecord) => {
-          if (record.id === id) throw new Error("[test] injected put failure");
-          return (value as (r: AnyRecord) => unknown).call(target, record);
+      if (prop === "batch") {
+        return async (operations: BatchOperation[]) => {
+          if (operations.some((o) => o.type === "putSnapshot" && o.record.id === id)) {
+            throw new Error("[test] injected put failure");
+          }
+          return target.batch(operations);
         };
       }
       return (...args: unknown[]) => (value as (...a: unknown[]) => unknown).apply(target, args);
@@ -214,15 +215,18 @@ function authoredLabel(recordId: StarkeepId, at: HLCTimestamp): RecordLabel {
   };
 }
 
-/** Refuse every label write, leaving the rest of the adapter untouched. */
+/** Refuse every batch with a label, leaving the rest of the adapter untouched. */
 function refusingLabels(db: DatabaseAdapter): DatabaseAdapter {
   return new Proxy(db, {
     get(target, prop) {
       const value = Reflect.get(target, prop, target);
       if (typeof value !== "function") return value;
-      if (prop === "putLabel") {
-        return async () => {
-          throw new Error("[test] injected label failure");
+      if (prop === "batch") {
+        return async (operations: BatchOperation[]) => {
+          if (operations.some((o) => o.type === "putLabels" && o.labels.length > 0)) {
+            throw new Error("[test] injected label failure");
+          }
+          return target.batch(operations);
         };
       }
       return (...args: unknown[]) => (value as (...a: unknown[]) => unknown).apply(target, args);

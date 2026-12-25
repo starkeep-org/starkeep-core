@@ -3,6 +3,7 @@ import {
   type DataRecord,
   type HLCClock,
   type HLCTimestamp,
+  type MetadataRow,
   type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
@@ -17,6 +18,7 @@ import {
   mergeDigestBuckets,
   scopeDigestBuckets,
   DEFAULT_BUCKET_PREFIX_LENGTH,
+  type BatchOperation,
   type DatabaseAdapter,
   type DigestBucket,
   type ObjectStorageAdapter,
@@ -51,7 +53,8 @@ import {
   type RoundItem,
   type StreamTruncation,
 } from "../round-cut.js";
-import { groupInboundByNodeId } from "../inbound-order.js";
+import { groupInboundByNodeId, inboundItemHlc } from "../inbound-order.js";
+import { losesUniquePlace, storeChange } from "../store-change.js";
 import { DEFAULT_RESPONDER_MAX_ITEMS, DEFAULT_RESPONDER_MAX_BYTES } from "../exchange-request.js";
 
 /** One row eligible to ship back, tagged with which stream it came from. */
@@ -175,6 +178,23 @@ export interface ByteWalkReport {
   readonly to: Watermarks;
   /** Per author, the first file the walk found missing, where it stopped. */
   readonly pins: Readonly<Record<string, { readonly key: string; readonly hlc: HLCTimestamp }>>;
+}
+
+/** The metadata writes of `metadata-sync.ts`, added to `operations` instead of run. */
+function metadataWrites(operations: BatchOperation[]) {
+  return {
+    async putMetadata(recordType: string, row: MetadataRow) {
+      operations.push({ type: "putMetadata", recordType, row });
+    },
+    async tombstoneMetadata(typeId: string, recordId: StarkeepId, hlc: HLCTimestamp) {
+      operations.push({ type: "tombstoneMetadata", typeId, recordId, hlc });
+    },
+    async restoreMetadata(typeId: string, recordId: StarkeepId) {
+      operations.push({ type: "restoreMetadata", typeId, recordId });
+    },
+    // Read only to detect columns owed back, which a responder never does.
+    getMetadata: async () => null,
+  };
 }
 
 /**
@@ -395,9 +415,12 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       //    An app row that fails, or names an app this side does not know,
       //    halts its author for the rest of this round. What was applied before
       //    it is a contiguous prefix of the author's run, so the coverage it
-      //    raised is honest, and the rest re-ships next round. A common-record
-      //    or label write that throws fails the whole exchange instead, so no
-      //    response reports coverage over a partial author.
+      //    raised is honest, and the rest re-ships next round. A change of
+      //    records and labels that throws fails the whole exchange instead, so
+      //    no response reports coverage over a partial author.
+      //
+      //    The records and labels of one author and one time are one change,
+      //    and land whole or not at all (`store-change.ts`).
       //
       //    Only the Drive channel (syncCommonRecords=true) applies records and
       //    labels; a per-app channel drops them, which is the channel-split
@@ -410,6 +433,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       );
       const stored = await appSyncableSource?.applier.readStored?.(appRows);
       const appliedLabels: RecordLabel[] = [];
+      let refusal: unknown;
 
       // Whether the row applied; false halts its author.
       const applyAppRow = async (entry: AppSyncableRowEntry): Promise<boolean> => {
@@ -434,24 +458,26 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         return true;
       };
 
-      // The requester's rows are changes this side may not have heard of, so
-      // every one goes through `mergeRecord`.
-      const applyRecord = async (item: SyncRecordItem): Promise<void> => {
+      // The writes that settle one incoming record, and the row this side holds
+      // afterwards. The requester's rows are changes this side may not have
+      // heard of, so every one goes through `mergeRecord`.
+      const settleRecord = async (
+        item: SyncRecordItem,
+      ): Promise<{ held: DataRecord; wrote: boolean; operations: BatchOperation[] }> => {
+        const operations: BatchOperation[] = [];
         // The metadata passenger comes off before the row is written; see
         // `SyncRecordItem`.
         const { metadata: incomingMetadata, ...snapshot } = item;
-        let current = await databaseAdapter.get(snapshot.id);
-        // What this side holds for the record afterwards. The metadata cascade
-        // reads *this* rather than the incoming snapshot, because the two can
-        // disagree: a refused tombstone leaves the record live, and cascading
-        // on the snapshot would take its metadata anyway.
-        let held: DataRecord;
-        for (let attempt = 1; ; attempt += 1) {
-          const merged = current
-            ? mergeRecord(current, snapshot, clock)
-            : { row: snapshot, write: true };
-          held = merged.row;
-          if (!merged.write) break;
+        const current = await databaseAdapter.get(snapshot.id);
+        const merged = current
+          ? mergeRecord(current, snapshot, clock)
+          : { row: snapshot, write: true };
+        // The metadata cascade reads the held row rather than the incoming
+        // snapshot, because the two can disagree: a refused tombstone leaves
+        // the record live, and cascading on the snapshot would take its
+        // metadata anyway.
+        let held: DataRecord = merged.row;
+        if (merged.write) {
           clock.receive(snapshot.updatedAt);
           if (
             held.deletedAt &&
@@ -476,17 +502,11 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             }
             held = admitted.row;
           }
-          // The `get` above is its own transaction, so another device's round
-          // can change the row before this write. The write then does nothing,
-          // and the merge runs again on the row that landed.
-          if (await databaseAdapter.putSnapshot(held, { replaces: current?.updatedAt ?? null })) {
-            appliedRecords.push(held);
-            break;
-          }
-          if (attempt === GUARDED_WRITE_ATTEMPTS) {
-            throw new Error(`record ${snapshot.id} kept changing during ${attempt} writes`);
-          }
-          current = await databaseAdapter.get(snapshot.id);
+          operations.push({
+            type: "putSnapshot",
+            record: held,
+            replaces: current?.updatedAt ?? null,
+          });
         }
         // **Outside** the LWW guard: an equal or older record row can still
         // carry columns this side lacks, and the record's clock does not move
@@ -494,12 +514,13 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         // its metadata. A tombstone cascades instead, matching what a local
         // delete already does — tombstoning the row rather than dropping it,
         // which is what lets a restore bring it back.
+        const metadata = metadataWrites(operations);
         if (held.deletedAt) {
-          await deleteRecordMetadata(databaseAdapter, held, held.deletedAt);
+          await deleteRecordMetadata(metadata, held, held.deletedAt);
         } else if (current?.deletedAt) {
           // A restore arriving: the mirror cascade, run whether or not a
           // metadata passenger came with the row. See the requester's copy.
-          await restoreRecordMetadata(databaseAdapter, held);
+          await restoreRecordMetadata(metadata, held);
         }
         if (!held.deletedAt && incomingMetadata) {
           // `detectOwedBack: false` — a responder never answers "I hold
@@ -513,25 +534,60 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
           // apply, so a row this side holds above the requester's watermark
           // ships back merged in this very response — and a row that is not
           // above it is one the requester has already received.
-          await applyRecordMetadata(databaseAdapter, snapshot, incomingMetadata, {
+          await applyRecordMetadata(metadata, snapshot, incomingMetadata, {
             detectOwedBack: false,
           });
         }
+        return { held, wrote: merged.write, operations };
       };
 
-      // A label: the same last-writer-wins, on the label row's own timestamp.
-      const applyLabel = async (incoming: RecordLabel): Promise<void> => {
-        const current = await databaseAdapter.getLabel(
-          incoming.recordId,
-          incoming.appId,
-          incoming.key,
-          incoming.value,
-        );
-        if (current && compareHLC(current.updatedAt, incoming.updatedAt) >= 0) return;
-        clock.receive(incoming.updatedAt);
-        // Snapshot write: an inbound retraction must stay retracted. The
-        // write keeps a newer row a concurrent round landed since the read.
-        if (await databaseAdapter.putLabel(incoming)) appliedLabels.push(incoming);
+      // The records and labels of one author and one time, stored together.
+      // Labels resolve by last-writer-wins on their own timestamp, in the
+      // write itself. A snapshot write, so an inbound retraction stays
+      // retracted.
+      const applyChange = async (
+        at: HLCTimestamp,
+        records: readonly SyncRecordItem[],
+        labels: readonly RecordLabel[],
+      ): Promise<void> => {
+        if (labels.length > 0) clock.receive(at);
+        for (let attempt = 1; ; attempt += 1) {
+          const settled: Awaited<ReturnType<typeof settleRecord>>[] = [];
+          for (const record of records) settled.push(await settleRecord(record));
+          const operations = settled.flatMap((s) => s.operations);
+          if (operations.length + labels.length === 0) return;
+          let overtaken: unknown;
+          try {
+            const result = await storeChange(databaseAdapter, {
+              operations,
+              labels,
+              times: [at, ...settled.map((s) => s.held.updatedAt)],
+            });
+            appliedLabels.push(...result.labels);
+            if (result.stored) {
+              appliedRecords.push(...settled.filter((s) => s.wrote).map((s) => s.held));
+              if (result.refusal !== undefined) {
+                console.warn(
+                  `[sync] exchange stored a change of ${at.nodeId} without the values that the database refuses: ${(result.refusal as Error).message}`,
+                );
+                refusal ??= result.refusal;
+              }
+              return;
+            }
+          } catch (error) {
+            if (!losesUniquePlace(error)) throw error;
+            overtaken = error;
+          }
+          // The reads above are transactions of their own, so another device's
+          // round can change a record, or take its slot, before the write.
+          // Nothing is stored then, and the merge runs again on what landed.
+          if (attempt === GUARDED_WRITE_ATTEMPTS) {
+            if (overtaken !== undefined) throw overtaken;
+            throw new Error(
+              `record ${records.map((r) => r.id).join(", ")} kept changing during ${attempt} writes`,
+            );
+          }
+        }
       };
 
       if (!syncCommonRecords && (request.records?.length ?? 0) > 0) {
@@ -552,17 +608,26 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         appRows,
       );
       for (const [nodeId, items] of inboundByNode) {
-        for (const item of items) {
-          if (item.kind === "appRow") {
-            if (!(await applyAppRow(item.entry))) {
+        for (let start = 0; start < items.length; ) {
+          const first = items[start]!;
+          if (first.kind === "appRow") {
+            if (!(await applyAppRow(first.entry))) {
               haltedNodes.add(nodeId);
               break;
             }
-          } else if (item.kind === "record") {
-            await applyRecord(item.record);
-          } else {
-            await applyLabel(item.label);
+            start += 1;
+            continue;
           }
+          const at = inboundItemHlc(first);
+          const records: SyncRecordItem[] = [];
+          const labels: RecordLabel[] = [];
+          for (; start < items.length; start += 1) {
+            const item = items[start]!;
+            if (item.kind === "appRow" || compareHLC(inboundItemHlc(item), at) !== 0) break;
+            if (item.kind === "record") records.push(item.record);
+            else labels.push(item.label);
+          }
+          await applyChange(at, records, labels);
         }
       }
 
@@ -573,6 +638,10 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
           console.warn(`[sync] in-process transport onApplied failed: ${(err as Error).message}`);
         }
       }
+      // Every change is stored as far as the database takes it. The requester
+      // still hears of the refused value once: its next round starts from this
+      // side's coverage.
+      if (refusal !== undefined) throw refusal;
 
       // 2. Scan what the caller hasn't seen — records, then labels, then
       //    app-syncable rows — as **delta scans**: the caller's per-nodeId
