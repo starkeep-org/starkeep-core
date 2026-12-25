@@ -491,6 +491,32 @@ describe("a change with more rows than one transaction takes", () => {
     120_000,
   );
 
+  // The cloud's own row lands in a part whose marks wait, so the last part has to
+  // raise the cloud's mark as well.
+  it("sends the cloud's own row to every device after the last part", async () => {
+    const w = await world();
+    const parentId = await addPhoto(w.laptop, "p");
+    const standIn = photo(w.laptop.clock, "small", {
+      parentId,
+      standInRole: "canonical",
+      fidelity: 100,
+    });
+    await w.laptop.db.put(standIn);
+    await addAlbums(
+      w.laptop,
+      standIn.id,
+      Array.from({ length: 2_600 }, (_, i) => `v${i}`),
+    );
+    await settle(w);
+    w.laptop.cloud.keep = (record) => record.id === standIn.id;
+    const hlc = w.laptop.clock.now();
+    await w.laptop.db.delete(standIn.id, hlc);
+    await w.laptop.db.tombstoneLabelsForRecord(standIn.id, hlc);
+    expect(await pushInterrupted(w, 2, INTERRUPTIONS["the cloud stops"])).toBe(true);
+    await settle(w);
+    await allShow(w, ["p width=640", "small width=none"]);
+  }, 60_000);
+
   // Aurora DSQL refuses a zero byte in a text. The cloud's function ends after 30
   // seconds, so the push must not look for the refused labels one by one.
   describe("with labels that the database always refuses", () => {
