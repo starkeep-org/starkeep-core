@@ -605,11 +605,10 @@ export const RESPONSE_BUDGET_BYTES = 4 * 1024 * 1024;
 /**
  * Cut a page from a row stream, applying the row limit and the response budget.
  *
- * The budget is on **fetching** rather than on returning. An earlier draft had
- * serialization stop at 4 MB and throw away the tail, which wastes retrieval
- * work already paid for; here the caller supplies an iterator —
- * `better-sqlite3`'s `.iterate()`, a `pg` cursor — and this stops pulling from
- * it. Nothing retrieved is discarded.
+ * The budget is on **fetching** rather than on returning: the caller supplies
+ * an iterator — `better-sqlite3`'s `.iterate()`, a `pg` cursor — and this stops
+ * pulling from it. A cut at serialization would throw away retrieval work
+ * already paid for.
  */
 export async function collectRowPage(
   query: RowQuery,

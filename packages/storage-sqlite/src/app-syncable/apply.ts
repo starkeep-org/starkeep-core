@@ -233,18 +233,16 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     }
     if (incomingUpdatedAt) {
       // `updated_at IS NULL OR updated_at < ?`, matching `applyDelete`. A bare
-      // `<` is unknown against NULL, so a row with no position silently refused
-      // every update while accepting every tombstone — the two halves of the
-      // same LWW rule disagreeing about what "older than everything" means.
-      // The column is NOT NULL wherever the installer created the table, which
-      // is exactly why the inconsistency could sit here unnoticed.
+      // `<` is unknown against NULL, so a row with no position would refuse every
+      // update while it accepts every tombstone. The column is NOT NULL
+      // wherever the installer created the table.
       query = query.where((eb) =>
         eb.or([eb("updated_at", "is", null), eb("updated_at", "<", incomingUpdatedAt)]),
       );
     }
-    // Live rows only. A patch that landed on a tombstone wrote its values,
-    // bumped the stamp and re-shipped the deletion, while the row stayed
-    // deleted and the caller heard "1 change". Sync never sends an update
+    // Live rows only. A patch that landed on a tombstone would write its values,
+    // bump the stamp and re-ship the deletion, while the row stayed deleted
+    // and the caller heard "1 change". Sync never sends an update
     // (`rowToWireEntry` ships live rows as inserts), so this binds only an
     // app's own writes.
     query = query.where("deleted_at", "is", null);
@@ -271,14 +269,13 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     // `rowToWireEntry`), and it has to *land* even on a node that never held
     // the row it retracts.
     //
-    // As an UPDATE alone it did not: the statement matched nothing and the
-    // deletion evaporated. Both sides then held different numbers of rows for
-    // the same author bucket — tombstones are counted, deliberately, because a
-    // deletion is a row the peer must also hold — so `verify()` reported a
-    // permanent hole, armed a repair, and the repair re-shipped the same
-    // tombstone into the same nothing. Forever. The nodes that hit it are
-    // exactly the ones repair exists for: one that joined after the delete, or
-    // one that lost the row and is being filled back in.
+    // An UPDATE alone would match nothing there and lose the deletion. Both
+    // sides would then hold different numbers of rows for the same author
+    // bucket — tombstones are counted, deliberately, because a deletion is a
+    // row the peer must also hold — so `verify()` would report a permanent hole
+    // and arm a repair, whose re-shipped tombstone matches nothing either. The
+    // nodes at risk are exactly the ones repair exists for: one that joined
+    // after the delete, or one that lost the row and is being filled back in.
     //
     // Upserting is safe precisely because the wire form carries every column,
     // so nothing has to be invented for a NOT NULL the app declared. A delete

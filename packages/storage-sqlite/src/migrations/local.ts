@@ -4,7 +4,7 @@
  * A released migration never changes. A change to the local layout adds the
  * next numbered migration here, such as `0004_<name>`, made of typed steps
  * from `@starkeep/storage-adapter`. A migration with a breaking step must
- * declare `pendingChanges` (R58). A migration spells every stored name as a
+ * declare `pendingChanges`. A migration spells every stored name as a
  * literal, so a later rename of a constant never changes it.
  */
 import {

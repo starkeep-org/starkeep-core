@@ -100,8 +100,9 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
 
   /**
    * Run one statement. A read of its own retries on a conflict, which DSQL
-   * answers after an upgrade or an install changed a table. A statement of
-   * {@link apply} leaves the conflict to the retry of its whole transaction.
+   * answers after an upgrade or an install changed a table (see
+   * `isRetryableDsqlConflict`). A statement of {@link apply} leaves the
+   * conflict to the retry of its whole transaction.
    */
   private async run(compiled: CompiledQuery): Promise<{ rows: Record<string, unknown>[] }> {
     return (await withOccRetry("applier.run", () =>
@@ -280,9 +281,8 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     }
     if (incomingUpdatedAt) {
       // `updated_at IS NULL OR updated_at < ?`, matching `applyDelete`. A bare
-      // `<` is unknown against NULL, so a row with no position silently refused
-      // every update while accepting every tombstone — the two halves of the
-      // same LWW rule disagreeing about what "older than everything" means.
+      // `<` is unknown against NULL, so a row with no position would refuse every
+      // update while it accepts every tombstone.
       query = query.where((eb) =>
         eb.or([eb("updated_at", "is", null), eb("updated_at", "<", incomingUpdatedAt)]),
       );
@@ -308,11 +308,11 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     const ts = (entry.row?.["updated_at"] as string) ?? serializeHLC(entry.timestamp);
 
     // A tombstone that arrived over sync carries the whole row, and it has to
-    // land even on a node that never held the row it retracts. As an UPDATE
-    // alone it matched nothing and the deletion evaporated, leaving the two
-    // sides counting different numbers of rows in one bucket — a divergence
-    // `verify()` reports forever and repair cannot fill, because re-shipping
-    // the tombstone runs into the same nothing. See the SQLite applier's
+    // land even on a node that never held the row it retracts. An UPDATE
+    // alone would match nothing there and lose the deletion, and the two sides
+    // would count different numbers of rows in one bucket — a divergence that
+    // `verify()` reports forever and repair cannot fill, because a re-shipped
+    // tombstone matches nothing either. See the SQLite applier's
     // `applyDelete` for the long version. A delete issued locally carries only
     // its key and goes through the UPDATE below, where the row exists by
     // construction.

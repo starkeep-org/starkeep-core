@@ -534,7 +534,7 @@ export async function installCloudDataServer(
     try {
       // As the install-ddl role, under a temporary policy held for the
       // migrations only: the cloud data server's role cannot connect as
-      // admin until step 2 (STA-295 rework 4).
+      // admin until step 2 (STA-295).
       const early = await migrateExistingCloudDatabase({
         hostname: config.existingAuroraHostname,
         region: config.region,

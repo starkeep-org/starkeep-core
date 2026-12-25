@@ -352,10 +352,9 @@ const RESERVED_QUERY_KEYS = new Set(["exists", "not_exists"]);
 /**
  * The column-type vocabulary, from the one place that owns it.
  *
- * `bigint` and `timestamp` join the five this schema used to list, because the
- * query grammar validates every filter value against a declared type and the
- * declaration is only worth having if it is the same declaration the metadata
- * plane makes. See {@link LogicalColumnType}.
+ * The query grammar validates every filter value against a declared type, and
+ * the declaration is only worth having if it is the same declaration the
+ * metadata plane makes. See {@link LogicalColumnType}.
  *
  * `timestamp` is a logical type over a physical `text` column holding canonical
  * ISO-8601 in UTC at millisecond precision, validated on the write path. An app
