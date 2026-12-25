@@ -1,8 +1,9 @@
 /**
  * What `batch` does on Aurora DSQL alone: the database reports a conflict only
- * at COMMIT, and it changes at most 3,000 rows in one transaction. PGlite does
- * neither, so the client here plays the conflict, and the limit's test reads
- * the statements. `batch-conformance.test.ts` holds what every store promises.
+ * at COMMIT, the connection can end before COMMIT answers, and one transaction
+ * changes at most 3,000 rows. PGlite does none of this, so the client here
+ * plays the conflict and the lost connection, and the limit's test reads the
+ * statements. `batch-conformance.test.ts` holds what every store promises.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
@@ -137,6 +138,30 @@ describe("batch, when COMMIT reports a conflict", () => {
     expect(result).toEqual({ stored: false, labels: [] });
     expect(await db.get(read.id)).toEqual(theirs);
     expect(await db.getLabelsByRecordIds([read.id])).toEqual(new Map());
+  });
+});
+
+describe("batch, when the connection ends during COMMIT", () => {
+  it("rejects with that error and repeats nothing, because the batch can be stored", async () => {
+    const record = photo();
+    const sent: string[] = [];
+    let ended = false;
+    const store = await connect((async (text: string, values?: unknown[]) => {
+      sent.push(text);
+      if (ended) throw new Error("Client has encountered a connection error and is not queryable");
+      const result = await pg.query(text, values);
+      if (text !== "COMMIT") return result;
+      ended = true;
+      throw new Error("Connection terminated unexpectedly");
+    }) as PGlite["query"]);
+    const batch = store.batch([
+      { type: "put", record },
+      { type: "putLabels", labels: labels(record, 3) },
+    ]);
+    await expect(batch).rejects.toThrow("Connection terminated unexpectedly");
+    expect(sent.filter((s) => s === "BEGIN")).toHaveLength(1);
+    expect(await db.get(record.id)).toEqual(record);
+    expect((await db.getLabelsByRecordIds([record.id])).get(record.id)).toHaveLength(3);
   });
 });
 
