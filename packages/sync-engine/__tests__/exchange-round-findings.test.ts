@@ -11,6 +11,7 @@ import {
 import { createSyncEngine } from "../src/sync-engine.js";
 import { createInProcessSyncTransport } from "../src/transports/in-process-transport.js";
 import { FILE_RECORDS_TABLE, makeMockAppSource } from "./sync-test-harness/mock-app-source.js";
+import { failingDirectMethod } from "./sync-test-harness/failure-injection.js";
 import { buildSide } from "./sync-test-harness/side.js";
 
 /**
@@ -45,6 +46,8 @@ import { buildSide } from "./sync-test-harness/side.js";
  *
  * Finding 4 is on the requester, and no path in the code reached it; its
  * replay builds the shape by hand, and fix E makes it pass.
+ *
+ * Finding 6 has its own block at the end of the file.
  */
 describe("exchange round: findings from the TLA+ model", () => {
   type Side = Awaited<ReturnType<typeof buildSide>>;
@@ -584,28 +587,23 @@ describe("exchange round: a write between two table scans", () => {
     });
   }
 
-  // STA-533
-  it.fails(
-    "a photo stored in the cloud between the reads of photos and labels arrives",
-    async () => {
-      const { device, cloud, other } = await driveSides();
-      await writeLabelledPhoto(cloud.db, other);
-      let late!: StarkeepId;
-      const reads = writeBefore(cloud.db, "queryLabelsSince", async () => {
-        late = await writeLabelledPhoto(cloud.db, other);
-      });
+  it("a photo stored in the cloud between the reads of photos and labels arrives", async () => {
+    const { device, cloud, other } = await driveSides();
+    await writeLabelledPhoto(cloud.db, other);
+    let late!: StarkeepId;
+    const reads = writeBefore(cloud.db, "queryLabelsSince", async () => {
+      late = await writeLabelledPhoto(cloud.db, other);
+    });
 
-      const engine = driveEngine(device, cloud, { cloud: reads });
-      await engine.sync();
-      await engine.sync();
+    const engine = driveEngine(device, cloud, { cloud: reads });
+    await engine.sync();
+    await engine.sync();
 
-      expect((await device.db.getLabelsByRecordIds([late])).get(late) ?? []).toHaveLength(1);
-      expect(await device.db.get(late)).not.toBeNull();
-    },
-  );
+    expect((await device.db.getLabelsByRecordIds([late])).get(late) ?? []).toHaveLength(1);
+    expect(await device.db.get(late)).not.toBeNull();
+  });
 
-  // STA-533
-  it.fails("a photo stored on the device between its own reads reaches the cloud", async () => {
+  it("a photo stored on the device between its own reads reaches the cloud", async () => {
     const { device, cloud } = await driveSides();
     await writeLabelledPhoto(device.db, device.clock);
     let late!: StarkeepId;
@@ -621,8 +619,7 @@ describe("exchange round: a write between two table scans", () => {
     expect(await cloud.db.get(late)).not.toBeNull();
   });
 
-  // STA-533
-  it.fails.each([
+  it.each([
     ["two of an app's tables", "photos"],
     ["an app's table and its file index", FILE_RECORDS_TABLE],
   ])("an app's row stored in the cloud between the reads of %s arrives", async (_name, later) => {
@@ -688,5 +685,109 @@ describe("exchange round: a write between two table scans", () => {
         .map((key) => `photos::${key}`)
         .sort(),
     );
+  });
+
+  // Each round holds back the newest row, and that must not ask for another
+  // round: a writer that never pauses would keep the sync running.
+  it.each(["cloud", "device"] as const)(
+    "a writer that stores a photo before every read in the %s does not prolong the sync",
+    async (where) => {
+      const { device, cloud, other } = await driveSides();
+      const side = where === "cloud" ? cloud : device;
+      const receiver = where === "cloud" ? device : cloud;
+      const clock = where === "cloud" ? other : device.clock;
+      const written: StarkeepId[] = [];
+      let writing = true;
+      const reads = new Proxy(side.db, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target);
+          if (typeof value !== "function") return value;
+          return async (...args: unknown[]) => {
+            if (writing && (prop === "querySince" || prop === "queryLabelsSince")) {
+              written.push(await writeLabelledPhoto(target, clock));
+            }
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        },
+      });
+      const engine = driveEngine(
+        device,
+        cloud,
+        where === "cloud" ? { cloud: reads } : { local: reads },
+      );
+
+      for (let i = 0; i < 3; i += 1) {
+        const result = await engine.sync({ maxRounds: 20 });
+        expect(result).toMatchObject({ complete: true, stalled: false });
+        // A device that owes rows pulls once before it pushes.
+        expect(result.rounds).toBeLessThanOrEqual(2);
+      }
+      writing = false;
+      await engine.sync();
+
+      for (const id of written) {
+        expect(await receiver.db.get(id)).not.toBeNull();
+        expect((await receiver.db.getLabelsByRecordIds([id])).get(id) ?? []).toHaveLength(1);
+      }
+    },
+  );
+
+  it("ships nothing and asks again while the marks of one app table do not read", async () => {
+    const { cloud } = await driveSides();
+    const timestamp = cloud.clock.now();
+    const row = { id: "r1", updated_at: serializeHLC(timestamp), deleted_at: null };
+    await cloud.applier.apply({
+      appId: "photos",
+      table: "test_rows",
+      op: "insert",
+      where: { id: "r1" },
+      row,
+      timestamp,
+    });
+    const transport = createInProcessSyncTransport({
+      databaseAdapter: cloud.db,
+      clock: cloud.clock,
+      objectStorage: cloud.storage,
+      appSyncableSource: {
+        namespaces: cloud.namespaces,
+        // The scan reads the marks again by itself and succeeds.
+        applier: failingDirectMethod(cloud.applier, "getNodeWatermarks", { failFor: 1 }),
+      },
+      syncCommonRecords: false,
+    });
+
+    const failed = await transport.exchange({ watermarks: {} });
+    expect(failed.appSyncableRows).toEqual([]);
+    expect(failed.hasMore).toBe(true);
+    const next = await transport.exchange({ watermarks: {} });
+    expect(next.appSyncableRows).toHaveLength(1);
+    expect(next.hasMore).toBe(false);
+  });
+
+  it.each(["getNodeWatermarks", "getLabelNodeWatermarks"] as const)(
+    "fails the exchange when %s of the common records does not read",
+    async (method) => {
+      const { cloud } = await driveSides();
+      const transport = createInProcessSyncTransport({
+        databaseAdapter: failingDirectMethod(cloud.db, method, { message: "no marks" }),
+        clock: cloud.clock,
+        objectStorage: cloud.storage,
+        syncCommonRecords: true,
+      });
+      await expect(transport.exchange({ watermarks: {} })).rejects.toThrow("no marks");
+    },
+  );
+
+  it("a device that cannot read the marks of its photos ships nothing and tries again", async () => {
+    const { device, cloud } = await driveSides();
+    const id = await writeLabelledPhoto(device.db, device.clock);
+    const engine = driveEngine(device, cloud, {
+      local: failingDirectMethod(device.db, "getNodeWatermarks", { failFor: 1 }),
+    });
+
+    const failed = await engine.exchange();
+    expect(failed).toMatchObject({ shipped: 0, outboundHasMore: true });
+    await engine.exchange();
+    expect(await cloud.db.get(id)).not.toBeNull();
   });
 });

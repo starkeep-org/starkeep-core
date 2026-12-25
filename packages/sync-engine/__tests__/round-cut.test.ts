@@ -9,7 +9,7 @@
 
 import { describe, it, expect } from "vitest";
 import type { HLCTimestamp } from "@starkeep/protocol-primitives";
-import { computeCeilings, cutRound, type RoundItem } from "../src/round-cut.js";
+import { computeCeilings, cutRound, scanBound, type RoundItem } from "../src/round-cut.js";
 
 const at = (nodeId: string, wallTime: number): HLCTimestamp => ({
   wallTime,
@@ -29,6 +29,9 @@ const budget = (maxItems: number, maxBytes = Number.MAX_SAFE_INTEGER) => ({
   maxItems,
   maxBytes,
 });
+
+/** Marks above every item in this file, for the tests of the other rules. */
+const wide = scanBound([{ a: at("a", 1_000_000), b: at("b", 1_000_000) }]);
 
 describe("computeCeilings", () => {
   it("has no opinion about an author every stream enumerated", () => {
@@ -60,7 +63,12 @@ describe("computeCeilings", () => {
 
 describe("cutRound", () => {
   it("ships everything when nothing is bounded", () => {
-    const result = cutRound([item("a", 2), item("a", 1), item("b", 5)], new Map(), budget(10));
+    const result = cutRound(
+      [item("a", 2), item("a", 1), item("b", 5)],
+      new Map(),
+      wide,
+      budget(10),
+    );
     // Sorted by HLC, because a later item shipping ahead of an earlier one is
     // exactly the gap the watermark cannot express.
     expect(taken(result)).toEqual(["a@1", "a@2", "b@5"]);
@@ -71,6 +79,7 @@ describe("cutRound", () => {
     const result = cutRound(
       [item("a", 1), item("a", 9), item("b", 5)],
       new Map([["a", at("a", 1)]]),
+      wide,
       budget(10),
     );
     expect(taken(result)).toEqual(["a@1", "b@5"]);
@@ -78,7 +87,7 @@ describe("cutRound", () => {
   });
 
   it("ships nothing for an author under a null ceiling", () => {
-    const result = cutRound([item("a", 1), item("b", 5)], new Map([["a", null]]), budget(10));
+    const result = cutRound([item("a", 1), item("b", 5)], new Map([["a", null]]), wide, budget(10));
     expect(taken(result)).toEqual(["b@5"]);
     expect(result.hasMore).toBe(true);
   });
@@ -87,16 +96,21 @@ describe("cutRound", () => {
     // The common case, and the one that reads wrong: the scan stopped *at* the
     // ceiling, so every candidate it produced is under it and nothing appears to
     // be held back. The backlog is still sitting in the table.
-    const result = cutRound([item("a", 1)], new Map([["a", at("a", 1)]]), budget(10));
+    const result = cutRound([item("a", 1)], new Map([["a", at("a", 1)]]), wide, budget(10));
     expect(taken(result)).toEqual(["a@1"]);
     expect(result.hasMore).toBe(true);
   });
 
   it("spends the byte budget in HLC order and stops", () => {
-    const result = cutRound([item("a", 1, 400), item("a", 2, 400), item("a", 3, 400)], new Map(), {
-      maxItems: 10,
-      maxBytes: 1000,
-    });
+    const result = cutRound(
+      [item("a", 1, 400), item("a", 2, 400), item("a", 3, 400)],
+      new Map(),
+      wide,
+      {
+        maxItems: 10,
+        maxBytes: 1000,
+      },
+    );
     expect(taken(result)).toEqual(["a@1", "a@2"]);
     expect(result.hasMore).toBe(true);
   });
@@ -104,7 +118,7 @@ describe("cutRound", () => {
   it("charges nothing for items carrying no blob", () => {
     // What lets one pair of budgets serve a photo channel and a caption channel
     // without a per-app knob.
-    const result = cutRound([item("a", 1, 0), item("a", 2, 0), item("a", 3, 0)], new Map(), {
+    const result = cutRound([item("a", 1, 0), item("a", 2, 0), item("a", 3, 0)], new Map(), wide, {
       maxItems: 10,
       maxBytes: 1,
     });
@@ -113,7 +127,7 @@ describe("cutRound", () => {
   });
 
   it("takes one oversized item rather than stalling the channel forever", () => {
-    const result = cutRound([item("a", 1, 10_000)], new Map(), {
+    const result = cutRound([item("a", 1, 10_000)], new Map(), wide, {
       maxItems: 10,
       maxBytes: 100,
     });
@@ -122,7 +136,7 @@ describe("cutRound", () => {
   });
 
   it("does not let an oversized first item drag the rest of the round with it", () => {
-    const result = cutRound([item("a", 1, 10_000), item("a", 2, 1)], new Map(), {
+    const result = cutRound([item("a", 1, 10_000), item("a", 2, 1)], new Map(), wide, {
       maxItems: 10,
       maxBytes: 100,
     });
@@ -131,7 +145,7 @@ describe("cutRound", () => {
   });
 
   it("honours the item cap independently of bytes", () => {
-    const result = cutRound([item("a", 1), item("a", 2), item("a", 3)], new Map(), budget(2));
+    const result = cutRound([item("a", 1), item("a", 2), item("a", 3)], new Map(), wide, budget(2));
     expect(taken(result)).toEqual(["a@1", "a@2"]);
     expect(result.hasMore).toBe(true);
   });
@@ -146,7 +160,7 @@ describe("cutRound", () => {
       item("b", 4, 300),
       item("b", 5, 300),
     ];
-    const result = cutRound(items, new Map([["a", at("a", 2)]]), {
+    const result = cutRound(items, new Map([["a", at("a", 2)]]), wide, {
       maxItems: 3,
       maxBytes: 900,
     });
@@ -184,7 +198,7 @@ describe("cutRound treats one author's timestamp as indivisible", () => {
   it("holds a whole timestamp back rather than shipping part of it", () => {
     // An item budget of 3 lands mid-pair. Taking the third item would advance
     // the peer past a timestamp whose fourth item was never sent.
-    const result = cutRound([...pair("a", 10), ...pair("a", 20)], new Map(), budget(3));
+    const result = cutRound([...pair("a", 10), ...pair("a", 20)], new Map(), wide, budget(3));
     expect(taken(result)).toEqual(["a@10:record", "a@10:label"]);
     expect(result.hasMore).toBe(true);
   });
@@ -193,6 +207,7 @@ describe("cutRound treats one author's timestamp as indivisible", () => {
     const result = cutRound(
       [...pair("a", 10, 100), ...pair("a", 20, 900)],
       new Map(),
+      wide,
       budget(10, 500),
     );
     expect(taken(result)).toEqual(["a@10:record", "a@10:label"]);
@@ -202,14 +217,70 @@ describe("cutRound treats one author's timestamp as indivisible", () => {
   it("still ships an oversized first timestamp, so a channel cannot stall", () => {
     // The first-item rule, widened to the first timestamp: refusing this would
     // not make rounds smaller, it would mean this pair never moves.
-    const result = cutRound(pair("a", 10, 5_000), new Map(), budget(1, 10));
+    const result = cutRound(pair("a", 10, 5_000), new Map(), wide, budget(1, 10));
     expect(taken(result)).toEqual(["a@10:record", "a@10:label"]);
   });
 
   it("does not group equal wall times belonging to different authors", () => {
     // Watermarks are per author, so `b`'s row at the same instant is not part
     // of `a`'s timestamp and may be cut away from it freely.
-    const result = cutRound([...pair("a", 10), item("b", 10)], new Map(), budget(2));
+    const result = cutRound([...pair("a", 10), item("b", 10)], new Map(), wide, budget(2));
     expect(taken(result)).toEqual(["a@10:record", "a@10:label"]);
+  });
+});
+
+/**
+ * The tables of a round are read one after the other, and other writers store
+ * rows meanwhile. The bound keeps every such row out of the round.
+ */
+describe("cutRound holds back what landed after the round's marks", () => {
+  const cut = (
+    items: RoundItem<string>[],
+    marks: Parameters<typeof scanBound>[0],
+    ceilings = new Map<string, HLCTimestamp | null>(),
+  ) => {
+    const result = cutRound(items, ceilings, scanBound(marks), budget(10));
+    return { taken: taken(result), hasMore: result.hasMore };
+  };
+
+  it("takes the highest mark of any table, per author", () => {
+    expect(
+      scanBound([{ a: at("a", 5), b: at("b", 1) }, { a: at("a", 3) }, { b: at("b", 7) }]),
+    ).toEqual({ a: at("a", 5), b: at("b", 7) });
+    expect(scanBound([])).toEqual({});
+  });
+
+  it("ships a row at the bound and holds back a row above it", () => {
+    expect(cut([item("a", 5), item("a", 6)], [{ a: at("a", 5) }]).taken).toEqual(["a@5"]);
+  });
+
+  it("holds back every row of a writer without a mark, and no other writer's", () => {
+    expect(cut([item("a", 5), item("b", 1)], [{ a: at("a", 5) }]).taken).toEqual(["a@5"]);
+  });
+
+  it("keeps the lower of the bound and a ceiling", () => {
+    const items = [item("a", 1), item("a", 2), item("a", 3)];
+    const below = new Map([["a", at("a", 1)]]);
+    const above = new Map([["a", at("a", 3)]]);
+    expect(cut(items, [{ a: at("a", 2) }], below).taken).toEqual(["a@1"]);
+    expect(cut(items, [{ a: at("a", 2) }], above).taken).toEqual(["a@1", "a@2"]);
+  });
+
+  it("holds back or ships two rows of one time together", () => {
+    const pair = [item("a", 5), { ...item("a", 5), value: "label" }];
+    expect(cut(pair, [{ a: at("a", 5) }]).taken).toEqual(["a@5", "label"]);
+    expect(cut(pair, [{ a: at("a", 4) }])).toEqual({ taken: [], hasMore: false });
+  });
+
+  it("asks for no further round because of a row above the bound", () => {
+    // Otherwise a writer that never pauses keeps a sync running without an end.
+    expect(cut([item("a", 5), item("a", 6)], [{ a: at("a", 5) }]).hasMore).toBe(false);
+  });
+
+  it("still asks for a further round when a ceiling or a budget holds a row back", () => {
+    const items = [item("a", 1), item("a", 2), item("a", 9)];
+    const marks = [{ a: at("a", 2) }];
+    expect(cut(items, marks, new Map([["a", at("a", 1)]])).hasMore).toBe(true);
+    expect(cutRound(items, new Map(), scanBound(marks), budget(1)).hasMore).toBe(true);
   });
 });

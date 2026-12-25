@@ -41,6 +41,7 @@ export { COMMON_DATA_DIGEST_SCOPE, parseAppSyncableTables } from "./types.js";
 export {
   computeCeilings,
   cutRound,
+  scanBound,
   type RoundBudget,
   type RoundItem,
   type CutResult,
