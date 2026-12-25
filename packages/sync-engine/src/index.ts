@@ -32,6 +32,7 @@ export type {
   ExchangeOptions,
   SyncOptions,
   SyncResult,
+  CheckNowResult,
   VerifyResult,
   ResidencyDecider,
   ResidencyHooks,
