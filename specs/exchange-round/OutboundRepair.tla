@@ -87,9 +87,20 @@ TellUploader ==
 StartSync ==
   /\ pc = "idle" /\ Owed # {}
   /\ IF ReadAgain /\ ~told /\ floor # None
-     THEN TellUploader ELSE UNCHANGED <<cursor, rescan>>
-  /\ told' = TRUE /\ push' = FALSE /\ pc' = "send"
+     THEN TellUploader /\ pc' = "offer"
+     ELSE UNCHANGED <<cursor, rescan>> /\ pc' = "send"
+  /\ told' = TRUE /\ push' = FALSE
   /\ UNCHANGED <<top, cloud, saves, queue, seen, high, more, known, stops, losses>>
+\* Then the uploader looks at the lowered mark, before the first round.
+FirstLook ==
+  /\ pc = "offer"
+  /\ LET mark == Lowered(pbytes)
+     IN  /\ IF mark < seen
+            THEN cursor' = Min2(cursor, mark) /\ rescan' = Max2(rescan, seen)
+            ELSE UNCHANGED <<cursor, rescan>>
+         /\ seen' = mark
+  /\ pc' = "send"
+  /\ UNCHANGED <<top, cloud, saves, queue, push, high, more, told, known, stops, losses>>
 
 \* The request, the cloud's apply and its walk.
 Exchange ==
@@ -155,11 +166,14 @@ Stop ==
   /\ push' = FALSE /\ high' = 0 /\ more' = FALSE
   /\ UNCHANGED <<top, cloud, saves, upl, known, losses>>
 
-\* The cloud loses a row, alone or with its file.
+\* The cloud loses a row, alone or with its file. A repair that no sync began
+\* covers a row that is lost after its check.
 Lose ==
   /\ pc = "idle" /\ losses < MaxLosses /\ losses' = losses + 1
   /\ \E t \in crow :
-       /\ crow' = crow \ {t} /\ known' = known \ {t}
+       /\ crow' = crow \ {t}
+       /\ known' = IF floor # None /\ ~told /\ t > floor
+                   THEN known \cup {t} ELSE known \ {t}
        /\ \/ cfile' = cfile
           \/ t \in cfile \ queue /\ cfile' = cfile \ {t}
   /\ UNCHANGED <<top, cbytes, saves, upl, proc, stops>>
@@ -174,26 +188,10 @@ Check ==
          /\ known' = known \cup gone
   /\ cbytes' = Walk(crow)
   /\ told' = FALSE
-  /\ pc' = "check"
-  /\ UNCHANGED <<top, crow, cfile, prow, pbytes, upl, push, high, more, stops, losses>>
-\* The check tells the uploader of the floor, so the next sync need not.
-CheckTell ==
-  /\ pc = "check" /\ told' = TRUE /\ pc' = "checked"
-  /\ IF ReadAgain THEN TellUploader ELSE UNCHANGED <<cursor, rescan>>
-  /\ UNCHANGED <<top, cloud, saves, queue, seen, push, high, more, known, stops, losses>>
-\* Then the uploader looks at the lowered mark.
-CheckLook ==
-  /\ pc = "checked"
-  /\ LET mark == Lowered(pbytes)
-     IN  /\ IF mark < seen
-            THEN cursor' = Min2(cursor, mark) /\ rescan' = Max2(rescan, seen)
-            ELSE UNCHANGED <<cursor, rescan>>
-         /\ seen' = mark
-  /\ pc' = "idle"
-  /\ UNCHANGED <<top, cloud, saves, queue, push, high, more, told, known, stops, losses>>
+  /\ UNCHANGED <<top, crow, cfile, prow, pbytes, upl, pc, push, high, more, stops, losses>>
 
-Round == \/ StartSync \/ Exchange \/ SaveBytes \/ SaveRows \/ SaveFloor \/ Look
-         \/ CheckTell \/ CheckLook
+Round == \/ StartSync \/ FirstLook \/ Exchange
+         \/ SaveBytes \/ SaveRows \/ SaveFloor \/ Look
 Uploader == Discover \/ \E t \in Files : Upload(t)
 Next == Write \/ Round \/ Uploader \/ Stop \/ Lose \/ Check
 
