@@ -11,6 +11,8 @@ while read -r name expect tier; do
   out=$(./run.sh "models/$name.cfg" check "${SECONDS_PER_MODEL:-600}" 2>&1)
   if echo "$out" | grep -q "No error has been found"; then got=pass
   elif v=$(echo "$out" | sed -n 's/^Error: Invariant \([A-Za-z]*\) is violated.*/\1/p' | head -1); [ -n "$v" ]; then got=$v
+  # TLC does not name the property; each model that checks one checks RepairEnds.
+  elif echo "$out" | grep -q "Temporal properties were violated"; then got=RepairEnds
   else got=incomplete; fi
   states=$(echo "$out" | sed -n 's/.* \([0-9,]*\) distinct states found.*/\1/p' | tail -1)
   depth=$(echo "$out" | sed -n 's/^The depth of the complete state graph search is \([0-9]*\).*/\1/p')

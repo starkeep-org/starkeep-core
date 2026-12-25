@@ -64,3 +64,12 @@ bytes-mutant-nofloor NoFileForgotten quick
 bytes-witness-owed WitnessOwedAfterRowsOnly quick
 bytes-witness-all WitnessRowsOnlyThenAll quick
 bytes-witness-repaired WitnessRepaired quick
+repair-finding-wait RepairEnds quick
+repair-finding-owed RepairEnds quick
+repair-finding-file NoFileForgotten quick
+repair-fixed pass quick
+repair-fixed-ends pass quick
+repair-fixed-two pass slow
+repair-mutant-early NoRowForgotten quick
+repair-witness-second WitnessSecondRepair quick
+repair-witness-file WitnessEndsBeforeFile quick
