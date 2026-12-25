@@ -761,7 +761,7 @@ function VerifyLine({ channel }: { channel: VerifyChannel }) {
   }
   return (
     <span className={r.missingAtPeer > 0 || r.missingLocally > 0 ? "text-destructive" : ""}>
-      <span className="tabular-nums">{r.localRows}</span> rows here,{" "}
+      <span className="tabular-nums">{r.localRows}</span> {r.localRows === 1 ? "row" : "rows"} here,{" "}
       <span className="tabular-nums">{r.peerRows}</span> in the cloud
       {notes.length > 0 ? ` — ${notes.join(", ")}` : " — agreed"}
     </span>
