@@ -88,24 +88,21 @@ function columnsFor(t: TableSpec): readonly AppSyncableColumnInfo[] {
  *
  * ## It stores rows, not entries
  *
- * The earlier version kept the incoming `AppSyncableRowEntry` in a map keyed by
- * primary key and handed the same entries back out of `scanSince`. That is a
- * different data model from the one every real applier has, and the difference
- * was not cosmetic: an entry-store cannot express a statement whose `WHERE`
- * matches more than one row, so the sync-engine suite could not observe that
- * both SQL appliers turned a single tombstone into a table-wide soft-delete.
- * It also meant a scanned tombstone came back as whatever entry had been
- * applied rather than being *derived from the stored row*, so the missing
- * `where` never appeared on this path at all.
+ * A map of the incoming `AppSyncableRowEntry` values, handed back out of
+ * `scanSince`, would be a different data model from the one every real applier
+ * has. An entry-store cannot express a statement whose `WHERE` matches more
+ * than one row, so the sync-engine suite could not observe an applier that
+ * turns a single tombstone into a table-wide soft-delete. A scanned tombstone
+ * would also come back as whatever entry was applied rather than being
+ * *derived from the stored row*, so a missing `where` would never appear.
  *
- * So this now models what the SQL appliers model: a table of column maps, with
- * `updated_at`/`deleted_at`/`node_id` columns, LWW applied per row, tombstones
- * as rows, and wire entries derived on scan through the same
+ * So this models what the SQL appliers model: a table of column maps, with
+ * `updated_at`/`deleted_at`/`node_id` columns, a peer's row merged or taken by
+ * LWW, tombstones as rows, and wire entries derived on scan through the same
  * {@link rowToWireEntry} the real appliers use.
  *
- * It is still a mock — no SQL, no dialects, no OCC. What it is no longer
- * allowed to be is *differently behaved*: `app-syncable-conformance.test.ts`
- * runs the shared contract from `@starkeep/storage-adapter/conformance` against
+ * It is still a mock — no SQL, no dialects, no OCC. What it must never be is
+ * *differently behaved*: `app-syncable-conformance.test.ts` runs the shared contract from `@starkeep/storage-adapter/conformance` against
  * this implementation and against the real SQLite one, so a divergence on any
  * question a caller depends on fails the build.
  */

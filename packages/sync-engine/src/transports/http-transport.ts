@@ -70,11 +70,9 @@ export function createHttpSyncTransport(options: HttpSyncTransportOptions): Sync
 /**
  * What this side is willing to be told back.
  *
- * The request direction got a validator; this one was a bare `as
- * SyncExchangeResponse`, and the two fields that matter most fail quietly when
- * they are missing. A response with no `hasMore` reads as falsy — "drained" —
- * so a sync loop stops with a backlog still owed and reports itself complete. A
- * response with no `responderWatermarks` throws out of `sameWatermarks` deep
+ * The two fields that matter most would fail quietly when they are missing. A response with no `hasMore` reads as falsy — "drained" —
+ * so a sync loop would stop with a backlog still owed and report itself
+ * complete. A response with no `responderWatermarks` would throw out of `sameWatermarks` deep
  * inside the engine, where the stack says nothing about a peer that answered
  * wrongly.
  *
@@ -90,23 +88,21 @@ export function createHttpSyncTransport(options: HttpSyncTransportOptions): Sync
  *
  * ## Watermark *values*, not just the map's shape
  *
- * Checking that `responderWatermarks` is an object and stopping there was the
- * expensive half-measure. `{ responderWatermarks: { L: "not-an-hlc" } }` against
- * an engine holding one unshipped record produced `complete: true` — a record
- * reported as safely at the peer when it never left — and wrote the junk to disk,
- * where it drove every subsequent scan. That is precisely the hazard
- * `sanitizeWatermarkMap` spends thirty lines on for the request direction, left
- * unguarded in the direction where the value is *persisted*. Same function, same
- * rules, different error type.
+ * An object is not enough. `{ responderWatermarks: { L: "not-an-hlc" } }` against
+ * an engine holding one unshipped record would produce `complete: true` — a
+ * record reported as safely at the peer when it never left — and write the junk
+ * to disk, where it drives every subsequent scan. `sanitizeWatermarkMap` guards
+ * the request direction against the same hazard, and this direction *persists*
+ * the value. Same function, same rules, different error type.
  *
  * ## Elements, not just containers
  *
- * `digest` being an array said nothing about its entries, and `digestScopes`
- * was unchecked entirely — a string survives `sameScopes` by coincidence of
- * `.length`, so two nodes could agree they were comparing the same table set on
- * the strength of a typo. A malformed `records` element was worse in a quieter
- * way: it threw a bare `TypeError` out of `groupInboundByNodeId`, deep enough
- * that the stack said nothing about a peer having answered wrongly.
+ * `digest` being an array says nothing about its entries. A string as
+ * `digestScopes` survives `sameScopes` by coincidence of `.length`, so two nodes
+ * could agree they compare the same table set on the strength of a typo. A
+ * malformed `records` element would throw a bare `TypeError` out of
+ * `groupInboundByNodeId`, deep enough that the stack says nothing about a peer
+ * having answered wrongly.
  */
 function sanitizeExchangeResponse(body: unknown): SyncExchangeResponse {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {

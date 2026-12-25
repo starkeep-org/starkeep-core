@@ -1106,8 +1106,8 @@ export const appSyncableWriteConformance: readonly WriteConformanceCase[] = [
     },
   },
   {
-    // A patch used to land on the tombstone: it wrote its values, bumped the
-    // stamp so the deletion re-shipped, and reported one change.
+    // A patch that landed on the tombstone would write its values, bump the
+    // stamp so that the deletion ships again, and report one change.
     name: "an update of a deleted row writes nothing and reports deleted",
     async run(h) {
       await seedTombstone(h, "r1");

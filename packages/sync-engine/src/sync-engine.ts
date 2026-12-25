@@ -790,10 +790,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // is pushed into the query, which seeks the `(node_id, updated_at)` index
     // once per author instead of reading the table and discarding whatever
     // the peer already has. That is what makes round N cost the same as round
-    // 1. The previous shape read every row every round, so a node that had
-    // shipped 30k of 60k records still read 30k rows to find the next 100.
+    // 1. Reading every row every round would make a node that has shipped 30k
+    // of 60k records read 30k rows to find the next 100.
     //
-    // There is no cursor loop any more, and none is needed: every row that
+    // There is no cursor loop, and none is needed: every row that
     // comes back is genuinely owed, so `limit` rows is a full page by
     // construction. What gets left behind is not resumed from a token — the
     // peer's watermark has not advanced past it, so the next round selects it
@@ -883,7 +883,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             // A table we could not read might hold rows older than anything
             // else this round would ship, for any author. Treating that as
             // "nothing owed" is what opens a gap, so the round ships nothing
-            // and asks to be retried. It used to warn and carry on.
+            // and asks to be retried.
             unreadableStream = true;
           }
         }
@@ -924,7 +924,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         suppressedThisRound.add(nodeId);
         continue;
       }
-      // Every row ships. A row no longer waits for its file: the file is
+      // Every row ships. A row never waits for its file: the file is
       // owed to the peer until the peer's bytes watermark passes it, and the
       // uploader works from that watermark. See
       // `SyncExchangeResponse.responderByteWatermarks`.
@@ -1330,12 +1330,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // is not.
       //
       // Replacing is what lets the map move *down* after peer-side loss, and
-      // that is the behaviour a re-ship depends on — it stays exactly as it
-      // was for `coverageComplete: true`, which is every ordinary round.
+      // that is the behaviour a re-ship depends on. It holds for
+      // `coverageComplete: true`, which is every ordinary round.
       //
       // `coverageComplete: false` says the responder could not read some scope
       // of its own coverage, so the map is a lower bound rather than the
-      // truth. Replacing with a lower bound is what re-shipped the requester's
+      // truth. Replacing with a lower bound would re-ship the requester's
       // whole library every tick: an omitted author became a floor of
       // `undefined` and the next scan started from the beginning of that
       // author's history. Taking `max(prior, reported)` instead can only fail
@@ -1479,8 +1479,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       //
       // The third term is the peer's half of the same observation. A round
       // whose rows the responder threw away drains both scans and fails no
-      // local transfer, so on the first two terms alone it reported a
-      // finished sync while nothing had ever landed — F2's silent success,
+      // local transfer, so on the first two terms alone it would report a
+      // finished sync while nothing has ever landed: a silent success,
       // reached from the other end of the wire.
       //
       // A suppressed author counts too. Nothing failed and nothing was
