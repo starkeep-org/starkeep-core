@@ -1824,7 +1824,7 @@ Scenario: [SYNC-101] A local operator whose computer's sync waits for an update 
 
 ## Check sync integrity
 
-The local operator opens the Storage page from the Data Server card's menu in admin-web. The "Check sync integrity" section says "Compares what this machine holds against what the cloud holds, per app, and arms a repair the next sync carries out. Run it when something looks missing." and offers a "Check now" button. The check lists one line per sync channel this computer runs: `starkeep-drive` for Drive's channel, which carries every common record and label, and one line per app installed on this computer.
+The local operator opens the Storage page from the Data Server card's menu in admin-web. The "Check sync integrity" section offers a "Check now" button. The check compares the rows on the computer with the rows in the cloud, and the next sync repairs what is missing. While changes are on their way, the check syncs first and tries up to five times. The check lists one line per sync channel this computer runs: `starkeep-drive` for Drive's channel, which carries every common record and label, and one line per app installed on this computer.
 
 ```gherkin
 @local @cloud
@@ -1845,7 +1845,7 @@ Scenario: [SYNC-046] A local operator learns that the cloud is missing records t
   Given the cloud lost one of the 120 records that a local operator's computer had synced
   And the computer has nothing left to send
   When the local operator clicks "Check now" in "Check sync integrity"
-  Then the section lists "starkeep-drive — 120 rows here, 119 in the cloud — 1 the cloud is missing" in red
+  Then the section lists "starkeep-drive — 120 rows here, 119 in the cloud — 1 missing in the cloud" in red
 ```
 
 ```gherkin
@@ -1853,7 +1853,7 @@ Scenario: [SYNC-046] A local operator learns that the cloud is missing records t
 Scenario: [SYNC-047] A local operator who checked again after the next sync sees the cloud's missing records put back
   # Intent: confirmed
   # Note: The check arms the repair, and the computer's ordinary sync carries it out, files included.
-  Given a local operator's check reported "1 the cloud is missing" for Drive's channel
+  Given a local operator's check reported "1 missing in the cloud" for Drive's channel
   When the local operator clicks "Check now" again after the computer's next sync
   Then the section lists "starkeep-drive — 120 rows here, 120 in the cloud — agreed"
 ```
@@ -1897,7 +1897,33 @@ Scenario: [SYNC-050] A local operator checking during a first sync sees work sti
   When the local operator clicks "Check now" in "Check sync integrity"
   Then Drive's line names the counts "still to upload" and "still to download"
   And the line is not red
-  And the line does not say "the cloud is missing" or "missing here"
+  And the line does not say "missing in the cloud" or "missing here"
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-661] A local operator reads no loss for changes that are still on their way
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/settled-check.test.ts › "a change during a check is no loss"
+  # Test: packages/sync-engine/__tests__/settled-check.test.ts › "a check that finds no settled moment"
+  # Coverage: partial. The tests assert the result that Admin shows, and a test of Admin's section asserts the words.
+  Given nothing is missing on a local operator's computer or in the cloud
+  And a member edits old photos on the computer and on a phone
+  When the local operator clicks "Check now" in "Check sync integrity" during the edits
+  Then Drive's line says "agreed" or "changes still moving"
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-708] A local operator reads a loss although the cloud refuses another row at each sync
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/settled-check.test.ts › "rows that a sync could not bring across"
+  # Coverage: partial. The tests assert the result that Admin shows, and a test of Admin's section asserts the words.
+  # Note: The refused row counts as missing in the cloud after three syncs in a row.
+  Given the cloud refuses one row of the example app from a local operator's computer at each sync
+  And the computer lost a row of the example app that the cloud holds
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then the example app's line ends with "1 missing here, 1 missing in the cloud" in red
 ```
 
 ```gherkin
@@ -1913,13 +1939,15 @@ Scenario: [SYNC-051] A local operator sees how many files are still to upload ev
 
 ```gherkin
 @local @cloud
-Scenario: [SYNC-052] A local operator whose cloud lost 30 records from one day sees "1 the cloud is missing"
-  # Intent: unclear
+Scenario: [SYNC-052] A local operator whose cloud lost 30 records from one day sees "30 missing in the cloud"
+  # Intent: confirmed
   # Review: The step "the cloud lost 30 records" names no cause for the loss. Name the cause, such as the direct database edit by a cloud operator that SYNC-046's note names, or remove the scenario.
-  # Note: The check compares counts per device and per span of about three days, and the number in "the cloud is missing" and "missing here" counts the spans that disagree.
+  # Test: packages/sync-engine/__tests__/small-repair.test.ts › "a check counts the lost rows"
+  # Coverage: partial. The test asserts the number that Admin shows, for an app's rows.
+  # Note: The number counts changes. An edit that one side lost can count once in each direction, because the other side still holds the older version.
   Given the cloud lost 30 records that a local operator's computer had synced, all written on the same day
   When the local operator clicks "Check now" in "Check sync integrity"
-  Then Drive's line says "1 the cloud is missing"
+  Then Drive's line says "30 missing in the cloud"
 ```
 
 ```gherkin
@@ -1953,7 +1981,7 @@ Scenario: [SYNC-055] A local operator still finds a lost record when the cloud r
   Given the cloud runs an older build that answers the check without naming its tables
   And the cloud lost a record that the local operator's computer had synced
   When the local operator clicks "Check now" in "Check sync integrity"
-  Then Drive's line says "1 the cloud is missing" in red
+  Then Drive's line says "1 missing in the cloud" in red
 ```
 
 ```gherkin
@@ -2024,7 +2052,7 @@ Scenario: [SYNC-680] A local operator reads in the data server's log that a repa
   # Test: packages/sync-engine/__tests__/outbound-repair-ends.test.ts › "a repair towards the cloud ends > on Drive's channel of a device that wrote only labels"
   # Test: packages/sync-engine/__tests__/outbound-repair-ends.test.ts › "a repair towards the cloud ends > on the first sync after an update, for a repair that an older version left behind"
   # Coverage: partial. The tests assert the rows that each sync sends, not the log's lines.
-  Given a local operator's check reported "1 the cloud is missing" for the example app
+  Given a local operator's check reported "1 missing in the cloud" for the example app
   And the computer has synced once since the check
   When nobody changes anything, and the local operator reads the data server's log after the computer's next sync
   Then the log's lines "app=example-app" of the first sync name the sent rows after "shipped="
@@ -2041,7 +2069,7 @@ Scenario: [SYNC-681] A member opens a repaired photo on another device, although
   # Coverage: partial. The tests assert that the cloud holds the photo's record and file, not that a second device opens it.
   # Note: A defect in sync causes the loss, because no product path removes a photo from the cloud alone.
   Given the cloud lost a photo and its file, which a member's laptop holds
-  And an older photo was still uploading from the laptop when the local operator's check reported "1 the cloud is missing"
+  And an older photo was still uploading from the laptop when the local operator's check reported "1 missing in the cloud"
   And the older photo has arrived in the cloud, and the laptop has synced and finished its uploads since
   When the member opens the lost photo on the desktop after the desktop's next sync
   Then the photo opens at full size
@@ -2067,7 +2095,7 @@ Scenario: [SYNC-705] A member's computer keeps sending new photos and notes afte
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > sends new rows beside a repair that the cloud refuses, and ends the repair on its timer"
   # Coverage: partial. The tests inject the cloud's refusal and read the cloud, not a phone's screen. The second test refuses an older note instead of a photo.
   Given the cloud lost a photo that a member's computer holds, and refuses the photo when the computer sends it again
-  And the local operator's "Check now" reported "1 the cloud is missing"
+  And the local operator's "Check now" reported "1 missing in the cloud"
   When the member adds a new photo and writes a note in an app on the computer
   Then the new photo and the note appear on the member's phone after both sync
 ```
