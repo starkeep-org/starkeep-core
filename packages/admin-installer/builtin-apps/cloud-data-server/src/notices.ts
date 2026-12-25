@@ -145,8 +145,8 @@ const POSTS_THAT_READ = new Set([
 ]);
 
 /**
- * The channel whose rows notice a successful request sends, or null (R7,
- * plan decision "One publish hook for the write routes"). Every method but
+ * The channel whose rows notice a successful request sends, or null. One hook
+ * asks this for all write routes. Every method but
  * GET and HEAD under `/data/` writes common records, labels or their
  * metadata, so it names Drive's channel; under `/app-data/` it writes the
  * app's own rows, so it names `appId`. A new write route under either prefix
