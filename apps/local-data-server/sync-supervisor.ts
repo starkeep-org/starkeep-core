@@ -1236,11 +1236,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
      * It is also the only thing that can see a row lost from the *middle* of an
      * author's range — the coverage watermark cannot — so "on request only"
      * means a loss sits undetected until a person presses the button. That is
-     * the trade, stated so the next reader can take the other side of it: the
-     * check is now safe to schedule (it reports a backlog as pending rather
-     * than as loss, so a node mid-first-sync no longer alarms), and wiring it to
-     * something occasional — after an idle drain completes, say, or daily —
-     * needs no change here beyond calling this.
+     * the trade, stated so the next reader can take the other side of it.
      */
     async verifyAll() {
       const out: Array<{
@@ -1250,10 +1246,25 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       }> = [];
       for (const entry of engines.values()) {
         try {
-          // Under the lock: verify() writes repair and inbound floors, and a
+          // Under the lock: the check writes repair and inbound floors, and a
           // round running concurrently would overwrite them from a stale read.
-          const result = await withEngine(entry, () => entry.engine.verify());
+          // It also syncs when a change is on its way, as "Sync now" does.
+          const { lastSync, ...result } = await withEngine(entry, () =>
+            entry.engine.checkNow({
+              maxRounds: SYNC_NOW_MAX_ROUNDS,
+              signal: signalFor(entry),
+              onRound: roundLogger(entry),
+            }),
+          );
           out.push({ appId: entry.appId, result, error: null });
+          if (lastSync) {
+            try {
+              failOnWorkWithoutNotice(lastSync);
+            } catch (err) {
+              entry.lastError = (err as Error).message;
+              if (!entry.tickTimer && !paused) scheduleTick(entry);
+            }
+          }
         } catch (err) {
           out.push({ appId: entry.appId, result: null, error: (err as Error).message });
           console.error(`[sync] verify failed for app=${entry.appId}:`, err);
