@@ -41,7 +41,8 @@
  * {@link computeCeilings} takes the **minimum** across streams: an author's
  * ceiling is the lowest point any stream can still vouch for.
  * {@link cutRound} drops everything above the ceiling, then spends the round's
- * byte and item budgets in HLC order.
+ * byte and item budgets in HLC order. It also drops everything that landed after
+ * the round's first scan began ({@link scanBound}).
  *
  * Both halves of the protocol call this — the requester deciding what to push and
  * the responder deciding what to ship back. They had diverged, and the responder's
@@ -49,6 +50,8 @@
  */
 
 import { compareHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
+import type { Watermarks } from "./types.js";
+import { mergeWatermarks } from "./watermarks.js";
 
 /**
  * How far one stream's scan got, per author.
@@ -84,7 +87,8 @@ export interface CutResult<T> {
    * Something was held back — by a ceiling, by the byte budget, or by the item
    * cap. The caller's signal to come back for another round, never a cursor:
    * what was held back is re-selected from the top next time, because the peer's
-   * watermark has not advanced past it.
+   * watermark has not advanced past it. A row above the {@link scanBound} alone
+   * does not count.
    */
   readonly hasMore: boolean;
 }
@@ -118,6 +122,30 @@ export function computeCeilings(
   return ceilings;
 }
 
+/**
+ * The highest change time per author that any of a round's tables held before
+ * the round's first scan, from the marks of all of them.
+ *
+ * The scans run one after the other, and other writers store rows meanwhile. A
+ * later scan can then return a row above one that landed in a table already
+ * read, and the peer's watermark would pass the row that the round lacks. A
+ * writer stores its rows in the order of their change times, so each row at or
+ * below the bound was in its table before the first scan, and the scans see it.
+ *
+ * Read the marks of **every** table that the round scans, before the first
+ * scan. An author without a mark had no row then, so {@link cutRound} ships
+ * nothing of it.
+ */
+export function scanBound(marks: readonly Watermarks[]): Watermarks {
+  return marks.reduce<Watermarks>(mergeWatermarks, {});
+}
+
+/** Whether `item` landed before the round's first scan, by {@link scanBound}. */
+function withinBound(item: RoundItem<unknown>, bound: Watermarks): boolean {
+  const mark = bound[item.hlc.nodeId];
+  return mark !== undefined && compareHLC(item.hlc, mark) <= 0;
+}
+
 /** Whether `item` sits at or below its author's ceiling. */
 function withinCeiling(
   item: RoundItem<unknown>,
@@ -130,8 +158,8 @@ function withinCeiling(
 }
 
 /**
- * Choose the round's shipment: everything at or below its author's ceiling,
- * earliest first, until a budget is spent.
+ * Choose the round's shipment: everything at or below its author's ceiling and
+ * the round's {@link scanBound}, earliest first, until a budget is spent.
  *
  * The sort is load-bearing and all streams have to be in it rather than one
  * appended after another — deferring a label whose HLC precedes a shipped record
@@ -182,11 +210,17 @@ function withinCeiling(
 export function cutRound<T>(
   items: readonly RoundItem<T>[],
   ceilings: ReadonlyMap<string, HLCTimestamp | null>,
+  bound: Watermarks,
   budget: RoundBudget,
 ): CutResult<T> {
   const eligible: RoundItem<T>[] = [];
   let heldByCeiling = false;
   for (const item of items) {
+    // An item above the bound landed during the round, so it is no backlog of
+    // this round and sets no `hasMore`. Whatever announces a row that lands just
+    // after a round brings it, and a writer that never pauses cannot keep the
+    // two sides asking each other for one more round.
+    if (!withinBound(item, bound)) continue;
     if (withinCeiling(item, ceilings)) eligible.push(item);
     else heldByCeiling = true;
   }

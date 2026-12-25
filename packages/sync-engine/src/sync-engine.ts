@@ -123,7 +123,13 @@ import {
 } from "@starkeep/storage-adapter";
 import { mergeRecord } from "./merge-record.js";
 import { advanceWatermark } from "./watermarks.js";
-import { computeCeilings, cutRound, type RoundItem, type StreamTruncation } from "./round-cut.js";
+import {
+  computeCeilings,
+  cutRound,
+  scanBound,
+  type RoundItem,
+  type StreamTruncation,
+} from "./round-cut.js";
 import type { BlobCandidate, ResidencyVerdict } from "./residency-policy.js";
 import { planByteWindow } from "./byte-window.js";
 import {
@@ -815,6 +821,37 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const candidates: RoundItem<OutboundItem>[] = [];
     let unreadableStream = false;
 
+    // The marks of every table, before the first scan: rows that this node's
+    // apps store during the scans wait for the next round. See `scanBound`.
+    const marks: Watermarks[] = [];
+    if (push && syncCommonRecords) {
+      try {
+        marks.push(
+          await localDatabaseAdapter.getNodeWatermarks(),
+          await localDatabaseAdapter.getLabelNodeWatermarks(),
+        );
+      } catch (err) {
+        console.warn(
+          `[sync] exchange could not read the marks of the common records: ${(err as Error).message}`,
+        );
+        unreadableStream = true;
+      }
+    }
+    if (push && appSyncableSource) {
+      for (const ns of appSyncableSource.namespaces.list()) {
+        for (const tableInfo of ns.tables) {
+          try {
+            marks.push(await appSyncableSource.applier.getNodeWatermarks(ns.appId, tableInfo.name));
+          } catch (err) {
+            console.warn(
+              `[sync] exchange could not read the marks of ${ns.appId}.${tableInfo.name}: ${(err as Error).message}`,
+            );
+            unreadableStream = true;
+          }
+        }
+      }
+    }
+
     // Only the Drive channel ships common records. Per-app channels set
     // syncCommonRecords=false and leave this empty — they carry only
     // app-specific rows.
@@ -898,7 +935,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
     const cut = unreadableStream
       ? { taken: [] as RoundItem<OutboundItem>[], hasMore: true }
-      : cutRound(candidates, computeCeilings(truncations), { maxBytes, maxItems });
+      : cutRound(candidates, computeCeilings(truncations), scanBound(marks), {
+          maxBytes,
+          maxItems,
+        });
     if (cut.hasMore) outboundHasMore = true;
 
     const cappedRecords: AnyRecord[] = [];
