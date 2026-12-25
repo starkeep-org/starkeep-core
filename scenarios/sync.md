@@ -119,6 +119,42 @@ Scenario: [SYNC-009] An app on another computer reads a label set on the first c
   Then the app on the second computer finds the photo by the label "reviewed" after the next sync
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-646] A member's labelled photo reaches a computer that synced while the photo arrived in the cloud
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/scan-bound.test.ts › "a row that another container stores between two scans reaches the device > a photo, then its label"
+  # Coverage: partial. The test places the photo and its label between two reads of the cloud's stores and reads the laptop's store, not an app's screen.
+  Given a member signed a desktop and a laptop in to the same deployment
+  And the laptop is syncing with the cloud
+  When a photo and its label from the desktop arrive in the cloud during the laptop's sync
+  Then the laptop shows the photo with its label after the laptop's next sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-647] A member's new album reaches a computer that synced while the album and its first photo arrived in the cloud
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/scan-bound.test.ts › "a row that another container stores between two scans reaches the device > rows of two tables"
+  # Coverage: partial. The test places a row of each table between two reads of the cloud's stores and reads the laptop's tables, not the app's screen.
+  Given a member uses an app that keeps albums and their photos in two tables on a desktop and a laptop
+  And the laptop is syncing with the cloud
+  When a new album and then its first photo from the desktop arrive in the cloud during the laptop's sync
+  Then the app on the laptop shows the album with the photo after the laptop's next sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-648] A member's labelled photo added while the computer syncs reaches the member's other computer
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/exchange-round-findings.test.ts › "exchange round: a write between two table scans > a photo stored on the device between its own reads reaches the cloud"
+  # Coverage: partial. The test uses stores in memory and reads what the cloud holds, not the laptop's screen.
+  Given a member signed a desktop and a laptop in to the same deployment
+  And the desktop is syncing with the cloud
+  When an app on the desktop adds a photo and then its label during the sync
+  Then the laptop shows the photo with its label after both computers sync again
+```
+
 ### How soon changes arrive
 
 ```gherkin
