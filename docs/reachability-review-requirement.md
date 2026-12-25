@@ -14,12 +14,15 @@ that party down.
 Produce a table. The table is the deliverable; a paragraph saying "the auth
 looks fine" is not the same artifact and does not compose.
 
-| Capability                                           | Where it lives                                                         | Least-authenticated reachable caller                     |
-| ---------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------- |
-| Signs data-plane requests with the app's HMAC secret | `photos/app/api/local-data/[...path]/route.ts`                         | anonymous internet                                       |
-| Mints CloudFront signed URLs for `common-data/*`     | `cloud-data-server/src/api-handler.ts` (`signCommonDataCloudFrontUrl`) | any app with a valid HMAC signature and a matching grant |
-| Assumes a per-app role                               | `cloud-data-server` broker path                                        | any app with a valid HMAC signature                      |
-| Copies and deletes every user's files during a move  | `admin-installer/src/temp-policies.ts` (`buildTempMoveObjectsPolicy`)  | the cloud operator's admin sign-in, through Manager      |
+| Capability                                           | Where it lives                                                         | Least-authenticated reachable caller                                                                                          |
+| ---------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Signs data-plane requests with the app's HMAC secret | `photos/app/api/local-data/[...path]/route.ts`                         | anonymous internet                                                                                                            |
+| Mints CloudFront signed URLs for `common-data/*`     | `cloud-data-server/src/api-handler.ts` (`signCommonDataCloudFrontUrl`) | any app with a valid HMAC signature and a matching grant                                                                      |
+| Assumes a per-app role                               | `cloud-data-server` broker path                                        | any app with a valid HMAC signature                                                                                           |
+| Reads another person's records through a view        | `cloud-data-server/src/library-views.ts` (`viewRead`)                  | the signed-in member who accepted the owner's link, and any cloud app's script on the shared address in that member's browser |
+| Reads another person's app rows through a view       | `cloud-data-server/src/library-views.ts` (`readViewRows`)              | the same two callers, for the columns that the manifest lists                                                                 |
+| Signs links to another person's files through a view | `cloud-data-server/src/api-handler.ts` (`signCommonDataCloudFrontUrl`) | the same two callers, and anyone who holds the link, for one hour                                                             |
+| Copies and deletes every user's files during a move  | `admin-installer/src/temp-policies.ts` (`buildTempMoveObjectsPolicy`)  | the cloud operator's admin sign-in, through Manager                                                                           |
 
 ## Rules
 

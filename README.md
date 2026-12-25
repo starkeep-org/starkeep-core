@@ -50,7 +50,7 @@ Building on Starkeep means you can put your effort into what makes your app spec
 - **Starkeep handles sign in, so your app never handles passwords or auth.** A hosted login page and ready-made session routes replace login code.
 - **Starkeep confines each app to the data it declares.** Both surfaces enforce your manifest's grants the same way, so a wrong grant fails in development.
 - **Starkeep keeps credentials out of your app's code.** A signing proxy signs your browser code's requests, and your mobile app signs with an attested key.
-- **Starkeep keeps each person's data separate.** One Starkeep cloud can serve a household, and your app doesn't need multi-user code.
+- **Starkeep keeps each person's data separate, unless that person gives someone access.** One Starkeep cloud can serve a household, and your app doesn't need multi-user code.
 - **Starkeep lets AI assistants and scripts use your app with your permission.** You grant an MCP client or script read or read-write access, and Starkeep handles consent and revocation.
 
 ## 5. Working across apps
@@ -185,7 +185,7 @@ A person whose account an admin just created signs in with the temporary passwor
 
 ## (Optional) Add users to your deployment
 
-One deployment holds several people, and each person gets a separate library. Nobody can see another person's data.
+One deployment holds several people, and each person gets a separate library. No user can see or change another user's data, unless that user gives them access. A person can let someone else view their own data in an app, but never change it. What can be viewed is listed by the app and approved by an admin.
 
 ```sh
 starkeep user add sam@example.com --data

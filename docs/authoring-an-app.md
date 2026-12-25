@@ -226,7 +226,8 @@ example and `@starkeep/admin-manifest`'s `appManifestSchema` for the full schema
 **Optional fields** — `description`, `protocolMinVersion`,
 `requiredPermissions` / `optionalPermissions`, `homepage`, `author`,
 `license`, plus the `appSpecificSyncable` and `compute` blocks covered in
-§6–§7.
+§6–§7, and `libraryViews`, which lets one member view another member's
+library (§7g).
 
 Validation rejects any key the schema does not declare, at every level of the
 manifest, and suggests the declared key when the spelling is close. A
@@ -1550,6 +1551,75 @@ there within 30 days, the worker shows a moving page, sends the waiting
 changes from the old address, deletes the old copy and lands on the same page
 at the new address. A member whose session on the old address ended signs in
 there first. The app needs no code for a move.
+
+### 7g. Views of a member's library (cloud target only)
+
+A member can let another member of the same cloud view the own library in your
+app, and change nothing. The manifest lists what such a view opens:
+
+```json
+"protocolMinVersion": "1.3.0",
+"infraRequirements": {
+  "libraryViews": {
+    "consent": { "library": "recipes", "extras": "notes and collections" },
+    "labelKeys": ["collection"],
+    "tables": [
+      { "name": "notes", "columns": ["record_id", "text"], "recordColumn": "record_id" },
+      { "name": "collections", "columns": ["id", "title"], "onlyWhere": { "deleted": false } }
+    ]
+  }
+}
+```
+
+- **Records.** A view opens the originals in the categories of `fileAccess`, with their
+  metadata and stand-ins. A child record, such as a crop, stays closed.
+- **`tables`** names tables of `appSpecificSyncable` and the columns that the
+  viewer may read. List the table's key. Leave out each column that the member
+  would not expect another person to read. `onlyWhere` limits the rows. With
+  `recordColumn`, one request reads the row of one record, and the column must be
+  the table's only key.
+- **`labelKeys`** names keys that `infraRequirements.labelKeys` declares.
+- **`consent`** holds two short texts for the install dialog, such as "People whom
+  you let view your recipes also see notes and collections." The dialog prints the
+  exact tables, columns and labels below the sentence. `extras` is required with a
+  table or a label key, and refused without one.
+
+An update that adds to the list opens the addition to people who already have a
+view. The install dialog tells the operator so. An update that removes something
+closes it within two minutes.
+
+Your app's server sends these requests to the cloud data server, below
+`/apps/<appId>/data/library-views`. Only a server with a signed-in member
+reaches them. A computer, a phone, an offline copy, an outside client and a job
+do not.
+
+| Request                        | Answer                                                                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `GET /`                        | `given: [{ id, viewerEmail, expiresAt }]` and `received: [{ id, ownerEmail }]`. A link that waits has no `viewerEmail`. |
+| `POST /`                       | `{ id, code, expiresAt }`. The code appears only here, works for one person and lasts seven days.                       |
+| `POST /accept` with `{ code }` | `{ id, ownerEmail }`. An unknown, used or expired code gives 404, and the member's own code gives 409.                  |
+| `DELETE /<id>`                 | Ends the view or takes the link back, for either person.                                                                |
+| `GET /<id>/records`            | A page of the library, as `GET /data/records`, with fewer parameters.                                                   |
+| `POST /<id>/records/changes`   | What changed, as `/data/records/changes`.                                                                               |
+| `POST /<id>/records/file-urls` | Links to files, as `/data/records/file-urls`. A link lives one hour at most.                                            |
+| `GET /<id>/app-rows/<table>`   | Rows of a listed table. A table with `recordColumn` takes `?record=<id>`, and any other table takes `page_token`.       |
+
+A view that ended, and one that never existed, answer 404 with the code
+`NO_LIBRARY_VIEW`. A `since` value belongs to one library, so keep the values of
+the member's own library and of each view apart. A parameter outside the closed
+list answers 400.
+
+Build the page with these rules:
+
+- Put the code behind `#` in the link, so no server log holds it. The sign-in
+  leaves your page, so store the code in `sessionStorage` first.
+- Accept only after a click. An opened link alone must change nothing.
+- Show no control that writes, because every write in a view fails.
+- Keep both libraries apart in each cache. The same file has the same record ID in
+  both.
+- Show the member who views the library, and offer to end the view.
+
+Photos is the worked example.
 
 ### 8. Sign-in (cloud target only)
 
