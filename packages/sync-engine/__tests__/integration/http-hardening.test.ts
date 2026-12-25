@@ -445,6 +445,18 @@ describe("the response the transport is willing to believe", () => {
       expect(records).toHaveLength(1);
     });
 
+    it("refuses a mergedTables that is not an array of table names", async () => {
+      // Read as "none", it would keep the later whole row and lose an edit.
+      for (const mergedTables of ["app.notes", [{ appId: "app" }], { "app.notes": true }]) {
+        await expect(
+          respondingWith({ ...good, mergedTables }).exchange({ watermarks: {} }),
+        ).rejects.toThrow(/mergedTables/);
+      }
+      for (const mergedTables of [undefined, null, [], ["app.notes"]]) {
+        await respondingWith({ ...good, mergedTables }).exchange({ watermarks: {} });
+      }
+    });
+
     it("refuses a digestScopes that is not an array of scope names", async () => {
       // A *string* was the dangerous shape: `sameScopes` compares `.length` and
       // then indexes, so a string of the right length survived the guard by

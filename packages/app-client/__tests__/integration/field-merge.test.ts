@@ -184,3 +184,64 @@ describe("two nodes that merge the same two changes", () => {
     expect(rounds.slice(1)).toEqual([0, 0, 0, 0, 0]);
   });
 });
+
+describe("versions from before the merge", () => {
+  it("lets the later whole row win on every device while the cloud is one of them", async () => {
+    const cloud = createNode("cloud", { version: "old" });
+    const devices = [createNode("first"), createNode("second")];
+    const links = devices.map((device) => connect(device, cloud));
+    const [first, second] = devices as [Node, Node];
+    await first.post(WHOLE);
+    await settle(links);
+    await first.patch("t1", { title: "Oat milk" });
+    later();
+    await second.patch("t1", { done: true });
+    await settle(links);
+    for (const node of [cloud, ...devices]) {
+      expect(await node.read(), node.nodeId).toEqual([{ ...WHOLE, done: true }]);
+    }
+    for (const { wire } of links) wire.sent.length = wire.received.length = 0;
+    await settle(links);
+    for (const { wire } of links) expect([...wire.sent, ...wire.received]).toEqual([]);
+  });
+
+  it("keeps both changes when the cloud updates while they wait on the devices", async () => {
+    const cloud = createNode("cloud", { version: "old" });
+    const devices = [createNode("first"), createNode("second")];
+    const lib = { cloud, devices, links: devices.map((device) => connect(device, cloud)) };
+    const [first, second] = devices as [Node, Node];
+    const rows = ["t1", "t2", "t3"].map((id) => ({ ...WHOLE, id }));
+    for (const row of rows) await first.post(row);
+    await settle(lib.links);
+    for (const { id } of rows) {
+      await first.patch(id, { title: "Oat milk" });
+      later();
+      await second.patch(id, { done: true });
+    }
+    // One of the first device's rows reaches the cloud before the update.
+    const oneRow = connect(first, cloud, { maxItems: 1 });
+    oneRow.wire.loseAnswer = () => oneRow.wire.sent.length > 0;
+    await oneRow.sync().catch(() => {});
+    cloud.update();
+    await settle(lib.links);
+    await expectEverywhere(
+      lib,
+      rows.map((row) => ({ ...row, title: "Oat milk", done: true })),
+    );
+  });
+
+  it("keeps an edit beside an earlier one that an older device sent first", async () => {
+    const cloud = createNode("cloud");
+    const [updated, older] = [createNode("updated"), createNode("older", { version: "old" })];
+    const links = [older, updated].map((device) => connect(device, cloud));
+    await updated.post(WHOLE);
+    await settle(links);
+    await older.patch("t1", { done: true });
+    later();
+    await updated.patch("t1", { title: "Oat milk" });
+    await settle(links);
+    for (const node of [cloud, updated, older]) {
+      expect(await node.read(), node.nodeId).toEqual([{ ...WHOLE, title: "Oat milk", done: true }]);
+    }
+  });
+});
