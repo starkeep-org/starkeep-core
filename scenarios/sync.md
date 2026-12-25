@@ -1839,6 +1839,18 @@ Scenario: [SYNC-681] A member opens a repaired photo on another device, although
   Then the photo opens at full size
 ```
 
+```gherkin
+@mobile @cloud
+Scenario: [SYNC-663] A member's phone keeps sending photos after a check, although its app lost the right to read a type
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "a browser node's repair of the cloud > goes on sending new rows after the cloud refused a repaired one"
+  # Coverage: partial. The test runs in a browser copy, which shares the phone's sync engine. The test starts the check itself, answers for the cloud's rules, and reads the cloud, not a computer's screen.
+  Given a phone app holds documents that a cloud operator's update of the app no longer lets it read
+  And the phone's check found that the cloud lacks one of the documents
+  When the member takes a photo
+  Then the photo appears on the member's computer after both sync
+```
+
 ## What the logs show
 
 ```gherkin
