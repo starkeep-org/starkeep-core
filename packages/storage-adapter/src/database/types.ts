@@ -1,6 +1,7 @@
 import type {
   DataRecord,
   HLCTimestamp,
+  MetadataRow,
   RecordLabel,
   StarkeepId,
 } from "@starkeep/protocol-primitives";
@@ -187,9 +188,39 @@ export interface FindByLabelResult {
   hasMore: boolean;
 }
 
+/**
+ * One write of {@link DatabaseAdapter.batch}. Each does what the adapter's
+ * method of the same name does. `tombstoneLabels` and `restoreLabels` stand for
+ * `tombstoneLabelsForRecord` and `restoreLabelsForRecord`.
+ */
 export type BatchOperation =
   | { type: "put"; record: DataRecord }
-  | { type: "delete"; id: StarkeepId; hlc: HLCTimestamp };
+  | { type: "delete"; id: StarkeepId; hlc: HLCTimestamp }
+  /** Guarded by `replaces`; a guard that finds another row undoes the batch. */
+  | { type: "putSnapshot"; record: DataRecord; replaces: HLCTimestamp | null }
+  | { type: "putMetadata"; recordType: string; row: MetadataRow }
+  | { type: "tombstoneMetadata"; typeId: string; recordId: StarkeepId; hlc: HLCTimestamp }
+  | { type: "restoreMetadata"; typeId: string; recordId: StarkeepId }
+  /** Label snapshots, as `putLabel` writes one. A newer stored label stays. */
+  | { type: "putLabels"; labels: readonly RecordLabel[] }
+  | { type: "upsertLabels"; labels: readonly LabelUpsert[] }
+  | { type: "retractLabels"; retractions: readonly LabelRetraction[] }
+  | { type: "replaceLabelValues"; replacements: readonly LabelValueReplacement[] }
+  | { type: "tombstoneLabels"; recordId: StarkeepId; hlc: HLCTimestamp }
+  | {
+      type: "restoreLabels";
+      recordId: StarkeepId;
+      deletedAt: HLCTimestamp;
+      hlc: HLCTimestamp;
+    };
+
+/** What {@link DatabaseAdapter.batch} stored. */
+export interface BatchResult {
+  /** `false` when a `putSnapshot` found another row, and nothing was stored. */
+  readonly stored: boolean;
+  /** The labels that the `putLabels` operations wrote. A label that lost to a newer one is absent. */
+  readonly labels: readonly RecordLabel[];
+}
 
 export interface Transaction {
   put(record: DataRecord): Promise<void>;

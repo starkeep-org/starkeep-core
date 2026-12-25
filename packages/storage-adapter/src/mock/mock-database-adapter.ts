@@ -53,6 +53,7 @@ import type {
   Query,
   QueryResult,
   BatchOperation,
+  BatchResult,
   Transaction,
   LabelUpsert,
   LabelRetraction,
@@ -95,6 +96,12 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   }
 
   async put(record: DataRecord): Promise<void> {
+    this.putNow(record);
+  }
+
+  // The writes that end in `Now` are synchronous, so `batch` can run several
+  // of them without letting another caller's write in between.
+  private putNow(record: DataRecord): void {
     // The stand-in slot index, as the real engines enforce it: one live
     // canonical stand-in per original, one live stand-in per size.
     const slot = standInSlot(record);
@@ -118,13 +125,16 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
     record: DataRecord,
     options: { readonly replaces: HLCTimestamp | null },
   ): Promise<boolean> {
+    return this.putSnapshotNow(record, options.replaces);
+  }
+
+  private putSnapshotNow(record: DataRecord, replaces: HLCTimestamp | null): boolean {
     // Decided inside the write, as the real engines decide it in the upsert's
     // WHERE clause. Nothing awaits between the read and the write, so no other
     // round can land in between.
-    const { replaces } = options;
     const existing = this.store.get(record.id);
     if (existing && (!replaces || compareHLC(replaces, existing.updatedAt) !== 0)) return false;
-    await this.put(record);
+    this.putNow(record);
     return true;
   }
 
@@ -134,6 +144,10 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   }
 
   async delete(id: StarkeepId, hlc: HLCTimestamp): Promise<void> {
+    this.deleteNow(id, hlc);
+  }
+
+  private deleteNow(id: StarkeepId, hlc: HLCTimestamp): void {
     const existing = this.store.get(id);
     if (!existing) return;
     this.store.set(id, { ...existing, deletedAt: hlc, updatedAt: hlc });
@@ -466,13 +480,86 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
     return [...this.store.values()].map(recordToRow);
   }
 
-  async batch(operations: BatchOperation[]): Promise<void> {
-    for (const operation of operations) {
-      if (operation.type === "put") {
-        await this.put(operation.record);
-      } else {
-        await this.delete(operation.id, operation.hlc);
+  async batch(operations: readonly BatchOperation[]): Promise<BatchResult> {
+    const before = {
+      store: new Map(this.store),
+      metadata: new Map([...this.metadata].map(([category, rows]) => [category, new Map(rows)])),
+      // Copies of the labels, because the label methods change them in place.
+      labels: new Map([...this.labels].map(([key, label]) => [key, { ...label }])),
+    };
+    const undo = () => {
+      this.store = before.store;
+      this.metadata = before.metadata;
+      this.labels = before.labels;
+    };
+    const written: RecordLabel[] = [];
+    try {
+      for (const operation of operations) {
+        if (!this.write(operation, written)) {
+          undo();
+          return { stored: false, labels: [] };
+        }
       }
+    } catch (error) {
+      undo();
+      throw error;
+    }
+    return { stored: true, labels: written };
+  }
+
+  /**
+   * Run one operation of a batch, and add the labels that a `putLabels` wrote
+   * to `written`. `false` when the guard of a `putSnapshot` found another row.
+   */
+  private write(operation: BatchOperation, written: RecordLabel[]): boolean {
+    switch (operation.type) {
+      case "put":
+        this.putNow(operation.record);
+        return true;
+      case "putSnapshot":
+        return this.putSnapshotNow(operation.record, operation.replaces);
+      case "delete":
+        this.deleteNow(operation.id, operation.hlc);
+        return true;
+      case "putMetadata":
+        this.putMetadataNow(operation.recordType, operation.row);
+        return true;
+      case "tombstoneMetadata":
+        this.setMetadataTombstone(
+          operation.typeId,
+          operation.recordId,
+          serializeHLC(operation.hlc),
+        );
+        return true;
+      case "restoreMetadata":
+        this.setMetadataTombstone(operation.typeId, operation.recordId, null);
+        return true;
+      case "putLabels": {
+        // The newest version first, so a list with several versions of one
+        // label writes that label once, as the real engines do.
+        const newestFirst = [...operation.labels].sort((a, b) =>
+          compareHLC(b.updatedAt, a.updatedAt),
+        );
+        for (const label of newestFirst) {
+          if (this.putLabelNow(label)) written.push(structuredClone(label));
+        }
+        return true;
+      }
+      case "upsertLabels":
+        this.upsertLabelsNow(operation.labels);
+        return true;
+      case "retractLabels":
+        this.retractLabelsNow(operation.retractions);
+        return true;
+      case "replaceLabelValues":
+        this.replaceLabelValuesNow(operation.replacements);
+        return true;
+      case "tombstoneLabels":
+        this.tombstoneLabelsNow(operation.recordId, operation.hlc);
+        return true;
+      case "restoreLabels":
+        this.restoreLabelsNow(operation.recordId, operation.deletedAt, operation.hlc);
+        return true;
     }
   }
 
@@ -499,6 +586,10 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
    * backends did something else.
    */
   async putMetadata(recordType: string, row: MetadataRow): Promise<void> {
+    this.putMetadataNow(recordType, row);
+  }
+
+  private putMetadataNow(recordType: string, row: MetadataRow): void {
     // A bare category is refused here as it is by both SQL adapters: the
     // discriminant written below gates every read of the row, so a caller
     // holding only a category has lost the thing this column exists to carry.
@@ -592,6 +683,10 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   }
 
   async upsertLabels(labels: LabelUpsert[]): Promise<void> {
+    this.upsertLabelsNow(labels);
+  }
+
+  private upsertLabelsNow(labels: readonly LabelUpsert[]): void {
     for (const l of labels) {
       const k = this.labelKey(l.recordId, l.appId, l.key, l.value);
       const existing = this.labels.get(k);
@@ -611,6 +706,10 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   }
 
   async retractLabels(retractions: LabelRetraction[]): Promise<void> {
+    this.retractLabelsNow(retractions);
+  }
+
+  private retractLabelsNow(retractions: readonly LabelRetraction[]): void {
     for (const r of retractions) {
       // An omitted value retracts every value of the key on that record, which
       // is why this scans rather than doing a single keyed lookup.
@@ -626,6 +725,10 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   }
 
   async replaceLabelValues(replacements: LabelValueReplacement[]): Promise<void> {
+    this.replaceLabelValuesNow(replacements);
+  }
+
+  private replaceLabelValuesNow(replacements: readonly LabelValueReplacement[]): void {
     for (const r of replacements) {
       const keep = new Set(r.values);
       // Tombstone the values that are going away, skipping rows already
@@ -638,7 +741,7 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
         existing.updatedAt = r.hlc;
         existing.nodeId = r.hlc.nodeId;
       }
-      await this.upsertLabels(
+      this.upsertLabelsNow(
         r.values.map((value: string) => ({
           recordId: r.recordId,
           appId: r.appId,
@@ -684,6 +787,10 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   // ---- Label sync ---------------------------------------------------------
 
   async putLabel(label: RecordLabel): Promise<boolean> {
+    return this.putLabelNow(label);
+  }
+
+  private putLabelNow(label: RecordLabel): boolean {
     // Snapshot write, tombstone included — the apply path's equivalent of
     // put(record). Not upsertLabels, which would clear deletedAt and so
     // resurrect a retraction that arrived from a peer. Last-writer-wins is
@@ -756,6 +863,10 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
     deletedAt: HLCTimestamp,
     hlc: HLCTimestamp,
   ): Promise<void> {
+    this.restoreLabelsNow(recordId, deletedAt, hlc);
+  }
+
+  private restoreLabelsNow(recordId: StarkeepId, deletedAt: HLCTimestamp, hlc: HLCTimestamp): void {
     const stamp = serializeHLC(deletedAt);
     for (const label of this.labels.values()) {
       if (label.recordId !== recordId) continue;
@@ -769,6 +880,10 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   }
 
   async tombstoneLabelsForRecord(recordId: StarkeepId, hlc: HLCTimestamp): Promise<void> {
+    this.tombstoneLabelsNow(recordId, hlc);
+  }
+
+  private tombstoneLabelsNow(recordId: StarkeepId, hlc: HLCTimestamp): void {
     for (const label of this.labels.values()) {
       if (label.recordId !== recordId || label.deletedAt) continue;
       label.deletedAt = hlc;

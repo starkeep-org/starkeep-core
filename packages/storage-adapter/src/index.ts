@@ -11,6 +11,7 @@ export type {
   SortField,
   SortDirection,
   BatchOperation,
+  BatchResult,
   Transaction,
   LabelUpsert,
   LabelRetraction,
@@ -146,6 +147,8 @@ export {
 export {
   buildLabelUpsert,
   buildLabelSnapshotUpsert,
+  buildLabelSnapshotUpserts,
+  buildLabelUpserts,
   buildLabelRetraction,
   buildLabelValueReplacementTombstone,
   buildTombstoneLabelsForRecord,

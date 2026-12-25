@@ -230,6 +230,45 @@ describe("SqliteDatabaseAdapter", () => {
       expect(r1!.deletedAt).toEqual(ts);
       expect(await adapter.get(record2.id)).not.toBeNull();
     });
+
+    it("has ended its transaction when the call returns, before anybody awaits it", async () => {
+      const record = createDataRecord(baseInput(), clock);
+      const result = adapter.batch([{ type: "put", record }]);
+      // Refused inside a transaction: every caller shares this connection.
+      const raw = adapter.getRawDatabase();
+      raw.exec("BEGIN");
+      raw.exec("ROLLBACK");
+      expect((await result).stored).toBe(true);
+      expect(await adapter.get(record.id)).not.toBeNull();
+    });
+
+    it("stores more labels than one statement of SQLite can carry", async () => {
+      const record = createDataRecord(baseInput(), clock);
+      const hlc = clock.now();
+      const target = { recordId: record.id, appId: "test", recordType: record.type };
+      const values = Array.from({ length: 7_000 }, (_, i) => String(i));
+      const result = await adapter.batch([
+        {
+          type: "putLabels",
+          labels: values.map((value) => ({
+            ...target,
+            key: "synced",
+            value,
+            createdAt: hlc,
+            updatedAt: hlc,
+            nodeId: hlc.nodeId,
+            deletedAt: null,
+          })),
+        },
+        {
+          type: "upsertLabels",
+          labels: values.map((value) => ({ ...target, key: "local", value, hlc })),
+        },
+      ]);
+      expect(result.labels).toHaveLength(7_000);
+      const stored = (await adapter.getLabelsByRecordIds([record.id])).get(record.id);
+      expect(stored).toHaveLength(14_000);
+    });
   });
 
   describe("transaction", () => {

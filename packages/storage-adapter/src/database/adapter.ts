@@ -9,6 +9,7 @@ import type {
   Query,
   QueryResult,
   BatchOperation,
+  BatchResult,
   Transaction,
   LabelUpsert,
   LabelRetraction,
@@ -170,7 +171,22 @@ export interface DatabaseAdapter {
    */
   queryChanges(since: ChangeMarks | null, limit: number, scope: ChangeScope): Promise<ChangesPage>;
 
-  batch(operations: BatchOperation[]): Promise<void>;
+  /**
+   * Store every operation in one transaction, in the order of the list. A
+   * reader and a stop see all of them or none.
+   *
+   * A `putSnapshot` whose guard finds another row undoes the whole batch, and
+   * the result says `stored: false`. The caller then reads again, merges again
+   * and sends a new batch. An error undoes the whole batch too, and rejects.
+   *
+   * A list and not a callback: all writers of a computer share one SQLite
+   * connection, so a transaction that waits for its caller would take in the
+   * writes of others.
+   *
+   * Aurora DSQL changes at most 3,000 rows in one transaction, and its adapter
+   * rejects a batch whose operations name more before it sends anything.
+   */
+  batch(operations: readonly BatchOperation[]): Promise<BatchResult>;
   transaction<T>(callback: (transaction: Transaction) => Promise<T>): Promise<T>;
 
   /**

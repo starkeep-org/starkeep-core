@@ -28,6 +28,7 @@ import type {
   Query,
   QueryResult,
   BatchOperation,
+  BatchResult,
   Transaction,
   LabelUpsert,
   LabelRetraction,
@@ -57,6 +58,7 @@ import {
   buildLabelRetraction,
   buildLabelValueReplacementTombstone,
   buildLabelSnapshotUpsert,
+  buildLabelSnapshotUpserts,
   buildLabelUpsert,
   buildLabelsByRecordIds,
   buildQueryLabels,
@@ -133,6 +135,62 @@ function numOrNull(value: unknown): number | null {
 const LABELS: LabelDialect = {
   table: CLOUD_TABLES.recordLabels,
 };
+
+/** The most rows that Aurora DSQL changes in one transaction. */
+const MAX_TRANSACTION_ROWS = 3_000;
+
+/** Ends a batch whose `putSnapshot` found another row. */
+class GuardFailed extends Error {}
+
+/**
+ * The rows that the transaction of `operations` names: records, metadata,
+ * labels, and one mark for each type and author. What only the database knows,
+ * such as the labels that `tombstoneLabels` finds, is missing. Aurora DSQL
+ * refuses a transaction that such rows make too large, and undoes it.
+ */
+function namedRows(operations: readonly BatchOperation[]): number {
+  let rows = 0;
+  const marks = new Set<string>();
+  const label = (recordType: string, author: string) => {
+    rows++;
+    marks.add(JSON.stringify(["labels", recordType, author]));
+  };
+  for (const operation of operations) {
+    switch (operation.type) {
+      case "put":
+      case "putSnapshot":
+        rows++;
+        marks.add(
+          JSON.stringify(["records", operation.record.type, operation.record.updatedAt.nodeId]),
+        );
+        break;
+      case "delete":
+      case "putMetadata":
+      case "tombstoneMetadata":
+      case "restoreMetadata":
+        rows++;
+        break;
+      case "putLabels":
+        for (const l of operation.labels) label(l.recordType, l.updatedAt.nodeId);
+        break;
+      case "upsertLabels":
+        for (const l of operation.labels) label(l.recordType, l.hlc.nodeId);
+        break;
+      case "replaceLabelValues":
+        for (const r of operation.replacements) {
+          for (const _value of r.values) label(r.recordType, r.hlc.nodeId);
+        }
+        break;
+      case "retractLabels":
+        rows += operation.retractions.length;
+        break;
+      case "tombstoneLabels":
+      case "restoreLabels":
+        break;
+    }
+  }
+  return rows + marks.size;
+}
 
 /** What one write transaction landed, per source table, for its watermark raises. */
 interface Written {
@@ -558,23 +616,88 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     return collectRowPage(query, fromPgRows(rows, converters));
   }
 
-  // `operations` is held in memory and every op is an idempotent single
-  // statement, so replaying the transaction from BEGIN converges. Inner ops use
-  // the raw (unwrapped) helpers to avoid a redundant nested retry.
-  async batch(operations: BatchOperation[]): Promise<void> {
-    await withOccRetry("batch", () =>
-      this.writeTransaction(async (written) => {
-        for (const operation of operations) {
-          if (operation.type === "put") {
-            await this.putRaw(operation.record);
-            written.records.push(writtenStamp(operation.record.updatedAt));
-          } else {
-            await this.deleteRaw(operation.id, operation.hlc);
-            written.records.push(writtenStamp(operation.hlc));
+  // `operations` is held in memory and a conflict undoes every statement, so
+  // replaying the transaction from BEGIN converges. A replayed `putSnapshot`
+  // compares with the row that the other writer stored. Inner ops use the raw
+  // (unwrapped) helpers to avoid a redundant nested retry.
+  async batch(operations: readonly BatchOperation[]): Promise<BatchResult> {
+    if (operations.length === 0) return { stored: true, labels: [] };
+    const rows = namedRows(operations);
+    if (rows > MAX_TRANSACTION_ROWS) {
+      throw new StorageError(
+        `batch changes ${rows} rows with its marks, and one transaction of Aurora DSQL ` +
+          `changes at most ${MAX_TRANSACTION_ROWS}. Nothing was stored.`,
+      );
+    }
+    let labels: RecordLabel[] = [];
+    try {
+      await withOccRetry("batch", () =>
+        this.writeTransaction(async (written) => {
+          // A repeated transaction decides anew which labels win.
+          labels = [];
+          for (const operation of operations) {
+            labels.push(...(await this.writeRaw(operation, written)));
           }
-        }
-      }),
-    );
+        }),
+      );
+    } catch (error) {
+      if (error instanceof GuardFailed) return { stored: false, labels: [] };
+      throw error;
+    }
+    return { stored: true, labels };
+  }
+
+  /** Run one operation of a batch, and return the labels that a `putLabels` wrote. */
+  private async writeRaw(operation: BatchOperation, written: Written): Promise<RecordLabel[]> {
+    switch (operation.type) {
+      case "put":
+        await this.putRaw(operation.record);
+        written.records.push(writtenStamp(operation.record.updatedAt));
+        return [];
+      case "putSnapshot":
+        if (!(await this.putRaw(operation.record, operation.replaces))) throw new GuardFailed();
+        written.records.push(writtenStamp(operation.record.updatedAt));
+        return [];
+      case "delete":
+        await this.deleteRaw(operation.id, operation.hlc);
+        written.records.push(writtenStamp(operation.hlc));
+        return [];
+      case "putMetadata":
+        await this.putMetadataRaw(operation.recordType, operation.row);
+        return [];
+      case "tombstoneMetadata":
+        await this.setMetadataTombstone(
+          operation.typeId,
+          operation.recordId,
+          serializeHLC(operation.hlc),
+        );
+        return [];
+      case "restoreMetadata":
+        await this.setMetadataTombstone(operation.typeId, operation.recordId, null);
+        return [];
+      case "putLabels":
+        return this.putLabelsRaw(operation.labels, written);
+      case "upsertLabels":
+        await this.upsertLabelsRaw(operation.labels, written);
+        return [];
+      case "retractLabels":
+        await this.retractLabelsRaw(operation.retractions, written);
+        return [];
+      case "replaceLabelValues":
+        await this.replaceLabelValuesRaw(operation.replacements, written);
+        return [];
+      case "tombstoneLabels":
+        await this.tombstoneLabelsRaw(operation.recordId, operation.hlc, written);
+        return [];
+      case "restoreLabels":
+        await this.restoreLabelsRaw(
+          operation.recordId,
+          operation.deletedAt,
+          operation.hlc,
+          written,
+        );
+        return [];
+    }
   }
 
   // Raises no node watermarks, and the broker's guard refuses its SAVEPOINT
@@ -714,23 +837,31 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     // secondary-index entries do not count against it (measured), so the two
     // indexes on this table don't shrink the usable batch.
     await withOccRetry("upsertLabels", () =>
-      this.writeTransaction(async (written) => {
-        await this.run(buildLabelUpsert(this.qb, LABELS, labels));
-        for (const l of labels) written.labels.push(writtenStamp(l.hlc));
-      }),
+      this.writeTransaction((written) => this.upsertLabelsRaw(labels, written)),
     );
+  }
+
+  private async upsertLabelsRaw(labels: readonly LabelUpsert[], written: Written): Promise<void> {
+    if (labels.length === 0) return;
+    await this.run(buildLabelUpsert(this.qb, LABELS, labels));
+    for (const l of labels) written.labels.push(writtenStamp(l.hlc));
   }
 
   async retractLabels(retractions: LabelRetraction[]): Promise<void> {
     if (retractions.length === 0) return;
     await withOccRetry("retractLabels", () =>
-      this.writeTransaction(async (written) => {
-        for (const r of retractions) {
-          await this.run(buildLabelRetraction(this.qb, LABELS, r));
-          written.labels.push(writtenStamp(r.hlc));
-        }
-      }),
+      this.writeTransaction((written) => this.retractLabelsRaw(retractions, written)),
     );
+  }
+
+  private async retractLabelsRaw(
+    retractions: readonly LabelRetraction[],
+    written: Written,
+  ): Promise<void> {
+    for (const r of retractions) {
+      await this.run(buildLabelRetraction(this.qb, LABELS, r));
+      written.labels.push(writtenStamp(r.hlc));
+    }
   }
 
   async replaceLabelValues(replacements: LabelValueReplacement[]): Promise<void> {
@@ -744,29 +875,33 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     // believe: between the tombstone and the upsert a single-valued key looks
     // unset rather than mid-update.
     await withOccRetry("replaceLabelValues", () =>
-      this.writeTransaction(async (written) => {
-        for (const r of replacements) {
-          await this.run(buildLabelValueReplacementTombstone(this.qb, LABELS, r));
-          written.labels.push(writtenStamp(r.hlc));
-          if (r.values.length > 0) {
-            await this.run(
-              buildLabelUpsert(
-                this.qb,
-                LABELS,
-                r.values.map((value) => ({
-                  recordId: r.recordId,
-                  appId: r.appId,
-                  key: r.key,
-                  value,
-                  recordType: r.recordType,
-                  hlc: r.hlc,
-                })),
-              ),
-            );
-          }
-        }
-      }),
+      this.writeTransaction((written) => this.replaceLabelValuesRaw(replacements, written)),
     );
+  }
+
+  private async replaceLabelValuesRaw(
+    replacements: readonly LabelValueReplacement[],
+    written: Written,
+  ): Promise<void> {
+    for (const r of replacements) {
+      await this.run(buildLabelValueReplacementTombstone(this.qb, LABELS, r));
+      written.labels.push(writtenStamp(r.hlc));
+      if (r.values.length === 0) continue;
+      await this.run(
+        buildLabelUpsert(
+          this.qb,
+          LABELS,
+          r.values.map((value) => ({
+            recordId: r.recordId,
+            appId: r.appId,
+            key: r.key,
+            value,
+            recordType: r.recordType,
+            hlc: r.hlc,
+          })),
+        ),
+      );
+    }
   }
 
   async getLabelsByRecordIds(recordIds: StarkeepId[]): Promise<Map<StarkeepId, RecordLabel[]>> {
@@ -813,6 +948,20 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
       }),
     );
     return wrote;
+  }
+
+  private async putLabelsRaw(
+    labels: readonly RecordLabel[],
+    written: Written,
+  ): Promise<RecordLabel[]> {
+    const won: RecordLabel[] = [];
+    for (const query of buildLabelSnapshotUpserts(this.qb, LABELS, labels)) {
+      const result = await this.run(query);
+      for (const row of result.rows) won.push(rowToLabel(row as unknown as LabelRow));
+    }
+    // Raised for every label, as in `putSnapshot`.
+    for (const l of labels) written.labels.push(writtenStamp(l.updatedAt));
+    return won;
   }
 
   async getLabel(
@@ -937,11 +1086,17 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
 
   async tombstoneLabelsForRecord(recordId: StarkeepId, hlc: HLCTimestamp): Promise<void> {
     await withOccRetry("tombstoneLabelsForRecord", () =>
-      this.writeTransaction(async (written) => {
-        await this.run(buildTombstoneLabelsForRecord(this.qb, LABELS, recordId, hlc));
-        written.labels.push(writtenStamp(hlc));
-      }),
+      this.writeTransaction((written) => this.tombstoneLabelsRaw(recordId, hlc, written)),
     );
+  }
+
+  private async tombstoneLabelsRaw(
+    recordId: StarkeepId,
+    hlc: HLCTimestamp,
+    written: Written,
+  ): Promise<void> {
+    await this.run(buildTombstoneLabelsForRecord(this.qb, LABELS, recordId, hlc));
+    written.labels.push(writtenStamp(hlc));
   }
 
   async restoreLabelsForRecord(
@@ -950,11 +1105,18 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     hlc: HLCTimestamp,
   ): Promise<void> {
     await withOccRetry("restoreLabelsForRecord", () =>
-      this.writeTransaction(async (written) => {
-        await this.run(buildRestoreLabelsForRecord(this.qb, LABELS, recordId, deletedAt, hlc));
-        written.labels.push(writtenStamp(hlc));
-      }),
+      this.writeTransaction((written) => this.restoreLabelsRaw(recordId, deletedAt, hlc, written)),
     );
+  }
+
+  private async restoreLabelsRaw(
+    recordId: StarkeepId,
+    deletedAt: HLCTimestamp,
+    hlc: HLCTimestamp,
+    written: Written,
+  ): Promise<void> {
+    await this.run(buildRestoreLabelsForRecord(this.qb, LABELS, recordId, deletedAt, hlc));
+    written.labels.push(writtenStamp(hlc));
   }
 }
 

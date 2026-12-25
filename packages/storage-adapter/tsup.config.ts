@@ -5,6 +5,7 @@ export default defineConfig({
     "src/index.ts",
     "src/conformance/app-syncable-applier.ts",
     "src/conformance/app-syncable-query.ts",
+    "src/conformance/batch.ts",
   ],
   format: ["esm", "cjs"],
   dts: true,
