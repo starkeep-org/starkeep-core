@@ -709,6 +709,21 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     }
   }
 
+  /**
+   * One sync of a channel. It throws when the engine gave up because the cloud
+   * could not read one of the channel's tables: no notice tells this computer
+   * that the cloud reads again, so the channel needs its timer (SYNC-027).
+   */
+  async function syncChannel(entry: EngineEntry): Promise<void> {
+    const result = await entry.engine.sync({
+      signal: signalFor(entry),
+      onRound: roundLogger(entry),
+    });
+    if (result.stalled && result.peerCoverageDegraded) {
+      throw new Error("The cloud could not read all of the app's tables. Sync tries again.");
+    }
+  }
+
   async function driveDrain(entry: EngineEntry): Promise<void> {
     try {
       // A closed gate skips the round without an error: the cloud is reachable,
@@ -723,7 +738,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       // large first sync take hours of wall clock doing nothing in between.
       // The loop stops as soon as both directions are drained, which in steady
       // state is after the first (pull-only) round.
-      await entry.engine.sync({ signal: signalFor(entry), onRound: roundLogger(entry) });
+      await syncChannel(entry);
       entry.lastExchangeAt = new Date().toISOString();
       entry.lastError = null;
       entry.backoffMs = exchangeIntervalMs;
@@ -1078,7 +1093,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           }
           await withEngine(entry, async () => {
             try {
-              await entry.engine.sync({ signal: signalFor(entry), onRound: roundLogger(entry) });
+              await syncChannel(entry);
               entry.lastExchangeAt = new Date().toISOString();
               entry.lastError = null;
               entry.backoffMs = exchangeIntervalMs;

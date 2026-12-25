@@ -67,7 +67,7 @@ interface SyncStatus {
   updateRequired: string | null;
   /** The channels the computer's open notice connection covers. */
   noticeChannels: string[];
-  perApp: Array<{ appId: string; lastExchangeAt: string | null }>;
+  perApp: Array<{ appId: string; lastExchangeAt: string | null; lastError: string | null }>;
 }
 
 async function syncStatus(app: InstalledApp): Promise<SyncStatus> {
@@ -346,6 +346,31 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     expect(settled).toBeGreaterThan(failed);
     await sleep(4_000);
     expect(attempts()).toBe(settled);
+  }, 60_000);
+
+  it("tries again on its timer after the cloud could not read an app's table", async () => {
+    const exchanges = () => cloud.exchangeLog.filter((e) => e.appId === "testapp").length;
+    const lastError = async () =>
+      (await syncStatus(only.app)).perApp.find((e) => e.appId === "testapp")?.lastError;
+    cloud.clearExchangeLog();
+    cloud.failures.unreadableTablesOf.add("testapp");
+    try {
+      const res = await only.app.fetch("/app-data/db/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ row: { note_id: "unread", body: "hi" } }),
+      });
+      expect(res.status).toBeLessThan(300);
+      // One sync takes three rounds: the pull, the shipment and its repeat.
+      await eventually(() => expect(exchanges()).toBeGreaterThanOrEqual(3), { timeoutMs: 5_000 });
+      await eventually(async () => expect(await lastError()).toMatch(/could not read/), {
+        timeoutMs: 5_000,
+      });
+    } finally {
+      cloud.failures.unreadableTablesOf.delete("testapp");
+    }
+    // No notice comes, and the computer still finds out that the cloud reads again.
+    await eventually(async () => expect(await lastError()).toBeNull(), { timeoutMs: 20_000 });
   }, 60_000);
 
   it("holds the drains of a burst of bytes notices, and fetches once the burst's gap ends (SYNC-423)", async () => {

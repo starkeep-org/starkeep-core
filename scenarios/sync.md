@@ -1123,6 +1123,20 @@ Scenario: [SYNC-027] A member's computer resumes syncing within five minutes aft
 
 ```gherkin
 @local @cloud
+Scenario: [SYNC-650] A member's changes in an app go on to the cloud after the cloud could not read the app's data for a while
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > tries again on its timer after the cloud could not read an app's table"
+  # Coverage: partial. The test reads the computer's sync status and its next exchange, not the member's other device.
+  # Note: The computer retries with the delays of SYNC-027.
+  Given a member's computer uploads many changes of one app
+  And the cloud cannot read the app's data for a minute
+  When the cloud can read the app's data again
+  Then the rest of the changes reaches the cloud within about five minutes
+  And nobody restarted the computer's data server
+```
+
+```gherkin
+@local @cloud
 Scenario: [SYNC-028] A member's sync cut off midway loses no change, and the next sync completes it
   # Intent: confirmed
   Given a member labelled 20 photos with an app on a computer
