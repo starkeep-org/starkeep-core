@@ -308,12 +308,20 @@ function canonicalRaiseSource(text: string, values: readonly unknown[]): Waterma
 const GUARDED = Symbol("guardNodeWatermarks");
 
 /**
+ * The commit of one part of a change whose marks a later part raises
+ * (`BatchOptions.raise`). {@link guardNodeWatermarks} lets it pass without a
+ * raise, and sends the database a plain `COMMIT`.
+ */
+export const COMMIT_WITHOUT_RAISE = "COMMIT /* a later part raises the node watermarks */";
+
+/**
  * A client that refuses writes the watermark tables would not see.
  *
  * - A write to a synced table outside `BEGIN … COMMIT` is refused before it
  *   runs: nothing could raise its entries in the same transaction.
  * - A `COMMIT` is refused, and the transaction rolled back, when the
  *   transaction wrote a synced table without raising that table's entries.
+ *   {@link COMMIT_WITHOUT_RAISE} is the one exception.
  * - Any statement that writes a watermark table other than the canonical
  *   raise ({@link buildWatermarkRaise}) is refused. The raise carries no
  *   watermark value, so checking its form also bounds the value: it can
@@ -343,6 +351,10 @@ export function guardNodeWatermarks(client: DatabaseClient): DatabaseClient {
         reset();
         inTransaction = true;
         return result;
+      }
+      if (text === COMMIT_WITHOUT_RAISE) {
+        reset();
+        return client.query("COMMIT");
       }
       if (/^\s*(?:commit|end)\s*;?\s*$/i.test(text)) {
         const missing = [...written].filter((table) => !raised.has(table));

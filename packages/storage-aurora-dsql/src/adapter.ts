@@ -7,6 +7,7 @@ import type {
 } from "@starkeep/protocol-primitives";
 import { createDsqlByteCoverageStore, type DsqlByteCoverageStore } from "./byte-coverage.js";
 import {
+  COMMIT_WITHOUT_RAISE,
   LABELS_SOURCE,
   RECORDS_SOURCE,
   buildWatermarkRaises,
@@ -28,6 +29,7 @@ import type {
   Query,
   QueryResult,
   BatchOperation,
+  BatchOptions,
   BatchResult,
   Transaction,
   LabelUpsert,
@@ -293,20 +295,27 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
    * DSQL reports an OCC conflict at COMMIT, so retrying anything narrower is
    * wrong. Every write and raise is replay-safe, so replaying from BEGIN
    * converges.
+   *
+   * With `raise` false the marks stay as they are. See `BatchOptions`.
    */
-  private async writeTransaction(write: (written: Written) => Promise<void>): Promise<void> {
+  private async writeTransaction(
+    write: (written: Written) => Promise<void>,
+    raise = true,
+  ): Promise<void> {
     const written: Written = { records: [], labels: [] };
     try {
       await this.getClient().query("BEGIN");
       try {
         await write(written);
-        for (const q of buildWatermarkRaises(this.raiseQb, RECORDS_SOURCE, written.records)) {
-          await this.run(q);
+        if (raise) {
+          for (const q of buildWatermarkRaises(this.raiseQb, RECORDS_SOURCE, written.records)) {
+            await this.run(q);
+          }
+          for (const q of buildWatermarkRaises(this.raiseQb, LABELS_SOURCE, written.labels)) {
+            await this.run(q);
+          }
         }
-        for (const q of buildWatermarkRaises(this.raiseQb, LABELS_SOURCE, written.labels)) {
-          await this.run(q);
-        }
-        await this.getClient().query("COMMIT");
+        await this.getClient().query(raise ? "COMMIT" : COMMIT_WITHOUT_RAISE);
       } catch (error) {
         // The caller and the retry need the first error, also when the
         // connection is gone and the ROLLBACK fails as well.
@@ -624,8 +633,12 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
   // replaying the transaction from BEGIN converges. A replayed `putSnapshot`
   // compares with the row that the other writer stored. Inner ops use the raw
   // (unwrapped) helpers to avoid a redundant nested retry.
-  async batch(operations: readonly BatchOperation[]): Promise<BatchResult> {
-    if (operations.length === 0) return { stored: true, labels: [] };
+  async batch(
+    operations: readonly BatchOperation[],
+    { raise }: BatchOptions = {},
+  ): Promise<BatchResult> {
+    const raised = (raise || []).map(writtenStamp);
+    if (operations.length === 0 && raised.length === 0) return { stored: true, labels: [] };
     const rows = namedRows(operations);
     if (rows > MAX_TRANSACTION_ROWS) {
       throw new StorageError(
@@ -642,7 +655,9 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
           for (const operation of operations) {
             labels.push(...(await this.writeRaw(operation, written)));
           }
-        }),
+          written.records.push(...raised);
+          written.labels.push(...raised);
+        }, raise !== false),
       );
     } catch (error) {
       if (error instanceof GuardFailed) return { stored: false, labels: [] };

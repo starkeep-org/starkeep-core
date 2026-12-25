@@ -9,6 +9,7 @@ import type {
   Query,
   QueryResult,
   BatchOperation,
+  BatchOptions,
   BatchResult,
   Transaction,
   LabelUpsert,
@@ -188,7 +189,7 @@ export interface DatabaseAdapter {
    * Aurora DSQL changes at most 3,000 rows in one transaction, and its adapter
    * rejects a batch whose operations name more before it sends anything.
    */
-  batch(operations: readonly BatchOperation[]): Promise<BatchResult>;
+  batch(operations: readonly BatchOperation[], options?: BatchOptions): Promise<BatchResult>;
   transaction<T>(callback: (transaction: Transaction) => Promise<T>): Promise<T>;
 
   /**
