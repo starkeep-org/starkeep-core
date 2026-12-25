@@ -1,6 +1,6 @@
 /**
- * admin-web's own routes of the Cloud Users section, called in this process as
- * the signed-in admin.
+ * admin-web's own routes of the Cloud Users section, and its list of the
+ * cloud's apps, called in this process as the signed-in admin.
  *
  * The routes read the user pool from `$STARKEEP_DIR/config.json` and mint the
  * admin's credentials from `$STARKEEP_DIR/admin-session.json`, as admin-web
@@ -41,24 +41,35 @@ export async function callLibraryViewsRoute(
   return answer.body.views as ListedLibraryView[];
 }
 
+/** Whether admin-web's list of the cloud's apps says that somebody views a library in `appId`. */
+export async function appHasViews(paths: RunPaths, appId: string): Promise<boolean> {
+  const answer = await callRoute(paths, "apps-cloud-list.ts", "POST", {});
+  if (answer.status !== 200) throw new Error(`${answer.status}: ${JSON.stringify(answer.body)}`);
+  const apps = answer.body.apps as { readonly appId: string; readonly hasViews: boolean }[];
+  const app = apps.find((a) => a.appId === appId);
+  if (!app) throw new Error(`the cloud's list of apps leaves out ${appId}`);
+  return app.hasViews;
+}
+
 async function callRoute(
   paths: RunPaths,
   file: string,
   route: string,
   body: Record<string, unknown>,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const routes = (await import(pathToFileURL(join(ROUTES, file)).href)) as Record<
-    string,
-    (req: Request) => Promise<Response>
-  >;
   const req = new Request("http://localhost/api/users", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const saved = process.env.STARKEEP_DIR;
+  // Before the import, because some modules of admin-web read the folder as they load.
   process.env.STARKEEP_DIR = paths.dataDir;
   try {
+    const routes = (await import(pathToFileURL(join(ROUTES, file)).href)) as Record<
+      string,
+      (req: Request) => Promise<Response>
+    >;
     const res = await routes[route]!(req);
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   } finally {
