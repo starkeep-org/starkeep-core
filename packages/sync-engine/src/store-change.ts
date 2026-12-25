@@ -18,13 +18,11 @@ export interface ChangeRows {
   /** The writes of the records and of their metadata, each of one row. */
   readonly operations: readonly BatchOperation[];
   readonly labels: readonly RecordLabel[];
-  /** The times of all rows, also of those that were stored before. */
-  readonly times: readonly HLCTimestamp[];
   /**
-   * A record needs no write any more. A part of an earlier try may have stored
-   * it below its mark, and then no operation names it for the raise.
+   * The time of the change, for each table in which it has a row. A row counts
+   * here also when it needs no write, because an earlier try may have stored it.
    */
-  readonly resumed: boolean;
+  readonly at: { readonly records?: HLCTimestamp; readonly labels?: HLCTimestamp };
 }
 
 export interface StoredChange {
@@ -39,7 +37,10 @@ export interface StoredChange {
 /**
  * Store a change, in one transaction or, above {@link MAX_CHANGE_ROWS}, in
  * parts. The marks rise with the last part, so until then no peer is sent any
- * part, and after a stop the peer sends the whole change again.
+ * part, and after a stop the peer sends the whole change again. The last
+ * transaction raises them to the time of the change in each of its tables,
+ * whichever try stored the rows. It raises no mark to the time of another
+ * change, because a part of that one may still be missing.
  *
  * A value that the database refuses would fail the change at every push and
  * hold back every later change of its writer. The change is then stored without
@@ -66,16 +67,16 @@ export async function storeChange(db: DatabaseAdapter, change: ChangeRows): Prom
 /** Whether every part was stored. The labels that won go into `won`. */
 async function storeParts(
   db: DatabaseAdapter,
-  { operations, labels, times, resumed }: ChangeRows,
+  { operations, labels, at }: ChangeRows,
   won: RecordLabel[],
 ): Promise<boolean> {
-  const store = async (part: BatchOperation[], options?: BatchOptions) => {
+  const store = async (part: BatchOperation[], options: BatchOptions) => {
     const result = await db.batch(part, options);
     won.push(...result.labels);
     return result.stored;
   };
   if (operations.length + labels.length <= MAX_CHANGE_ROWS) {
-    return store([...operations, { type: "putLabels", labels }], resumed ? { raise: times } : {});
+    return store([...operations, { type: "putLabels", labels }], { raise: at });
   }
   const parts: BatchOperation[][] = [];
   for (let i = 0; i < operations.length; i += MAX_CHANGE_ROWS) {
@@ -86,7 +87,8 @@ async function storeParts(
   }
   for (const [i, part] of parts.entries()) {
     const last = i === parts.length - 1;
-    if (!(await store(part, { raise: last ? times : false }))) return false;
+    const options = last ? { raise: at } : { holdBack: at.records ?? at.labels! };
+    if (!(await store(part, options))) return false;
   }
   return true;
 }

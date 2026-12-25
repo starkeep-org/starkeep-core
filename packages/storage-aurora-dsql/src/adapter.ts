@@ -296,26 +296,26 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
    * wrong. Every write and raise is replay-safe, so replaying from BEGIN
    * converges.
    *
-   * With `raise` false the marks stay as they are. See `BatchOptions`.
+   * No mark rises to the time `holdBack`. See `BatchOptions`.
    */
   private async writeTransaction(
     write: (written: Written) => Promise<void>,
-    raise = true,
+    holdBack?: HLCTimestamp,
   ): Promise<void> {
+    const held = holdBack && serializeHLC(holdBack);
+    const raised = (stamps: WrittenStamp[]) => stamps.filter((s) => s.stamp !== held);
     const written: Written = { records: [], labels: [] };
     try {
       await this.getClient().query("BEGIN");
       try {
         await write(written);
-        if (raise) {
-          for (const q of buildWatermarkRaises(this.raiseQb, RECORDS_SOURCE, written.records)) {
-            await this.run(q);
-          }
-          for (const q of buildWatermarkRaises(this.raiseQb, LABELS_SOURCE, written.labels)) {
-            await this.run(q);
-          }
+        for (const q of [
+          ...buildWatermarkRaises(this.raiseQb, RECORDS_SOURCE, raised(written.records)),
+          ...buildWatermarkRaises(this.raiseQb, LABELS_SOURCE, raised(written.labels)),
+        ]) {
+          await this.run(q);
         }
-        await this.getClient().query(raise ? "COMMIT" : COMMIT_WITHOUT_RAISE);
+        await this.getClient().query(held ? COMMIT_WITHOUT_RAISE : "COMMIT");
       } catch (error) {
         // The caller and the retry need the first error, also when the
         // connection is gone and the ROLLBACK fails as well.
@@ -635,10 +635,9 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
   // (unwrapped) helpers to avoid a redundant nested retry.
   async batch(
     operations: readonly BatchOperation[],
-    { raise }: BatchOptions = {},
+    { holdBack, raise }: BatchOptions = {},
   ): Promise<BatchResult> {
-    const raised = (raise || []).map(writtenStamp);
-    if (operations.length === 0 && raised.length === 0) return { stored: true, labels: [] };
+    if (operations.length === 0 && !raise) return { stored: true, labels: [] };
     const rows = namedRows(operations);
     if (rows > MAX_TRANSACTION_ROWS) {
       throw new StorageError(
@@ -655,9 +654,9 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
           for (const operation of operations) {
             labels.push(...(await this.writeRaw(operation, written)));
           }
-          written.records.push(...raised);
-          written.labels.push(...raised);
-        }, raise !== false),
+          if (raise?.records) written.records.push(writtenStamp(raise.records));
+          if (raise?.labels) written.labels.push(writtenStamp(raise.labels));
+        }, holdBack),
       );
     } catch (error) {
       if (error instanceof GuardFailed) return { stored: false, labels: [] };

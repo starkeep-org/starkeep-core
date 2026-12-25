@@ -296,15 +296,20 @@ const INTERRUPTIONS = {
 };
 
 /** Push once, with `action` ahead of the `k`-th write transaction. False when there is none. */
-async function pushInterrupted(w: World, k: number, action: (w: World) => Promise<void>) {
+async function pushInterrupted(
+  w: World,
+  k: number,
+  action: (w: World) => Promise<void>,
+  from = w.laptop,
+) {
   let seen = 0;
-  w.laptop.cloud.seen = watch(async () => {
+  from.cloud.seen = watch(async () => {
     if ((seen += 1) === k) await action(w);
   });
-  await w.laptop.engine.exchange().catch((error: unknown) => {
+  await from.engine.exchange().catch((error: unknown) => {
     if (!(error instanceof Stopped)) throw error;
   });
-  w.laptop.cloud.seen = watch();
+  from.cloud.seen = watch();
   return seen >= k;
 }
 
@@ -533,6 +538,68 @@ describe("a change with more rows than one transaction takes", () => {
     await allShow(w, []);
   }, 60_000);
 
+  // The phone's labels win over the rows of the last part, so the repeated push
+  // stores no label, or no label is left in it, and the marks still have to rise.
+  it("sends the first part to every device when newer labels replace the rest after a stop", async () => {
+    const w = await manyLabels(2_600);
+    expect(await pushInterrupted(w, 2, INTERRUPTIONS["the cloud stops"])).toBe(true);
+    const rows = async (db: DatabaseAdapter) => (await db.queryLabelsSince({}, 20_000)).rows;
+    // Read directly, because the store lists no row above its marks.
+    const landed = await pg.query<{ value: string }>("select value from common_data.record_labels");
+    const stored = new Set(landed.rows.map((l) => l.value));
+    const rest = (await rows(w.laptop.db)).filter((l) => !stored.has(l.value));
+    expect(rest).toHaveLength(100);
+    const hlc = w.phone.clock.now();
+    await w.phone.db.upsertLabels(rest.map((l) => label(l.recordId, l.key, l.value, hlc)));
+    await w.phone.engine.sync();
+    await settle(w);
+    expect(await labelsIn(await cloudStore(watch()))).toBe(2_600);
+    expect(await labelsIn(w.phone.db)).toBe(2_600);
+  }, 60_000);
+
+  // The repeated push sends the record without a label of its time, and the cloud
+  // holds that record already. The labels of the later step come right after it.
+  it("restores a photo everywhere when the member changes all its labels after a stop", async () => {
+    const w = await world();
+    // Metadata would make the repeated push write a row.
+    const record = photo(w.laptop.clock, "p");
+    const { id } = record;
+    await w.laptop.db.put(record);
+    await addAlbums(
+      w.laptop,
+      id,
+      Array.from({ length: 2_500 }, (_, i) => `v${i}`),
+    );
+    await deletePhoto(w.laptop, id);
+    await settle(w);
+    await restorePhoto(w.laptop, id);
+    expect(await pushInterrupted(w, 2, INTERRUPTIONS["the cloud stops"])).toBe(true);
+    const { value: _, ...album } = label(id, "album", "", w.laptop.clock.now());
+    await w.laptop.db.replaceLabelValues([{ ...album, values: ["new"] }]);
+    await settle(w);
+    await allShow(w, ["p album=new", "p width=none"]);
+  }, 60_000);
+
+  // The laptop's push finds the phone's record in the cloud, below its mark. A
+  // raise to that time would claim the phone's labels, which are still missing.
+  it("sends all of the phone's deletion after a stop, although the laptop deleted the photo before", async () => {
+    const w = await world();
+    const id = await addPhoto(w.laptop, "p");
+    await settle(w);
+    await addAlbums(
+      w.phone,
+      id,
+      Array.from({ length: 2_600 }, (_, i) => `v${i}`),
+    );
+    await w.phone.engine.exchange();
+    await deletePhoto(w.laptop, id);
+    await deletePhoto(w.phone, id);
+    expect(await pushInterrupted(w, 2, INTERRUPTIONS["the cloud stops"], w.phone)).toBe(true);
+    await w.laptop.engine.exchange();
+    await settle(w);
+    await allShow(w, []);
+  }, 60_000);
+
   // Aurora DSQL refuses a zero byte in a text. The cloud's function ends after 30
   // seconds, so the push must not look for the refused labels one by one.
   describe("with labels that the database always refuses", () => {
@@ -579,6 +646,14 @@ describe("a change with more rows than one transaction takes", () => {
       w.laptop.cloud.applied = 0;
       await expect(w.laptop.engine.exchange()).rejects.toThrow(/invalid byte sequence/);
       expect(w.laptop.cloud.applied).toBe(LABELS - 1);
+    }, 60_000);
+
+    // The second try fits one transaction and finds every label stored.
+    it("sends the 2,500 others of 2,501 to every device", async () => {
+      const w = await manyLabels(2_501, (i) => (i === 2_500 ? "v\u0000" : `v${i}`));
+      await settle(w);
+      expect(await labelsIn(await cloudStore(watch()))).toBe(2_500);
+      expect(await labelsIn(w.phone.db)).toBe(2_500);
     }, 60_000);
 
     it("announces the record of a change as well when a later part holds the refused label", async () => {

@@ -309,7 +309,7 @@ const GUARDED = Symbol("guardNodeWatermarks");
 
 /**
  * The commit of one part of a change whose marks a later part raises
- * (`BatchOptions.raise`). {@link guardNodeWatermarks} lets it pass without a
+ * (`BatchOptions.holdBack`). {@link guardNodeWatermarks} lets it pass without a
  * raise, and sends the database a plain `COMMIT`.
  */
 export const COMMIT_WITHOUT_RAISE = "COMMIT /* a later part raises the node watermarks */";

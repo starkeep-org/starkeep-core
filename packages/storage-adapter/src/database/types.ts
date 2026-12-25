@@ -214,21 +214,27 @@ export type BatchOperation =
       hlc: HLCTimestamp;
     };
 
-/** How {@link DatabaseAdapter.batch} raises the writers' marks. */
+/**
+ * How {@link DatabaseAdapter.batch} raises the writers' marks. Without an
+ * option, they rise to the rows that the batch names.
+ *
+ * Only Aurora DSQL keeps marks. The other stores read them from the rows and
+ * ignore the options, so there each part of a change is visible to peers at once.
+ */
 export interface BatchOptions {
   /**
-   * Without it, the marks rise with the rows that the batch names.
-   *
-   * `false` stores one part of a change that is too large for one transaction.
-   * The marks stay below the change, so no peer is sent a part of it, and a
-   * writer that stops in between sends the change again. A list of times
-   * finishes such a change: the marks also rise to the stored rows of these
-   * times, whichever batch stored them.
-   *
-   * Only Aurora DSQL keeps marks. The other stores read them from the rows and
-   * ignore the option, so there each part is visible to peers at once.
+   * The batch stores a part of the change of this time, and a later batch the
+   * rest. No mark rises to this time, so no peer is sent a part of the change,
+   * and a writer that stops in between sends all of it again. The marks still
+   * rise to rows of other times.
    */
-  readonly raise?: false | readonly HLCTimestamp[];
+  readonly holdBack?: HLCTimestamp;
+  /**
+   * The batch finishes the change of this time, which has rows in the named
+   * tables. Their marks rise to the stored rows of this time, whichever batch
+   * stored them.
+   */
+  readonly raise?: { readonly records?: HLCTimestamp; readonly labels?: HLCTimestamp };
 }
 
 /** What {@link DatabaseAdapter.batch} stored. */
