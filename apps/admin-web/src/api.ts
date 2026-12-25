@@ -35,6 +35,7 @@ import * as costs from "./routes/costs";
 import * as costReport from "./routes/cost-report";
 import * as customDomain from "./routes/custom-domain";
 import * as thisMachine from "./routes/this-machine";
+import * as libraryViews from "./routes/library-views";
 import * as users from "./routes/users";
 import * as deploymentSettings from "./routes/deployment-settings";
 import * as driveInstall from "./routes/drive-install";
@@ -112,6 +113,8 @@ api.post("/users/apps", (c) => users.SET_APPS(c.req.raw));
 api.post("/users/enabled", (c) => users.SET_ENABLED(c.req.raw));
 api.post("/users/password", (c) => users.RESET_PASSWORD(c.req.raw));
 api.post("/users/sign-out", (c) => users.SIGN_OUT_EVERYWHERE(c.req.raw));
+api.post("/users/views/list", (c) => libraryViews.LIST(c.req.raw));
+api.post("/users/views/end", (c) => libraryViews.END(c.req.raw));
 // The admin session both admin-web and the CLI share.
 api.get("/admin-session", (c) => auth.SESSION(c.req.raw));
 api.post("/admin-session/sign-out", (c) => auth.SIGN_OUT(c.req.raw));

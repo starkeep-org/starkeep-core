@@ -12,6 +12,10 @@
  * away first makes the broker refuse the user's calls, so no device can write
  * while the rows go, and the deletion is the last of several deliberate acts.
  *
+ * Every view of the user's library, and every view that the user holds of
+ * another person's, ends with the data (STA-461). `platform.library_views` names
+ * two people per row, so it has its own statement.
+ *
  * It runs as the AWS account's administrator, because no Starkeep identity may
  * delete a user's data: the admin role has no common-data access, and every
  * data role is scoped to one user.
@@ -149,6 +153,20 @@ async function listedApps(client: pg.Client): Promise<string[]> {
   }
 }
 
+/** The rows of the user's views and links, on either side. */
+const VIEWS = `FROM ${CLOUD_TABLES.libraryViews} WHERE owner_user_id = $1 OR viewer_user_id = $1`;
+
+async function countViews(client: pg.Client): Promise<number> {
+  try {
+    return (await client.query(`SELECT count(*)::int AS n ${VIEWS}`, [userId])).rows[0]
+      ?.n as number;
+  } catch (err) {
+    // A cloud from before the views has none.
+    if ((err as { code?: unknown }).code === "42P01") return 0;
+    throw err;
+  }
+}
+
 async function main(): Promise<void> {
   const cognito = new CognitoIdentityProviderClient({ region });
   const found = await cognito.send(
@@ -189,6 +207,7 @@ async function main(): Promise<void> {
   };
 
   const tables: { table: string; rows: number }[] = [];
+  let views = 0;
   const client = await connect();
   try {
     if (!appsOnly) {
@@ -211,6 +230,8 @@ async function main(): Promise<void> {
         if (rows > 0) tables.push({ table, rows });
       }
       for (const { table, rows } of tables) console.log(`DSQL ${table}: ${rows} rows`);
+      views = await countViews(client);
+      if (views > 0) console.log(`DSQL ${CLOUD_TABLES.libraryViews}: ${views} rows`);
       const tooBig = tables.find((t) => t.rows > DSQL_ROW_LIMIT);
       if (tooBig)
         throw new Error(
@@ -223,6 +244,11 @@ async function main(): Promise<void> {
       return;
     }
     await requireShutOut(client);
+    // First, so nobody reads the library while its rows go.
+    if (views > 0) {
+      const out = await client.query(`DELETE ${VIEWS}`, [userId]);
+      console.log(`deleted ${out.rowCount} rows from ${CLOUD_TABLES.libraryViews}`);
+    }
     for (const { table } of tables) {
       const out = await client.query(`DELETE FROM ${quoted(table)} WHERE user_id = $1`, [userId]);
       console.log(`deleted ${out.rowCount} rows from ${table}`);

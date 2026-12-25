@@ -20,6 +20,7 @@
     "./data-server-state": "./src/data-server-state.ts",
     "./deployment-state": "./src/deployment-state.ts",
     "./events": "./src/events.ts",
+    "./library-views": "./src/library-views.ts",
     "./local-apps": "./src/local-apps.ts",
     "./locks": "./src/locks.ts",
     "./manager-credentials": "./src/manager-credentials.ts",

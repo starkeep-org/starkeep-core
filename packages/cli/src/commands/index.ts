@@ -17,6 +17,7 @@ import { doctorCommand } from "./doctor";
 import { BACKUP_COMMANDS } from "./backup";
 import { DOMAIN_COMMANDS } from "./domain";
 import { FOLDER_COMMANDS } from "./folders";
+import { userViewsCommand } from "./user-views";
 import { USER_COMMANDS } from "./users";
 
 /** Every command, in the order `starkeep help` lists them. */
@@ -45,6 +46,7 @@ export const COMMANDS: Command[] = [
   cloudCostCommand,
   cloudCostReportCommand,
   ...USER_COMMANDS,
+  userViewsCommand,
   resetLocalCommand,
   doctorCommand,
 ];
