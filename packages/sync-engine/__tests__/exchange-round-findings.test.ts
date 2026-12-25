@@ -1,8 +1,16 @@
 import { createMemorySyncStateStore } from "./sync-test-harness/memory-sync-state.js";
 import { describe, it, expect } from "vitest";
-import { createDataRecord, generateId, type StarkeepId } from "@starkeep/protocol-primitives";
+import {
+  createDataRecord,
+  createHLCClock,
+  generateId,
+  serializeHLC,
+  type HLCClock,
+  type StarkeepId,
+} from "@starkeep/protocol-primitives";
 import { createSyncEngine } from "../src/sync-engine.js";
 import { createInProcessSyncTransport } from "../src/transports/in-process-transport.js";
+import { FILE_RECORDS_TABLE, makeMockAppSource } from "./sync-test-harness/mock-app-source.js";
 import { buildSide } from "./sync-test-harness/side.js";
 
 /**
@@ -473,5 +481,212 @@ describe("exchange round: findings from the TLA+ model", () => {
     await engineFor(M, C).sync();
     expect(await cloudLabels(C, labelled)).toHaveLength(1);
     expect((await M.db.getLabelsByRecordIds([labelled])).get(labelled) ?? []).toHaveLength(1);
+  });
+});
+
+/**
+ * Finding 6: a side reads its tables one after the other, and another writer
+ * stores a row in a table that was already read, then a row in a later one. The
+ * shipment holds the second row without the first, and the receiver's mark
+ * passes both.
+ */
+describe("exchange round: a write between two table scans", () => {
+  type Side = Awaited<ReturnType<typeof buildSide>>;
+
+  /**
+   * Run `write` once, before the first call of the scan `method` that `when`
+   * accepts. A scan for no row or one row is a check and ships nothing, so it
+   * does not count.
+   */
+  function writeBefore<T extends object>(
+    store: T,
+    method: keyof T & string,
+    write: () => Promise<void>,
+    when: (...args: unknown[]) => boolean = () => true,
+  ): T {
+    let done = false;
+    return new Proxy(store, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        if (typeof value !== "function") return value;
+        return async (...args: unknown[]) => {
+          if (prop === method && !done && Number(args.at(-1)) > 1 && when(...args)) {
+            done = true;
+            await write();
+          }
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+  }
+
+  /** A photo, then its label, each at its own time of one writer. */
+  async function writeLabelledPhoto(db: Side["db"], clock: HLCClock): Promise<StarkeepId> {
+    const photo = {
+      ...createDataRecord(
+        {
+          type: "image/jpeg",
+          originAppId: "photos",
+          contentHash: "sha256:x",
+          objectStorageKey: "",
+          mimeType: "application/octet-stream",
+          sizeBytes: 0,
+        },
+        clock,
+      ),
+      id: generateId() as StarkeepId,
+    };
+    await db.put(photo);
+    await db.upsertLabels([
+      {
+        recordId: photo.id,
+        appId: "photos",
+        key: "favourite",
+        value: "",
+        recordType: "image/jpeg",
+        hlc: clock.now(),
+      },
+    ]);
+    return photo.id;
+  }
+
+  async function driveSides() {
+    let t = 0;
+    const wallClock = () => t++;
+    const side = (role: "local" | "cloud", nodeId: string) =>
+      buildSide({ role, nodeId, wallClock, appId: "photos" });
+    return {
+      device: await side("local", "L"),
+      cloud: await side("cloud", "C"),
+      // Another container over the cloud's store, with a clock of its own.
+      other: createHLCClock({ nodeId: "C2", wallClockFunction: wallClock }),
+    };
+  }
+
+  function driveEngine(
+    device: Side,
+    cloud: Side,
+    stores: { local?: Side["db"]; cloud?: Side["db"] },
+  ) {
+    return createSyncEngine({
+      localDatabaseAdapter: stores.local ?? device.db,
+      localObjectStorage: device.storage,
+      remoteObjectStorage: cloud.storage,
+      transport: createInProcessSyncTransport({
+        databaseAdapter: stores.cloud ?? cloud.db,
+        clock: cloud.clock,
+        objectStorage: cloud.storage,
+        syncCommonRecords: true,
+      }),
+      clock: device.clock,
+      syncState: createMemorySyncStateStore(),
+      syncCommonRecords: true,
+    });
+  }
+
+  // STA-533
+  it.fails(
+    "a photo stored in the cloud between the reads of photos and labels arrives",
+    async () => {
+      const { device, cloud, other } = await driveSides();
+      await writeLabelledPhoto(cloud.db, other);
+      let late!: StarkeepId;
+      const reads = writeBefore(cloud.db, "queryLabelsSince", async () => {
+        late = await writeLabelledPhoto(cloud.db, other);
+      });
+
+      const engine = driveEngine(device, cloud, { cloud: reads });
+      await engine.sync();
+      await engine.sync();
+
+      expect((await device.db.getLabelsByRecordIds([late])).get(late) ?? []).toHaveLength(1);
+      expect(await device.db.get(late)).not.toBeNull();
+    },
+  );
+
+  // STA-533
+  it.fails("a photo stored on the device between its own reads reaches the cloud", async () => {
+    const { device, cloud } = await driveSides();
+    await writeLabelledPhoto(device.db, device.clock);
+    let late!: StarkeepId;
+    const reads = writeBefore(device.db, "queryLabelsSince", async () => {
+      late = await writeLabelledPhoto(device.db, device.clock);
+    });
+
+    const engine = driveEngine(device, cloud, { local: reads });
+    await engine.sync();
+    await engine.sync();
+
+    expect((await cloud.db.getLabelsByRecordIds([late])).get(late) ?? []).toHaveLength(1);
+    expect(await cloud.db.get(late)).not.toBeNull();
+  });
+
+  // STA-533
+  it.fails.each([
+    ["two of an app's tables", "photos"],
+    ["an app's table and its file index", FILE_RECORDS_TABLE],
+  ])("an app's row stored in the cloud between the reads of %s arrives", async (_name, later) => {
+    const { device, cloud, other } = await driveSides();
+    const tables = ["albums", "photos", FILE_RECORDS_TABLE].map((name) => ({
+      name,
+      pkColumns: ["id"],
+    }));
+    const onDevice = makeMockAppSource("photos", tables);
+    const inCloud = makeMockAppSource("photos", tables);
+    const insert = async (table: string, id: string) => {
+      const timestamp = other.now();
+      const row = { id, updated_at: serializeHLC(timestamp), deleted_at: null };
+      const entry = {
+        appId: "photos",
+        table,
+        op: "insert" as const,
+        where: { id },
+        row,
+        timestamp,
+      };
+      await inCloud.applier.apply(entry);
+    };
+    await insert("albums", "first");
+    await insert(later, "first");
+    // The check of files reads the file index by itself, so the write waits
+    // for the scan of the albums.
+    let albumsRead = false;
+    const reads = writeBefore(
+      inCloud.applier,
+      "scanSince",
+      async () => {
+        await insert("albums", "late");
+        await insert(later, "late");
+      },
+      (_appId, table) => {
+        if (table === "albums") albumsRead = true;
+        return albumsRead && table === later;
+      },
+    );
+
+    const engine = createSyncEngine({
+      localDatabaseAdapter: device.db,
+      localObjectStorage: device.storage,
+      remoteObjectStorage: cloud.storage,
+      transport: createInProcessSyncTransport({
+        databaseAdapter: cloud.db,
+        clock: cloud.clock,
+        objectStorage: cloud.storage,
+        appSyncableSource: { namespaces: inCloud.namespaces, applier: reads },
+        syncCommonRecords: false,
+      }),
+      clock: device.clock,
+      syncState: createMemorySyncStateStore(),
+      appSyncableSource: { namespaces: onDevice.namespaces, applier: onDevice.applier },
+      syncCommonRecords: false,
+    });
+    await engine.sync();
+    await engine.sync();
+
+    expect([...onDevice.rows.keys()].sort()).toEqual(
+      ["albums::first", "albums::late", `${later}::first`, `${later}::late`]
+        .map((key) => `photos::${key}`)
+        .sort(),
+    );
   });
 });
