@@ -7,6 +7,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  createDataRecord,
+  createHLCClock,
+  deserializeHLC,
+  LOCAL_TABLES,
+  serializeHLC,
+} from "@starkeep/protocol-primitives";
+import { appSyncableTableName } from "@starkeep/storage-sqlite";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
 import { answerFromReplica } from "../../src/browser/handler.js";
@@ -161,6 +169,78 @@ describe("two browser nodes of one member", () => {
         { id: "s1", player: "Joan", points: 7 },
         { id: "s2", player: "Lin", points: 3 },
       ]);
+    } finally {
+      for (const n of nodes.splice(0)) await n.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("starts its clock at the highest time in the copy, whichever table holds it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "browser-copy-"));
+    const open = async () => {
+      const n = await createBrowserNode({
+        driver: nodeSqliteDriver,
+        path: join(dir, "copy.db"),
+        appId: "dice",
+        declaration: { ...declaration, files: true } as never,
+        userId: "user-1",
+      });
+      nodes.push(n);
+      return n;
+    };
+    const scores = appSyncableTableName("dice", "scores");
+    const files = appSyncableTableName("dice", "_starkeep_sync_records");
+    try {
+      let n = await open();
+      await write(n, { id: "s1" });
+      const photo = createDataRecord(
+        {
+          type: "image/jpeg",
+          originAppId: "photos",
+          contentHash: "h",
+          objectStorageKey: "k",
+          sizeBytes: 1,
+        },
+        createHLCClock({ nodeId: "cloud" }),
+      );
+      await n.adapter.put(photo);
+      await n.adapter.putLabel({
+        recordId: photo.id,
+        appId: "dice",
+        key: "faces",
+        value: "Ann",
+        recordType: photo.type,
+        createdAt: photo.createdAt,
+        updatedAt: photo.updatedAt,
+        deletedAt: null,
+      });
+      n.adapter.getRawDatabase().exec(
+        `INSERT INTO "${files}" (id, object_storage_key, content_hash, size_bytes, origin_app_id, created_at, updated_at, node_id)
+           SELECT 'f1', 'k', 'h', 1, 'dice', updated_at, updated_at, node_id FROM "${scores}"`,
+      );
+      // Each table in turn holds the highest time, beside older ones of other devices.
+      const tables = [scores, files, LOCAL_TABLES.records, LOCAL_TABLES.recordLabels];
+      for (const [i, table] of tables.entries()) {
+        const wallTime = Date.now() + (i + 1) * 24 * 60 * 60 * 1000;
+        const highest = { wallTime, counter: 5, nodeId: `computer-${i}` };
+        n.adapter
+          .getRawDatabase()
+          .prepare(`UPDATE "${table}" SET updated_at = ?, node_id = ?`)
+          .run(serializeHLC(highest), highest.nodeId);
+        await nodes.pop()!.close();
+        n = await open();
+        await write(n, { id: table });
+        const row = n.adapter
+          .getRawDatabase()
+          .prepare(`SELECT updated_at FROM "${scores}" WHERE id = ?`)
+          .get(table) as { updated_at: string };
+        // One step above, because a clock that runs ahead has 65,536 steps in all.
+        expect(deserializeHLC(row.updated_at), table).toEqual({
+          wallTime,
+          counter: 6,
+          nodeId: n.nodeId,
+        });
+      }
     } finally {
       for (const n of nodes.splice(0)) await n.close();
       await rm(dir, { recursive: true, force: true });
