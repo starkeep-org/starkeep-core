@@ -246,9 +246,16 @@ Next ==
   \/ \E d \in Devs : Push(d) \/ Apply(d) \/ Respond(d) \/ Receive(d) \/ Crash(d)
   \/ PullOnly /\ \E d \in Devs, c \in Conts : Start(d, c, FALSE)
 Spec == Init /\ [][Next]_vars
-\* One condition for the three steps of a round, because only one of them is
-\* possible at a time. TLC's work doubles with each condition.
-FairSpec == Spec /\ \A d \in Devs : SF_vars(Push(d)) /\ WF_vars(Apply(d) \/ Respond(d) \/ Receive(d))
+\* Fairness: each round ends, and a device that can push again and again does.
+\* It stands for WF_vars(Apply(d) \/ Respond(d) \/ Receive(d)) and
+\* SF_vars(Push(d)). TLC would take minutes to evaluate those merges per step.
+CanPush(d) ==
+  /\ pc[d] = "idle" /\ ~spent
+  /\ \E c \in Conts : \A e \in Devs : srv[e] # c
+  /\ (Owed(dev[d], peer[d]) # {} \/ Owed(cl, own[d]) # {} \/ peer[d] # cov)
+RoundsEnd(d) == []<>(pc[d] = "idle" \/ spent)
+Pushes(d) == <>[]~CanPush(d) \/ []<><<pc[d] = "idle" /\ pc'[d] = "applying">>_vars
+FairSpec == Spec /\ \A d \in Devs : RoundsEnd(d) /\ Pushes(d)
 
 (***************************************************************************)
 (* Properties                                                              *)
