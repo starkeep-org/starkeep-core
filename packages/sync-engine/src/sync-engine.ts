@@ -89,6 +89,7 @@ import type {
   FileSyncManifest,
   SyncEngine,
   SyncEngineOptions,
+  SyncExchangeResponse,
   SyncOptions,
   SyncRecordItem,
   SyncResult,
@@ -124,6 +125,7 @@ import {
   type RepairFloor,
   type RepairFloors,
 } from "@starkeep/storage-adapter";
+import { SyncRefusedError } from "./errors.js";
 import { mergeRecord } from "./merge-record.js";
 import { advanceWatermark } from "./watermarks.js";
 import {
@@ -254,6 +256,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * stored `offered` holds. An upload queue in memory starts empty.
    */
   let queueRemembers = options.uploadQueue !== undefined;
+  /**
+   * Set once the peer refused a push that held the repairs of several authors.
+   * Each round then repairs one author, which shows whose repair the peer
+   * refuses. Not persisted: a restart costs one more refused push.
+   */
+  let repairOneByOne = false;
 
   async function loadOwnWatermarks(): Promise<Watermarks> {
     if (!syncState) return {};
@@ -773,8 +781,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return { count: Math.min(owed.size, filesOwedCap), capped };
   }
 
-  async function exchange(options?: ExchangeOptions): Promise<ExchangeResult> {
-    await offerRepairFiles();
+  /**
+   * One round. `withRepairs` false leaves the repairs towards the peer out of
+   * it: their rows stay here, and their floors keep their place.
+   */
+  async function exchangeRound(
+    options: ExchangeOptions | undefined,
+    withRepairs: boolean,
+  ): Promise<ExchangeResult> {
+    if (withRepairs) await offerRepairFiles();
     // A pull-only round ships nothing and scans nothing outbound. It exists
     // so a sync session can **pull before it pushes**: `peerWatermarks` is a
     // cache of what the peer last said about itself, and after a round whose
@@ -830,7 +845,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
     }
 
-    const peerWatermarks = applyRepairFloors(priorPeerWatermarks, await loadRepairFloors());
+    const armed = Object.entries(await loadRepairFloors());
+    const repairs: RepairFloors = Object.fromEntries(
+      !withRepairs ? [] : repairOneByOne ? armed.slice(0, 1) : armed,
+    );
+    const peerWatermarks = applyRepairFloors(priorPeerWatermarks, repairs);
 
     // ---------------------------------------------------------------------
     // Outbound: gather SR records and AR/AW rows the peer hasn't seen, then
@@ -1060,14 +1079,34 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
 
     const exchangeStartedAt = uploaderClock();
-    const response = await transport.exchange({
-      watermarks: advertisedWatermarks,
-      records: outboundItems.length > 0 ? outboundItems : undefined,
-      labels: outboundLabels.length > 0 ? outboundLabels : undefined,
-      appSyncableRows: outboundAppRows.length > 0 ? outboundAppRows : undefined,
-      limit: maxItems,
-      maxBytes,
-    });
+    let response: SyncExchangeResponse;
+    try {
+      response = await transport.exchange({
+        watermarks: advertisedWatermarks,
+        records: outboundItems.length > 0 ? outboundItems : undefined,
+        labels: outboundLabels.length > 0 ? outboundLabels : undefined,
+        appSyncableRows: outboundAppRows.length > 0 ? outboundAppRows : undefined,
+        limit: maxItems,
+        maxBytes,
+      });
+    } catch (err) {
+      // The peer refuses a push whole, so one row of a repair that its rules
+      // forbid would hold back every new row behind it for good. The round
+      // runs again without the repair. Only when the peer takes that one was
+      // the repair at fault. When a new row is at fault, that round throws too,
+      // and every repair stays.
+      const inPush = Object.keys(repairs).filter((author) => shippedHighWater[author]);
+      if (!(err instanceof SyncRefusedError) || inPush.length === 0) throw err;
+      const result = await exchangeRound(options, false);
+      if (inPush.length > 1) {
+        repairOneByOne = true;
+      } else {
+        console.warn(`[sync] the peer refused the repair of ${inPush[0]}, so it ends`, err.message);
+        const { [inPush[0]!]: _refused, ...left } = await loadRepairFloors();
+        await syncState?.setRepairFloors(left);
+      }
+      return { ...result, progressed: true };
+    }
 
     // Authors the responder stopped applying part-way through. Our shipment
     // for them left this node fine and was then discarded, so it is a failure
@@ -1503,8 +1542,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         const next: RepairFloors = {};
         for (const [nodeId, floor] of Object.entries(floors)) {
           // Halted: the hole may still be below what shipped. Neither
-          // advance nor retire.
-          if (haltedByPeer.has(nodeId)) {
+          // advance nor retire. Nor for a repair that this round left out.
+          if (haltedByPeer.has(nodeId) || !repairs[nodeId]) {
             next[nodeId] = floor;
             continue;
           }
@@ -1564,7 +1603,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // unusable as a stall detector, which is what `sync()` needs it for.
       shipped: outboundRecords.length + outboundLabels.length + outboundAppRows.length,
       hasMore: response.hasMore,
-      outboundHasMore,
+      // A repair that this round left out is still owed to the peer.
+      outboundHasMore: outboundHasMore || (push && armed.length > Object.keys(repairs).length),
       elided: elidedCount,
       progressed,
       // Something this round *selected* could not be moved — a row that
@@ -1609,6 +1649,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         : {}),
     };
   }
+
+  const exchange = (options?: ExchangeOptions): Promise<ExchangeResult> =>
+    exchangeRound(options, true);
 
   return {
     exchange,

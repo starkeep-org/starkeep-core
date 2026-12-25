@@ -126,6 +126,7 @@ export { localPartDigestsFor, type LocalPartDigests } from "./local-part-digests
 export { createHttpSyncHandler, type HttpSyncServerOptions } from "./transports/http-server.js";
 export {
   SyncError,
+  SyncRefusedError,
   SyncVersionMismatchError,
   syncVersionHeader,
   type SyncVersionUpdate,

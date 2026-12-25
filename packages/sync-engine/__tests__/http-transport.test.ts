@@ -18,7 +18,7 @@ import { describe, it, expect } from "vitest";
 import { createHttpSyncTransport } from "../src/transports/http-transport.js";
 import { createHttpSyncHandler } from "../src/transports/http-server.js";
 import { createInProcessSyncTransport } from "../src/transports/in-process-transport.js";
-import { SyncError } from "../src/errors.js";
+import { SyncError, SyncRefusedError } from "../src/errors.js";
 import { buildSide } from "./sync-test-harness/side.js";
 import { createDataRecord, generateId, type StarkeepId } from "@starkeep/protocol-primitives";
 import type { SyncExchangeRequest, SyncExchangeResponse } from "../src/types.js";
@@ -137,6 +137,24 @@ describe("the request that goes out", () => {
         fetch: fetchStub.impl,
       }).exchange({ watermarks: {} }),
     ).rejects.toThrow(SyncError);
+  });
+
+  it.each([
+    { status: 403, refused: true },
+    { status: 401, refused: false },
+    { status: 429, refused: false },
+    { status: 503, refused: false },
+  ])("names a $status a refusal of the push: $refused", async ({ status, refused }) => {
+    const fetchStub = stubFetch(null, { status, text: "words" });
+    const err = await createHttpSyncTransport({
+      baseUrl: "https://cloud.example",
+      fetch: fetchStub.impl,
+    })
+      .exchange({ watermarks: {} })
+      .catch((e: Error) => e);
+    expect(err).toBeInstanceOf(SyncError);
+    expect(err instanceof SyncRefusedError).toBe(refused);
+    expect((err as Error).message).toContain(`failed: ${status}`);
   });
 });
 

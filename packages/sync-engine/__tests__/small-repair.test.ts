@@ -6,9 +6,9 @@
  * every place of a span and of a page, and stop the device at every write.
  */
 import { describe, expect, it } from "vitest";
-import type { StarkeepId } from "@starkeep/protocol-primitives";
+import type { HLCTimestamp, StarkeepId } from "@starkeep/protocol-primitives";
 import { createMemoryUploadQueueStore, type UploadQueueStore } from "../src/upload-queue-store.js";
-import type { SyncEngine, SyncStateStore } from "../src/types.js";
+import type { SyncEngine, SyncExchangeRequest, SyncStateStore } from "../src/types.js";
 import {
   loseRecord,
   ROUND_LIMIT,
@@ -321,4 +321,109 @@ describe("a device that stops at any stored write of a repair", () => {
       expect(write, "writes of the repair").toBeGreaterThan(20);
     },
   );
+});
+
+/** A push that names one of the records. */
+const names =
+  (...ids: string[]) =>
+  (push: SyncExchangeRequest): boolean =>
+    (push.records ?? []).some((r) => ids.includes(r.id));
+
+describe("a repair that the cloud refuses", () => {
+  it.each([{ single: false }, { single: true }])(
+    "ends, and a new photo reaches the cloud, in single rounds: $single",
+    async ({ single }) => {
+      const { w, ids, keys, asked, lose, olderLands } = await photos(40, 10);
+      await olderLands();
+      await settle(w, w.start());
+      await lose(5);
+      // The app may no longer write the type of the lost record.
+      w.wire.refuses = names(ids[5]!);
+      const engine = w.start();
+      await engine.verify();
+      const added = await w.record(undefined, true);
+      if (single) for (let i = 0; i < 4; i += 1) await engine.exchange();
+      else expect(await engine.sync({ maxRounds: ROUND_LIMIT })).toMatchObject({ complete: true });
+      await uploadAfterRound(engine, uploaderClockFor(w.local));
+
+      expect(await w.cloud.db.get(added)).not.toBeNull();
+      expect(await w.missingInCloud()).toEqual([ids[5]]);
+      expect(await w.floors()).toEqual([]);
+
+      asked.length = 0;
+      w.wire.sent.length = 0;
+      const next = w.start();
+      await next.sync();
+      await uploadAfterRound(next, uploaderClockFor(w.local));
+      expect(w.wire.sent).toEqual([]);
+      expect(asked.filter((key) => keys.includes(key))).toEqual([]);
+    },
+  );
+
+  it("keeps the pages that the cloud took before the refusal", async () => {
+    const { w, ids, lose } = await photos(60, 10);
+    await lose(3);
+    await lose(45);
+    w.wire.refuses = names(ids[45]!);
+    const engine = w.start();
+    await engine.verify();
+    expect((await engine.sync({ maxRounds: ROUND_LIMIT })).complete).toBe(true);
+    expect(await w.missingInCloud()).toEqual([ids[45]]);
+    expect(await w.floors()).toEqual([]);
+  });
+
+  it("stays when the cloud refuses a new row, and brings the lost row back later", async () => {
+    const { w, ids, lose } = await photos(40, 50);
+    await lose(35);
+    const engine = w.start(50);
+    await engine.verify();
+    const added = await w.record();
+    w.wire.refuses = names(added);
+    await expect(engine.sync()).rejects.toThrow("403");
+    expect(await w.floors()).toEqual(["L"]);
+
+    w.wire.refuses = () => false;
+    await w.start(50).sync();
+    expect(await w.cloud.db.get(ids[35]!)).not.toBeNull();
+    expect(await w.missingInCloud()).toEqual([]);
+  });
+
+  it("stays when the cloud answers 503 to the round without the repair", async () => {
+    const { w, ids, lose } = await photos(40, 50);
+    await lose(35);
+    const engine = w.start(50);
+    await engine.verify();
+    let refused = false;
+    w.wire.refuses = (push) => {
+      const refuses = names(ids[35]!)(push);
+      refused ||= refuses;
+      return refuses;
+    };
+    w.wire.fault = () => (refused ? "refused" : "none");
+    await expect(engine.sync()).rejects.toThrow("503");
+    expect(await w.floors()).toEqual(["L"]);
+  });
+
+  it("leaves the repairs of the other writers, though one push held rows of all", async () => {
+    const w = await world("drive", SPACED);
+    const older: StarkeepId[] = [];
+    for (let i = 0; i < 30; i += 1) {
+      const hlc: HLCTimestamp = { wallTime: 1000 + i, counter: 0, nodeId: "other-device" };
+      older.push(await w.record(hlc));
+    }
+    const mine: StarkeepId[] = [];
+    for (let i = 0; i < 30; i += 1) mine.push(await w.record());
+    const engine = w.start();
+    await settle(w, engine);
+    loseRecord(w.cloud, older[2]!);
+    loseRecord(w.cloud, mine[2]!);
+    loseRecord(w.cloud, mine[25]!);
+    w.wire.refuses = names(older[2]!);
+    await engine.verify();
+    const added = await w.record();
+    expect((await engine.sync({ maxRounds: ROUND_LIMIT })).complete).toBe(true);
+    expect(await w.missingInCloud()).toEqual([older[2]]);
+    expect(await w.cloud.db.get(added)).not.toBeNull();
+    expect(await w.floors()).toEqual([]);
+  });
 });

@@ -1,6 +1,6 @@
 import type { SyncTransport, SyncExchangeRequest, SyncExchangeResponse } from "../types.js";
 import { COMMON_DATA_KEY_PREFIX, SYNC_PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
-import { SyncError, syncVersionErrorFrom, syncVersionHeader } from "../errors.js";
+import { SyncError, SyncRefusedError, syncVersionErrorFrom, syncVersionHeader } from "../errors.js";
 import { sanitizeWatermarkMap } from "../exchange-request.js";
 
 export interface HttpSyncTransportOptions {
@@ -52,7 +52,8 @@ export function createHttpSyncTransport(options: HttpSyncTransportOptions): Sync
     if (response.status === 426) throw await syncVersionErrorFrom(response, syncVersion);
     if (!response.ok) {
       const text = await response.text().catch(() => "");
-      throw new SyncError(`${path} failed: ${response.status} ${response.statusText} ${text}`);
+      const message = `${path} failed: ${response.status} ${response.statusText} ${text}`;
+      throw response.status === 403 ? new SyncRefusedError(message) : new SyncError(message);
     }
 
     return (await response.json()) as TResponse;
