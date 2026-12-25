@@ -1113,6 +1113,7 @@ Scenario: [SYNC-026] A member's changes made while the computer was offline reac
 Scenario: [SYNC-027] A member's computer resumes syncing within five minutes after the cloud comes back, without a restart
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > backs off on its timer while one channel's exchanges fail, and waits for notices again once one succeeds (SYNC-027)"
+  # Test: apps/local-data-server/__tests__/integration/push-notices.test.ts › "a computer whose notice connection holds on fifteen-minute tickets > waits for notices again once "Sync now" succeeds after a failed one"
   # Note: While sync fails, the computer retries with a delay that doubles up to five minutes, and the first success returns it to the usual 30-second rhythm.
   Given a member's computer kept running through an hour in which the cloud did not answer
   And the cloud now answers again
