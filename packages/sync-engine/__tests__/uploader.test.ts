@@ -426,6 +426,60 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     expect(w.cloud.started).toEqual([lost.key]);
   });
 
+  it("asks only for the files above a repair floor when it never read the author's files", async () => {
+    // Another device sent these files, so discovery started above them.
+    const w = await setup(makeStore);
+    const files: Array<{ key: string; hlc: HLCTimestamp }> = [];
+    for (let i = 0; i < 6; i += 1) files.push(await w.seed(2 * MB));
+    for (const file of files) w.cloud.holds.add(file.key);
+    const newest = files[5]!.hlc;
+    w.setCloudBytes({ [AUTHOR]: newest });
+    w.afterExchange(w.clock.now());
+    await w.uploader.drain();
+    expect(w.cloud.prepared).toEqual([]);
+    expect(w.store.cursors()).toEqual({});
+
+    w.cloud.holds.delete(files[4]!.key);
+    w.readAgain({ [AUTHOR]: files[3]!.hlc }, { [AUTHOR]: newest });
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([files[4]!.key]);
+    expect(w.cloud.prepared.flat().sort()).toEqual([files[4]!.key, files[5]!.key].sort());
+  });
+
+  it("asks for the files below a repair floor that the cloud's watermark never reached", async () => {
+    const w = await setup(makeStore);
+    const held = await w.seed(2 * MB);
+    w.cloud.holds.add(held.key);
+    w.setCloudBytes({ [AUTHOR]: held.hlc });
+    w.afterExchange(w.clock.now());
+    await w.uploader.drain();
+    const owed = await w.seed(2 * MB);
+    const floor = await w.seed(2 * MB);
+    const lost = await w.seed(2 * MB);
+
+    w.readAgain({ [AUTHOR]: floor.hlc }, { [AUTHOR]: lost.hlc });
+    await w.uploader.drain();
+    expect(w.cloud.started.sort()).toEqual([owed.key, floor.key, lost.key].sort());
+    expect(w.cloud.prepared.flat()).not.toContain(held.key);
+  });
+
+  it("keeps the start of a re-read when a later repair floor is higher", async () => {
+    const w = await setup(makeStore);
+    const lost = await w.seed(2 * MB);
+    const later = await w.seed(2 * MB);
+    w.cloud.holds.add(later.key);
+    // The first floor arrives before discovery ran and before the cloud named
+    // a watermark. The watermark then passes the lost file.
+    w.readAgain({ [AUTHOR]: { ...lost.hlc, wallTime: 0 } }, { [AUTHOR]: later.hlc });
+    w.setCloudBytes({ [AUTHOR]: later.hlc });
+    w.afterExchange(w.clock.now());
+    await settle();
+
+    w.readAgain({ [AUTHOR]: lost.hlc }, { [AUTHOR]: later.hlc });
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
+  });
+
   it("keeps a repair floor that arrives while discovery reads a page", async () => {
     const w = await setup(makeStore);
     const older = await w.seed(2 * MB);

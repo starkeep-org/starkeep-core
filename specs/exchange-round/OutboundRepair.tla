@@ -78,10 +78,12 @@ Write ==
 
 \* sync() with a backlog: the uploader reads again from a floor it was not told
 \* of, then a round that only pulls. Without a backlog a sync sends nothing.
+\* A cursor of 0 means that discovery never read the author. The reading then
+\* starts at the cloud's mark, unless a re-read still waits.
 StartSync ==
   /\ pc = "idle" /\ Owed # {}
   /\ IF ReadAgain /\ ~told /\ floor # None
-     THEN /\ cursor' = Min2(cursor, floor)
+     THEN /\ cursor' = Min2(IF cursor = 0 /\ rescan = None THEN seen ELSE cursor, floor)
           /\ rescan' = Max2(rescan, prow)
      ELSE UNCHANGED <<cursor, rescan>>
   /\ told' = TRUE /\ push' = FALSE /\ pc' = "send"
