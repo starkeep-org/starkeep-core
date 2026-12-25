@@ -398,6 +398,33 @@ describe("concurrent triggers on one engine", () => {
     expect(cloud.peakConcurrentExchanges("testapp")).toBe(1);
   }, 30_000);
 
+  it("ships each row that an app writes while a drain runs, without a timer", async () => {
+    cloud.latency.exchangeDelayMs = 120;
+    cloud.clearExchangeLog();
+    const written: string[] = [];
+    // Eight writes over about a second, across several exchanges and between
+    // the reads of one. The next timer tick is ten minutes away.
+    for (let i = 0; i < 8; i += 1) {
+      const id = `mid-drain-${i}`;
+      const res = await app.fetch("/app-data/db/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ row: { note_id: id, body: "hi" } }),
+      });
+      expect(res.status).toBeLessThan(300);
+      written.push(id);
+      await sleep(110);
+    }
+    await eventually(
+      () =>
+        expect(cloud.appRows("testapp", "notes").map((r) => r["note_id"])).toEqual(
+          expect.arrayContaining(written),
+        ),
+      { timeoutMs: 5_000 },
+    );
+    expect(cloud.peakConcurrentExchanges("testapp")).toBe(1);
+  }, 30_000);
+
   it("keeps /sync/verify off the engine while a drain is running", async () => {
     cloud.latency.exchangeDelayMs = 120;
     cloud.clearExchangeLog();

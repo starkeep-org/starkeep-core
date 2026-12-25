@@ -297,6 +297,24 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     await broker?.close();
   });
 
+  it("asks once more after an exchange during which a notice arrived", async () => {
+    // The running exchange may have read its tables before the change, and
+    // this computer keeps no timer while its notice connection holds.
+    cloud.latency.exchangeDelayMs = 1_500;
+    try {
+      cloud.clearExchangeLog();
+      await cloud.publishNotice("starkeep-drive", "rows");
+      await sleep(700);
+      expect(driveExchanges(cloud)).toEqual([]);
+      await cloud.publishNotice("starkeep-drive", "rows");
+      await eventually(() => expect(driveExchanges(cloud)).toHaveLength(2), { timeoutMs: 6_000 });
+      await sleep(2_500);
+      expect(driveExchanges(cloud)).toHaveLength(2);
+    } finally {
+      cloud.latency.exchangeDelayMs = 0;
+    }
+  }, 30_000);
+
   it("backs off on its timer while one channel's exchanges fail, and waits for notices again once one succeeds (SYNC-027)", async () => {
     const attempts = () =>
       cloud.appRequestLog.filter((line) => line === "POST /apps/testapp/sync/exchange").length;
