@@ -23,7 +23,7 @@ import {
   secretValueRefusal,
   type VaultTarget,
 } from "./vault.js";
-import type { RequestScope } from "./request-scope.js";
+import type { OwnScope } from "./request-scope.js";
 
 /** Who is calling, as the data server's gate established it. */
 export type VaultCaller = "user" | "job" | "other";
@@ -63,7 +63,7 @@ interface Answer {
 export async function handleVaultRoute(
   route: VaultRoute,
   caller: VaultCaller,
-  scope: RequestScope,
+  scope: OwnScope,
   vault: Pick<VaultTarget, "ssm" | "stackPrefix">,
   body: Buffer,
 ): Promise<Answer> {

@@ -1,0 +1,27 @@
+{
+  "name": "@starkeep/league-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Platform test fixture app: results and todos that all users of the app keep together.",
+  "scripts": {
+    "bundle": "node build.mjs",
+    "dev": "tsx src/dev.ts",
+    "test": "vitest run --project unit",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.17",
+    "@starkeep/app-client": "workspace:*",
+    "hono": "^4.12.30"
+  },
+  "devDependencies": {
+    "@starkeep/admin-manifest": "workspace:*",
+    "@starkeep/testkit": "workspace:*",
+    "@types/node": "^24.19.2",
+    "esbuild": "^0.24.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.7.0",
+    "vitest": "^5.0.5"
+  }
+}

@@ -37,8 +37,11 @@ beforeEach(async () => {
   await dropAllUserSchemas(pg);
 });
 
+/** The upgrades up to this one, so a later upgrade changes no case here. */
+const MIGRATIONS = CLOUD_MIGRATIONS.slice(0, 5);
 const run = (options: CloudMigrateOptions = {}) =>
   migrateCloudDatabase(cluster.db, {
+    migrations: MIGRATIONS,
     installer: INSTALLER,
     baseline: () => applyBaselineDdl(cluster.db as never, INSTALLER),
     ...options,

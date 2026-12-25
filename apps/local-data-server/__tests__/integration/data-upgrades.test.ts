@@ -63,7 +63,7 @@ describe("a first start", () => {
       >;
       expect(health).toMatchObject({
         status: "ok",
-        protocolVersion: "1.2.0",
+        protocolVersion: "1.4.0",
         syncProtocolVersion: 2,
       });
       // The data's lines wait for the terminal that started the server (MIGRATE-029).

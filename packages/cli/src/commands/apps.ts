@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 import { expandHome } from "@starkeep/admin-installer/app-discovery";
 import { manifestDigest } from "@starkeep/admin-installer/manifest-approval";
 import type { AppSurface } from "@starkeep/admin-installer/operations";
-import { consentLines } from "@starkeep/admin-installer/consent-text";
+import { consentLines, type DeployedApp } from "@starkeep/admin-installer/consent-text";
 import { ownAddressDomain } from "@starkeep/admin-installer/custom-domain";
 import {
   appParentDirs,
@@ -688,7 +688,13 @@ async function installOne(
     const lines = consentLines(
       manifest,
       install,
-      targets.cloud ? { target: "cloud", address: consentAddress(args) } : { target: "local" },
+      targets.cloud
+        ? {
+            target: "cloud",
+            address: consentAddress(args),
+            deployed: await deployedApp(io, app),
+          }
+        : { target: "local" },
     );
     if (!io.json) {
       io.print();
@@ -752,6 +758,22 @@ export function consentAddress(args?: ParsedArgs): "own" | "shared" {
 }
 
 /**
+ * What the cloud runs of `app`, for the words about people who already view a
+ * library. Only an app with views asks the cloud, and a cloud that gives no
+ * answer holds no install back.
+ */
+async function deployedApp(io: Io, app: ResolvedApp): Promise<DeployedApp> {
+  if (!app.folder.manifest.infraRequirements?.libraryViews) return null;
+  try {
+    const apps = await readCloudApps(io, { signIn: false });
+    if (apps === null) return "unknown";
+    return apps.find((a) => a.appId === app.appId) ?? null;
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
  * Show the consent words once for a cloud-only install, and ask. Every cloud
  * install asks, a locally approved app included (APP-LIFE-122, APP-LIFE-311).
  */
@@ -763,7 +785,11 @@ export async function approveCloudInstall(
 ): Promise<boolean> {
   const manifest = app.folder.manifest;
   const name = manifest.name ?? app.appId;
-  const lines = consentLines(manifest, installCommandFor(app), { target: "cloud", address });
+  const lines = consentLines(manifest, installCommandFor(app), {
+    target: "cloud",
+    address,
+    deployed: await deployedApp(io, app),
+  });
   if (!io.json) {
     io.print();
     io.print(`Install ${name} in the cloud?`);

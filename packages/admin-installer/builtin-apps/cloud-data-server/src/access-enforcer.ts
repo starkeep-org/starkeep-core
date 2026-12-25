@@ -9,7 +9,12 @@
  * `common_data.records` is one flat table for every type).
  */
 
-import { buildAccessGrants, type GrantAccess, CLOUD_TABLES } from "@starkeep/protocol-primitives";
+import {
+  buildAccessGrants,
+  type GrantAccess,
+  CLOUD_TABLES,
+  typeCategory,
+} from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 
 export type { AccessGrants } from "@starkeep/protocol-primitives";
@@ -36,14 +41,20 @@ export const USER_DATA_OWNER_APP_ID = "starkeep-drive";
  * Every install (see dsql-ddl.ts) writes one row per declared type, so this
  * query needs no client-side expansion — the rows are concrete type ids. Drive
  * (fileAccessAll) writes no rows and is flagged all-access by app id.
+ *
+ * A view of another person's library (STA-461) reads and never writes, whatever
+ * the app may do in the person's own library, and only the categories that the
+ * view opens. Drive gets nothing through a view, because its "all access"
+ * would be a right to write.
  */
 export async function loadAccessGrants(
   client: DatabaseClient,
-  { appId, commonData }: RequestScope,
+  scope: RequestScope,
 ): Promise<AccessGrants> {
+  const { appId, commonData } = scope;
   if (commonData !== true) return buildAccessGrants([], { allAccess: false });
   if (appId === USER_DATA_OWNER_APP_ID) {
-    return buildAccessGrants([], { allAccess: true });
+    return buildAccessGrants([], { allAccess: scope.reaches === "own" });
   }
   const grantsQuery = postgresCompiler
     .selectFrom(CLOUD_TABLES.accessGrants)
@@ -55,7 +66,14 @@ export async function loadAccessGrants(
     typeId: r.type_id,
     access: r.access as GrantAccess,
   }));
-  return buildAccessGrants(rows, { allAccess: false });
+  if (scope.reaches === "own") return buildAccessGrants(rows, { allAccess: false });
+  const { categories } = scope.opens;
+  return buildAccessGrants(
+    rows
+      .filter(({ typeId }) => categories.includes(typeCategory(typeId)))
+      .map(({ typeId }) => ({ typeId, access: "read" as const })),
+    { allAccess: false },
+  );
 }
 
 /**

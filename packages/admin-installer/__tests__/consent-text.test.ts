@@ -1,14 +1,15 @@
 /**
  * The consent words for the permissions only a cloud install creates: the
- * public website, background jobs and the offline copy (F13a). A local install
- * shows none of them; a cloud install shows each, and the offline copy's lines
- * name the shared address's exposure.
+ * public website, background jobs, the offline copy and views of a member's
+ * library. A local install shows none of them; a cloud install shows
+ * each, and the offline copy's lines name the shared address's exposure.
  */
 import { describe, expect, it } from "vitest";
 import {
   cloudOnlyPermissions,
   consentDiffers,
   consentLines,
+  libraryViewsConsent,
   offlineConsent,
   OFFLINE_COPY_CONSENT,
   SHARED_ADDRESS_COPY_CONSENT,
@@ -37,6 +38,36 @@ const everything: ConsentManifest = {
 };
 
 const noInstall = { kind: "skip" } as const;
+
+const photos: ConsentManifest = {
+  id: "photos",
+  name: "Photos",
+  infraRequirements: {
+    fileAccess: [{ types: ["image/png"], access: "read" }],
+    libraryViews: {
+      consent: { library: "photos", extras: "captions and albums" },
+      labelKeys: ["album"],
+      tables: [
+        { name: "image_enriched", columns: ["record_id", "caption"], recordColumn: "record_id" },
+        {
+          name: "albums",
+          columns: ["album_id", "title", "cover_record_id"],
+          onlyWhere: { deleted: false },
+        },
+      ],
+    },
+  },
+};
+type Views = NonNullable<NonNullable<ConsentManifest["infraRequirements"]>["libraryViews"]>;
+/** Photos with another list for views, or with none. */
+function photosWith(change: ((views: Views) => Views) | null): ConsentManifest {
+  const { libraryViews, ...rest } = photos.infraRequirements!;
+  return {
+    ...photos,
+    infraRequirements:
+      change === null ? rest : { ...rest, libraryViews: change(structuredClone(libraryViews!)) },
+  };
+}
 
 describe("offlineConsent (APP-LIFE-297)", () => {
   it("says the copy's sentence on an own address, and adds the exposure on the shared one", () => {
@@ -144,5 +175,183 @@ describe("consentDiffers on the offline copy (APP-LIFE-090)", () => {
     expect(
       consentDiffers(without, { ...without, infraRequirements: { offline: { replica: false } } }),
     ).toBe(false);
+  });
+});
+
+// APP-LIFE-604
+describe("the consent to views of a library", () => {
+  it("says the approved sentence, then the files and each table, column and label", () => {
+    expect(libraryViewsConsent(photos)).toEqual([
+      "People whom you let view your photos also see captions and albums.",
+      "Files: images",
+      "Table image_enriched: record_id, caption",
+      "Table albums: album_id, title, cover_record_id (only where deleted is false)",
+      "Label: album",
+    ]);
+  });
+
+  it("names a column that the author's words leave out", () => {
+    const more = photosWith((v) => ({
+      ...v,
+      tables: [{ name: "image_enriched", columns: ["record_id", "caption", "diary"] }],
+    }));
+    expect(libraryViewsConsent(more)).toContain("Table image_enriched: record_id, caption, diary");
+  });
+
+  it("names every kind of file once, also one that the author's words leave out", () => {
+    const reads = (types: string[][]): ConsentManifest => ({
+      ...photos,
+      infraRequirements: {
+        fileAccess: types.map((t) => ({ types: t, access: "read" as const })),
+        libraryViews: { consent: { library: "album covers" } },
+      },
+    });
+    const covers = [["image/png", "video/mp4"], ["image/jpeg"], ["document/pdf"]];
+    expect(libraryViewsConsent(reads(covers))).toEqual([
+      "You can let another person view your album covers.",
+      "Files: images, videos, documents",
+    ]);
+    // An app that reads no file opens none.
+    expect(libraryViewsConsent(reads([]))).toHaveLength(1);
+  });
+
+  it("speaks of the library and its files alone when the list opens nothing else", () => {
+    const alone = photosWith(() => ({ consent: { library: "recipes" } }));
+    expect(libraryViewsConsent(alone)).toEqual([
+      "You can let another person view your recipes.",
+      "Files: images",
+    ]);
+    expect(libraryViewsConsent(photosWith(null))).toEqual([]);
+  });
+
+  it("shows for a cloud install and not for a local one", () => {
+    const cloud = consentLines(photos, noInstall, { target: "cloud", address: "own" });
+    expect(cloud.slice(-7)).toEqual([
+      "",
+      "Library views:",
+      ...libraryViewsConsent(photos).map((line) => `  - ${line}`),
+    ]);
+    const local = consentLines(photos, noInstall, { target: "local" }).join("\n");
+    expect(local).toContain("Photos asks for access to these files.");
+    expect(local).not.toContain("Library views");
+    expect(local).not.toContain("captions and albums");
+  });
+
+  // ACCESS-607
+  it("says that existing viewers see what an update adds", () => {
+    const line =
+      "People who already view another person's photos in Photos will also see what this version adds.";
+    const says = (from: ConsentManifest | null | "unknown", to: ConsentManifest) =>
+      libraryViewsConsent(
+        to,
+        from === null || from === "unknown" ? from : { manifest: from, hasViews: false },
+      ).at(-1) === line;
+    const more: Record<string, ConsentManifest> = {
+      "a table": photosWith((v) => ({
+        ...v,
+        tables: [...v.tables!, { name: "notes", columns: ["id"] }],
+      })),
+      "a column": photosWith((v) => ({
+        ...v,
+        tables: v.tables!.map((t) => ({ ...t, columns: [...t.columns, "extra"] })),
+      })),
+      "a label key": photosWith((v) => ({ ...v, labelKeys: ["album", "faces"] })),
+      "rows that a condition kept out": photosWith((v) => ({
+        ...v,
+        tables: v.tables!.map(({ onlyWhere: _, ...t }) => t),
+      })),
+      "every row of a table that asked for one record": photosWith((v) => ({
+        ...v,
+        tables: v.tables!.map(({ recordColumn: _, ...t }) => t),
+      })),
+      "a file type": {
+        ...photos,
+        infraRequirements: {
+          ...photos.infraRequirements,
+          fileAccess: [
+            ...photos.infraRequirements!.fileAccess!,
+            { types: ["document/pdf"], access: "read" },
+          ],
+        },
+      },
+    };
+    for (const [addition, next] of Object.entries(more)) {
+      expect(says(photos, next), addition).toBe(true);
+      expect(says(next, photos), `without ${addition}`).toBe(false);
+      expect(consentDiffers(photos, next), addition).toBe(true);
+    }
+    // Nothing new, a first install and an app that had no views stay silent.
+    expect(says(photos, photos)).toBe(false);
+    expect(says(null, photos)).toBe(false);
+    expect(says(photosWith(null), photos)).toBe(false);
+    // A cloud that gives no answer may hold views.
+    expect(says("unknown", photos)).toBe(true);
+    const where = { target: "cloud", deployed: { manifest: photos } } as const;
+    expect(consentLines(more["a label key"]!, noInstall, where)).toContain(`  - ${line}`);
+  });
+
+  // ACCESS-645
+  it("says so too when views remain from before a version without a list", () => {
+    const line =
+      "People who already view another person's photos in Photos will also see what this version adds.";
+    const without = photosWith(null);
+    // A row without a manifest comes from an install before the views.
+    for (const manifest of [without, null]) {
+      expect(libraryViewsConsent(photos, { manifest, hasViews: true })).toContain(line);
+      expect(libraryViewsConsent(photos, { manifest, hasViews: false })).not.toContain(line);
+      expect(libraryViewsConsent(photos, { manifest })).not.toContain(line);
+    }
+    // The version without a list opens nothing, and the same list adds nothing.
+    expect(libraryViewsConsent(without, { manifest: photos, hasViews: true })).toEqual([]);
+    expect(libraryViewsConsent(photos, { manifest: photos, hasViews: true })).not.toContain(line);
+  });
+
+  // APP-LIFE-311
+  it("counts as a permission that only a cloud install creates", () => {
+    expect(cloudOnlyPermissions(photos)).toEqual(["library-views"]);
+    expect(cloudOnlyPermissions(photosWith(null))).toEqual([]);
+  });
+});
+
+// APP-LIFE-090, APP-LIFE-604
+describe("consentDiffers on views of a library", () => {
+  it("asks again for any change of the list or of its words", () => {
+    const changes: Record<string, ConsentManifest> = {
+      "no list": photosWith(null),
+      "another table": photosWith((v) => ({
+        ...v,
+        tables: [...v.tables!, { name: "notes", columns: ["id"] }],
+      })),
+      "another column": photosWith((v) => ({
+        ...v,
+        tables: v.tables!.map((t) => ({ ...t, columns: [...t.columns, "extra"] })),
+      })),
+      "another label key": photosWith((v) => ({ ...v, labelKeys: ["album", "faces"] })),
+      "no condition": photosWith((v) => ({
+        ...v,
+        tables: v.tables!.map(({ onlyWhere: _, ...t }) => t),
+      })),
+      "another condition": photosWith((v) => ({
+        ...v,
+        tables: v.tables!.map((t) => ({ ...t, onlyWhere: { deleted: true } })),
+      })),
+      "a table that lists every row": photosWith((v) => ({
+        ...v,
+        tables: v.tables!.map(({ recordColumn: _, ...t }) => t),
+      })),
+      "other words": photosWith((v) => ({ ...v, consent: { ...v.consent, extras: "albums" } })),
+    };
+    for (const [change, next] of Object.entries(changes)) {
+      expect(consentDiffers(photos, next), change).toBe(true);
+      expect(consentDiffers(next, photos), change).toBe(true);
+    }
+  });
+
+  it("asks nothing when only an order changed", () => {
+    const reordered = photosWith((v) => ({
+      ...v,
+      tables: [...v.tables!].reverse().map((t) => ({ ...t, columns: [...t.columns].reverse() })),
+    }));
+    expect(consentDiffers(photos, reordered)).toBe(false);
   });
 });

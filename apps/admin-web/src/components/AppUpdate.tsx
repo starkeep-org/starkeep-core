@@ -72,6 +72,8 @@ export interface CloudRegistryRow {
   codeBehind?: boolean | null;
   /** The own address the web app answers on, or null on the shared address (STA-95). */
   ownAddress?: string | null;
+  /** Whether somebody views another person's library in the app (STA-461). */
+  hasViews?: boolean;
 }
 
 /** What Admin knows of the cloud's install registry. */
@@ -92,7 +94,8 @@ export type CloudUpdate =
   | {
       kind: "behind";
       surfaces: AppSurface[];
-      deployed: ManifestSummary | null;
+      /** What the cloud holds of the app now. */
+      deployed: Pick<CloudRegistryRow, "manifest" | "hasViews">;
       /** The address the web app answers on now. */
       address: "own" | "shared";
     }
@@ -160,7 +163,7 @@ function cloudUpdateOf(
   return {
     kind: "behind",
     surfaces,
-    deployed: row.manifest,
+    deployed: row,
     address: row.ownAddress ? "own" : "shared",
   };
 }
@@ -519,7 +522,8 @@ function UpdateDialog({
     (behind.local && local && consentDiffers(entry.manifest, behind.folder)) ||
     (behind.cloud.kind === "behind" &&
       cloudChecked &&
-      (behind.cloud.deployed === null || consentDiffers(behind.cloud.deployed, behind.folder)));
+      (behind.cloud.deployed.manifest === null ||
+        consentDiffers(behind.cloud.deployed.manifest, behind.folder)));
   const cloudSurfaces =
     behind.cloud.kind === "behind" || behind.cloud.kind === "redeploy" ? behind.cloud.surfaces : [];
   const surface: "local" | AppSurface =
@@ -533,7 +537,9 @@ function UpdateDialog({
       title={`Update ${name}?`}
       showAccess={accessChanged}
       cloudLines={cloudChecked}
-      {...(behind.cloud.kind === "behind" ? { address: behind.cloud.address } : {})}
+      {...(behind.cloud.kind === "behind"
+        ? { address: behind.cloud.address, deployed: behind.cloud.deployed }
+        : {})}
       approveLabel={
         origin === "start" ? (nothingChecked ? `Start ${name}` : "Update & Start") : "Update"
       }

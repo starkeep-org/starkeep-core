@@ -1451,3 +1451,337 @@ describe("the offline copy", () => {
     expect(result.errors.some((e) => e.includes('protocolMinVersion "1.2.0"'))).toBe(true);
   });
 });
+
+// APP-LIFE-605
+describe("the list for views of a library", () => {
+  const tables = [
+    {
+      name: "image_enriched",
+      columns: [
+        { name: "record_id", type: "text", primaryKey: true, notNull: true },
+        { name: "caption", type: "text" },
+        { name: "title", type: "text" },
+      ],
+    },
+    {
+      name: "albums",
+      columns: [
+        { name: "album_id", type: "text", primaryKey: true, notNull: true },
+        { name: "title", type: "text" },
+        { name: "deleted", type: "boolean", notNull: true },
+        { name: "created_at_ms", type: "bigint" },
+      ],
+    },
+    {
+      name: "pairs",
+      columns: [
+        { name: "left_id", type: "text", primaryKey: true, notNull: true },
+        { name: "right_id", type: "text", primaryKey: true, notNull: true },
+      ],
+    },
+  ];
+  const captions = {
+    name: "image_enriched",
+    columns: ["record_id", "caption"],
+    recordColumn: "record_id",
+  };
+  const albums = { name: "albums", columns: ["album_id", "title"], onlyWhere: { deleted: false } };
+  const list = {
+    consent: { library: "photos", extras: "captions and albums" },
+    labelKeys: ["album"],
+    tables: [captions, albums],
+  };
+  function withViews(libraryViews: unknown, over: Record<string, unknown> = {}, infra = {}) {
+    return minimal({
+      protocolMinVersion: "1.3.0",
+      targets: ["local", "cloud"],
+      infraRequirements: {
+        fileAccess: [{ types: ["image/jpeg"], access: "read", rationale: "Shows photos." }],
+        appSpecificSyncable: { tables },
+        labelKeys: [
+          { key: "album", description: "An album holds the photo." },
+          { key: "faces", description: "Who is on the photo." },
+        ],
+        libraryViews,
+        ...infra,
+      },
+      ...over,
+    });
+  }
+  const errorsOf = (raw: unknown) => {
+    const result = validateManifest(raw);
+    expect(result.valid).toBe(result.errors.length === 0);
+    return result.errors;
+  };
+
+  it("accepts Photos' list", () => {
+    expect(errorsOf(withViews(list))).toEqual([]);
+    expect(validateManifest(withViews(list)).manifest?.infraRequirements.libraryViews).toEqual(
+      list,
+    );
+  });
+
+  it("accepts an app that shows its records alone, and an app without the entry", () => {
+    expect(errorsOf(withViews({ consent: { library: "recipes" } }))).toEqual([]);
+    expect(errorsOf(withViews(undefined))).toEqual([]);
+  });
+
+  it("refuses a list that is not sound, naming the field", () => {
+    const table = (change: Record<string, unknown>) => ({
+      ...list,
+      tables: [{ ...captions, ...change }],
+    });
+    const rows: Array<[string, unknown, string]> = [
+      ["an undeclared table", table({ name: "secrets" }), '"secrets" is not a table'],
+      [
+        "an undeclared column",
+        table({ columns: ["record_id", "mood"] }),
+        'the table does not declare "mood"',
+      ],
+      ["an undeclared label key", { ...list, labelKeys: ["mood"] }, '"mood" is not in'],
+      [
+        "a column that is not the key",
+        table({ recordColumn: "caption" }),
+        '"caption" is not the table\'s only key',
+      ],
+      [
+        "one of two keys",
+        {
+          ...list,
+          tables: [{ name: "pairs", columns: ["left_id", "right_id"], recordColumn: "left_id" }],
+        },
+        '"left_id" is not the table\'s only key',
+      ],
+      ["a list without its key", table({ columns: ["caption"] }), 'add "record_id"'],
+      [
+        "a condition on an undeclared column",
+        table({ onlyWhere: { mood: "good" } }),
+        'onlyWhere: the table does not declare "mood"',
+      ],
+      [
+        "a condition of another type",
+        { ...list, tables: [{ ...albums, onlyWhere: { deleted: "no" } }] },
+        'onlyWhere: "no" is no value of "deleted"',
+      ],
+      [
+        "a condition on the column that finds a record's row",
+        table({ onlyWhere: { record_id: "none" } }),
+        'onlyWhere: a request names the "record_id"',
+      ],
+      ["a table twice", { ...list, tables: [captions, captions] }, 'duplicate table "image_enr'],
+      ["a key twice", { ...list, labelKeys: ["album", "album"] }, 'duplicate key "album"'],
+      ["a column twice", table({ columns: ["record_id", "record_id"] }), "duplicate column"],
+      ["no words for the tables", { ...list, consent: { library: "photos" } }, "consent.extras"],
+      [
+        "words for nothing",
+        { consent: { library: "photos", extras: "albums" } },
+        "consent.extras names more than the list opens",
+      ],
+      ["an unknown entry", { ...list, files: true }, 'unknown key "files"'],
+    ];
+    for (const [what, views, message] of rows) {
+      expect(errorsOf(withViews(views)).join("\n"), what).toContain(message);
+    }
+  });
+
+  it("refuses each column that the platform writes, also when the app declares it", () => {
+    for (const column of ["user_id", "updated_at", "deleted_at", "node_id", "_starkeep_x"]) {
+      const views = { ...list, tables: [{ ...captions, columns: ["record_id", column] }] };
+      expect(errorsOf(withViews(views)).join("\n"), column).toContain(
+        `only the platform writes "${column}"`,
+      );
+    }
+    const declared = [
+      { ...tables[0]!, columns: [...tables[0]!.columns, { name: "node_id", type: "text" }] },
+    ];
+    const views = { ...list, tables: [{ ...captions, columns: ["record_id", "node_id"] }] };
+    const raw = withViews(views, {}, { appSpecificSyncable: { tables: declared } });
+    expect(errorsOf(raw).join("\n")).toContain('only the platform writes "node_id"');
+  });
+
+  it("refuses an app that stays on the computer, or that an older platform would take", () => {
+    expect(errorsOf(withViews(list, { targets: ["local"] })).join("\n")).toContain(
+      'infraRequirements.libraryViews is declared but targets omits "cloud"',
+    );
+    expect(errorsOf(withViews(list, { protocolMinVersion: "1.2.0" })).join("\n")).toContain(
+      'infraRequirements.libraryViews needs protocolMinVersion "1.3.0"',
+    );
+  });
+
+  it("refuses an app that reads every file", () => {
+    const raw = withViews(list, { id: "starkeep-drive" }, { fileAccessAll: true });
+    expect(errorsOf(raw).join("\n")).toContain("cannot stand beside fileAccessAll");
+  });
+
+  it("refuses words that could mislead an operator, and takes ordinary ones", () => {
+    const words = (library: string) => errorsOf(withViews({ consent: { library } })).length;
+    for (const good of ["photos", "photos and videos", "Rezepte für Gäste", "maps, 3D", "x"]) {
+      expect(words(good), good).toBe(0);
+    }
+    for (const bad of [
+      "",
+      " photos",
+      "photos ",
+      "photos. Nobody sees anything else",
+      "photos\nTable albums: title",
+      "photos\u202e",
+      "ph\u043etos",
+      "photos\u200b",
+      "<b>photos</b>",
+      "a".repeat(41),
+    ]) {
+      expect(words(bad), JSON.stringify(bad)).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("app shared data", () => {
+  const results = {
+    name: "results",
+    changeBy: "author",
+    columns: [
+      { name: "id", type: "text", primaryKey: true, notNull: true },
+      { name: "points", type: "integer", notNull: true },
+    ],
+  };
+  const todos = {
+    name: "todos",
+    changeBy: "everyone",
+    columns: [
+      { name: "id", type: "text", primaryKey: true, notNull: true },
+      { name: "title", type: "text", notNull: true },
+      { name: "done", type: "boolean", notNull: true },
+    ],
+  };
+  const drafts = {
+    name: "drafts",
+    columns: [
+      { name: "id", type: "text", primaryKey: true, notNull: true },
+      { name: "created_by", type: "text" },
+    ],
+  };
+  function withShared(appSharedData: unknown, over: Record<string, unknown> = {}, infra = {}) {
+    return minimal({
+      protocolMinVersion: "1.4.0",
+      targets: ["local", "cloud"],
+      infraRequirements: {
+        appSpecificSyncable: { tables: [drafts] },
+        appSharedData,
+        ...infra,
+      },
+      ...over,
+    });
+  }
+  const errorsOf = (raw: unknown) => {
+    const result = validateManifest(raw);
+    expect(result.valid).toBe(result.errors.length === 0);
+    return result.errors;
+  };
+
+  it("accepts shared tables under both rules, beside personal tables", () => {
+    const raw = withShared({ tables: [results, todos] });
+    expect(errorsOf(raw)).toEqual([]);
+    const shared = validateManifest(raw).manifest!.infraRequirements.appSharedData!;
+    expect(shared.tables.map((t) => [t.name, t.changeBy])).toEqual([
+      ["results", "author"],
+      ["todos", "everyone"],
+    ]);
+    expect(shared.files).toBe(false);
+  });
+
+  it("leaves an app without the entry as it was", () => {
+    const { manifest } = validateManifest(minimal({}));
+    expect(manifest!.infraRequirements).not.toHaveProperty("appSharedData");
+  });
+
+  it("refuses shared tables that break a rule, naming the field or the table (APP-LIFE-639)", () => {
+    const { changeBy: _rule, ...withoutRule } = results;
+    const withColumn = (name: string) => ({
+      ...results,
+      columns: [...results.columns, { name, type: "text" }],
+    });
+    const at = "infraRequirements.appSharedData";
+    const rows: Array<[string, unknown, string]> = [
+      [
+        "no rule",
+        withShared({ tables: [withoutRule] }),
+        `${at}.tables.0.changeBy: Say who may change an entry: "author" or "everyone".`,
+      ],
+      [
+        "an unknown rule",
+        withShared({ tables: [{ ...results, changeBy: "team" }] }),
+        `${at}.tables.0.changeBy: This version of Starkeep does not know the rule "team". ` +
+          `Choose "author" or "everyone".`,
+      ],
+      [
+        "a personal table with the same name",
+        withShared({ tables: [{ ...todos, name: "drafts" }] }),
+        `${at}.tables["drafts"]: appSpecificSyncable has a table with the same name.`,
+      ],
+      [
+        "a column that the platform writes",
+        withShared({ tables: [withColumn("created_by")] }),
+        `${at}.tables["results"]: rename the column "created_by". Starkeep keeps the author`,
+      ],
+      [
+        "no cloud target",
+        withShared({ tables: [results] }, { targets: ["local"] }),
+        `${at} is declared but targets omits "cloud".`,
+      ],
+      [
+        "a protocol version from before app shared data",
+        withShared({ tables: [results] }, { protocolMinVersion: "1.3.0" }),
+        `${at} needs protocolMinVersion "1.4.0" or later (got "1.3.0")`,
+      ],
+    ];
+    for (const [what, raw, message] of rows) {
+      const errors = errorsOf(raw);
+      expect(errors, what).toHaveLength(1);
+      expect(errors[0], what).toContain(message);
+    }
+  });
+
+  it('says in plain words that the rule "app" and shared files do not exist yet (APP-LIFE-639)', () => {
+    expect(errorsOf(withShared({ tables: [{ ...results, changeBy: "app" }] }))).toEqual([
+      'infraRequirements.appSharedData.tables.0.changeBy: The rule "app" is not available yet. ' +
+        'Choose "author" or "everyone".',
+    ]);
+    for (const files of ["everyone", true]) {
+      expect(errorsOf(withShared({ tables: [results], files })), String(files)).toEqual([
+        "infraRequirements.appSharedData.files: Shared files are not available yet. " +
+          'Set "files" to false or leave it out.',
+      ]);
+    }
+  });
+
+  it("holds a shared table to the rules of every table", () => {
+    const rows: Array<[string, unknown, string]> = [
+      ["no key", { ...results, columns: [results.columns[1]] }, '"primaryKey": true'],
+      [
+        "a column twice",
+        { ...results, columns: [...results.columns, results.columns[1]] },
+        "two columns with one name",
+      ],
+      [
+        "an index on an undeclared column",
+        { ...results, indexes: [{ columns: ["team"] }] },
+        "An index may only name columns",
+      ],
+      ["a misspelled key", { ...results, index: [] }, 'did you mean "indexes"?'],
+    ];
+    for (const [what, table, message] of rows) {
+      expect(errorsOf(withShared({ tables: [table] })).join("\n"), what).toContain(message);
+    }
+    expect(errorsOf(withShared({ tables: [results, results] })).join("\n")).toContain(
+      "must not share one name",
+    );
+  });
+
+  it("keeps table names that start with _starkeep_ for the platform", () => {
+    const message = 'Table names that start with "_starkeep_" belong to Starkeep.';
+    const name = "_starkeep_set_todos";
+    expect(errorsOf(withShared({ tables: [{ ...todos, name }] })).join("\n")).toContain(message);
+    const personal = { appSpecificSyncable: { tables: [{ ...drafts, name }] } };
+    expect(errorsOf(withShared(undefined, {}, personal)).join("\n")).toContain(message);
+  });
+});

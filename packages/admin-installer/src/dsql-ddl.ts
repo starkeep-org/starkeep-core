@@ -208,6 +208,15 @@ async function platformTableExists(db: Kysely<DdlDb>, name: string): Promise<boo
   return row !== undefined;
 }
 
+async function isRegistered(db: Kysely<DdlDb>, appId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom(CLOUD_TABLES.appRegistry)
+    .select("app_id")
+    .where("app_id", "=", appId)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 /**
  * Whether the database maps the app's IAM role to its PG role.
  *
@@ -615,6 +624,15 @@ export async function runAppInstallDdl(
             await sql.raw(`GRANT SELECT ON ${name} TO ${pgRole}`).execute(db);
           }
         }
+        // The same for the views of a library, which the cloud data server also
+        // makes and ends. Upgrade 0007_library_views makes the table.
+        if (await platformTableExists(db, CLOUD_TABLES.libraryViews)) {
+          await sql
+            .raw(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON ${CLOUD_TABLES.libraryViews} TO ${pgRole}`,
+            )
+            .execute(db);
+        }
       }
 
       // Framework-owned table for the cloud's node watermarks on this app's
@@ -681,6 +699,16 @@ export async function runAppInstallDdl(
       if (await platformTableExists(db, CLOUD_TABLES.retainedAppData)) {
         await db.deleteFrom(CLOUD_TABLES.retainedAppData).where("app_id", "=", appId).execute();
       }
+
+      // An app that the registry does not hold is a first install or a
+      // reinstall, where only a new link may open a library. The uninstall ends
+      // the views, but a build from before them, after a step back, leaves them.
+      if (
+        (await platformTableExists(db, CLOUD_TABLES.libraryViews)) &&
+        !(await isRegistered(db, appId))
+      ) {
+        await db.deleteFrom(CLOUD_TABLES.libraryViews).where("app_id", "=", appId).execute();
+      }
     } finally {
       await db.destroy().catch(() => {});
     }
@@ -691,8 +719,8 @@ export async function runAppInstallDdl(
  * Per-app uninstall DDL. Uninstall removes the app and keeps its data.
  *
  * It revokes the role's grants on `common_data.*`, deletes the app's access grants,
- * label-key declarations, public shares and delegations, and revokes the DSQL
- * IAM mapping. It keeps the app's tables in `app_data`, every row in them and
+ * label-key declarations, public shares, delegations and views of a library, and
+ * revokes the DSQL IAM mapping. It keeps the app's tables in `app_data`, every row in them and
  * the PG role, whose grants on the tables say whose they are.
  * It records the kept data in `platform.retained_app_data` before it deletes the
  * namespace row, so the table list outlives the manifest.
@@ -803,6 +831,12 @@ export async function runAppUninstallDdl(
       // Its browser keys end too. A reinstall must not let a browser copy
       // from the old install sync again without a new registration.
       await db.deleteFrom("platform.browser_keys").where("app_id", "=", appId).execute();
+      // Its views of one member's library by another end too, with the links that
+      // wait. After a reinstall, only a new link may open a library again. A
+      // cloud that awaits its upgrade has no such table.
+      if (await platformTableExists(db, CLOUD_TABLES.libraryViews)) {
+        await db.deleteFrom(CLOUD_TABLES.libraryViews).where("app_id", "=", appId).execute();
+      }
 
       await revokeMapping(db, opts, appId);
     } finally {

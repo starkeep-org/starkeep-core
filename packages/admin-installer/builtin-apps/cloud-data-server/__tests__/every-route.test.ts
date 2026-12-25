@@ -30,7 +30,14 @@ import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 import { S3Client } from "@aws-sdk/client-s3";
 import { signRequest } from "@starkeep/app-client";
 import * as protocol from "@starkeep/protocol-primitives";
-import { __resetAccountAppsForTests } from "../src/account-apps.js";
+import {
+  __resetAccountAppsForTests,
+  type AccountAppCheckOptions,
+  type OpenPlatformClient,
+} from "../src/account-apps.js";
+import { __resetLibraryViewsForTests } from "../src/library-views.js";
+import type { PlainRequest } from "../src/library-views.js";
+import type { Caller } from "../src/request-scope.js";
 import { isConnectRoute } from "../src/connect-routes.js";
 import { delegationSigningKeyFromPem, sealRefreshToken } from "../src/delegation-tokens.js";
 import { delegatedMayCall, jobMayCall } from "../src/delegation-policy.js";
@@ -59,9 +66,20 @@ vi.mock("../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
 const every_door_asks_for_the_app = vi.hoisted(() => ({ now: false }));
 vi.mock("../src/request-scope.js", async (original) => {
   const real = await original<typeof import("../src/request-scope.js")>();
-  const admit: typeof real.admit = (caller, ...rest) =>
+  const admit = (caller: Caller, ...rest: [OpenPlatformClient, AccountAppCheckOptions?]) =>
     real.admit(every_door_asks_for_the_app.now ? { ...caller, asks: "app" } : caller, ...rest);
   return { ...real, admit };
+});
+
+/** The request that a view passes on unchecked, as with no closed list of reads. */
+const without_closed_list = vi.hoisted(() => ({ passes: null as PlainRequest | null }));
+vi.mock("../src/library-views.js", async (original) => {
+  const real = await original<typeof import("../src/library-views.js")>();
+  const viewRead: typeof real.viewRead = (...args) =>
+    without_closed_list.passes ? { kind: "records", query: {} } : real.viewRead(...args);
+  const plainRequestOf: typeof real.plainRequestOf = (read) =>
+    without_closed_list.passes ?? real.plainRequestOf(read);
+  return { ...real, viewRead, plainRequestOf };
 });
 
 // ---------------------------------------------------------------------------
@@ -180,6 +198,8 @@ let db: FakeDsql;
 let account: Account;
 let person = "";
 let people = 0;
+/** The one view of the step, by the values that its lookup asks with, or no view. */
+let view: Record<string, string> | null = null;
 /** SSM parameters beside the apps' secrets, by name. */
 let parameters: Map<string, string>;
 
@@ -253,11 +273,15 @@ beforeEach(() => {
   ssmMock.on(PutParameterCommand).resolves({});
 });
 
+const VIEW_LOOKUP = /^select .* from "platform"\."library_views" as "v"/;
+
 /** Start one request as `name`: a new person, and an empty log of what the request reaches. */
 function actAs(name: AccountName): void {
   account = ACCOUNTS[name];
   person = `person-${++people}`;
+  view = null;
   __resetAccountAppsForTests();
+  __resetLibraryViewsForTests();
   stsMock.resetHistory();
   ssmMock.resetHistory();
   s3Mock.resetHistory();
@@ -276,11 +300,21 @@ function actAs(name: AccountName): void {
         android_cert_digests: JSON.stringify([TEST_CERT_DIGEST]),
       },
     ]);
+  db.on(VIEW_LOOKUP, ({ values }) =>
+    view && [view.id, view.viewer_user_id, APP].every((v) => values.includes(v)) ? [view] : [],
+  )
+    .on(/ "platform"\."library_views"/, [])
+    .on(/^(BEGIN|COMMIT)$/, []);
   mod.__setDatabaseClientFactoryForTests(db);
 }
 
 const idToken = (aud?: string) =>
-  mintTestUserToken({ sub: person, "cognito:groups": account.groups, ...(aud ? { aud } : {}) });
+  mintTestUserToken({
+    sub: person,
+    email_verified: true,
+    "cognito:groups": account.groups,
+    ...(aud ? { aud } : {}),
+  });
 
 async function send(event: {
   method: string;
@@ -612,6 +646,11 @@ interface Route {
   /** `{person}` stands for the ID of the person who asks, here and in the body. */
   subPath: string;
   asks: Asks;
+  /**
+   * What the same request answers below the address of a view of another
+   * person's library (STA-461): the read of the view, or nothing.
+   */
+  throughView: "read" | "not found";
   body?: unknown;
   /** The conditions of `handleEvent` that the route meets, as the source writes them. */
   conditions: readonly string[];
@@ -628,12 +667,14 @@ const route = (
   method: string,
   subPath: string,
   asks: Asks,
+  throughView: Route["throughView"],
   conditions: string | readonly string[],
-  rest: Omit<Route, "method" | "subPath" | "asks" | "conditions"> = {},
+  rest: Omit<Route, "method" | "subPath" | "asks" | "throughView" | "conditions"> = {},
 ): Route => ({
   method,
   subPath,
   asks,
+  throughView,
   conditions: typeof conditions === "string" ? [conditions] : conditions,
   ...rest,
 });
@@ -644,38 +685,45 @@ const APP_DATA = `subPath.startsWith("/app-data/")`;
 
 /** Every file route, for one key. */
 const fileRoutes = (asks: Asks, key: string): Route[] => [
-  route("POST", "/files/presign", asks, is("/files/presign"), { body: { key } }),
-  route("POST", "/files/presign-batch", asks, is("/files/presign-batch"), {
+  route("POST", "/files/presign", asks, "not found", is("/files/presign"), { body: { key } }),
+  route("POST", "/files/presign-batch", asks, "not found", is("/files/presign-batch"), {
     body: { items: [{ key }] },
   }),
-  route("POST", "/files/multipart/presign", asks, is("/files/multipart/presign"), {
+  route("POST", "/files/multipart/presign", asks, "not found", is("/files/multipart/presign"), {
     body: { key },
   }),
-  route("POST", "/files/multipart/complete", asks, is("/files/multipart/complete"), {
+  route("POST", "/files/multipart/complete", asks, "not found", is("/files/multipart/complete"), {
     body: { key },
   }),
-  route("GET", `/files/${key}/presign`, asks, like(/^\/files\/(.+)\/presign$/)),
-  route("GET", `/files/${key}/stat`, asks, like(/^\/files\/(.+)\/stat$/)),
-  route("HEAD", `/files/${key}`, asks, like(/^\/files\/(.+)$/)),
-  route("DELETE", `/files/${key}`, asks, like(/^\/files\/(.+)$/)),
+  route("GET", `/files/${key}/presign`, asks, "not found", like(/^\/files\/(.+)\/presign$/)),
+  route("GET", `/files/${key}/stat`, asks, "not found", like(/^\/files\/(.+)\/stat$/)),
+  route("HEAD", `/files/${key}`, asks, "not found", like(/^\/files\/(.+)$/)),
+  route("DELETE", `/files/${key}`, asks, "not found", like(/^\/files\/(.+)$/)),
 ];
 
 const ROUTES: readonly Route[] = [
   // No list names the health check, so a device asks for common data with it.
-  route("GET", "/health", "common data", is("/health"), {
+  route("GET", "/health", "common data", "not found", is("/health"), {
     names_no_person: ["the app's server"],
     platform: { "a computer": 200, "a phone app": 200, "a phone app on its own channel": 200 },
   }),
-  route("GET", "/deployment/settings", "app", "subPath === DEPLOYMENT_SETTINGS_ROUTE", {
-    // Only Drive's channel holds the settings, and only the phone asks there.
-    platform: {
-      "the app's server": 404,
-      "a computer": 404,
-      "a phone app": 200,
-      "a phone app on its own channel": 404,
+  route(
+    "GET",
+    "/deployment/settings",
+    "app",
+    "not found",
+    "subPath === DEPLOYMENT_SETTINGS_ROUTE",
+    {
+      // Only Drive's channel holds the settings, and only the phone asks there.
+      platform: {
+        "the app's server": 404,
+        "a computer": 404,
+        "a phone app": 200,
+        "a phone app on its own channel": 404,
+      },
     },
-  }),
-  route("POST", "/push/ticket", "app", "subPath === PUSH_TICKET_ROUTE", {
+  ),
+  route("POST", "/push/ticket", "app", "not found", "subPath === PUSH_TICKET_ROUTE", {
     body: { channels: [APP] },
     platform: {
       "the app's server": 403,
@@ -686,119 +734,202 @@ const ROUTES: readonly Route[] = [
       "a browser copy on its own channel": 200,
     },
   }),
-  route("GET", "/jobs", "app", "jobRouteOf(method, subPath)", {
+  route("GET", "/jobs", "app", "not found", "jobRouteOf(method, subPath)", {
     platform: { "the app's server": 200 },
   }),
-  route("POST", "/jobs/digest/run", "app", "jobRouteOf(method, subPath)", {
+  route("POST", "/jobs/digest/run", "app", "not found", "jobRouteOf(method, subPath)", {
     platform: { "the app's server": 409 },
   }),
-  route("POST", "/browser/keys", "app", "subPath === BROWSER_KEYS_ROUTE", {
+  route("POST", "/browser/keys", "app", "not found", "subPath === BROWSER_KEYS_ROUTE", {
     platform: { "the app's server": 400 },
   }),
-  route("GET", "/vault", "app", "vaultRouteOf(method, subPath)", {
+  route("GET", "/vault", "app", "not found", "vaultRouteOf(method, subPath)", {
     platform: { "the app's server": 200 },
   }),
-  route("GET", "/vault/feed", "app", "vaultRouteOf(method, subPath)", {
+  route("GET", "/vault/feed", "app", "not found", "vaultRouteOf(method, subPath)", {
     platform: { "the app's server": 403, "a job's run": 404 },
   }),
-  route("PUT", "/vault/feed", "app", "vaultRouteOf(method, subPath)", {
+  route("PUT", "/vault/feed", "app", "not found", "vaultRouteOf(method, subPath)", {
     body: { value: "secret" },
     platform: { "the app's server": 204, "a job's run": 204 },
   }),
-  route("DELETE", "/vault/feed", "app", "vaultRouteOf(method, subPath)", {
+  route("DELETE", "/vault/feed", "app", "not found", "vaultRouteOf(method, subPath)", {
     platform: { "the app's server": 204 },
   }),
 
-  route("POST", "/sync/exchange", "app", is("/sync/exchange")),
+  route(
+    "GET",
+    "/data/library-views",
+    "common data",
+    "not found",
+    "libraryViewRouteOf(method, subPath)",
+    { platform: { "the app's server": 200 } },
+  ),
+  // The manifest of this suite offers no views.
+  route(
+    "POST",
+    "/data/library-views",
+    "common data",
+    "not found",
+    "libraryViewRouteOf(method, subPath)",
+    { platform: { "the app's server": 403 } },
+  ),
+  route(
+    "POST",
+    "/data/library-views/accept",
+    "common data",
+    "not found",
+    "libraryViewRouteOf(method, subPath)",
+    { platform: { "the app's server": 404 } },
+  ),
+  route(
+    "DELETE",
+    "/data/library-views/11111111-1111-4111-8111-111111111111",
+    "common data",
+    "not found",
+    "libraryViewRouteOf(method, subPath)",
+    { platform: { "the app's server": 200 } },
+  ),
 
-  route("GET", "/data/types", "common data", is("/data/types")),
-  route("GET", "/data/access", "app", "subPath === APP_ACCESS_ROUTE"),
-  route("GET", "/data/records", "common data", is("/data/records")),
-  route("POST", "/data/records", "common data", is("/data/records")),
-  route("POST", "/data/files", "common data", is("/data/files")),
-  route("GET", "/data/label-keys", "common data", is("/data/label-keys")),
-  route("GET", "/data/labels", "common data", is("/data/labels")),
-  route("POST", "/data/labels", "common data", is("/data/labels")),
-  route("POST", "/data/labels/values", "common data", is("/data/labels/values")),
-  route("POST", "/data/labels/retract", "common data", is("/data/labels/retract")),
-  route("GET", "/data/public-shares", "common data", is("/data/public-shares")),
-  route("POST", "/data/public-shares", "common data", is("/data/public-shares")),
+  route("POST", "/sync/exchange", "app", "not found", is("/sync/exchange")),
+
+  route("GET", "/data/types", "common data", "not found", is("/data/types")),
+  route("GET", "/data/access", "app", "not found", "subPath === APP_ACCESS_ROUTE"),
+  route("GET", "/data/records", "common data", "read", is("/data/records")),
+  route("POST", "/data/records", "common data", "not found", is("/data/records")),
+  route("POST", "/data/files", "common data", "not found", is("/data/files")),
+  route("GET", "/data/label-keys", "common data", "not found", is("/data/label-keys")),
+  route("GET", "/data/labels", "common data", "not found", is("/data/labels")),
+  route("POST", "/data/labels", "common data", "not found", is("/data/labels")),
+  route("POST", "/data/labels/values", "common data", "not found", is("/data/labels/values")),
+  route("POST", "/data/labels/retract", "common data", "not found", is("/data/labels/retract")),
+  route("GET", "/data/public-shares", "common data", "not found", is("/data/public-shares")),
+  route("POST", "/data/public-shares", "common data", "not found", is("/data/public-shares")),
   route(
     "PATCH",
     "/data/public-shares/s1",
     "common data",
+    "not found",
     `subPath.startsWith("/data/public-shares/")`,
   ),
   route(
     "DELETE",
     "/data/public-shares/s1",
     "common data",
+    "not found",
     `subPath.startsWith("/data/public-shares/")`,
   ),
-  route("POST", "/data/records/changes", "common data", is("/data/records/changes")),
-  route("POST", "/data/records/file-urls", "common data", is("/data/records/file-urls")),
-  route("GET", "/data/stand-ins/backlog", "common data", is("/data/stand-ins/backlog")),
-  route("GET", "/data/trash", "common data", is("/data/trash")),
-  route("POST", "/data/reap", "common data", is("/data/reap")),
-  route("GET", "/data/metadata/image", "common data", like(/^\/data\/metadata\/([^/]+)$/)),
-  route("GET", "/data/records/r1", "common data", like(/^\/data\/records\/([^/]+)$/)),
-  route("DELETE", "/data/records/r1", "common data", like(/^\/data\/records\/([^/]+)$/)),
+  route("POST", "/data/records/changes", "common data", "read", is("/data/records/changes"), {
+    body: { since: null },
+  }),
+  route("POST", "/data/records/file-urls", "common data", "read", is("/data/records/file-urls"), {
+    body: { ids: ["r1"] },
+  }),
+  route(
+    "GET",
+    "/data/stand-ins/backlog",
+    "common data",
+    "not found",
+    is("/data/stand-ins/backlog"),
+  ),
+  route("GET", "/data/trash", "common data", "not found", is("/data/trash")),
+  route("POST", "/data/reap", "common data", "not found", is("/data/reap")),
+  route(
+    "GET",
+    "/data/metadata/image",
+    "common data",
+    "not found",
+    like(/^\/data\/metadata\/([^/]+)$/),
+  ),
+  route("GET", "/data/records/r1", "common data", "not found", like(/^\/data\/records\/([^/]+)$/)),
+  route(
+    "DELETE",
+    "/data/records/r1",
+    "common data",
+    "not found",
+    like(/^\/data\/records\/([^/]+)$/),
+  ),
   route(
     "POST",
     "/data/records/r1/fidelity",
     "common data",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/fidelity$/),
   ),
   route(
     "POST",
     "/data/records/r1/metadata",
     "common data",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/metadata$/),
   ),
   route(
     "GET",
     "/data/records/r1/metadata/image",
     "common data",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/metadata\/([^/]+)$/),
   ),
   route(
     "POST",
     "/data/records/r1/restore",
     "common data",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/restore$/),
   ),
   route(
     "POST",
     "/data/records/r1/thaw-archive",
     "common data",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/thaw-archive$/),
   ),
   route(
     "GET",
     "/data/records/r1/content-url",
     "common data",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/content-url$/),
   ),
   route(
     "GET",
     "/data/records/r1/file-url",
     "common data",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/file-url$/),
   ),
 
   ...fileRoutes("app", `apps/${APP}/{person}/syncable/note`),
   ...fileRoutes("common data, by its key", `common-data/{person}/image/ab/${"ab".repeat(32)}`),
 
-  route("GET", "/app-data/db/tasks", "app", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
-  route("POST", "/app-data/db/tasks", "app", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
-  route("PATCH", "/app-data/db/tasks", "app", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
-  route("DELETE", "/app-data/db/tasks", "app", [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)]),
-  route("GET", "/app-data/files", "app", is("/app-data/files")),
-  route("POST", "/app-data/files/presign", "app", is("/app-data/files/presign")),
-  route("POST", "/app-data/file-urls", "app", is("/app-data/file-urls")),
-  route("POST", "/app-data/files/a/record", "app", like(/^\/app-data\/files\/(.+)\/record$/)),
-  route("GET", "/app-data/files/a", "app", like(/^\/app-data\/files\/(.+)$/)),
-  route("DELETE", "/app-data/files/a", "app", like(/^\/app-data\/files\/(.+)$/)),
+  route("GET", "/app-data/db/tasks", "app", "not found", [
+    APP_DATA,
+    like(/^\/app-data\/db\/([^/]+)$/),
+  ]),
+  route("POST", "/app-data/db/tasks", "app", "not found", [
+    APP_DATA,
+    like(/^\/app-data\/db\/([^/]+)$/),
+  ]),
+  route("PATCH", "/app-data/db/tasks", "app", "not found", [
+    APP_DATA,
+    like(/^\/app-data\/db\/([^/]+)$/),
+  ]),
+  route("DELETE", "/app-data/db/tasks", "app", "not found", [
+    APP_DATA,
+    like(/^\/app-data\/db\/([^/]+)$/),
+  ]),
+  route("GET", "/app-data/files", "app", "not found", is("/app-data/files")),
+  route("POST", "/app-data/files/presign", "app", "not found", is("/app-data/files/presign")),
+  route("POST", "/app-data/file-urls", "app", "not found", is("/app-data/file-urls")),
+  route(
+    "POST",
+    "/app-data/files/a/record",
+    "app",
+    "not found",
+    like(/^\/app-data\/files\/(.+)\/record$/),
+  ),
+  route("GET", "/app-data/files/a", "app", "not found", like(/^\/app-data\/files\/(.+)$/)),
+  route("DELETE", "/app-data/files/a", "app", "not found", like(/^\/app-data\/files\/(.+)$/)),
 ];
 
 const doorsOf = ({ method, subPath, names_no_person }: Route): DoorName[] =>
@@ -924,6 +1055,165 @@ describe("the wall behind the decision", () => {
           doorName,
         ).toEqual([]);
       }
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The same routes through a view of another person's library (STA-461)
+// ---------------------------------------------------------------------------
+
+const VIEW_ID = "22222222-2222-4222-8222-222222222222";
+/** The owner of the step's view, new for each request, so no session comes from memory. */
+let owner = "";
+const OFFERING = JSON.stringify({
+  infraRequirements: {
+    fileAccess: [{ types: ["image/jpeg"], access: "readwrite" }],
+    libraryViews: { labelKeys: ["album"], tables: [{ name: "tasks", columns: ["id"] }] },
+  },
+});
+
+/** One request of a member whose library no view opens, or who views the owner's library. */
+function actAsViewer(holds: "the view" | "another view"): void {
+  actAs("member");
+  owner = `owner-of-${person}`;
+  view = {
+    id: VIEW_ID,
+    owner_user_id: owner,
+    viewer_user_id: holds === "the view" ? person : "somebody-else",
+    app_id: APP,
+    manifest: OFFERING,
+  };
+  db.on(/from "platform"\."access_grants"/, [{ type_id: "image/jpeg", access: "readwrite" }]);
+  db.otherwise(/^select/i, []);
+}
+
+const bodyFor = (r: Route) =>
+  r.method === "GET" || r.method === "HEAD" ? undefined : ofPerson(JSON.stringify(r.body ?? {}));
+
+/** Below a view, the paths leave out `/data`. A path with it answers nothing, too. */
+const belowView = (subPath: string) =>
+  [...new Set([subPath.replace(/^\/data(?=\/)/, ""), subPath])].map(
+    (path) => `/data/library-views/${VIEW_ID}${path}`,
+  );
+
+describe("a route of an app, below the address of a view", () => {
+  const byServer = DOORS["the app's server"];
+
+  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
+    "%s answers the viewer by the closed list, and a stranger nothing (ACCESS-594, ACCESS-596)",
+    async (_name, r) => {
+      for (const [i, path] of belowView(r.subPath).entries()) {
+        actAsViewer("the view");
+        const request = () => ({
+          method: r.method,
+          subPath: ofPerson(path),
+          body: bodyFor(r),
+        });
+        const res = await byServer.send(request());
+        const reads = r.throughView === "read" && i === 0;
+        expect(res.statusCode, `${path}: ${res.body}`).toBe(reads ? 200 : 404);
+        if (reads) {
+          // The library is the owner's, on a session that may only read.
+          const opened = stsMock.commandCalls(AssumeRoleCommand).map((c) => c.args[0].input);
+          const tagged = opened.filter((input) => input.Tags);
+          expect(tagged.map((input) => input.Tags![0]!.Value)).toEqual([owner]);
+          expect(tagged[0]!.Policy).toContain(`/common-data/${owner}/*`);
+        } else {
+          expectNothingReached(path, [VIEW_LOOKUP]);
+          expect(stsMock.commandCalls(AssumeRoleCommand).every((c) => !c.args[0].input.Tags)).toBe(
+            true,
+          );
+        }
+
+        actAsViewer("another view");
+        const refused = await byServer.send(request());
+        expect(refused.statusCode, path).toBe(404);
+        if (r.method !== "HEAD") {
+          expect(JSON.parse(refused.body), path).toMatchObject({ code: "NO_LIBRARY_VIEW" });
+        }
+        expectNothingReached(path, [VIEW_LOOKUP]);
+      }
+    },
+  );
+
+  it("knows exactly these reads of records", () => {
+    const reads = ROUTES.filter((r) => r.throughView === "read");
+    expect(reads.map((r) => `${r.method} ${r.subPath}`)).toEqual([
+      "GET /data/records",
+      "POST /data/records/changes",
+      "POST /data/records/file-urls",
+    ]);
+  });
+
+  it("answers no other door (ACCESS-603)", async () => {
+    for (const [name, door] of Object.entries(DOORS) as [DoorName, Door][]) {
+      if (name === "the app's server") continue;
+      for (const [method, path] of [
+        ["GET", "/data/library-views"],
+        ["POST", "/data/library-views"],
+        ["POST", "/data/library-views/accept"],
+        ["DELETE", `/data/library-views/${VIEW_ID}`],
+        ["GET", `/data/library-views/${VIEW_ID}/records`],
+        ["POST", `/data/library-views/${VIEW_ID}/records/changes`],
+        ["GET", `/data/library-views/${VIEW_ID}/app-rows/tasks`],
+      ] as const) {
+        expect(door.reaches(method, path), `${name}: ${method} ${path}`).toBe(false);
+        actAsViewer("the view");
+        const res = await door.send({ method, subPath: path, body: undefined });
+        expect([401, 403, 404], `${name}: ${method} ${path}: ${res.body}`).toContain(
+          res.statusCode,
+        );
+        expect(
+          db.log.filter((q) => OF_COMMON_DATA.test(q.text)),
+          name,
+        ).toEqual([]);
+      }
+    }
+  });
+});
+
+describe("the walls of a view, without its closed list of reads", () => {
+  afterEach(() => {
+    without_closed_list.passes = null;
+  });
+
+  /** The routes whose functions take the scope of the own library alone. */
+  const OF_OWN_LIBRARY =
+    /^\/(jobs|vault|browser|push|sync|app-data|data\/public-shares|data\/library-views)(\/|$)/;
+
+  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
+    "%s writes nothing, and opens nothing of the own library alone (ACCESS-595)",
+    async (_name, r) => {
+      actAsViewer("the view");
+      const subPath = r.subPath.replaceAll("{person}", owner);
+      without_closed_list.passes = {
+        method: r.method,
+        subPath,
+        query: {},
+        body: JSON.stringify(r.body ?? {}).replaceAll("{person}", owner),
+      } as unknown as PlainRequest;
+      const res = await DOORS["the app's server"].send({
+        method: "GET",
+        subPath: `/data/library-views/${VIEW_ID}/records`,
+        body: undefined,
+      });
+      if (OF_OWN_LIBRARY.test(r.subPath)) {
+        expect(res.statusCode, res.body).toBe(r.subPath === "/push/ticket" ? 403 : 404);
+      }
+      // Every statement reads, and every session with a library may only read it.
+      expect(db.log.filter((q) => !/^select\b/i.test(q.text))).toEqual([]);
+      for (const { args } of stsMock.commandCalls(AssumeRoleCommand)) {
+        const { Tags, Policy } = args[0].input;
+        expect(Tags === undefined).toBe(Policy === undefined);
+      }
+      // No key for a write leaves the server, and no file changes.
+      expect(res.body ?? "").not.toMatch(/X-Amz-Signature|uploadId/);
+      const files = s3Mock.calls().map((c) => c.args[0].constructor.name);
+      expect(
+        files.filter((name) => !/^(HeadObject|GetObject|HeadBucket)Command$/.test(name)),
+      ).toEqual([]);
+      expect(parametersOfPerson()).toEqual([]);
     },
   );
 });
@@ -1400,6 +1690,10 @@ const OTHER_USES: Record<string, string> = {
     "Proves an app's server.",
   "deviceMayCall(method, subPath)": "Refuses a route that a device may not call.",
   "asksFor(appId, subPath)": "Says whether the request asks for the app or for common data.",
+  "viewAddress(subPath)": "Reads the ID of a view, for the decision and for the closed list.",
+  "subPath = plain.subPath": "Continues with a path from the closed list of a view.",
+  "event = withPlainRequest(event, plain)": "Drops what the request itself asks for.",
+  "withPlainRequest(event, plain)": "Drops what the request itself asks for.",
   "leadsToCommonData(appId, subPath)": "Refuses common data behind the decision.",
   "isPublicSharesPath(subPath)": "Keeps a phone app to its own public links.",
   "deviceWriteRefusal(method, subPath, bodyBytes)": "Refuses a device's write of platform files.",
@@ -1420,6 +1714,7 @@ const REPEATED: ReadonlySet<string> = new Set([
   "message with subPath",
   "event as unknown",
   "signInCookieHeader(event)",
+  "viewAddress(subPath)",
   // The server's door lets the health check pass without a person.
   'subPath === "/health"',
 ]);

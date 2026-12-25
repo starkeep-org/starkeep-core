@@ -56,6 +56,8 @@ import {
   databaseNotReachedAnswer,
   noteStatement,
   notingWrites,
+  oneAfterTheOther,
+  queryReadOnly,
   withNewAttempt,
 } from "./database-connection.js";
 import { S3ObjectStorageAdapter } from "@starkeep/storage-s3";
@@ -339,6 +341,20 @@ import {
 } from "./access-enforcer.js";
 import { ACCOUNT_APPS_WAIT_MS, within, type OpenPlatformClient } from "./account-apps.js";
 import {
+  changesOfView,
+  labelsOfView,
+  plainRequestOf,
+  readViewRows,
+  recordsOfView,
+  VIEW_FILE_URL_SECONDS,
+  viewAddress,
+  viewRead,
+  type AppRowsRead,
+  type PlainRequest,
+} from "./library-views.js";
+import { answerLibraryViewRoute, libraryViewRouteOf } from "./library-view-routes.js";
+import { viewSessionPolicy } from "./view-session.js";
+import {
   admit,
   asksFor,
   decide,
@@ -349,6 +365,7 @@ import {
   type CallerRefusal,
   type Decider,
   type LibraryId,
+  type OwnScope,
   type RequestScope,
 } from "./request-scope.js";
 
@@ -368,8 +385,11 @@ applyPgTypeParsers(pg);
 interface AppSessionKey {
   readonly appId: string;
   readonly accountId: string;
-  readonly libraryId: LibraryId | null;
+  readonly reached: ReachedLibrary | null;
 }
+
+/** The library that a session reaches, and whether as its owner or through a view. */
+type ReachedLibrary = Pick<RequestScope, "libraryId" | "reaches">;
 
 /**
  * One app session. The fields change in place when `renewAppCreds` replaces
@@ -384,7 +404,10 @@ interface CachedCreds {
   readonly session: AppSessionKey;
 }
 
-/** Keyed by app and user: each user's session carries that user's tag. */
+/**
+ * Keyed by app, user and kind of access: each user's session carries that user's
+ * tag, and the session of a view of the same library may only read.
+ */
 const credentialCache = new Map<string, CachedCreds>();
 const CRED_REFRESH_BUFFER_MS = 60_000; // refresh 60s before expiry
 
@@ -965,16 +988,19 @@ export function validateAppHmac(
  * The session carries the `starkeep:userId` tag, and the per-app boundary and
  * runtime policy scope every common-data and app-file object to it, so S3 itself
  * refuses one user's session another user's objects — the IAM layer under
- * the broker's own key checks. `userId` null is a session that names no user,
+ * the broker's own key checks. `reached` null is a session that names no user,
  * which reaches no user's objects: the health check and the S3-event path,
  * which write only database rows.
+ *
+ * The session of a view of another person's library carries the owner's tag and
+ * a policy that leaves it reading alone (`view-session.ts`).
  */
 async function getAppCreds(
   appId: string,
   accountId: string,
-  libraryId: LibraryId | null,
+  reached: ReachedLibrary | null,
 ): Promise<CachedCreds> {
-  const cacheKey = credentialCacheKey(appId, libraryId);
+  const cacheKey = credentialCacheKey(appId, reached);
   const cached = credentialCache.get(cacheKey);
   if (cached && cached.expiresAt - Date.now() > CRED_REFRESH_BUFFER_MS) {
     return cached;
@@ -997,7 +1023,18 @@ async function getAppCreds(
       RoleArn: appRoleArn,
       RoleSessionName: `lambda-app-${appId}-${Date.now()}`,
       DurationSeconds: 900,
-      ...(libraryId !== null ? { Tags: [{ Key: SESSION_USER_TAG, Value: libraryId }] } : {}),
+      ...(reached !== null ? { Tags: [{ Key: SESSION_USER_TAG, Value: reached.libraryId }] } : {}),
+      ...(reached !== null && reached.reaches !== "own"
+        ? {
+            Policy: viewSessionPolicy({
+              region,
+              accountId,
+              databaseHost: requiredEnv("AURORA_ENDPOINT"),
+              bucket: requiredEnv("S3_BUCKET"),
+              owner: reached.libraryId,
+            }),
+          }
+        : {}),
     }),
   );
   const ac = appResult.Credentials;
@@ -1010,14 +1047,20 @@ async function getAppCreds(
     secretAccessKey: ac.SecretAccessKey,
     sessionToken: ac.SessionToken,
     expiresAt: ac.Expiration.getTime(),
-    session: { appId, accountId, libraryId },
+    session: { appId, accountId, reached },
   };
   credentialCache.set(cacheKey, creds);
   return creds;
 }
 
-function credentialCacheKey(appId: string, libraryId: LibraryId | null): string {
-  return `${appId}\u0000${libraryId ?? ""}`;
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} env var is required`);
+  return value;
+}
+
+function credentialCacheKey(appId: string, reached: ReachedLibrary | null): string {
+  return JSON.stringify([appId, reached?.libraryId ?? null, reached?.reaches ?? null]);
 }
 
 /**
@@ -1033,12 +1076,12 @@ function credentialCacheKey(appId: string, libraryId: LibraryId | null): string 
  */
 async function renewAppCreds(creds: CachedCreds, refusedToken: string): Promise<void> {
   if (creds.sessionToken !== refusedToken) return;
-  const { appId, accountId, libraryId } = creds.session;
-  const cacheKey = credentialCacheKey(appId, libraryId);
+  const { appId, accountId, reached } = creds.session;
+  const cacheKey = credentialCacheKey(appId, reached);
   if (credentialCache.get(cacheKey)?.sessionToken === refusedToken) {
     credentialCache.delete(cacheKey);
   }
-  const fresh = await getAppCreds(appId, accountId, libraryId);
+  const fresh = await getAppCreds(appId, accountId, reached);
   if (creds.sessionToken !== refusedToken) return;
   creds.accessKeyId = fresh.accessKeyId;
   creds.secretAccessKey = fresh.secretAccessKey;
@@ -1236,11 +1279,19 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
 
     let inner = await createPgClient();
     let ended = false;
+    // A view sends each statement in a read-only transaction. The transaction
+    // belongs in here, because a new connection below must open it again.
+    const reading = creds.session.reached !== null && creds.session.reached.reaches !== "own";
+    const inTurn = oneAfterTheOther();
+    const send = async (text: string, values?: unknown[]) =>
+      reading
+        ? await inTurn(() => queryReadOnly(inner, text, values))
+        : await inner.query(text, values);
 
     return {
       async query(text, values) {
         try {
-          const result = await inner.query(text, values);
+          const result = await send(text, values);
           return { rows: result.rows };
         } catch (err: unknown) {
           const code = (err as { code?: string })?.code;
@@ -1253,7 +1304,7 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
             });
             // The caller may have stopped waiting and closed the client.
             if (ended) await closeClient(inner);
-            const result = await inner.query(text, values);
+            const result = await send(text, values);
             return { rows: result.rows };
           }
           throw err;
@@ -1771,6 +1822,8 @@ export interface BrokerSubject {
   readonly appId: string;
   readonly libraryId: LibraryId;
   readonly commonData: boolean;
+  /** Through a view of another person's library, a request reads common data alone. */
+  readonly reaches: RequestScope["reaches"];
 }
 
 /** Why a request may not use a file key, as the answer of the request. */
@@ -1808,6 +1861,12 @@ export function parseObjectKey(
   // common-data read path has no per-app IAM ceiling behind CloudFront signing.
   if (decodedKey.split("/").includes("..")) {
     return { ok: false, status: 400, message: "Invalid key" };
+  }
+  if (
+    subject.reaches !== "own" &&
+    (mode !== "read" || !decodedKey.startsWith(COMMON_DATA_KEY_PREFIX))
+  ) {
+    return { ok: false, status: 403, message: "Forbidden (a view only reads common data)" };
   }
   if (decodedKey.startsWith(COMMON_DATA_KEY_PREFIX)) {
     if (subject.commonData !== true) {
@@ -1988,6 +2047,19 @@ async function platformClient(
   });
   toClose.push(() => client.end());
   return client;
+}
+
+/** Postgres's code for a text that its encoding cannot hold. */
+const INVALID_TEXT = "22021";
+
+/** The event of a request that asks for what `plain` names, and for nothing of its own. */
+function withPlainRequest(event: APIGatewayEvent, plain: PlainRequest): APIGatewayEvent {
+  return {
+    ...event,
+    queryStringParameters: { ...plain.query },
+    body: plain.body,
+    isBase64Encoded: false,
+  };
 }
 
 /** The decision about a request (`request-scope.ts`), on a connection of the platform. */
@@ -2197,7 +2269,15 @@ export async function signCommonDataCloudFrontUrl(
   if (!category || !canReadCategory(grants, category)) {
     return { ok: false, status: 403, message: "Forbidden" };
   }
-  return signCommonDataKeyUrl(key, expiresInSec);
+  return signCommonDataKeyUrl(key, linkLifetime(subject, expiresInSec));
+}
+
+/**
+ * How long a link to a file lives. Anybody who holds the link opens the file, so
+ * a link of a view ends sooner: it can outlive the view by this time.
+ */
+function linkLifetime({ reaches }: Pick<BrokerSubject, "reaches">, asked: number): number {
+  return reaches === "own" || asked <= VIEW_FILE_URL_SECONDS ? asked : VIEW_FILE_URL_SECONDS;
 }
 
 /**
@@ -2374,7 +2454,7 @@ function recordToResponse(
               ? {
                   url_lifetime: {
                     kind: "expires" as const,
-                    expires_at: new Date(Date.now() + VARIANT_URL_TTL_SECONDS * 1000).toISOString(),
+                    expires_at: new Date(Date.now() + v.urlSeconds * 1000).toISOString(),
                   },
                 }
               : {}),
@@ -2771,6 +2851,8 @@ interface SignedCandidate {
   readonly height: number;
   readonly longEdge: number;
   readonly url?: string;
+  /** How long {@link url} works. */
+  readonly urlSeconds: number;
   /** Set instead of `url` when the cloud is owed the child's file and lacks it. */
   readonly awaitingUpload?: true;
 }
@@ -2834,6 +2916,7 @@ async function signCandidatesForPage(
         width: candidate.width,
         height: candidate.height,
         longEdge: Math.max(candidate.width, candidate.height),
+        urlSeconds: linkLifetime(subject, VARIANT_URL_TTL_SECONDS),
         ...(url === undefined ? {} : { url }),
       });
     }
@@ -3886,8 +3969,9 @@ async function handleEvent(
   // — combined with pg.Client's emit-or-throw default — can kill a worker
   // mid-handler and make API Gateway return a default 500.
   const toClose: Array<() => Promise<void>> = [];
+  let throughView = false;
   try {
-    const method = event.requestContext.http.method.toUpperCase();
+    let method = event.requestContext.http.method.toUpperCase();
     const rawPath = event.rawPath;
 
     if (method === "OPTIONS") {
@@ -4050,7 +4134,7 @@ async function handleEvent(
     // All other routes require /apps/{appId}/...
     const parsed = parseAppPath(rawPath);
     if (!parsed) return clientErr("Not found", 404);
-    const { subPath } = parsed;
+    let { subPath } = parsed;
     // A sync client on another sync version is refused before any read or
     // write (SYNC-082). App routes carry no version and pass.
     const syncHeaders: Record<string, string | undefined> = {};
@@ -4182,6 +4266,8 @@ async function handleEvent(
      * starts or lists a job.
      */
     let serverForUser = false;
+    /** The confirmed email address of the person on the server branch. */
+    let confirmedEmail: string | null = null;
     /** True on the delegated branch for a scheduled job's run. */
     let jobRun = false;
     if (delegationToken !== undefined) {
@@ -4399,15 +4485,19 @@ async function handleEvent(
         if (!claims) {
           return clientErr("Invalid or expired end-user token", 401);
         }
+        // Only this door opens a view of another person's library (STA-461).
+        const view = viewAddress(subPath);
         proven = {
           caller: {
             personId: claims.sub,
             commonData: holdsCommonData(claims.groups),
             asks: asksFor(appId, subPath),
             app: appId,
+            ...(view ? { reaches: { kind: "view", id: view.viewId } } : {}),
           },
         };
         serverForUser = true;
+        confirmedEmail = claims.confirmedEmail ?? null;
       }
     }
 
@@ -4420,10 +4510,48 @@ async function handleEvent(
       const { caller, openClient, onAdmitted } = proven;
       const admission = openClient
         ? await admit(caller, openClient)
-        : await deciderFor(accountId, toClose).admit(caller);
+        : await askAsPlatform(accountId, toClose, (open) => admit(caller, open));
       if (!admission.ok) return clientErr(admission.message, admission.status, admission.code);
       scope = admission.scope;
       await onAdmitted?.();
+    }
+
+    /** The scope for everything that belongs to the person's own library alone. */
+    const own: OwnScope | null = scope?.reaches === "own" ? scope : null;
+    const viewed = scope?.reaches === "view" ? scope : null;
+    let viewedRows: AppRowsRead | null = null;
+    // The one way of a view into the routes below (STA-461). A view knows a closed
+    // list of reads. A read of records goes on as a plain request that comes from
+    // this list, never from the request.
+    if (viewed) {
+      throughView = true;
+      const address = viewAddress(subPath);
+      let read: ReturnType<typeof viewRead> = null;
+      try {
+        read =
+          address &&
+          viewRead(
+            {
+              method,
+              path: address.path,
+              query: event.queryStringParameters ?? {},
+              body: bodyBytes.toString("utf8"),
+            },
+            viewed,
+          );
+      } catch (err) {
+        if (err instanceof ApiError) return clientErr(err.message, err.statusCode);
+        throw err;
+      }
+      if (!read) return clientErr("Not found", 404);
+      if (read.kind === "app-rows") {
+        viewedRows = read;
+      } else {
+        const plain = plainRequestOf(read);
+        method = plain.method;
+        subPath = plain.subPath;
+        event = withPlainRequest(event, plain);
+      }
     }
 
     // GET /apps/starkeep-drive/deployment/settings — the deployment's
@@ -4467,23 +4595,23 @@ async function handleEvent(
     if (method === "POST" && subPath === PUSH_TICKET_ROUTE) {
       const push = pushConfig();
       if (!push) return clientErr("Not found", 404);
-      if (credentialExp === null || scope === null || proven === null) {
+      if (credentialExp === null || own === null || proven === null) {
         return clientErr("Notice tickets are for devices", 403);
       }
-      const subject = { sub: scope.personId };
-      const driveChannel = scope.commonData ? [DRIVE_APP_ID] : [];
+      const subject = { sub: own.personId };
+      const driveChannel = own.commonData ? [DRIVE_APP_ID] : [];
       let channels: string[];
       try {
         if (keyHolder === "phone") {
           channels = [...driveChannel];
           if (
-            scope.appId !== DRIVE_APP_ID &&
-            (await deviceChannelRefusal(subject, scope.appId)) === null
+            own.appId !== DRIVE_APP_ID &&
+            (await deviceChannelRefusal(subject, own.appId)) === null
           ) {
-            channels.push(scope.appId);
+            channels.push(own.appId);
           }
         } else if (keyHolder === "browser") {
-          channels = [...new Set([...driveChannel, scope.appId])];
+          channels = [...new Set([...driveChannel, own.appId])];
         } else {
           const requested = requestedChannels(bodyBytes);
           if (requested === null) {
@@ -4501,7 +4629,7 @@ async function handleEvent(
             // is refused.
             const { caller } = proven;
             const decision = await deciderFor(accountId, toClose).decide(
-              { ...caller, app: channel },
+              { ...caller, app: channel, reaches: { kind: "own" } },
               { waitMs: ACCOUNT_APPS_WAIT_MS },
             );
             if (decision.ok) channels.push(channel);
@@ -4519,7 +4647,7 @@ async function handleEvent(
         return { ...busy, headers: { ...busy.headers, "Retry-After": "5" } };
       }
       const outcome = issueTicket(push, {
-        libraryId: scope.libraryId,
+        scope: own,
         channels,
         credentialExp,
         nowSeconds: Math.floor(Date.now() / 1000),
@@ -4547,12 +4675,12 @@ async function handleEvent(
     // app's scheduled jobs for this user. They read and write the platform's
     // enrollment table, not the user's data, so they run before any app role
     // is assumed. See job-routes.ts.
-    const jobRoute = jobRouteOf(method, subPath);
+    const jobRoute = own && jobRouteOf(method, subPath);
     if (jobRoute) {
       if (!serverForUser) {
         return clientErr("Only the app's own server, for its signed-in user, reaches jobs", 403);
       }
-      const answer = await handleJobRoute(jobRoute, scope, {
+      const answer = await handleJobRoute(jobRoute, own, {
         db: () => platformClient(accountId, toClose),
         gatewayHost: event.requestContext.domainName ?? "",
         startManualRun,
@@ -4570,7 +4698,7 @@ async function handleEvent(
     // browser's offline copy of the app will sign its exchanges with, for the
     // signed-in member (STA-95). The row lives in the platform's table, so the
     // route runs before any app role is assumed. See browser-keys.ts.
-    if (method === "POST" && subPath === BROWSER_KEYS_ROUTE) {
+    if (own && method === "POST" && subPath === BROWSER_KEYS_ROUTE) {
       if (!serverForUser) {
         return clientErr("Only the app's own server, for its signed-in user, registers a key", 403);
       }
@@ -4587,7 +4715,7 @@ async function handleEvent(
       } catch {
         return clientErr("Body is not valid JSON", 400);
       }
-      const result = await registerBrowserKey(platform, scope, {
+      const result = await registerBrowserKey(platform, own, {
         body: parsedBody,
         nowMs: Date.now(),
       });
@@ -4598,12 +4726,12 @@ async function handleEvent(
     // credential vault for this app. The vault lives in SSM under this
     // function's own grant and touches no data-plane table, so it runs before
     // any app role is assumed. See vault-routes.ts for who may call what.
-    const vaultRoute = vaultRouteOf(method, subPath);
+    const vaultRoute = own && vaultRouteOf(method, subPath);
     if (vaultRoute) {
       const answer = await handleVaultRoute(
         vaultRoute,
         serverForUser ? "user" : jobRun ? "job" : "other",
-        scope,
+        own,
         { ssm: getSsmClient(), stackPrefix: process.env.STACK_PREFIX ?? "starkeep" },
         bodyBytes,
       );
@@ -4615,12 +4743,33 @@ async function handleEvent(
       };
     }
 
+    // /apps/{appId}/data/library-views — the views that the person gave and
+    // received, for this app. They live in a table of the platform, so the four
+    // requests run before any app role is assumed. See library-view-routes.ts.
+    const viewsRoute = own && libraryViewRouteOf(method, subPath);
+    if (viewsRoute) {
+      // No device, program or job acts for the person here.
+      if (!serverForUser) return clientErr("Not found", 404);
+      const answer = await answerLibraryViewRoute(
+        viewsRoute,
+        { scope: own, address: confirmedEmail },
+        bodyBytes,
+        await platformClient(accountId, toClose),
+      );
+      return {
+        statusCode: answer.status,
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+        body: JSON.stringify(answer.body),
+      };
+    }
+
     const subject: BrokerSubject = {
       appId,
       libraryId: scope.libraryId,
       commonData: scope.commonData,
+      reaches: scope.reaches,
     };
-    const creds = await getAppCreds(appId, accountId, subject.libraryId);
+    const creds = await getAppCreds(appId, accountId, subject);
 
     // Every database read and write below is this user's alone: the adapter,
     // the app-syncable source and the byte watermark all compile through a
@@ -4637,7 +4786,7 @@ async function handleEvent(
     const platformStorage = (): Promise<ObjectStorageAdapter> =>
       appId === DRIVE_APP_ID
         ? Promise.resolve(storage)
-        : (platformStoragePromise ??= getAppCreds(DRIVE_APP_ID, accountId, subject.libraryId).then(
+        : (platformStoragePromise ??= getAppCreds(DRIVE_APP_ID, accountId, subject).then(
             makeStorage,
           ));
 
@@ -4681,7 +4830,7 @@ async function handleEvent(
     // A successful write through `/data/*` or `/app-data/*` sends one rows
     // notice for its channel, on every branch, a scheduled job's run on the
     // delegated branch included. `handler` settles it by the answer.
-    const writeChannel = writeNoticeChannel(method, subPath, appId);
+    const writeChannel = own && writeNoticeChannel(method, subPath, appId);
     if (writeChannel) notices.expectWrite(subject.libraryId, writeChannel, () => clock.now());
 
     // The deployment's settings, read by the request that needs them through
@@ -4756,6 +4905,29 @@ async function handleEvent(
       return appSpecificView;
     }
 
+    // GET /apps/{appId}/data/library-views/<id>/app-rows/<table> — the rows of the
+    // app that a view shows. The app's own routes under `/app-data/` stay shut.
+    if (viewed && viewedRows) {
+      const rows = await getAppSpecificView();
+      if (!rows) return clientErr("Not found", 404);
+      const shows = async (recordId: string) => {
+        const record = await db.get(recordId as StarkeepId);
+        return (
+          record !== null &&
+          !record.deletedAt &&
+          record.parentId === null &&
+          canRead(grants, record.type)
+        );
+      };
+      try {
+        return ok(await readViewRows(viewedRows, rows, shows));
+      } catch (err) {
+        const status = clientErrorStatus(err);
+        if (status === null) throw err;
+        return clientErr((err as Error).message, status);
+      }
+    }
+
     // Clamp a requested presigned-URL TTL (seconds) to the remaining STS
     // session lifetime minus a 30s safety buffer. Presigned URLs signed with
     // session credentials stop working when the session expires — capping
@@ -4800,9 +4972,10 @@ async function handleEvent(
       const metadataById = plan.includeMetadata
         ? await loadMetadataForPage(db, grants, records)
         : null;
-      const labelsById = plan.includeLabels
+      const everyLabel = plan.includeLabels
         ? await loadLabelsForPage(db, records, plan.labelApps)
         : null;
+      const labelsById = viewed && everyLabel ? labelsOfView(everyLabel, viewed) : everyLabel;
       // Presence is checked only on the lazy renditions batch, which asks for
       // stand-in URLs over the tiles near the viewport. The bulk library list
       // asks for up to 500 records and signs nothing, so it checks nothing.
@@ -4961,7 +5134,12 @@ async function handleEvent(
           : (event.body ?? "");
       let plan: ChangesPlan;
       try {
-        plan = planChanges(grants, body);
+        // One container stamps the rows of every person with one writer, so a value
+        // of one library would skip changes of another. The value of a view
+        // therefore names its library, and another library refuses the value.
+        plan = viewed
+          ? changesOfView(planChanges(grants, body, viewed.libraryId), viewed)
+          : planChanges(grants, body);
       } catch (err) {
         const status = clientErrorStatus(err);
         if (status === null) throw err;
@@ -5212,8 +5390,8 @@ async function handleEvent(
     // changing a share also needs the capability the person approved at
     // install (for Drive, the admin-web switch); listing and deleting do not,
     // so an app that lost it can still be cleaned up after.
-    if (subPath === "/data/public-shares" || subPath.startsWith("/data/public-shares/")) {
-      const owner = { appId, userId: subject.libraryId };
+    if (own && (subPath === "/data/public-shares" || subPath.startsWith("/data/public-shares/"))) {
+      const owner = { appId, userId: own.personId };
       const shareId = subPath.slice("/data/public-shares/".length) || null;
       if (shareId !== null && !/^[0-9a-f-]{36}$/.test(shareId)) {
         return clientErr("Not found", 404);
@@ -5311,7 +5489,7 @@ async function handleEvent(
         const expiry = expiresAtFor(body.lifetime ?? DEFAULT_PUBLIC_SHARE_LIFETIME, nowMs);
         if (!expiry.ok) return clientErr("lifetime must be one of 1d, 7d, 30d, 1y, never", 400);
         const share = newShare({
-          ownerUserId: subject.libraryId,
+          ownerUserId: own.personId,
           appId,
           source,
           serves,
@@ -6395,7 +6573,10 @@ async function handleEvent(
         limit: ids.length,
       });
       const urls: Record<string, { url: string; mimeType?: string; sizeBytes?: number }> = {};
-      const readable = result.records.filter((r) => canRead(grants, r.type) && r.objectStorageKey);
+      const shown = viewed
+        ? await recordsOfView(result.records, db, viewed, (type) => canRead(grants, type))
+        : result.records;
+      const readable = shown.filter((r) => canRead(grants, r.type) && r.objectStorageKey);
       // Common-data bytes the cloud does not hold yet are omitted like any other
       // id it cannot answer, and named in `awaitingUpload` so a caller can
       // tell "later" from "never".
@@ -6822,7 +7003,7 @@ async function handleEvent(
     // from the path prefix above). The factory's view refuses ops on tables/
     // files the app didn't declare; absence of the namespace means the app
     // didn't declare appSpecificSyncable in its manifest.
-    if (subPath.startsWith("/app-data/")) {
+    if (own && subPath.startsWith("/app-data/")) {
       const view = await getAppSpecificView();
       if (!view) {
         return clientErr("App did not declare appSpecificSyncable in its manifest", 404);
@@ -7091,7 +7272,7 @@ async function handleEvent(
     // Body: SyncExchangeRequest. Writes go under the calling channel's
     // identity; PG GRANTs gate which types this channel can write. The
     // exchange protocol groups nothing by originAppId.
-    if (method === "POST" && subPath === "/sync/exchange") {
+    if (own && method === "POST" && subPath === "/sync/exchange") {
       const rawBody =
         event.isBase64Encoded && event.body
           ? Buffer.from(event.body, "base64").toString("utf8")
@@ -7317,6 +7498,11 @@ async function handleEvent(
       console.warn("Handler access denied:", (e as Error).message);
       return clientErr("AccessDenied", 403);
     }
+    // Postgres refuses a text with a NUL character. A view writes nothing, so the
+    // text came with the request, as an ID or inside a page token.
+    if (throughView && (e as { code?: unknown } | null)?.code === INVALID_TEXT) {
+      return clientErr("The request holds a character that no value can hold", 400);
+    }
     console.error("Handler error:", e);
     const notReached = databaseNotReachedAnswer(e);
     if (notReached) return notReached;
@@ -7459,7 +7645,7 @@ async function openPublicShare(
 
   const { scope } = decision;
   const { libraryId } = scope;
-  const creds = await getAppCreds(share.app_id, accountId, libraryId);
+  const creds = await getAppCreds(share.app_id, accountId, scope);
   const { db, storage, clientFactory, auroraEndpoint, region } = makeAdapters(
     share.app_id,
     creds,

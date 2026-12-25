@@ -1058,7 +1058,7 @@ Scenario: [SYNC-081] An app developer reads the sync version from either data se
   # Note: The sync version differs from the protocol version an app depends on (SYNC-043). Apps never send the sync version; the platform's sync clients do.
   Given an app developer's app talks to a member's local data server and to the cloud data server
   When the app asks each data server for its health
-  Then the app receives "syncProtocolVersion" 2 from each, beside the protocol version "1.2.0"
+  Then the app receives "syncProtocolVersion" 2 from each, beside the protocol version "1.4.0"
 ```
 
 ```gherkin

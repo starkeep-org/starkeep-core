@@ -27,11 +27,13 @@ import {
   categoriesOf,
   grantPermissions,
   jobsConsent,
+  libraryViewsConsent,
   offlineConsent,
   publicSharingConsent,
   publicSiteConsent,
   type AppSurface,
   type ConsentAddress,
+  type DeployedApp,
   type DependencyPlan,
   type LocalAppEntry,
   type ManifestSummary,
@@ -57,6 +59,7 @@ export function ConsentDialog({
   cloudLines = surface !== "local",
   address,
   approvedLocally = false,
+  deployed = null,
   children,
   onApprove,
   onCancel,
@@ -84,6 +87,8 @@ export function ConsentDialog({
   address?: ConsentAddress;
   /** Marks the file access as approved on this computer (APP-LIFE-311). */
   approvedLocally?: boolean;
+  /** The app that a cloud install replaces, or null for a first install. */
+  deployed?: DeployedApp;
   /** Shown below the title, ahead of the file access. */
   children?: ReactNode;
   onApprove: () => void;
@@ -96,6 +101,8 @@ export function ConsentDialog({
   const dependencies = useDependencyPlan(entry.appId, surface !== "mobile");
   // The offline copy lives in a browser, so a mobile registration shows none.
   const offline = cloudLines && surface !== "mobile" ? offlineConsent(entry.manifest, address) : [];
+
+  const views = cloudLines ? libraryViewsConsent(entry.manifest, deployed) : [];
 
   const approve = async () => {
     if (quality && !draftsEqual(quality.draft, draftOf(quality.state.current))) {
@@ -199,6 +206,17 @@ export function ConsentDialog({
           <div className="border rounded-md p-3 text-sm flex flex-col gap-1">
             <span className="font-medium">Offline copy</span>
             {offline.map((line) => (
+              <span key={line} className="text-muted-foreground">
+                {line}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {showAccess && views.length > 0 && (
+          <div className="border rounded-md p-3 text-sm flex flex-col gap-1">
+            <span className="font-medium">Library views</span>
+            {views.map((line) => (
               <span key={line} className="text-muted-foreground">
                 {line}
               </span>

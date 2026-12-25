@@ -375,6 +375,47 @@ Scenario Outline: [APP-LIFE-189] A cloud operator sees which content an app's pu
 ```
 
 ```gherkin
+@cloud
+Scenario: [APP-LIFE-604] A cloud operator sees what an app lets one member view of another's library, before a cloud install
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > says the approved sentence, then the files and each table, column and label"
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > names every kind of file once, also one that the author's words leave out"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/library-views.test.ts › "what a stored manifest offers > opens the kinds of files that the consent names, for every kind that an app may read"
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > names a column that the author's words leave out"
+  # Coverage: partial. The tests read the lines that the dialog and the terminal print. No test clicks Install in cloud on an app with such a list.
+  # Note: "starkeep install photos --cloud" prints the same line (APP-LIFE-122). A redeploy asks again when the folder's list names more than the deployed one (APP-LIFE-090).
+  Given Photos' manifest lets members view each other's libraries, with captions and albums
+  When the cloud operator clicks Install in cloud on Photos' web tile
+  Then the consent dialog says "People whom you let view your photos also see captions and albums."
+  And the dialog names the kinds of files that such a person can open, as "Files: images, videos"
+  And the dialog names each table, column and label that such a person can read
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-LIFE-605] A cloud operator cannot install in the cloud an app whose list for views is not sound
+  # Intent: confirmed
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the list for views of a library > refuses a list that is not sound, naming the field"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the list for views of a library > refuses each column that the platform writes, also when the app declares it"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the list for views of a library > refuses an app that stays on the computer, or that an older platform would take"
+  # Coverage: partial. The tests check the manifest. No test starts an install with such a list.
+  Given an app's manifest lets members view each other's libraries, and its list <problem>
+  When the cloud operator installs the app in the cloud
+  Then the install is refused with an error naming <field>
+
+  Examples:
+    | problem                                                     | field                        |
+    | names a table that the manifest does not declare            | the table                    |
+    | names a column that the table does not declare              | the column                   |
+    | names a label key that the manifest does not declare        | the label key                |
+    | names a column that sync alone writes                       | the column                   |
+    | finds a photo's row by a column that is not the table's key | the column                   |
+    | limits the column that finds a photo's row to one value     | the column                   |
+    | belongs to an app that does not run in the cloud            | the list                     |
+    | asks for a protocol older than the first one with views     | the lowest protocol version  |
+```
+
+```gherkin
 @local
 Scenario: [APP-LIFE-019] A local operator's consent dialog leaves out an app's background jobs, because only a cloud install runs them
   # Intent: confirmed
@@ -403,6 +444,19 @@ Scenario: [APP-LIFE-020] A local operator sees the dependency command a local in
   Given an app's folder holds a package.json and a pnpm-lock.yaml
   When the local operator opens the app's consent dialog for a local install
   Then the dialog says Install runs "pnpm install --frozen-lockfile" in the app's folder, which runs the app's own install scripts
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-638] A cloud operator reads before a cloud install which data all users of an app keep together
+  # Intent: confirmed
+  # Note: The terminal install prints the same lines.
+  Given an app's manifest declares the shared tables "results" with the rule "author" and "todos" with the rule "everyone"
+  When the cloud operator starts the app's cloud install
+  Then the consent says that all users of the app read "results" and "todos" together
+  And the consent says that only the person who added an entry changes it in "results", and that an admin may delete it
+  And the consent says that every user of the app changes and deletes entries in "todos"
+  And the consent says that accounts with "All apps" are users of the app too
 ```
 
 ```gherkin
@@ -1654,6 +1708,35 @@ Scenario: [APP-LIFE-090] A cloud operator is asked for consent again on a redepl
   And the consent dialog opens when the folder's manifest asks for more access, or when the cloud install predates the recorded manifest
 ```
 
+### Shared tables in an update
+
+```gherkin
+@cloud
+Scenario Outline: [APP-LIFE-640] A cloud operator cannot install an update that turns personal rows into shared entries, or back
+  # Intent: confirmed
+  # Note: The refusal also covers a table that a version in between no longer declared, and the kept data of an uninstalled app. The app developer gives the new table a new name.
+  Given the cloud holds an app's table "notes" as <before>
+  When the cloud operator installs a version that declares "notes" as <after>
+  Then the install is refused before its first change, with an error that names "notes"
+  And every member finds the app and its data as before
+
+  Examples:
+    | before           | after            |
+    | a personal table | a shared table   |
+    | a shared table   | a personal table |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-641] A cloud operator approves an update that changes a shared table's rule, and stored entries follow the new rule
+  # Intent: confirmed
+  Given two members added entries to an app's shared table with the rule "everyone"
+  When the cloud operator installs a version that gives the table the rule "author"
+  Then the consent shows the new rule and asks for approval
+  And after the install, each member changes only the entries that the member added
+  And no entry is lost, and each entry names the same author as before
+```
+
 ### The upgrade script
 
 ```gherkin
@@ -2210,6 +2293,8 @@ Scenario Outline: [APP-LIFE-311] A cloud operator who installs in the cloud an a
     | a public website   | the "Public website" panel        |
     | a background job   | the "Background jobs" panel       |
     | an offline copy    | the offline lines of APP-LIFE-297 |
+    | views of libraries | the lines of APP-LIFE-604         |
+    | app shared data    | the lines of APP-LIFE-638         |
 ```
 
 ```gherkin
@@ -3978,6 +4063,18 @@ Scenario: [APP-LIFE-165] A member finds none of their old rows in a cloud app re
   Then the member finds none of those rows
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-LIFE-642] A cloud operator uninstalls an app and gets its shared entries back, or deletes them after seeing their number
+  # Intent: confirmed
+  Given the users of an app added shared entries, and the cloud operator uninstalled the app and kept its data
+  When the cloud operator installs the app again
+  Then every user of the app finds the shared entries with their authors
+  When the cloud operator uninstalls the app again and chooses to delete its kept data
+  Then the confirmation lists each shared table with the number of its entries
+  And after the confirmation the cloud holds no shared entry of the app
+```
+
 ### The account's apps after an uninstall
 
 ```gherkin
@@ -4269,6 +4366,7 @@ Scenario Outline: [APP-LIFE-176] A local operator cannot install an app whose ta
     | two columns share one name                                  |
     | two tables share one name                                   |
     | a table or column name is not snake_case                    |
+    | a table name starts with "_starkeep_"                       |
     | a column's type is off the allowed list                     |
     | the table has no columns                                    |
     | a syncable table has no primary key                         |
@@ -4289,6 +4387,7 @@ Scenario Outline: [APP-LIFE-204] A cloud operator cannot install in the cloud an
     | two columns share one name                                  |
     | two tables share one name                                   |
     | a table or column name is not snake_case                    |
+    | a table name starts with "_starkeep_"                       |
     | a column's type is off the allowed list                     |
     | the table has no columns                                    |
     | a syncable table has no primary key                         |
@@ -4392,6 +4491,28 @@ Scenario Outline: [APP-LIFE-207] A cloud operator cannot install in the cloud an
     | the app declares more than 64 keys       |
     | a key appears twice                      |
     | the app has no file access types at all  |
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose shared tables break a rule
+  # Intent: confirmed
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses shared tables that break a rule, naming the field or the table (APP-LIFE-639)"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > says in plain words that the rule "app" and shared files do not exist yet (APP-LIFE-639)"
+  # Note: APP-LIFE-176 states the rules that hold for every table. The error says when a rule or an entry is planned and not available yet, as for the rule "app" and for shared files.
+  Given an app developer's manifest declares a shared table where <problem>
+  When the app developer installs the app
+  Then the install is refused with an error that names the field or the table
+
+  Examples:
+    | problem                                                         |
+    | no rule says who changes an entry                               |
+    | the rule is not one that this version of Starkeep knows         |
+    | the app also asks to keep files together                        |
+    | a personal table has the same name                              |
+    | a column is named "created_by"                                  |
+    | the app has no cloud target                                     |
+    | the app names a protocol version from before app shared data    |
 ```
 
 ```gherkin

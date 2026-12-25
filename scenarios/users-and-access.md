@@ -1,6 +1,6 @@
 # Users and access
 
-This file specifies who may do what on a Starkeep deployment, for members, cloud operators, local operators, and app developers. A cloud operator manages accounts and roles in admin-web's cloud sections, and signs in once on a computer for admin-web, the `starkeep` command, and the installer scripts. A member signs in to cloud apps in a browser and signs in to phone apps. A local operator signs a computer in through admin-web. An app developer guards an app's own routes, signs the app's requests to the data servers, and relies on the type grants an install gives the app. The scope covers cloud operator rights and the data group, account management, every sign-in surface, an app's own address, a browser's offline copy of an app's data, the cut that keeps members' data apart, app credentials and type grants, outside-client tokens and OAuth for MCP clients, and the rule that local surfaces stay on this machine.
+This file specifies who may do what on a Starkeep deployment, for members, cloud operators, local operators, and app developers. A cloud operator manages accounts and roles in admin-web's cloud sections, and signs in once on a computer for admin-web, the `starkeep` command, and the installer scripts. A member signs in to cloud apps in a browser and signs in to phone apps. A local operator signs a computer in through admin-web. An app developer guards an app's own routes, signs the app's requests to the data servers, and relies on the type grants an install gives the app. The scope covers cloud operator rights and the data group, account management, every sign-in surface, an app's own address, a browser's offline copy of an app's data, the cut that keeps members' data apart, the views that members open to each other, app credentials and type grants, outside-client tokens and OAuth for MCP clients, and the rule that local surfaces stay on this machine.
 
 Related files:
 
@@ -582,7 +582,7 @@ Scenario: [ACCESS-026] A cloud operator gets a fresh, readable temporary passwor
 @local @cloud
 Scenario: [ACCESS-027] A cloud operator deletes a disabled member's account and cloud library after typing a confirmation
   # Intent: confirmed
-  # Note: Data already on the member's own devices stays there, as ACCESS-017's note says.
+  # Note: Data already on the member's own devices stays there, as ACCESS-017's note says. Entries of app shared data stay too (ACCESS-643).
   Given a cloud operator disabled a member who no longer belongs on the deployment
   When the cloud operator chooses to delete the account in the Cloud Users section and types the confirmation
   Then the Cloud Users section no longer lists the account
@@ -2888,7 +2888,9 @@ Scenario: [ACCESS-269] A member's browser keeps changes an offline-ready app mad
 
 ## Keeping members' data apart
 
-Each member's common records, labels, metadata, app rows, and files form a library of the member's own. Nothing crosses from one member's library to another's, whether through a cloud app, a computer, or a phone.
+Each member's common records, labels, metadata, app rows, and files form a library of the member's own. No user can see or change another user's data, unless that user gives them access. The one way to give access to a library is a view, which section "Viewing another member's library" specifies. Nothing crosses to a computer or a phone.
+
+Some apps keep data that all their users read and change together, and the install says so. [app-data.md](app-data.md), section "App shared data", specifies such entries. The scenarios of this section speak of common data and of personal app rows.
 
 ### Common records
 
@@ -2897,6 +2899,7 @@ Each member's common records, labels, metadata, app rows, and files form a libra
 Scenario: [ACCESS-102] An app developer gets none of another member's records through an app acting for one member
   # Intent: confirmed
   Given two members each keep photos in their cloud libraries
+  And no view connects the two members
   And an app developer's app acts for the second member
   When the app lists, counts, searches, and reads records, including by the first member's record id
   Then the app receives only the second member's records and counts
@@ -2908,6 +2911,7 @@ Scenario: [ACCESS-102] An app developer gets none of another member's records th
 Scenario: [ACCESS-103] An app developer can neither label, sign a file URL for, overwrite, nor delete another member's record
   # Intent: confirmed
   Given the first member holds a photo whose record id the app developer knows
+  And no view connects the two members
   And the app developer's app acts for the second member
   When the app labels the record, asks for its file URL, writes over it, or deletes it
   Then each attempt fails
@@ -2929,6 +2933,7 @@ Scenario: [ACCESS-104] A member who adds the same photo as another member keeps 
 Scenario: [ACCESS-105] A member sees none of another member's labels, caption, or freed bytes on the same photo
   # Intent: confirmed
   Given the member and another member hold the same photo
+  And no view connects the two members
   And the other member labeled the photo, added a caption to its metadata, and freed its bytes on a device
   When the member opens the photo
   Then the member's photo shows none of the other member's labels or caption
@@ -2939,9 +2944,10 @@ Scenario: [ACCESS-105] A member sees none of another member's labels, caption, o
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-106] An app developer keeps two members' app rows with one fixed id apart in reads, digests, and queries
+Scenario: [ACCESS-106] An app developer keeps two members' personal app rows with one fixed id apart in reads, digests, and queries
   # Intent: confirmed
-  Given an app developer's app writes a settings row with the fixed id "prefs" for each of two members
+  Given an app developer's app writes a personal settings row with the fixed id "prefs" for each of two members
+  And no view connects the two members
   When the app reads, queries, or syncs its rows for each member
   Then the app receives only that member's "prefs" row
   And each member's sync sees no change caused by the other member's row
@@ -2949,9 +2955,9 @@ Scenario: [ACCESS-106] An app developer keeps two members' app rows with one fix
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-107] An app developer cannot retract or overwrite one member's app row while acting for another
+Scenario: [ACCESS-107] An app developer cannot retract or overwrite one member's personal app row while acting for another
   # Intent: confirmed
-  Given an app developer's app holds a row for the first member, and the app uses the same row id for the second member
+  Given an app developer's app holds a personal row for the first member, and the app uses the same row id for the second member
   When the app, acting for the second member, writes or retracts a row with that id
   Then the first member's row keeps its content
   And only the second member's own row changes
@@ -2971,8 +2977,8 @@ Scenario: [ACCESS-108] An app developer reaches only the acting member's part of
 @cloud
 Scenario: [ACCESS-109] An app developer cannot reach another member's stored objects with an app session's AWS credentials
   # Intent: confirmed
-  # Note: The member never sees this layer. The scenario states the second guard that holds if the data server's own check fails; `packages/iam-permission-tests/test/user-scope.test.ts` exercises it.
-  Given an app developer's app session acts for one member
+  # Note: A session that serves a view (ACCESS-593) reaches the viewed member's files for reading only, and never leaves the data server. The member never sees this layer. The scenario states the second guard that holds if the data server's own check fails; `packages/iam-permission-tests/test/user-scope.test.ts` exercises it.
+  Given an app developer's app session acts for one member in the member's own library
   When the app developer uses the session's AWS credentials directly against another member's stored objects, or against objects that name no member
   Then each call fails with an access-denied error
   And the same credentials still reach the acting member's own objects
@@ -3017,13 +3023,393 @@ Scenario: [ACCESS-113] An app developer cannot presign a storage key under anoth
   Then the app receives a refusal
 ```
 
+### App shared data
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-634] An app developer's app gets a not-found answer for shared entries that do not exist for it
+  # Intent: confirmed
+  Given an app developer's app acts for a member
+  When the app asks for <what>
+  Then the app receives a not-found answer
+  And no row of the member and no shared entry changes
+
+  Examples:
+    | what                                                                                  |
+    | shared entries, although its manifest declares none                                   |
+    | the people of the app, although its manifest declares no shared entries               |
+    | shared entries under the id of a set that does not exist                              |
+    | shared entries under another member's id                                              |
+    | an address below the shared entries that the platform does not name, such as files    |
+```
+
+```gherkin
+@cloud @local @mobile
+Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything except the app's own signed-in page in the cloud
+  # Intent: confirmed
+  # Suboptimal: Computers, phones, offline copies, jobs and outside clients gain access in later versions.
+  Given an app developer's app keeps shared entries that a member may read
+  When <caller> asks for the shared entries or tries to change one
+  Then the answer refuses the caller or says that no such address exists
+  And no shared entry arrives and none changes
+
+  Examples:
+    | caller                                                |
+    | the member's computer, signed in to the account       |
+    | the member's phone app                                |
+    | an offline copy in the member's browser               |
+    | a scheduled job that runs for the member              |
+    | an outside client with the member's consent           |
+    | a visitor who holds one of the member's public links  |
+    | another app that acts for the member                  |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-636] A member reaches an app's shared entries exactly when the member may use the app
+  # Intent: confirmed
+  # Note: A lost app closes within two minutes, as ACCESS-263 states for the app as a whole.
+  Given an app keeps shared entries
+  And a member's account <account>
+  When the member opens the app
+  Then the member <result>
+
+  Examples:
+    | account                                    | result                                           |
+    | may use all apps                           | reads and adds shared entries                    |
+    | has no common data and may use the app     | reads and adds shared entries                    |
+    | may use only other apps                    | gets a refusal and sees no shared entry          |
+    | lost the app two minutes ago               | gets a refusal, and the member's entries stay for the others |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-643] A cloud operator who deletes a member's account leaves the member's shared entries to the others
+  # Intent: confirmed
+  # Note: Under the rule "author", only a cloud operator can delete such an entry afterwards (APP-DATA-628).
+  Given a disabled member added results and todos to an app's shared entries, and kept personal rows in the app
+  When the cloud operator deletes the member's account and cloud library
+  Then the other users of the app still find the results and the todos
+  And the app receives no name for the deleted member
+  And the member's personal rows are gone
+```
+
+## Viewing another member's library
+
+A member can let one other member of the same deployment look at the member's own library in one app, and change nothing. The app's manifest lists what such a view opens, and a cloud operator approves the list at the install. The member starts the view with a link, and the other member accepts. Photos' pages for a view live in starkeep-apps [photos-sharing-and-cloud.md](https://github.com/starkeep-org/starkeep-apps/blob/main/scenarios/photos-sharing-and-cloud.md).
+
+### Starting a view
+
+```gherkin
+@cloud
+Scenario: [ACCESS-590] An app developer's app gets a link code that lets one other member view the signed-in member's library
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an invitation > answers a code for seven days, and lets nobody in until somebody accepts it (ACCESS-590)"
+  # Note: The code appears in this one answer only. The list of views names the waiting invitation without its code.
+  Given a cloud operator approved an app whose manifest lets members view each other's libraries
+  And a member is signed in to the app in the cloud
+  When the app asks for an invitation for the member
+  Then the app receives a code and the time seven days later at which the code expires
+  And no other member can view the member's library until one accepts the code
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-591] Only the first of two members who accept one link code gets the view
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an invitation > goes to the first of two people who accept it at once (ACCESS-591)"
+  # Coverage: partial. The test runs both requests at once on one Postgres connection, one transaction after the other. No test accepts from two functions of a real cloud.
+  Given a member's app made a link code
+  And two other members of the deployment both hold the code
+  When both members accept the code in the app at the same moment
+  Then one of them can view the first member's library
+  And the other one reads that the link no longer works, and sees nothing of the library
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-592] An app developer's app gets a refusal for a link code that cannot start a view
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an invitation > answers the same for a used, an expired, a taken back and an unknown code (ACCESS-592)"
+  # Note: An unknown, a used and an expired code get one answer, so nobody learns from the answer whether a code ever existed.
+  Given a member is signed in to the app in the cloud
+  When the app accepts <code> for the member
+  Then the app receives an answer that <answer>
+  And nobody can view a library that was closed before
+
+  Examples:
+    | code                                                | answer                          |
+    | a code that another member already accepted         | no such invitation exists       |
+    | a code that expired                                 | no such invitation exists       |
+    | a code whose invitation the owner took back         | no such invitation exists       |
+    | a code that nobody made                             | no such invitation exists       |
+    | a code that the member made for the member's library | the code is the member's own    |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-600] A member who accepts a second link from the same person holds one view, and one end closes it
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > the viewer of the second link through one view, which one end closes (ACCESS-600)"
+  Given a member already views another member's library in an app
+  And the other member sent the member a second link
+  When the member accepts the second link
+  Then the app shows the other member's library once
+  And the member can view nothing of the library after the other member ends the view once
+```
+
+### What a view opens
+
+```gherkin
+@cloud
+Scenario: [ACCESS-593] An app developer's app reads exactly what the approved list names through a view
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "what a view opens > reads the list, the changes, the links, a caption and the albums (ACCESS-593)"
+  # Note: Photos' list names photos and videos, the captions, and the albums that are not deleted. A new photo needs no new link.
+  Given a member views another member's library in Photos
+  When Photos, acting for the member, reads the view's photo list, its changes, its file links, one photo's caption and the albums
+  Then Photos receives the other member's photos and videos, including one that arrived after the view began
+  And Photos receives the caption and the albums of the other member
+  And the member's own library answers as before at its own address
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-594] An app developer's app receives nothing outside the approved list through a view
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "what a view opens > answers nothing outside the approved list (ACCESS-594)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "what a view opens > gives no link to a picture that the app made of a closed record (ACCESS-594)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of a view > knows exactly these reads of records"
+  # Note: The manifest's list decides, so a table or a column that the app adds later stays closed until a cloud operator approves a list that names it.
+  Given a member views another member's library in Photos
+  When Photos, acting for the member, asks through the view for <what>
+  Then Photos receives none of it
+
+  Examples:
+    | what                                                                     |
+    | a document that the other member keeps                                   |
+    | a picture that Photos made of such a document                            |
+    | a photo in the other member's trash, or its caption                      |
+    | a crop of a photo                                                        |
+    | the names of the people on a photo, also as a filter of the photo list   |
+    | a label that another app wrote                                           |
+    | an album that the other member deleted                                   |
+    | a column or a table of Photos that the list leaves out                   |
+    | the captions of all photos in one request                                |
+    | the other member's public links                                          |
+    | the other member's cover picture                                         |
+    | the other member's rows in another app                                   |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-595] An app developer's app can change nothing in the library it views
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "what a view opens > changes nothing in the other library (ACCESS-595)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/library-view-walls.test.ts › "the database connection of a view > sends no write, with the closed list and the types switched off"
+  # Note: The scenario covers every request that writes, such as adding a file, a label, a caption, an album or a public link.
+  Given a member views another member's library in Photos
+  When Photos, acting for the member, sends each request that would add, change or delete something through the view
+  Then each request is answered as not found
+  And the other member's photos, labels, captions, albums and links stay as they were
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-596] An app developer's app learns nothing about a view between two other members
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > nobody else, and it tells nobody that it exists (ACCESS-596)"
+  Given a member lets a second member view the member's library
+  And an app acts for a third member and knows the view's id
+  When the app reads, ends or changes the view for the third member
+  Then each read receives the same answer as for an id that never existed
+  And the second member still sees the first member's library
+```
+
+```gherkin
+@cloud @local @mobile
+Scenario Outline: [ACCESS-603] A member's view stays out of reach for everything except the app's own signed-in page in the cloud
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of a view > answers no other door (ACCESS-603)"
+  # Coverage: partial. The test sends the requests with each kind of proof. No test runs a computer, a phone app or an offline copy against a view.
+  Given a member views another member's library in Photos
+  When <caller> asks for the other member's photos through the view
+  Then the answer says that no such address exists, or refuses the caller
+  And nothing of the other member's library arrives
+
+  Examples:
+    | caller                                                       |
+    | the member's computer, signed in to the member's account     |
+    | the member's phone app                                       |
+    | an offline copy in the member's browser                      |
+    | a scheduled job that runs for the member                     |
+    | an outside client with the member's consent                  |
+    | a visitor who holds one of the member's public links         |
+```
+
+### Ending a view
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-597] A member's view of another library closes soon after either person ends it
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > nobody after ada ends it (ACCESS-597)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > nobody after bob ends it (ACCESS-597)"
+  # Coverage: partial. The tests end the view in the function that holds it in memory, and check the life of a link. No test waits two minutes in a cloud.
+  # Note: A picture that the browser already saved stays with the person who saved it.
+  Given a member views another member's library in Photos
+  When <person> ends the view
+  Then within two minutes the member can load nothing more from the other library
+  And a file address that the member's page already holds stops working within 62 minutes
+  And the member's own library stays as it was
+
+  Examples:
+    | person           |
+    | the other member |
+    | the member       |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-598] A cloud operator sees who views whose library, and ends a view
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "the views between members > [ACCESS-598] show both people and the app, and go when the operator ends one"
+  Given a member views another member's library in Photos
+  When the cloud operator opens the Cloud Users section
+  Then the section shows both email addresses and the app of the view
+  And after the cloud operator ends the view, the section no longer lists it
+  And within two minutes the member can load nothing more from the other library
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-609] A cloud operator lists and ends views from the terminal
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/user-views-command.test.ts › "lists each view with its ID, both people and the app, and ends one (ACCESS-609)"
+  Given a member views another member's library in Photos
+  When the cloud operator runs "starkeep user views"
+  Then the output lists the view with its id, both email addresses and the app
+  And after "starkeep user views --end <id>" the next list no longer holds the view
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-599] A cloud operator finds no way to let one member view another's library
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/cloud-library-views.test.ts › "the table of the views of a library > the installer's role sees and ends them, and opens none (ACCESS-599)"
+  # Test: apps/admin-web/__tests__/users-section.test.tsx › "the views between members > [ACCESS-599] offer no way to start one"
+  # Note: The rule covers Starkeep's own tools. The holder of the AWS account's credentials can still act as the administrator of the database, and a cloud operator can still set a new password for an account.
+  Given two members of the deployment have no view between them
+  When the cloud operator looks for a way to start one in the Cloud Users section or with "starkeep user"
+  Then neither offers one
+  And the database refuses a new view from the cloud operator's own session
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-601] A member's view pauses while one of the two people may not use the app
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > nobody while ada may not use the app, and Bob again afterwards (ACCESS-601)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > nobody while bob may not use the app, and Bob again afterwards (ACCESS-601)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "who a view admits > no viewer without common data (ACCESS-601)"
+  # Note: An account that a cloud operator disables keeps the view it gave, as it keeps its public links. The other member or a cloud operator can end the view.
+  Given a member views another member's library in Photos
+  When a cloud operator <change>
+  Then within two minutes the member can load nothing more from the other library
+  And the member sees the other library again after the cloud operator reverses the change
+
+  Examples:
+    | change                                                   |
+    | takes Photos away from the other member                  |
+    | takes Photos away from the member                        |
+    | takes common data away from the member                   |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-602] A cloud operator who deletes an account and its cloud library ends every view of that account
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/clear-user-cloud-data-script.test.ts › "ends the views that the member gave and holds, before the rows go (ACCESS-602)"
+  Given a member views another member's library in Photos
+  And a cloud operator disabled the account of <person>
+  When the cloud operator deletes the account and its cloud library
+  Then the Cloud Users section lists no view of that account
+  And a new account with the same email address has no view
+
+  Examples:
+    | person           |
+    | the member       |
+    | the other member |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-608] A cloud operator who uninstalls an app ends every view in the app
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "uninstall DDL > ends every view in the app, on a cloud that has the table of views (ACCESS-608)"
+  # Test: packages/admin-installer/__tests__/dsql-ddl.test.ts › "uninstall DDL > leaves no old view to a reinstall, also after an uninstall by a build that knew none (ACCESS-608)"
+  Given a member views another member's library in Photos
+  When the cloud operator uninstalls Photos from the cloud, keeping its data, and installs Photos again
+  Then the member sees only the member's own library
+  And a new view needs a new link
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-606] A member's viewer loses what an app update takes off the list
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an app update > closes what it takes off the list (ACCESS-606)"
+  Given a member lets another member view the member's library in Photos, captions included
+  When a cloud operator installs a Photos version whose list leaves the captions out
+  Then within two minutes the other member can load no more of the member's captions
+  And the other member still sees the photos and the albums
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-607] A member's viewer sees what an app update adds to the list
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an app update > shows an existing viewer the addition too, once a cloud operator installed it (ACCESS-607)"
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > says that existing viewers see what an update adds"
+  # Test: apps/admin-web/__tests__/app-update.test.tsx › "Start when both installs are behind > says that existing viewers of a library see what the cloud's update adds (ACCESS-607)"
+  # Note: The cloud operator's approval decides for every member who already lets somebody view the library. The member gets no message.
+  Given a member lets another member view the member's photos in Photos
+  And a Photos update lets a view show more than before, and its consent says "People who already view another person's photos in Photos will also see what this version adds."
+  When a cloud operator approves the consent and installs the update in the cloud
+  Then within two minutes the other member sees the addition too, without a new link
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-645] A cloud operator learns that an app version opens old views again
+  # Intent: unclear
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to views of a library > says so too when views remain from before a version without a list"
+  # Test: packages/operator/__tests__/integration/library-views.test.ts › "the list of the cloud's apps marks each app that somebody views a library in"
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "an app with a public site > speaks of old views in a redeploy after a version without a list only when one remains: true (ACCESS-645)"
+  # Test: apps/admin-web/__tests__/app-update.test.tsx › "Start when both installs are behind > speaks of old views after a version without a list only when one remains: true (ACCESS-645)"
+  # Test: packages/cli/__tests__/integration/cloud-commands.test.ts › "an app that offers views again after a version without them (ACCESS-645) > starkeep update says so only when a view remains: true"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/library-views-routes.test.ts › "an app update > opens an old view again after a version without a list, and no ended one (ACCESS-645)"
+  # Coverage: partial. No single test holds the consent and the reopened view.
+  Given a member let another member view the member's photos in Photos
+  And the cloud operator installed a Photos version that lets nobody view a library, so the other member lost the member's photos
+  And <change since then>
+  When the cloud operator updates Photos in the cloud to a version that lets members view each other's libraries
+  Then the consent <says or leaves out> "People who already view another person's photos in Photos will also see what this version adds."
+  And within two minutes after the approval, the other member <result>
+
+  Examples:
+    | change since then                            | says or leaves out | result                                             |
+    | nobody ended the view                        | says               | sees the member's photos again, without a new link |
+    | the member ended the view, the only one left | leaves out         | still sees only the other member's own photos      |
+```
+
 ## Sharing with another member
 
 ```gherkin
 @cloud
 Scenario: [ACCESS-114] A member shares an album with another member of the deployment
   # Intent: confirmed
-  # Note: Planned, not built. Today no path crosses the member cut, and Photos' share route answers "not implemented".
+  # Note: Planned, not built. A view (ACCESS-593) opens a whole library and no chosen set of photos, and Photos' share route answers "not implemented".
   Given another member belongs to the same deployment
   When the member shares a set of photos with the other member in cloud Photos
   Then the photos stay in the member's own library, with one stored copy

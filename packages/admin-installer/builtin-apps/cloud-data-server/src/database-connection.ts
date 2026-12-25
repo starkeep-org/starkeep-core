@@ -94,13 +94,73 @@ export function notingWrites<T>(request: () => Promise<T>): Promise<T> {
   return currentRequest.run({ sentWrite: false }, request);
 }
 
+/** Whether a statement starts as a SELECT. Such a statement can still call a function that writes. */
+function startsAsSelect(text: string): boolean {
+  return /^\s*select\b/i.test(text);
+}
+
 /**
  * Note a statement before it goes out. Everything but a SELECT counts as a
  * write, because a wrong "nothing was written" could store something twice.
  */
 export function noteStatement(text: string): void {
   const request = currentRequest.getStore();
-  if (request && !/^\s*select\b/i.test(text)) request.sentWrite = true;
+  if (request && !startsAsSelect(text)) request.sentWrite = true;
+}
+
+/**
+ * Send one statement for a view of another person's library (STA-461), which
+ * may only read. Three walls hold that, each without the others:
+ *
+ * 1. A text that does not start as a SELECT never leaves this function.
+ * 2. The database runs the statement in a read-only transaction, where it
+ *    refuses each write with 25006, also one inside a function that a SELECT
+ *    calls. Aurora DSQL refuses the same setting for a whole connection.
+ * 3. The extended protocol takes one statement per message, so no text can end
+ *    the transaction and write after it.
+ *
+ * `client` is the raw connection, and never one that connects again by itself:
+ * the SELECT would then run on the new connection, outside of the transaction.
+ */
+export async function queryReadOnly(
+  client: Pick<pg.ClientBase, "query">,
+  text: string,
+  values?: readonly unknown[],
+): Promise<{ rows: Record<string, unknown>[] }> {
+  assertViewReads(text);
+  const statement = { text, values: [...(values ?? [])], queryMode: "extended" };
+  await client.query("BEGIN READ ONLY");
+  let rows: Record<string, unknown>[];
+  try {
+    rows = (await client.query(statement)).rows as Record<string, unknown>[];
+  } catch (err) {
+    // The statement's own error matters, also when the connection is gone.
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  }
+  await client.query("COMMIT");
+  return { rows };
+}
+
+/** Refuse a statement of a view that does not start as a SELECT, before anything sends it. */
+export function assertViewReads(text: string): void {
+  if (!startsAsSelect(text)) {
+    throw new Error(`a view only reads, so it cannot send: ${text.trim().slice(0, 40)}`);
+  }
+}
+
+/**
+ * A runner that starts each work after the one before it has ended. Two reads
+ * of one view must not run at once on one connection: the end of the first
+ * transaction would leave the second read outside of any.
+ */
+export function oneAfterTheOther(): <T>(work: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (work) => {
+    const run = last.then(work);
+    last = run.catch(() => {});
+    return run;
+  };
 }
 
 /** The 503 for a request that reached no database and wrote nothing, or null for any other failure. */

@@ -1,12 +1,14 @@
 /**
  * The words an install shows before it acts: what the app may read and write,
  * whether it can create public links, and, for a cloud install, its public
- * website, its background jobs and its offline copy.
+ * website, its background jobs, its offline copy and what a view of a member's
+ * library opens.
  *
  * Admin's consent dialog and the terminal install both print these words, so
  * the person approves the same sentence either way. Free of `node:*` imports,
  * because the dialog runs in the browser.
  */
+import { viewedCategories } from "./viewed-categories";
 
 /** The parts of a manifest the consent words read. */
 export interface ConsentManifest {
@@ -19,15 +21,45 @@ export interface ConsentManifest {
     jobs?: ReadonlyArray<ConsentJob>;
     publicSite?: { bundleDir: string; sandbox?: boolean };
     offline?: { replica: boolean };
+    libraryViews?: ConsentLibraryViews;
   };
 }
 
+/** What a member may show another member in the app, as the manifest lists it. */
+export interface ConsentLibraryViews {
+  consent: { library: string; extras?: string };
+  labelKeys?: readonly string[];
+  tables?: ReadonlyArray<{
+    name: string;
+    columns: readonly string[];
+    recordColumn?: string;
+    onlyWhere?: Readonly<Record<string, string | number | boolean>>;
+  }>;
+}
+
 /**
- * Where the approved install acts. A local install shows no cloud-only line
- * (F13a). A cloud install names its web app's address when it knows it:
+ * Where the approved install acts. A local install shows no cloud-only line.
+ * A cloud install names its web app's address when it knows it:
  * `shared` adds the shared address's exposure to the offline lines.
  */
-export type ConsentTarget = { target: "local" } | { target: "cloud"; address?: ConsentAddress };
+export type ConsentTarget =
+  | { target: "local" }
+  | { target: "cloud"; address?: ConsentAddress; deployed?: DeployedApp };
+
+/**
+ * The app that a cloud install replaces, as the list of the cloud's apps holds
+ * it. Null for an app that the cloud does not have, and "unknown" when nobody
+ * could read what the cloud has.
+ */
+export type DeployedApp =
+  | {
+      /** Null for an install that recorded none. */
+      manifest: ConsentManifest | null;
+      /** Whether somebody views another person's library in the app. */
+      hasViews?: boolean;
+    }
+  | null
+  | "unknown";
 
 /** The address a cloud web app answers on. */
 export type ConsentAddress = "own" | "shared";
@@ -37,7 +69,11 @@ export type ConsentAddress = "own" | "shared";
  * the person approved on this computer asks again when the manifest asks for
  * any of them (APP-LIFE-311), because the local consent never showed them.
  */
-export type CloudOnlyPermission = "public-website" | "background-jobs" | "offline-copy";
+export type CloudOnlyPermission =
+  | "public-website"
+  | "background-jobs"
+  | "offline-copy"
+  | "library-views";
 
 /** One scheduled job, as the manifest declares it. */
 export interface ConsentJob {
@@ -183,6 +219,101 @@ export function offlineConsent(
     : [OFFLINE_COPY_CONSENT];
 }
 
+/**
+ * What the cloud install's consent says about views of a member's library
+ * (APP-LIFE-604): one sentence, then the kinds of files, each table with its
+ * columns, and the label keys. The sentence holds two texts of the app's author.
+ * The list below it comes from the manifest's own rules, so the author's words
+ * cannot hide a kind of file or a column. Empty for an app without views, and
+ * views exist only in the cloud.
+ *
+ * An update that opens more than `deployed` did opens it to everybody who has a
+ * view already, so the last line says so (ACCESS-607, ACCESS-645).
+ */
+export function libraryViewsConsent(
+  manifest: ConsentManifest,
+  deployed: DeployedApp = null,
+): string[] {
+  const views = manifest.infraRequirements?.libraryViews;
+  if (!views) return [];
+  const { library, extras } = views.consent;
+  const lines = [
+    extras === undefined
+      ? `You can let another person view your ${library}.`
+      : `People whom you let view your ${library} also see ${extras}.`,
+  ];
+  const types = (manifest.infraRequirements?.fileAccess ?? []).flatMap((g) => g.types);
+  if (types.length > 0) lines.push(`Files: ${fileKinds(viewedCategories(types))}`);
+  for (const table of views.tables ?? []) {
+    const conditions = Object.entries(table.onlyWhere ?? {}).map(([c, v]) => `${c} is ${v}`);
+    const only = conditions.length > 0 ? ` (only where ${conditions.join(" and ")})` : "";
+    lines.push(`Table ${table.name}: ${table.columns.join(", ")}${only}`);
+  }
+  const keys = views.labelKeys ?? [];
+  if (keys.length > 0) lines.push(`${keys.length === 1 ? "Label" : "Labels"}: ${keys.join(", ")}`);
+  if (deployed === "unknown" || (deployed && existingViewsOpenMore(deployed, manifest))) {
+    const app = manifest.name ?? manifest.id ?? "this app";
+    lines.push(
+      `People who already view another person's ${library} in ${app} will also see what this version adds.`,
+    );
+  }
+  return lines;
+}
+
+/** Whether a view that exists already opens anything under `next` that it does not open now. */
+function existingViewsOpenMore(
+  { manifest, hasViews }: Exclude<DeployedApp, null | "unknown">,
+  next: ConsentManifest,
+): boolean {
+  // A version without a list closes each view and keeps it, so the next version
+  // with a list opens it again (ACCESS-645).
+  return manifest?.infraRequirements?.libraryViews
+    ? viewsOpenMore(manifest, next)
+    : hasViews === true;
+}
+
+/** Whether a view opens anything under `next` that it did not open under `current`. */
+function viewsOpenMore(current: ConsentManifest, next: ConsentManifest): boolean {
+  const before = current.infraRequirements?.libraryViews;
+  const after = next.infraRequirements?.libraryViews;
+  if (!before || !after) return false;
+  const typesOf = (m: ConsentManifest) =>
+    (m.infraRequirements?.fileAccess ?? []).flatMap((g) => g.types);
+  const adds = (from: readonly string[], to: readonly string[]) =>
+    to.some((v) => !from.includes(v));
+  return (
+    adds(typesOf(current), typesOf(next)) ||
+    adds(before.labelKeys ?? [], after.labelKeys ?? []) ||
+    (after.tables ?? []).some((table) => {
+      const old = before.tables?.find((t) => t.name === table.name);
+      if (!old || adds(old.columns, table.columns)) return true;
+      // A condition that went away or changed lets other rows through.
+      return (
+        (old.recordColumn !== undefined && old.recordColumn !== table.recordColumn) ||
+        Object.entries(old.onlyWhere ?? {}).some(([c, v]) => table.onlyWhere?.[c] !== v)
+      );
+    })
+  );
+}
+
+/** The entry with every order that means nothing removed, so equal lists compare equal. */
+function comparableViews(views: ConsentLibraryViews | undefined): unknown {
+  if (!views) return null;
+  return {
+    library: views.consent.library,
+    extras: views.consent.extras ?? null,
+    labelKeys: [...(views.labelKeys ?? [])].sort(),
+    tables: (views.tables ?? [])
+      .map((t) => ({
+        name: t.name,
+        columns: [...t.columns].sort(),
+        recordColumn: t.recordColumn ?? null,
+        onlyWhere: Object.entries(t.onlyWhere ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
 /** The cloud-only permissions `manifest` asks for, in the consent's order. */
 export function cloudOnlyPermissions(manifest: ConsentManifest): CloudOnlyPermission[] {
   const ir = manifest.infraRequirements;
@@ -190,6 +321,7 @@ export function cloudOnlyPermissions(manifest: ConsentManifest): CloudOnlyPermis
     ...(ir?.publicSite ? (["public-website"] as const) : []),
     ...((ir?.jobs ?? []).length > 0 ? (["background-jobs"] as const) : []),
     ...(ir?.offline?.replica === true ? (["offline-copy"] as const) : []),
+    ...(ir?.libraryViews ? (["library-views"] as const) : []),
   ];
 }
 
@@ -198,9 +330,7 @@ function sharedContentOf(manifest: ConsentManifest): string {
   const ir = manifest.infraRequirements;
   if (ir?.fileAccessAll) return "files";
   const types = (ir?.fileAccess ?? []).flatMap((g) => g.types);
-  const names = categoryNamesOf(types).map((n) =>
-    /^[A-Z][a-z]/.test(n) ? n[0]!.toLowerCase() + n.slice(1) : n,
-  );
+  const names = lowercaseNamesOf(types);
   if (names.length === 0) return "files";
   if (names.length === 1) return names[0]!;
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -232,6 +362,17 @@ export function categoriesOf(types: readonly string[]): string {
   return categoryNamesOf(types).join(", ");
 }
 
+/** The names of {@link categoriesOf} inside a line, such as "images, videos". */
+export function fileKinds(typesOrCategories: readonly string[]): string {
+  return lowercaseNamesOf(typesOrCategories).join(", ");
+}
+
+function lowercaseNamesOf(types: readonly string[]): string[] {
+  return categoryNamesOf(types).map((n) =>
+    /^[A-Z][a-z]/.test(n) ? n[0]!.toLowerCase() + n.slice(1) : n,
+  );
+}
+
 /** Each category's name once, in the order the types list them. */
 function categoryNamesOf(types: readonly string[]): string[] {
   const prefixes = [...new Set(types.map((t) => t.split("/")[0] ?? t))];
@@ -241,8 +382,8 @@ function categoryNamesOf(types: readonly string[]): string[] {
 /**
  * Whether `next` asks for anything the consent dialog shows that `current`
  * does not — different file access, public links, a public website, a public
- * website without its sandbox, or an offline copy — so updating an installed
- * app to it needs the user's approval again.
+ * website without its sandbox, an offline copy, or another list for views — so
+ * updating an installed app to it needs the user's approval again.
  */
 export function consentDiffers(current: ConsentManifest, next: ConsentManifest): boolean {
   const grants = (m: ConsentManifest) => ({
@@ -251,6 +392,7 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
     publicSite: m.infraRequirements?.publicSite !== undefined,
     publicSiteSandbox: m.infraRequirements?.publicSite?.sandbox !== false,
     offlineCopy: m.infraRequirements?.offline?.replica === true,
+    libraryViews: comparableViews(m.infraRequirements?.libraryViews),
     fileAccess: (m.infraRequirements?.fileAccess ?? [])
       .map((f) => ({
         types: [...f.types].sort(),
@@ -265,8 +407,8 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
 /**
  * The consent words as lines of text, in the order Admin's dialog shows them:
  * the file access, public links, the public website, background jobs, the
- * offline copy, then the dependency install. The terminal installs print these
- * lines before they ask. A local install leaves out every cloud-only line.
+ * offline copy, views of a library, then the dependency install. The terminal
+ * installs print these lines before they ask. A local install leaves out every cloud-only line.
  */
 export function consentLines(
   manifest: ConsentManifest & { infraRequirements?: { fileAccess?: ReadonlyArray<ConsentGrant> } },
@@ -290,6 +432,8 @@ export function consentLines(
     if (jobLines.length > 0) lines.push("", "Background jobs:", ...jobLines.map((l) => `  - ${l}`));
     const offline = offlineConsent(manifest, where.address);
     if (offline.length > 0) lines.push("", "Offline copy:", ...offline.map((l) => `  - ${l}`));
+    const views = libraryViewsConsent(manifest, where.deployed);
+    if (views.length > 0) lines.push("", "Library views:", ...views.map((l) => `  - ${l}`));
   }
   const dependencies = dependencyConsent(install);
   if (dependencies) lines.push("", dependencies);

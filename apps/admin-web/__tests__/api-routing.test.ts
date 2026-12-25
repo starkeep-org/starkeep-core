@@ -56,6 +56,7 @@ vi.mock("../src/routes/auth", () => spy("auth", ["SESSION", "SIGN_OUT", "START",
 vi.mock("../src/routes/this-machine", () =>
   spy("this-machine", ["GET", "POST_SIGN_OUT", "POST_CLOUD"]),
 );
+vi.mock("../src/routes/library-views", () => spy("library-views", ["LIST", "END"]));
 vi.mock("../src/routes/users", () =>
   spy("users", [
     "LIST",
@@ -130,6 +131,8 @@ const ROUTES: Array<[string, string, string, string]> = [
   ["POST", "/api/users/enabled", "users", "SET_ENABLED"],
   ["POST", "/api/users/password", "users", "RESET_PASSWORD"],
   ["POST", "/api/users/sign-out", "users", "SIGN_OUT_EVERYWHERE"],
+  ["POST", "/api/users/views/list", "library-views", "LIST"],
+  ["POST", "/api/users/views/end", "library-views", "END"],
   ["GET", "/api/admin-session", "auth", "SESSION"],
   ["POST", "/api/admin-session/sign-out", "auth", "SIGN_OUT"],
   ["POST", "/api/this-machine/sign-out", "this-machine", "POST_SIGN_OUT"],

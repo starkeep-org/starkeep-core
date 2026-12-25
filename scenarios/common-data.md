@@ -3308,7 +3308,7 @@ Scenario: [SHARED-184] An app finds two records for one file added under two nam
   And after one record is deleted, the other still loads its bytes
 ```
 
-- A member's records are invisible to every other member of the deployment: see ACCESS-102 in [users-and-access.md](users-and-access.md) (formerly SHARED-185).
+- A member's records are invisible to every other member of the deployment, unless the member opened a view to that member: see ACCESS-102 and ACCESS-593 in [users-and-access.md](users-and-access.md) (formerly SHARED-185).
 
 ```gherkin
 @local @cloud

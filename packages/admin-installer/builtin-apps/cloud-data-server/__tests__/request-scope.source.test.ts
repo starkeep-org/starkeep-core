@@ -37,7 +37,7 @@ function matchesIn(
 /** A cast, or a type guard, to a type that only the decision makes or that fits in its place. */
 const isCast = (node: ts.Node, source: ts.SourceFile): boolean =>
   (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) || ts.isTypePredicateNode(node)) &&
-  /\b(?:LibraryId|RequestScope|BrokerSubject|Admission|Decision|any|never)\b/.test(
+  /\b(?:LibraryId|RequestScope|OwnScope|ViewScope|BrokerSubject|Admission|Decision|any|never)\b/.test(
     node.type?.getText(source) ?? "",
   );
 
@@ -101,11 +101,17 @@ describe("the source around the admission", () => {
     expect(matchesIn("made.ts", made, isUnasked)).toHaveLength(4);
   });
 
-  it("asks for an account's apps in the decision only", () => {
+  it("asks for an account's apps and for a view in the decision only", () => {
     const asks = filesWith(
       (node, source) =>
         ts.isCallExpression(node) && node.expression.getText(source) === "mayUseApp",
     );
-    expect(asks).toEqual(["request-scope.ts"]);
+    // The person's apps, and those of the owner of a view.
+    expect(asks).toEqual(["request-scope.ts", "request-scope.ts"]);
+    const finds = filesWith(
+      (node, source) =>
+        ts.isCallExpression(node) && node.expression.getText(source) === "findLibraryView",
+    );
+    expect(finds).toEqual(["request-scope.ts"]);
   });
 });

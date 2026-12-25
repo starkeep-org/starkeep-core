@@ -53,6 +53,21 @@ export {
   putSecret,
   readSecret,
 } from "./vault";
+export {
+  type Person,
+  type SharedDataCaller,
+  type SharedDataRefusal,
+  type SharedDataResult,
+  type SharedEntry,
+  type SharedEntryPage,
+  type SharedEntryQuery,
+  addSharedEntry,
+  changeSharedEntry,
+  deleteSharedEntry,
+  listPeople,
+  listSharedEntries,
+  putSharedEntry,
+} from "./shared-data";
 export { type BrowserKeyResult, registerBrowserKey } from "./browser-keys";
 export {
   createDataProxyHandler,

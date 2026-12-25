@@ -78,6 +78,8 @@ psql "host=$HOST user=admin dbname=postgres sslmode=require"
 
 The new cluster holds the database as it was when the backup was taken. Copy out the rows you need. The cloud's own database does not change.
 
+Never copy a row of `platform.library_views` back. Each row lets one member view another member's library, and the owner may have ended the view after the backup.
+
 ## 4. Delete the new cluster
 
 Delete the new cluster when you finish, so it costs nothing more. Turn its deletion protection off first, because AWS refuses to delete a protected cluster:
