@@ -243,10 +243,10 @@ export function createAppSpecificFactory(
      * applier, which fails on it as it always has — narrowing that is a
      * separate decision with its own migration. The one exception is the
      * platform's {@link FIELD_HLCS_COLUMN}: the table has it, so the applier
-     * would store the app's value.
+     * would store the app's value. SQLite takes the name in any case.
      */
     function validateRow(table: string, row: Record<string, unknown>): Record<string, unknown> {
-      if (FIELD_HLCS_COLUMN in row) {
+      if (Object.keys(row).some((name) => name.toLowerCase() === FIELD_HLCS_COLUMN)) {
         throw new Error(`"${FIELD_HLCS_COLUMN}" is not a column of "${table}"`);
       }
       const info = ns!.tables.find((t) => t.name === table);
