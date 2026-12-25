@@ -99,7 +99,7 @@ cloudrows-record-merge        pass                        quick
 cloudrows-record-refused      pass                        quick
 cloudrows-record-slot         pass                        quick
 cloudrows-slot-settles        pass                        quick
-cloudrows-refused-settles     pass                        quick
+cloudrows-refused-settles     pass                        slow
 cloudrows-finding-change      EqualAtRest                 quick
 cloudrows-change-whole        pass                        quick
 cloudrows-change-refused      pass                        quick
