@@ -19,6 +19,7 @@ import {
 import { MockDatabaseAdapter, MockObjectStorageAdapter } from "@starkeep/storage-adapter";
 import {
   createUploader,
+  DISCOVERY_PAGE_ROWS,
   type UploadAnswer,
   type UploadBatchReport,
   type UploadItem,
@@ -407,6 +408,22 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     await w.uploader.drain();
     expect(w.cloud.started).toEqual([lost.key]);
     expect(w.store.rescans()).toEqual({});
+  });
+
+  it("reads files again from a repair floor over several pages", async () => {
+    const w = await setup(makeStore);
+    const floor = await w.seed(100_000);
+    for (let i = 0; i < DISCOVERY_PAGE_ROWS; i += 1) await w.seed(100_000);
+    const lost = await w.seed(100_000);
+    await w.uploader.drain();
+    w.cloud.holds.delete(lost.key);
+    w.cloud.started.length = 0;
+
+    // The cloud's watermark is above the lost file from the first page on.
+    w.setCloudBytes({ [AUTHOR]: lost.hlc });
+    w.readAgain({ [AUTHOR]: floor.hlc }, { [AUTHOR]: lost.hlc });
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
   });
 
   it("keeps a repair floor that arrives while discovery reads a page", async () => {
