@@ -1051,10 +1051,9 @@ describe("repair floor retirement", () => {
     expect(result.shipped).toBeLessThanOrEqual(8);
   });
 
-  it("holds a floor while the peer's bytes watermark is below it", async () => {
-    // The files half of a repair waits only on the watermark the round saves.
-    // A floor above a file the cloud still lacks stays, so the watermark the
-    // uploader reads stays lowered until that file lands.
+  it("retires a floor while a file below it is still owed, and the file still arrives", async () => {
+    // A floor only lowers the watermark that the uploader reads. The peer's
+    // bytes watermark is below this floor, so it keeps the file owed alone.
     const { local, cloud } = await twoSides();
     const ids: StarkeepId[] = [];
     for (let i = 0; i < 3; i += 1) ids.push(await seedAuthored(local, "aaa", 10 + i));
@@ -1063,14 +1062,15 @@ describe("repair floor retirement", () => {
     // Rows only: no file has reached the cloud, so its bytes watermark for
     // `aaa` is below every row.
     await engine.sync();
-    const floor = { wallTime: 11, counter: 0, nodeId: "aaa" };
-    await syncState.setRepairFloors({ aaa: floor });
+    await syncState.setRepairFloors({ aaa: { wallTime: 11, counter: 0, nodeId: "aaa" } });
 
     await engine.sync();
-    expect(await syncState.getRepairFloors()).toEqual({ aaa: floor });
+    expect(await syncState.getRepairFloors()).toEqual({});
 
     await syncAndUpload(local, engine);
-    expect(await syncState.getRepairFloors()).toEqual({});
+    for (const id of ids) {
+      expect(await cloud.storage.has((await local.db.get(id))!.objectStorageKey)).toBe(true);
+    }
   });
 });
 
