@@ -1556,9 +1556,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // so leaving it where it is makes every round select the same rows from
       // the same starting point, cut them at the same budget, and ship the
       // same prefix forever. `outboundHasMore` never goes false, the retirement
-      // below never fires, and the repair never gets past its first roundful —
-      // the exact failure the inbound floor's comment describes and solves by
-      // being a cursor. This is that same fix on the outbound side.
+      // below never fires, and the repair never gets past its first roundful.
+      // The inbound floor below is a cursor for the same reason.
       //
       // `shippedHighWater` is the right mark rather than what the scan
       // selected: it is computed from what left the building, so a shipment
@@ -2132,7 +2131,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         }
       }
 
-      // Rows no longer wait for their files, so matching rows say nothing
+      // Rows do not wait for their files, so matching rows say nothing
       // about bytes. The peer's bytes watermark from this same exchange says
       // which of our files it holds; a peer that has never reported one holds
       // none we know of.

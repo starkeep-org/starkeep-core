@@ -1185,9 +1185,10 @@ export interface SyncOptions {
    */
   readonly downloadFiles?: boolean;
   /**
-   * Checked after each round. Set it to stop early — mid-loop abandonment costs
-   * nothing, so a caller can cancel on app background or user navigation
-   * without leaving anything half-done.
+   * Checked after each round, and before a round that failed with a repair in it
+   * runs again. Set it to stop early — mid-loop abandonment costs nothing, so a
+   * caller can cancel on app background or user navigation without leaving
+   * anything half-done.
    */
   readonly signal?: { readonly aborted: boolean };
   /** Called after each round, for progress reporting. */
