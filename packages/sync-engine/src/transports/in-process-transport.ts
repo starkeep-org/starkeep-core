@@ -551,11 +551,15 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         labels: readonly RecordLabel[],
       ): Promise<void> => {
         if (labels.length > 0) clock.receive(at);
+        // The rows of every try. One of an earlier try may be stored although a
+        // later part of the change was not.
+        const written = new Map<StarkeepId, DataRecord>();
         for (let attempt = 1; ; attempt += 1) {
           const settled: Awaited<ReturnType<typeof settleRecord>>[] = [];
           for (const record of records) settled.push(await settleRecord(record));
           const operations = settled.flatMap((s) => s.operations);
           if (operations.length + labels.length === 0) return;
+          for (const s of settled) if (s.wrote) written.set(s.held.id, s.held);
           let overtaken: unknown;
           try {
             const result = await storeChange(databaseAdapter, {
@@ -566,7 +570,12 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             });
             appliedLabels.push(...result.labels);
             if (result.stored) {
-              appliedRecords.push(...settled.filter((s) => s.wrote).map((s) => s.held));
+              for (const { held } of settled) {
+                const own = written.get(held.id);
+                if (own && compareHLC(own.updatedAt, held.updatedAt) === 0) {
+                  appliedRecords.push(held);
+                }
+              }
               if (result.refusal !== undefined) {
                 console.warn(
                   `[sync] exchange stored a change of ${at.nodeId} without the values that the database refuses: ${(result.refusal as Error).message}`,
