@@ -641,7 +641,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     if (entry.tickTimer) clearTimeout(entry.tickTimer);
     entry.tickTimer = null;
     // A channel whose notice subscription holds waits for a notice or the
-    // next renewal's catch-up instead of its idle timer (R11). A failed drain
+    // next renewal's catch-up instead of its idle timer. A failed drain
     // still backs off on the timer (SYNC-027), and a closed version gate keeps
     // the timer, so the gate's health check reopens sync within about a
     // minute of the cloud's update (SYNC-076).

@@ -18,13 +18,12 @@ import { buildSide } from "./sync-test-harness/side.js";
  * Replays of the counterexamples TLC found in `specs/exchange-round`.
  *
  * The responder applies a shipment one statement at a time, and each write
- * raises its author's coverage. It used to apply every record, then every
- * label, so between the last record and the first label the cloud reported
- * coverage over a label it did not hold yet, whenever that label's HLC sat
- * below one of the records. A label written before the next photo was
- * imported was enough (finding 1). A batch of labels sharing one HLC opens the
- * same window inside itself: the first row lifts coverage to the whole
- * timestamp (finding 2).
+ * raises its author's coverage. A responder that applies every record, then
+ * every label, reports coverage between the last record and the first label
+ * over a label it does not hold yet, whenever that label's HLC sits below one
+ * of the records. A label written before the next photo is imported is enough
+ * (finding 1). A batch of labels sharing one HLC opens the same window inside
+ * itself: the first row lifts coverage to the whole timestamp (finding 2).
  *
  * Two ways such a window becomes permanent:
  *
@@ -34,17 +33,16 @@ import { buildSide } from "./sync-test-harness/side.js";
  *   2. Another device reads inside it. It advances its watermark past the
  *      missing rows, and is never offered them again.
  *
- * Each finding has a test for each route. The responder now applies in merged
+ * Each finding has a test for each route. The responder applies in merged
  * per-author HLC order (fix B in `specs/exchange-round/FIXES.md`), so the two
- * tests for finding 1 are ordinary ones. The two for finding 2 are still
- * `it.fails`: they assert the correct outcome and currently fail. Fix C keeps
- * an HLC whole and makes them pass, and vitest then flags them for the
- * `.fails` to be removed.
+ * tests for finding 1 are ordinary ones. The two for finding 2 are `it.fails`:
+ * they assert the correct outcome and fail. Fix C keeps an HLC whole and makes
+ * them pass, and vitest then flags them for the `.fails` to be removed.
  *
  * Finding 3, the lost update, is fixed by `putSnapshot` and a guarded
  * `putLabel` (fix A), so its test is an ordinary one.
  *
- * Finding 4 is on the requester, and no path in the code reached it; its
+ * Finding 4 is on the requester, and no path in the code reaches it; its
  * replay builds the shape by hand, and fix E makes it pass.
  *
  * Finding 6 has its own block at the end of the file.

@@ -298,8 +298,7 @@ describe("a row that another container stores between two scans reaches the devi
   });
 });
 
-// The lists are the same as before the bound: the marks of one read serve both
-// the bound and the coverage report.
+// One read of each table's marks serves both the bound and the coverage report.
 describe("an idle exchange", () => {
   it.each([
     ["app", IDLE_APP],

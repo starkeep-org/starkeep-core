@@ -74,7 +74,7 @@ mk finding-device-batch  "$LOSS" DeviceApply=\"rows\" NumNodes=2 NumRec=0 NumLab
 mk fixed-device-batch    "$SAFE" DeviceApply=\"rows\" NumNodes=2 NumRec=0 NumLab=2 MaxTime=1 MaxWrites=1 BatchMax=2 MaxDeviceFails=1 "DeviceFails={\"rec\",\"lab\"}"
 mk fixed-device-wide     "$SAFE" DeviceApply=\"rows\" NumNodes=2 "Writers={1,2}" NumLab=2 MaxTime=2 MaxWrites=2 BatchMax=2 Limit=2 MaxDeviceFails=1 MaxCrashes=1 "DeviceFails={\"rec\",\"lab\"}"
 # --- Finding 6: a side reads its tables one after the other, and a writer stores
-#     a row in each of them meanwhile. "tables" is the order before the bound.
+#     a row in each of them meanwhile. "tables" is the order without the bound.
 mk finding-scan-cloud    "$LOSS" ApplyUnit=\"statement\" NumNodes=2 CloudScan=\"tables\"
 mk finding-scan-device   "$LOSS" ApplyUnit=\"statement\" DeviceScan=\"tables\"
 # --- The bound on one side at a time, then on both with crashes, two writers,

@@ -1397,8 +1397,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // `coverageComplete: false` says the responder could not read some scope
       // of its own coverage, so the map is a lower bound rather than the
       // truth. Replacing with a lower bound would re-ship the requester's
-      // whole library every tick: an omitted author became a floor of
-      // `undefined` and the next scan started from the beginning of that
+      // whole library every tick: an omitted author becomes a floor of
+      // `undefined` and the next scan starts from the beginning of that
       // author's history. Taking `max(prior, reported)` instead can only fail
       // in the harmless direction — an omitted table understates the union, it
       // cannot invent coverage the peer does not have, and if the peer really
@@ -1515,7 +1515,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       landed: download.transferred,
       landedBytes: download.transferredBytes,
       bytesHasMore: download.hasMore,
-      // All three streams, including labels. Counting two of the three made
+      // All three streams, including labels. Counting two of the three makes
       // `shipped` unusable as a progress signal on a label-heavy round — the
       // caller sees a frozen counter while the round is doing real work — and
       // unusable as a stall detector, which is what `sync()` needs it for.
@@ -1696,10 +1696,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       };
 
       // Checked here as well as at the top of the loop, because the loop is not
-      // the first thing that runs: an already-aborted signal used to buy one
-      // full exchange — the pull-only round below — before anything looked at
-      // it. On a handset that is a real request over a real radio, issued for a
-      // caller that had already gone away.
+      // the first thing that runs: the pull-only round below would otherwise run
+      // for an already-aborted signal. On a handset that is a real request over a
+      // real radio, issued for a caller that has already gone away.
       if (options?.signal?.aborted) return totals;
 
       // Each sync asks the peer afresh which files it lacks. The memory only
@@ -1786,8 +1785,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         // swallowed into a `false` return (deliberately: it must hold only the
         // bytes watermark while its row applies, so it is not an error at this
         // layer and "break on error" never fires), leaving a round that retries
-        // it, lands nothing, and reports it still owed — identically, forever. Before the loop existed the poll interval bounded that to
-        // one retry per tick; the loop removed the bound without replacing it.
+        // it, lands nothing, and reports it still owed — identically, forever.
         //
         // So terminate on an *observation* instead: a round that applied
         // nothing, shipped nothing and declined nothing has left the world
