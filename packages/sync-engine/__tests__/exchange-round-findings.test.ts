@@ -687,6 +687,73 @@ describe("exchange round: a write between two table scans", () => {
     );
   });
 
+  // The later table's last row is the newest one of its writer, so the row
+  // also arrives only when the device read the marks of that table.
+  it.each([
+    ["two of an app's tables", "photos"],
+    ["an app's table and its file index", FILE_RECORDS_TABLE],
+  ])("an app's row stored on the device between its reads of %s arrives", async (_name, later) => {
+    const { device, cloud } = await driveSides();
+    const tables = ["albums", "photos", FILE_RECORDS_TABLE].map((name) => ({
+      name,
+      pkColumns: ["id"],
+    }));
+    const onDevice = makeMockAppSource("photos", tables);
+    const inCloud = makeMockAppSource("photos", tables);
+    const insert = async (table: string, id: string) => {
+      const timestamp = device.clock.now();
+      const row = { id, updated_at: serializeHLC(timestamp), deleted_at: null };
+      await onDevice.applier.apply({
+        appId: "photos",
+        table,
+        op: "insert",
+        where: { id },
+        row,
+        timestamp,
+      });
+    };
+    await insert("albums", "first");
+    await insert(later, "first");
+    let albumsRead = false;
+    const reads = writeBefore(
+      onDevice.applier,
+      "scanSince",
+      async () => {
+        await insert("albums", "late");
+        await insert(later, "late");
+      },
+      (_appId, table) => {
+        if (table === "albums") albumsRead = true;
+        return albumsRead && table === later;
+      },
+    );
+
+    const engine = createSyncEngine({
+      localDatabaseAdapter: device.db,
+      localObjectStorage: device.storage,
+      remoteObjectStorage: cloud.storage,
+      transport: createInProcessSyncTransport({
+        databaseAdapter: cloud.db,
+        clock: cloud.clock,
+        objectStorage: cloud.storage,
+        appSyncableSource: { namespaces: inCloud.namespaces, applier: inCloud.applier },
+        syncCommonRecords: false,
+      }),
+      clock: device.clock,
+      syncState: createMemorySyncStateStore(),
+      appSyncableSource: { namespaces: onDevice.namespaces, applier: reads },
+      syncCommonRecords: false,
+    });
+    await engine.sync();
+    await engine.sync();
+
+    expect([...inCloud.rows.keys()].sort()).toEqual(
+      ["albums::first", "albums::late", `${later}::first`, `${later}::late`]
+        .map((key) => `photos::${key}`)
+        .sort(),
+    );
+  });
+
   // Each round holds back the newest row, and that must not ask for another
   // round: a writer that never pauses would keep the sync running.
   it.each(["cloud", "device"] as const)(
