@@ -242,9 +242,9 @@ describe("metadata riding the record it belongs to", () => {
     // A local delete cascades to the metadata row (`applyRecordDelete`). A synced
     // delete has to cascade the same way, or the dimensions of a deleted record
     // outlive it on every peer but the one it was deleted on. A tombstone rather
-    // than a drop since the cascade became uniformly soft: metadata is a
-    // passenger with no clock of its own, so a cascade that destroyed the row left
-    // no node holding a copy to re-spread and made restore permanently incomplete.
+    // than a drop: metadata is a passenger with no clock of its own, so a cascade
+    // that destroyed the row would leave no node holding a copy to re-spread, and
+    // a restore would stay incomplete for good.
     const hlc = p.localClock.now();
     await p.local.delete(record.id, hlc);
     await p.local.tombstoneMetadata("image", record.id, hlc);

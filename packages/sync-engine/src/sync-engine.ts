@@ -813,11 +813,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // syncCommonRecords=false and leave this empty — they carry only
     // app-specific rows.
     if (push && syncCommonRecords) {
-      // Caught for the same reason the app-table scan below is, and the
-      // absence of this was the other half of R5: an unreadable common-record
-      // stream threw straight out of `exchange()` and out of `sync()`, so the
-      // Drive channel had no fail-safe path at all while every per-app channel
-      // did. A stream that would not read might hold rows older than anything
+      // Caught for the same reason the app-table scan below is: an unreadable
+      // common-record stream must not throw out of `exchange()` and `sync()`.
+      // A stream that would not read might hold rows older than anything
       // else this round would ship, for any author — so the round ships
       // nothing and asks to be retried, rather than shipping a prefix with a
       // hole underneath it.
@@ -1037,13 +1035,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
     // Rows first, every one of them, then files in their own pass.
     //
-    // A row used to wait for its file, and for every earlier file from its
-    // author: a round carrying a 40 MB video kept every row behind it out of
-    // the database for the length of the download. A grid needs only the row
-    // to paint a placeholder, so rows apply and are announced at once. The
-    // rows watermark advances past every row that applied, stopping at the
-    // first that did not, and files are owed against the separate bytes
-    // watermark until they land. `brokenAt` holds that first failed row.
+    // A row never waits for a file: a round carrying a 40 MB video would keep
+    // every row behind it out of the database for the length of the download.
+    // A grid needs only the row to paint a placeholder, so rows apply and are
+    // announced at once. The rows watermark advances past every row that
+    // applied, stopping at the first that did not, and files are owed against
+    // the separate bytes watermark until they land. `brokenAt` holds that
+    // first failed row.
     const brokenAt = new Map<string, number>();
     const markBroken = (nodeId: string, index: number): void => {
       const prior = brokenAt.get(nodeId);
@@ -1081,10 +1079,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // until someone reads a log: one row stops all sync for the app, in
           // both directions, permanently.
           //
-          // No cause is enumerated deliberately. The known one — two nodes
-          // minting different ids for one file — is gone, and the point of
-          // this guard is that the next unknown one costs a record instead of
-          // an app. Holding the watermark is what makes the loss temporary:
+          // No cause is enumerated deliberately. The point of this guard is
+          // that an unknown one costs a record instead of an app. Holding the
+          // watermark is what makes the loss temporary:
           // the peer keeps offering the row, so a fix landing later applies
           // it without anyone re-driving anything.
           try {
@@ -1134,8 +1131,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             // A tombstone cascades instead: `applyRecordDelete` tombstones the
             // metadata row, and a synced delete has to do the same or the
             // record's dimensions outlive it on every peer but the one it was
-            // deleted on. Tombstoned rather than dropped since the delete became
-            // uniformly soft, which is what lets a restore bring the row back.
+            // deleted on. Tombstoned rather than dropped, which is what lets a
+            // restore bring the row back.
             if (held.deletedAt) {
               await deleteRecordMetadata(localDatabaseAdapter, held, held.deletedAt);
             } else if (current?.deletedAt) {

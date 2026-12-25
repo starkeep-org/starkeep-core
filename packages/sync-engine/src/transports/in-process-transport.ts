@@ -175,11 +175,12 @@ export interface ByteWalkReport {
  * Used for tests and for running a "cloud" side in the same Node process.
  *
  * Exchange semantics:
- *   - Apply incoming records via `put(snapshot)` with HLC LWW.
+ *   - Settle each incoming record against this side's copy with `mergeRecord`.
  *   - Scan local records the caller hasn't seen (per-nodeId watermark filter).
  *   - Return `responderWatermarks`: this side's coverage per nodeId.
  *
- * Conflict resolution is pure HLC LWW — no rejected[], no OCC.
+ * Labels and app rows resolve by plain HLC last-writer-wins. The response names
+ * no rejected rows.
  */
 export function createInProcessSyncTransport(options: InProcessTransportOptions): SyncTransport {
   const {

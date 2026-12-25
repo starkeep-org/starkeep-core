@@ -1,9 +1,9 @@
 /**
  * The reaper: what finally reclaims the bytes of a deleted item.
  *
- * Nothing did, before this. A delete tombstoned the record and left the file
- * where it was, on every node and in the cloud, for ever — so storage only grew,
- * and "I deleted that" meant "I stopped seeing it".
+ * A delete only tombstones the record and leaves the file where it is, on every
+ * node and in the cloud. Without the reaper, storage would only grow, and "I
+ * deleted that" would mean "I stopped seeing it".
  *
  * ## Bytes, and never a synced row
  *

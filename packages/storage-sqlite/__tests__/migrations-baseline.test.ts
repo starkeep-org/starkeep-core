@@ -1,6 +1,6 @@
 /**
  * Migration `0001_baseline` of a SQLite store, and the adoption of a store
- * from before the ledger (STA-295, plan D4, further tests F3 and F4).
+ * from before the ledger (STA-295).
  */
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
