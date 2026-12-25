@@ -368,7 +368,6 @@ async function randomRepair(seed: number): Promise<string[]> {
     }
     return lacking;
   };
-  const filesSettled = (await filesLacking()).length === 0;
 
   const held: Map<string, unknown> =
     channel === "app"
@@ -414,9 +413,7 @@ async function randomRepair(seed: number): Promise<string[]> {
     await uploadAfterRound(engine, uploaderClockFor(w.local));
     await engine.sync({ maxRounds: ROUND_LIMIT });
   }
-  // With an older file still uploading at the check, the cloud's bytes watermark
-  // can pass a lost row before the row returns. This test leaves that case out.
-  if (filesSettled && (await filesLacking()).length > 0) problems.push("a file is missing");
+  if ((await filesLacking()).length > 0) problems.push("a file is missing");
   return problems;
 }
 
@@ -638,5 +635,111 @@ describe("the files of a repair towards the cloud", () => {
     w.wire.sent.length = 0;
     await engine.sync();
     expect(w.wire.sent).toEqual([]);
+  });
+
+  /**
+   * An older photo still uploads at the check, so the cloud's bytes watermark is
+   * below the lost photo. It passes the lost photo's place once the older file
+   * is in, unless the lost row is back by then.
+   */
+  async function olderStillUploading() {
+    const w = await world("drive");
+    const ids: StarkeepId[] = [];
+    for (let i = 0; i < 25; i += 1) ids.push(await w.record(undefined, true));
+    const older = (await w.local.db.get(ids[0]!))!.objectStorageKey;
+    w.failures.installRule({ matches: (key) => key === older, recov: "persistent", label: "old" });
+    const engine = w.start();
+    await settle(w, engine);
+    const lost: string[] = [];
+    for (const i of [3, 14]) {
+      const record = (await w.local.db.get(ids[i]!))!;
+      loseRecord(w.cloud, record.id);
+      await w.cloud.storage.delete(record.objectStorageKey);
+      lost.push(record.objectStorageKey);
+    }
+    expect((await w.syncState.getPeerByteWatermarks())!["L"]).toBeUndefined();
+    const olderLands = async (): Promise<void> => {
+      w.failures.clearRules();
+      await w.cloud.storage.put(older, new Uint8Array(8));
+    };
+    /** Rounds and uploads until nothing moves; every file must be in the cloud. */
+    const finish = async (last: ReturnType<World["start"]>): Promise<void> => {
+      for (let i = 0; i < 3; i += 1) {
+        await last.sync({ maxRounds: ROUND_LIMIT });
+        await uploadAfterRound(last, uploaderClockFor(w.local));
+      }
+      expect(await w.missingInCloud()).toEqual([]);
+      expect(await stored(w, [older, ...lost])).toEqual([older, ...lost]);
+      expect(await w.floors()).toEqual([]);
+    };
+    return { w, engine, lost, olderLands, finish };
+  }
+
+  it("arrive when an older upload finishes before the repair", async () => {
+    const { engine, olderLands, finish } = await olderStillUploading();
+    await engine.verify();
+    await olderLands();
+    await finish(engine);
+  });
+
+  it("arrive when an older upload finishes during the repair", async () => {
+    const { engine, olderLands, finish } = await olderStillUploading();
+    await engine.verify();
+    let round = 0;
+    await engine.sync({
+      maxRounds: ROUND_LIMIT,
+      onRound: () => {
+        round += 1;
+        if (round === 2) void olderLands();
+      },
+    });
+    await finish(engine);
+  });
+
+  it("arrive when an older upload finishes after the repair", async () => {
+    const { engine, olderLands, finish } = await olderStillUploading();
+    await engine.verify();
+    await engine.sync({ maxRounds: ROUND_LIMIT });
+    await olderLands();
+    await finish(engine);
+  });
+
+  it("arrive when the device stops right after the check, or holds an older version's repair", async () => {
+    const { w, engine, olderLands, finish } = await olderStillUploading();
+    await engine.verify();
+    await olderLands();
+    await finish(w.start());
+  });
+
+  it("arrive when a second check runs during the repair", async () => {
+    const { w, engine, olderLands, finish } = await olderStillUploading();
+    await engine.verify();
+    await olderLands();
+    const signal = { aborted: false };
+    await engine.sync({
+      maxRounds: ROUND_LIMIT,
+      signal,
+      onRound: (_result, round) => {
+        if (round === 2) signal.aborted = true;
+      },
+    });
+    const before = await w.syncState.getRepairFloors();
+    expect((await engine.verify()).divergentBuckets, "the repair is still on its way").toBe(0);
+    expect(await w.syncState.getRepairFloors()).toEqual(before);
+    await finish(engine);
+  });
+
+  it("go once, and no file that the cloud holds goes again", async () => {
+    const { w, engine, lost, olderLands, finish } = await olderStillUploading();
+    await engine.verify();
+    await olderLands();
+    const puts: string[] = [];
+    const put = w.cloud.storage.putStream.bind(w.cloud.storage);
+    w.cloud.storage.putStream = async (key, ...rest) => {
+      puts.push(key);
+      return put(key, ...rest);
+    };
+    await finish(engine);
+    expect(puts.sort()).toEqual([...lost].sort());
   });
 });
