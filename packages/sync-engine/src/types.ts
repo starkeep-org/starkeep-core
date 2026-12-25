@@ -1339,6 +1339,14 @@ export interface SyncEngineOptions {
    * and one-off engines.
    */
   readonly uploadQueue?: UploadQueueStore;
+  /**
+   * The one author whose rows a repair may send back to the peer, by node ID.
+   * A phone and a browser name themselves: the cloud refuses a push whole when
+   * it holds a row that the app may not write, and other devices wrote such
+   * rows. The device that wrote a row, or a computer, sends that row. A
+   * computer leaves this out and sends every row that the peer lacks.
+   */
+  readonly repairAuthor?: string;
   /** The uploader's timers, injectable so tests can drive time. */
   readonly uploaderTimers?: import("./uploader.js").UploaderTimers;
 }

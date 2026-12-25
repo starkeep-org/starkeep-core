@@ -2064,13 +2064,17 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const inboundDrained = !response.hasMore;
 
       if (syncState) {
-        if (missing.length > 0 && outboundDrained) {
+        const repairable =
+          options.repairAuthor === undefined
+            ? missing
+            : missing.filter((bucket) => bucket.nodeId === options.repairAuthor);
+        if (repairable.length > 0 && outboundDrained) {
           // Arm the repair rather than performing it. The floors lower the bound
           // the ordinary outbound scan already takes, so the next `sync()` does
           // the re-shipping through the path that is already tested — LWW makes
           // everything the peer still holds a no-op.
           await syncState.setRepairFloors(
-            armRepairFloors(await loadRepairFloors(), repairFloorsFor(missing)),
+            armRepairFloors(await loadRepairFloors(), repairFloorsFor(repairable)),
           );
         }
         if (missingHere.length > 0 && inboundDrained) {

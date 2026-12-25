@@ -427,3 +427,47 @@ describe("a repair that the cloud refuses", () => {
     expect(await w.floors()).toEqual([]);
   });
 });
+
+describe("a device that repairs only its own rows", () => {
+  it("sends no other device's row or label back, and its own rows return", async () => {
+    const w = await world("drive", SPACED);
+    const other: StarkeepId[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      other.push(await w.record({ wallTime: 1000 + i, counter: 0, nodeId: "other-device" }));
+    }
+    const mine: StarkeepId[] = [];
+    for (let i = 0; i < 20; i += 1) mine.push(await w.record());
+    await w.local.db.upsertLabels([
+      {
+        recordId: other[1]!,
+        appId: "another-app",
+        key: "faces",
+        value: "x",
+        recordType: "image/jpeg",
+        hlc: { wallTime: 5000, counter: 0, nodeId: "other-device" },
+      },
+    ]);
+    await settle(w);
+    loseRecord(w.cloud, other[3]!);
+    loseRecord(w.cloud, mine[3]!);
+    const engine = w.start(10, { repairAuthor: "L" });
+    expect((await engine.verify()).divergentBuckets).toBe(2);
+    expect((await engine.sync()).complete).toBe(true);
+    expect(await w.missingInCloud()).toEqual([other[3]]);
+    expect(w.wire.sent.filter((sent) => !sent.endsWith("L"))).toEqual([]);
+    expect(await w.floors()).toEqual([]);
+  });
+
+  it("repairs its own app's rows in the same way", async () => {
+    const { w, missing, lose } = await appRows(30, 10);
+    lose("to the cloud", [4]);
+    const stranger = w.start(10, { repairAuthor: "someone-else" });
+    await stranger.verify();
+    await stranger.sync();
+    expect(missing("to the cloud")).toHaveLength(1);
+    const engine = w.start(10, { repairAuthor: "L" });
+    await engine.verify();
+    await engine.sync();
+    expect(missing("to the cloud")).toEqual([]);
+  });
+});
