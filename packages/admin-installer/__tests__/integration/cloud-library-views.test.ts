@@ -123,6 +123,17 @@ describe("the table of the views of a library", () => {
     expect(await run()).toMatchObject({ outcome: "current", ran: [] });
   });
 
+  it("comes to a cloud that already has a later upgrade, with a build that knows it or not", async () => {
+    const ninth: Migration = { ...SIXTH, id: "0009_early" };
+    for (const known of [UP_TO_HERE, [...UP_TO_HERE, ninth]]) {
+      await dropAllUserSchemas(pg);
+      await run({ migrations: [...BEFORE, ninth] });
+      expect((await run({ migrations: known })).ran).toEqual([ID]);
+      expect(await rights()).toEqual(RIGHTS);
+      expect(await run({ migrations: known })).toMatchObject({ outcome: "current", ran: [] });
+    }
+  });
+
   it("comes in one run with upgrade 0006, after it", async () => {
     await run({ migrations: BEFORE });
     const both = [...BEFORE, SIXTH, ...UP_TO_HERE.slice(BEFORE.length)];
