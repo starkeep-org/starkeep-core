@@ -4366,6 +4366,7 @@ Scenario Outline: [APP-LIFE-176] A local operator cannot install an app whose ta
     | two columns share one name                                  |
     | two tables share one name                                   |
     | a table or column name is not snake_case                    |
+    | a table name starts with "_starkeep_"                       |
     | a column's type is off the allowed list                     |
     | the table has no columns                                    |
     | a syncable table has no primary key                         |
@@ -4386,6 +4387,7 @@ Scenario Outline: [APP-LIFE-204] A cloud operator cannot install in the cloud an
     | two columns share one name                                  |
     | two tables share one name                                   |
     | a table or column name is not snake_case                    |
+    | a table name starts with "_starkeep_"                       |
     | a column's type is off the allowed list                     |
     | the table has no columns                                    |
     | a syncable table has no primary key                         |
@@ -4495,7 +4497,9 @@ Scenario Outline: [APP-LIFE-207] A cloud operator cannot install in the cloud an
 @local @cloud
 Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose shared tables break a rule
   # Intent: confirmed
-  # Note: APP-LIFE-176 states the rules that hold for every table.
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses shared tables that break a rule, naming the field or the table (APP-LIFE-639)"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > says in plain words that the rule "app" and shared files do not exist yet (APP-LIFE-639)"
+  # Note: APP-LIFE-176 states the rules that hold for every table. The error says when a rule or an entry is planned and not available yet, as for the rule "app" and for shared files.
   Given an app developer's manifest declares a shared table where <problem>
   When the app developer installs the app
   Then the install is refused with an error that names the field or the table
@@ -4504,6 +4508,7 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
     | problem                                                         |
     | no rule says who changes an entry                               |
     | the rule is not one that this version of Starkeep knows         |
+    | the app also asks to keep files together                        |
     | a personal table has the same name                              |
     | a column is named "created_by"                                  |
     | the app has no cloud target                                     |
