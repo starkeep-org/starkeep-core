@@ -1061,6 +1061,8 @@ Scenario: [APP-DATA-632] An app developer's app keeps the first of two results t
 @local
 Scenario: [APP-DATA-637] An app developer's app on a computer learns that shared entries need the cloud
   # Intent: confirmed
+  # Test: packages/app-client/__tests__/shared-data.test.ts › "an app on a computer > learns that shared entries need the cloud (APP-DATA-637)"
+  # Test: apps/local-data-server/__tests__/integration/shared-data-cloud-required.test.ts › "shared entries on a computer > need the cloud, while personal rows work (APP-DATA-637)"
   Given an app developer's app keeps personal rows and shared entries, and runs on a member's computer
   When the app asks for a shared entry through the app client
   Then the app receives an error that says shared entries need the app in the cloud
