@@ -581,6 +581,22 @@ describe("a change with more rows than one transaction takes", () => {
       expect(w.laptop.cloud.applied).toBe(LABELS - 1);
     }, 60_000);
 
+    it("announces the record of a change as well when a later part holds the refused label", async () => {
+      const w = await world();
+      const id = await addPhoto(
+        w.laptop,
+        "p",
+        Array.from({ length: 2_600 }, (_, i) => (i === 0 ? "v\u0000" : `v${i}`)),
+      );
+      await settle(w);
+      await deletePhoto(w.laptop, id);
+      w.laptop.cloud.applied = 0;
+      await expect(w.laptop.engine.exchange()).rejects.toThrow(/invalid byte sequence/);
+      expect(w.laptop.cloud.applied).toBe(1 + 2_599);
+      await settle(w);
+      await allShow(w, []);
+    }, 60_000);
+
     it("holds back every part until the last one, and a repeat ends with the same rows", async () => {
       // The refused label is in the last part, so the first try stores two.
       const valueOf = (i: number) => (i === LABELS - 1 ? "v\u0000" : `v${i}`);
