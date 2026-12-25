@@ -158,6 +158,7 @@ async function setup(makeStore: () => UploadQueueStore, store = makeStore()) {
     queueWithoutSending,
     uploader: internals.uploader,
     afterExchange: internals.afterExchange,
+    readAgain: internals.readAgain,
     seed,
     setCloudBytes(marks: Watermarks | null) {
       cloudBytes = marks;
@@ -389,6 +390,49 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     await w.uploader.drain();
     expect(w.cloud.prepared.flat().sort()).toEqual([b.key, c.key].sort());
     expect(w.cloud.started).toEqual([b.key]);
+  });
+
+  it("reads files again from a repair floor, though the cloud's watermark never dropped", async () => {
+    const w = await setup(makeStore);
+    const older = await w.seed(2 * MB);
+    const lost = await w.seed(2 * MB);
+    const newer = await w.seed(2 * MB);
+    await w.uploader.drain();
+    w.cloud.holds.delete(lost.key);
+    w.cloud.started.length = 0;
+
+    w.readAgain({ [AUTHOR]: older.hlc }, { [AUTHOR]: newer.hlc });
+    w.setCloudBytes({ [AUTHOR]: newer.hlc });
+    w.afterExchange(w.clock.now());
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
+    expect(w.store.rescans()).toEqual({});
+  });
+
+  it("keeps a repair floor that arrives while discovery reads a page", async () => {
+    const w = await setup(makeStore);
+    const older = await w.seed(2 * MB);
+    const lost = await w.seed(2 * MB);
+    await w.uploader.drain();
+    w.cloud.holds.delete(lost.key);
+    w.cloud.started.length = 0;
+
+    // The page holds one new file. The floor arrives while the page asks
+    // whether this node has it.
+    const newer = await w.seed(2 * MB);
+    const has = w.local.has.bind(w.local);
+    let told = false;
+    w.local.has = async (key: string) => {
+      if (key === newer.key && !told) {
+        told = true;
+        w.readAgain({ [AUTHOR]: older.hlc }, { [AUTHOR]: newer.hlc });
+        w.setCloudBytes({ [AUTHOR]: newer.hlc });
+      }
+      return has(key);
+    };
+    await w.uploader.drain();
+    expect(told).toBe(true);
+    expect(w.cloud.started.sort()).toEqual([lost.key, newer.key].sort());
   });
 
   it("sends again a file the cloud's walk stopped at after it was sent (rule 2)", async () => {

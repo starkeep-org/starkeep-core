@@ -246,6 +246,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const reshipWatch = new Map<string, { shipped: HLCTimestamp; strikes: number }>();
   /** Authors this node has stopped pushing, because re-shipping is not working. */
   const refusedAuthors = new Set<string>();
+  /**
+   * Whether the uploader knows the armed repair floors. Not persisted: a new
+   * process tells it again, so a stop after `verify()` stored a floor, or a
+   * floor that an older version left behind, loses no file.
+   */
+  let repairFilesOffered = false;
 
   async function loadOwnWatermarks(): Promise<Watermarks> {
     if (!syncState) return {};
@@ -1428,9 +1434,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // because every local signal reports a clean round.
       //
       // The floor waits for no file. A file above the peer's bytes watermark
-      // stays owed without it. For a file below that watermark, `verify()` has
-      // the uploader read the lowered watermark, and the uploader then keeps
-      // its own durable mark of what to offer again (rule 1 in `uploader.ts`).
+      // stays owed without it. For a file below that watermark, `sync()` has
+      // the uploader read again from the floor before the first round, and the
+      // uploader keeps its own durable mark of what to offer again
+      // (`readAgain` and rule 1 in `uploader.ts`).
       // A wait would never end for an author whose rows carry no files: the
       // peer reports no bytes watermark for one, so the same rows would ship
       // again in every sync.
@@ -1694,6 +1701,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // for an already-aborted signal. On a handset that is a real request over a
       // real radio, issued for a caller that has already gone away.
       if (options?.signal?.aborted) return totals;
+
+      // Before the first exchange: an answer can move the peer's bytes
+      // watermark past the lost rows while they are still missing there.
+      if (!repairFilesOffered) {
+        uploads.readAgain(await loadRepairFloors(), await loadPeerWatermarks());
+        repairFilesOffered = true;
+      }
 
       // Each sync asks the peer afresh which files it lacks. The memory only
       // stops one sync from asking for the same missing file every round.
@@ -1978,11 +1992,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // the ordinary outbound scan already takes, so the next `sync()` does
           // the re-shipping through the path that is already tested — LWW makes
           // everything the peer still holds a no-op.
+          repairFilesOffered = false;
           await syncState.setRepairFloors(
             applyRepairFloors(await loadRepairFloors(), repairFloorsFor(missing)),
           );
-          // The floor lowers the watermark the uploader reads, and the uploader
-          // has to see it before a sync retires it.
+          // Lets the uploader look at the lowered watermark now. The next sync
+          // tells it of the floor in any case.
           uploads.afterExchange(null);
         }
         if (missingHere.length > 0 && inboundDrained) {

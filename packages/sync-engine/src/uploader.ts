@@ -420,6 +420,12 @@ export interface UploaderInternals {
    * (a repair floor armed by `verify()`).
    */
   afterExchange(exchangeStartedAt: number | null): void;
+  /**
+   * Offer the files above each repair floor again, up to the peer's rows
+   * watermark, which no lost row lies above. The store keeps the marks, so a
+   * stop loses none. See {@link createUploader}'s `readAgain`.
+   */
+  readAgain(floors: Watermarks, peerRows: Watermarks): void;
 }
 
 /** One presign batch, from its request until every transfer it signed settles. */
@@ -463,6 +469,15 @@ export function shortKey(key: string): string {
  * the far end answered carries its status in the message; a network failure
  * carries none.
  */
+/** Two maps holding the same positions for the same authors. */
+function sameMarks(a: Watermarks, b: Watermarks): boolean {
+  const authors = Object.keys(a);
+  return (
+    authors.length === Object.keys(b).length &&
+    authors.every((author) => b[author] !== undefined && compareHLC(a[author]!, b[author]) === 0)
+  );
+}
+
 function isNetworkError(err: unknown): boolean {
   const e = err as { name?: string; message?: string };
   const message = e?.message ?? String(err);
@@ -655,7 +670,12 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     }
     const scan = await scanFileRows(sources, from, DISCOVERY_PAGE_ROWS);
     if (!scan.readable) return false;
+    // A re-read may be asked for while this page is read. Its marks must not
+    // be written over, so the page then ends here and discovery starts anew.
+    const marksMoved = (): boolean =>
+      !sameMarks(cursors, store.cursors()) || !sameMarks(rescans, store.rescans());
     if (scan.rows.length === 0) {
+      if (marksMoved()) return true;
       // Nothing left to read for anyone, so every re-read is done.
       for (const author of Object.keys(rescans)) store.setRescan(author, null);
       return false;
@@ -703,6 +723,10 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
         tier: uploadTierOf(row.candidate?.parentId ?? null, manifest.sizeBytes),
       });
       added += 1;
+    }
+    if (marksMoved()) {
+      if (added > 0) emitChange();
+      return true;
     }
 
     const next = advanceBytesWatermark(
@@ -807,6 +831,28 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     await checkPins(cloud, exchangeStartedAt);
     requestDiscovery();
     kick();
+  }
+
+  /**
+   * Read the files of a repair again, whatever the cloud's watermark says.
+   *
+   * Rule 1 sees a floor only as a drop of the watermark. There is no drop
+   * while an older upload keeps the watermark below the floor. That upload can
+   * land before the lost rows are back, and the watermark then passes them:
+   * the cloud never looks below it again, and nothing else names their files.
+   */
+  function readAgain(floors: Watermarks, peerRows: Watermarks): void {
+    for (const [author, floor] of Object.entries(floors)) {
+      const target = peerRows[author];
+      if (target === undefined) continue;
+      // A cursor below the floor stays: it has not read that far yet. No
+      // cursor means that discovery reads from the beginning.
+      const cursor = store.cursors()[author];
+      if (cursor !== undefined && compareHLC(cursor, floor) > 0) store.setCursor(author, floor);
+      const rescan = store.rescans()[author];
+      if (rescan === undefined || compareHLC(target, rescan) > 0) store.setRescan(author, target);
+    }
+    requestDiscovery();
   }
 
   /**
@@ -1312,6 +1358,7 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
 
   return {
     uploader,
+    readAgain,
     afterExchange(exchangeStartedAt) {
       reconciling = reconciling
         .then(() => reconcile(exchangeStartedAt))

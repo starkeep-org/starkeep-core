@@ -1823,6 +1823,22 @@ Scenario: [SYNC-680] A local operator reads in the data server's log that a repa
   And the log holds no line "app=example-app" for the next sync
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-681] A member opens a repaired photo on another device, although an older photo was still uploading at the check
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/outbound-repair-ends.test.ts › "the files of a repair towards the cloud > arrive when an older upload finishes before the repair"
+  # Test: packages/sync-engine/__tests__/outbound-repair-ends.test.ts › "the files of a repair towards the cloud > arrive when an older upload finishes during the repair"
+  # Test: packages/sync-engine/__tests__/outbound-repair-ends.test.ts › "the files of a repair towards the cloud > arrive when an older upload finishes after the repair"
+  # Coverage: partial. The tests assert that the cloud holds the photo's record and file, not that a second device opens it.
+  # Note: A defect in sync causes the loss, because no product path removes a photo from the cloud alone.
+  Given the cloud lost a photo and its file, which a member's laptop holds
+  And an older photo was still uploading from the laptop when the local operator's check reported "1 the cloud is missing"
+  And the older photo has arrived in the cloud, and the laptop has synced and finished its uploads since
+  When the member opens the lost photo on the desktop after the desktop's next sync
+  Then the photo opens at full size
+```
+
 ## What the logs show
 
 ```gherkin
