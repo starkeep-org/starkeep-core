@@ -108,6 +108,13 @@ function tableProblems(table: LibraryViewTable, declared: SyncableTable): string
         `so it cannot name one record's row`,
     );
   }
+  // The data server reads the row that the request names, so the consent would
+  // print a condition that nothing holds.
+  if (table.recordColumn !== undefined && table.recordColumn in (table.onlyWhere ?? {})) {
+    problems.push(
+      `${where}.onlyWhere: a request names the "${table.recordColumn}", so no condition can limit it`,
+    );
+  }
 
   for (const [column, value] of conditions) {
     const type = declared.columns.find((c) => c.name === column)?.type;

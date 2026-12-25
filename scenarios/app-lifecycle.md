@@ -407,6 +407,7 @@ Scenario Outline: [APP-LIFE-605] A cloud operator cannot install in the cloud an
     | names a label key that the manifest does not declare        | the label key                |
     | names a column that sync alone writes                       | the column                   |
     | finds a photo's row by a column that is not the table's key | the column                   |
+    | limits the column that finds a photo's row to one value     | the column                   |
     | belongs to an app that does not run in the cloud            | the list                     |
     | asks for a protocol older than the first one with views     | the lowest protocol version  |
 ```

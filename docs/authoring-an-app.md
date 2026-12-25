@@ -1576,8 +1576,8 @@ app, and change nothing. The manifest lists what such a view opens:
 - **`tables`** names tables of `appSpecificSyncable` and the columns that the
   viewer may read. List the table's key. Leave out each column that the member
   would not expect another person to read. `onlyWhere` limits the rows. With
-  `recordColumn`, one request reads the row of one record, and the column must be
-  the table's only key.
+  `recordColumn`, one request reads the row of one record. The column must be
+  the table's only key, and `onlyWhere` cannot name it.
 - **`labelKeys`** names keys that `infraRequirements.labelKeys` declares.
 - **`consent`** holds two short texts for the install dialog, such as "People whom
   you let view your recipes also see notes and collections." The dialog prints the

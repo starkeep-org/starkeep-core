@@ -1563,6 +1563,11 @@ describe("the list for views of a library", () => {
         { ...list, tables: [{ ...albums, onlyWhere: { deleted: "no" } }] },
         'onlyWhere: "no" is no value of "deleted"',
       ],
+      [
+        "a condition on the column that finds a record's row",
+        table({ onlyWhere: { record_id: "none" } }),
+        'onlyWhere: a request names the "record_id"',
+      ],
       ["a table twice", { ...list, tables: [captions, captions] }, 'duplicate table "image_enr'],
       ["a key twice", { ...list, labelKeys: ["album", "album"] }, 'duplicate key "album"'],
       ["a column twice", table({ columns: ["record_id", "record_id"] }), "duplicate column"],
