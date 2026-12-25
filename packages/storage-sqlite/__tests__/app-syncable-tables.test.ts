@@ -154,6 +154,28 @@ describe("registerAppSyncableNamespace", () => {
       });
     });
 
+    it("keeps the HLCs of a row whose key an app names in another case, as SQLite finds it", async () => {
+      const db = freshDb();
+      registerAppSyncableNamespace(db, "todo", todos("title", "note"));
+      const applier = new SqliteAppSyncableApplier(db, new SqliteAppSyncableNamespaceStore(db));
+      const insert = async (wallTime: number, row: Record<string, unknown>) => {
+        const timestamp = { wallTime, counter: 0, nodeId: "laptop" };
+        const at = serializeHLC(timestamp);
+        const entry = { timestamp, appId: "todo", table: "todos", op: "insert" as const };
+        await applier.apply({ ...entry, row: { ...row, updated_at: at, deleted_at: null } }, {});
+        return at;
+      };
+      const first = await insert(1, { id: "t1", title: "Old", note: "n" });
+      const second = await insert(2, { Id: "t1", title: "New" });
+      const row = db
+        .prepare(
+          `SELECT title, note, ${COLUMN} AS hlcs FROM ${appSyncableTableName("todo", "todos")}`,
+        )
+        .get() as { title: string; note: string; hlcs: string };
+      expect([row.title, row.note]).toEqual(["New", "n"]);
+      expect(JSON.parse(row.hlcs)).toEqual({ at: second, rest: first, fields: { title: second } });
+    });
+
     it("never marks a table that lacks the column", () => {
       const db = freshDb();
       const table = appSyncableTableName("todo", "todos");
