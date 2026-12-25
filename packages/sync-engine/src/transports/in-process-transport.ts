@@ -562,6 +562,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
               operations,
               labels,
               times: [at, ...settled.map((s) => s.held.updatedAt)],
+              resumed: settled.some((s) => !s.wrote),
             });
             appliedLabels.push(...result.labels);
             if (result.stored) {

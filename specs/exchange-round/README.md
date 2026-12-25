@@ -297,6 +297,7 @@ The mutants show the model catches the rules the code's comments call load-beari
 - Hard deletes of cloud rows.
 
 - The marks of the tables, read one table at a time. The model reads them at one moment. The code merges the highest one per writer from several reads, all before the first scan, which is as safe while each store takes in one writer's rows in the order of their times.
+- A mark for each table. The model keeps one mark per writer, but Aurora DSQL keeps one for records and one for labels. After a stop between the parts of a large change, the repeated push has to raise both. `whole-change.test.ts` in `storage-aurora-dsql` covers it.
 - A store that takes in one writer's rows out of order. The bound rests on that order, and `finding-batch-bound` shows the one known exception: rows of one HLC that land in two transactions (finding 2).
 - Marks that do not read. The code then ships nothing, or fails the exchange.
 - How long a dropped row waits. The model has no time, so it shows that the row can still arrive and not when.

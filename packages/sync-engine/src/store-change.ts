@@ -20,6 +20,11 @@ export interface ChangeRows {
   readonly labels: readonly RecordLabel[];
   /** The times of all rows, also of those that were stored before. */
   readonly times: readonly HLCTimestamp[];
+  /**
+   * A record needs no write any more. A part of an earlier try may have stored
+   * it below its mark, and then no operation names it for the raise.
+   */
+  readonly resumed: boolean;
 }
 
 export interface StoredChange {
@@ -61,7 +66,7 @@ export async function storeChange(db: DatabaseAdapter, change: ChangeRows): Prom
 /** Whether every part was stored. The labels that won go into `won`. */
 async function storeParts(
   db: DatabaseAdapter,
-  { operations, labels, times }: ChangeRows,
+  { operations, labels, times, resumed }: ChangeRows,
   won: RecordLabel[],
 ): Promise<boolean> {
   const store = async (part: BatchOperation[], options?: BatchOptions) => {
@@ -70,7 +75,7 @@ async function storeParts(
     return result.stored;
   };
   if (operations.length + labels.length <= MAX_CHANGE_ROWS) {
-    return store([...operations, { type: "putLabels", labels }]);
+    return store([...operations, { type: "putLabels", labels }], resumed ? { raise: times } : {});
   }
   const parts: BatchOperation[][] = [];
   for (let i = 0; i < operations.length; i += MAX_CHANGE_ROWS) {
