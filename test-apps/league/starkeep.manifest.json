@@ -1,0 +1,54 @@
+{
+  "id": "league",
+  "name": "League",
+  "version": "0.1.0",
+  "description": "Platform test fixture: results and todos that all users of the app keep together.",
+  "tier": "official",
+  "protocolMinVersion": "1.4.0",
+  "targets": ["cloud"],
+  "infraRequirements": {
+    "appSharedData": {
+      "tables": [
+        {
+          "name": "results",
+          "changeBy": "author",
+          "columns": [
+            { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
+            { "name": "points", "type": "integer", "notNull": true }
+          ]
+        },
+        {
+          "name": "todos",
+          "changeBy": "everyone",
+          "columns": [
+            { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
+            { "name": "title", "type": "text", "notNull": true },
+            { "name": "done", "type": "boolean", "notNull": true }
+          ]
+        }
+      ]
+    },
+    "compute": {
+      "enabled": true,
+      "handlers": [
+        {
+          "name": "static",
+          "handler": "static-handler.handler",
+          "memoryMb": 256,
+          "timeoutSeconds": 10,
+          "routes": ["GET /", "ANY /{proxy+}"],
+          "auth": "session",
+          "publicPaths": ["/_static/*", "/sign-in", "/api/session/*"],
+          "staticAssetPaths": ["/_static/*"],
+          "bundleAssetsDir": "assets",
+          "env": {
+            "STARKEEP_API_GATEWAY_URL": "",
+            "STARKEEP_USER_POOL_ID": "",
+            "STARKEEP_USER_POOL_CLIENT_ID": "",
+            "STARKEEP_IDENTITY_POOL_ID": ""
+          }
+        }
+      ]
+    }
+  }
+}
