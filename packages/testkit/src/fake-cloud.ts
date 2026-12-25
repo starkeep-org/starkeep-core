@@ -128,6 +128,8 @@ export interface FakeCloudFailures {
   allExchanges: boolean;
   /** Every /sync/exchange call on a channel this set names fails with a 500. */
   exchangesOn: Set<string>;
+  /** The marks of these apps' tables do not read. An exchange still answers 200. */
+  unreadableTablesOf: Set<string>;
   /** Fail this many upcoming blob-download presigns (GET path) with a 500. */
   blobGets: number;
   /** Fail this many upcoming blob-upload presigns (PUT path) with a 500. */
@@ -362,6 +364,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
     exchanges: 0,
     allExchanges: false,
     exchangesOn: new Set(),
+    unreadableTablesOf: new Set(),
     blobGets: 0,
     blobPuts: 0,
     deploymentSettings: false,
@@ -450,6 +453,13 @@ export async function startFakeCloud(): Promise<FakeCloud> {
   // channel carries common records and nothing app-specific; a per-app channel
   // carries only that app's rows.
   const transports = new Map<string, SyncTransport>();
+  // The applier's own scans read the marks through `this`, so they fail too.
+  const syncApplier: typeof applier = Object.create(applier);
+  syncApplier.getNodeWatermarks = async (appId, table) => {
+    if (failures.unreadableTablesOf.has(appId)) throw new Error("injected mark-read failure");
+    return applier.getNodeWatermarks(appId, table);
+  };
+
   function transportFor(appId: string): SyncTransport {
     let transport = transports.get(appId);
     if (transport) return transport;
@@ -486,7 +496,7 @@ export async function startFakeCloud(): Promise<FakeCloud> {
                   return ns ? [ns] : [];
                 },
               },
-              applier,
+              applier: syncApplier,
             },
           });
     transports.set(appId, transport);
