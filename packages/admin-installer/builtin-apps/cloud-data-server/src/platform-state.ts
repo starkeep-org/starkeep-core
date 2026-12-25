@@ -174,11 +174,10 @@ export function platformRefusal(
       body: JSON.stringify(UPGRADING_BODY),
     };
   }
-  const needed = neededUpgrades(catalog);
-  const comparison = compareLedger(needed, state.ledger ?? []);
+  const comparison = compareLedger(neededUpgrades(catalog), state.ledger ?? []);
   let line: string | null = null;
   if (comparison.state === "behind") {
-    const needs = needed.at(-1)?.id ?? BASELINE_ID;
+    const needs = comparison.pending.at(-1)?.id ?? BASELINE_ID;
     line = behindMessage(CLOUD_STORE, comparison.head, needs);
   } else if (comparison.state === "aheadBreaking" && comparison.unknownBreaking) {
     line = aheadMessage(CLOUD_STORE, comparison.unknownBreaking.id, "this build");

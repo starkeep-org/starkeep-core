@@ -6,7 +6,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
-import { defineMigration, type Migration } from "@starkeep/storage-adapter";
+import type { Migration } from "@starkeep/storage-adapter";
 import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglite-reset";
 import { openDsqlOnPglite, type DsqlOnPglite } from "../helpers/dsql-on-pglite";
 import { appPgRole } from "../../src/cloud-app-tables";
@@ -23,20 +23,11 @@ const INSTALLER = installerPgUser("sktest");
 const DRIVE = appPgRole("sktest", "starkeep-drive");
 const PHOTOS = appPgRole("sktest", "photos");
 
-const UP_TO_HERE = CLOUD_MIGRATIONS.slice(0, CLOUD_MIGRATIONS.findIndex((m) => m.id === ID) + 1);
-const BEFORE = UP_TO_HERE.filter((m) => m.id < "0006");
-
-/** Stands for the upgrade 0006 of another branch, which can merge after this one. */
-const SIXTH: Migration = defineMigration({
-  id: "0006_late",
-  steps: [
-    {
-      kind: "createTable",
-      table: "platform.late",
-      sql: "CREATE TABLE IF NOT EXISTS platform.late (id text PRIMARY KEY)",
-    },
-  ],
-});
+const of = (id: string) => CLOUD_MIGRATIONS.find((m) => m.id === id)!;
+/** The upgrade of STA-22, which a cloud can lack when this one arrives. */
+const SIXTH = of("0006_field_hlcs");
+const BEFORE = CLOUD_MIGRATIONS.filter((m) => m.id < SIXTH.id);
+const UP_TO_HERE = [...BEFORE, of(ID)];
 
 let cluster: DsqlOnPglite;
 let pg: PGlite;

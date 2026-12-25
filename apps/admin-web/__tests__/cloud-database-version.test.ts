@@ -94,6 +94,13 @@ describe("the cloud sections' database check", () => {
     expect(cloud.listed).toBe(0);
   });
 
+  it("names the missing upgrade when the cloud database already holds a later one", async () => {
+    cloud.ledger = CURRENT.filter((row) => row.id !== "0006_field_hlcs");
+    expect((await list()).body.error).toBe(
+      `The cloud database is at ${CURRENT.at(-1)!.id} and this build needs 0006_field_hlcs. Run \`starkeep update --platform\`.`,
+    );
+  });
+
   it("sends a cloud from before the ledger to the command without naming a missing upgrade (MIGRATE-019)", async () => {
     cloud.ledger = null;
     const { status, body } = await list();

@@ -318,6 +318,23 @@ export function upgradedLine(store: StoreLabel, from: string, to: string): strin
   return `${store.prefix}: upgraded ${from} → ${to}.`;
 }
 
+/**
+ * What a run did to a store that held `from`, or no migration, before it. A
+ * migration can reach a store that already holds a later one, because two
+ * releases are built side by side and one of the cloud's waits for the deploy.
+ * The newest migration then stays the same, so the line names what came.
+ */
+export function ranLine(
+  store: StoreLabel,
+  from: string | null,
+  to: string,
+  ran: readonly string[],
+): string {
+  return from === to
+    ? `${store.prefix}: added upgrade ${ran.join(", ")}.`
+    : upgradedLine(store, from ?? "no upgrade", to);
+}
+
 /** A store that holds every migration of the build (CLOUD-SETUP-212). */
 export function currentLine(store: StoreLabel, newest: string): string {
   return `${store.prefix}: current, ${newest}.`;
