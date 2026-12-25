@@ -180,11 +180,16 @@ export type AppRowMerge =
   | { readonly outcome: "keep" }
   /** The arriving row holds everything that the stored one holds. */
   | { readonly outcome: "take" }
-  /** Neither does. `row` holds both sides' newest fields, at `timestamp`, a new change of this node. */
+  /**
+   * Neither does. `changes` turns the stored row into the merged one: the
+   * arriving row's newer fields, and the platform's columns for `timestamp`, a
+   * new change of this node. A field that stays is not among them, so no store
+   * writes back a value that its driver changed in reading.
+   */
   | {
       readonly outcome: "merged";
       readonly timestamp: HLCTimestamp;
-      readonly row: Record<string, unknown>;
+      readonly changes: Record<string, unknown>;
       readonly fieldHlcs: string | null;
     };
 
@@ -215,7 +220,7 @@ export function mergeAppRows(
   const ours = read(held.fieldHlcs, held.updatedAt, table);
   const theirs = read(incoming.fieldHlcs, incoming.updatedAt, table);
   const byField = new Map<string, string>();
-  const taken: Record<string, unknown> = {};
+  const newer: Record<string, unknown> = {};
   let heldHasAll = true;
   let incomingHasAll = true;
   for (const field of fields) {
@@ -224,7 +229,7 @@ export function mergeAppRows(
       incoming.row[field] === undefined ? NEVER : hlcOf(theirs, field, incoming.updatedAt);
     if (their > our) {
       heldHasAll = false;
-      taken[field] = incoming.row[field];
+      newer[field] = incoming.row[field];
     } else if (our > their) {
       incomingHasAll = false;
     }
@@ -237,17 +242,10 @@ export function mergeAppRows(
   clock.receive(deserializeHLC(incoming.updatedAt));
   const timestamp = clock.now();
   const updatedAt = serializeHLC(timestamp);
-  const row: Record<string, unknown> = {
-    ...held.row,
-    ...taken,
-    updated_at: updatedAt,
-    node_id: timestamp.nodeId,
-  };
-  delete row[FIELD_HLCS_COLUMN];
   return {
     outcome: "merged",
     timestamp,
-    row,
+    changes: { ...newer, updated_at: updatedAt, node_id: timestamp.nodeId },
     fieldHlcs: write(byField, updatedAt, [ours, theirs]),
   };
 }

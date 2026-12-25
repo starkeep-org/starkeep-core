@@ -175,18 +175,21 @@ async function driveAwOperation(
       const id = generateId() as StarkeepId;
       const hlc = side.clock.now();
       const hlcStr = serializeHLC(hlc);
-      await side.applier.apply({
-        timestamp: hlc,
-        appId: spec.appId,
-        table: "test_rows",
-        op: "insert",
-        row: {
-          id,
-          payload: `${op.side}-insert`,
-          updated_at: hlcStr,
-          deleted_at: null,
+      await side.applier.apply(
+        {
+          timestamp: hlc,
+          appId: spec.appId,
+          table: "test_rows",
+          op: "insert",
+          row: {
+            id,
+            payload: `${op.side}-insert`,
+            updated_at: hlcStr,
+            deleted_at: null,
+          },
         },
-      });
+        {},
+      );
       ctx.subjectIds.push(id);
       return { insertedId: id };
     }
@@ -195,18 +198,21 @@ async function driveAwOperation(
       if (!id) throw new Error("[harness] AW update missing target id");
       const hlc = side.clock.now();
       const hlcStr = serializeHLC(hlc);
-      await side.applier.apply({
-        timestamp: hlc,
-        appId: spec.appId,
-        table: "test_rows",
-        op: "insert",
-        row: {
-          id,
-          payload: `${op.side}-updated`,
-          updated_at: hlcStr,
-          deleted_at: null,
+      await side.applier.apply(
+        {
+          timestamp: hlc,
+          appId: spec.appId,
+          table: "test_rows",
+          op: "insert",
+          row: {
+            id,
+            payload: `${op.side}-updated`,
+            updated_at: hlcStr,
+            deleted_at: null,
+          },
         },
-      });
+        {},
+      );
       return {};
     }
     case "soft-delete": {
@@ -214,19 +220,17 @@ async function driveAwOperation(
       if (!id) throw new Error("[harness] AW soft-delete missing target id");
       const hlc = side.clock.now();
       const hlcStr = serializeHLC(hlc);
-      await side.applier.apply({
-        timestamp: hlc,
-        appId: spec.appId,
-        table: "test_rows",
-        op: "delete",
-        row: {
-          id,
-          payload: "tombstone",
-          updated_at: hlcStr,
-          deleted_at: hlcStr,
+      await side.applier.apply(
+        {
+          timestamp: hlc,
+          appId: spec.appId,
+          table: "test_rows",
+          op: "delete",
+          row: { updated_at: hlcStr },
+          where: { id },
         },
-        where: { id },
-      });
+        {},
+      );
       return {};
     }
   }

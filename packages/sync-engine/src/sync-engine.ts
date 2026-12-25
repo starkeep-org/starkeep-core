@@ -96,7 +96,7 @@ import type {
   VerifyResult,
   Watermarks,
 } from "./types.js";
-import { COMMON_DATA_DIGEST_SCOPE } from "./types.js";
+import { COMMON_DATA_DIGEST_SCOPE, appTableScope } from "./types.js";
 import { createChangeNotifier } from "./change-notifier.js";
 import { createMemoryUploadQueueStore } from "./upload-queue-store.js";
 import { createUploadTarget, createUploader } from "./uploader.js";
@@ -293,7 +293,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     if (appSyncableSource) {
       for (const ns of appSyncableSource.namespaces.list()) {
         for (const tableInfo of ns.tables) {
-          const scope = `${ns.appId}.${tableInfo.name}`;
+          const scope = appTableScope(ns.appId, tableInfo.name);
           scopes.push(scope);
           try {
             buckets.push(
@@ -1019,6 +1019,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         `[sync] dropped ${response.labels?.length ?? 0} record label(s) received on a per-app channel (syncCommonRecords=false)`,
       );
     }
+    const mergedTables = new Set(response.mergedTables ?? []);
     const inboundByNode = groupInboundByNodeId(
       syncCommonRecords ? response.records : [],
       syncCommonRecords ? (response.labels ?? []) : [],
@@ -1220,7 +1221,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           }
           clock.receive(entry.timestamp);
           try {
-            await appSyncableSource.applier.apply(entry);
+            const merges = mergedTables.has(appTableScope(entry.appId, entry.table));
+            await appSyncableSource.applier.apply(entry, undefined, merges ? { clock } : undefined);
           } catch (err) {
             console.warn(
               `[sync] appSyncableRow apply failed (app=${entry.appId} table=${entry.table}): ${(err as Error).message}`,

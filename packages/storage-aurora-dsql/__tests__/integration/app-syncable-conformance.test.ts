@@ -36,6 +36,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   appSyncableApplierConformance,
   appSyncableFieldHlcsConformance,
+  appSyncableMergeConformance,
   appSyncableWriteConformance,
   type ConformanceHarness,
   type FieldHlcsHarness,
@@ -222,6 +223,18 @@ async function makeFieldHlcsHarness(): Promise<FieldHlcsHarness> {
 
 describe("the HLC of each field — the DSQL applier, executed", () => {
   for (const testCase of appSyncableFieldHlcsConformance) {
+    it(
+      testCase.name,
+      async () => {
+        await testCase.run(await makeFieldHlcsHarness());
+      },
+      60_000,
+    );
+  }
+});
+
+describe("the merge of a peer's row — the DSQL applier, executed", () => {
+  for (const testCase of appSyncableMergeConformance) {
     it(
       testCase.name,
       async () => {

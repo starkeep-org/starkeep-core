@@ -25,12 +25,13 @@
  */
 
 import { FIELD_HLCS_COLUMN, serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
-import { sql, type CompiledQuery, type Kysely } from "kysely";
+import { sql, type CompiledQuery, type Kysely, type SqlBool } from "kysely";
 import {
   appRowFields,
   recordFieldHlcs,
   validFieldHlcs,
   type AppRowTable,
+  type AppRowVersion,
 } from "./app-row-merge.js";
 
 /** The part of an app-syncable wire entry these helpers read. */
@@ -208,6 +209,38 @@ export function fieldHlcsToStore(
   });
 }
 
+/** A row that a peer sent, ready to meet the stored one. */
+export interface ArrivingRow {
+  /** The row's whole primary key. */
+  readonly key: Record<string, unknown>;
+  readonly version: AppRowVersion;
+}
+
+/**
+ * The version of its row that an entry from a peer carries, or null for an
+ * entry that does not carry the whole row. A peer sends whole rows, deleted
+ * ones included (see {@link rowToWireEntry}).
+ */
+export function arrivingRowOf(
+  entry: KeyedRowEntry,
+  pkColumns: readonly string[],
+): ArrivingRow | null {
+  if (entry.op === "update" || entry.row === undefined) return null;
+  const key = keyedWhereFor(entry.row, pkColumns);
+  if (key === null) return null;
+  const updatedAt = (entry.row["updated_at"] as string) ?? serializeHLC(entry.timestamp);
+  const row =
+    entry.op === "delete"
+      ? { ...entry.row, deleted_at: entry.row["deleted_at"] ?? updatedAt }
+      : entry.row;
+  return { key, version: { row, updatedAt, fieldHlcs: entry.fieldHlcs } };
+}
+
+/** A stored row as a version to merge. */
+export function storedVersionOf(row: Record<string, unknown>): AppRowVersion {
+  return { row, updatedAt: String(row["updated_at"]), fieldHlcs: row[FIELD_HLCS_COLUMN] };
+}
+
 /** Why an app's own write changed nothing. Mirrors `AppSyncableSkipReason`. */
 export type RowSkipReason = "live" | "deleted" | "missing" | "stale" | "superseded";
 
@@ -296,6 +329,47 @@ export function buildStoredRowRead(
 export function storedRowOf(answer: Record<string, unknown> | undefined): StoredRow {
   const row = answer?.["updated_at"] == null ? undefined : answer;
   return { columns: Object.keys(answer ?? {}), row };
+}
+
+/**
+ * Stored rows by {@link storedRowKey}, read before a peer's rows land. `null`
+ * says that no row had the key; a key that is missing here was not read.
+ */
+export type StoredAppRows = ReadonlyMap<string, Record<string, unknown> | null>;
+
+/** The name of one row in {@link StoredAppRows}. The stores return some numbers as text. */
+export function storedRowKey(
+  appId: string,
+  table: string,
+  pkColumns: readonly string[],
+  row: Record<string, unknown>,
+): string {
+  return JSON.stringify([appId, table, ...pkColumns.map((column) => String(row[column]))]);
+}
+
+/**
+ * The read of every stored row with one of `keys`, each a whole primary key.
+ *
+ * A condition on each column alone lets the database seek the primary key's
+ * index. With a key of several columns, those conditions also match other
+ * combinations of the same values, which the last condition leaves out.
+ */
+export function buildStoredRowsRead(
+  k: Kysely<Record<string, Record<string, unknown>>>,
+  table: string,
+  pkColumns: readonly string[],
+  keys: readonly Record<string, unknown>[],
+): CompiledQuery {
+  let query = k.selectFrom(table).selectAll(table);
+  for (const column of pkColumns) {
+    query = query.where(column, "in", [...new Set(keys.map((key) => key[column]))]);
+  }
+  if (pkColumns.length > 1) {
+    const columns = sql.join(pkColumns.map((column) => sql.ref(column)));
+    const tuples = keys.map((key) => sql`(${sql.join(pkColumns.map((column) => key[column]))})`);
+    query = query.where(sql<SqlBool>`(${columns}) in (${sql.join(tuples)})`);
+  }
+  return query.compile();
 }
 
 /**

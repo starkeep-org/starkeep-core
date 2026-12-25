@@ -51,7 +51,7 @@ import {
   type ChangeNoticeKind,
   type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
-import type { AppSyncableApplier, AppSyncableRowEntry } from "@starkeep/sync-engine";
+import type { AppSyncableApplier } from "@starkeep/sync-engine";
 import { LIBRARY_VIEWS_ROUTE } from "./library-views.js";
 import { libraryOfStoredKey, type LibraryId } from "./request-scope.js";
 
@@ -168,19 +168,20 @@ export function writeNoticeChannel(method: string, subPath: string, appId: strin
 }
 
 /**
- * `applier` with every other method as it is, calling `onChanged` for each
- * row whose apply changed the table. An exchange on an app's channel counts
- * its applied rows this way, because the transport reports no app rows to
- * `onApplied`. An applier that reports no outcome counts every row: a
- * needless notice costs one exchange, a missing one a change's delay.
+ * `applier` with every other method as it is, calling `onChanged` with the HLC
+ * of each row that an apply stored. A merged row has an HLC of the cloud, so
+ * the device that sent the change does not skip the notice. An exchange on an
+ * app's channel counts its applied rows this way, because the transport reports
+ * no app rows to `onApplied`. An applier that reports no outcome counts every
+ * row: a needless notice costs one exchange, a missing one a change's delay.
  */
 export function countingApplier<T extends AppSyncableApplier>(
   applier: T,
-  onChanged: (entry: AppSyncableRowEntry) => void,
+  onChanged: (stamp: HLCTimestamp) => void,
 ): T {
-  const apply: AppSyncableApplier["apply"] = async (entry, conditions) => {
-    const outcome = await applier.apply(entry, conditions);
-    if (!outcome || outcome.changes > 0) onChanged(entry);
+  const apply: AppSyncableApplier["apply"] = async (entry, conditions, merge) => {
+    const outcome = await applier.apply(entry, conditions, merge);
+    if (!outcome || outcome.changes > 0) onChanged(outcome?.timestamp ?? entry.timestamp);
     return outcome;
   };
   return new Proxy(applier, {

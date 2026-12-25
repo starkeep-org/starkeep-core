@@ -32,6 +32,7 @@ export type {
   AppSyncableNamespaceStore,
   AppSyncableApplier,
   AppSyncableApplyOutcome,
+  AppSyncableMerge,
   AppSyncableSkipReason,
   AppSyncableWriteConditions,
   ScanCapableApplier,

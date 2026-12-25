@@ -2,6 +2,7 @@ import type { Uploader } from "./uploader.js";
 import type { UploadQueueStore } from "./upload-queue-store.js";
 import type {
   StarkeepId,
+  HLCClock,
   HLCTimestamp,
   AnyRecord,
   MetadataRow,
@@ -12,6 +13,7 @@ import type {
   DatabaseAdapter,
   DigestBucket,
   ObjectStorageAdapter,
+  StoredAppRows,
 } from "@starkeep/storage-adapter";
 import type { BlobCandidate, ResidencyVerdict } from "./residency-policy.js";
 import type { StreamTruncation } from "./round-cut.js";
@@ -178,6 +180,16 @@ export type AppSyncableSkipReason = "live" | "deleted" | "missing" | "stale" | "
 export interface AppSyncableApplyOutcome {
   readonly changes: number;
   readonly skipped?: AppSyncableSkipReason;
+  /** The HLC of the row that landed, when a merge gave it another one than the entry's. */
+  readonly timestamp?: HLCTimestamp;
+}
+
+/** Asks an applier to merge a peer's row with the stored one, field by field. */
+export interface AppSyncableMerge {
+  /** This node's clock. A merged row is a new change of this node. */
+  readonly clock: HLCClock;
+  /** What {@link AppSyncableApplier.readStored} answered for the exchange's rows. */
+  readonly stored?: StoredAppRows;
 }
 
 export interface AppSyncableApplier {
@@ -191,11 +203,23 @@ export interface AppSyncableApplier {
    *
    * An update or a key-only delete matches live rows only. A delete that
    * arrives over sync carries the whole row and lands either way.
+   *
+   * With `merge`, a peer's row meets the stored one by `mergeAppRows` instead,
+   * where the table has the mark `fieldHlcs`. Every other table keeps LWW.
    */
   apply(
     entry: AppSyncableRowEntry,
     conditions?: AppSyncableWriteConditions,
+    merge?: AppSyncableMerge,
   ): Promise<AppSyncableApplyOutcome | void> | AppSyncableApplyOutcome | void;
+
+  /**
+   * Read the stored rows that `entries` will meet, for {@link AppSyncableMerge}.
+   * A store implements it when one read per row would cost more than one read
+   * for all of them. The rows may change before they are used: the applier's
+   * write checks that.
+   */
+  readStored?(entries: readonly AppSyncableRowEntry[]): Promise<StoredAppRows>;
 }
 
 /** Page returned by `ScanCapableApplier.scanSince`. */
@@ -399,6 +423,16 @@ export interface SyncExchangeResponse {
   /** Same delta logic per app table. */
   readonly appSyncableRows: AppSyncableRowEntry[];
   /**
+   * The app tables, as `<appId>.<table>`, that the responder merges field by
+   * field. The caller merges a row of this response only when its table is
+   * named here, and otherwise keeps the later whole row. With a responder that
+   * keeps whole rows, a caller that merged would send rows back without an end.
+   *
+   * Absent from a responder without the merge. The caller stores nothing about
+   * it, because a cloud can go back to an older version.
+   */
+  readonly mergedTables?: readonly string[];
+  /**
    * The responder's **coverage watermark** per nodeId, computed over its full
    * channel state *after* applying this request's inbound payload.
    *
@@ -566,6 +600,14 @@ export interface SyncExchangeResponse {
  * themselves `"<appId>.<table>"`, which cannot collide with this.
  */
 export const COMMON_DATA_DIGEST_SCOPE = "common-data";
+
+/**
+ * How {@link SyncExchangeResponse.digestScopes} and
+ * {@link SyncExchangeResponse.mergedTables} name an app's table.
+ */
+export function appTableScope(appId: string, table: string): string {
+  return `${appId}.${table}`;
+}
 
 export interface SyncTransport {
   exchange(request: SyncExchangeRequest): Promise<SyncExchangeResponse>;

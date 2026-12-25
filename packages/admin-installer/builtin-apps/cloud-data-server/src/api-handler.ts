@@ -7443,8 +7443,8 @@ async function handleEvent(
             // The transport reports no app rows to `onApplied`, so the
             // applier itself counts the rows that changed for the app's
             // rows notice.
-            applier: countingApplier(source.applier, (entry) =>
-              notices.rowApplied(subject.libraryId, appId, entry.timestamp),
+            applier: countingApplier(source.applier, (stamp) =>
+              notices.rowApplied(subject.libraryId, appId, stamp),
             ),
           },
           objectStorage: storage,

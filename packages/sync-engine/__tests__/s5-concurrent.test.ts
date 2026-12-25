@@ -146,16 +146,18 @@ describe("S5 — concurrent updates × 2 rounds", () => {
     expect(cloudRow?.row?.["payload"]).toBe("local-updated");
   });
 
-  it("S5-009: AW cdu mirror — cloud-update beats local-delete", async () => {
+  it("S5-009: AW cdu mirror — local delete holds against a later cloud update", async () => {
     const w = await setupCase({ dt: "AW", presence: "both-same" });
     await w.driveOperation({ side: "local", verb: "soft-delete" });
     await w.driveOperation({ side: "cloud", verb: "update" });
 
     await w.exchange({ rounds: 1 });
 
-    const localRow = await w.getAppRow("local");
-    expect(localRow?.op).toBe("insert");
-    expect(localRow?.row?.["payload"]).toBe("cloud-updated");
+    for (const side of ["local", "cloud"] as const) {
+      const row = await w.getAppRow(side);
+      expect(row?.op).toBe("delete");
+      expect(row?.row?.["payload"]).toBe("cloud-updated");
+    }
   });
 
   // ---- Blob conflict ----

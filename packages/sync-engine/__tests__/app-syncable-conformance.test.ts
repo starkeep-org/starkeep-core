@@ -11,7 +11,10 @@
 import { describe, it } from "vitest";
 import {
   appSyncableApplierConformance,
+  appSyncableFieldHlcsConformance,
+  appSyncableMergeConformance,
   type ConformanceHarness,
+  type FieldHlcsHarness,
 } from "@starkeep/storage-adapter/conformance";
 import { makeMockAppSource } from "./sync-test-harness/mock-app-source.js";
 
@@ -71,6 +74,47 @@ function makeHarness(): ConformanceHarness {
     },
   };
 }
+
+/** The mock records the HLC of each field by the same shared code, and merges by it. */
+function makeFieldHlcsHarness(): FieldHlcsHarness {
+  const [table, unmarkedTable, changingTable] = ["marked_rows", "unmarked_rows", "changing_rows"];
+  const declared = (fields: readonly string[]) =>
+    ["id", ...fields].map((name) => ({
+      name,
+      type: "text" as const,
+      notNull: name === "id",
+      primaryKey: name === "id",
+    }));
+  const columns = declared(["title", "body"]);
+  const spec = { pkColumns: ["id"], columns };
+  const store = makeMockAppSource(APP, [
+    { ...spec, name: table, fieldHlcs: true },
+    { ...spec, name: unmarkedTable },
+    { ...spec, name: changingTable, fieldHlcs: true, undeclared: ["note"] },
+  ]);
+  const changing = store.namespaces.get(APP)!.tables.find((t) => t.name === changingTable)!;
+  const storedRow = async (name: string, id: string) => store.rows.get(`${APP}::${name}::${id}`);
+  return {
+    applier: store.applier as never,
+    appId: APP,
+    table,
+    unmarkedTable,
+    changingTable,
+    declare: (fields) => void Object.assign(changing, { columns: declared(fields) }),
+    storedRow,
+    async changeAsOlderCode(id, title, updatedAt) {
+      Object.assign((await storedRow(table, id))!, { title, updated_at: updatedAt });
+    },
+  };
+}
+
+describe("the HLC of each field, and the merge — in-memory mock", () => {
+  for (const testCase of [...appSyncableFieldHlcsConformance, ...appSyncableMergeConformance]) {
+    it(testCase.name, async () => {
+      await testCase.run(makeFieldHlcsHarness());
+    });
+  }
+});
 
 describe("app-syncable applier conformance — in-memory mock", () => {
   for (const testCase of appSyncableApplierConformance) {
