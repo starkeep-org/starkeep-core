@@ -1864,6 +1864,18 @@ Scenario: [SYNC-705] A member's computer keeps sending new photos and notes afte
   Then the new photo and the note appear on the member's phone after both sync
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-712] A member's new photo reaches the member's phone, although the computer missed an earlier edit from the phone
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/stuck-rows.test.ts › "after three finished syncs beside a missed edit > a new photo reaches another device after both sync (SYNC-712)"
+  # Coverage: partial. The test calls the sync engine directly, makes the computer miss the edit, and reads the phone's store, not a screen.
+  # Note: A defect in sync causes the missed edit, because no product path skips one.
+  Given a member edited a photo on a phone, and the member's computer synced several times and still shows the photo without the edit
+  When the member adds a new photo on the computer
+  Then the new photo appears on the member's phone after both sync
+```
+
 ## What the logs show
 
 ```gherkin

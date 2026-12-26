@@ -67,37 +67,18 @@ const SHIPMENTS_OF_ONE_ROW = 2;
 const REPEAT_RETRY_MS = 30_000;
 
 /**
- * How many consecutive drained syncs may re-ship an author's range without the
- * peer's coverage ever moving past it, before this node stops pushing that
- * author and says so.
+ * After how many syncs in a row a row counts as stuck: the peer answered each
+ * shipment that started with it, refused nothing by name, and its position
+ * never reached the row. The usual cause is an edit that this node missed, so
+ * that the peer keeps a newer version of the row.
  *
- * The backstop for the failure R12 describes, and deliberately independent of
- * its mechanism. A responder that cannot read one of its own tables omits that
- * table's authors from its coverage report, so the requester's next scan starts
- * from the beginning of that author's history — and every signal reads as
- * success: `progressed` is true because re-shipping *is* progress, `sync()`
- * returns `complete: true`, and the supervisor resets its backoff and does it
- * again 30 seconds later. `coverageComplete` closes that specific hole; this
- * catches the shape of it without anyone having predicted the mechanism,
- * including the case that field cannot cover — a peer that reports complete
- * coverage honestly, applies what it receives, and loses it again.
+ * Stuck rows go out again only together with a newer row of their author. One
+ * sync is not enough, because a lost answer or a repair also sends rows twice.
  *
- * Three rather than one because the honest reasons to re-ship a range exist and
- * are transient: a response lost after the peer applied it, a round abandoned
- * mid-flight, a repair floor doing exactly what it is for. Three consecutive
- * *drained* syncs is well past any of those.
- *
- * ## Why this counter is not persisted
- *
- * It lives on the engine instance, so a restart forgets it and the node tries
- * again. That is the right trade: the cost of forgetting is a few more redundant
- * re-ships before the count rebuilds, and the alternative is a schema in
- * `SyncStateStore` holding a diagnostic — a durable record of a suspicion, which
- * is a thing to have to migrate and reason about forever. The condition is
- * standing rather than transient (a per-app grant, schema drift), so it will
- * reproduce.
+ * The count lives on the engine instance. A restart forgets it, which costs a
+ * few more shipments, and a stored count would need a migration of its own.
  */
-const RESHIP_STRIKES_BEFORE_REFUSAL = 3;
+const SYNCS_UNTIL_STUCK = 3;
 
 /** Syncs in a row that may refuse a repair before the repair ends. */
 const MAX_REPAIR_REFUSALS = 3;
@@ -148,7 +129,7 @@ import {
 } from "@starkeep/storage-adapter";
 import { SyncRefusedError } from "./errors.js";
 import { mergeRecord } from "./merge-record.js";
-import { advanceWatermark } from "./watermarks.js";
+import { advanceWatermark, mergeWatermarks } from "./watermarks.js";
 import {
   computeCeilings,
   cutRound,
@@ -265,14 +246,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const changeNotifier = createChangeNotifier();
   const fileSyncEngine = createFileSyncEngine();
 
-  /**
-   * Per author: the highest position this node has shipped, and how many
-   * consecutive drained syncs have shipped at-or-below it without the peer's
-   * coverage ever reaching it. See {@link RESHIP_STRIKES_BEFORE_REFUSAL}.
-   */
-  const reshipWatch = new Map<string, { shipped: HLCTimestamp; strikes: number }>();
-  /** Authors this node has stopped pushing, because re-shipping is not working. */
-  const refusedAuthors = new Set<string>();
   /**
    * Whether the uploader still has what an earlier process told it, so that a
    * stored `offered` holds. An upload queue in memory starts empty.
@@ -418,7 +391,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * bug on the scan the whole design rests on. Pay the reads.
    */
   async function hasOutboundBacklog(): Promise<OutboundBacklog> {
-    const peerWatermarks = applyRepairFloors(await loadPeerWatermarks(), await loadRepairFloors());
+    // Stuck rows send nothing, so they are no backlog until a newer row lands.
+    const peerWatermarks = applyRepairFloors(
+      mergeWatermarks(await loadPeerWatermarks(), stuckRows()),
+      await loadRepairFloors(),
+    );
     // `readable` exists because the two callers want opposite things from a
     // stream that would not read. `sync()` only needs to know whether to spend a
     // pull-first round, and guessing "no backlog" there costs nothing — the
@@ -543,28 +520,54 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    */
   const peerLacks = new Map<string, number>();
 
+  /** Per author: the last shipment that started at the peer's position. */
+  const attempts = new Map<string, Attempt>();
+  /** Whether a sync runs. A single round ships whatever is not stuck. */
+  let insideSync = false;
   /**
-   * Per author, for the running sync: the rows that the round of the last
-   * shipment read, how many shipments in a row started with the first of them,
-   * and when the last one ended, on a clock that no change of the computer's
-   * time moves. Null after a sync ran to its end, because a single round ships
-   * whatever it has.
+   * Per author, for the running sync: how far it went on behind a page of stuck
+   * rows. The peer answered for every row up to there in this sync, so a later
+   * row hides none that the peer did not see.
    */
-  let unconfirmedShipments: Record<string, Span & { times: number; at: number }> | null = null;
+  let passed: Watermarks = {};
+
+  /** Per author with stuck rows: its newest row, up to which everything waits. */
+  function stuckRows(): Watermarks {
+    const out: Watermarks = {};
+    for (const [nodeId, last] of attempts) {
+      if (last.syncsUnchanged >= SYNCS_UNTIL_STUCK) out[nodeId] = last.newest;
+    }
+    return out;
+  }
 
   /**
    * Whether the rows of an author wait this round. A newer row than the last
    * time goes out at once: it lifts the peer's position over the rows before it.
    */
   function waits({ first, newest }: Span): boolean {
-    const last = unconfirmedShipments?.[first.nodeId];
+    const last = attempts.get(first.nodeId);
+    if (!last || compareHLC(last.first, first) !== 0 || compareHLC(last.newest, newest) !== 0) {
+      return false;
+    }
+    if (last.syncsUnchanged >= SYNCS_UNTIL_STUCK) return true;
     return (
-      last !== undefined &&
+      insideSync &&
       last.times >= SHIPMENTS_OF_ONE_ROW &&
-      compareHLC(last.first, first) === 0 &&
-      compareHLC(last.newest, newest) === 0 &&
       performance.now() - last.at < REPEAT_RETRY_MS
     );
+  }
+
+  /** Counts one more sync for each author whose rows the peer answered for and does not report. */
+  function judgeAttempts(peer: Watermarks, waiting: readonly string[]): void {
+    for (const [nodeId, last] of attempts) {
+      const covered = peer[nodeId];
+      if (covered && compareHLC(covered, last.shipped) >= 0) attempts.delete(nodeId);
+      else if (last.times > 0) {
+        if (!last.answered) continue;
+        last.syncs += 1;
+        last.syncsUnchanged += 1;
+      } else if (!waiting.includes(nodeId)) attempts.delete(nodeId);
+    }
   }
 
   function rememberBounded<T>(store: Map<T, number>, key: T): void {
@@ -917,7 +920,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const repairs: RepairFloors = Object.fromEntries(
       !withRepairs ? [] : repairOneByOne ? armed.slice(0, 1) : armed,
     );
-    const peerWatermarks = applyRepairFloors(priorPeerWatermarks, repairs);
+    const peerWatermarks = applyRepairFloors(mergeWatermarks(priorPeerWatermarks, passed), repairs);
 
     // ---------------------------------------------------------------------
     // Outbound: gather SR records and AR/AW rows the peer hasn't seen, then
@@ -1062,7 +1065,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
 
     // Authors whose rows stay here this round: re-shipping them has not worked,
-    // over several drained syncs or within this one. They leave the round before
+    // over several syncs or within this one. They leave the round before
     // the cut, because their rows would otherwise fill its budget, and the rows
     // of the other authors would wait with them.
     const suppressedThisRound = new Set<string>();
@@ -1070,10 +1073,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const bound = scanBound(marks);
     // Only rows that this round may send. A row that landed during the scans
     // would otherwise count as sent, and wait with the repeated ones.
-    const owed = spanOfEach(candidates.filter((c) => withinBound(c, bound)).map((c) => c.hlc));
+    const owed = spanOfEach(
+      candidates.filter((c) => withinBound(c, bound)).map((c) => c.hlc),
+      bound,
+    );
     for (const [nodeId, span] of Object.entries(owed)) {
-      if (!refusedAuthors.has(nodeId) && !waits(span)) continue;
-      suppressedThisRound.add(nodeId);
+      if (waits(span)) suppressedThisRound.add(nodeId);
     }
 
     const cut = unreadableStream
@@ -1506,15 +1511,48 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // send the same rows again.
     let shippedNew = false;
     let startsWait = false;
-    for (const nodeId of Object.keys(shippedHighWater)) {
+    for (const [nodeId, shipped] of Object.entries(shippedHighWater)) {
       const span = owed[nodeId]!;
-      const last = unconfirmedShipments?.[nodeId];
-      const times = last && compareHLC(last.first, span.first) === 0 ? last.times + 1 : 1;
-      if (unconfirmedShipments)
-        unconfirmedShipments[nodeId] = { ...span, times, at: performance.now() };
-      if (times <= SHIPMENTS_OF_ONE_ROW) startsWait = true;
-      if (times >= SHIPMENTS_OF_ONE_ROW) suppressedThisRound.add(nodeId);
-      else if (!haltedByPeer.has(nodeId)) shippedNew = true;
+      const answered = !haltedByPeer.has(nodeId) && response.coverageComplete !== false;
+      const behindStuck = passed[nodeId] !== undefined;
+      const last = attempts.get(nodeId);
+      if (behindStuck && answered) {
+        passed[nodeId] = shipped;
+        if (last) last.newest = span.newest;
+        shippedNew = true;
+        continue;
+      }
+      // Back to the peer's position: a row that the peer did not take has to
+      // arrive before any row behind it.
+      delete passed[nodeId];
+      if (!insideSync) {
+        if (!haltedByPeer.has(nodeId)) shippedNew = true;
+        continue;
+      }
+      const again = !behindStuck && last && compareHLC(last.first, span.first) === 0;
+      const unchanged = again && compareHLC(last.newest, span.newest) === 0;
+      const attempt: Attempt = {
+        ...span,
+        shipped,
+        answered,
+        at: performance.now(),
+        times: again ? last.times + 1 : 1,
+        syncs: again ? last.syncs : 0,
+        syncsUnchanged: unchanged ? last.syncsUnchanged : 0,
+      };
+      attempts.set(nodeId, attempt);
+      if (attempt.times <= SHIPMENTS_OF_ONE_ROW) startsWait = true;
+      if (attempt.times < SHIPMENTS_OF_ONE_ROW) {
+        if (!haltedByPeer.has(nodeId)) shippedNew = true;
+      } else if (
+        answered &&
+        attempt.syncs >= SYNCS_UNTIL_STUCK - 1 &&
+        compareHLC(shipped, span.newest) < 0
+      ) {
+        // A whole page is stuck, and more rows follow it.
+        passed[nodeId] = shipped;
+        shippedNew = true;
+      } else suppressedThisRound.add(nodeId);
     }
     // An author without a place in this shipment gets one once the rows that
     // took it wait, so the sync goes on until then. Rows that already waited
@@ -1736,6 +1774,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   return {
     exchange(options) {
       setAside.clear();
+      // A sync that its caller stopped can have left it behind.
+      passed = {};
       return exchange(options);
     },
 
@@ -1873,24 +1913,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // Each sync asks the peer afresh which files it lacks. The memory only
       // stops one sync from asking for the same missing file every round.
       peerLacks.clear();
-      unconfirmedShipments = {};
+      insideSync = true;
+      passed = {};
+      for (const last of attempts.values()) last.times = 0;
       setAside.clear();
       repairOneByOne = false;
 
-      // Highest position shipped per author across this whole sync, for the
-      // repeat-shipment backstop below. Accumulated across rounds rather than
-      // judged per round: within one sync the rounds walk *forward* through an
-      // author's range, so a per-round comparison would see ordinary progress as
-      // a repeat. What the backstop is looking for is the next sync starting
-      // over from the same place.
-      const shippedThisSync = new Map<string, HLCTimestamp>();
-      const noteShipped = (result: ExchangeResult): void => {
-        for (const [nodeId, hlc] of Object.entries(result.shippedHighWater ?? {})) {
-          const seen = shippedThisSync.get(nodeId);
-          if (seen === undefined || compareHLC(hlc, seen) > 0) {
-            shippedThisSync.set(nodeId, hlc);
-          }
-        }
+      let waiting: readonly string[] = [];
+      const noteRound = (result: ExchangeResult): void => {
+        waiting = result.refusedAuthors ?? [];
         if (result.peerCoverageDegraded) {
           totals.peerCoverageDegraded = result.peerCoverageDegraded;
         }
@@ -1916,7 +1947,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         totals.rounds += 1;
         totals.applied += result.applied;
         totals.elided += result.elided;
-        noteShipped(result);
+        noteRound(result);
         options?.onRound?.(result, totals.rounds);
         pullFirst = true;
       }
@@ -1928,7 +1959,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         totals.applied += result.applied;
         totals.shipped += result.shipped;
         totals.elided += result.elided;
-        noteShipped(result);
+        noteRound(result);
         options?.onRound?.(result, totals.rounds);
 
         // Drained means drained in every sense: nothing left to scan on either
@@ -1969,7 +2000,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           break;
         }
       }
-      unconfirmedShipments = null;
+      insideSync = false;
+      passed = {};
 
       // Named also beside rows that wait or a file that does not move. Without
       // it, a host would schedule no next try of the repair.
@@ -1978,42 +2010,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         totals.repairError = repairError;
       }
 
-      // The repeat-shipment backstop, judged once per sync rather than per
-      // round — see {@link RESHIP_STRIKES_BEFORE_REFUSAL}.
-      //
-      // Gated on the sync having drained, because that is the condition that
-      // makes a repeat meaningful. A sync abandoned by its signal, or stopped by
-      // the round cap, has an honest reason for not having got the range across
-      // and must not accumulate a strike for it. The failure this catches is
-      // specifically the one that looks like success: drained, complete, and
-      // about to do exactly the same thing again on the next tick.
-      if (totals.complete) {
-        const peerCoverage = await loadPeerWatermarks();
-        for (const [nodeId, shipped] of shippedThisSync) {
-          const covered = peerCoverage[nodeId];
-          if (covered !== undefined && compareHLC(covered, shipped) >= 0) {
-            // The peer took it. Whatever this author's history was, it is over.
-            reshipWatch.delete(nodeId);
-            refusedAuthors.delete(nodeId);
-            continue;
-          }
-          const prior = reshipWatch.get(nodeId);
-          // A strike only for shipping the same ground again. Shipping *higher*
-          // than last time is progress even without acknowledgement — a large
-          // backlog crossing in several syncs looks exactly like that, and
-          // counting it would refuse an author for being slow.
-          const repeated = prior !== undefined && compareHLC(shipped, prior.shipped) <= 0;
-          const strikes = repeated ? prior.strikes + 1 : 1;
-          reshipWatch.set(nodeId, { shipped, strikes });
-          if (strikes >= RESHIP_STRIKES_BEFORE_REFUSAL) refusedAuthors.add(nodeId);
-        }
+      // Judged once for each sync, see {@link SYNCS_UNTIL_STUCK}. A sync that its
+      // caller or the round cap stopped has an honest reason for rows that did
+      // not get across.
+      if (totals.complete || totals.stalled) {
+        judgeAttempts(await loadPeerWatermarks(), waiting);
       }
-      if (refusedAuthors.size > 0) {
-        totals.refusedAuthors = [...refusedAuthors];
-        // Not `stalled`. Stalled means a round achieved nothing; this sync may
-        // have done plenty of other work. What it means is that some of this
-        // node's rows are not reaching the peer and no further retry is going to
-        // change that on its own.
+      const stuck = Object.keys(stuckRows());
+      if (stuck.length > 0) {
+        totals.refusedAuthors = stuck;
+        // No further try changes this, so the sync must not read as finished.
         totals.complete = false;
       }
       if (totals.repairError !== undefined) totals.complete = false;
@@ -2027,8 +2033,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // arm repairs off the answer. Holding a refusal across it would mean the
       // repair it arms cannot ship. Clearing here rather than on a timer keeps
       // the re-arm attached to an intent rather than to a schedule.
-      reshipWatch.clear();
-      refusedAuthors.clear();
+      attempts.clear();
       // Whether *we* still owe the peer anything, asked before the comparison
       // so the answer describes the same moment the digests do.
       const outboundBacklog = await hasOutboundBacklog();
@@ -2244,17 +2249,35 @@ function mergeWatermarksUpward(prior: Watermarks, reported: Watermarks): Waterma
 
 interface Span {
   readonly first: HLCTimestamp;
-  readonly newest: HLCTimestamp;
+  newest: HLCTimestamp;
 }
 
-/** The earliest and the latest position of each author. */
-function spanOfEach(positions: readonly HLCTimestamp[]): Record<string, Span> {
+/** A shipment that started at the peer's position for its author. */
+interface Attempt extends Span {
+  readonly shipped: HLCTimestamp;
+  /** The peer took in the rows and could say what it holds. */
+  readonly answered: boolean;
+  /** When it ended, on a clock that no change of the computer's time moves. */
+  readonly at: number;
+  /** Shipments in a row of this sync that started with the same row. */
+  times: number;
+  /** Syncs in a row that sent the first row in vain. */
+  syncs: number;
+  /** The same, since the author's newest row landed. */
+  syncsUnchanged: number;
+}
+
+/**
+ * The rows that each author owes. The newest one comes from the author's mark,
+ * because a scan stops after a page.
+ */
+function spanOfEach(positions: readonly HLCTimestamp[], marks: Watermarks): Record<string, Span> {
   const spans: Record<string, Span> = {};
   for (const hlc of positions) {
-    const { first = hlc, newest = hlc } = spans[hlc.nodeId] ?? {};
+    const { first = hlc } = spans[hlc.nodeId] ?? {};
     spans[hlc.nodeId] = {
       first: compareHLC(hlc, first) < 0 ? hlc : first,
-      newest: compareHLC(hlc, newest) > 0 ? hlc : newest,
+      newest: marks[hlc.nodeId] ?? hlc,
     };
   }
   return spans;

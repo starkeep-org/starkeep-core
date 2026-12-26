@@ -904,8 +904,7 @@ export interface ExchangeResult {
    * Read from what left this node rather than from what the scan selected, so
    * the part of a scan the round's budget cut off, or an author this node has
    * stopped pushing, is not credited as shipped. Rows ship without waiting for
-   * their files, so a failed upload does not cut a shipment short. `sync()` compares it against the peer's coverage to notice a
-   * range being re-shipped forever; see `RESHIP_STRIKES_BEFORE_REFUSAL`.
+   * their files, so a failed upload does not cut a shipment short.
    */
   readonly shippedHighWater?: Readonly<Record<string, HLCTimestamp>>;
   /**
@@ -1230,19 +1229,14 @@ export interface SyncResult {
    */
   stalled: boolean;
   /**
-   * Authors this node has stopped pushing, because several consecutive drained
-   * syncs shipped their range and the peer's coverage never reached it.
+   * Authors with stuck rows: several syncs in a row sent them, the peer answered
+   * without an error, and its position never reached them. The usual cause is an
+   * edit that this node missed, so that the peer keeps a newer version.
    *
-   * A degraded state that needs a person, not a retry: the realistic causes are
-   * a per-app grant that denies one table on the responder, schema drift after
-   * an app update, or a peer that applies rows and loses them. Surfaced here
-   * because every other signal about this condition reads as success — the
-   * scans drain, the uploads succeed, and the round reports progress precisely
-   * *because* it re-shipped the library.
-   *
-   * Cleared by a `verify()`, which is the deliberate "try again" — an integrity
-   * check is exactly the thing a person runs when they think sync is wrong, and
-   * making it re-arm the push is more useful than a counter nothing can reset.
+   * The rows go out again only together with a newer row of the author, which
+   * goes out at once. Every other signal of this state reads as success, so it
+   * is named here. A `verify()` finds the missed edit and clears the state, and
+   * so does a restart until the count is reached again.
    */
   refusedAuthors?: readonly string[];
   /**
