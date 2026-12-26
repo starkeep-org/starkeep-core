@@ -774,6 +774,19 @@ describe("rows that stand still", () => {
     expect(minutes).toBeGreaterThan(10);
   });
 
+  it("count although a sync lets them wait for another writer's rows", async () => {
+    const { w, restart, later } = await agreed("app");
+    const engine = restart(1);
+    cannotStore("app", w.cloud, await write("app", w.local));
+    for (let i = 0; i < 3; i += 1) {
+      for (let row = 0; row < 6; row += 1) await write("app", w.local, generateId(), "P");
+      later();
+      await engine.sync();
+      expect((await lost(w, "app")).inCloud).toHaveLength(1);
+    }
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 1 });
+  });
+
   it("do not use up the refusals of a repair beside them", async () => {
     const { w, engine, hooks, rows, later } = await agreed("app");
     const old = rows["the cloud"][1]!;
