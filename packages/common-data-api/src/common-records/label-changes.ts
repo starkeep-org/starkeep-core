@@ -22,25 +22,23 @@ export async function replaceAndClearLabels(
   retractions: readonly Omit<LabelRetraction, "hlc">[],
   clock: Pick<HLCClock, "now">,
 ): Promise<HLCTimestamp> {
-  const replace = (hlc: HLCTimestamp) =>
-    ({
-      type: "replaceLabelValues",
-      replacements: replacements.map((r) => ({ ...r, hlc })),
-    }) as const;
-  const clear = (hlc: HLCTimestamp) =>
-    ({ type: "retractLabels", retractions: retractions.map((r) => ({ ...r, hlc })) }) as const;
+  const replace = (hlc: HLCTimestamp) => replacements.map((r) => ({ ...r, hlc }));
+  const clear = (hlc: HLCTimestamp) => retractions.map((r) => ({ ...r, hlc }));
 
   const hlc = clock.now();
   try {
-    await db.batch([replace(hlc), clear(hlc)]);
+    await db.batch([
+      { type: "replaceLabelValues", replacements: replace(hlc) },
+      { type: "retractLabels", retractions: clear(hlc) },
+    ]);
     return hlc;
   } catch (error) {
-    if (!exceedsTransaction(error) || replacements.length === 0 || retractions.length === 0) {
-      throw error;
-    }
+    if (!exceedsTransaction(error) || retractions.length === 0) throw error;
   }
-  await db.batch([replace(hlc)]);
+  // Not as batches: a batch counts each retraction as a row, also one that finds
+  // no label, and refuses clears that the database takes.
+  await db.replaceLabelValues(replace(hlc));
   const later = clock.now();
-  await db.batch([clear(later)]);
+  await db.retractLabels(clear(later));
   return later;
 }
