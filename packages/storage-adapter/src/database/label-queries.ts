@@ -285,6 +285,9 @@ export function buildLabelRetraction(
  * Deliberately carries no `app_id` predicate: the record is going away, so
  * every app's assertions about it go with it. Already-tombstoned rows are
  * skipped so a re-run doesn't restamp them with a later HLC.
+ *
+ * A label with a later change stays live, as one that arrives after the deletion
+ * does. A device that holds that change would refuse the older deletion.
  */
 export function buildTombstoneLabelsForRecord(
   k: Kysely<LabelDb>,
@@ -301,6 +304,7 @@ export function buildTombstoneLabelsForRecord(
     })
     .where("record_id", "=", recordId)
     .where("deleted_at", "is", null)
+    .where("updated_at", "<", serializeHLC(hlc))
     .compile();
 }
 
