@@ -189,6 +189,22 @@ describe("rows that the cloud's position never reaches", () => {
 
     expect(result).toMatchObject({ rounds: 3, complete: false, stalled: true });
   });
+
+  it("do not keep a slow sync going when they fill more pages than one wait lasts", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const w = await world();
+    for (let i = 0; i < 6 * PAGE; i += 1) await w.record(w.local, `W${i}`);
+    w.wire.answer = async () => {
+      vi.advanceTimersByTime(10_000);
+      return keepsNoRow(false);
+    };
+
+    const result = await w.engine.sync({ maxRounds: ROUND_LIMIT });
+
+    // The first page's wait ends before the last page went out.
+    expect(result).toMatchObject({ complete: false, stalled: true });
+    expect(result.rounds).toBeLessThan(20);
+  });
 });
 
 describe("beside rows that the cloud's position never reaches, a sync goes on with", () => {
