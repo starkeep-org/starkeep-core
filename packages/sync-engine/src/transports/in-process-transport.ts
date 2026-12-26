@@ -644,10 +644,13 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             settled.push(await settleRecord(record, copies.get(record.id) ?? null, occupantOf));
           }
           for (const s of settled) if (s.wrote) written.set(s.held.id, s.held);
+          const writes = settled.flatMap((s) => s.operations);
+          const isPhoto = (o: BatchOperation) => o.type === "putSnapshot";
           let overtaken: unknown;
           try {
             const result = await storeChange(databaseAdapter, {
-              operations: settled.flatMap((s) => s.operations),
+              // The store writes neighbouring metadata together, so it comes last.
+              operations: [...writes.filter(isPhoto), ...writes.filter((o) => !isPhoto(o))],
               labels,
               at: {
                 records: run.filter((c) => c.records.length > 0).map((c) => c.at),

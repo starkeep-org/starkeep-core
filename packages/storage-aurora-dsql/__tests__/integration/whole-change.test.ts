@@ -1350,6 +1350,22 @@ describe("a page of photos with their metadata", () => {
     expect(appliedRecords).toEqual([]);
   });
 
+  // Each changed photo keeps a statement of its own, which compares it with the
+  // cloud's copy. Their metadata shares one for each group.
+  it("writes the metadata of 1,000 changed photos in one statement for each group", async () => {
+    const clock = clockOf("laptop");
+    const records = pageOf(PAGE, clock);
+    await push({ records });
+    const later = changed(records, clock, "later").map((r) => ({
+      ...r,
+      metadata: { recordId: r.id, width: 800 },
+    }));
+    const { begun, seen, error } = await push({ records: later });
+    expect([begun, error]).toEqual([4, null]);
+    expect(seen.statements.filter((text) => /^insert.*_metadata"/.test(text))).toHaveLength(4);
+    expect(await held()).toEqual(later.map((r) => rowOf(r, 800)));
+  });
+
   it("raises the mark of every type over photos that the cloud holds already", async () => {
     const clock = clockOf("laptop");
     const types = ["image/jpeg", "image/png"];
