@@ -1092,7 +1092,7 @@ export interface VerifyResult {
    */
   readonly supported: boolean;
   /**
-   * True when no side owed the other a row before the counts or after them.
+   * True when no side owed the other a row after both had counted.
    *
    * The counts of the two sides then describe one state, and the check judged
    * them. False means that a change was on its way: the check named no loss and
@@ -1172,8 +1172,8 @@ export interface VerifyResult {
 export interface CheckNowResult extends VerifyResult {
   /**
    * The last sync that the check ran between two tries. Absent when the first
-   * try settled, or when that sync failed. The host treats it like any sync of its own, so that a repair
-   * that stayed behind gets another sync.
+   * try settled, or when that sync failed. The host treats it like any sync of
+   * its own, so that a repair that stayed behind gets another sync.
    */
   readonly lastSync?: SyncResult;
 }

@@ -111,7 +111,14 @@ const TRIES_BEFORE_STILL = 3;
 /** Tries closer together than this are one try: they can meet one fault. */
 const TRY_SPACING_MS = 60_000;
 
-/** The rows of one writer that the receiving side did not take, in one direction. */
+/**
+ * The rows of one writer that the receiving side did not take, in one direction.
+ *
+ * `noteTry` counts the tries after each round. After three separate tries the
+ * rows stand still, and two places treat them apart: `judge` counts them as
+ * missing in place of waiting for them, and a round that carries a repair leaves
+ * them to the next round.
+ */
 interface RejectedRows {
   /** The last row that went across. */
   readonly position: HLCTimestamp | undefined;
@@ -929,7 +936,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    *
    * A round that left out the stopped rows of an author says nothing of them.
    */
-  function noteRound(
+  function noteTry(
     direction: Map<string, RejectedRows>,
     round: {
       readonly moved: boolean;
@@ -1343,7 +1350,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (inPush.length === 0) {
         // The peer's own answer to the rows, unlike an outage.
         if (err instanceof SyncRefusedError && offersRows) {
-          noteRound(rejectedRows.up, {
+          noteTry(rejectedRows.up, {
             moved: false,
             position: (await positions()).up,
             newest: bound,
@@ -1877,7 +1884,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (peerMoved || upMoved || downMoved) progressed = true;
       const { up, down } = await positions();
       if (offersRows) {
-        noteRound(rejectedRows.up, {
+        noteTry(rejectedRows.up, {
           moved: upMoved,
           position: up,
           newest: bound,
@@ -1887,7 +1894,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           offered: new Set([...outboundByNode.keys(), ...setAside.keys(), ...suppressedThisRound]),
         });
       }
-      noteRound(rejectedRows.down, {
+      noteTry(rejectedRows.down, {
         moved: downMoved,
         position: down,
         newest: nextPeerWatermarks,
@@ -1977,10 +1984,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * One try of the check. See {@link SyncEngine.verify}.
    *
    * The two sides count at two moments, so a row that changes in between looks
-   * lost on one of them. Both sides therefore say before and after the counts
-   * whether they owe the other a row. A change gets a time above every earlier
-   * one of its author, so a change that one count holds and the other lacks is
-   * a row that one side owes at the second look.
+   * lost on one of them. Both sides therefore say after the counts whether they
+   * owe the other a row. A change gets a time above every earlier one of its
+   * author, so a change that one count holds and the other lacks is a row that
+   * one side still owes: no sync runs during the check that could take it across.
    *
    * Rows that stand still are not on their way, and the check judges beside them.
    */
@@ -1990,15 +1997,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       up: mergeWatermarks(up, stillUpTo(rejectedRows.up)),
       down: mergeWatermarks(down, stillUpTo(rejectedRows.down)),
     };
-    const owedBefore = await hasOutboundBacklog(from.up);
-    if (!owedBefore.readable) {
-      // A table we could not read is not a table with nothing owed in it, and
-      // "drained" is what the comparison below would take from it — arming
-      // repair floors and reporting divergence against a question we never
-      // answered. Same family as the digest guard further down.
-      console.warn("[sync] outbound backlog unreadable; skipping verification");
-      return NOT_VERIFIED;
-    }
     // Ask the peer for its counts while sending nothing. This is an integrity
     // check, not a sync round: mixing it into a pushing round would make the
     // comparison a moving target, since the peer's counts would include rows
@@ -2106,22 +2104,22 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // Neither comparison can tell a hole from a queue or from a change on its
     // way. Mid-first-sync every bucket of the backlog disagrees, and one edit
     // moves a row out of one bucket and into another. So a difference is a loss
-    // only if no side owed the other a row before the counts or after them.
-    //
+    // only if no side owes the other a row once both have counted.
+    const outbound = await hasOutboundBacklog(from.up);
+    if (!outbound.readable) {
+      // A table we could not read is not a table with nothing owed in it, and
+      // "drained" is what the comparison would take from it. Same family as the
+      // digest guard above.
+      console.warn("[sync] outbound backlog unreadable; skipping verification");
+      return NOT_VERIFIED;
+    }
     // The peer's `hasMore` in the zero-limit exchange means "the peer has rows
     // for us" and nothing else: `collectSince`'s `limit <= 0` branch pins every
     // author's ceiling to `null`, and a ceiling exists per author
     // `planNodeScans` found something owed for. The peer reads it before its
-    // counts, so that answer cannot stand for the look after them.
-    const owedAfter = await hasOutboundBacklog(from.up);
-    if (!owedAfter.readable) {
-      console.warn("[sync] outbound backlog unreadable; skipping verification");
-      return NOT_VERIFIED;
-    }
-    const peerAfter = await transport.exchange(request);
-    const outboundOwed = owedBefore.owed || owedAfter.owed;
-    const inboundOwed = response.hasMore || peerAfter.hasMore;
-    const settled = !outboundOwed && !inboundOwed;
+    // counts, so the answer that brought the counts cannot stand for this look.
+    const inboundOwed = (await transport.exchange(request)).hasMore;
+    const settled = !outbound.owed && !inboundOwed;
 
     if (syncState && settled) {
       const repairable = missing.filter(
@@ -2175,7 +2173,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       peerRows: totalRows(comparablePeerDigest),
       missingAtPeer: settled ? totalRows(missing) : 0,
       missingLocally: settled ? totalRows(missingHere) : 0,
-      pendingUpload: outboundOwed ? totalRows(missing) : 0,
+      pendingUpload: outbound.owed ? totalRows(missing) : 0,
       pendingDownload: inboundOwed ? totalRows(missingHere) : 0,
       filesOwed: filesOwed.count,
       filesOwedCapped: filesOwed.capped,
