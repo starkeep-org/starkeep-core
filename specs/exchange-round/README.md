@@ -295,7 +295,7 @@ Convergence is not checked as a liveness property. `witness-converged` shows tha
 | `Start`          | `sync()` in `sync-engine.ts`, which clears `passed` and the shipments of the last sync                                              |
 | `Round`          | `waits`, the cut, and the loop over `shippedHighWater` in `exchangeRound()`: the attempt of each author, and `passed` behind a page |
 | `End`            | `judgeAttempts` at the end of `sync()`. For the guard before, `strikes` stands for the count of finished syncs                      |
-| `Restart`        | A new engine over the same stores, or `verify()`, which clears `attempts`                                                           |
+| `Restart`        | A new engine over the same stores, or `verify()`, which clears `shippedInVain`                                                      |
 | `Refuse`, `Heal` | `haltedAuthors` in the cloud's answer                                                                                               |
 
 ## What is not modelled

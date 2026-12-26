@@ -520,8 +520,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    */
   const peerLacks = new Map<string, number>();
 
-  /** Per author: the last shipment that started at the peer's position. */
-  const attempts = new Map<string, Attempt>();
+  /**
+   * Per author: the last shipment that started at the peer's position, until
+   * the peer's position covers it. A row that the peer refuses by name, or that
+   * this node cannot store, never counts as stuck here.
+   */
+  const shippedInVain = new Map<string, Attempt>();
   /** Whether a sync runs. A single round ships whatever is not stuck. */
   let insideSync = false;
   /**
@@ -534,7 +538,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /** Per author with stuck rows: its newest row, up to which everything waits. */
   function stuckRows(): Watermarks {
     const out: Watermarks = {};
-    for (const [nodeId, last] of attempts) {
+    for (const [nodeId, last] of shippedInVain) {
       if (last.syncsUnchanged >= SYNCS_UNTIL_STUCK) out[nodeId] = last.newest;
     }
     return out;
@@ -545,7 +549,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * time goes out at once: it lifts the peer's position over the rows before it.
    */
   function waits({ first, newest }: Span): boolean {
-    const last = attempts.get(first.nodeId);
+    const last = shippedInVain.get(first.nodeId);
     if (!last || compareHLC(last.first, first) !== 0 || compareHLC(last.newest, newest) !== 0) {
       return false;
     }
@@ -559,9 +563,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /** Counts one more sync for each author whose rows the peer answered for and does not report. */
   function judgeAttempts(peer: Watermarks, waiting: readonly string[]): void {
-    for (const [nodeId, last] of attempts) {
+    for (const [nodeId, last] of shippedInVain) {
       const covered = peer[nodeId];
-      if (covered && compareHLC(covered, last.shipped) >= 0) attempts.delete(nodeId);
+      if (covered && compareHLC(covered, last.shipped) >= 0) shippedInVain.delete(nodeId);
       else if (last.times > 0) {
         if (!last.answered) continue;
         last.syncs += 1;
@@ -569,7 +573,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         // another author can take the places of this one until the sync ends.
         const offered = compareHLC(passed[nodeId] ?? last.shipped, last.newest) >= 0;
         if (offered || last.syncsUnchanged < SYNCS_UNTIL_STUCK - 1) last.syncsUnchanged += 1;
-      } else if (!waiting.includes(nodeId)) attempts.delete(nodeId);
+      } else if (!waiting.includes(nodeId)) shippedInVain.delete(nodeId);
     }
   }
 
@@ -1518,7 +1522,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const span = owed[nodeId]!;
       const answered = !haltedByPeer.has(nodeId) && response.coverageComplete !== false;
       const behindStuck = passed[nodeId] !== undefined;
-      const last = attempts.get(nodeId);
+      const last = shippedInVain.get(nodeId);
       if (behindStuck && answered) {
         passed[nodeId] = shipped;
         if (last) last.newest = span.newest;
@@ -1543,7 +1547,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         syncs: again ? last.syncs : 0,
         syncsUnchanged: unchanged ? last.syncsUnchanged : 0,
       };
-      attempts.set(nodeId, attempt);
+      shippedInVain.set(nodeId, attempt);
       if (attempt.times <= SHIPMENTS_OF_ONE_ROW) startsWait = true;
       if (attempt.times < SHIPMENTS_OF_ONE_ROW) {
         if (!haltedByPeer.has(nodeId)) shippedNew = true;
@@ -1918,7 +1922,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       peerLacks.clear();
       insideSync = true;
       passed = {};
-      for (const last of attempts.values()) last.times = 0;
+      for (const last of shippedInVain.values()) last.times = 0;
       setAside.clear();
       repairOneByOne = false;
 
@@ -2036,7 +2040,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // arm repairs off the answer. Holding a refusal across it would mean the
       // repair it arms cannot ship. Clearing here rather than on a timer keeps
       // the re-arm attached to an intent rather than to a schedule.
-      attempts.clear();
+      shippedInVain.clear();
       // Whether *we* still owe the peer anything, asked before the comparison
       // so the answer describes the same moment the digests do.
       const outboundBacklog = await hasOutboundBacklog();
