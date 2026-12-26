@@ -111,21 +111,16 @@ const TRIES_BEFORE_STILL = 3;
 /** Tries closer together than this are one try: they can meet one fault. */
 const TRY_SPACING_MS = 60_000;
 
-/** Where one writer's rows stopped in one direction. */
-interface StoppedAt {
+/** The rows of one writer that the receiving side did not take, in one direction. */
+interface RejectedRows {
   /** The last row that went across. */
   readonly position: HLCTimestamp | undefined;
   /** The times of the last separate tries, oldest first. */
   readonly tries: readonly number[];
   /** The newest row that the last try covered. */
   readonly newest: HLCTimestamp;
-  /** The check whose sync made the last try, or null for an ordinary sync. */
-  readonly check: RunningCheck | null;
-}
-
-/** One {@link SyncEngine.checkNow}. All of its syncs are one try. */
-interface RunningCheck {
-  readonly beganAt: number;
+  /** The {@link SyncEngine.checkNow} whose sync made the last try, or null. */
+  readonly check: symbol | null;
 }
 import type {
   AcquireResult,
@@ -307,15 +302,21 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    */
   let takenByPeer: Watermarks = {};
   /**
-   * Per direction and author: rows that several tries did not bring across. The
-   * check waits for rows that move, and never for rows that stand still,
-   * whatever holds them: the peer's rules, or this node's own store. In memory
-   * only, so a restart counts again.
+   * Per direction and author: rows that the peer refuses, or that this node
+   * cannot store. The check waits for rows that move, and never for rows that
+   * stand still. In memory only, so a restart counts again.
+   *
+   * `reshipWatch` holds the opposite: rows that the peer answered for without a
+   * refusal, although its coverage never reaches them.
    */
-  const stopped = { up: new Map<string, StoppedAt>(), down: new Map<string, StoppedAt>() };
+  const rejectedRows = {
+    up: new Map<string, RejectedRows>(),
+    down: new Map<string, RejectedRows>(),
+  };
   /** Never goes back and never jumps ahead, so a changed clock makes no tries separate. */
   const monotonicNow = options.monotonicNow ?? (() => performance.now());
-  let check: RunningCheck | null = null;
+  /** The {@link SyncEngine.checkNow} under way. */
+  let check: symbol | null = null;
   /**
    * Whether the uploader still has what an earlier process told it, so that a
    * stored `offered` holds. An upload queue in memory starts empty.
@@ -899,7 +900,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * peer or a store that fails for a few seconds must not end a repair.
    */
   function isSeparateStop(direction: Map<string, number>, author: string): boolean {
-    const at = check?.beganAt ?? monotonicNow();
+    const at = monotonicNow();
     const last = direction.get(author);
     if (last !== undefined && at - last < TRY_SPACING_MS) return false;
     direction.set(author, at);
@@ -929,7 +930,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * A round that left out the stopped rows of an author says nothing of them.
    */
   function noteRound(
-    direction: Map<string, StoppedAt>,
+    direction: Map<string, RejectedRows>,
     round: {
       readonly moved: boolean;
       readonly position: Watermarks;
@@ -938,7 +939,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       readonly leftOut?: ReadonlySet<string>;
     },
   ): void {
-    const at = check?.beganAt ?? monotonicNow();
+    const at = monotonicNow();
     for (const author of new Set([...direction.keys(), ...Object.keys(round.newest)])) {
       if (round.leftOut?.has(author)) continue;
       const before = direction.get(author);
@@ -963,7 +964,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
   }
 
-  const standsStill = (stop: StoppedAt | undefined): stop is StoppedAt =>
+  const standsStill = (stop: RejectedRows | undefined): stop is RejectedRows =>
     stop?.tries.length === TRIES_BEFORE_STILL;
 
   /**
@@ -971,7 +972,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * last try has to be one of its own, because what held the rows can be over
    * since an earlier one.
    */
-  function stillUpTo(direction: Map<string, StoppedAt>): Watermarks {
+  function stillUpTo(direction: Map<string, RejectedRows>): Watermarks {
     const out: Watermarks = {};
     for (const [author, stop] of direction) {
       if (check && stop.check === check && standsStill(stop)) out[author] = stop.newest;
@@ -979,7 +980,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return out;
   }
 
-  const standing = (direction: Map<string, StoppedAt>) =>
+  const standing = (direction: Map<string, RejectedRows>) =>
     Object.keys(stillUpTo(direction)).length > 0;
 
   type RoundOptions = ExchangeOptions & Pick<SyncOptions, "signal">;
@@ -1053,13 +1054,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const repairs: RepairFloors = Object.fromEntries(
       !withRepairs ? [] : repairOneByOne ? armed.slice(0, 1) : armed,
     );
-    // Per author: up to where the peer held this node's rows at some time. It
-    // took them, or this node has them from the peer.
-    const lastTaken = mergeWatermarks(
-      mergeWatermarks(priorPeerWatermarks, takenByPeer),
-      ownWatermarks,
-    );
-
+    // Per author: up to where the peer held the rows at some time. Its answers
+    // return the rows that it took, so this node's own position says so as well,
+    // also after the peer lost its newest row.
+    const lastTaken = mergeWatermarks(priorPeerWatermarks, ownWatermarks);
     const peerWatermarks = applyRepairFloors(priorPeerWatermarks, repairs);
 
     // ---------------------------------------------------------------------
@@ -1131,7 +1129,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const leftOut = new Set(
       withRepairs && Object.keys(repairs).length === 0
         ? []
-        : [...stopped.up].filter(([, stop]) => standsStill(stop)).map(([author]) => author),
+        : [...rejectedRows.up].filter(([, stop]) => standsStill(stop)).map(([author]) => author),
     );
     const bound = scanBound(marks);
 
@@ -1239,6 +1237,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       suppressedThisRound.add(nodeId);
     }
 
+    // A pull offers no row, and neither does a round that could not read a table.
+    const offersRows = push && !unreadableStream;
     const cut = unreadableStream
       ? { taken: [] as RoundItem<OutboundItem>[], hasMore: true }
       : cutRound(
@@ -1338,8 +1338,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (options?.signal?.aborted) throw err;
       if (inPush.length === 0) {
         // The peer's own answer to the rows, unlike an outage.
-        if (err instanceof SyncRefusedError && Object.keys(shippedHighWater).length > 0) {
-          noteRound(stopped.up, {
+        if (err instanceof SyncRefusedError && offersRows) {
+          noteRound(rejectedRows.up, {
             moved: false,
             position: (await positions()).up,
             newest: bound,
@@ -1859,13 +1859,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           ) {
             continue;
           }
-          next[nodeId] = climbTo(floor, landed);
-          // The run stopped at a row of the repair itself, and got no further.
-          if (broken && next[nodeId] === floor && isSeparateStop(repairStops.down, nodeId)) {
-            const refusals = (floor.refusals ?? 0) + 1;
-            if (refusals >= MAX_REPAIR_REFUSALS) delete next[nodeId];
-            else next[nodeId] = { ...floor, refusals };
-          }
+          const climbed = climbTo(floor, landed);
+          // The run stopped at a row of the repair itself.
+          const stops = broken && isSeparateStop(repairStops.down, nodeId) ? 1 : 0;
+          const refusals = (climbed.refusals ?? 0) + stops;
+          if (refusals >= MAX_REPAIR_REFUSALS) continue;
+          next[nodeId] = stops ? { ...climbed, refusals } : climbed;
         }
         if (!sameWatermarks(inbound, next)) downMoved = true;
         await syncState.setInboundFloors(next);
@@ -1873,8 +1872,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
       if (peerMoved || upMoved || downMoved) progressed = true;
       const { up, down } = await positions();
-      if (push && !unreadableStream) {
-        noteRound(stopped.up, {
+      if (offersRows) {
+        noteRound(rejectedRows.up, {
           moved: upMoved,
           position: up,
           newest: bound,
@@ -1884,7 +1883,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           offered: new Set([...outboundByNode.keys(), ...setAside.keys(), ...suppressedThisRound]),
         });
       }
-      noteRound(stopped.down, {
+      noteRound(rejectedRows.down, {
         moved: downMoved,
         position: down,
         newest: nextPeerWatermarks,
@@ -1984,8 +1983,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   async function judge(): Promise<VerifyResult> {
     const { up, down } = await positions();
     const from = {
-      up: mergeWatermarks(up, stillUpTo(stopped.up)),
-      down: mergeWatermarks(down, stillUpTo(stopped.down)),
+      up: mergeWatermarks(up, stillUpTo(rejectedRows.up)),
+      down: mergeWatermarks(down, stillUpTo(rejectedRows.down)),
     };
     const owedBefore = await hasOutboundBacklog(from.up);
     if (!owedBefore.readable) {
@@ -2476,7 +2475,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // Once, and not at each try: the tries sync in between, and the count of
       // repeated shipments has to see those syncs as a row of syncs.
       retryRefusedAuthors();
-      check = { beganAt: monotonicNow() };
+      check = Symbol("check");
       let result: VerifyResult;
       let lastSync: SyncResult | undefined;
       try {
@@ -2496,10 +2495,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             ended = err instanceof SyncRefusedError;
           }
           result = await judge();
-          // A sync that was cut short leaves a queue, and more syncs at once
-          // would not finish it or bring a stopped row across. Each sync beside
-          // a refused repair would also count one more refusal of it.
-          const onlyStillRowsLeft = ended && (standing(stopped.up) || standing(stopped.down));
+          // A sync that was cut short leaves a queue, and another one at once would
+          // not finish it. Rows that stand still end no sync as complete.
+          const onlyStillRowsLeft =
+            ended && (standing(rejectedRows.up) || standing(rejectedRows.down));
+          // Each sync beside a refused repair would count one more refusal of it.
           if (setAside.size > 0 || !(lastSync?.complete || onlyStillRowsLeft)) break;
         }
       } finally {
