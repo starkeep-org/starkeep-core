@@ -8,7 +8,7 @@ import {
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
 import { mergeRecord } from "../merge-record.js";
-import { admitIncomingStandIn } from "../stand-in-slots.js";
+import { admitIncomingStandIn, slotOccupants } from "../stand-in-slots.js";
 import {
   GUARDED_WRITE_ATTEMPTS,
   applyRecordMetadata,
@@ -57,6 +57,7 @@ import { groupInboundByNodeId, inboundItemHlc, type InboundItem } from "../inbou
 import {
   fitsWhenSmaller,
   losesUniquePlace,
+  refusesRow,
   MAX_CHANGE_ROWS,
   storeChange,
 } from "../store-change.js";
@@ -185,17 +186,29 @@ export interface ByteWalkReport {
   readonly pins: Readonly<Record<string, { readonly key: string; readonly hlc: HLCTimestamp }>>;
 }
 
+/** The records and labels that one writer changed at one time. */
+interface Change {
+  readonly at: HLCTimestamp;
+  readonly records: readonly SyncRecordItem[];
+  readonly labels: readonly RecordLabel[];
+}
+
 /**
- * The most labels of several changes that share a transaction. Half of a change's
- * rows, because each label can raise the mark of a record type of its own.
+ * The most rows of several changes that share a transaction, a mix by its shares
+ * of the two. Half of a change's rows for the labels, because each can raise the
+ * mark of a record type of its own.
+ *
+ * 250 records keep well below the 10 MB of a transaction. How many bytes Aurora
+ * DSQL counts for a record is not measured. By the measured rule for labels, a
+ * record of 900 characters counts 13 KB, so 1,000 of them would not fit.
  */
-const MAX_RUN_LABELS = MAX_CHANGE_ROWS / 2;
+const MAX_RUN = { records: 250, labels: MAX_CHANGE_ROWS / 2 };
 
 /** The changes that share a transaction after a larger one failed. */
 const SMALL_RUN = 32;
 
 /** The records and labels from `start` on that share its time, and where they end. */
-function changeAt(items: readonly InboundItem[], start: number) {
+function changeAt(items: readonly InboundItem[], start: number): { change: Change; end: number } {
   const at = inboundItemHlc(items[start]!);
   const records: SyncRecordItem[] = [];
   const labels: RecordLabel[] = [];
@@ -206,7 +219,36 @@ function changeAt(items: readonly InboundItem[], start: number) {
     if (item.kind === "record") records.push(item.record);
     else labels.push(item.label);
   }
-  return { at, records, labels, end };
+  return { change: { at, records, labels }, end };
+}
+
+/**
+ * The changes from `start` on that can share a transaction, at least one, and
+ * where they end. An app's row ends them.
+ *
+ * All records of a transaction are read ahead of its writes, so no change in it
+ * may alter what this side decides about a later one. A second version of a
+ * record would, and so would a deletion, which can free a stand-in's slot.
+ */
+function runAt(items: readonly InboundItem[], start: number): { run: Change[]; end: number } {
+  const run: Change[] = [];
+  const ids = new Set<StarkeepId>();
+  const rows = { records: 0, labels: 0 };
+  let end = start;
+  while (end < items.length && items[end]!.kind !== "appRow") {
+    const next = changeAt(items, end);
+    const { records, labels } = next.change;
+    rows.records += records.length;
+    rows.labels += labels.length;
+    const full = rows.records / MAX_RUN.records + rows.labels / MAX_RUN.labels > 1;
+    const alone = records.some((r) => r.deletedAt);
+    if (run.length > 0 && (alone || full || records.some((r) => ids.has(r.id)))) break;
+    run.push(next.change);
+    end = next.end;
+    if (alone) break;
+    for (const { id } of records) ids.add(id);
+  }
+  return { run, end };
 }
 
 /** The metadata writes of `metadata-sync.ts`, added to `operations` instead of run. */
@@ -449,7 +491,8 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       //    no response reports coverage over a partial author.
       //
       //    The records and labels of one author and one time are one change,
-      //    and land whole or not at all (`store-change.ts`).
+      //    and land whole or not at all (`store-change.ts`). Neighbouring
+      //    changes share a transaction (`runAt`).
       //
       //    Only the Drive channel (syncCommonRecords=true) applies records and
       //    labels; a per-app channel drops them, which is the channel-split
@@ -489,15 +532,17 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
 
       // The writes that settle one incoming record, and the row this side holds
       // afterwards. The requester's rows are changes this side may not have
-      // heard of, so every one goes through `mergeRecord`.
+      // heard of, so every one goes through `mergeRecord`. `current` is this
+      // side's copy, and `occupantOf` names the stand-in in a record's slot.
       const settleRecord = async (
         item: SyncRecordItem,
+        current: DataRecord | null,
+        occupantOf: (record: DataRecord) => Promise<DataRecord | null>,
       ): Promise<{ held: DataRecord; wrote: boolean; operations: BatchOperation[] }> => {
         const operations: BatchOperation[] = [];
         // The metadata passenger comes off before the row is written; see
         // `SyncRecordItem`.
         const { metadata: incomingMetadata, ...snapshot } = item;
-        const current = await databaseAdapter.get(snapshot.id);
         const merged = current
           ? mergeRecord(current, snapshot, clock)
           : { row: snapshot, write: true };
@@ -523,7 +568,8 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             // Two stand-ins for one slot: the one this side already holds
             // won, and the incoming one is stored as this side's tombstone so
             // the reply carries the verdict back. See `stand-in-slots.ts`.
-            const admitted = await admitIncomingStandIn(databaseAdapter, held, clock);
+            const occupant = await occupantOf(held);
+            const admitted = await admitIncomingStandIn(databaseAdapter, held, clock, occupant);
             if (admitted.lostTo) {
               console.warn(
                 `[sync] stand-in ${snapshot.id} lost its slot to ${admitted.lostTo}; storing it as a tombstone`,
@@ -570,34 +616,42 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         return { held, wrote: merged.write, operations };
       };
 
-      // The records and labels of one author and one time, stored together.
-      // Labels of several times can come together as well (`applyLabelRun`), and
-      // `at` is then the last of them.
+      // The changes of `run`, stored together: one change, or several neighbours
+      // of one author (`runAt`).
       // Labels resolve by last-writer-wins on their own timestamp, in the
       // write itself. A snapshot write, so an inbound retraction stays
       // retracted.
-      const applyChange = async (
-        at: HLCTimestamp,
-        records: readonly SyncRecordItem[],
-        labels: readonly RecordLabel[],
-      ): Promise<void> => {
-        if (labels.length > 0) clock.receive(at);
+      //
+      // Returns false when another device was faster and nothing of several
+      // changes is stored. A single change tries again here.
+      const storeRun = async (run: readonly Change[]): Promise<boolean> => {
+        const { at } = run.at(-1)!;
+        const records = run.flatMap((change) => change.records);
+        const labels = run.flatMap((change) => change.labels);
+        if (labels.length > 0) clock.receive(labels.at(-1)!.updatedAt);
         // The rows of every try. One of an earlier try may be stored although a
         // later part of the change was not.
         const written = new Map<StarkeepId, DataRecord>();
         for (let attempt = 1; ; attempt += 1) {
+          const copies = await readRecords(records.map((r) => r.id));
+          let occupants: ReturnType<typeof slotOccupants> | undefined;
+          // A tombstone can settle as a live row, so its slot counts too.
+          const slotted = records.map((r) => ({ ...r, deletedAt: null }));
+          const occupantOf = async (record: DataRecord) =>
+            (await (occupants ??= slotOccupants(databaseAdapter, slotted)))(record);
           const settled: Awaited<ReturnType<typeof settleRecord>>[] = [];
-          for (const record of records) settled.push(await settleRecord(record));
-          const operations = settled.flatMap((s) => s.operations);
+          for (const record of records) {
+            settled.push(await settleRecord(record, copies.get(record.id) ?? null, occupantOf));
+          }
           for (const s of settled) if (s.wrote) written.set(s.held.id, s.held);
           let overtaken: unknown;
           try {
             const result = await storeChange(databaseAdapter, {
-              operations,
+              operations: settled.flatMap((s) => s.operations),
               labels,
               at: {
-                ...(records.length > 0 ? { records: at } : {}),
-                ...(labels.length > 0 ? { labels: at } : {}),
+                records: run.filter((c) => c.records.length > 0).map((c) => c.at),
+                labels: labels.slice(-1).map((l) => l.updatedAt),
               },
             });
             appliedLabels.push(...result.labels);
@@ -614,7 +668,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
                 );
                 refusal ??= result.refusal;
               }
-              return;
+              return true;
             }
           } catch (error) {
             if (!losesUniquePlace(error)) throw error;
@@ -623,6 +677,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
           // The reads above are transactions of their own, so another device's
           // round can change a record, or take its slot, before the write.
           // Nothing is stored then, and the merge runs again on what landed.
+          if (run.length > 1) return false;
           if (attempt === GUARDED_WRITE_ATTEMPTS) {
             if (overtaken !== undefined) throw overtaken;
             throw new Error(
@@ -632,24 +687,34 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         }
       };
 
-      // Consecutive changes of one author that hold labels only, in one
-      // transaction, because each transaction costs the cloud about 20 ms. `run`
-      // holds the labels of each change. The marks rise to the time of the last
-      // one. `applyChange` leaves out every refused label at once. A run that is
-      // too large is divided here, between two changes, and `storeChange` divides
-      // a single change that is too large.
-      const applyLabelRun = async (run: readonly RecordLabel[][]): Promise<void> => {
-        const labels = run.flat();
+      // This side's copies, tombstones included.
+      const readRecords = async (ids: StarkeepId[]): Promise<Map<StarkeepId, DataRecord>> => {
+        if (ids.length === 0) return new Map();
+        const { records } = await databaseAdapter.query({
+          filters: [{ field: "id", operator: "in", value: ids }],
+        });
+        return new Map(records.map((r) => [r.id, r]));
+      };
+
+      // Several changes share a transaction, because each transaction costs the
+      // cloud about 20 ms. A group that fails is divided here, between two
+      // changes, down to the change at fault. Only `storeChange` divides a change,
+      // and only when it is too large by itself.
+      const applyRun = async (run: readonly Change[]): Promise<void> => {
         try {
-          await applyChange(labels.at(-1)!.updatedAt, [], labels);
+          if (await storeRun(run)) return;
         } catch (error) {
-          if (run.length === 1 || !fitsWhenSmaller(error)) throw error;
-          // Two steps rather than halves: the store repeats a conflict for most
-          // of a second before it gives up, and halves would meet one busy label
-          // ten times.
-          const size = run.length > SMALL_RUN ? SMALL_RUN : 1;
-          for (let i = 0; i < run.length; i += size) await applyLabelRun(run.slice(i, i + size));
+          // The photos ahead of one that the database refuses land. The first
+          // change that fails alone ends the push.
+          const hasRecords = run.some((change) => change.records.length > 0);
+          const divides = fitsWhenSmaller(error) || (hasRecords && refusesRow(error));
+          if (run.length === 1 || !divides) throw error;
         }
+        // Two steps rather than halves: the store repeats a conflict for most of
+        // a second before it gives up, and halves would meet one busy row ten
+        // times.
+        const size = run.length > SMALL_RUN ? SMALL_RUN : 1;
+        for (let i = 0; i < run.length; i += size) await applyRun(run.slice(i, i + size));
       };
 
       if (!syncCommonRecords && (request.records?.length ?? 0) > 0) {
@@ -680,22 +745,9 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             start += 1;
             continue;
           }
-          const change = changeAt(items, start);
-          start = change.end;
-          if (change.records.length > 0) {
-            await applyChange(change.at, change.records, change.labels);
-            continue;
-          }
-          const run = [change.labels];
-          for (let rows = change.labels.length; start < items.length; ) {
-            const next = changeAt(items, start);
-            rows += next.labels.length;
-            // Neither a record nor an app row can join.
-            if (next.records.length > 0 || next.end === start || rows > MAX_RUN_LABELS) break;
-            run.push(next.labels);
-            start = next.end;
-          }
-          await applyLabelRun(run);
+          const { run, end } = runAt(items, start);
+          await applyRun(run);
+          start = end;
         }
       }
 

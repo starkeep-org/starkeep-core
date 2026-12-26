@@ -283,6 +283,12 @@ Scenario: [SYNC-719] A member deletes and restores on a computer a photo with to
   Given a member's photo has a preview and 3,100 labels on every device
   When the member deletes the photo on a computer, and restores the photo there after the next sync
   Then every device of the member shows the photo with its preview and all 3,100 labels after its next sync
+Scenario: [SYNC-727] A member's phone gets all other photos although the cloud's database refuses a detail of one photo
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a page of photos with their metadata > [SYNC-727] lacks only the metadata that the database refuses"
+  Given a member's laptop holds 1,000 new photos, and the camera name of one photo holds a zero character
+  When the laptop syncs, and then the member's phone syncs
+  Then the phone shows the other 999 photos with their sizes
 ```
 
 ### How soon changes arrive
@@ -378,6 +384,30 @@ Scenario: [SYNC-720] A member's 1,000 labels, each added in a step of its own, a
   Given an app on a member's signed-in laptop labels 1,000 photos one after the other while the laptop is offline
   When the laptop is online again and syncs
   Then an app in the cloud finds all 1,000 photos by their labels within a few seconds
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-724] A member's 1,000 new photos are in the cloud library within seconds after one sync
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a page of photos with their metadata > [SYNC-724] takes four transactions for 1,000 new photos"
+  # Coverage: partial. The test counts the transactions and statements of the cloud's store, not the seconds.
+  Given a member adds 1,000 photos on a signed-in laptop while the laptop is offline
+  When the laptop is online again and syncs
+  Then the cloud library lists all 1,000 photos with their sizes and capture times within 15 seconds
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-725] A laptop that sends the cloud 1,000 photos again changes none of them, and ends within seconds
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a page of photos with their metadata > [SYNC-725] takes four transactions for 1,000 photos that the cloud holds, and changes none"
+  # Coverage: partial. The test counts the transactions and statements of the cloud's store, not the seconds.
+  # Note: A repair after a check sends photos that the cloud holds already.
+  Given the cloud library holds 1,000 photos of a member's laptop
+  When the laptop sends the same 1,000 photos again
+  Then the sync ends within 15 seconds
+  And the cloud library lists the same 1,000 photos as before
 ```
 
 ### Change notices
@@ -645,6 +675,17 @@ Scenario: [SYNC-410] A cloud operator finds an idle open offline-ready app with 
 ## Conflicting changes
 
 Common records change in place only through deletions and restores, which [common-data.md](common-data.md) owns, and through metadata (SYNC-008). The scenarios of the second part use an app's own rows, where an app changes a row in place. [app-data.md](app-data.md) owns what an app's row write answers on one device, such as a write that loses to a newer stamp (APP-DATA-014) and a write that brings back a deleted row (APP-DATA-007).
+
+```gherkin
+@local @cloud @mobile
+Scenario: [SYNC-728] A member sees one preview for each photo although the laptop and the phone each made one while offline
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a page of photos with their metadata > [SYNC-728] keeps one preview for each photo when two computers made them"
+  Given a member's laptop and phone hold the same 40 photos
+  And each device makes a standard preview of every photo while offline
+  When both devices sync
+  Then the cloud library and both devices hold one standard preview for each photo
+```
 
 ### A deleted photo and a change that had not heard of the deletion
 
@@ -1339,6 +1380,18 @@ Scenario: [SYNC-721] A member's labels of many steps reach the phone although th
 ```
 
 ```gherkin
+@local @cloud @mobile
+Scenario: [SYNC-726] A member's phone never shows a new photo without its size while a laptop's photos arrive in the cloud
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a page of photos with their metadata > [SYNC-726] reaches every device whole, whatever comes ahead of any transaction"
+  Given a member adds three labelled photos on the laptop, deletes an old photo and adds three more
+  And the laptop sends these changes to the cloud
+  When the member's phone syncs while the cloud takes the changes in, or the cloud stops in between
+  Then the phone shows each new photo that it lists with its size
+  And after the next sync of the laptop and the phone, the phone shows all six photos with their labels
+```
+
+```gherkin
 @local @cloud
 Scenario: [SYNC-671] A member's labels reach the other computer although the cloud stopped while it took them in
   # Intent: confirmed
@@ -2029,6 +2082,17 @@ Scenario: [SYNC-680] A local operator reads in the data server's log that a repa
   When nobody changes anything, and the local operator reads the data server's log after the computer's next sync
   Then the log's lines "app=example-app" of the first sync name the sent rows after "shipped="
   And the log holds no line "app=example-app" for the next sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-729] A photo that the cloud lost comes back with one sync, although the laptop sends 300 other photos with it
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a page of photos with their metadata > [SYNC-729] brings back a lost photo behind 300 that the cloud holds, in one sync"
+  Given the cloud library lost one of 300 photos that a member's laptop sent
+  And a check on the laptop found the loss
+  When the laptop syncs once
+  Then the cloud library lists the lost photo again
 ```
 
 ```gherkin

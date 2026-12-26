@@ -185,7 +185,7 @@ describe("batch, for one part of a change", () => {
     expect(statements.filter((s) => s === "COMMIT")).toHaveLength(3);
 
     // Every row is stored, so this batch only raises the marks.
-    await db.batch([], { raise: { records: record.updatedAt, labels: record.updatedAt } });
+    await db.batch([], { raise: { records: [record.updatedAt], labels: [record.updatedAt] } });
     const [records, labelMarks] = await marks();
     expect(records!["phone"]).toEqual(record.updatedAt);
     expect(labelMarks!["phone"]).toEqual(record.updatedAt);
@@ -194,7 +194,7 @@ describe("batch, for one part of a change", () => {
   it("raises no mark to a time that no stored row has", async () => {
     const before = await marks();
     const at = clock.now();
-    await db.batch([], { raise: { records: at, labels: at } });
+    await db.batch([], { raise: { records: [at], labels: [at] } });
     expect(await marks()).toEqual(before);
   });
 

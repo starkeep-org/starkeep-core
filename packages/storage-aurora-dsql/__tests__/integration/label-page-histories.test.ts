@@ -1,13 +1,14 @@
 /**
- * Random pages of labels reach the cloud, and a writer's mark never covers a
- * change of which the cloud holds only a part.
+ * Random pages of labels and photos reach the cloud, and a writer's mark never
+ * covers a change of which the cloud holds only a part.
  *
- * The cloud stores label changes of several times in one transaction. Two
- * writers push random pages, with records between the labels and labels that
- * the database refuses. A transaction can meet a stop, a conflict, or the
- * database's limit of size, which Aurora DSQL checks at the commit. The test
- * reads the marks and the labels after every commit, because a device that
- * syncs at that moment never asks again for what a mark covers.
+ * The cloud stores changes of several times in one transaction. Two writers push
+ * random pages with labels, new photos and photos that either writer changes
+ * again, each with its metadata. The database refuses some values. A transaction
+ * can meet a stop, a conflict, or the database's limit of size,
+ * which Aurora DSQL checks at the commit. The test reads the marks and the rows
+ * after every commit, because a device that syncs at that moment never asks
+ * again for what a mark covers.
  *
  * A failure names the seed of its series.
  */
@@ -41,8 +42,11 @@ const MOST_LABELS = 7;
 interface Change {
   at: HLCTimestamp;
   labels: RecordLabel[];
-  records: DataRecord[];
+  records: Photo[];
 }
+/** A photo as a device sends it. The database refuses the metadata with a fraction in `iso`. */
+type Photo = DataRecord & { metadata: { recordId: StarkeepId; width: number; iso?: number } };
+const withoutMetadata = (p: Photo) => p.metadata.iso === 12.5;
 
 function seeded(seed: number) {
   let a = seed;
@@ -69,6 +73,7 @@ async function series(seed: number): Promise<string[]> {
 
   const refuses = pick(3) === 0;
   const changes = new Map<string, Change[]>();
+  const photos: Photo[] = [];
   for (const writer of ["laptop", "phone"]) {
     const clock = clockOf(writer);
     const own: Change[] = [];
@@ -88,18 +93,34 @@ async function series(seed: number): Promise<string[]> {
           deletedAt: pick(4) === 0 ? at : null,
         }),
       );
-      const record = createDataRecord(
-        {
-          type: "image/jpeg",
-          originAppId: "photos",
-          contentHash: `sha256:${writer}-${i}`,
-          objectStorageKey: "",
-          mimeType: "image/jpeg",
-          sizeBytes: 0,
-        },
-        clock,
-      );
-      const records = pick(15) === 0 ? [{ ...record, createdAt: at, updatedAt: at }] : [];
+      const records: Photo[] = [];
+      if (pick(2) === 0) {
+        const old = photos.length > 0 && pick(3) === 0 ? photos[pick(photos.length)]! : null;
+        const record =
+          old ??
+          createDataRecord(
+            {
+              type: "image/jpeg",
+              originAppId: "photos",
+              contentHash: `sha256:${writer}-${i}`,
+              objectStorageKey: "",
+              mimeType: "image/jpeg",
+              sizeBytes: 0,
+            },
+            clock,
+          );
+        const iso = [{}, { iso: 100 }, refuses ? { iso: 12.5 } : {}][pick(3)]!;
+        const metadata = { recordId: record.id, width: 1 + pick(5_000), ...iso };
+        const photo: Photo = {
+          ...record,
+          ...(old ? {} : { createdAt: at }),
+          updatedAt: at,
+          version: record.version + 1,
+          metadata,
+        };
+        photos.push(photo);
+        records.push(photo);
+      }
       own.push({ at, labels, records });
     }
     changes.set(writer, own);
@@ -114,6 +135,15 @@ async function series(seed: number): Promise<string[]> {
       rows.map((l) => [placeOf({ recordId: l.record_id, value: l.value }), l.updated_at]),
     );
   };
+  /** The time of each photo of the cloud, and whether its metadata is there. */
+  const cloudPhotos = async () => {
+    const { rows } = await pg.query<{ id: string; at: string; whole: boolean }>(
+      `select r.id, r.updated_at as at, m.record_id is not null as whole
+         from common_data.records r
+         left join common_data.record_image_metadata m on m.record_id = r.id`,
+    );
+    return new Map(rows.map((r) => [r.id, r]));
+  };
   /** The highest time that the cloud claims to hold of each writer. */
   const cloudMarks = async () => {
     const { rows } = await pg.query<{ node_id: string; at: string }>(
@@ -124,17 +154,25 @@ async function series(seed: number): Promise<string[]> {
     );
     return new Map(rows.map((m) => [m.node_id, m.at]));
   };
-  /** Each label at or below its writer's mark is there, or a later one took its place. */
+  /** Each row at or below its writer's mark is there, or a later one took its place. */
   const check = async (when: string) => {
     const labels = await cloudLabels();
+    const held = await cloudPhotos();
     const marks = await cloudMarks();
     for (const [writer, own] of changes) {
-      for (const { at, labels: changed } of own) {
+      for (const { at, labels: changed, records } of own) {
         const time = serializeHLC(at);
         if (time > (marks.get(writer) ?? "")) break;
         const missing = changed.filter((l) => !refused(l) && (labels.get(placeOf(l)) ?? "") < time);
         if (missing.length > 0) {
           faults.push(`seed ${seed}, ${when}: ${missing.length} labels of ${time} are missing`);
+        }
+        for (const photo of records) {
+          const row = held.get(photo.id);
+          if (!row || row.at < time) faults.push(`seed ${seed}, ${when}: no photo of ${time}`);
+          else if (!row.whole && !withoutMetadata(photo)) {
+            faults.push(`seed ${seed}, ${when}: no metadata of ${time}`);
+          }
         }
       }
     }
@@ -151,7 +189,7 @@ async function series(seed: number): Promise<string[]> {
     const fault = round < 6 ? (["stop", "conflict", "size"] as const)[pick(3)] : "none";
     let countdown = 1 + pick(3);
     const sizeLimit = 1 + pick(pick(2) === 0 ? MOST_LABELS : 100);
-    let labelsIn = 0;
+    let rowsIn = 0;
     const db = new AuroraDsqlDatabaseAdapter(
       { hostname: "pglite", region: "local" },
       {
@@ -159,13 +197,13 @@ async function series(seed: number): Promise<string[]> {
           guardNodeWatermarks({
             async query(text, values) {
               if (text === "BEGIN") {
-                labelsIn = 0;
+                rowsIn = 0;
                 countdown -= 1;
-                if (fault === "stop" && countdown === 0) throw failure("08006", "connection lost");
+                if (fault === "stop" && countdown <= 0) throw failure("08006", "connection lost");
               }
               if (text === "COMMIT") {
                 const conflicts = fault === "conflict" && countdown === 0;
-                if (conflicts || (fault === "size" && labelsIn > sizeLimit)) {
+                if (conflicts || (fault === "size" && rowsIn > sizeLimit)) {
                   await pg.query("ROLLBACK");
                   throw conflicts
                     ? failure("40001", "change conflicts with another transaction (OC000)")
@@ -175,8 +213,8 @@ async function series(seed: number): Promise<string[]> {
               const result = await pg.query<Record<string, unknown>>(text, values as unknown[], {
                 parsers: PG_RAW_PARSERS,
               });
-              if (/^insert into "common_data"."record_labels"/.test(text)) {
-                labelsIn += result.rows.length;
+              if (/^insert into "common_data"."record/.test(text)) {
+                rowsIn += result.rows.length || (result.affectedRows ?? 0);
               }
               if (text === "COMMIT") await check(`round ${round} with ${fault}`);
               return { rows: result.rows };
@@ -201,7 +239,8 @@ async function series(seed: number): Promise<string[]> {
         records: page.flatMap((c) => c.records),
       })
       .catch((error: Error) => {
-        if (!/connection lost|invalid byte sequence/.test(error.message)) throw error;
+        if (!/connection lost|invalid byte sequence|invalid input syntax/.test(error.message))
+          throw error;
       });
   }
 
@@ -214,6 +253,16 @@ async function series(seed: number): Promise<string[]> {
   const held = await cloudLabels();
   if (held.size !== latest.size || [...latest].some(([place, time]) => held.get(place) !== time)) {
     faults.push(`seed ${seed}: the cloud does not hold the latest labels`);
+  }
+  // The latest change of each photo won as well.
+  const newest = new Map<string, string>();
+  for (const { id, updatedAt } of photos) {
+    const time = serializeHLC(updatedAt);
+    if (time > (newest.get(id) ?? "")) newest.set(id, time);
+  }
+  const stored = await cloudPhotos();
+  if (stored.size !== newest.size || [...newest].some(([id, at]) => stored.get(id)?.at !== at)) {
+    faults.push(`seed ${seed}: the cloud does not hold the latest photos`);
   }
   return faults;
 }
