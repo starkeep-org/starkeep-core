@@ -411,7 +411,7 @@ async function everyRow() {
   return Promise.all(
     [...tables, ...marks].map(
       async (table) =>
-        (await pg.query(`select * from common_data.${table} order by 1, 2, 3, 4`)).rows,
+        (await pg.query(`select * from common_data.${table} t order by t::text`)).rows,
     ),
   );
 }
@@ -563,6 +563,40 @@ it("replaces one label and clears 3,100 keys, most of which no photo has", async
   expect(answer, JSON.stringify(answer.body)).toMatchObject({ status: 200 });
   expect(await shownByCloud()).toEqual(["album=b", `photo ${TAKEN}`]);
 }, 60_000);
+
+describe("a request that only clears labels", () => {
+  const clear = (entries: { recordId: string; key: string }[], appId?: string) =>
+    call(
+      "POST",
+      "/data/labels/values",
+      { labels: entries.map((e) => ({ ...e, values: [] })) },
+      appId,
+    );
+
+  it("leaves the photo with no label of the key", async () => {
+    const recordId = await labelledPhoto();
+    const answer = await clear([{ recordId, key: "mark" }]);
+    expect(answer).toEqual({ status: 200, body: { replaced: 1 } });
+    expect(await shownByCloud()).toEqual(["album=a", `photo ${TAKEN}`]);
+  });
+
+  it("clears 3,100 keys, most of which no photo has", async () => {
+    const recordId = await labelledPhoto();
+    const others = Array.from({ length: 3_099 }, (_, i) => ({
+      recordId: `photo-${i}`,
+      key: "mark",
+    }));
+    const answer = await clear([{ recordId, key: "mark" }, ...others]);
+    expect(answer).toEqual({ status: 200, body: { replaced: 3_100 } });
+    expect(await shownByCloud()).toEqual(["album=a", `photo ${TAKEN}`]);
+  }, 60_000);
+
+  it("changes no label of another app", async () => {
+    const recordId = await labelledPhoto();
+    expect((await clear([{ recordId, key: "album" }], "stranger")).status).toBe(200);
+    expect(await shownByCloud()).toEqual(SHOWN);
+  });
+});
 
 /** Let another container answer `requests`, ahead of a transaction of the first one. */
 function inOtherContainer(requests: () => Promise<unknown>) {

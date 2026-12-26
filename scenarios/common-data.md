@@ -1033,9 +1033,10 @@ Scenario: [SHARED-058] An app sets a key to exactly the values it gives
   # Test: apps/local-data-server/__tests__/integration/labels.test.ts › "writing labels > updates a single-valued key in place with the set-valued write"
   # Test: apps/local-data-server/__tests__/integration/label-lifecycle.test.ts › "reinstalling with fewer keys leaves live rows on an undeclared key > replaces the whole value set with the set-valued write"
   # Test: apps/local-data-server/__tests__/integration/label-lifecycle.test.ts › "reinstalling with fewer keys leaves live rows on an undeclared key > clears the key when the set-valued write is given nothing"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a request that only clears labels > leaves the photo with no label of the key"
   # Test: example-app/e2e/example-app.spec.ts › "Labels: add, retract one, set exactly, count and retract tags"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > every app-facing data route answers through the cloud-served probe proxy"
-  # Coverage: partial. Cloud: `example-app.spec.ts` › "Labels: add, retract one, set exactly, count and retract tags" (end to end, both projects) and `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) cover the first clause. No cloud test clears a key with an empty list.
+  # Coverage: partial. Cloud: `example-app.spec.ts` › "Labels: add, retract one, set exactly, count and retract tags" (end to end, both projects) and `journey.test.ts` › "tier-3 cloud journey: probe (prefix sk112) every app-facing data route answers through the cloud-served probe proxy" (tier-3) cover the first clause. The route test on Postgres covers the last clause in the cloud.
   Given a labelling app labelled a file with "tag" = "draft" and "tag" = "idea"
   When the app sets "tag" to exactly "idea" and "final"
   Then the file carries "tag" = "idea" and "tag" = "final" and no "draft"
