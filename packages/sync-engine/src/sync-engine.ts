@@ -1074,7 +1074,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     for (const [nodeId, span] of Object.entries(owed)) {
       if (!refusedAuthors.has(nodeId) && !waits(span)) continue;
       suppressedThisRound.add(nodeId);
-      ceilings.delete(nodeId);
     }
 
     const cut = unreadableStream
