@@ -207,6 +207,61 @@ describe("beside rows that the cloud's position never reaches, a sync goes on wi
     expect(result).toMatchObject({ complete: false, stalled: true });
   });
 
+  it("a newer row of the same writer, in the next round", async () => {
+    const w = await world();
+    const missed = await w.missEdit();
+    for (let i = 0; i < 10 * PAGE; i += 1) await w.record(w.cloud, "P");
+    let added: StarkeepId | undefined;
+    let pushedBefore = 0;
+
+    // The device writes during request 6, while the repeated row waits.
+    w.wire.answer = async (_push, exchange, request) => {
+      if (w.wire.requests === 6) {
+        pushedBefore = w.pushes.length;
+        added = await w.record(w.local);
+      }
+      return exchange(request);
+    };
+
+    const result = await w.engine.sync({ maxRounds: ROUND_LIMIT });
+
+    expect(pushedBefore).toBe(2);
+    expect(w.pushes.slice(2)).toEqual([[missed, added]]);
+    // The cloud's position passed the repeated row with the new one.
+    expect(result).toMatchObject({ complete: true, stalled: false });
+  });
+
+  it("a newer row of the same writer, after three syncs that each repeated the old one", async () => {
+    const w = await world();
+    await w.missEdit();
+    for (let i = 0; i < 3; i += 1) {
+      for (let row = 0; row < 3 * PAGE; row += 1) await w.record(w.cloud, "P");
+      const result = await w.engine.sync({ maxRounds: ROUND_LIMIT });
+      expect(result.complete).toBe(false);
+      expect(result.refusedAuthors).toBeUndefined();
+    }
+    const added = await w.record(w.local);
+
+    expect(await w.engine.sync({ maxRounds: ROUND_LIMIT })).toMatchObject({ complete: true });
+    expect(await w.cloud.db.get(added)).not.toBeNull();
+  });
+
+  it("each newer row once, when the cloud keeps none of them", async () => {
+    const w = await world();
+    const ids = [await w.record(w.local)];
+    for (let i = 0; i < 10 * PAGE; i += 1) await w.record(w.cloud, "P");
+    w.wire.answer = async (_push, exchange, request) => {
+      if (w.wire.requests === 6 || w.wire.requests === 9) ids.push(await w.record(w.local));
+      return exchange({ ...request, records: [] });
+    };
+
+    const result = await w.engine.sync({ maxRounds: ROUND_LIMIT });
+
+    const [first, second, third] = ids;
+    expect(w.pushes).toEqual([[first], [first], [first, second], [first, second, third]]);
+    expect(result).toMatchObject({ complete: false, stalled: true });
+  });
+
   it("the rows of a second writer, also when the repeated rows are older and fill a page", async () => {
     const w = await world();
     // Each row of L has a label, so L alone has more than a page to send.

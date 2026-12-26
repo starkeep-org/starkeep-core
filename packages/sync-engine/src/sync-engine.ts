@@ -50,8 +50,8 @@ const DEFAULT_MAX_ROUNDS = 10_000;
 
 /**
  * How many shipments of an author in a row may start with the same row in one
- * sync. The author's rows then wait {@link REPEAT_RETRY_MS}, and the sync goes
- * on with everything else.
+ * sync. The author's rows then wait {@link REPEAT_RETRY_MS} or for a newer row
+ * of the author, and the sync goes on with everything else.
  *
  * A shipment starts right above the peer's position or a repair floor, so the
  * same first row says that neither moved past it. Two, because one repeat
@@ -543,22 +543,24 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const peerLacks = new Map<string, number>();
 
   /**
-   * Per author, for the running sync: the first row of the last shipment, how
-   * many shipments in a row started with it, and when the last one ended. Null
-   * after a sync ran to its end, because a single round ships whatever it has.
+   * Per author, for the running sync: the rows that the round of the last
+   * shipment read, how many shipments in a row started with the first of them,
+   * and when the last one ended. Null after a sync ran to its end, because a
+   * single round ships whatever it has.
    */
-  let unconfirmedShipments: Record<
-    string,
-    { first: HLCTimestamp; times: number; at: number }
-  > | null = null;
+  let unconfirmedShipments: Record<string, Span & { times: number; at: number }> | null = null;
 
-  /** Whether a shipment of the author of `first` that starts there waits. */
-  function waits(first: HLCTimestamp): boolean {
+  /**
+   * Whether the rows of an author wait this round. A newer row than the last
+   * time goes out at once: it lifts the peer's position over the rows before it.
+   */
+  function waits({ first, newest }: Span): boolean {
     const last = unconfirmedShipments?.[first.nodeId];
     return (
       last !== undefined &&
       last.times >= SHIPMENTS_OF_ONE_ROW &&
       compareHLC(last.first, first) === 0 &&
+      compareHLC(last.newest, newest) === 0 &&
       Date.now() - last.at < REPEAT_RETRY_MS
     );
   }
@@ -1063,8 +1065,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // of the other authors would wait with them.
     const suppressedThisRound = new Set<string>();
     const ceilings = computeCeilings(truncations);
-    for (const [nodeId, first] of Object.entries(firstOfEach(candidates.map((c) => c.hlc)))) {
-      if (!refusedAuthors.has(nodeId) && !waits(first)) continue;
+    const owed = spanOfEach(candidates.map((c) => c.hlc));
+    for (const [nodeId, span] of Object.entries(owed)) {
+      if (!refusedAuthors.has(nodeId) && !waits(span)) continue;
       suppressedThisRound.add(nodeId);
       ceilings.delete(nodeId);
     }
@@ -1498,11 +1501,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // another author, or cannot read what it holds, and the next round would
     // send the same rows again.
     let shippedNew = false;
-    const shippedFirst = firstOfEach(cut.taken.map((item) => item.hlc));
-    for (const [nodeId, first] of Object.entries(shippedFirst)) {
+    for (const nodeId of Object.keys(shippedHighWater)) {
+      const span = owed[nodeId]!;
       const last = unconfirmedShipments?.[nodeId];
-      const times = last && compareHLC(last.first, first) === 0 ? last.times + 1 : 1;
-      if (unconfirmedShipments) unconfirmedShipments[nodeId] = { first, times, at: Date.now() };
+      const times = last && compareHLC(last.first, span.first) === 0 ? last.times + 1 : 1;
+      if (unconfirmedShipments) unconfirmedShipments[nodeId] = { ...span, times, at: Date.now() };
       if (times >= SHIPMENTS_OF_ONE_ROW) suppressedThisRound.add(nodeId);
       else if (!haltedByPeer.has(nodeId)) shippedNew = true;
     }
@@ -2220,14 +2223,22 @@ function mergeWatermarksUpward(prior: Watermarks, reported: Watermarks): Waterma
   return out;
 }
 
-/** The earliest position of each author. */
-function firstOfEach(positions: readonly HLCTimestamp[]): Watermarks {
-  const first: Watermarks = {};
+interface Span {
+  readonly first: HLCTimestamp;
+  readonly newest: HLCTimestamp;
+}
+
+/** The earliest and the latest position of each author. */
+function spanOfEach(positions: readonly HLCTimestamp[]): Record<string, Span> {
+  const spans: Record<string, Span> = {};
   for (const hlc of positions) {
-    const seen = first[hlc.nodeId];
-    if (seen === undefined || compareHLC(hlc, seen) < 0) first[hlc.nodeId] = hlc;
+    const { first = hlc, newest = hlc } = spans[hlc.nodeId] ?? {};
+    spans[hlc.nodeId] = {
+      first: compareHLC(hlc, first) < 0 ? hlc : first,
+      newest: compareHLC(hlc, newest) > 0 ? hlc : newest,
+    };
   }
-  return first;
+  return spans;
 }
 
 /** Two watermark maps holding the same positions for the same authors. */
