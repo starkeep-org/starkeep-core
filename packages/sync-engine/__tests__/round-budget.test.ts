@@ -497,7 +497,7 @@ describe("verify()", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(true);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.localRows).toBe(result.peerRows);
   });
 
@@ -523,7 +523,7 @@ describe("verify()", () => {
 
     // The count comparison can.
     const result = await engine.verify();
-    expect(result.divergentBuckets).toBeGreaterThan(0);
+    expect(result.missingAtPeer).toBeGreaterThan(0);
     expect(result.peerRows).toBe(result.localRows - 1);
   });
 
@@ -544,7 +544,7 @@ describe("verify()", () => {
     expect(await cloud.db.get(ids[2]!)).not.toBeNull();
 
     const after = await engine.verify();
-    expect(after.divergentBuckets).toBe(0);
+    expect(after.missingAtPeer).toBe(0);
   });
 
   it("retires the repair floor once the peer catches up", async () => {
@@ -569,7 +569,7 @@ describe("verify()", () => {
   });
 
   it("converges when the peer holds an older version of a row we hold newer", async () => {
-    // The case counts-not-checksums rests on, and until now only prose. The
+    // The case that a digest of counts, not checksums, rests on. The
     // peer's copy is not *missing*, it is stale — so its `updated_at` lands in
     // an earlier bucket than ours. Both buckets therefore disagree: ours has a
     // row the peer's does not, and the peer's has one ours does not. Only the
@@ -600,13 +600,13 @@ describe("verify()", () => {
     const seen = await engine.verify();
     expect(seen.localRows).toBe(seen.peerRows);
     expect(seen.pendingUpload).toBeGreaterThan(0);
-    expect(seen.divergentBuckets).toBe(0);
+    expect(seen.missingAtPeer).toBe(0);
 
     await engine.sync();
 
     expect((await cloud.db.get(ids[1]!))!.updatedAt).toEqual(fresh.updatedAt);
     const after = await engine.verify();
-    expect(after.divergentBuckets).toBe(0);
+    expect(after.missingAtPeer).toBe(0);
     expect(after.missingLocally).toBe(0);
   });
 });
@@ -1103,7 +1103,7 @@ describe("verify() — both directions", () => {
     const result = await engine.verify();
     // The peer is not missing anything, so the outbound trigger is silent —
     // correctly. The inbound question is the one with an answer here.
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBeGreaterThan(0);
     expect(result.localRows).toBe(result.peerRows - 1);
   });
@@ -1198,7 +1198,7 @@ describe("verify() — both directions", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(false);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(await syncState.getRepairFloors()).toEqual({});
   });
 
@@ -1241,7 +1241,7 @@ describe("verify() — both directions", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(true);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.pendingUpload).toBeGreaterThan(0);
     expect(await syncState.getRepairFloors()).toEqual({});
   });
@@ -1284,7 +1284,7 @@ describe("verify() — both directions", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(false);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBe(0);
     expect(await syncState.getRepairFloors()).toEqual({});
     expect(await syncState.getInboundFloors()).toEqual({});
@@ -1313,10 +1313,8 @@ describe("verify() — both directions", () => {
 
   it("does not lower a climbed inbound cursor when verify() runs mid-repair", async () => {
     // The inbound floor is a *cursor*: the exchange loop raises it to wherever
-    // each round's contiguous run reached. `applyRepairFloors` takes the lower
-    // of two values — right for lowering a coverage watermark, wrong for
-    // merging into a cursor — so a verify() during a repair used to put the
-    // cursor back at the bottom of the range it had been climbing out of.
+    // each round's contiguous run reached. Rows are on their way until the
+    // repair ends, so a verify() during it arms nothing.
     const { local, cloud } = await twoSides();
     const ids: StarkeepId[] = [];
     for (let i = 0; i < 12; i += 1) ids.push(await seedBlobRecord(cloud, 1 * MB));
@@ -1372,18 +1370,14 @@ describe("verify() — both directions", () => {
   });
 
   it("delays a second, lower hole found mid-repair rather than losing it", async () => {
-    // The cost side of `raiseInboundFloors`, made explicit. Keeping the higher
-    // of two floors is what stops a verify() from resetting a climbing cursor —
-    // but the same rule discards a *genuinely new* hole discovered below where
-    // the cursor has already reached. Round 3 asks for that trade to be shown
-    // to be a delay rather than a loss, since a repair that quietly skips a row
-    // and then retires its floor would leave the row gone with every signal
-    // reading clean.
+    // A verify() during a repair arms nothing, so that it does not reset a
+    // climbing cursor. That also leaves out a *genuinely new* hole below where
+    // the cursor has already reached. This has to be a delay rather than a
+    // loss, since a repair that quietly skips a row and then retires its floor
+    // would leave the row gone with every signal reading clean.
     //
-    // Two mechanisms conspire to defer it and neither one drops it: verify()
-    // advertises the floored map, so mid-repair it reports a pull backlog
-    // instead of loss and arms nothing; and when it does arm, the fresh floor
-    // loses to the climbed one. The repair above finishes, the floor retires,
+    // verify() advertises the floored map, so mid-repair it reports a pull
+    // backlog instead of loss. The repair above finishes, the floor retires,
     // and the next check finds the lower hole with nothing in its way.
     const { local, cloud } = await twoSides();
     const ids: StarkeepId[] = [];

@@ -458,6 +458,56 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     }
   }, 60_000);
 
+  it("tries a repair again that the cloud refused during a check", async () => {
+    const add = async (note_id: string) => {
+      const res = await only.app.fetch("/app-data/db/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ row: { note_id, body: "hi" } }),
+      });
+      expect(res.status).toBeLessThan(300);
+    };
+    const check = async () => {
+      const res = await only.app.fetch("/sync/verify", { method: "POST" });
+      const { channels } = (await res.json()) as {
+        channels: { appId: string; result: Record<string, unknown> | null }[];
+      };
+      return channels.find((c) => c.appId === "testapp")!.result!;
+    };
+    const inCloud = () => cloud.appRows("testapp", "notes").map((row) => row["note_id"]);
+    // An earlier test ends with a row that the cloud still lacks.
+    await check();
+    expect(await syncNow(only.app)).toBe(true);
+    await add("lost-2");
+    await add("later-2");
+    await eventually(() =>
+      expect(inCloud()).toEqual(expect.arrayContaining(["lost-2", "later-2"])),
+    );
+    await eventually(async () => expect(await lastErrorOf(only.app, "testapp")).toBeNull());
+
+    cloud.db.exec(
+      `DELETE FROM "${appSyncableTableName("testapp", "notes")}" WHERE note_id = 'lost-2'`,
+    );
+    cloud.failures.refusedRows.add("lost-2");
+    cloud.failures.refusedPushes = 0;
+    try {
+      expect(await check()).toMatchObject({ settled: true, missingAtPeer: 1 });
+      // The second check meets the repair on its way, so it syncs first.
+      const second = await check();
+      expect(second).toMatchObject({ settled: false, missingAtPeer: 0 });
+      expect(second).not.toHaveProperty("lastSync");
+      expect(await lastErrorOf(only.app, "testapp")).toMatch(/did not take a repair: .*403/);
+
+      // No notice comes, and the timer brings the second and the third try.
+      await eventually(async () => expect(await lastErrorOf(only.app, "testapp")).toBeNull(), {
+        timeoutMs: 20_000,
+      });
+      expect(cloud.failures.refusedPushes).toBe(3);
+    } finally {
+      cloud.failures.refusedRows.clear();
+    }
+  }, 60_000);
+
   it("syncs the channels after one whose repair the cloud refuses", async () => {
     const inCloud = async (id: string) => (await cloud.adapter.get(id as StarkeepId)) !== null;
     const { record: lost } = await createRecordWithBytes(only.app, { type: "image/jpeg" });

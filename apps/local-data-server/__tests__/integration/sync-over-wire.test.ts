@@ -856,7 +856,7 @@ describe("verification and repair across the wire", () => {
           supported: boolean;
           localRows: number;
           peerRows: number;
-          divergentBuckets: number;
+          missingAtPeer: number;
           missingLocally: number;
         } | null;
         error: string | null;
@@ -897,8 +897,7 @@ describe("verification and repair across the wire", () => {
       const lost = created[1]!;
       loseCommonRecord(serverB, lost.id);
 
-      // An ordinary round is blind to it, which is the finding the digest exists
-      // for rather than a quirk of this test.
+      // An ordinary round is blind to it, which is why the digest exists.
       const blind = await syncNow(driveB);
       expect(blind.applied).toBe(0);
       expect((await listRecords(driveB)).some((r) => r.id === lost.id)).toBe(false);
@@ -909,7 +908,7 @@ describe("verification and repair across the wire", () => {
       expect(found.localRows).toBe(found.peerRows - 1);
       // And it is not confused about which side lost something: the cloud is
       // missing nothing, so the outbound repair trigger stays silent.
-      expect(found.divergentBuckets).toBe(0);
+      expect(found.missingAtPeer).toBe(0);
 
       // The repair is armed, not performed — the ordinary scan carries it out on
       // the next round, through the path every other test already exercises.
@@ -922,7 +921,7 @@ describe("verification and repair across the wire", () => {
       // leaving the channel re-shipping that range forever.
       const after = await verifyDrive(driveB);
       expect(after.missingLocally).toBe(0);
-      expect(after.divergentBuckets).toBe(0);
+      expect(after.missingAtPeer).toBe(0);
       expect(after.localRows).toBe(after.peerRows);
     },
   );
@@ -975,7 +974,7 @@ describe("verification and repair across the wire", () => {
   it("reports a healthy channel as whole, in both directions", async () => {
     await converge();
     const result = await verifyDrive(driveA);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBe(0);
     expect(result.localRows).toBe(result.peerRows);
   });

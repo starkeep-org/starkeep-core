@@ -133,9 +133,10 @@ describe("the stand-in section", () => {
                 appId: "starkeep-drive",
                 result: {
                   supported: true,
+                  settled: true,
                   localRows: 120,
                   peerRows: 118,
-                  divergentBuckets: 1,
+                  missingAtPeer: 1,
                   missingLocally: 0,
                   pendingUpload: 0,
                   pendingDownload: 0,
@@ -442,7 +443,7 @@ describe("the stand-in section", () => {
       const verify = await panel("Check sync integrity");
       await user.click(verify.getByRole("button", { name: "Check now" }));
       expect((await verify.findByRole("status")).textContent).toMatch(
-        /starkeep-drive — 120 rows here, 118 in the cloud — 1 the cloud is missing/,
+        /starkeep-drive — 120 rows here, 118 in the cloud — 1 missing in the cloud/,
       );
     });
 
@@ -460,9 +461,10 @@ describe("the stand-in section", () => {
                   appId: "starkeep-drive",
                   result: {
                     supported: true,
+                    settled: true,
                     localRows: 120,
                     peerRows: 120,
-                    divergentBuckets: 0,
+                    missingAtPeer: 0,
                     missingLocally: 0,
                     pendingUpload: 0,
                     pendingDownload: 0,
@@ -499,9 +501,10 @@ describe("the stand-in section", () => {
                   appId: "photos",
                   result: {
                     supported: false,
+                    settled: false,
                     localRows: 0,
                     peerRows: 0,
-                    divergentBuckets: 0,
+                    missingAtPeer: 0,
                     missingLocally: 0,
                     pendingUpload: 0,
                     pendingDownload: 0,
@@ -520,6 +523,64 @@ describe("the stand-in section", () => {
       const verify = await panel("Check sync integrity");
       await user.click(verify.getByRole("button", { name: "Check now" }));
       expect((await verify.findByRole("status")).textContent).toMatch(/did not answer the check/);
+    });
+
+    it.each([
+      [
+        { missingLocally: 3, missingAtPeer: 2 },
+        "7 rows here, 7 in the cloud — 3 missing here, 2 missing in the cloud",
+        true,
+      ],
+      [
+        { settled: false, pendingUpload: 4, pendingDownload: 5 },
+        "7 rows here, 7 in the cloud — 4 still to upload, 5 still to download",
+        false,
+      ],
+      [{ settled: false }, "7 rows here, 7 in the cloud — changes still moving", false],
+      [
+        { settled: false, filesOwed: 2 },
+        "7 rows here, 7 in the cloud — changes still moving, 2 files still to upload",
+        false,
+      ],
+      [{}, "7 rows here, 7 in the cloud — agreed", false],
+      [{ localRows: 1, peerRows: 1 }, "1 row here, 1 in the cloud — agreed", false],
+    ])("writes %j as %j", async (result, line, red) => {
+      vi.stubGlobal(
+        "fetch",
+        stubFetch({
+          "GET /api/residency/stand-ins": () => ({ body: STAND_INS }),
+          "POST /api/sync/verify": () => ({
+            body: {
+              channels: [
+                {
+                  appId: "photos",
+                  result: {
+                    supported: true,
+                    settled: true,
+                    localRows: 7,
+                    peerRows: 7,
+                    missingAtPeer: 0,
+                    missingLocally: 0,
+                    pendingUpload: 0,
+                    pendingDownload: 0,
+                    filesOwed: 0,
+                    filesOwedCapped: false,
+                    ...result,
+                  },
+                  error: null,
+                },
+              ],
+            },
+          }),
+        }),
+      );
+      const user = userEvent.setup();
+      render(<StandInsSection />);
+      const verify = await panel("Check sync integrity");
+      await user.click(verify.getByRole("button", { name: "Check now" }));
+      const list = await verify.findByRole("status");
+      expect(list.textContent).toBe(`photos — ${line}`);
+      expect(list.querySelector(".text-destructive") !== null).toBe(red);
     });
 
     it("says so when no channel is running", async () => {

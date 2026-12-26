@@ -22,7 +22,6 @@ import {
   armRepairFloors,
   bucketsPeerIsMissing,
   mergeDigestBuckets,
-  raiseInboundFloors,
   repairFloorsFor,
   totalRows,
   DEFAULT_BUCKET_PREFIX_LENGTH,
@@ -71,9 +70,9 @@ describe("mergeDigestBuckets", () => {
 });
 
 describe("bucketsPeerIsMissing", () => {
-  it("reports a bucket where the peer holds fewer rows", () => {
+  it("reports a bucket where the peer holds fewer rows, with how many it lacks", () => {
     const missing = bucketsPeerIsMissing([bucket("L", "00001", 5)], [bucket("L", "00001", 3)]);
-    expect(missing).toEqual([bucket("L", "00001", 5)]);
+    expect(missing).toEqual([bucket("L", "00001", 2)]);
   });
 
   it("reports a bucket the peer does not have at all", () => {
@@ -173,28 +172,17 @@ describe("a repair joined with one under way", () => {
   const at = (wallTime: number): HLCTimestamp => ({ wallTime, counter: 0, nodeId: "L" });
   const underWay = { ...at(300), end: at(500), offered: true };
 
-  it("starts towards the cloud at the lower place and stops at the later end", () => {
+  it("starts at the lower place and stops at the later end", () => {
     const joined = (floor: number, end: number) =>
       armRepairFloors({ L: underWay }, { L: { ...at(floor), end: at(end) } });
     expect(joined(100, 200)).toEqual({ L: { ...at(100), end: at(500) } });
     expect(joined(400, 900)).toEqual({ L: { ...at(300), end: at(900) } });
   });
 
-  it("goes on from the higher place towards the device, up to the later end", () => {
-    const joined = (floor: number, end: number) =>
-      raiseInboundFloors(
-        { L: { ...at(300), end: at(500) } },
-        { L: { ...at(floor), end: at(end) } },
-      );
-    expect(joined(100, 200)).toEqual({ L: { ...at(300), end: at(500) } });
-    expect(joined(400, 900)).toEqual({ L: { ...at(400), end: at(900) } });
-  });
-
   it("runs up to the newest row when one of the two names no end, as from an older version", () => {
     const old = { L: at(300) };
     const fresh = { L: { ...at(100), end: at(200) } };
     expect(armRepairFloors(old, fresh)).toEqual({ L: at(100) });
-    expect(raiseInboundFloors(old, fresh)).toEqual({ L: at(300) });
   });
 
   it("keeps the repairs of other authors as they are", () => {

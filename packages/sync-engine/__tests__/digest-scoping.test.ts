@@ -136,18 +136,18 @@ function loseRecord(side: Side, id: StarkeepId): void {
 }
 
 // ---------------------------------------------------------------------------
-// r4 #31 — the swap R7 now catches
+// A swap between two app tables, which the scopes show
 // ---------------------------------------------------------------------------
 
 describe("a compensating swap across two app tables", () => {
   /**
    * The scenario, on the channel shape where it can actually occur.
    *
-   * A per-app channel carries several of one app's tables. Before scoping, all
-   * of them were summed into one counter per `(author, bucket)`, so a row lost
-   * from `test_rows` and a row written to `_starkeep_sync_records` inside the
-   * same 3.1-day bucket produced an identical total — and `verify()`, the one
-   * check that would ever find the loss, reported clean.
+   * A per-app channel carries several of one app's tables. Summed into one
+   * counter per `(author, bucket)`, a row lost from `test_rows` and a row
+   * written to `_starkeep_sync_records` inside the same 3.1-day bucket give an
+   * identical total — and `verify()`, the one check that would ever find the
+   * loss, would report clean.
    *
    * The whole harness runs on a single monotonic wall clock, so every row seeded
    * here lands in one bucket by construction. That is what makes the case sharp
@@ -163,7 +163,8 @@ describe("a compensating swap across two app tables", () => {
     await engine.sync();
 
     // The peer loses one row of one table and gains one of another. Its total
-    // row count is unchanged, and so is the count in this author's bucket.
+    // row count is unchanged, and so is the count in this author's bucket. The
+    // gained row is still on its way here, so a check syncs before it judges.
     loseAppRow(cloud, "test_rows", lost[1]!);
     await seedAppRow(cloud, "_starkeep_sync_records");
 
@@ -172,22 +173,22 @@ describe("a compensating swap across two app tables", () => {
 
   it("is detected, rather than cancelling out", async () => {
     const { engine } = await swapped();
-    const result = await engine.verify();
+    const result = await engine.checkNow();
 
     expect(result.supported).toBe(true);
     // The unscoped total agrees; the scoped comparison does not.
-    expect(result.divergentBuckets).toBeGreaterThan(0);
+    expect(result.missingAtPeer).toBeGreaterThan(0);
   });
 
   it("arms a repair floor for the author whose row went missing", async () => {
     const { engine, syncState } = await swapped();
-    await engine.verify();
+    await engine.checkNow();
     expect(Object.keys(await syncState.getRepairFloors())).toEqual(["L"]);
   });
 
   it("re-ships the lost row on the next sync", async () => {
     const { cloud, engine } = await swapped();
-    await engine.verify();
+    await engine.checkNow();
     await engine.sync();
     // Four rows again in the table that lost one.
     const rows = [...cloud.appRows.keys()].filter((k) => k.includes("::test_rows::"));
@@ -204,13 +205,13 @@ describe("a compensating swap across two app tables", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(true);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBe(0);
   });
 });
 
 // ---------------------------------------------------------------------------
-// r3 #9 — the swap that is still masked, and why
+// A swap between a record and a label, which stays masked, and why
 // ---------------------------------------------------------------------------
 
 describe("a compensating swap between a record and a label", () => {
@@ -218,12 +219,11 @@ describe("a compensating swap between a record and a label", () => {
    * **This is a known limit, not a passing feature**, and the assertion says so
    * rather than pretending otherwise.
    *
-   * Round 3 asks for the case where "the peer lost a record and gained a label".
-   * R7 does not reach it: records and labels are both the `shared` scope, and —
-   * more to the point — they are summed together inside
-   * `DatabaseAdapter.bucketDigest` itself, one level below anything this package
-   * tags. No amount of scoping above that line can separate two counts that
-   * arrived already added up.
+   * The peer lost a record and gained a label. Scopes do not reach it: records
+   * and labels are both the `shared` scope, and — more to the point — they are
+   * summed together inside `DatabaseAdapter.bucketDigest` itself, one level below
+   * anything this package tags. No amount of scoping above that line can separate
+   * two counts that arrived already added up.
    *
    * Fixing it means splitting `bucketDigest`'s own return into a record scope
    * and a label scope, in every applier that implements it. That is a protocol
@@ -263,7 +263,7 @@ describe("a compensating swap between a record and a label", () => {
     expect(result.supported).toBe(true);
     // If this ever starts failing, the limit has been closed and this case
     // should become an assertion that the loss *is* detected.
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(await cloud.db.get(ids[1]!)).toBeNull();
   });
 
@@ -280,7 +280,7 @@ describe("a compensating swap between a record and a label", () => {
 
     loseRecord(cloud, ids[1]!);
     const result = await engine.verify();
-    expect(result.divergentBuckets).toBeGreaterThan(0);
+    expect(result.missingAtPeer).toBeGreaterThan(0);
   });
 });
 
@@ -296,7 +296,7 @@ describe("comparing against a peer whose digest carries no scopes", () => {
    * disagree over a missing *field*, manufacturing precisely the whole-library
    * repair the prefix-length and scope-set guards exist to prevent. So the
    * comparison drops to the coarser precision both sides can express, which is
-   * the same rule applied everywhere else on this branch: claim only what the
+   * the same rule as everywhere else in the check: claim only what the
    * evidence supports.
    */
   it("does not read a missing scope field as whole-library divergence", async () => {
@@ -335,7 +335,7 @@ describe("comparing against a peer whose digest carries no scopes", () => {
 
     const result = await engine.verify();
     expect(result.supported).toBe(true);
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBe(0);
     expect(await syncState.getRepairFloors()).toEqual({});
     expect(await syncState.getInboundFloors()).toEqual({});
@@ -494,7 +494,7 @@ describe("every verify() refusal", () => {
     // Nothing claimed in either direction. A zero beside `supported: false` is
     // "not checked"; a zero beside `supported: true` is "checked and clean", and
     // the whole reason the flag exists is that a caller must be able to tell.
-    expect(result.divergentBuckets).toBe(0);
+    expect(result.missingAtPeer).toBe(0);
     expect(result.missingLocally).toBe(0);
     // And nothing armed on the way to the refusal, which is the part a
     // per-cause test does not assert.

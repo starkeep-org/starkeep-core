@@ -980,6 +980,24 @@ export interface SyncEngine {
   verify(): Promise<VerifyResult>;
 
   /**
+   * {@link verify} for a person who waits for the answer.
+   *
+   * A check judges only when no change is on its way, and a sync clears the way.
+   * So this makes up to five tries with a sync between two of them, and stops
+   * after a sync that was cut short. When every sync finished and no try
+   * settled, somebody keeps writing: {@link VerifyResult.settled} is false and
+   * both pending numbers are zero.
+   *
+   * A row that three separate tries did not bring across stands still. After a
+   * sync of its own, this judges beside such rows, and counts them as missing.
+   * {@link verify} never does, because it cannot know whether the cause is over.
+   *
+   * The options go to the syncs. Like {@link sync}, this needs the engine for
+   * itself.
+   */
+  checkNow(options?: SyncOptions): Promise<CheckNowResult>;
+
+  /**
    * Pull a blob this node previously declined, on request.
    *
    * The reversal half of eliding, and the reason eliding is safe at all. An
@@ -1074,6 +1092,15 @@ export interface VerifyResult {
    */
   readonly supported: boolean;
   /**
+   * True when no side owed the other a row after both had counted.
+   *
+   * The counts of the two sides then describe one state, and the check judged
+   * them. False means that a change was on its way: the check named no loss and
+   * armed no repair, and a later try may say more. Also false when
+   * {@link supported} is.
+   */
+  readonly settled: boolean;
+  /**
    * Rows held locally and by the peer, over this channel.
    *
    * The pair that answers "is my library backed up?" — which a coverage
@@ -1084,46 +1111,46 @@ export interface VerifyResult {
   readonly localRows: number;
   readonly peerRows: number;
   /**
-   * Buckets where **the peer** holds fewer rows than we do *and we owe it
-   * nothing* — the repair trigger, and the answer to "did the other end lose
-   * something?".
+   * How many rows **the peer** lacks *although we owe it nothing* — the repair
+   * trigger, and the answer to "did the other end lose something?".
    *
-   * One-directional on purpose: a bucket where the peer has more is ordinary
-   * data we have not pulled yet, not corruption.
+   * The sum over the buckets where the peer holds fewer rows than we do. A lost
+   * edit that moved its row to another bucket counts here for the bucket that
+   * lacks the row, and in {@link missingLocally} for the bucket that the row
+   * left.
    *
-   * Zero while an outbound backlog exists, because a bucket the peer is behind
-   * on is indistinguishable from one it has lost — see {@link pendingUpload}.
+   * Zero unless the check {@link settled}, because a row that is on its way is
+   * indistinguishable from a lost one — see {@link pendingUpload}.
    */
-  readonly divergentBuckets: number;
+  readonly missingAtPeer: number;
   /**
-   * Buckets where **we** hold fewer rows than the peer *and it owes us
-   * nothing* — the answer to "is my library whole?", which is a different
-   * question and needs a different comparison.
+   * How many rows **we** lack *although the peer owes us nothing* — the answer
+   * to "is my library whole?", which is a different question and needs a
+   * different comparison.
    *
-   * Reusing {@link divergentBuckets} for it reports "clean" to a node that is
+   * Reusing {@link missingAtPeer} for it reports "clean" to a node that is
    * itself missing rows, which is the case a person most wants to know about.
    * A non-zero value arms the inbound repair; the next sync pulls the gap.
    *
-   * Zero while an inbound backlog exists — see {@link pendingDownload}.
+   * Zero unless the check {@link settled} — see {@link pendingDownload}.
    */
   readonly missingLocally: number;
   /**
-   * The same two comparisons when the channel is **not** drained: buckets the
-   * peer is behind on ({@link pendingUpload}) or we are behind on
-   * ({@link pendingDownload}), with a backlog outstanding in that direction.
+   * The same two comparisons when the check did **not** settle: rows the peer
+   * is behind on ({@link pendingUpload}) or we are behind on
+   * ({@link pendingDownload}), each zero unless a row was owed in that
+   * direction.
    *
-   * Counting these as holes is the mistake this pair exists to prevent. A phone
+   * Counting these as losses is the mistake this pair exists to prevent. A phone
    * mid-first-sync or a laptop back from a week offline disagrees in every
    * bucket of its backlog, and a check run then would otherwise read as loss
    * across the whole library — and arm a repair that re-requests a backlog the
    * ordinary round was already going to deliver. "Still to download" and
    * "missing" are different sentences and this is where they part.
    *
-   * A direction is drained when nothing is owed in it: outbound by
-   * `hasOutboundBacklog()`, inbound by the responder's `hasMore` on the
-   * zero-limit exchange `verify()` already sends. Exactly one of
-   * {@link divergentBuckets}/{@link pendingUpload} can be non-zero, and
-   * likewise for the inbound pair.
+   * An edit on its way also counts here, and can count in both. So
+   * {@link SyncEngine.checkNow} drops the two numbers once its syncs have
+   * shown that no queue is left.
    */
   readonly pendingUpload: number;
   readonly pendingDownload: number;
@@ -1140,6 +1167,15 @@ export interface VerifyResult {
   readonly filesOwed: number;
   /** True when the count stopped at its cap, so {@link filesOwed} is a floor. */
   readonly filesOwedCapped: boolean;
+}
+
+export interface CheckNowResult extends VerifyResult {
+  /**
+   * The last sync that the check ran between two tries. Absent when the first
+   * try settled, or when that sync failed. The host treats it like any sync of
+   * its own, so that a repair that stayed behind gets another sync.
+   */
+  readonly lastSync?: SyncResult;
 }
 
 export interface ExchangeOptions {
@@ -1354,6 +1390,11 @@ export interface SyncEngineOptions {
    * computer leaves this out and sends every row that the peer lacks.
    */
   readonly repairAuthor?: string;
+  /**
+   * Milliseconds on a clock that never goes back, injectable so tests can drive
+   * time. Default `performance.now()`. The check separates its tries by it.
+   */
+  readonly monotonicNow?: () => number;
   /** The uploader's timers, injectable so tests can drive time. */
   readonly uploaderTimers?: import("./uploader.js").UploaderTimers;
 }

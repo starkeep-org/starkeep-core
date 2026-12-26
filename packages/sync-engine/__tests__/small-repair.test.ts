@@ -62,7 +62,20 @@ describe("a repair moves the damaged span and at most one more page", () => {
     expect(missing(direction)).toEqual([]);
     expect(await armed(direction)).toEqual({});
     expect(rowsMoved(w, direction)).toBeLessThanOrEqual(200);
-    expect(await engine.verify()).toMatchObject({ divergentBuckets: 0, missingLocally: 0 });
+    expect(await engine.verify()).toMatchObject({ missingAtPeer: 0, missingLocally: 0 });
+  });
+});
+
+describe("a check counts the lost rows", () => {
+  it.each(directions)("and not the spans that they lie in, %s", async (direction) => {
+    const { w, lose } = await appRows(45, 10);
+    lose(direction, [3, 4, 5, 6, 30]);
+    const found = await w.start(10).verify();
+    expect(found).toMatchObject(
+      direction === "to the cloud"
+        ? { missingAtPeer: 5, missingLocally: 0 }
+        : { missingAtPeer: 0, missingLocally: 5 },
+    );
   });
 });
 
@@ -795,7 +808,7 @@ describe("a device that repairs only its own rows", () => {
     loseRecord(w.cloud, other[3]!);
     loseRecord(w.cloud, mine[3]!);
     const engine = w.start(10, { repairAuthor: "L" });
-    expect((await engine.verify()).divergentBuckets).toBe(2);
+    expect((await engine.verify()).missingAtPeer).toBe(2);
     expect((await engine.sync()).complete).toBe(true);
     expect(await w.missingInCloud()).toEqual([other[3]]);
     expect(w.wire.sent.filter((sent) => !sent.endsWith("L"))).toEqual([]);

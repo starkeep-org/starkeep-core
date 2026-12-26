@@ -76,9 +76,11 @@ interface VerifyChannel {
   appId: string;
   result: {
     supported: boolean;
+    /** False when a change was on its way during the check, which then judged nothing. */
+    settled: boolean;
     localRows: number;
     peerRows: number;
-    divergentBuckets: number;
+    missingAtPeer: number;
     missingLocally: number;
     pendingUpload: number;
     pendingDownload: number;
@@ -713,10 +715,6 @@ function VerifySync() {
   return (
     <section className="space-y-3" aria-label="Check sync integrity">
       <h3 className="text-sm font-medium">Check sync integrity</h3>
-      <p className="text-sm text-muted-foreground">
-        Compares what this machine holds against what the cloud holds, per app, and arms a repair
-        the next sync carries out. Run it when something looks missing.
-      </p>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void run()}>
         {busy ? "Checking…" : "Check now"}
       </Button>
@@ -749,10 +747,11 @@ function VerifyLine({ channel }: { channel: VerifyChannel }) {
     return <span className="text-muted-foreground">the cloud did not answer the check</span>;
   }
   const notes: string[] = [];
-  if (r.divergentBuckets > 0) notes.push(`${r.divergentBuckets} the cloud is missing`);
   if (r.missingLocally > 0) notes.push(`${r.missingLocally} missing here`);
+  if (r.missingAtPeer > 0) notes.push(`${r.missingAtPeer} missing in the cloud`);
   if (r.pendingUpload > 0) notes.push(`${r.pendingUpload} still to upload`);
   if (r.pendingDownload > 0) notes.push(`${r.pendingDownload} still to download`);
+  if (!r.settled && notes.length === 0) notes.push("changes still moving");
   // Matching rows say nothing about bytes: a row reaches the cloud before its
   // file does, so the library is not backed up until this reaches zero.
   if (r.filesOwed > 0) {
@@ -761,8 +760,8 @@ function VerifyLine({ channel }: { channel: VerifyChannel }) {
     );
   }
   return (
-    <span className={r.divergentBuckets > 0 || r.missingLocally > 0 ? "text-destructive" : ""}>
-      <span className="tabular-nums">{r.localRows}</span> rows here,{" "}
+    <span className={r.missingAtPeer > 0 || r.missingLocally > 0 ? "text-destructive" : ""}>
+      <span className="tabular-nums">{r.localRows}</span> {r.localRows === 1 ? "row" : "rows"} here,{" "}
       <span className="tabular-nums">{r.peerRows}</span> in the cloud
       {notes.length > 0 ? ` — ${notes.join(", ")}` : " — agreed"}
     </span>

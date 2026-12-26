@@ -324,7 +324,7 @@ describe("a browser node's repair of the cloud", () => {
     // The later labels stay, so no ordinary sync sees the loss.
     cloud.db.exec(`DELETE FROM "${LOCAL_TABLES.recordLabels}" WHERE value = 'Ann'`);
     expect((await held()).sort()).toEqual(["dice Bob", "photos Bob"]);
-    expect((await n.driveEngine!.verify()).divergentBuckets).toBe(2);
+    expect((await n.driveEngine!.verify()).missingAtPeer).toBe(2);
     expect((await n.driveEngine!.sync()).complete).toBe(true);
     expect((await held()).sort()).toEqual(["dice Ann", "dice Bob", "photos Bob"]);
     expect(answers.refused).toBe(0);

@@ -184,7 +184,8 @@ export function mergeDigestBuckets(buckets: readonly DigestBucket[]): DigestBuck
 }
 
 /**
- * Buckets where the peer holds fewer rows than we do.
+ * Buckets where the peer holds fewer rows than we do, each with the number of
+ * rows that the peer lacks as its count.
  *
  * Deliberately one-directional. A bucket where the *peer* has more than us is
  * not a hole on their side — it is ordinary data we have not pulled yet, and
@@ -197,7 +198,9 @@ export function bucketsPeerIsMissing(
 ): DigestBucket[] {
   const peerCounts = new Map<string, number>();
   for (const b of peer) peerCounts.set(bucketKey(b), b.count);
-  return local.filter((b) => b.count > (peerCounts.get(bucketKey(b)) ?? 0));
+  return local
+    .map((b) => ({ ...b, count: b.count - (peerCounts.get(bucketKey(b)) ?? 0) }))
+    .filter((b) => b.count > 0);
 }
 
 /**
@@ -237,8 +240,8 @@ export interface RepairFloor extends HLCTimestamp {
    */
   readonly offered?: boolean;
   /**
-   * How many syncs in a row the peer refused this repair and took the round
-   * without it. Only a repair towards the cloud carries it.
+   * How many tries in a row stopped at a row of this repair: the peer refused
+   * the row, or this node could not store it. Three end the repair.
    */
   readonly refusals?: number;
 }
@@ -299,10 +302,13 @@ function laterEnd(a: RepairFloor, b: RepairFloor): { end?: HLCTimestamp } {
 }
 
 /**
- * Add the repairs of a check to the outbound ones under way. An author with
- * both starts at the lower place and stops at the later end. The files of a
- * newly armed repair count as not offered, because the cloud can have lost one
- * since the uploader last read them.
+ * Add the repairs of a check to the ones of the same direction. An author with
+ * both starts at the lower place and stops at the later end. That takes back no
+ * progress: a check arms nothing while a repair moves, so an earlier repair is
+ * one that a row holds, and a loss below it needs the lower place.
+ *
+ * The files of a newly armed repair towards the cloud count as not offered,
+ * because the cloud can have lost one since the uploader last read them.
  */
 export function armRepairFloors(outstanding: RepairFloors, fresh: RepairFloors): RepairFloors {
   const out = { ...outstanding };
@@ -351,44 +357,6 @@ export function applyRepairFloors(
     if (current === undefined || compareHLC(floor, current) < 0) {
       out[nodeId] = positionOf(floor);
     }
-  }
-  return out;
-}
-
-/**
- * Merge fresh inbound floors into the ones already outstanding, keeping the
- * **higher** of the two per author.
- *
- * The inbound floor is not a fixed mark — it is a *cursor*, like its outbound
- * twin. What a node advertises is what the responder scans above, and the
- * node's own watermark cannot move the floor along (it already sits above the
- * hole, which is what made the hole invisible), so the exchange loop climbs the
- * floor to wherever each round's contiguous run reached. Leave it where it is
- * and every round asks for the same range and the repair never gets past its
- * first roundful.
- *
- * {@link applyRepairFloors} takes the *lower* of two values, which is right for
- * lowering a coverage watermark and exactly wrong for merging into a cursor: a
- * `verify()` run during a repair would replace the climbed position with the
- * bottom of the lowest disagreeing bucket again, and a check that runs again
- * and again during a long repair would keep the repair from ever finishing.
- *
- * The end is the later of the two, so no span of either check is left out.
- *
- * An author with no floor outstanding takes the fresh one outright — that is a
- * repair being armed, not a cursor being reset.
- */
-export function raiseInboundFloors(outstanding: RepairFloors, fresh: RepairFloors): RepairFloors {
-  const out = { ...outstanding };
-  for (const [nodeId, floor] of Object.entries(fresh)) {
-    const current = out[nodeId];
-    out[nodeId] =
-      current === undefined
-        ? floor
-        : {
-            ...positionOf(compareHLC(floor, current) > 0 ? floor : current),
-            ...laterEnd(current, floor),
-          };
   }
   return out;
 }
