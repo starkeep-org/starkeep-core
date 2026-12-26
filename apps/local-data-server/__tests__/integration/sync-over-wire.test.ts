@@ -897,8 +897,7 @@ describe("verification and repair across the wire", () => {
       const lost = created[1]!;
       loseCommonRecord(serverB, lost.id);
 
-      // An ordinary round is blind to it, which is the finding the digest exists
-      // for rather than a quirk of this test.
+      // An ordinary round is blind to it, which is why the digest exists.
       const blind = await syncNow(driveB);
       expect(blind.applied).toBe(0);
       expect((await listRecords(driveB)).some((r) => r.id === lost.id)).toBe(false);

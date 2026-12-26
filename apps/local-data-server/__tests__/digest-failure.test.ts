@@ -174,7 +174,7 @@ describe("verify() against a table that will not read", () => {
   });
 
   it("reports unsupported when the local digest could not be counted", async () => {
-    // Test 5. The undercount would otherwise read as rows the peer holds and we
+    // The undercount would otherwise read as rows the peer holds and we
     // do not: `missingLocally`, an inbound floor of `wallTime: 0` — "re-send me
     // this author's entire history" — for rows this node already has. On a
     // phone that is the "Check backup" screen reporting a hole that isn't there,
@@ -188,12 +188,9 @@ describe("verify() against a table that will not read", () => {
   });
 
   it("declines to compare when the outbound backlog could not be read", async () => {
-    // Test 11. `hasOutboundBacklog()` swallowed a failed scan and answered
-    // "nothing owed", so an unreadable table read as a *drained* outbound side —
-    // and `verify()` then reported every bucket in it as the peer's loss and
-    // armed a repair for rows it could not even enumerate. The digest guard
-    // below would not have caught it: this decision is made before the digests
-    // are compared at all.
+    // An unreadable table is no *drained* outbound side. Read as one, every
+    // bucket in it would count as the peer's loss, and `verify()` would arm a
+    // repair for rows it cannot even enumerate.
     const { engine, syncState } = await buildPair(unreadableDb(), healthyDb());
     const result = await engine.verify();
     expect(result.supported).toBe(false);
@@ -203,7 +200,7 @@ describe("verify() against a table that will not read", () => {
   });
 
   it("omits the responder's digest rather than under-reporting it", async () => {
-    // Test 6. From the other end: an undercount on the responder makes the
+    // From the other end: an undercount on the responder makes the
     // requester see `local > peer` and re-ship the library.
     const { engine, transport, syncState } = await buildPair(healthyDb(), unreadableDb());
 
