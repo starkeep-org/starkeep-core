@@ -1065,7 +1065,7 @@ describe("a page of changes that hold labels only", () => {
 
   describe("whose shared transaction fails", () => {
     /** Fails each transaction that names one of the `busy` labels among more than `alone` ones. */
-    const failing = (busy: string[], code: string, alone = 1) => {
+    const failing = (busy: string[], code: string, alone = 1, message = "refused") => {
       let tries = 0;
       const original = AuroraDsqlDatabaseAdapter.prototype.batch;
       vi.spyOn(AuroraDsqlDatabaseAdapter.prototype, "batch").mockImplementation(async function (
@@ -1076,7 +1076,7 @@ describe("a page of changes that hold labels only", () => {
         tries += 1;
         const labels = operations.flatMap((o) => (o.type === "putLabels" ? o.labels : []));
         if (labels.length > alone && labels.some((l) => busy.includes(l.value))) {
-          throw failure(code);
+          throw failure(code, message);
         }
         return original.call(this, operations, options);
       });
@@ -1101,48 +1101,92 @@ describe("a page of changes that hold labels only", () => {
       expect(await marks()).toEqual({ laptop: timeOf(labels.at(-1)!) });
     });
 
-    it.each(["OC000", "40001", "54000"])(
-      "stores every change before one that always fails with %s, and none after it",
-      async (code) => {
+    it.each([
+      ["OC000", "change conflicts with another transaction"],
+      ["40001", "change conflicts with another transaction"],
+      ["54000", "transaction row limit exceeded"],
+      ["54000", "transaction size limit 10mb exceeded"],
+    ])(
+      "stores every change before one that always fails with %s, %s, and none after it",
+      async (code, message) => {
         const labels = pageOf(PAGE);
-        const tries = failing(["v500"], code, 0);
-        expect((await push({ labels })).error?.message).toBe("refused");
+        const tries = failing(["v500"], code, 0, message);
+        expect((await push({ labels })).error?.message).toBe(message);
         expect(tries()).toBe(1 + 16 + 21);
         expect(await held()).toEqual(heldAfter(labels.slice(0, 500)));
         expect(await marks()).toEqual({ laptop: timeOf(labels[499]!) });
       },
     );
 
-    // Aurora DSQL refuses a transaction above 10 MB only when it commits.
-    it("stores the page when the database refuses its size at the commit", async () => {
-      const query = pg.query.bind(pg) as (...args: unknown[]) => Promise<{ rows: unknown[] }>;
-      let labelsIn = 0;
-      let refused = 0;
-      vi.spyOn(pg, "query").mockImplementation((async (text: string, ...rest: unknown[]) => {
-        if (text === "BEGIN") labelsIn = 0;
-        if (text === "COMMIT" && labelsIn > 500) {
-          refused += 1;
-          await query("ROLLBACK");
-          throw failure("54000", "transaction size limit 10mb exceeded");
-        }
-        const result = await query(text, ...rest);
-        if (/^insert into "common_data"."record_labels"/.test(text)) labelsIn += result.rows.length;
-        return result;
-      }) as never);
-      const labels = pageOf(PAGE);
-      const { begun, error, applied } = await push({ labels });
-      expect(error).toBeNull();
-      expect([refused, begun]).toEqual([1, 1 + 32]);
-      expect(applied).toHaveLength(PAGE);
-      expect(await held()).toEqual(heldAfter(labels));
-      expect(await marks()).toEqual({ laptop: timeOf(labels.at(-1)!) });
+    // No rule limits the length of an app's ID, so 1,000 labels can fill 10 MB.
+    describe("because of its bytes", () => {
+      const inLongApp = (labels: RecordLabel[]) =>
+        labels.map((l) => ({ ...l, appId: "a".repeat(900) }));
+      /** `count` labels of one step, too many bytes for one transaction. */
+      const largeStep = (at: HLCTimestamp, count = 1_200) =>
+        inLongApp(Array.from({ length: count }, (_, i) => labelAt(at, `large${i}`)));
+      /** Fails when a mark covers the step while the cloud holds only a part of it. */
+      const neverHalf = (step: RecordLabel[]) => async () => {
+        const mark = (await marks())["laptop"] ?? "";
+        if (mark < timeOf(step[0]!)) return;
+        const values = await held();
+        expect(step.filter((l) => !values.has(l.value))).toEqual([]);
+      };
+
+      it("goes in groups of 32 after the refusal at the commit", async () => {
+        const labels = inLongApp(pageOf(PAGE));
+        const { begun, seen, error, applied } = await push({ labels });
+        expect(error).toBeNull();
+        expect([seen.tooLarge, begun]).toEqual([1, 1 + 32]);
+        expect(applied).toHaveLength(PAGE);
+        expect(await held()).toEqual(heldAfter(labels));
+        expect(await marks()).toEqual({ laptop: timeOf(labels.at(-1)!) });
+      });
+
+      it("stores a step that is too large itself in parts, among 1,000 others", async () => {
+        const clock = clockOf("laptop");
+        const before = pageOf(500, clock);
+        const step = largeStep(clock.now());
+        const after = pageOf(500, clock, (i) => `after${i}`);
+        const labels = [...before, ...step, ...after];
+        const { begun, seen, error, applied } = await push({ labels }, neverHalf(step));
+        expect(error).toBeNull();
+        // The step joins the 50 labels after it, then 31 of them, and then goes
+        // alone, in two halves.
+        expect(seen.tooLarge).toBe(3);
+        expect(begun).toBe(1 + 1 + (1 + (1 + 2) + 31 + 1) + 1);
+        expect(applied).toHaveLength(labels.length);
+        expect(await held()).toEqual(heldAfter(labels));
+        expect(await marks()).toEqual({ laptop: timeOf(after.at(-1)!) });
+      });
+
+      // Without its refused labels, the group holds the labels of one time only.
+      it("stores a too large step in parts when the database refuses all labels ahead of it", async () => {
+        const clock = clockOf("laptop");
+        const refused = pageOf(3, clock, (i) => `v${i}\u0000`);
+        const step = largeStep(clock.now());
+        const { begun, seen, error } = await push(
+          { labels: [...refused, ...step] },
+          neverHalf(step),
+        );
+        expect(error?.message).toMatch(/invalid byte sequence/);
+        expect([seen.tooLarge, begun]).toEqual([1, 1 + 1 + 2]);
+        expect(await held()).toEqual(heldAfter(step));
+        expect(await marks()).toEqual({ laptop: timeOf(step[0]!) });
+      });
     });
 
-    it.each(["08006", "57014", "42501", ""])(
-      "fails at once with %j, which a smaller transaction does not cure",
-      async (code) => {
-        const tries = failing(["v500"], code);
-        expect((await push({ labels: pageOf(PAGE) })).error?.message).toBe("refused");
+    it.each([
+      ["08006", "connection lost"],
+      ["57014", "statement timeout"],
+      ["42501", "permission denied"],
+      ["54000", "key size too large"],
+      ["", "unknown"],
+    ])(
+      "fails at once with %j, %s, which a smaller transaction does not cure",
+      async (code, message) => {
+        const tries = failing(["v500"], code, 1, message);
+        expect((await push({ labels: pageOf(PAGE) })).error?.message).toBe(message);
         expect(tries()).toBe(1);
         expect((await held()).size).toBe(0);
       },
