@@ -206,9 +206,11 @@ async function holdKeys(ms: number): Promise<void> {
 /** What the stand-in cloud saw since `since`: exchanges and key registrations, with answers. */
 async function seen(
   since: number,
-): Promise<Array<{ at: number; path: string; answer: number | string }>> {
+): Promise<Array<{ at: number; path: string; online: boolean; answer: number | string }>> {
   const res = await fetch("/__stand-in-cloud/exchanges");
-  const body = (await res.json()) as { seen: Array<{ at: number; path: string; answer: number }> };
+  const body = (await res.json()) as {
+    seen: Array<{ at: number; path: string; online: boolean; answer: number }>;
+  };
   return body.seen.filter((e) => e.at >= since);
 }
 
@@ -500,7 +502,9 @@ describe("the offline copy", () => {
     await offline(false);
     expect(await c.sync()).toBe("complete");
     await until(() => c.pendingChanges() === 0);
-    const after = await seen(back);
+    // The worker's notice connection starts after a random delay, so its key
+    // registration can arrive before the network is on (STA-500).
+    const after = (await seen(back)).filter((e) => e.online);
     expect(after[0]).toMatchObject({ path: "/apps/dice/api/session/browser-key", answer: 200 });
     expect(after.some((e) => e.path.endsWith("/sync/exchange") && e.answer === 200)).toBe(true);
   });
