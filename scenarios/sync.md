@@ -213,6 +213,51 @@ Scenario: [SYNC-677] A member's phone gets the later labels although the cloud's
   Then the app on the phone shows the labels "a", "c" and "later" on the photo
 ```
 
+```gherkin
+@local @cloud @mobile
+Scenario: [SYNC-672] A member's restored photo comes back with its labels and its capture time on a phone that syncs during the restore
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a change that a member makes in the cloud > [SYNC-672] brings a restored photo with its labels and capture time to a phone that syncs meanwhile"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change that a computer makes itself > [SYNC-672] sends a restored photo with its labels when the computer syncs meanwhile"
+  # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "a device that syncs during a restore in the cloud > gets the photo with its label"
+  Given a member deleted a photo with two labels and a capture time, and the deletion reached the phone
+  When the member restores the photo, and the phone syncs during the restore and once more later
+  Then the phone shows the photo at its capture time with both labels
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-673] An app on another computer reads both parts of a request that replaces one label and clears another
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a change that a member makes in the cloud > [SYNC-673] brings both parts of a request that replaces one label and clears another"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change that a computer makes itself > [SYNC-673] sends both parts of a request that replaces one label and clears another"
+  Given an app developer's app labelled a photo "album" = "a" and "mark" = "x", and both of a member's computers hold the labels
+  When the app replaces "album" with "b" and clears "mark" in one request, while the second computer syncs
+  Then after its next sync the app on the second computer reads "album" = "b" and no "mark" on the photo
+```
+
+```gherkin
+@local @cloud @mobile
+Scenario: [SYNC-674] A member's new photo stands at its capture time on a phone that syncs while the photo arrives
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a change that a member makes in the cloud > [SYNC-674] brings a new photo with its capture time to a phone that syncs meanwhile"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change that a computer makes itself > [SYNC-674] sends a new photo with its metadata when the computer syncs meanwhile"
+  # Coverage: partial. No test asserts the preview.
+  Given a member adds a photo of 3 May 2019 on the laptop
+  When the phone syncs while the cloud takes the photo in, and syncs once more later
+  Then the phone shows the photo at 3 May 2019 with its preview
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-713] A member deletes and restores a photo with more than 3,000 labels in the cloud
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > [SYNC-713] is deleted and comes back with all its labels"
+  Given two apps set 3,100 labels on a member's photo
+  When the member deletes the photo in the cloud, and restores the photo later
+  Then every device of the member shows the photo with all 3,100 labels after its next sync
+```
+
 ### How soon changes arrive
 
 ```gherkin
@@ -1275,6 +1320,40 @@ Scenario: [SYNC-671] A member's labels reach the other computer although the clo
   And the cloud stops after it began to take the labels in
   When the laptop syncs again, and then the member's desktop syncs
   Then the desktop shows all three labels on the photo
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-675] A member restores a photo with its labels after the first try stopped in the middle
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a change that a member makes in the cloud > [SYNC-675] restores a photo with its labels after the first try stopped"
+  Given a member deleted a photo with two labels
+  And the cloud stops in the middle of the member's request to restore the photo
+  When the member restores the photo again if it is still deleted
+  Then every device of the member shows the photo with both labels after its next sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-714] A member deletes a photo with more than 3,000 labels after the first try stopped in the middle
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > [SYNC-714] is deleted by a repeated request after the first one stopped"
+  Given two apps set 3,100 labels on a member's photo
+  And the cloud stops in the middle of the member's request to delete the photo
+  When the member deletes the photo again
+  Then no device of the member shows the photo after its next sync
+  And a later restore brings the photo back with all 3,100 labels
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-715] A member's photo stands at the capture time that an app adds after the app's first try stopped in the middle
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a change that a member makes in the cloud > [SYNC-715] gives a photo its capture time everywhere after the first try stopped"
+  Given a member's photo has no capture time
+  And the cloud stops in the middle of an app's request to add the capture time 3 May 2019
+  When the app sends the request again
+  Then every device of the member shows the photo at 3 May 2019 after its next sync
 ```
 
 ## Getting the library back

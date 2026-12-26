@@ -109,7 +109,7 @@ Not automatically. `verify()` compares per-bucket row counts across records and 
 
 The apply failures do not open a new window on the cloud. A halt keeps a contiguous prefix of the author's run, as a crash does, and leaves the other authors alone (`halt-relay`, `halt-crash`). The device applying one row at a time is safe too, with crashes (`rows-concurrent`) and with a failed row whose HLC is its own (`rows-fail`). `witness-converged-after-failures` shows that every device can still converge after a refusal on each side.
 
-Fixes A, B, C, E and F are implemented, and the tests for all findings are ordinary ones. One further test stays `it.fails`: a restore that the cloud stores itself still takes two transactions. The models `one-*` describe the responder as it stands, and `deferred-bound` its split of a large change. The other models with `BOUND` in `gen-models.sh` write one row per transaction, as an app's rows still land. `merged-crash` and `merged-concurrent` are the smallest of them, and pass because every HLC in them is a single row.
+Fixes A, B, C, E and F are implemented, and the tests for all findings are ordinary ones. The writes that a side makes itself, such as a deletion or a restore, take one transaction for each change too. The models `one-*` describe the responder as it stands, and `deferred-bound` its split of a large change. The other models with `BOUND` in `gen-models.sh` write one row per transaction, as an app's rows still land. `merged-crash` and `merged-concurrent` are the smallest of them, and pass because every HLC in them is a single row.
 
 ## Results
 

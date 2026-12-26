@@ -22,8 +22,8 @@ async function sha256Hex(data: Uint8Array | Buffer): Promise<string> {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
-import { changeLiveRecord } from "@starkeep/storage-adapter";
-import { createChangeNotifier } from "@starkeep/sync-engine";
+import { putRecordMetadata, type BatchOperation } from "@starkeep/storage-adapter";
+import { createChangeNotifier, inParts, storeOwnChange } from "@starkeep/sync-engine";
 import {
   createCommonDataApi,
   planRecordDelete,
@@ -36,13 +36,8 @@ import {
 import type { SyncStateStore } from "@starkeep/sync-engine";
 import type { StarkeepSdk, StarkeepSdkOptions, DataPutInput } from "./types.js";
 
-/**
- * DSQL caps a write transaction at 3,000 modified rows, and secondary-index
- * entries do *not* count against it (measured), so the two indexes on
- * record_labels don't shrink this. Used for the record-type lookup too, where
- * it bounds the IN-list rather than a transaction.
- */
-const LABEL_WRITE_CHUNK = 3000;
+/** The most record IDs that one lookup of record types names. */
+const TYPE_LOOKUP_CHUNK = 3000;
 
 // Resolve a record's Starkeep type id (or a bare category id) to its metadata
 // category. `other` has no metadata table, so callers skip persistence for it.
@@ -198,8 +193,8 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
   async function loadRecordTypes(recordIds: StarkeepId[]): Promise<Map<string, string>> {
     const ids = [...new Set(recordIds)];
     const types = new Map<string, string>();
-    for (let i = 0; i < ids.length; i += LABEL_WRITE_CHUNK) {
-      const slice = ids.slice(i, i + LABEL_WRITE_CHUNK);
+    for (let i = 0; i < ids.length; i += TYPE_LOOKUP_CHUNK) {
+      const slice = ids.slice(i, i + TYPE_LOOKUP_CHUNK);
       const found = await databaseAdapter.query({
         filters: [
           { field: "id", operator: "in", value: slice },
@@ -240,15 +235,25 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
       },
       clock,
     );
-    await databaseAdapter.put(record);
-    if (input.metadata && hasMetadataTable(metadataCategory(input.type))) {
-      await databaseAdapter.putMetadata(input.type, {
-        ...input.metadata,
-        recordId: record.id,
+    await putNewRecord(record, input.metadata);
+    return record;
+  }
+
+  /** Store a new record with its metadata, so no sync ships the one without the other. */
+  async function putNewRecord(
+    record: DataRecord,
+    metadata: DataPutInput["metadata"],
+  ): Promise<void> {
+    const operations: BatchOperation[] = [{ type: "put", record }];
+    if (metadata && hasMetadataTable(metadataCategory(record.type))) {
+      operations.push({
+        type: "putMetadata",
+        recordType: record.type,
+        row: { ...metadata, recordId: record.id },
       });
     }
+    await databaseAdapter.batch(operations);
     logChange(record);
-    return record;
   }
 
   return {
@@ -307,14 +312,7 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
           } as DataPutInput as never,
           clock,
         );
-        await databaseAdapter.put(record);
-        if (input.metadata) {
-          await databaseAdapter.putMetadata(input.type, {
-            ...input.metadata,
-            recordId: record.id,
-          });
-        }
-        logChange(record);
+        await putNewRecord(record, input.metadata);
         return record;
       },
 
@@ -375,30 +373,16 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
       // The `other` category has no metadata table, so this is a no-op for it.
       async putMetadata(recordType: string, row: MetadataRow) {
         if (!hasMetadataTable(metadataCategory(recordType))) return;
-        await databaseAdapter.putMetadata(recordType, row);
-
-        // Move the record's clock, because metadata now rides the record over
-        // sync and the outbound scan is a delta scan over exactly this column.
-        // Without this a metadata write is invisible to sync forever: an app
-        // that registers a record and derives its dimensions a moment later
-        // ships the record in whatever round falls between the two, and no
-        // later round ever offers it again.
-        //
-        // `version` deliberately stays put. It counts revisions of the record,
-        // and a derived fact arriving is not a new revision of anything.
-        //
-        // Ordered after the metadata write so a failure retries the half that
-        // matters: a lost metadata write is repaired by the next write, while a
-        // lost bump leaves nothing that knows the record is owed.
+        // The record's clock moves with the row, because metadata rides the
+        // record over sync and the outbound scan is a delta scan over exactly
+        // that column.
         //
         // **The sync apply path must not come through here.** It writes
         // metadata through the adapter directly, and bumping there would make
         // every applied row a fresh change to ship back — two nodes trading one
         // record forever.
-        const existing = await databaseAdapter.get(row.recordId);
-        if (!existing) return;
+        const touched = await putRecordMetadata(databaseAdapter, recordType, row, clock);
         // Null for a record deleted meanwhile, which has nothing to send.
-        const touched = await changeLiveRecord(databaseAdapter, existing, clock);
         if (touched) logChange(touched);
       },
 
@@ -440,17 +424,16 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
           return { recordId: e.recordId, key: e.key, value: e.value ?? "", recordType };
         });
 
-        // DSQL caps a transaction at 3,000 modified rows, so the chunk is a
-        // count of *rows* — one record can now contribute many, and chunking on
-        // records would blow the cap on a batch that looked small. Chunks are
-        // not atomic with each other; the upsert being idempotent is what makes
-        // a partial failure safe to retry from the beginning.
+        // One change, so one transaction. A database that takes none of that
+        // size gets parts, and a repeated call finishes a write that stopped.
         const hlc = clock.now();
-        for (let i = 0; i < rows.length; i += LABEL_WRITE_CHUNK) {
-          await databaseAdapter.upsertLabels(
-            rows.slice(i, i + LABEL_WRITE_CHUNK).map((r) => ({ ...r, appId, hlc })),
-          );
-        }
+        const labels = rows.map((r) => ({ ...r, appId, hlc }));
+        await storeOwnChange(
+          databaseAdapter,
+          [{ type: "upsertLabels", labels }],
+          { labels: hlc },
+          () => inParts(labels).map((part) => [{ type: "upsertLabels", labels: part }]),
+        );
         logLabelChange(rows.map((r) => r.recordId));
       },
 
@@ -477,8 +460,7 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
 
         const recordTypes = await loadRecordTypes(entries.map((e) => e.recordId));
 
-        // One replacement per (record, key) — each is atomic in the adapter,
-        // and they are not atomic with each other, same as a chunked setLabels.
+        // One replacement per (record, key), and all of them in one transaction.
         // Deduped on distinct values: a repeat is the same row, and the upsert
         // half cannot touch one row twice on DSQL.
         const hlc = clock.now();
@@ -512,17 +494,19 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
         // "retract every value of this key" form, and defaulting it to `""`
         // here would silently narrow it to the bare flag alone.
         const hlc = clock.now();
-        for (let i = 0; i < entries.length; i += LABEL_WRITE_CHUNK) {
-          await databaseAdapter.retractLabels(
-            entries.slice(i, i + LABEL_WRITE_CHUNK).map((e) => ({
-              recordId: e.recordId,
-              key: e.key,
-              value: e.value,
-              appId,
-              hlc,
-            })),
-          );
-        }
+        const retractions = entries.map((e) => ({
+          recordId: e.recordId,
+          key: e.key,
+          value: e.value,
+          appId,
+          hlc,
+        }));
+        await storeOwnChange(
+          databaseAdapter,
+          [{ type: "retractLabels", retractions }],
+          { labels: hlc },
+          () => inParts(retractions).map((part) => [{ type: "retractLabels", retractions: part }]),
+        );
         logLabelChange(entries.map((e) => e.recordId));
       },
 
