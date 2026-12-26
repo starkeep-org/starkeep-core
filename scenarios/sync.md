@@ -1919,7 +1919,7 @@ Scenario: [SYNC-708] A local operator reads a loss although the cloud refuses an
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/settled-check.test.ts › "rows that stand still"
   # Coverage: partial. The tests assert the result that Admin shows, and a test of Admin's section asserts the words.
-  # Note: The refused row counts as missing in the cloud after three tries at least a minute apart. Until then, the line says "1 still to upload".
+  # Note: The refused row counts as missing in the cloud after three tries at least a minute apart. Until then, the line says "1 still to upload". A new row that waits behind the refused row counts as missing at once.
   Given the cloud has refused one row of the example app from a local operator's computer at each sync for an hour
   And the computer lost a row of the example app that the cloud holds
   When the local operator clicks "Check now" in "Check sync integrity"

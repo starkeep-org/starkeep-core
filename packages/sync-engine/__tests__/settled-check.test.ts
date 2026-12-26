@@ -55,8 +55,8 @@ function withWaits<T extends object>(store: T, wait: () => Promise<void>): T {
  * `onWait` runs at every wait of the engine and of the cloud, and `onExchange`
  * after every request that the cloud answered.
  */
-async function agreed(channel: Channel) {
-  const w = await world(channel, SPACED);
+async function agreed(channel: Channel, spacing: { stepMs: number } = SPACED) {
+  const w = await world(channel, spacing);
   const hooks = {
     onWait: async (): Promise<void> => {},
     onExchange: async (_request: SyncExchangeRequest): Promise<void> => {},
@@ -71,6 +71,8 @@ async function agreed(channel: Channel) {
   };
   const wait = () => hooks.onWait();
   const requests: SyncExchangeRequest[] = [];
+  /** The rows of all requests and answers since the last reset. */
+  const wire = { up: 0, down: 0 };
   const inner = createInProcessSyncTransport({
     databaseAdapter: withWaits(w.cloud.db, wait),
     clock: w.cloud.clock,
@@ -92,6 +94,7 @@ async function agreed(channel: Channel) {
     transport: {
       async exchange(request) {
         requests.push(request);
+        wire.up += rowsOf(request);
         await wait();
         if (hooks.refuse(request)) throw new SyncRefusedError("/sync/exchange failed: 403");
         const fault = hooks.fault(request);
@@ -100,6 +103,7 @@ async function agreed(channel: Channel) {
           throw new SyncRefusedError(`/sync/exchange failed: 500 ${err.message}`);
         });
         if (fault === "answer-lost") throw new Error("/sync/exchange failed: 504");
+        wire.down += rowsOf(response);
         await hooks.onExchange(request);
         await wait();
         return response;
@@ -125,7 +129,7 @@ async function agreed(channel: Channel) {
   await engine.sync();
   expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
   requests.length = 0;
-  return { w, engine, restart, hooks, requests, rows, of, later };
+  return { w, engine, restart, hooks, requests, wire, rows, of, later };
 }
 
 /** Writes a row on one side, or edits the row that `id` names. */
@@ -238,8 +242,9 @@ async function fileThatNeverDownloads(w: World): Promise<void> {
 const carries = (request: SyncExchangeRequest, id: string) =>
   (request.records ?? []).some((record) => record.id === id) ||
   (request.appSyncableRows ?? []).some((row) => row.row?.["id"] === id);
-const isPush = (request: SyncExchangeRequest) =>
-  (request.records ?? []).length + (request.appSyncableRows ?? []).length > 0;
+const rowsOf = (message: Pick<SyncExchangeRequest, "records" | "appSyncableRows">) =>
+  (message.records ?? []).length + (message.appSyncableRows ?? []).length;
+const isPush = (request: SyncExchangeRequest) => rowsOf(request) > 0;
 const named = (found: Pick<CheckNowResult, "missingAtPeer" | "missingLocally">) =>
   found.missingAtPeer + found.missingLocally;
 
@@ -596,15 +601,10 @@ describe("rows that stand still", () => {
       await sync();
       expect((await lost(w, channel)).here).toHaveLength(up ? 0 : 1);
 
-      // A new row behind it moves until separate tries failed for it as well.
+      // A new row behind it has no tries of its own, and stands still as well.
       later();
       const behind = await write(channel, writer);
       await sync();
-      expect(named(await engine.checkNow()), "a new row").toBe(0);
-      for (let i = 0; i < 2; i += 1) {
-        later();
-        await sync();
-      }
       const all = await lost(w, channel);
       // A device stores the rows behind one that it cannot store. The cloud does not.
       expect(all[up ? "inCloud" : "here"].some((v) => v.startsWith(behind))).toBe(up);
@@ -748,6 +748,208 @@ describe("rows that stand still", () => {
   });
 });
 
+describe("a repair beside a row that stands still", () => {
+  const ROWS = 300;
+  type Obstacle = "refused with the whole push" | "refused alone" | "not stored here";
+  const all = channels.flatMap((channel) =>
+    (["refused with the whole push", "refused alone", "not stored here"] as const).map(
+      (obstacle) => ({ channel, obstacle }),
+    ),
+  );
+
+  /** 300 rows of one writer within one span, and `stop` for one row of the writer. */
+  async function oneSpan(channel: Channel, obstacle: Obstacle) {
+    const base = await agreed(channel, { stepMs: 1 });
+    const { w, hooks, wire, later } = base;
+    const engine = base.restart(1000);
+    const up = obstacle !== "not stored here";
+    const [writer, reader] = up ? [w.local, w.cloud] : [w.cloud, w.local];
+    const ids: string[] = [];
+    for (let i = 0; i < ROWS; i += 1) ids.push(await write(channel, writer));
+    const sync = () => engine.sync().catch(() => {});
+    await sync();
+    expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
+    const stop = (id: string): (() => void) => {
+      if (obstacle !== "refused with the whole push") return cannotStore(channel, reader, id);
+      hooks.refuse = (request) => carries(request, id);
+      return () => {
+        hooks.refuse = () => false;
+      };
+    };
+    const minutes = async (count: number) => {
+      for (let i = 0; i < count; i += 1) {
+        later();
+        await sync();
+      }
+    };
+    /** The rows that each of the next five syncs carries in the row's direction. */
+    const rowsPerSync = async () => {
+      const counts: number[] = [];
+      for (let i = 0; i < 5; i += 1) {
+        wire.up = wire.down = 0;
+        await minutes(1);
+        counts.push(up ? wire.up : wire.down);
+      }
+      return counts;
+    };
+    const missing = (count: number) => ({
+      settled: true,
+      missingAtPeer: up ? count : 0,
+      missingLocally: up ? 0 : count,
+    });
+    return { ...base, engine, ids, writer, reader, sync, stop, minutes, rowsPerSync, missing };
+  }
+
+  it.each(all)("is not made for that row alone ($obstacle, $channel)", async (kind) => {
+    const { w, engine, writer, stop, minutes, rowsPerSync, missing } = await oneSpan(
+      kind.channel,
+      kind.obstacle,
+    );
+    const clear = stop(await write(kind.channel, writer));
+    await minutes(3);
+    expect(await rowsPerSync(), "before the check").toEqual([1, 1, 1, 1, 1]);
+    expect(await engine.checkNow()).toMatchObject(missing(1));
+    expect(await repairs(w)).toEqual({});
+    expect(await rowsPerSync(), "after the check").toEqual([1, 1, 1, 1, 1]);
+    clear();
+    expect(await engine.checkNow()).toMatchObject(missing(0));
+  });
+
+  it.each(all)("brings an older loss back and ends ($obstacle, $channel)", async (kind) => {
+    const { channel, obstacle } = kind;
+    const { w, engine, ids, writer, reader, sync, stop, minutes, rowsPerSync, missing } =
+      await oneSpan(channel, obstacle);
+    stop(await write(channel, writer));
+    await minutes(3);
+    lose(channel, reader, ids[100]!);
+    expect(await engine.checkNow()).toMatchObject(missing(2));
+    await sync();
+    const left = await lost(w, channel);
+    expect(left.inCloud.length + left.here.length).toBe(1);
+    expect(await repairs(w)).toEqual({});
+    expect(await rowsPerSync()).toEqual([1, 1, 1, 1, 1]);
+    expect(await engine.checkNow()).toMatchObject(missing(1));
+  });
+
+  it.each(all)(
+    "leaves a newer row of the same writer to its turn ($obstacle, $channel)",
+    async ({ channel, obstacle }) => {
+      const { w, engine, writer, reader, stop, minutes, rowsPerSync, missing } = await oneSpan(
+        channel,
+        obstacle,
+      );
+      const clear = stop(await write(channel, writer));
+      const behind = await write(channel, writer);
+      await minutes(3);
+      // A computer stores the rows behind one that it cannot store.
+      const stored = obstacle === "not stored here";
+      for (let check = 0; check < 3; check += 1) {
+        lose(channel, reader, behind);
+        expect(await engine.checkNow(), `check ${check}`).toMatchObject(missing(stored ? 1 : 2));
+        expect(await repairs(w), `check ${check}`).toEqual({});
+        expect(await rowsPerSync(), `check ${check}`).toEqual([2, 2, 2, 2, 2]);
+      }
+      clear();
+      await minutes(1);
+      expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
+    },
+  );
+
+  it.each(all)(
+    "ends after three tries when the lost row itself does not cross ($obstacle, $channel)",
+    async ({ channel, obstacle }) => {
+      const { w, engine, ids, reader, stop, minutes, rowsPerSync, missing } = await oneSpan(
+        channel,
+        obstacle,
+      );
+      lose(channel, reader, ids[100]!);
+      const clear = stop(ids[100]!);
+      expect(await engine.checkNow()).toMatchObject(missing(1));
+      await minutes(4);
+      expect(await repairs(w)).toEqual({});
+      expect(await rowsPerSync()).toEqual([0, 0, 0, 0, 0]);
+      expect(await engine.checkNow()).toMatchObject(missing(1));
+      clear();
+      await minutes(1);
+      expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
+    },
+  );
+
+  it.each(all)(
+    "goes before that row, which follows in the same sync ($obstacle, $channel)",
+    async ({ channel, obstacle }) => {
+      const { w, engine, ids, writer, reader, sync, stop, minutes, missing } = await oneSpan(
+        channel,
+        obstacle,
+      );
+      const clear = stop(await write(channel, writer));
+      await minutes(3);
+      lose(channel, reader, ids[100]!);
+      expect(await engine.checkNow()).toMatchObject(missing(2));
+      clear();
+      await sync();
+      expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
+    },
+  );
+
+  it("stays through quick syncs after a restart, and then ends", async () => {
+    const { w, engine, restart, rows, later } = await agreed("app", { stepMs: 1 });
+    lose("app", w.cloud, rows["the device"][1]!);
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 1 });
+    cannotStore("app", w.cloud, await write("app", w.local));
+    const again = restart();
+    for (let i = 0; i < 4; i += 1) await again.sync();
+    // Nobody can tell yet whether the cloud stopped at the repair or behind it.
+    expect(Object.keys(await repairs(w))).toEqual(["L"]);
+    for (let i = 0; i < 3; i += 1) {
+      later();
+      await again.sync();
+    }
+    expect(await repairs(w)).toEqual({});
+    expect((await lost(w, "app")).inCloud).toHaveLength(1);
+  });
+
+  it.each(
+    channels.flatMap((channel) =>
+      [["the device"], ["the cloud"], ["the device", "the cloud"]].map((writers) => ({
+        channel,
+        writers: writers as SideName[],
+      })),
+    ),
+  )(
+    "goes through over several pages, past more waiting rows than a page ($writers, $channel)",
+    async ({ channel, writers }) => {
+      const { w, restart, hooks, rows, later } = await agreed(channel, { stepMs: 1 });
+      const engine = restart(3);
+      const twenty = async (side: SideName) => {
+        for (let i = 0; i < 20; i += 1) {
+          rows[side].push(await write(channel, side === "the device" ? w.local : w.cloud));
+        }
+      };
+      await twenty("the device");
+      await engine.sync();
+      const refused = await write(channel, w.local);
+      for (let i = 0; i < 9; i += 1) await write(channel, w.local);
+      hooks.refuse = (request) => carries(request, refused);
+      // The other writer's rows are newer than the waiting ones.
+      await twenty("the cloud");
+      for (let i = 0; i < 10; i += 1) {
+        later();
+        await engine.sync().catch(() => {});
+      }
+      expect((await lost(w, channel)).here).toEqual([]);
+      for (const side of writers) for (const at of [6, 18]) lose(channel, w.cloud, rows[side][at]!);
+      expect(await engine.checkNow()).toMatchObject({
+        settled: true,
+        missingAtPeer: 10 + 2 * writers.length,
+      });
+      await engine.sync().catch(() => {});
+      expect((await lost(w, channel)).inCloud).toHaveLength(10);
+      expect(await repairs(w)).toEqual({});
+    },
+  );
+});
+
 describe("a repair that the cloud refuses", () => {
   it.each(channels)(
     "waits, and each check from the third on names the loss (%s)",
@@ -833,27 +1035,33 @@ function random(seed: number): () => number {
 
 describe("random losses and changes", () => {
   /** What stays wrong for a whole run, beside the losses and the changes. */
-  const troubles = [
-    "nothing else",
+  const single = [
     "a file that never downloads",
     "a row that the device cannot store",
     "a row that the cloud refuses",
     "a cloud that fails for a few seconds",
   ] as const;
+  type Trouble = (typeof single)[number];
+  const runs: readonly (readonly Trouble[])[] = [
+    [],
+    ...single.map((one) => [one]),
+    ...single.flatMap((one, i) => single.slice(i + 1).map((two) => [one, two])),
+  ];
+  const SEEDS = { from: 1, count: 100 };
 
   it.each(
     channels.flatMap((channel) =>
-      troubles
+      runs
         // An app's own rows here carry no files.
-        .filter((trouble) => channel === "drive" || trouble !== "a file that never downloads")
-        .map((trouble) => ({ channel, trouble })),
+        .filter((run) => channel === "drive" || !run.includes("a file that never downloads"))
+        .map((run) => ({ channel, run, trouble: run.join(" and ") || "nothing else" })),
     ),
   )(
     "every loss at rest is found, and a change never counts as one ($channel, beside $trouble)",
     { timeout: 120_000 },
-    async ({ channel, trouble }) => {
+    async ({ channel, run }) => {
       const totals = { losses: 0, foundBesideChanges: 0, moving: 0 };
-      for (let seed = 1; seed <= 100; seed += 1) {
+      for (let seed = SEEDS.from; seed < SEEDS.from + SEEDS.count; seed += 1) {
         const { w, engine, hooks, rows, of, later } = await agreed(channel);
         const next = random(seed);
         const pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)]!;
@@ -863,18 +1071,19 @@ describe("random losses and changes", () => {
         const options = { maxRounds: 12 };
         const sync = () => engine.sync(options).catch(() => {});
 
-        // One row that never crosses. It is lost, and nothing repairs it.
-        let stuck: string | undefined;
+        // Rows that never cross. They are lost, and nothing repairs them.
+        let notStored: string | undefined;
+        let refused: string | undefined;
         let failing = 0;
         const stick = async () => {
-          if (trouble === "a file that never downloads") await fileThatNeverDownloads(w);
-          if (trouble === "a row that the device cannot store") {
-            stuck = await write(channel, w.cloud);
-            cannotStore(channel, w.local, stuck);
+          if (run.includes("a file that never downloads")) await fileThatNeverDownloads(w);
+          if (run.includes("a row that the device cannot store")) {
+            notStored = await write(channel, w.cloud);
+            cannotStore(channel, w.local, notStored);
           }
-          if (trouble === "a row that the cloud refuses") {
-            stuck = await write(channel, w.local);
-            cannotStore(channel, w.cloud, stuck);
+          if (run.includes("a row that the cloud refuses")) {
+            refused = await write(channel, w.local);
+            cannotStore(channel, w.cloud, refused);
           }
         };
         hooks.refuse = (request) => isPush(request) && failing-- > 0;
@@ -904,7 +1113,9 @@ describe("random losses and changes", () => {
         }
         for (let step = 0; step < 3; step += 1) {
           if (next() < 0.5) await loseOne();
-          if (trouble === "a cloud that fails for a few seconds") failing = Math.floor(next() * 6);
+          if (run.includes("a cloud that fails for a few seconds")) {
+            failing = Math.floor(next() * 6);
+          }
           const before = await lost(w, channel);
           let changes = 0;
           hooks.onWait = async () => {
@@ -926,8 +1137,6 @@ describe("random losses and changes", () => {
         // At rest, and after separate tries, the numbers are exact.
         failing = 0;
         const rest = async () => {
-          // One more than the three tries: a row written during the first
-          // minute's try has its own first try in the next minute.
           for (let i = 0; i < 4; i += 1) {
             later();
             await sync();
@@ -951,21 +1160,36 @@ describe("random losses and changes", () => {
         // The repair brings back every row that can cross.
         await rest();
         const left = await lost(w, channel);
-        const position = (version: string) => version.slice(version.indexOf("@") + 1);
-        const stuckAt = [...left.inCloud, ...left.here].find((v) => stuck && v.startsWith(stuck));
-        // Where the cloud refuses a row, the later rows of its writer wait too.
-        // On Drive's channel it refuses the whole push.
+        const idOf = (version: string) => version.slice(0, version.indexOf("@"));
+        const timeOf = (version: string) => version.slice(version.indexOf("@") + 1);
+        const at = (id?: string) => {
+          const version = [...left.inCloud, ...left.here].find((v) => idOf(v) === id);
+          return version && timeOf(version);
+        };
+        const [refusedAt, notStoredAt] = [at(refused), at(notStored)];
         const behind = left.inCloud.filter(
           (v) =>
-            trouble === "a row that the cloud refuses" &&
-            (channel === "drive" || (v.endsWith(":L") && position(v) > position(stuckAt!))),
+            refusedAt &&
+            // Where the cloud refuses a row, the later rows of its writer wait too.
+            ((v.endsWith(":L") && timeOf(v) > refusedAt) ||
+              // This device cannot tell that the cloud sent it a row behind one
+              // that it cannot store. The row waits while the whole push fails.
+              (channel === "drive" && notStoredAt && v.endsWith(":C") && timeOf(v) > notStoredAt)),
         );
-        const waits = new Set([stuckAt, ...behind].map((v) => v?.slice(0, v.indexOf("@"))));
+        const waits = new Set([notStored, refused, ...behind.map(idOf)]);
         expect(
-          [...left.inCloud, ...left.here].filter((v) => !waits.has(v.slice(0, v.indexOf("@")))),
+          [...left.inCloud, ...left.here].filter((v) => !waits.has(idOf(v))),
           `seed ${seed}`,
         ).toEqual([]);
-        expect(await engine.checkNow(options), `seed ${seed}`).toMatchObject({
+        expect(await repairs(w), `seed ${seed}, every repair ended`).toEqual({});
+
+        let last = await engine.checkNow(options);
+        if (!last.settled && run.length > 1) {
+          // With one row stuck in each direction, one check can need another.
+          await rest();
+          last = await engine.checkNow(options);
+        }
+        expect(last, `seed ${seed}`).toMatchObject({
           settled: true,
           missingAtPeer: left.inCloud.length,
           missingLocally: left.here.length,
