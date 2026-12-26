@@ -41,6 +41,11 @@ CONSTANTS
                \* "any": beside any shipment
   WalkAfter,   \* syncs in vain before the device goes on behind a page
   WalkRefused, \* the device goes on behind a refused page as well
+  Counts,      \* the third sync in vain counts for an author ...
+               \* "offered": when its newest row went out in that sync.
+               \* "always": also without. "whole": no sync counts without,
+               \* so the device never goes on behind a page
+  OfferLimit,  \* syncs that send the same rows of an author in vain
   VainLimit    \* rounds in a row that only repeat rows
 
 VARIABLES
@@ -52,12 +57,16 @@ VARIABLES
   high, prior, strikes, \* the guard before: the highest shipped positions
   waiting, finished,    \* what the last round tells the end of a sync
   pulls, pulled, refusing, refusals, drops, restarts,
-  vain         \* rounds with rows since the last change of any kind
+  vain,        \* rounds with rows since the last change of any kind. Above the
+               \* limit it goes back and forth: a round that changed no
+               \* variable would read as no round, and hide a sync without end
+  offers       \* per author: the syncs that sent its rows in vain since one
+               \* of its rows landed on either side or a refusal ended
 
 guard == <<high, prior, strikes>>
 told  == <<waiting, finished>>
 env   == <<pulls, pulled, refusing, refusals, drops, restarts>>
-vars  == <<top, crow, pc, tries, passed, guard, told, env, vain>>
+vars  == <<top, crow, pc, tries, passed, guard, told, env, vain, offers>>
 
 Syncs == 3 \* SYNCS_UNTIL_STUCK
 Twice == 2 \* SHIPMENTS_OF_ONE_ROW
@@ -81,75 +90,87 @@ Init ==
   /\ high = Zero /\ prior = Zero /\ strikes = Zero
   /\ waiting = {} /\ finished = FALSE
   /\ pulls = 0 /\ pulled = 0 /\ refusing = FALSE /\ refusals = 0 /\ drops = 0 /\ restarts = 0
-  /\ vain = 0
+  /\ vain = 0 /\ offers = Zero
 
 Write ==
   /\ top < MaxTime /\ top' = top + 1 /\ vain' = 0
+  /\ offers' = [offers EXCEPT ![Author(top + 1)] = 0]
   /\ UNCHANGED <<crow, pc, tries, passed, guard, told, env>>
 
 Start ==
   /\ pc = "idle" /\ pc' = "round"
   /\ tries' = [w \in W |-> [tries[w] EXCEPT !.times = 0]]
   /\ passed' = Zero /\ high' = Zero /\ waiting' = {} /\ finished' = FALSE
-  /\ UNCHANGED <<top, crow, prior, strikes, env, vain>>
+  /\ UNCHANGED <<top, crow, prior, strikes, env, vain, offers>>
+
+\* What the device sends in a round. It knows the cloud's position from the
+\* answer before. `late` names the authors whose wait ended meanwhile. TLC
+\* evaluates a value once when \E binds it, and a definition at each use.
+Owed == [w \in W |-> {t \in Of(1..top, w) : t > Max2(Position(w), passed[w])}]
+Newest == [w \in W |-> Max(Of(1..top, w))]
+Resting(owed, newest, late) ==
+  {w \in W : /\ owed[w] # {}
+             /\ LET same  == tries[w].first = Min(owed[w]) /\ tries[w].newest = newest[w]
+                    rests == same /\ tries[w].times >= Twice /\ w \notin late
+                IN  CASE Rule = "stuck" -> rests \/ (same /\ tries[w].unchanged >= Syncs)
+                      [] Rule = "author" -> rests \/ strikes[w] >= Syncs
+                      [] Rule = "loop" -> strikes[w] >= Syncs}
+
+\* What an answered shipment of `sent` means for each of its authors.
+Attempt(sent, newest, halted) ==
+  [w \in W |->
+    LET mine  == Of(sent, w)
+        tells == w \notin halted \/ WalkRefused
+        again == passed[w] = 0 /\ tries[w].first = Min(mine)
+        times == IF again THEN Min2(tries[w].times + 1, Twice + 1) ELSE 1
+        syncs == IF again THEN tries[w].syncs ELSE 0
+    IN  CASE mine = {} -> [kind |-> "none", last |-> 0, try |-> tries[w]]
+          \* Behind a stuck page the attempt stays, and the walk goes on.
+          [] mine # {} /\ passed[w] # 0 /\ tells ->
+               [kind |-> "walks", last |-> Max(mine), try |-> [tries[w] EXCEPT !.newest = newest[w]]]
+          [] OTHER ->
+               [kind |-> IF times < Twice THEN "first"
+                         ELSE IF /\ Rule = "stuck" /\ tells /\ syncs >= WalkAfter
+                                 /\ Max(mine) < newest[w] THEN "walks"
+                         ELSE "waits",
+                last |-> Max(mine),
+                try |-> [first |-> Min(mine), newest |-> newest[w], times |-> times,
+                         syncs |-> syncs, answered |-> tells,
+                         unchanged |-> IF again /\ tries[w].newest = newest[w]
+                                       THEN tries[w].unchanged ELSE 0]]]
 
 \* One round: the device's choice, the cloud's apply, and the device's saves.
-\* The device knows the cloud's position from the answer before. `late` names
-\* the authors whose wait ended while the round before ran.
 Round ==
   /\ pc = "round"
-  /\ \E late \in (IF Slow THEN SUBSET W ELSE {{}}) :
-     LET Owed(w) == {t \in Of(1..top, w) : t > Max2(Position(w), passed[w])}
-         owes   == {w \in W : Owed(w) # {}}
-         Newest(w) == Max(Of(1..top, w))
-         Same(w) == tries[w].first = Min(Owed(w)) /\ tries[w].newest = Newest(w)
-         Rests(w) == Same(w) /\ tries[w].times >= Twice /\ w \notin late
-         rest   == {w \in owes :
-                      CASE Rule = "stuck" -> Rests(w) \/ (Same(w) /\ tries[w].unchanged >= Syncs)
-                        [] Rule = "author" -> Rests(w) \/ strikes[w] >= Syncs
-                        [] Rule = "loop" -> strikes[w] >= Syncs}
-         may    == {t \in 1..top : Author(t) \in owes \ rest /\ t \in Owed(Author(t))}
-         sent   == First(may, Limit)
-         by     == {Author(t) : t \in sent}
-         halted == IF refusing THEN by \cap {1} ELSE {}
-     IN \E dropped \in (IF drops < MaxDrops /\ sent # {} THEN BOOLEAN ELSE {FALSE}) :
+  /\ \E late \in (IF Slow THEN SUBSET W ELSE {{}}), owed \in {Owed}, newest \in {Newest} :
+     \E rest \in {Resting(owed, newest, late)} :
+     \E may \in {UNION {owed[w] : w \in W \ rest}} :
+     \E sent \in {First(may, Limit)}, dropped \in (IF drops < MaxDrops THEN BOOLEAN ELSE {FALSE}) :
+     \E by \in {{Author(t) : t \in sent}} :
+     \E halted \in {IF refusing THEN by \cap {1} ELSE {}} :
+     \E got \in {Attempt(sent, newest, halted)} :
         LET took   == IF dropped THEN {} ELSE {t \in sent \ Held : Author(t) \notin halted}
-            Tells(w) == w \notin halted \/ WalkRefused
-            \* Behind a stuck page the attempt stays, and the walk goes on.
-            walks  == {w \in by : passed[w] # 0 /\ Tells(w)}
-            heads  == by \ walks
-            Again(w) == passed[w] = 0 /\ tries[w].first = Min(Of(sent, w))
-            Times(w) == IF Again(w) THEN Min2(tries[w].times + 1, Twice + 1) ELSE 1
-            Vain(w) == IF Again(w) THEN tries[w].syncs ELSE 0
-            goesOn == {w \in heads : /\ Rule = "stuck" /\ Tells(w) /\ Times(w) >= Twice
-                                     /\ Vain(w) >= WalkAfter /\ Max(Of(sent, w)) < Newest(w)}
-            holds  == IF Rule = "loop" THEN rest
-                      ELSE rest \cup {w \in heads \ goesOn : Times(w) >= Twice}
-            new    == \/ walks \cup goesOn # {}
-                      \/ \E w \in heads \ halted : Times(w) < Twice \/ Rule = "loop"
-            starts == Room = "any" \/ \E w \in heads : Times(w) <= Twice
-            room   == sent # {} /\ starts /\ (owes \ by) \ holds # {}
-            pull   == pulls > 0
+            holds  == IF Rule = "loop" THEN rest ELSE rest \cup {w \in by : got[w].kind = "waits"}
+            new    == \/ \E w \in by : got[w].kind = "walks"
+                      \/ \E w \in by \ halted : got[w].kind = "first" \/ Rule = "loop"
+            starts == Room = "any" \/ \E w \in by : got[w].try.times <= Twice
+            room   == sent # {} /\ starts /\ \E w \in W \ (by \cup holds) : owed[w] # {}
             done   == /\ sent = may /\ holds = {} /\ halted = {} /\ ~FileStuck /\ pulls <= 1
-        IN /\ crow' = crow \cup took
+        IN /\ dropped => sent # {}
+           /\ crow' = crow \cup took
            /\ drops' = IF dropped THEN drops + 1 ELSE drops
-           /\ pulls' = IF pull THEN pulls - 1 ELSE 0
-           /\ passed' = [w \in W |-> IF w \in walks \cup goesOn THEN Max(Of(sent, w))
+           /\ pulls' = IF pulls > 0 THEN pulls - 1 ELSE 0
+           /\ passed' = [w \in W |-> IF got[w].kind = "walks" THEN got[w].last
                                      ELSE IF w \in by THEN 0 ELSE passed[w]]
-           /\ tries' = [w \in W |->
-                IF w \in walks THEN [tries[w] EXCEPT !.newest = Newest(w)]
-                ELSE IF w \in heads
-                THEN [first |-> Min(Of(sent, w)), newest |-> Newest(w), times |-> Times(w),
-                      syncs |-> Vain(w), answered |-> Tells(w),
-                      unchanged |-> IF Again(w) /\ tries[w].newest = Newest(w)
-                                    THEN tries[w].unchanged ELSE 0]
-                ELSE tries[w]]
-           /\ high' = [w \in W |-> Max2(high[w], Max(Of(sent, w)))]
+           /\ tries' = [w \in W |-> got[w].try]
+           /\ high' = [w \in W |-> Max2(high[w], got[w].last)]
            /\ waiting' = holds /\ finished' = done
-           /\ pc' = IF done \/ ~(new \/ room \/ pull) THEN "end" ELSE "round"
+           /\ pc' = IF done \/ ~(new \/ room \/ pulls > 0) THEN "end" ELSE "round"
            /\ vain' = IF took # {} THEN 0
-                      ELSE IF sent # {} /\ halted = {} THEN Min2(vain + 1, VainLimit + 1)
+                      ELSE IF sent # {} /\ halted = {}
+                      THEN (IF vain > VainLimit + 1 THEN VainLimit + 1 ELSE vain + 1)
                       ELSE vain
+           /\ offers' = [w \in W |-> IF Of(took, w) # {} THEN 0 ELSE offers[w]]
            /\ UNCHANGED <<top, prior, strikes, pulled, refusing, refusals, restarts>>
 
 \* The end of sync(): each rule judges the rows of the sync once.
@@ -160,8 +181,14 @@ End ==
        IN  IF last.first = 0 \/ Position(w) >= last.first \/ (last.times = 0 /\ w \notin waiting)
            THEN None
            ELSE IF last.times > 0 /\ last.answered
-           THEN [last EXCEPT !.syncs = Min2(@ + 1, Syncs), !.unchanged = Min2(@ + 1, Syncs)]
+           THEN LET offered == Max2(passed[w], high[w]) >= last.newest
+                IN  IF Counts = "whole" /\ ~offered THEN last
+                    ELSE [last EXCEPT !.syncs = Min2(@ + 1, Syncs),
+                            !.unchanged = Min2(@ + 1, IF offered \/ Counts = "always"
+                                                      THEN Syncs ELSE Syncs - 1)]
            ELSE last]
+  /\ offers' = [w \in W |-> IF ~refusing /\ tries[w].times > 0 /\ Position(w) < tries[w].first
+                             THEN Min2(offers[w] + 1, OfferLimit + 1) ELSE offers[w]]
   /\ LET judged == {w \in W : finished /\ high[w] # 0}
          over   == {w \in judged : Position(w) >= high[w]}
      IN  /\ prior' = [w \in W |-> IF w \in over THEN 0 ELSE IF w \in judged THEN high[w] ELSE prior[w]]
@@ -175,17 +202,17 @@ End ==
 Restart ==
   /\ restarts < MaxRestarts /\ restarts' = restarts + 1 /\ pc' = "idle"
   /\ tries' = [w \in W |-> None] /\ passed' = Zero
-  /\ high' = Zero /\ prior' = Zero /\ strikes' = Zero /\ vain' = 0
+  /\ high' = Zero /\ prior' = Zero /\ strikes' = Zero /\ vain' = 0 /\ offers' = Zero
   /\ UNCHANGED <<top, crow, told, pulls, pulled, refusing, refusals, drops>>
 
 Arrive ==
   /\ pulled < MaxPulls /\ pulled' = pulled + 1 /\ pulls' = pulls + 1 /\ vain' = 0
-  /\ UNCHANGED <<top, crow, pc, tries, passed, guard, told, refusing, refusals, drops, restarts>>
+  /\ UNCHANGED <<top, crow, pc, tries, passed, guard, told, refusing, refusals, drops, restarts, offers>>
 Refuse ==
   /\ ~refusing /\ refusals < MaxRefusals /\ refusals' = refusals + 1 /\ refusing' = TRUE
-  /\ UNCHANGED <<top, crow, pc, tries, passed, guard, told, pulls, pulled, drops, restarts, vain>>
+  /\ UNCHANGED <<top, crow, pc, tries, passed, guard, told, pulls, pulled, drops, restarts, vain, offers>>
 Heal ==
-  /\ refusing /\ refusing' = FALSE /\ vain' = 0
+  /\ refusing /\ refusing' = FALSE /\ vain' = 0 /\ offers' = Zero
   /\ UNCHANGED <<top, crow, pc, tries, passed, guard, told, pulls, pulled, refusals, drops, restarts>>
 
 Sync == Start \/ Round \/ End
@@ -201,7 +228,7 @@ TypeOK ==
   /\ \A w \in W : /\ tries[w].first \in 0..MaxTime /\ tries[w].newest \in 0..MaxTime
                   /\ tries[w].times \in 0..(Twice + 1)
                   /\ tries[w].unchanged <= tries[w].syncs /\ tries[w].syncs <= Syncs
-  /\ vain \in 0..(VainLimit + 1)
+  /\ vain \in 0..(VainLimit + 2) /\ offers \in [W -> 0..(OfferLimit + 1)]
 
 \* The cloud's position lies above no row that the cloud lacks.
 NoRowHidden == \A t \in 1..top : t \in crow \/ t \in Held \/ t > Position(Author(t))
@@ -209,12 +236,18 @@ NoRowHidden == \A t \in 1..top : t \in crow \/ t \in Held \/ t > Position(Author
 \* Rounds that only repeat rows come to an end, until something changes.
 VainRoundsEnd == vain <= VainLimit
 
+\* While no row of an author lands and the cloud refuses no author by name,
+\* the device sends nothing more for the author after a bounded number of
+\* syncs. Beside a refused author there is no bound: in slow rounds its rows
+\* can take the last place of each sync.
+OffersEnd == \A w \in W : offers[w] <= OfferLimit
+
 \* Every new row reaches the cloud.
 NewRowsArrive == <>[](\A t \in 1..top : t \in crow \/ t \in Held)
 \* Every sync ends.
 SyncsEnd == []<>(pc = "idle")
 
 \* Witnesses: TLC must report each one violated.
-WitnessWalk == ~ (\E w \in W : passed[w] # 0 /\ Position(w) > passed[w])
+WitnessWalk == ~ (\E w \in W : passed[w] # 0 /\ Position(w) >= passed[w])
 WitnessRest == ~ (pc = "end" /\ \E w \in waiting : tries[w].unchanged = Syncs /\ tries[w].times = 0)
 =============================================================================
