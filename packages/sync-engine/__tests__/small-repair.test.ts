@@ -17,6 +17,7 @@ import {
   world,
   type World,
 } from "./sync-test-harness/repair-world.js";
+import { beforeBatch } from "./sync-test-harness/failure-injection.js";
 import { createMemorySyncStateStore } from "./sync-test-harness/memory-sync-state.js";
 import { uploadAfterRound, uploaderClockFor } from "./sync-test-harness/uploader-clock.js";
 
@@ -449,6 +450,27 @@ async function syncs(w: World, times: number, engine = w.start()): Promise<strin
 const refusals = async (w: World): Promise<Array<number | undefined>> =>
   Object.values(await w.syncState.getRepairFloors()).map((floor) => floor.refusals);
 
+/**
+ * The cloud's database refuses each change that `refuses` names, as a value it
+ * never takes. Answers the numbers of the refused pushes, and of the push that
+ * first brought each record.
+ */
+function pushesOf(
+  w: World,
+  refuses: (change: Parameters<Parameters<typeof beforeBatch>[1]>[0]) => boolean,
+) {
+  const refused: number[] = [];
+  const stored = new Map<StarkeepId, number>();
+  beforeBatch(w.cloud.db, (change) => {
+    if (refuses(change)) {
+      refused.push(w.wire.exchanges);
+      throw Object.assign(new Error("invalid byte sequence: 0x00"), { code: "22021" });
+    }
+    for (const { id } of change.records) if (!stored.has(id)) stored.set(id, w.wire.exchanges);
+  });
+  return { refused, stored };
+}
+
 describe("a repair that the cloud refuses", () => {
   it.each([{ single: false }, { single: true }])(
     "lets a new photo out at once and ends at the third refusal, single rounds: $single",
@@ -494,24 +516,25 @@ describe("a repair that the cloud refuses", () => {
     },
   );
 
-  it("lets a photo out that is taken after a check found a label that the database never takes", async () => {
+  // The cloud stores such a push without the label, and then reports the error.
+  // So the photo needs no second round, and the repair still has to end.
+  it("lets a photo out beside a label that the database never takes, and ends", async () => {
     const w = await world("drive", SPACED);
     const ids: StarkeepId[] = [];
     for (let i = 0; i < 5; i += 1) ids.push(await w.record());
     await settle(w);
-    const put = w.cloud.db.putLabel.bind(w.cloud.db);
-    w.cloud.db.putLabel = async (label) => {
-      if (label.key === "refused") throw new Error("invalid byte sequence: 0x00");
-      return put(label);
-    };
+    const pushes = pushesOf(w, ({ labels }) => labels.some((l) => l.value.includes("\u0000")));
     const at = w.local.clock.now();
     const photo = (await w.local.db.get(ids[2]!))!;
-    for (const key of ["kept", "refused"]) {
+    for (const [key, value] of [
+      ["kept", "x"],
+      ["refused", "x\u0000"],
+    ] as const) {
       await w.local.db.putLabel({
         recordId: photo.id,
         appId: photo.originAppId,
         key,
-        value: "x",
+        value,
         recordType: photo.type,
         nodeId: at.nodeId,
         createdAt: at,
@@ -526,10 +549,35 @@ describe("a repair that the cloud refuses", () => {
     await w.start().verify();
     expect(await w.floors()).toEqual(["L"]);
     const added = await w.record();
+    pushes.refused.length = 0;
     expect(await syncs(w, 1)).toEqual([]);
+    expect(pushes.refused).toHaveLength(1);
+    expect(pushes.stored.get(added)).toBe(pushes.refused[0]);
+    expect(await refusals(w)).toEqual([1]);
     expect(await w.cloud.db.get(added)).not.toBeNull();
     expect(await syncs(w, 2)).toEqual([]);
     expect(await w.floors()).toEqual([]);
+  });
+
+  // A refused record still fails the push at its place, with every row after it.
+  it("lets a photo out that is taken after a check found a photo that the database refuses", async () => {
+    const w = await world("drive", SPACED);
+    const ids: StarkeepId[] = [];
+    for (let i = 0; i < 5; i += 1) ids.push(await w.record());
+    await settle(w);
+    loseRecord(w.cloud, ids[2]!);
+    await w.start().verify();
+    expect(await w.floors()).toEqual(["L"]);
+    const added = await w.record();
+    const pushes = pushesOf(w, ({ records }) => records.some((r) => r.id === ids[2]));
+    expect(await syncs(w, 1)).toEqual([]);
+    expect(pushes.refused).toHaveLength(1);
+    expect(pushes.stored.get(added)).toBe(pushes.refused[0]! + 1);
+    expect(await refusals(w)).toEqual([1]);
+    expect(await w.cloud.db.get(added)).not.toBeNull();
+    expect(await syncs(w, 2)).toEqual([]);
+    expect(await w.floors()).toEqual([]);
+    expect(await w.missingInCloud()).toEqual([ids[2]]);
   });
 
   it("is named in each sync beside a missed edit, whose row waits during a download", async () => {
