@@ -326,6 +326,7 @@ export interface DatabaseAdapter {
   /**
    * Tombstone every label on a record, whatever app wrote it. The record-delete
    * cascade: DSQL has no FKs, so this is done in application code.
+   * A label with a later change than `hlc` stays live.
    *
    * **Platform operation, not an app write.** It crosses app namespaces, so it
    * must not be reachable from `/data/*` — an app deleting a record it owns is

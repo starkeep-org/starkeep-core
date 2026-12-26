@@ -884,6 +884,7 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
   private tombstoneLabelsNow(recordId: StarkeepId, hlc: HLCTimestamp): void {
     for (const label of this.labels.values()) {
       if (label.recordId !== recordId || label.deletedAt) continue;
+      if (compareHLC(label.updatedAt, hlc) >= 0) continue;
       label.deletedAt = hlc;
       label.updatedAt = hlc;
       label.nodeId = hlc.nodeId;

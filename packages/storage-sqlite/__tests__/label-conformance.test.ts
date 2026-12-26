@@ -17,6 +17,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
+  compareHLC,
   createHLCClock,
   createStarkeepId,
   type HLCClock,
@@ -692,6 +693,18 @@ describe.each(backends)("label contract — $name", (backend) => {
 
     expect((await adapter.getLabelsByRecordIds([rid(1)])).size).toBe(0);
     expect((await adapter.getLabelsByRecordIds([rid(2)])).get(rid(2))).toHaveLength(1);
+  });
+
+  it("leaves a label with a later change alone when a record is deleted", async () => {
+    const deletedAt = clock.now();
+    await setLabel(rid(1), "alpha", "k");
+
+    await adapter.tombstoneLabelsForRecord(rid(1), deletedAt);
+
+    // A device that holds the later change would refuse the older deletion.
+    const label = (await adapter.getLabel(rid(1), "alpha", "k", ""))!;
+    expect(label.deletedAt).toBeNull();
+    expect(compareHLC(label.updatedAt, deletedAt)).toBeGreaterThan(0);
   });
 
   it("does not touch the records table when a label is written", async () => {

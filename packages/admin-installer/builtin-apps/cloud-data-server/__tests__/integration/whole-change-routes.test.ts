@@ -9,7 +9,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
-import { createHLCClock } from "@starkeep/protocol-primitives";
+import { createHLCClock, serializeHLC, type StarkeepId } from "@starkeep/protocol-primitives";
 import { MockObjectStorageAdapter, type DatabaseAdapter } from "@starkeep/storage-adapter";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import { createSyncEngine } from "@starkeep/sync-engine";
@@ -686,6 +686,72 @@ describe("two requests that delete or restore one photo at the same moment", () 
       await remove(id);
     });
   });
+});
+
+/** Each label of the library with the times by which two sides compare it. */
+const labelTimes = {
+  cloud: async () =>
+    (
+      await pg.query<{ value: string; updated_at: string; deleted_at: string | null }>(
+        "select value, updated_at, deleted_at from common_data.record_labels order by value",
+      )
+    ).rows,
+  of: async ({ db }: Device) =>
+    (await db.queryLabelsSince({}, 20_000)).rows
+      .map((l) => ({
+        value: l.value,
+        updated_at: serializeHLC(l.updatedAt),
+        deleted_at: l.deletedAt && serializeHLC(l.deletedAt),
+      }))
+      .sort((a, b) => (a.value < b.value ? -1 : 1)),
+};
+
+describe("a label that arrives while the cloud deletes its photo", () => {
+  it.each<[string, (w: World, recordId: string) => Promise<unknown>]>([
+    [
+      "from another request",
+      async (_, recordId) => {
+        const labels = [{ recordId, key: "album", value: "late" }];
+        expect((await call("POST", "/data/labels", { labels })).status).toBe(200);
+      },
+    ],
+    [
+      "from a phone",
+      async ({ phone }, recordId) => {
+        const hlc = phone.clock.now();
+        const late = { key: "album", value: "late", appId: "photos", recordType: "image/jpeg" };
+        await phone.db.upsertLabels([{ ...late, recordId: recordId as StarkeepId, hlc }]);
+      },
+    ],
+  ])(
+    "[SYNC-679] is the same everywhere, and comes back with the photo: %s",
+    async (_name, arrives) => {
+      const w = await world();
+      const id = await labelledPhoto();
+      await settle(w);
+      // The deletion has its time already, so the label's time is later.
+      await sendInterrupted(
+        () => call("DELETE", `/data/records/${id}`),
+        1,
+        inOtherContainer(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          await arrives(w, id);
+          await w.phone.engine.sync();
+        }),
+      );
+      await settle(w);
+      const held = await labelTimes.cloud();
+      expect(held).toHaveLength(3);
+      expect(await labelTimes.of(w.phone)).toEqual(held);
+      expect(await labelTimes.of(w.desktop)).toEqual(held);
+      expect((await call("POST", `/data/records/${id}/restore`)).status).toBe(200);
+      await settle(w);
+      const shown = ["album=a", "album=late", "mark=x", `photo ${TAKEN}`];
+      expect(await shownByCloud()).toEqual(shown);
+      expect(await shownBy(w.phone.db)).toEqual(shown);
+      expect(await shownBy(w.desktop.db)).toEqual(shown);
+    },
+  );
 });
 
 describe("a request that the cloud refuses", () => {
