@@ -15,6 +15,7 @@ import {
   type DataRecord,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
+import { DEFAULT_BUCKET_PREFIX_LENGTH } from "@starkeep/storage-adapter";
 import { SyncRefusedError } from "../src/errors.js";
 import { createInProcessSyncTransport } from "../src/transports/in-process-transport.js";
 import type { CheckNowResult, SyncEngineOptions, SyncExchangeRequest } from "../src/types.js";
@@ -252,6 +253,44 @@ const repairs = async (w: World) => ({
   ...(await w.syncState.getRepairFloors()),
   ...(await w.syncState.getInboundFloors()),
 });
+
+const idOf = (version: string) => version.slice(0, version.indexOf("@"));
+const timeOf = (version: string) => version.slice(version.indexOf("@") + 1);
+
+/**
+ * What the counts of a check can tell: per writer and span, how many rows one
+ * side holds more than the other.
+ */
+function countable(channel: Channel, w: World) {
+  const spanOf = (version: string) => {
+    const [wallTime, , author] = timeOf(version).split(":");
+    return `${author} ${wallTime!.slice(0, DEFAULT_BUCKET_PREFIX_LENGTH)}`;
+  };
+  const here = versions(channel, w.local).map(spanOf);
+  const there = versions(channel, w.cloud).map(spanOf);
+  const more = (a: string[], b: string[]) => {
+    const count = (from: string[], span: string) => from.filter((s) => s === span).length;
+    return new Map(
+      [...new Set(a)]
+        .map((span) => [span, count(a, span) - count(b, span)] as const)
+        .filter(([, extra]) => extra > 0),
+    );
+  };
+  const sum = (extra: Map<string, number>) => [...extra.values()].reduce((a, b) => a + b, 0);
+  const [inCloud, onDevice] = [more(here, there), more(there, here)];
+  return {
+    numbers: { missingAtPeer: sum(inCloud), missingLocally: sum(onDevice) },
+    /** The rows of `lost` in a span whose loss the counts show, each with a newer or only version. */
+    shown({ inCloud: up, here: down }: { inCloud: string[]; here: string[] }): string[] {
+      const newest = (from: string[], other: string[]) =>
+        from.filter((v) => !other.some((o) => idOf(o) === idOf(v) && timeOf(o) > timeOf(v)));
+      return [
+        ...newest(up, down).filter((v) => inCloud.has(spanOf(v))),
+        ...newest(down, up).filter((v) => onDevice.has(spanOf(v))),
+      ];
+    },
+  };
+}
 
 const countsAsked = (requests: readonly SyncExchangeRequest[]) =>
   requests.filter((r) => r.requestDigest).length;
@@ -792,25 +831,45 @@ describe("a repair beside a row that stands still", () => {
       }
       return counts;
     };
+    /**
+     * The rows of the first sync after a check beside waiting rows: the span
+     * once, and the waiting rows. The cloud does not know which rows this
+     * device cannot store, so it sends those with the span and again after it.
+     */
+    const onePass = (waiting: number) => ROWS + 4 + (up ? waiting : 2 * waiting);
     const missing = (count: number) => ({
       settled: true,
       missingAtPeer: up ? count : 0,
       missingLocally: up ? 0 : count,
     });
-    return { ...base, engine, ids, writer, reader, sync, stop, minutes, rowsPerSync, missing };
+    return {
+      ...base,
+      engine,
+      ids,
+      writer,
+      reader,
+      sync,
+      stop,
+      minutes,
+      rowsPerSync,
+      onePass,
+      missing,
+    };
   }
 
-  it.each(all)("is not made for that row alone ($obstacle, $channel)", async (kind) => {
-    const { w, engine, writer, stop, minutes, rowsPerSync, missing } = await oneSpan(
+  it.each(all)("costs one pass of the span for each check ($obstacle, $channel)", async (kind) => {
+    const { w, engine, writer, stop, minutes, rowsPerSync, onePass, missing } = await oneSpan(
       kind.channel,
       kind.obstacle,
     );
     const clear = stop(await write(kind.channel, writer));
     await minutes(3);
     expect(await rowsPerSync(), "before the check").toEqual([1, 1, 1, 1, 1]);
-    expect(await engine.checkNow()).toMatchObject(missing(1));
-    expect(await repairs(w)).toEqual({});
-    expect(await rowsPerSync(), "after the check").toEqual([1, 1, 1, 1, 1]);
+    for (let check = 0; check < 3; check += 1) {
+      expect(await engine.checkNow(), `check ${check}`).toMatchObject(missing(1));
+      expect(await rowsPerSync(), `after check ${check}`).toEqual([onePass(1), 1, 1, 1, 1]);
+      expect(await repairs(w), `check ${check}`).toEqual({});
+    }
     clear();
     expect(await engine.checkNow()).toMatchObject(missing(0));
   });
@@ -831,13 +890,47 @@ describe("a repair beside a row that stands still", () => {
     expect(await engine.checkNow()).toMatchObject(missing(1));
   });
 
+  it.each(
+    cases.flatMap((where) =>
+      ["a new row and an edit", "only an edit"].map((waits) => ({ ...where, waits })),
+    ),
+  )(
+    "brings a loss back that hides behind $waits by $side, on the $channel channel",
+    async ({ channel, side, waits }) => {
+      const { w, engine, hooks, rows, wire, later } = await agreed(channel, { stepMs: 1 });
+      const up = side === "the device";
+      const [writer, reader] = up ? [w.local, w.cloud] : [w.cloud, w.local];
+      const edited = rows[side][3]!;
+      const stuck = waits === "only an edit" ? edited : await write(channel, writer);
+      if (up && channel === "drive") hooks.refuse = (request) => carries(request, stuck);
+      else cannotStore(channel, reader, stuck);
+      // The other side still counts the old version, so the numbers of the two
+      // sides differ by one row less than what is lost.
+      await write(channel, writer, edited);
+      const sync = async () => {
+        later();
+        await engine.sync().catch(() => {});
+      };
+      for (let i = 0; i < 3; i += 1) await sync();
+      const old = rows[side][1]!;
+      lose(channel, reader, old);
+      expect((await engine.checkNow()).settled).toBe(true);
+      await sync();
+      const left = await lost(w, channel);
+      expect([...left.inCloud, ...left.here].filter((v) => v.startsWith(old))).toEqual([]);
+      expect(await repairs(w)).toEqual({});
+      wire.up = wire.down = 0;
+      await sync();
+      // Only the rows that wait go again.
+      expect(up ? wire.up : wire.down).toBe(waits === "only an edit" ? 1 : 2);
+    },
+  );
+
   it.each(all)(
     "leaves a newer row of the same writer to its turn ($obstacle, $channel)",
     async ({ channel, obstacle }) => {
-      const { w, engine, writer, reader, stop, minutes, rowsPerSync, missing } = await oneSpan(
-        channel,
-        obstacle,
-      );
+      const { w, engine, writer, reader, stop, minutes, rowsPerSync, onePass, missing } =
+        await oneSpan(channel, obstacle);
       const clear = stop(await write(channel, writer));
       const behind = await write(channel, writer);
       await minutes(3);
@@ -846,8 +939,8 @@ describe("a repair beside a row that stands still", () => {
       for (let check = 0; check < 3; check += 1) {
         lose(channel, reader, behind);
         expect(await engine.checkNow(), `check ${check}`).toMatchObject(missing(stored ? 1 : 2));
+        expect(await rowsPerSync(), `check ${check}`).toEqual([onePass(2), 2, 2, 2, 2]);
         expect(await repairs(w), `check ${check}`).toEqual({});
-        expect(await rowsPerSync(), `check ${check}`).toEqual([2, 2, 2, 2, 2]);
       }
       clear();
       await minutes(1);
@@ -1109,6 +1202,8 @@ describe("random losses and changes", () => {
     ...single.flatMap((one, i) => single.slice(i + 1).map((two) => [one, two])),
   ];
   const SEEDS = { from: 1, count: 100 };
+  /** Each change in a span of its own, several in one span, and all in one. */
+  const spacings = [SPACED, { stepMs: 12 * 3_600_000 }, { stepMs: 1 }];
 
   it.each(
     channels.flatMap((channel) =>
@@ -1123,7 +1218,8 @@ describe("random losses and changes", () => {
     async ({ channel, run }) => {
       const totals = { losses: 0, foundBesideChanges: 0, moving: 0 };
       for (let seed = SEEDS.from; seed < SEEDS.from + SEEDS.count; seed += 1) {
-        const { w, engine, hooks, rows, of, later } = await agreed(channel);
+        const spacing = spacings[seed % spacings.length]!;
+        const { w, engine, hooks, rows, of, later } = await agreed(channel, spacing);
         const next = random(seed);
         const pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)]!;
         const ids = () => [...rows["the device"], ...rows["the cloud"]];
@@ -1212,17 +1308,20 @@ describe("random losses and changes", () => {
         const found = await engine.checkNow(options);
         // After the check, because its own sync can bring a row across.
         const real = await lost(w, channel);
-        expect(found, `seed ${seed}`).toMatchObject({
-          settled: true,
-          missingAtPeer: real.inCloud.length,
-          missingLocally: real.here.length,
-        });
+        const counts = countable(channel, w);
+        expect(found, `seed ${seed}`).toMatchObject({ settled: true, ...counts.numbers });
+        if (spacing === SPACED) {
+          expect(counts.numbers).toEqual({
+            missingAtPeer: real.inCloud.length,
+            missingLocally: real.here.length,
+          });
+        }
 
-        // The repair brings back every row that can cross.
+        // The repair brings back every row that can cross, from every span in
+        // which the counts show a loss.
+        const shown = counts.shown(real);
         await rest();
         const left = await lost(w, channel);
-        const idOf = (version: string) => version.slice(0, version.indexOf("@"));
-        const timeOf = (version: string) => version.slice(version.indexOf("@") + 1);
         const at = (id?: string) => {
           const version = [...left.inCloud, ...left.here].find((v) => idOf(v) === id);
           return version && timeOf(version);
@@ -1239,7 +1338,9 @@ describe("random losses and changes", () => {
         );
         const waits = new Set([notStored, refused, ...behind.map(idOf)]);
         expect(
-          [...left.inCloud, ...left.here].filter((v) => !waits.has(idOf(v))),
+          [...left.inCloud, ...left.here].filter(
+            (v) => !waits.has(idOf(v)) && (spacing === SPACED || shown.includes(v)),
+          ),
           `seed ${seed}`,
         ).toEqual([]);
         expect(await repairs(w), `seed ${seed}, every repair ended`).toEqual({});
@@ -1252,8 +1353,7 @@ describe("random losses and changes", () => {
         }
         expect(last, `seed ${seed}`).toMatchObject({
           settled: true,
-          missingAtPeer: left.inCloud.length,
-          missingLocally: left.here.length,
+          ...countable(channel, w).numbers,
         });
       }
       expect(totals.losses).toBeGreaterThan(100);
