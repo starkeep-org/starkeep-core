@@ -59,6 +59,22 @@ const WRITTEN_BYTES = ["records", "record_labels", "record_image_metadata"]
   )
   .join(" union all ");
 
+/**
+ * The limits of Aurora DSQL for one row: 1 MiB for a text, 2 MiB for all columns,
+ * and 1 KiB for the columns of an index. Records and labels have their free
+ * texts in an index, and metadata has none there.
+ */
+function refuseLongValues(text: string, values: readonly unknown[]) {
+  const sizes = values.map((v) => (typeof v === "string" ? Buffer.byteLength(v) : 0));
+  const longest = sizes.reduce((a, b) => Math.max(a, b), 0);
+  let limit: string | null = null;
+  if (!text.includes("_metadata")) limit = longest > 1024 ? "key size too large" : null;
+  else if (longest > 1024 ** 2) {
+    limit = "datatype limit greater than 1048576 bytes not supported for text";
+  } else if (sizes.reduce((a, b) => a + b, 0) > 2 * 1024 ** 2) limit = "maximum row size exceeded";
+  if (limit) throw Object.assign(new Error(limit), { code: "54000" });
+}
+
 let now: number;
 const clockOf = (nodeId: string) =>
   createHLCClock({ nodeId, wallClockFunction: () => (now += 10) });
@@ -91,6 +107,7 @@ async function cloudStore(seen: Watch) {
         guardNodeWatermarks({
           async query(text, values) {
             const writes = /^\s*(insert|update|delete)/i.test(text);
+            if (writes) refuseLongValues(text, values ?? []);
             if (text === "BEGIN" || (writes && !inside)) {
               await seen.before();
               seen.rows.push(0);
@@ -850,6 +867,13 @@ describe("a change with a value that the database always refuses", () => {
   it.each([
     ["a zero byte in a text", { camera_make: "a\u0000b" }],
     ["a fraction in a whole number", { iso: 12.5 }],
+    ["a text above 1 MiB", { camera_make: "c".repeat(1024 ** 2 + 1) }],
+    [
+      "a row above 2 MiB",
+      Object.fromEntries(
+        ["camera_make", "camera_model", "lens_model"].map((c) => [c, "c".repeat(1024 ** 2)]),
+      ),
+    ],
   ])("stores a photo without its metadata, and the later one: %s", async (_, metadata) => {
     const w = await world();
     const bad = photo(w.laptop.clock, "bad");
@@ -883,9 +907,26 @@ describe("a change with a value that the database always refuses", () => {
     },
   );
 
-  it("stores nothing of a photo that the database refuses itself, nor of a later change", async () => {
+  // The routes and the SDK take a label value of 128 bytes at most.
+  it("stores the other labels of the step without one that is too long for an index", async () => {
     const w = await world();
-    const bad = photo(w.laptop.clock, "bad\u0000");
+    const id = await addPhoto(w.laptop, "p");
+    await settle(w);
+    await addAlbums(w.laptop, id, ["a", "b".repeat(2_000), "c"]);
+    await addAlbums(w.laptop, id, ["later"]);
+    await expect(w.laptop.engine.sync()).rejects.toThrow("key size too large");
+    await w.phone.engine.sync();
+    const shows = ["p album=a", "p album=c", "p album=later", "p width=640"];
+    expect(await visible(await cloudStore(watch()))).toEqual(shows);
+    expect(await visible(w.phone.db)).toEqual(shows);
+  });
+
+  it.each([
+    ["a zero byte in its name", "bad\u0000"],
+    ["a name too long for an index", "b".repeat(1_100)],
+  ])("stores nothing of a photo with %s, nor of a later change", async (_, name) => {
+    const w = await world();
+    const bad = photo(w.laptop.clock, name);
     await w.laptop.db.put(bad);
     await addPhoto(w.laptop, "later");
     await settle(w);

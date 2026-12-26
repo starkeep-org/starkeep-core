@@ -5,7 +5,13 @@
  * "everything up to this time". A peer that read half of a change would never
  * ask for the rest (`specs/exchange-round`, finding 2).
  */
-import { compareHLC, type HLCTimestamp, type RecordLabel } from "@starkeep/protocol-primitives";
+import {
+  compareHLC,
+  isValidLabelValue,
+  LABEL_KEY_MAX_LENGTH,
+  type HLCTimestamp,
+  type RecordLabel,
+} from "@starkeep/protocol-primitives";
 import type { BatchOperation, DatabaseAdapter } from "@starkeep/storage-adapter";
 
 /**
@@ -63,7 +69,7 @@ export async function storeChange(db: DatabaseAdapter, change: ChangeRows): Prom
     try {
       return { stored: await storeParts(db, rest, won), labels: won, refusal };
     } catch (error) {
-      const less = refusesValue(error) ? withoutRefused(rest) : null;
+      const less = withoutRefused(rest, error);
       if (less === null) throw error;
       refusal ??= error;
       rest = less;
@@ -114,22 +120,36 @@ export function exceedsTransaction(error: unknown): boolean {
   return code === "54000" && /transaction (row|size) limit/i.test(String(message));
 }
 
-/**
- * Whether the database refused a value itself: SQLSTATE class 22, such as a
- * zero byte in a text or a fraction in a column of whole numbers.
- */
-function refusesValue(error: unknown): boolean {
+/** Whether a value has the wrong form: SQLSTATE class 22, such as a zero byte in a text. */
+function refusesForm(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" && /^22...$/.test(code);
 }
 
-/** The change without what can hold a refused value, or null when nothing is left to leave out. */
-function withoutRefused(change: ChangeRows): ChangeRows | null {
+/**
+ * Whether one value or one row alone is too large for Aurora DSQL: a text above
+ * 1 MiB, a row above 2 MiB, or the columns of an index above 1 KiB.
+ */
+function refusesLength(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  return code === "54000" && /key size|row size|datatype limit/i.test(String(message));
+}
+
+/**
+ * The change without what can hold the refused value. Null when nothing is left
+ * to leave out, or when the error refuses no value.
+ */
+function withoutRefused(change: ChangeRows, error: unknown): ChangeRows | null {
+  const tooLong = refusesLength(error);
+  if (!tooLong && !refusesForm(error)) return null;
   // Every column of a label is a text, and Postgres refuses only one character
-  // in a text. So the refused labels show without another try for each.
-  const labels = change.labels.filter(
-    (l) => ![l.recordId, l.appId, l.key, l.value, l.recordType].some((v) => v.includes("\u0000")),
-  );
+  // in a text. A label within the limits of `validateLabelWrite` fits its
+  // indexes. So the refused labels show without another try for each.
+  const refused = (l: RecordLabel) =>
+    tooLong
+      ? l.key.length > LABEL_KEY_MAX_LENGTH || !isValidLabelValue(l.value)
+      : [l.recordId, l.appId, l.key, l.value, l.recordType].some((v) => v.includes("\u0000"));
+  const labels = change.labels.filter((l) => !refused(l));
   if (labels.length < change.labels.length) return { ...change, labels };
   const operations = change.operations.filter((o) => o.type !== "putMetadata");
   return operations.length < change.operations.length ? { ...change, operations } : null;
