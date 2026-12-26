@@ -909,13 +909,12 @@ export interface ExchangeResult {
    */
   readonly shippedHighWater?: Readonly<Record<string, HLCTimestamp>>;
   /**
-   * Authors this round declined to push, because several consecutive drained
-   * syncs shipped their range and the peer's coverage never reached it.
+   * Authors whose rows stay here after this round, because the peer's position
+   * for them did not move: over several drained syncs, or over two shipments of
+   * this sync. The rows are not lost, and the round moved everything else.
    *
-   * Not a failure of this round — nothing was attempted. It is this node
-   * refusing to spend another full re-scan of an author's history on something
-   * that has demonstrably not been working, and saying which author so the
-   * condition is diagnosable rather than merely quiet.
+   * It says which author, so the condition is diagnosable rather than merely
+   * quiet. A host reads it from a sync's last round.
    */
   readonly refusedAuthors?: readonly string[];
 }
