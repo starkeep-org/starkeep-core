@@ -195,6 +195,7 @@ import {
   evaluateArchiving,
   applyArchiveEvaluation,
   archiveTriggersFor,
+  triggersThatCanAct,
   pageBacklog,
   BACKLOG_KINDS,
   FILE_RECORDS_TABLE,
@@ -2697,6 +2698,13 @@ async function runArchiveTriggers(
   platformStorage: () => Promise<ObjectStorageAdapter>,
   triggers: readonly ArchiveTrigger[],
 ): Promise<void> {
+  if (triggers.length === 0) return;
+  try {
+    triggers = await triggersThatCanAct(db, triggers);
+  } catch (err) {
+    // The decisions below are complete without this read, and only take longer.
+    console.warn(`[archive] could not narrow the originals: ${(err as Error).message}`);
+  }
   if (triggers.length === 0) return;
   let storage: ObjectStorageAdapter;
   try {
