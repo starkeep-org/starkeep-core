@@ -1658,24 +1658,31 @@ describe("a page of photos with their metadata", () => {
     expect(await marks()).toEqual({ laptop: timeOf(records[249]!) });
   });
 
-  // The cloud lacks the grant or the table for one kind of file, for example.
-  it("stores the photos ahead of one that the database refuses for another reason", async () => {
-    const records = pageOf(100);
-    const original = AuroraDsqlDatabaseAdapter.prototype.batch;
-    vi.spyOn(AuroraDsqlDatabaseAdapter.prototype, "batch").mockImplementation(async function (
-      this: AuroraDsqlDatabaseAdapter,
-      operations,
-      options,
-    ) {
-      if (operations.some((o) => o.type === "putSnapshot" && o.record.id === records[60]!.id)) {
-        throw failure("42501", "permission denied");
-      }
-      return original.call(this, operations, options);
-    });
-    expect((await push({ records })).error?.message).toBe("permission denied");
-    expect(await held()).toEqual(records.slice(0, 60).map((r) => rowOf(r)));
-    expect(await marks()).toEqual({ laptop: timeOf(records[59]!) });
-  });
+  // The cloud lacks the grant or the table for one kind of file, for example, or a
+  // column that the photo leaves empty needs a value.
+  it.each([
+    ["42501", "permission denied"],
+    ["23502", "null value in column violates not-null constraint"],
+  ])(
+    "stores the photos ahead of one that the database refuses with %s, %s",
+    async (code, message) => {
+      const records = pageOf(100);
+      const original = AuroraDsqlDatabaseAdapter.prototype.batch;
+      vi.spyOn(AuroraDsqlDatabaseAdapter.prototype, "batch").mockImplementation(async function (
+        this: AuroraDsqlDatabaseAdapter,
+        operations,
+        options,
+      ) {
+        if (operations.some((o) => o.type === "putSnapshot" && o.record.id === records[60]!.id)) {
+          throw failure(code, message);
+        }
+        return original.call(this, operations, options);
+      });
+      expect((await push({ records })).error?.message).toBe(message);
+      expect(await held()).toEqual(records.slice(0, 60).map((r) => rowOf(r)));
+      expect(await marks()).toEqual({ laptop: timeOf(records[59]!) });
+    },
+  );
 
   // A photo's ID comes from its file, and older versions used other IDs. The index
   // of names and contents refuses the second record at every push.

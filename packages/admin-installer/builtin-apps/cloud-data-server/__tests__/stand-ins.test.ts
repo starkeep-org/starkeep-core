@@ -576,6 +576,9 @@ describe("the platform's archiving decision", () => {
   const SHARING =
     /from "common_data"\."records" where "object_storage_key" = \$1 and "deleted_at" is null/;
   const LABELS_BY_IDS = /from "common_data"\."record_labels" where "record_id" in/;
+  /** The one read for all originals that an event touched. */
+  const CANONICALS =
+    /from "common_data"\."records" where "parent_id" in \(\$1\) and "stand_in_role" = \$2/;
   const PARENT_KEY = parentRow()["object_storage_key"] as string;
 
   function tagsWritten(): Array<{ key: string; tags: Record<string, string> }> {
@@ -591,6 +594,7 @@ describe("the platform's archiving decision", () => {
     const db = fakeDsqlWithGrants(GRANTS)
       .on(GET_BY_ID, [parentRow()])
       .on(LIVE_STAND_IN, () => (inserted ? [canonicalRow()] : []))
+      .on(CANONICALS, () => (inserted ? [canonicalRow()] : []))
       .on(SHARING, [parentRow()])
       .on(LABELS_BY_IDS, [])
       .on(RECORDS_INSERT, () => {
@@ -730,6 +734,25 @@ describe("the platform's archiving decision", () => {
       ]),
     );
     expect(tagsWritten()).toHaveLength(2);
+  });
+
+  // A page of 1,000 new photos would cost the cloud 4,000 statements here.
+  it("reads nothing more about a new original without a canonical stand-in", async () => {
+    const db = fakeDsqlWithGrants(GRANTS)
+      .on(GET_BY_ID, [parentRow()])
+      .on(CANONICALS, [])
+      .on(RECORDS_INSERT, writtenRecord);
+    setDbFactory(db);
+    const original = {
+      type: "image/jpeg",
+      contentType: "image/jpeg",
+      contentHash: HASH,
+      sizeBytes: 3,
+      fidelity: 6000,
+    };
+    expect((await handler(post("ar3", original), context)).statusCode).toBe(201);
+    expect(db.calls(CANONICALS)).toHaveLength(1);
+    expect(db.calls(SHARING)).toEqual([]);
   });
 
   it("tags nothing for a smaller stand-in", async () => {
