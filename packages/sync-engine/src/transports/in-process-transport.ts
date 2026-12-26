@@ -53,8 +53,13 @@ import {
   type RoundItem,
   type StreamTruncation,
 } from "../round-cut.js";
-import { groupInboundByNodeId, inboundItemHlc } from "../inbound-order.js";
-import { losesUniquePlace, storeChange } from "../store-change.js";
+import { groupInboundByNodeId, inboundItemHlc, type InboundItem } from "../inbound-order.js";
+import {
+  fitsWhenSmaller,
+  losesUniquePlace,
+  MAX_CHANGE_ROWS,
+  storeChange,
+} from "../store-change.js";
 import { DEFAULT_RESPONDER_MAX_ITEMS, DEFAULT_RESPONDER_MAX_BYTES } from "../exchange-request.js";
 
 /** One row eligible to ship back, tagged with which stream it came from. */
@@ -178,6 +183,36 @@ export interface ByteWalkReport {
   readonly to: Watermarks;
   /** Per author, the first file the walk found missing, where it stopped. */
   readonly pins: Readonly<Record<string, { readonly key: string; readonly hlc: HLCTimestamp }>>;
+}
+
+/**
+ * The most labels of several changes that share a transaction. Half of a change's
+ * rows, because each label can raise the mark of a record type of its own.
+ */
+const MAX_RUN_LABELS = MAX_CHANGE_ROWS / 2;
+
+/** The changes that share a transaction after a larger one failed. */
+const SMALL_RUN = 32;
+
+/** One author's labels of one time. */
+interface LabelChange {
+  readonly at: HLCTimestamp;
+  readonly labels: readonly RecordLabel[];
+}
+
+/** The records and labels from `start` on that share its time, and where they end. */
+function changeAt(items: readonly InboundItem[], start: number) {
+  const at = inboundItemHlc(items[start]!);
+  const records: SyncRecordItem[] = [];
+  const labels: RecordLabel[] = [];
+  let end = start;
+  for (; end < items.length; end += 1) {
+    const item = items[end]!;
+    if (item.kind === "appRow" || compareHLC(inboundItemHlc(item), at) !== 0) break;
+    if (item.kind === "record") records.push(item.record);
+    else labels.push(item.label);
+  }
+  return { at, records, labels, end };
 }
 
 /** The metadata writes of `metadata-sync.ts`, added to `operations` instead of run. */
@@ -542,6 +577,8 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       };
 
       // The records and labels of one author and one time, stored together.
+      // Labels of several times can come together as well (`applyLabelRun`), and
+      // `at` is then the last of them.
       // Labels resolve by last-writer-wins on their own timestamp, in the
       // write itself. A snapshot write, so an inbound retraction stays
       // retracted.
@@ -601,6 +638,27 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         }
       };
 
+      // Consecutive changes of one author that hold labels only, in one
+      // transaction, because each transaction costs the cloud about 20 ms. The
+      // marks rise to the time of the last one. `applyChange` leaves out every
+      // refused label at once.
+      const applyLabelRun = async (run: readonly LabelChange[]): Promise<void> => {
+        try {
+          await applyChange(
+            run.at(-1)!.at,
+            [],
+            run.flatMap((change) => change.labels),
+          );
+        } catch (error) {
+          if (run.length === 1 || !fitsWhenSmaller(error)) throw error;
+          // Two steps rather than halves: the store repeats a conflict for most
+          // of a second before it gives up, and halves would meet one busy label
+          // ten times.
+          const size = run.length > SMALL_RUN ? SMALL_RUN : 1;
+          for (let i = 0; i < run.length; i += size) await applyLabelRun(run.slice(i, i + size));
+        }
+      };
+
       if (!syncCommonRecords && (request.records?.length ?? 0) > 0) {
         // A channel-split violation on the requester side. Dropped, with a
         // warning so the misbehaving peer is discoverable.
@@ -629,16 +687,22 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             start += 1;
             continue;
           }
-          const at = inboundItemHlc(first);
-          const records: SyncRecordItem[] = [];
-          const labels: RecordLabel[] = [];
-          for (; start < items.length; start += 1) {
-            const item = items[start]!;
-            if (item.kind === "appRow" || compareHLC(inboundItemHlc(item), at) !== 0) break;
-            if (item.kind === "record") records.push(item.record);
-            else labels.push(item.label);
+          const change = changeAt(items, start);
+          start = change.end;
+          if (change.records.length > 0) {
+            await applyChange(change.at, change.records, change.labels);
+            continue;
           }
-          await applyChange(at, records, labels);
+          const run: LabelChange[] = [change];
+          for (let rows = change.labels.length; start < items.length; ) {
+            const next = changeAt(items, start);
+            rows += next.labels.length;
+            // Neither a record nor an app row can join.
+            if (next.records.length > 0 || next.end === start || rows > MAX_RUN_LABELS) break;
+            run.push(next);
+            start = next.end;
+          }
+          await applyLabelRun(run);
         }
       }
 
