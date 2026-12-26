@@ -1,7 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { createDataRecord, createHLCClock } from "@starkeep/protocol-primitives";
-import { MockDatabaseAdapter, MockObjectStorageAdapter } from "@starkeep/storage-adapter";
+import {
+  MockDatabaseAdapter,
+  MockObjectStorageAdapter,
+  type BatchOperation,
+  type BatchOptions,
+  type BatchResult,
+} from "@starkeep/storage-adapter";
 import { createStarkeepSdk } from "../src/sdk.js";
+import type { StarkeepSdk } from "../src/types.js";
 
 describe("createStarkeepSdk", () => {
   async function createTestSdk() {
@@ -294,11 +301,10 @@ describe("label operations", () => {
   });
 });
 
-describe("setLabels owns the chunking", () => {
+describe("a label call of any size is one change", () => {
   /**
-   * The 3,000-rows-per-transaction rule is the SDK's headline feature —
-   * "there is no bulk/non-bulk split, the one-record case is a batch of one" —
-   * and it only shows up above 3,000 rows, which no other test reaches.
+   * The rows of one call share one time, so they have to land in one
+   * transaction. Only a database that takes none of that size gets parts.
    *
    * Records go in through the adapter directly rather than `putWithFile`:
    * 3,001 blob writes and hashes would make this a slow test about the wrong
@@ -307,18 +313,32 @@ describe("setLabels owns the chunking", () => {
   const CHUNK = 3000;
 
   class CountingAdapter extends MockDatabaseAdapter {
-    upsertCallSizes: number[] = [];
-    retractCallSizes: number[] = [];
+    /** The rows that a batch may name, as Aurora DSQL limits them. */
+    limit = Infinity;
+    /** Each stored batch: the rows it names, and what it does with the marks. */
+    batches: Array<{ rows: number; marks: "held back" | "raised" | "as usual" }> = [];
     queryIdListSizes: number[] = [];
 
-    override async upsertLabels(labels: Parameters<MockDatabaseAdapter["upsertLabels"]>[0]) {
-      this.upsertCallSizes.push(labels.length);
-      return super.upsertLabels(labels);
-    }
-
-    override async retractLabels(rs: Parameters<MockDatabaseAdapter["retractLabels"]>[0]) {
-      this.retractCallSizes.push(rs.length);
-      return super.retractLabels(rs);
+    override async batch(
+      operations: readonly BatchOperation[],
+      options: BatchOptions = {},
+    ): Promise<BatchResult> {
+      const rows = operations.reduce(
+        (sum, o) =>
+          sum +
+          (o.type === "upsertLabels"
+            ? o.labels.length
+            : o.type === "retractLabels"
+              ? o.retractions.length
+              : 1),
+        0,
+      );
+      if (rows > this.limit) {
+        throw Object.assign(new Error("transaction row limit exceeded"), { code: "54000" });
+      }
+      const marks = options.holdBack ? "held back" : options.raise ? "raised" : "as usual";
+      this.batches.push({ rows, marks });
+      return super.batch(operations);
     }
 
     override async query(q: Parameters<MockDatabaseAdapter["query"]>[0]) {
@@ -359,17 +379,37 @@ describe("setLabels owns the chunking", () => {
     return { sdk, localDatabase, ids };
   }
 
-  it("splits a batch over the 3,000-row transaction limit into whole chunks", async () => {
-    const { sdk, localDatabase, ids } = await sdkWithBareRecords(CHUNK + 1);
-    await sdk.data.setLabels(
-      "alpha",
-      ids.map((id) => ({ recordId: id as never, key: "faces-detected" })),
-    );
+  const CALLS = {
+    setLabels: (sdk: StarkeepSdk, ids: string[]) =>
+      sdk.data.setLabels(
+        "alpha",
+        ids.map((id) => ({ recordId: id as never, key: "k" })),
+      ),
+    retractLabels: (sdk: StarkeepSdk, ids: string[]) =>
+      sdk.data.retractLabels(
+        "alpha",
+        ids.map((id) => ({ recordId: id as never, key: "k" })),
+      ),
+  };
 
-    // DSQL rejects the whole transaction at 3,001 modified rows, so the
-    // split has to happen below the adapter, not inside it.
-    expect(localDatabase.upsertCallSizes).toEqual([CHUNK, 1]);
+  it.each(Object.entries(CALLS))("stores 3,001 rows of %s in one transaction", async (_, call) => {
+    const { sdk, localDatabase, ids } = await sdkWithBareRecords(CHUNK + 1);
+    await call(sdk, ids);
+    expect(localDatabase.batches).toEqual([{ rows: CHUNK + 1, marks: "as usual" }]);
   });
+
+  it.each(Object.entries(CALLS))(
+    "splits %s for a database with a limit, and raises the marks with the last part",
+    async (_, call) => {
+      const { sdk, localDatabase, ids } = await sdkWithBareRecords(CHUNK + 1);
+      localDatabase.limit = CHUNK;
+      await call(sdk, ids);
+      expect(localDatabase.batches).toEqual([
+        { rows: 2_500, marks: "held back" },
+        { rows: 501, marks: "raised" },
+      ]);
+    },
+  );
 
   it("chunks the record-type lookup too — it is an IN-list of the same size", async () => {
     // The read the single-statement framing hides, and probably the dominant
@@ -382,16 +422,7 @@ describe("setLabels owns the chunking", () => {
     expect(localDatabase.queryIdListSizes).toEqual([CHUNK, 1]);
   });
 
-  it("writes one chunk for a batch at exactly the limit", async () => {
-    const { sdk, localDatabase, ids } = await sdkWithBareRecords(CHUNK);
-    await sdk.data.setLabels(
-      "alpha",
-      ids.map((id) => ({ recordId: id as never, key: "k" })),
-    );
-    expect(localDatabase.upsertCallSizes).toEqual([CHUNK]);
-  });
-
-  it("gives every chunk the same HLC, so a bulk pass is one logical write", async () => {
+  it("gives every label of a call the same HLC, so a bulk pass is one logical write", async () => {
     const { sdk, ids } = await sdkWithBareRecords(CHUNK + 1);
     await sdk.data.setLabels(
       "alpha",
@@ -404,16 +435,7 @@ describe("setLabels owns the chunking", () => {
     );
   });
 
-  it("chunks retractions on the same boundary", async () => {
-    const { sdk, localDatabase, ids } = await sdkWithBareRecords(CHUNK + 1);
-    await sdk.data.retractLabels(
-      "alpha",
-      ids.map((id) => ({ recordId: id as never, key: "k" })),
-    );
-    expect(localDatabase.retractCallSizes).toEqual([CHUNK, 1]);
-  });
-
-  it("collapses a repeated (record, key, value) before chunking, last write winning", async () => {
+  it("collapses a repeated (record, key, value), last write winning", async () => {
     // Postgres rejects a multi-row upsert that touches one row twice, so a
     // caller's duplicate would be a cloud-only 500 without this.
     const { sdk, localDatabase, ids } = await sdkWithBareRecords(1);
@@ -422,7 +444,7 @@ describe("setLabels owns the chunking", () => {
       { recordId: ids[0] as never, key: "quality", value: "high" },
     ]);
 
-    expect(localDatabase.upsertCallSizes).toEqual([1]);
+    expect(localDatabase.batches).toEqual([{ rows: 1, marks: "as usual" }]);
     const labels = (await sdk.data.getLabelsByIds([ids[0] as never])).get(ids[0] as never)!;
     expect(labels).toHaveLength(1);
   });
@@ -437,7 +459,7 @@ describe("setLabels owns the chunking", () => {
       { recordId: ids[0] as never, key: "face", value: "Bob" },
     ]);
 
-    expect(localDatabase.upsertCallSizes).toEqual([2]);
+    expect(localDatabase.batches).toEqual([{ rows: 2, marks: "as usual" }]);
     const labels = (await sdk.data.getLabelsByIds([ids[0] as never])).get(ids[0] as never)!;
     expect(labels.map((l) => l.value).sort()).toEqual(["Alice", "Bob"]);
   });

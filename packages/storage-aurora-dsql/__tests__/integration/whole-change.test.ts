@@ -1,5 +1,6 @@
 /**
- * A change that a device pushes reaches the cloud whole, or not at all.
+ * A change that a device pushes reaches the cloud whole, or not at all. A change
+ * that a computer makes itself leaves the computer whole, or not at all.
  *
  * Two devices with SQLite sync over a cloud on Postgres (PGlite). While the
  * cloud stores the push of the first device, the second device syncs, or the
@@ -29,7 +30,9 @@ import {
   applyRecordRestore,
   planRecordDelete,
   planRecordRestore,
+  replaceAndClearLabels,
 } from "../../../common-data-api/src/index.js";
+import { createStarkeepSdk } from "../../../sdk/src/index.js";
 import { SqliteDatabaseAdapter } from "../../../storage-sqlite/src/index.js";
 import { nodeSqliteDriver } from "../../../storage-sqlite/src/node-entry.js";
 import { createMemorySyncStateStore } from "../../../sync-engine/__tests__/sync-test-harness/memory-sync-state.js";
@@ -1332,4 +1335,187 @@ describe("a change with a value that the database always refuses", () => {
     await settle(w);
     expect(await visible(await cloudStore(watch()))).toEqual([]);
   });
+});
+
+describe("a request to the cloud that replaces and clears more labels than one transaction takes", () => {
+  const VALUES = 1_600;
+  const values = (name: string) => Array.from({ length: VALUES }, (_, i) => `${name}${i}`);
+
+  it("brings both halves to a phone that syncs in between", async () => {
+    for (let k = 1; k <= 3; k += 1) {
+      const w = await world();
+      const id = await addPhoto(w.laptop, "p");
+      const hlc = w.laptop.clock.now();
+      await w.laptop.db.upsertLabels(values("x").map((value) => label(id, "mark", value, hlc)));
+      await settle(w);
+      let seen = 0;
+      const cloud = await cloudStore(
+        watch(async () => {
+          if ((seen += 1) === k) await w.phone.engine.sync();
+        }),
+      );
+      const of = { recordId: id, appId: "photos", recordType: "image/jpeg" };
+      const replace = { ...of, key: "album", values: values("a") };
+      await replaceAndClearLabels(cloud, [replace], [{ ...of, key: "mark" }], clockOf("cloud-2"));
+      expect(seen, "the whole request, then each half").toBe(3);
+      await settle(w);
+      const shown = values("a").map((value) => `p album=${value}`);
+      await allShow(w, [...shown, "p width=640"].sort(), `after transaction ${k}`);
+    }
+  }, 60_000);
+});
+
+/**
+ * `db`, with `before` ahead of each of its writes. The computer's own sync runs
+ * whenever the event loop lets it, so also between two writes of one request.
+ */
+function watchedStore(db: DatabaseAdapter, before: () => Promise<void>): DatabaseAdapter {
+  const writes = /^(put|delete|batch|tombstone|restore|upsert|retract|replace)/;
+  return new Proxy(db, {
+    get(target, name) {
+      const method = Reflect.get(target, name) as unknown;
+      if (typeof method !== "function") return method;
+      if (!writes.test(String(name))) return method.bind(target) as unknown;
+      return async (...args: unknown[]) => {
+        await before();
+        return (method as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+}
+
+describe("a change that a computer makes itself", () => {
+  const sdkOf = ({ db, clock }: Side) =>
+    createStarkeepSdk({
+      userId: () => "member",
+      databaseAdapter: db,
+      objectStorageAdapter: new MockObjectStorageAdapter(),
+      nodeId: "laptop",
+      clock,
+    });
+  const oneBlob = { contentHash: "sha256:new", objectStorageKey: "", sizeBytes: 0 };
+  const jpeg = { type: "image/jpeg", originAppId: "photos" };
+
+  const OWN: Omit<Change, "statements">[] = [
+    {
+      name: "a deletion",
+      setup: (s) => addPhoto(s, "p", ["a", "b"]),
+      change: deletePhoto,
+      shows: [],
+    },
+    {
+      name: "a restore",
+      setup: async (s) => {
+        const id = await addPhoto(s, "p", ["a", "b"]);
+        await deletePhoto(s, id);
+        return id;
+      },
+      change: restorePhoto,
+      shows: ["p album=a", "p album=b", "p width=640"],
+    },
+    {
+      name: "a new photo with its width",
+      setup: (s) => addPhoto(s, "first"),
+      change: async (s) =>
+        (await sdkOf(s)).data.putWithExistingBlob(
+          { ...jpeg, originalFilename: "p", metadata: { width: 640 } },
+          oneBlob,
+        ),
+      shows: ["first width=640", "p width=640"],
+    },
+    {
+      name: "a width that an app adds to a photo",
+      setup: async ({ db, clock }) => {
+        const record = photo(clock, "p");
+        await db.put(record);
+        return record.id;
+      },
+      change: async (s, recordId) =>
+        (await sdkOf(s)).data.putMetadata("image/jpeg", { recordId, width: 640 }),
+      shows: ["p width=640"],
+    },
+    {
+      name: "a request that replaces one label and clears another",
+      setup: async (s) => {
+        const id = await addPhoto(s, "p", ["a"]);
+        await s.db.upsertLabels([label(id, "mark", "x", s.clock.now())]);
+        return id;
+      },
+      change: async ({ db, clock }, id) => {
+        const of = { recordId: id, appId: "photos", recordType: "image/jpeg" };
+        const replace = { ...of, key: "album", values: ["b"] };
+        await replaceAndClearLabels(db, [replace], [{ ...of, key: "mark" }], clock);
+      },
+      shows: ["p album=b", "p width=640"],
+    },
+  ];
+
+  /** Make the change once for each write of the computer, with `action` ahead of it. */
+  async function leavesWhole(name: string, stops: boolean) {
+    const { setup, change, shows } = OWN.find((c) => c.name === name)!;
+    for (let k = 1; ; k += 1) {
+      const w = await world();
+      const id = await setup(w.laptop);
+      await settle(w);
+      const before = await visible(w.laptop.db);
+      let seen = 0;
+      const db = watchedStore(w.laptop.db, async () => {
+        if ((seen += 1) !== k) return;
+        if (stops) throw new Stopped();
+        await w.laptop.engine.sync();
+      });
+      await change({ db, clock: w.laptop.clock }, id).catch((error: unknown) => {
+        if (!(error instanceof Stopped)) throw error;
+      });
+      if (seen < k) {
+        expect(k, "writes were interrupted").toBeGreaterThan(1);
+        return;
+      }
+      await settle(w);
+      if (stops) {
+        await allShow(w, before, `after a stop ahead of write ${k}`);
+        await change(w.laptop, id);
+        await settle(w);
+      }
+      await allShow(w, shows, `after write ${k}`);
+    }
+  }
+
+  it("[SYNC-672] sends a restored photo with its labels when the computer syncs meanwhile", async () => {
+    await leavesWhole("a restore", false);
+  });
+  it("[SYNC-673] sends both parts of a request that replaces one label and clears another", async () => {
+    await leavesWhole("a request that replaces one label and clears another", false);
+  });
+  it("[SYNC-674] sends a new photo with its metadata when the computer syncs meanwhile", async () => {
+    await leavesWhole("a new photo with its width", false);
+  });
+  it.each(OWN)("reaches the phone whole when the computer syncs in between: $name", async (c) => {
+    await leavesWhole(c.name, false);
+  });
+  it.each(OWN)("leaves nothing behind when the computer stops in between: $name", async (c) => {
+    await leavesWhole(c.name, true);
+  });
+
+  it("sends 7,000 labels of one call whole, also when the computer syncs in between", async () => {
+    const w = await world();
+    const ids: StarkeepId[] = [];
+    for (let i = 0; i < 4; i += 1) ids.push(await addPhoto(w.laptop, `p${i}`));
+    await settle(w);
+    const db = watchedStore(w.laptop.db, async () => void (await w.laptop.engine.sync()));
+    const { data } = await sdkOf({ db, clock: w.laptop.clock });
+    const entries = Array.from({ length: 7_000 }, (_, i) => ({
+      recordId: ids[i % 4]!,
+      key: "album",
+      value: `v${i}`,
+    }));
+    const live = async (of: DatabaseAdapter) =>
+      (await of.queryLabelsSince({}, 20_000)).rows.filter((l) => !l.deletedAt).length;
+    await data.setLabels("photos", entries);
+    await settle(w);
+    expect(await live(w.phone.db)).toBe(7_000);
+    await data.retractLabels("photos", entries);
+    await settle(w);
+    expect(await live(w.phone.db)).toBe(0);
+  }, 120_000);
 });

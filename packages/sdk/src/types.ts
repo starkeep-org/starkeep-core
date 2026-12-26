@@ -33,13 +33,8 @@ export type DataPutInput = Omit<
    * (category = `typeCategory(type)`); `other` records have no metadata table.
    * The SDK supplies the `recordId` itself — callers omit it.
    *
-   * **Not atomic with the record write.** The SDK issues `put` and
-   * `putMetadata` as two sequential adapter calls, each its own transaction
-   * (on DSQL, its own `withOccRetry`); over HTTP they are not even one
-   * request, since metadata has its own endpoint. A reader can therefore
-   * observe the record before its metadata row. Readers must tolerate that —
-   * a record arriving at a peer without its dimensions is already normal,
-   * since sync ships the two independently.
+   * The SDK stores both in one transaction, so no reader and no sync sees the
+   * record without this row.
    */
   metadata?: Omit<MetadataRow, "recordId">;
 };
@@ -171,7 +166,7 @@ export interface DataOperations {
 
   /**
    * Make `key` hold exactly `values` on each record: add the ones missing,
-   * retract the ones present and absent from the list, atomically per record.
+   * retract the ones present and absent from the list, in one transaction.
    *
    * This is the call an app wants whenever it thinks of a key as *its current
    * answer* rather than as an accumulating set — a single-valued key like
