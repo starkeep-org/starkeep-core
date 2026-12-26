@@ -177,6 +177,18 @@ Scenario: [SYNC-676] An app's 7,000 labels of one call reach another computer th
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [SYNC-723] An app's 2,500 labels of the greatest length reach another computer, and so do the member's later photos
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change with more rows than one transaction takes > or with more bytes > [SYNC-723] is stored in two parts, and the later change arrives too"
+  Given an app developer's app adds 2,500 labels in one call on a member's laptop, each with the longest key and value that a label can have
+  And the member adds a photo on the laptop afterwards
+  When the laptop syncs, and then the member's desktop syncs
+  Then the app on the desktop reads all 2,500 labels
+  And the desktop shows the later photo
+```
+
+```gherkin
 @local @cloud @mobile
 Scenario: [SYNC-677] A member's phone gets the later labels although the cloud's database refuses one label of an earlier step
   # Intent: unclear

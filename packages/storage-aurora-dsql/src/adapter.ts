@@ -640,10 +640,12 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
     if (operations.length === 0 && !raise) return { stored: true, labels: [] };
     const rows = namedRows(operations);
     if (rows > MAX_TRANSACTION_ROWS) {
-      throw new StorageError(
-        `batch changes ${rows} rows with its marks, and one transaction of Aurora DSQL ` +
-          `changes at most ${MAX_TRANSACTION_ROWS}. Nothing was stored.`,
+      const error = new StorageError(
+        `transaction row limit exceeded: batch changes ${rows} rows with its marks, and Aurora DSQL ` +
+          `takes at most ${MAX_TRANSACTION_ROWS} in one transaction. Nothing was stored.`,
       );
+      // The code and the words of the database's own refusal, so a caller tests for one.
+      throw Object.assign(error, { code: "54000" });
     }
     let labels: RecordLabel[] = [];
     try {
@@ -851,9 +853,8 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
   async upsertLabels(labels: LabelUpsert[]): Promise<void> {
     if (labels.length === 0) return;
     // One multi-row statement, so a whole batch is a single round trip with no
-    // read-modify-write. The caller chunks to DSQL's 3,000-modified-rows limit;
-    // secondary-index entries do not count against it, so the two indexes on
-    // this table don't shrink the usable batch.
+    // read-modify-write. The caller chunks to DSQL's limits for a transaction,
+    // 3,000 modified rows and 10 MB. Secondary-index entries do not count as rows.
     await withOccRetry("upsertLabels", () =>
       this.writeTransaction((written) => this.upsertLabelsRaw(labels, written)),
     );

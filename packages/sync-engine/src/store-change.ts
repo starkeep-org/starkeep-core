@@ -5,12 +5,14 @@
  * "everything up to this time". A peer that read half of a change would never
  * ask for the rest (`specs/exchange-round`, finding 2).
  */
-import type { HLCTimestamp, RecordLabel } from "@starkeep/protocol-primitives";
-import type { BatchOperation, BatchOptions, DatabaseAdapter } from "@starkeep/storage-adapter";
+import { compareHLC, type HLCTimestamp, type RecordLabel } from "@starkeep/protocol-primitives";
+import type { BatchOperation, DatabaseAdapter } from "@starkeep/storage-adapter";
 
 /**
  * The most rows of a change that one transaction stores. Aurora DSQL changes at
- * most 3,000 rows in one, and the writers' marks count as well.
+ * most 3,000 rows in one, and the writers' marks count as well. It also takes at
+ * most 10 MB, which about 1,900 labels with the longest values fill. Only the
+ * database can count those bytes, so {@link storeChange} waits for its refusal.
  */
 export const MAX_CHANGE_ROWS = 2_500;
 
@@ -35,12 +37,17 @@ export interface StoredChange {
 }
 
 /**
- * Store a change, in one transaction or, above {@link MAX_CHANGE_ROWS}, in
- * parts. The marks rise with the last part, so until then no peer is sent any
- * part, and after a stop the peer sends the whole change again. The last
- * transaction raises them to the time of the change in each of its tables,
- * whichever try stored the rows. It raises no mark to the time of another
- * change, because a part of that one may still be missing.
+ * Store a change, in one transaction or in parts: above {@link MAX_CHANGE_ROWS},
+ * and when the database refuses a transaction for its size. The marks rise with
+ * the last part, so until then no peer is sent any part, and after a stop the
+ * peer sends the whole change again. The last transaction raises them to the time
+ * of the change in each of its tables, whichever try stored the rows. It raises no
+ * mark to the time of another change, because a part of that one may still be
+ * missing.
+ *
+ * Only rows of one time can be stored in parts, because `holdBack` holds back
+ * the mark of one time. With labels of several times, one transaction takes them
+ * all, or the database's refusal goes to the caller.
  *
  * A value that the database refuses would fail the change at every push and
  * hold back every later change of its writer. The change is then stored without
@@ -70,27 +77,41 @@ async function storeParts(
   { operations, labels, at }: ChangeRows,
   won: RecordLabel[],
 ): Promise<boolean> {
-  const store = async (part: BatchOperation[], options: BatchOptions) => {
-    const result = await db.batch(part, options);
-    won.push(...result.labels);
-    return result.stored;
-  };
-  if (operations.length + labels.length <= MAX_CHANGE_ROWS) {
-    return store([...operations, { type: "putLabels", labels }], { raise: at });
+  const rows = operations.length + labels.length;
+  const time = at.records ?? at.labels;
+  const divisible = time && labels.every((l) => compareHLC(l.updatedAt, time) === 0);
+  let size = divisible ? MAX_CHANGE_ROWS : rows;
+  for (let from = 0; ; ) {
+    const to = Math.min(from + size, rows);
+    const inLabels = (row: number) => Math.max(row - operations.length, 0);
+    const part: BatchOperation[] = [
+      ...operations.slice(from, to),
+      { type: "putLabels", labels: labels.slice(inLabels(from), inLabels(to)) },
+    ];
+    const last = to === rows;
+    try {
+      const options = last ? { raise: at } : { holdBack: time };
+      const result = await db.batch(part, options);
+      won.push(...result.labels);
+      if (!result.stored || last) return result.stored;
+      from = to;
+    } catch (error) {
+      if (!divisible || !exceedsTransaction(error) || to - from <= 1) throw error;
+      // The later parts keep the smaller size, because their rows are alike and
+      // each refused transaction costs its time.
+      size = Math.ceil((to - from) / 2);
+    }
   }
-  const parts: BatchOperation[][] = [];
-  for (let i = 0; i < operations.length; i += MAX_CHANGE_ROWS) {
-    parts.push(operations.slice(i, i + MAX_CHANGE_ROWS));
-  }
-  for (let i = 0; i < labels.length; i += MAX_CHANGE_ROWS) {
-    parts.push([{ type: "putLabels", labels: labels.slice(i, i + MAX_CHANGE_ROWS) }]);
-  }
-  for (const [i, part] of parts.entries()) {
-    const last = i === parts.length - 1;
-    const options = last ? { raise: at } : { holdBack: at.records ?? at.labels! };
-    if (!(await store(part, options))) return false;
-  }
-  return true;
+}
+
+/**
+ * Whether a transaction changes more rows, or more bytes, than Aurora DSQL takes
+ * in one. The database answers its other limits with the same SQLSTATE, such as
+ * `key size too large`, so the text decides.
+ */
+export function exceedsTransaction(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  return code === "54000" && /transaction (row|size) limit/i.test(String(message));
 }
 
 /**

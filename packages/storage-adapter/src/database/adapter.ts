@@ -186,8 +186,9 @@ export interface DatabaseAdapter {
    * connection, so a transaction that waits for its caller would take in the
    * writes of others.
    *
-   * Aurora DSQL changes at most 3,000 rows in one transaction, and its adapter
-   * rejects a batch whose operations name more before it sends anything.
+   * Aurora DSQL changes at most 3,000 rows and 10 MB in one transaction. Its
+   * adapter rejects a batch whose operations name more rows before it sends
+   * anything. The database itself counts the bytes and rejects the commit.
    */
   batch(operations: readonly BatchOperation[], options?: BatchOptions): Promise<BatchResult>;
   transaction<T>(callback: (transaction: Transaction) => Promise<T>): Promise<T>;
@@ -266,8 +267,8 @@ export interface DatabaseAdapter {
    * makes it safe under DSQL's OCC retry with no read-modify-write round trip.
    *
    * Implementations must issue this as **one multi-row statement**, not a loop
-   * of single writes: DSQL caps a transaction at 3,000 modified rows, and the
-   * chunking that respects that cap is the caller's (the SDK's) job.
+   * of single writes: DSQL caps a transaction at 3,000 modified rows and at
+   * 10 MB, and the chunking that respects those caps is the caller's job.
    *
    * Must not touch the `common_data.records` row. A label write that bumped
    * `records.updated_at` would re-ship the whole record over the Drive channel
