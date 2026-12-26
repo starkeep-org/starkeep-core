@@ -150,6 +150,7 @@ import {
   InvalidExchangeRequest,
   type ByteWalkReport,
   type RetentionWindow,
+  exceedsTransaction,
 } from "@starkeep/sync-engine";
 import {
   DsqlAppSyncableNamespaceStore,
@@ -3868,6 +3869,25 @@ export async function handler(
 }
 
 /**
+ * A deletion or a restore, or null when it changes more rows than Aurora DSQL
+ * takes in one transaction. Only the labels of an item can be so many. Nothing
+ * of the change is stored then, because the whole of it is one transaction.
+ */
+async function unlessTooManyLabels<T>(change: () => Promise<T>): Promise<T | null> {
+  try {
+    return await change();
+  } catch (error) {
+    if (exceedsTransaction(error)) return null;
+    throw error;
+  }
+}
+
+function tooManyLabels(action: "delete" | "restore") {
+  const detail = `this item has too many labels for the cloud to ${action} it`;
+  return ok({ error: "TooManyLabels", detail }, 409);
+}
+
+/**
  * Every event the function receives, answered.
  *
  * `extraHeaders` collects headers that a route deep inside adds to whatever
@@ -6627,7 +6647,8 @@ async function handleEvent(
         if (!canWrite(grants, record.type)) return clientErr("Forbidden", 403);
         const plan = await planRecordRestore(db, record);
         if (!plan.ok) return ok(plan.body, plan.status);
-        const restored = await applyRecordRestore(db, plan, clock);
+        const restored = await unlessTooManyLabels(() => applyRecordRestore(db, plan, clock));
+        if (restored === null) return tooManyLabels("restore");
         // A sibling took the record's stand-in slot after the plan.
         if (restored.length === 0) return ok(RESTORE_SLOT_TAKEN, 409);
         // The mirror of the delete's trigger: a restored original, or its
@@ -6967,7 +6988,8 @@ async function handleEvent(
           // The same planner the local server and the SDK use.
           const plan = await planRecordDelete(db, existing);
           if (!plan.ok) return ok(plan.body, plan.status);
-          const deleted = await applyRecordDelete(db, plan, clock);
+          const deleted = await unlessTooManyLabels(() => applyRecordDelete(db, plan, clock));
+          if (deleted === null) return tooManyLabels("delete");
           // The archive tags have to come off. The transition is performed by a
           // bucket lifecycle rule whose clock runs on object age with no view of
           // any record, so a tag left behind fires on schedule and lands bytes

@@ -1,5 +1,5 @@
 /**
- * How a node stores the rows of one change: all of them, or none.
+ * How a responder stores the rows of one change: all of them, or none.
  *
  * The rows of a change share one time, and a peer's watermark can only say
  * "everything up to this time". A peer that read half of a change would never
@@ -12,7 +12,7 @@ import {
   type HLCTimestamp,
   type RecordLabel,
 } from "@starkeep/protocol-primitives";
-import type { BatchOperation, BatchOptions, DatabaseAdapter } from "@starkeep/storage-adapter";
+import type { BatchOperation, DatabaseAdapter } from "@starkeep/storage-adapter";
 
 /**
  * The most rows of a change that one transaction stores. Aurora DSQL changes at
@@ -118,56 +118,6 @@ async function storeParts(
 export function exceedsTransaction(error: unknown): boolean {
   const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
   return code === "54000" && /transaction (row|size) limit/i.test(String(message));
-}
-
-/** Store each part in a transaction. The marks rise to `at` with the last one. */
-async function storeInOrder(
-  db: DatabaseAdapter,
-  parts: readonly (readonly BatchOperation[])[],
-  at: ChangeRows["at"],
-): Promise<boolean> {
-  for (const [i, part] of parts.entries()) {
-    const last = i === parts.length - 1;
-    const options: BatchOptions = last ? { raise: at } : { holdBack: at.records ?? at.labels! };
-    const result = await db.batch(part, options);
-    if (!result.stored) return false;
-  }
-  return true;
-}
-
-/** `rows` in parts of at most {@link MAX_CHANGE_ROWS}. */
-export function inParts<T>(rows: readonly T[]): T[][] {
-  const parts: T[][] = [];
-  for (let i = 0; i < rows.length; i += MAX_CHANGE_ROWS) {
-    parts.push(rows.slice(i, i + MAX_CHANGE_ROWS));
-  }
-  return parts;
-}
-
-/**
- * Store a change that this node makes itself, in one transaction. Only when the
- * database takes no transaction of that size, store the parts of `split` one
- * after the other, and raise the marks to its `at` with the last one. SQLite
- * takes any size, so a computer, whose store keeps no marks, never shows a part.
- *
- * A stop between two parts leaves the earlier ones stored. So `at` names a writer
- * of this change alone, whose mark no other write raises, and the last part holds
- * the row by which a repeated request sees that the change is unfinished.
- *
- * False when another writer changed a record since the caller read it.
- */
-export async function storeOwnChange(
-  db: DatabaseAdapter,
-  operations: readonly BatchOperation[],
-  split: () => { parts: BatchOperation[][]; at: ChangeRows["at"] },
-): Promise<boolean> {
-  try {
-    return (await db.batch(operations)).stored;
-  } catch (error) {
-    if (!exceedsTransaction(error)) throw error;
-    const { parts, at } = split();
-    return storeInOrder(db, parts, at);
-  }
 }
 
 /** Whether a value has the wrong form: SQLSTATE class 22, such as a zero byte in a text. */
