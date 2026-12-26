@@ -100,7 +100,8 @@ interface OwnChange {
  * labels. There the labels go first, in parts, and the record last. Until then
  * no device is sent any part, and a repeated request finds the record unchanged
  * and finishes it, with the labels that the stopped one left behind. The last
- * part names the labels again, for one that another request added meanwhile.
+ * part names the labels again, for one that arrived meanwhile and that the change
+ * takes as well.
  *
  * The parts have a writer id of their own. A server goes on after a request that
  * failed, and its next write would raise its own mark past the stored parts.

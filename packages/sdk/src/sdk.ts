@@ -382,7 +382,7 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
         // every applied row a fresh change to ship back — two nodes trading one
         // record forever.
         const touched = await putRecordMetadata(databaseAdapter, recordType, row, clock);
-        // Null for a record deleted meanwhile, which has nothing to send.
+        // Null without a live record, which leaves nothing to send.
         if (touched) logChange(touched);
       },
 
@@ -399,8 +399,8 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
       async setLabels(appId, entries) {
         if (entries.length === 0) return;
 
-        // Shape first, across the whole batch, so a bad key fails before any
-        // chunk is written rather than partway through a bulk job.
+        // Shape first, across the whole call, so a bad key fails before
+        // anything is written.
         for (const e of entries) {
           const problem = validateLabelWrite({ key: e.key, value: e.value ?? "" });
           if (problem) throw new Error(problem);
@@ -410,8 +410,8 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
         const recordTypes = await loadRecordTypes(entries.map((e) => e.recordId));
 
         // Deduped by (recordId, key, value) — `value` included, because it is
-        // in the primary key and two values of one key are two rows. A chunk is
-        // one multi-row upsert, and Postgres/DSQL rejects one that touches the
+        // in the primary key and two values of one key are two rows. The write is
+        // a multi-row upsert, and Postgres/DSQL rejects one that touches the
         // same row twice while SQLite quietly keeps the last — so an undeduped
         // repeat is a batch that works locally and 500s in the cloud.
         const rows = dedupeLabelWrites(entries).map((e) => {

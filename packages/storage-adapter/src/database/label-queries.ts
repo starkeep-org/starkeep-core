@@ -312,7 +312,7 @@ export function buildTombstoneLabelsForRecord(
  * Lift the label tombstones one record-delete wrote, and no others.
  *
  * The mirror of {@link buildTombstoneLabelsForRecord}, and the reason restore can
- * be exact rather than approximate: that function stamps every *live* label with
+ * be exact rather than approximate: that function stamps every label it takes with
  * the deletion's own clock reading, so the rows it touched are precisely the rows
  * carrying that reading. A restore that cleared every tombstone on the record
  * would also un-retract labels an app had deliberately withdrawn before the
