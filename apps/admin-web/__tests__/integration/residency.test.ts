@@ -46,6 +46,16 @@ describe("/api/residency/stand-ins and /api/residency/free-up-space", () => {
     expect(daemon.seen.at(-1)!).toMatchObject({ method: "GET", url: "/residency/stand-ins" });
   });
 
+  it("reads the changes that did not store as Admin's server, and names no page as the origin", async () => {
+    reply = { status: 200, body: JSON.stringify({ protocolVersion: "1.3.0", channels: [] }) };
+    const res = await standIns.GET_NOT_STORED();
+    expect(await res.json()).toEqual({ protocolVersion: "1.3.0", channels: [] });
+    const seen = daemon.seen.at(-1)!;
+    expect(seen).toMatchObject({ method: "GET", url: "/admin/sync/not-stored" });
+    // The data server refuses a request with an `Origin` here.
+    expect(seen.headers).not.toHaveProperty("origin");
+  });
+
   it("reads the deployment's standards through the daemon", async () => {
     reply = { status: 200, body: JSON.stringify({ set: false }) };
     const read = await standIns.GET_LIBRARY_STANDARDS();

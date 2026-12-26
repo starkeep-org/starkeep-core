@@ -1877,7 +1877,7 @@ Scenario: [SYNC-101] A local operator whose computer's sync waits for an update 
 
 ## Check sync integrity
 
-The local operator opens the Storage page from the Data Server card's menu in admin-web. The "Check sync integrity" section offers a "Check now" button. The check compares the rows on the computer with the rows in the cloud, and the next sync repairs what is missing. While changes are on their way, the check syncs first and tries up to five times. The check lists one line per sync channel this computer runs: `starkeep-drive` for Drive's channel, which carries every common record and label, and one line per app installed on this computer.
+The local operator opens the Storage page from the Data Server card's menu in admin-web. The "Check sync integrity" section offers a "Check now" button. The check compares the rows on the computer with the rows in the cloud, and the next sync repairs what is missing. The computer starts a sync at once when it finds rows missing here. An entry below a line names a change that the computer could not store, with the cause and a step. While changes are on their way, the check syncs first and tries up to five times. The check lists one line per sync channel this computer runs: `starkeep-drive` for Drive's channel, which carries every common record and label, and one line per app installed on this computer.
 
 ```gherkin
 @local @cloud
@@ -1916,17 +1916,19 @@ Scenario: [SYNC-047] A local operator who checked again after the next sync sees
 Scenario: [SYNC-048] A local operator learns that this computer is missing records the cloud holds
   # Intent: confirmed
   # Review: The step "a local operator's computer lost one of the 120 records" names no cause for the loss. Name the cause, or remove the scenario.
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-048] says that the computer fetches a lost change again"
   Given a local operator's computer lost one of the 120 records it had received from the cloud
   And the cloud has nothing left to send the computer
   When the local operator clicks "Check now" in "Check sync integrity"
-  Then the section lists "starkeep-drive — 119 rows here, 120 in the cloud — 1 missing here" in red
+  Then the section lists "starkeep-drive — 119 rows here, 120 in the cloud — 1 missing here, fetching it again"
+  And the line is not red
 ```
 
 ```gherkin
 @local @cloud
 Scenario: [SYNC-049] A local operator who checked again after the next sync sees this computer's missing records brought back
   # Intent: confirmed
-  Given a local operator's check reported "1 missing here" for Drive's channel
+  Given a local operator's check reported "1 missing here, fetching it again" for Drive's channel
   When the local operator clicks "Check now" again after the computer's next sync
   Then the section lists "starkeep-drive — 120 rows here, 120 in the cloud — agreed"
 ```
@@ -1936,7 +1938,7 @@ Scenario: [SYNC-049] A local operator who checked again after the next sync sees
 Scenario: [SYNC-074] A local operator whose computer fails once to work out which files a repair must download still gets the repaired document's file
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/rows-only-sync.test.ts › "a round whose file scan fails > leaves a repair's files owed"
-  Given a local operator's check reported "1 missing here" for Drive's channel, because the computer lost a document and its file
+  Given a local operator's check reported "1 missing here, fetching it again" for Drive's channel, because the computer lost a document and its file
   And the sync that brought the document's record back failed once to work out which files to download
   When the local operator opens the document in Drive after a later sync, with no network connection
   Then the document opens
@@ -1976,7 +1978,7 @@ Scenario: [SYNC-708] A local operator reads a loss although the cloud refuses an
   Given the cloud has refused one row of the example app from a local operator's computer at each sync for an hour
   And the computer lost a row of the example app that the cloud holds
   When the local operator clicks "Check now" in "Check sync integrity"
-  Then the example app's line ends with "1 missing here, 1 missing in the cloud" in red
+  Then the example app's line ends with "1 missing here, fetching it again, 1 missing in the cloud" in red
 ```
 
 ```gherkin
@@ -1990,6 +1992,108 @@ Scenario: [SYNC-709] A local operator reads a loss in the cloud although the com
   And the cloud lost a row of the example app that the computer holds
   When the local operator clicks "Check now" in "Check sync integrity"
   Then the example app's line ends with "1 missing here, 1 missing in the cloud" in red
+  And an entry below the line shows the error message of the row that the computer cannot store
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-735] A local operator reads that an app on this computer is too old for a change
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "the changes that this node could not store > [SYNC-735] names the first story when the installed app has no stories"
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "a check of an app that lacks a table > [SYNC-735] counts the story as missing here, and starts no repair for it"
+  # Test: apps/local-data-server/__tests__/integration/not-stored.test.ts › "the changes that this computer could not store > names the table and the app's version, until an update of the app brings the table"
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-735] says that the app is too old for the change"
+  # Coverage: partial. The tests assert the changes that the computer names and the words of Admin apart.
+  # Note: The entry appears after three tries at least a minute apart. Until then, the line says that the cloud did not answer the check.
+  Given a member's other computer runs a newer Photos that stores stories
+  And Photos on a local operator's computer has no stories, and the computer failed to store the first story for an hour
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then Photos' line ends with "1 missing here" in red
+  And an entry below the line reads "stories" and the time of the change
+  And the entry says "Photos on this computer is too old for this change."
+  And the entry says "Newer changes from the same device wait too."
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-737] A local operator reads what to do about a change with a field that the app's table lacks
+  # Intent: unclear
+  # Test: apps/local-data-server/__tests__/integration/not-stored.test.ts › "the changes that this computer could not store > gives the error message for a column that the app's table lacks"
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-739] shows any other error, and checks again on request"
+  # Coverage: partial. The tests assert the changes that the computer names and the words of Admin apart.
+  Given a member's other computer runs a newer Photos whose albums have a new field
+  And a local operator's computer failed to store an album with that field for an hour
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then an entry reads "albums" and the error message of the computer
+  And the entry offers "Try again" and "Copy details"
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-738] A local operator reads that a full disk keeps changes away
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "the changes that this node could not store > [SYNC-738] names the first photo on a full disk, where no position can be saved"
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-738] leads to the section that frees space on a full disk"
+  # Coverage: partial. The tests assert the changes that the computer names and the words of Admin apart, and the store in the test only answers that the disk is full.
+  # Note: The line counts the changes as "still to download", because the computer cannot save how far it came.
+  Given the disk of a local operator's computer has been full for an hour while new photos wait in the cloud
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then an entry below Drive's line reads the name of the first photo and "This computer's disk is full."
+  And "Free up space" in the entry leads to the section "Free up space"
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-739] A local operator reads the error of a change that fails for another reason and tries again
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "the changes that this node could not store > [SYNC-739] keeps the error of any other cause, until the change is stored"
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-739] shows any other error, and checks again on request"
+  # Coverage: partial. The tests assert the changes that the computer names and the words of Admin apart.
+  Given an entry in "Check sync integrity" shows the error message of a change that the computer could not store
+  And the cause of the error is gone
+  When the local operator clicks "Try again"
+  Then the change is on the computer
+  And the entry is gone, and the line says "agreed"
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-740] A local operator recognises a missing photo and a missing label by name
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "the changes that this node could not store > [SYNC-740] names a photo of one device and a label of another"
+  # Test: apps/local-data-server/__tests__/integration/not-stored.test.ts › "the changes that this computer could not store > names the file of a label, and no name for a file that is not here"
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-740] names a photo and a label, without the label's value"
+  # Coverage: partial. The tests assert the changes that the computer names and the words of Admin apart.
+  Given a local operator's computer could not store the photo "IMG_2041.jpg" of one device for an hour
+  And the computer could not store a label "faces" on "IMG_1007.jpg" of another device for an hour
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then one entry below Drive's line reads "IMG_2041.jpg"
+  And another entry reads "faces" and "IMG_1007.jpg", without the value of the label
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-743] A local operator reads the error when a lost change does not come back
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "the changes that this node could not store > [SYNC-743] keeps a lost change that did not come back, although its repair ended"
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-743] does not say that newer changes wait when none does"
+  # Coverage: partial. The tests assert the changes that the computer names and the words of Admin apart.
+  Given a local operator's computer lost an album that the cloud holds
+  And the computer failed three times, a minute apart, to store the album again
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then the line ends with "1 missing here" in red, without "fetching it again"
+  And an entry shows the error message
+  And the entry does not say that newer changes wait
+```
+
+```gherkin
+@local
+Scenario: [SYNC-744] A local operator copies the details of a missing change for a report
+  # Intent: confirmed
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-744] copies the IDs, times, versions and the error, and no name"
+  Given an entry stands in "Check sync integrity"
+  When the local operator clicks "Copy details"
+  Then the clipboard holds the IDs, the times, the versions of the app and of Starkeep, and the error message
 ```
 
 ```gherkin
@@ -2104,7 +2208,7 @@ Scenario: [SYNC-059] A local operator who checks during a running sync gets the 
 @local @cloud
 Scenario: [SYNC-060] A local operator's repair still happens after the data server restarts before the next sync
   # Intent: confirmed
-  Given a local operator's check reported "1 missing here" for Drive's channel
+  Given a local operator's check reported "1 missing here, fetching it again" for Drive's channel
   And the local operator stopped and started the data server before the computer synced again
   When the local operator clicks "Check now" again after the computer's next sync
   Then Drive's line says "agreed"

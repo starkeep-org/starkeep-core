@@ -134,6 +134,7 @@ api.put("/residency/stand-ins", (c) => standIns.PUT(c.req.raw));
 api.post("/residency/free-up-space", (c) => standIns.POST_FREE_UP_SPACE(c.req.raw));
 api.post("/residency/reap", (c) => standIns.POST_REAP(c.req.raw));
 api.post("/sync/verify", () => standIns.POST_VERIFY());
+api.get("/sync/not-stored", () => standIns.GET_NOT_STORED());
 api.get("/library/stand-in-standards", () => standIns.GET_LIBRARY_STANDARDS());
 api.get("/deployment-settings", () => deploymentSettings.GET());
 api.put("/deployment-settings", (c) => deploymentSettings.PUT(c.req.raw));

@@ -60,6 +60,14 @@ export async function POST_VERIFY(): Promise<Response> {
 }
 
 /**
+ * The changes of the cloud that this computer could not store. The data server
+ * refuses this route to a web page, because the answer names photos and albums.
+ */
+export async function GET_NOT_STORED(): Promise<Response> {
+  return forward("/admin/sync/not-stored", {});
+}
+
+/**
  * The reaper: reclaim the bytes of items deleted longer ago than the library's
  * retention window.
  *
