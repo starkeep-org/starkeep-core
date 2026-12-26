@@ -104,6 +104,27 @@ const MAX_REPAIR_REFUSALS = 3;
 
 /** Tries of one {@link SyncEngine.checkNow} to find a moment without changes. */
 const CHECK_TRIES = 5;
+
+/** Separate tries after which a row that got nowhere stands still. */
+const TRIES_BEFORE_STILL = 3;
+
+/** Tries closer together than this are one try: they can meet one fault. */
+const TRY_SPACING_MS = 60_000;
+
+/** Where one writer's rows stopped in one direction, and what the tries offered. */
+interface StoppedAt {
+  /** The last row that went across. */
+  readonly position: HLCTimestamp | undefined;
+  /** The newest row at each of the last separate tries, oldest first. */
+  readonly tries: readonly { readonly at: number; readonly newest: HLCTimestamp }[];
+  /** The check whose sync made the last try, or null for an ordinary sync. */
+  readonly check: RunningCheck | null;
+}
+
+/** One {@link SyncEngine.checkNow}. All of its syncs are one try. */
+interface RunningCheck {
+  readonly beganAt: number;
+}
 import type {
   AcquireResult,
   AppSyncableRowEntry,
@@ -141,7 +162,6 @@ import {
   foldDigestScopes,
   loadMetadataForRecords,
   mergeDigestBuckets,
-  raiseInboundFloors,
   repairFloorsFor,
   scopeDigestBuckets,
   totalRows,
@@ -279,14 +299,21 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /** Authors this node has stopped pushing, because re-shipping is not working. */
   const refusedAuthors = new Set<string>();
   /**
-   * Per author: up to where this node holds rows that the peer itself refused,
-   * and in how many syncs in a row. `wholePush` says that the peer refused the
-   * push as a whole, so that no row of any author goes across beside it. In
-   * memory only, like {@link reshipWatch}: the next syncs count again.
+   * Per author: up to where the peer answered a push without halting. Its own
+   * coverage can stay below this for good, because a newer version by another
+   * author replaces a row there. In memory only: the next push asks again.
    */
-  const refusedRows = new Map<string, { upTo: HLCTimestamp; syncs: number; wholePush: boolean }>();
-  /** The authors that this sync already counted in {@link refusedRows}. */
-  const refusedThisSync = new Set<string>();
+  let takenByPeer: Watermarks = {};
+  /**
+   * Per direction and author: rows that several tries did not bring across. The
+   * check waits for rows that move, and never for rows that stand still,
+   * whatever holds them: the peer's rules, or this node's own store. In memory
+   * only, so a restart counts again.
+   */
+  const stopped = { up: new Map<string, StoppedAt>(), down: new Map<string, StoppedAt>() };
+  /** Never goes back and never jumps ahead, so a changed clock makes no tries separate. */
+  const monotonicNow = options.monotonicNow ?? (() => performance.now());
+  let check: RunningCheck | null = null;
   /**
    * Whether the uploader still has what an earlier process told it, so that a
    * stored `offered` holds. An upload queue in memory starts empty.
@@ -431,20 +458,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * being written underneath — trading two index-only reads for a staleness
    * bug on the scan the whole design rests on. Pay the reads.
    *
-   * The check passes the rows that are not on their way, although the peer's
-   * coverage does not show them. A repair sends `sent` rows again, so its floor
-   * goes below them. The peer refuses `refused` rows also in a repair.
+   * `up` replaces the position that the next push starts from, for the check.
    */
-  async function hasOutboundBacklog(
-    { sent, refused }: { sent: Watermarks; refused: Watermarks } = { sent: {}, refused: {} },
-  ): Promise<OutboundBacklog> {
-    const peerWatermarks = mergeWatermarks(
-      applyRepairFloors(
-        mergeWatermarks(await loadPeerWatermarks(), sent),
-        await loadRepairFloors(),
-      ),
-      refused,
-    );
+  async function hasOutboundBacklog(up?: Watermarks): Promise<OutboundBacklog> {
+    const peerWatermarks =
+      up ?? applyRepairFloors(await loadPeerWatermarks(), await loadRepairFloors());
     // `readable` exists because the two callers want opposite things from a
     // stream that would not read. `sync()` only needs to know whether to spend a
     // pull-first round, and guessing "no backlog" there costs nothing — the
@@ -872,31 +890,75 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     );
   }
 
-  /** The peer's own answer was that it does not take the rows of `authors`. */
-  function noteRefusedRows(
-    authors: Iterable<string>,
-    newest: Watermarks,
-    wholePush: boolean,
+  /** The position of each author on the way up and down, repairs included. */
+  async function positions(): Promise<{ up: Watermarks; down: Watermarks }> {
+    return {
+      up: applyRepairFloors(
+        mergeWatermarks(await loadPeerWatermarks(), takenByPeer),
+        await loadRepairFloors(),
+      ),
+      down: applyRepairFloors(await loadOwnWatermarks(), await loadInboundFloors()),
+    };
+  }
+
+  /**
+   * Take note of an answered round in one direction. A round that moved no
+   * position is a try for every row up to `newest`, also for a row that waits
+   * behind the ones that stopped the round.
+   *
+   * A round that moved one clears the count of each author that moved. It also
+   * clears the count of an author without a row in the round: that one waits
+   * for its turn in a queue that moves.
+   */
+  function noteRound(
+    direction: Map<string, StoppedAt>,
+    round: {
+      readonly moved: boolean;
+      readonly position: Watermarks;
+      readonly newest: Watermarks;
+      readonly offered: ReadonlyMap<string, unknown>;
+    },
   ): void {
-    for (const author of authors) {
-      const upTo = newest[author];
-      if (!upTo) continue;
-      const before = refusedRows.get(author)?.syncs ?? 0;
-      refusedRows.set(author, {
-        upTo,
-        syncs: refusedThisSync.has(author) ? before : before + 1,
-        wholePush,
+    const at = check?.beganAt ?? monotonicNow();
+    for (const author of new Set([...direction.keys(), ...Object.keys(round.newest)])) {
+      const before = direction.get(author);
+      const from = round.position[author];
+      const newest = round.newest[author];
+      const arrived = !newest || (from && compareHLC(from, newest) >= 0);
+      // A position that fell belongs to a repair below the same stopped rows.
+      const climbed = before && from && (!before.position || compareHLC(from, before.position) > 0);
+      if (arrived || climbed || (round.moved && !round.offered.has(author))) {
+        direction.delete(author);
+      }
+      if (arrived || round.moved) continue;
+      const tries = direction.get(author)?.tries ?? [];
+      const last = tries.at(-1);
+      const separate = !last || at - last.at >= TRY_SPACING_MS;
+      direction.set(author, {
+        position: from,
+        tries: separate ? [...tries, { at, newest }].slice(-TRIES_BEFORE_STILL) : tries,
+        check,
       });
-      refusedThisSync.add(author);
     }
   }
 
   /**
-   * Refusals that no longer look like a fault of a moment. Three syncs in a
-   * row, by the rule that also ends a refused repair.
+   * Per author: up to where every row had its separate tries and stands still.
+   * The last try has to be one of the check under way, because what held the
+   * rows can be over since an earlier one.
    */
-  const standingRefusals = () =>
-    [...refusedRows].filter(([, { syncs }]) => syncs >= MAX_REPAIR_REFUSALS);
+  function standsStill(direction: Map<string, StoppedAt>): Watermarks {
+    const out: Watermarks = {};
+    for (const [author, last] of direction) {
+      if (check && last.check === check && last.tries.length === TRIES_BEFORE_STILL) {
+        out[author] = last.tries[0]!.newest;
+      }
+    }
+    return out;
+  }
+
+  const standing = (direction: Map<string, StoppedAt>) =>
+    Object.keys(standsStill(direction)).length > 0;
 
   type RoundOptions = ExchangeOptions & Pick<SyncOptions, "signal">;
 
@@ -1224,12 +1286,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // again without the repair. When that round fails too, as in an outage
       // or with a new row at fault, it throws, and every repair stays.
       const inPush = Object.keys(repairs).filter((author) => shippedHighWater[author]);
-      if (inPush.length === 0 || options?.signal?.aborted) {
-        // Every author, and not only those of this page: the page goes first
-        // again next time, so nothing behind it goes out either.
+      if (options?.signal?.aborted) throw err;
+      if (inPush.length === 0) {
+        // The peer's own answer to the rows, unlike an outage.
         if (err instanceof SyncRefusedError && Object.keys(shippedHighWater).length > 0) {
-          const newest = scanBound(marks);
-          noteRefusedRows(Object.keys(newest), newest, true);
+          noteRound(stopped.up, {
+            moved: false,
+            position: (await positions()).up,
+            newest: scanBound(marks),
+            offered: outboundByNode,
+          });
         }
         throw err;
       }
@@ -1252,13 +1318,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       console.warn(
         `[sync] peer halted ${haltedByPeer.size} author(s) this round: ${[...haltedByPeer].join(", ")}`,
       );
-      noteRefusedRows(haltedByPeer, scanBound(marks), false);
     }
-    if (push) {
-      for (const author of refusedRows.keys()) {
-        if (!haltedByPeer.has(author)) refusedRows.delete(author);
-      }
-    }
+    const taken = Object.entries(shippedHighWater).filter(([author]) => !haltedByPeer.has(author));
+    const nowTaken = mergeWatermarks(takenByPeer, Object.fromEntries(taken));
+    // Whether this round moved a position, on each way.
+    let upMoved = !sameWatermarks(takenByPeer, nowTaken);
+    let downMoved = false;
+    takenByPeer = nowTaken;
 
     // ---------------------------------------------------------------------
     // Inbound: apply rows per nodeId in HLC order, interleaving SR snapshots
@@ -1611,7 +1677,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       for (const hlc of ownSafeAdvance.values()) {
         advanceWatermark(nextOwnWatermarks, hlc);
       }
-      if (!sameWatermarks(ownWatermarks, nextOwnWatermarks)) progressed = true;
+      if (!sameWatermarks(ownWatermarks, nextOwnWatermarks)) downMoved = true;
       await syncState.setWatermarks(nextOwnWatermarks);
 
       // Authoritative replace when the report is whole; merge upward when it
@@ -1634,9 +1700,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         response.coverageComplete === false
           ? mergeWatermarksUpward(priorPeerWatermarks, response.responderWatermarks)
           : response.responderWatermarks;
-      if (!sameWatermarks(priorPeerWatermarks, nextPeerWatermarks)) {
-        progressed = true;
-      }
+      const peerMoved = !sameWatermarks(priorPeerWatermarks, nextPeerWatermarks);
       await syncState.setPeerWatermarks(nextPeerWatermarks);
 
       // Retire repair floors, per author, once a **pushing** round has
@@ -1700,7 +1764,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           next[nodeId] = climbTo(floor, shipped);
         }
         if (!sameWatermarks(floors, next)) {
-          progressed = true;
+          upMoved = true;
           await syncState.setRepairFloors(next);
         }
       }
@@ -1729,9 +1793,26 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           }
           next[nodeId] = climbTo(floor, landed);
         }
-        if (!sameWatermarks(inbound, next)) progressed = true;
+        if (!sameWatermarks(inbound, next)) downMoved = true;
         await syncState.setInboundFloors(next);
       }
+
+      if (peerMoved || upMoved || downMoved) progressed = true;
+      const { up, down } = await positions();
+      if (push && !unreadableStream) {
+        noteRound(stopped.up, {
+          moved: upMoved,
+          position: up,
+          newest: scanBound(marks),
+          offered: outboundByNode,
+        });
+      }
+      noteRound(stopped.down, {
+        moved: downMoved,
+        position: down,
+        newest: nextPeerWatermarks,
+        offered: inboundByNode,
+      });
     }
 
     // Every watermark this round moves is saved. The uploader reconciles
@@ -1805,13 +1886,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * off the answer. Holding a refusal across it would mean the repair it arms
    * cannot ship. Clearing here rather than on a timer keeps the re-arm attached
    * to an intent rather than to a schedule.
-   *
-   * The strikes start over, and the shipped positions stay: {@link judge} reads
-   * them.
    */
   function retryRefusedAuthors(): void {
-    for (const [author, { shipped }] of reshipWatch)
-      reshipWatch.set(author, { shipped, strikes: 0 });
+    reshipWatch.clear();
     refusedAuthors.clear();
   }
 
@@ -1823,21 +1900,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * whether they owe the other a row. A change gets a time above every earlier
    * one of its author, so a change that one count holds and the other lacks is
    * a row that one side owes at the second look.
+   *
+   * Rows that stand still are not on their way, and the check judges beside them.
    */
   async function judge(): Promise<VerifyResult> {
-    // Two kinds of rows lie above the peer's coverage for good. As rows still
-    // owed, they would keep every check from finding a loss.
-    //
-    // The first kind arrived with a finished sync, and the peer holds a newer
-    // version by another author, which this node then lacks. The second kind
-    // the peer refuses in every sync, so the peer lacks it. A sync that failed
-    // in any other way leaves its rows owed, because they may have arrived.
-    const refusals = standingRefusals();
-    const still = {
-      sent: Object.fromEntries([...reshipWatch].map(([author, w]) => [author, w.shipped])),
-      refused: Object.fromEntries(refusals.map(([author, { upTo }]) => [author, upTo])),
+    const { up, down } = await positions();
+    const from = {
+      up: mergeWatermarks(up, standsStill(stopped.up)),
+      down: mergeWatermarks(down, standsStill(stopped.down)),
     };
-    const owedBefore = await hasOutboundBacklog(still);
+    const owedBefore = await hasOutboundBacklog(from.up);
     if (!owedBefore.readable) {
       // A table we could not read is not a table with nothing owed in it, and
       // "drained" is what the comparison below would take from it — arming
@@ -1870,7 +1942,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // `hasMore` describe a node with no repair running: the check would
       // settle and report the rest of the repair as a loss, and every check
       // during a long repair would arm the floor again.
-      watermarks: applyRepairFloors(await loadOwnWatermarks(), await loadInboundFloors()),
+      watermarks: from.down,
       limit: 0,
     };
     const response = await transport.exchange({
@@ -1960,7 +2032,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // author's ceiling to `null`, and a ceiling exists per author
     // `planNodeScans` found something owed for. The peer reads it before its
     // counts, so that answer cannot stand for the look after them.
-    const owedAfter = await hasOutboundBacklog(still);
+    const owedAfter = await hasOutboundBacklog(from.up);
     if (!owedAfter.readable) {
       console.warn("[sync] outbound backlog unreadable; skipping verification");
       return NOT_VERIFIED;
@@ -1971,14 +2043,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const settled = !outboundOwed && !inboundOwed;
 
     if (syncState && settled) {
-      // A push that the peer refuses whole carries no repair across, and the
-      // attempt would only double each failing request.
-      const unsendable = new Set(refusals.filter(([, r]) => r.wholePush).map(([author]) => author));
-      const repairable = missing.filter(
-        ({ nodeId }) =>
-          !unsendable.has(nodeId) &&
-          (options.repairAuthor === undefined || nodeId === options.repairAuthor),
-      );
+      const repairable =
+        options.repairAuthor === undefined
+          ? missing
+          : missing.filter((bucket) => bucket.nodeId === options.repairAuthor);
       if (repairable.length > 0) {
         // Arm the repair rather than performing it. The floors lower the bound
         // the ordinary outbound scan already takes, so the next `sync()` does
@@ -1994,13 +2062,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         // above, so lowering it makes the peer re-ship into the hole. Nothing
         // else can — our watermark is unchanged by a loss underneath it, so
         // the peer believes we have the row.
-        //
-        // `raiseInboundFloors`, not `applyRepairFloors`: this floor is a
-        // cursor the exchange loop climbs, and taking the *lower* of the two
-        // — right for lowering a coverage watermark — would drop a repair
-        // already halfway through back to the bottom of the range.
         await syncState.setInboundFloors(
-          raiseInboundFloors(await loadInboundFloors(), repairFloorsFor(missingHere)),
+          armRepairFloors(await loadInboundFloors(), repairFloorsFor(missingHere)),
         );
       }
     }
@@ -2181,7 +2244,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       peerLacks.clear();
       unconfirmedShipments = {};
       setAside.clear();
-      refusedThisSync.clear();
       repairOneByOne = false;
 
       // Highest position shipped per author across this whole sync, for the
@@ -2337,24 +2399,34 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // Once, and not at each try: the tries sync in between, and the count of
       // repeated shipments has to see those syncs as a row of syncs.
       retryRefusedAuthors();
-      let result = await judge();
+      check = { beganAt: monotonicNow() };
+      let result: VerifyResult;
       let lastSync: SyncResult | undefined;
-      for (let tries = 1; tries < CHECK_TRIES; tries += 1) {
-        if (!result.supported || result.settled) break;
-        try {
-          lastSync = await engine.sync(options);
-        } catch (err) {
-          // The rows stay owed, and the next try says so. An outage fails that
-          // try as well, which tells the caller.
-          console.warn(`[sync] a sync of the check failed: ${(err as Error).message}`);
-          lastSync = undefined;
-        }
+      try {
         result = await judge();
-        // More syncs at once would not finish a long queue, and each of them
-        // would count one more refusal of the same repair. They do show whether
-        // the peer refuses a row again and again.
-        const refusing = refusedThisSync.size > 0 && setAside.size === 0;
-        if (!lastSync?.complete && !refusing) break;
+        for (let tries = 1; tries < CHECK_TRIES; tries += 1) {
+          if (!result.supported || result.settled) break;
+          // Whether the sync ran to its own end, also with rows left behind.
+          let ended: boolean;
+          try {
+            lastSync = await engine.sync(options);
+            ended = lastSync.complete || lastSync.stalled;
+          } catch (err) {
+            // The rows stay owed, and the next look says so. An outage fails
+            // that look as well, which tells the caller.
+            console.warn(`[sync] a sync of the check failed: ${(err as Error).message}`);
+            lastSync = undefined;
+            ended = err instanceof SyncRefusedError;
+          }
+          result = await judge();
+          // A sync that was cut short leaves a queue, and more syncs at once
+          // would not finish it or bring a stopped row across. Each sync beside
+          // a refused repair would also count one more refusal of it.
+          const onlyStillRowsLeft = ended && (standing(stopped.up) || standing(stopped.down));
+          if (setAside.size > 0 || !(lastSync?.complete || onlyStillRowsLeft)) break;
+        }
+      } finally {
+        check = null;
       }
       if (!result.settled && lastSync?.complete) {
         // The two sides exchanged everything and wrote again meanwhile. The
