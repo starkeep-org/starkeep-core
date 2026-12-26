@@ -1219,11 +1219,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
     const ceilings = computeCeilings(truncations);
     // Only the author's own repair carries a lost newest row. Such a row lies above
-    // the peer's position, so any other round offers it like a new one. A repair
-    // that the peer refused goes without it, because the peer may refuse this row
-    // and take the older ones.
-    const shipsUpTo = (author: string) =>
-      (repairs[author] && !repairs[author].refusals ? lastTaken : priorPeerWatermarks)[author];
+    // the peer's position, so any other round offers it like a new one. The last
+    // try of a repair goes without it, because the peer may refuse this row and
+    // take the older ones.
+    const shipsUpTo = (author: string) => {
+      const repair = repairs[author];
+      const carriesNewest = repair && (repair.refusals ?? 0) < MAX_REPAIR_REFUSALS - 1;
+      return (carriesNewest ? lastTaken : priorPeerWatermarks)[author];
+    };
     for (const author of leftOut) {
       const ceiling = ceilings.get(author);
       const last = shipsUpTo(author);

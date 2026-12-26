@@ -1204,6 +1204,30 @@ describe("a repair beside a row that stands still", () => {
     },
   );
 
+  it.each(channels)(
+    "brings that row back after one refusal of it, while the cloud refuses the next (%s)",
+    async (channel) => {
+      const { w, engine, hooks, rows, later } = await agreed(channel, { stepMs: 1 });
+      const next = await write(channel, w.local);
+      const newest = rows["the device"].at(-1)!;
+      const minute = async () => {
+        later();
+        await engine.sync().catch(() => {});
+      };
+      hooks.refuse = (request) => carries(request, next);
+      for (let i = 0; i < 3; i += 1) await minute();
+      lose(channel, w.cloud, newest);
+      expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
+      hooks.refuse = (request) => carries(request, next) || carries(request, newest);
+      await minute();
+      expect(await repairs(w)).toMatchObject({ L: { refusals: 1 } });
+      hooks.refuse = (request) => carries(request, next);
+      await minute();
+      expect((await lost(w, channel)).inCloud.map(idOf)).toEqual([next]);
+      expect(await repairs(w)).toEqual({});
+    },
+  );
+
   it.each(all)(
     "goes before that row, which follows in the same sync ($obstacle, $channel)",
     async ({ channel, obstacle }) => {
