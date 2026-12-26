@@ -92,6 +92,7 @@ describe("a change that the database refuses for its size", () => {
   it.each([
     "key size too large",
     "maximum row size exceeded",
+    "maximum column size exceeded",
     "datatype limit greater than 1048576 bytes not supported for text",
   ])("is tried once more without its metadata, and in no smaller part: %s", async (message) => {
     const { db, tries } = database(0, message);

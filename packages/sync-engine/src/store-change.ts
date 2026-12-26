@@ -132,7 +132,7 @@ function refusesForm(error: unknown): boolean {
  */
 function refusesLength(error: unknown): boolean {
   const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
-  return code === "54000" && /key size|row size|datatype limit/i.test(String(message));
+  return code === "54000" && /(key|row|column) size|datatype limit/i.test(String(message));
 }
 
 /**
