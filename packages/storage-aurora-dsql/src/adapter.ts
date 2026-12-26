@@ -194,6 +194,30 @@ function namedRows(operations: readonly BatchOperation[]): number {
   return rows + marks.size;
 }
 
+/** The most rows of one statement. Postgres takes 65,535 values, and a record has 24. */
+const MAX_STATEMENT_ROWS = 1_000;
+
+/**
+ * The operations from `from` on that few statements store together: new records,
+ * and metadata of different records. Every other operation comes alone.
+ */
+function operationsTogether(
+  operations: readonly BatchOperation[],
+  from: number,
+): readonly BatchOperation[] {
+  const described = new Set<StarkeepId>();
+  let to = from;
+  for (; to < operations.length && to - from < MAX_STATEMENT_ROWS; to += 1) {
+    const next = operations[to]!;
+    if (next.type === "putMetadata") {
+      // A statement cannot change one row twice.
+      if (described.has(next.row.recordId)) break;
+      described.add(next.row.recordId);
+    } else if (next.type !== "putSnapshot" || next.replaces !== null) break;
+  }
+  return operations.slice(from, Math.max(to, from + 1));
+}
+
 /** What one write transaction landed, per source table, for its watermark raises. */
 interface Written {
   readonly records: WrittenStamp[];
@@ -392,6 +416,19 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
         .compile(),
     );
     return result.rows.length > 0;
+  }
+
+  /** Store records that the store must not hold yet. False when it holds one of them. */
+  private async putNewRaw(records: readonly DataRecord[]): Promise<boolean> {
+    const result = await this.run(
+      this.qb
+        .insertInto(CLOUD_TABLES.records)
+        .values(records.map((record) => ({ ...recordToRow(record) })))
+        .onConflict((oc) => oc.column("id").doNothing())
+        .returning("id")
+        .compile(),
+    );
+    return result.rows.length === records.length;
   }
 
   async get(id: StarkeepId): Promise<DataRecord | null> {
@@ -653,11 +690,13 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
         this.writeTransaction(async (written) => {
           // A repeated transaction decides anew which labels win.
           labels = [];
-          for (const operation of operations) {
-            labels.push(...(await this.writeRaw(operation, written)));
+          for (let from = 0; from < operations.length; ) {
+            const together = operationsTogether(operations, from);
+            labels.push(...(await this.writeTogetherRaw(together, written)));
+            from += together.length;
           }
-          if (raise?.records) written.records.push(writtenStamp(raise.records));
-          if (raise?.labels) written.labels.push(writtenStamp(raise.labels));
+          written.records.push(...(raise?.records ?? []).map(writtenStamp));
+          written.labels.push(...(raise?.labels ?? []).map(writtenStamp));
         }, holdBack),
       );
     } catch (error) {
@@ -665,6 +704,29 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
       throw error;
     }
     return { stored: true, labels };
+  }
+
+  /** Run what {@link operationsTogether} found, in as few statements as it takes. */
+  private async writeTogetherRaw(
+    together: readonly BatchOperation[],
+    written: Written,
+  ): Promise<RecordLabel[]> {
+    if (together.length === 1) return this.writeRaw(together[0]!, written);
+    const records = together.flatMap((o) => (o.type === "putSnapshot" ? [o.record] : []));
+    if (records.length > 0) {
+      if (!(await this.putNewRaw(records))) throw new GuardFailed();
+      written.records.push(...records.map((r) => writtenStamp(r.updatedAt)));
+    }
+    // One statement names the same columns for all its rows.
+    const byColumns = new Map<string, Extract<BatchOperation, { type: "putMetadata" }>[]>();
+    for (const operation of together) {
+      if (operation.type !== "putMetadata") continue;
+      const { recordType, row } = operation;
+      const key = [pgMetadataTableName(recordType), ...Object.keys(row).sort()].join(" ");
+      byColumns.set(key, [...(byColumns.get(key) ?? []), operation]);
+    }
+    for (const same of byColumns.values()) await this.putMetadataRaw(same);
+    return [];
   }
 
   /** Run one operation of a batch, and return the labels that a `putLabels` wrote. */
@@ -683,7 +745,7 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
         written.records.push(writtenStamp(operation.hlc));
         return [];
       case "putMetadata":
-        await this.putMetadataRaw(operation.recordType, operation.row);
+        await this.putMetadataRaw([operation]);
         return [];
       case "tombstoneMetadata":
         await this.setMetadataTombstone(
@@ -755,13 +817,16 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
   }
 
   async putMetadata(recordType: string, row: MetadataRow): Promise<void> {
-    await withOccRetry("putMetadata", () => this.putMetadataRaw(recordType, row));
+    await withOccRetry("putMetadata", () => this.putMetadataRaw([{ recordType, row }]));
   }
 
-  private async putMetadataRaw(recordType: string, row: MetadataRow): Promise<void> {
-    const table = pgMetadataTableName(recordType);
-    const values = metadataValues(recordType, row);
-    const updateColumns = Object.keys(values).filter((c) => c !== "record_id");
+  /** Store metadata rows of one table that name the same columns, each of another record. */
+  private async putMetadataRaw(
+    rows: readonly { readonly recordType: string; readonly row: MetadataRow }[],
+  ): Promise<void> {
+    const table = pgMetadataTableName(rows[0]!.recordType);
+    const values = rows.map(({ recordType, row }) => metadataValues(recordType, row));
+    const updateColumns = Object.keys(values[0]!).filter((c) => c !== "record_id");
     await this.run(
       this.qb
         .insertInto(table)

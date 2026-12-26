@@ -40,20 +40,32 @@ export async function slotOccupant(
   db: DatabaseAdapter,
   record: DataRecord,
 ): Promise<DataRecord | null> {
-  const slot = standInSlot(record);
-  if (slot === null || record.parentId === null || record.standInRole === null) return null;
-  const result = await db.query({
+  return (await slotOccupants(db, [record]))(record);
+}
+
+/** {@link slotOccupant} for any of `records`, from one read. */
+export async function slotOccupants(
+  db: DatabaseAdapter,
+  records: readonly DataRecord[],
+): Promise<(record: DataRecord) => DataRecord | null> {
+  const parents = records.flatMap((r) =>
+    standInSlot(r) !== null && r.parentId ? [r.parentId] : [],
+  );
+  if (parents.length === 0) return () => null;
+  const { records: live } = await db.query({
     filters: [
-      { field: "parentId", operator: "eq", value: record.parentId },
-      { field: "standInRole", operator: "eq", value: record.standInRole },
-      ...(record.standInRole === "smaller"
-        ? [{ field: "fidelity", operator: "eq" as const, value: record.fidelity }]
-        : []),
+      { field: "parentId", operator: "in", value: [...new Set(parents)] },
+      { field: "standInRole", operator: "in", value: ["canonical", "smaller"] },
       { field: "deletedAt", operator: "isNull" },
     ],
-    limit: 2,
   });
-  return result.records.find((r) => r.id !== record.id) ?? null;
+  // The slot index allows one live stand-in for each slot.
+  const slotOf = (r: DataRecord) => `${r.parentId} ${standInSlot(r)}`;
+  const bySlot = new Map(live.map((r) => [slotOf(r), r]));
+  return (record) => {
+    const occupant = standInSlot(record) === null ? undefined : bySlot.get(slotOf(record));
+    return occupant && occupant.id !== record.id ? occupant : null;
+  };
 }
 
 /** `record`, tombstoned by this side under a fresh clock. */
@@ -67,14 +79,16 @@ export function tombstoneOf(record: DataRecord, clock: HLCClock): DataRecord {
  *
  * The incoming row itself, unless it is a live stand-in whose slot this side
  * already holds — then the incoming row as this side's tombstone, and the
- * occupant's id as `lostTo`, so the reply carries the verdict back.
+ * occupant's id as `lostTo`, so the reply carries the verdict back. A caller
+ * with several rows passes the `occupant` that {@link slotOccupants} found.
  */
 export async function admitIncomingStandIn(
   db: DatabaseAdapter,
   incoming: DataRecord,
   clock: HLCClock,
+  occupant?: DataRecord | null,
 ): Promise<{ readonly row: DataRecord; readonly lostTo: StarkeepId | null }> {
-  const occupant = await slotOccupant(db, incoming);
+  if (occupant === undefined) occupant = await slotOccupant(db, incoming);
   if (!occupant) return { row: incoming, lostTo: null };
   return { row: tombstoneOf(incoming, clock), lostTo: occupant.id };
 }

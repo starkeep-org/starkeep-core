@@ -114,6 +114,7 @@ export {
   evaluateArchiving,
   applyArchiveEvaluation,
   archiveTriggersFor,
+  triggersThatCanAct,
   ARCHIVE_TAGS,
   type ArchiveEvaluation,
   type ArchiveAction,

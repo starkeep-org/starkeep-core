@@ -37,7 +37,7 @@ const push = (db: DatabaseAdapter, count: number) => {
   return storeChange(db, {
     operations: [{ type: "putMetadata", recordType: "image/jpeg", row: metadata }],
     labels: labels(count),
-    at: { records: at, labels: at },
+    at: { records: [at], labels: [at] },
   });
 };
 
@@ -51,12 +51,12 @@ describe("a change that the database refuses for its size", () => {
       expect(result.labels).toEqual(labels(MAX_CHANGE_ROWS - 1));
       const holdBack = { holdBack: at };
       expect(tries).toEqual([
-        { rows: 2_500, options: { raise: { records: at, labels: at } } },
+        { rows: 2_500, options: { raise: { records: [at], labels: [at] } } },
         { rows: 1_250, options: holdBack },
         { rows: 625, options: holdBack },
         { rows: 625, options: holdBack },
         { rows: 625, options: holdBack },
-        { rows: 625, options: { raise: { records: at, labels: at } } },
+        { rows: 625, options: { raise: { records: [at], labels: [at] } } },
       ]);
     },
   );
@@ -75,7 +75,7 @@ describe("a change that the database refuses for its size", () => {
       const [first, ...rest] = labels(count);
       const earlier = { ...first!, updatedAt: { ...at, wallTime: 999 } };
       await expect(
-        storeChange(db, { operations: [], labels: [earlier, ...rest], at: { labels: at } }),
+        storeChange(db, { operations: [], labels: [earlier, ...rest], at: { labels: [at] } }),
       ).rejects.toThrow("size limit");
       expect(tries).toHaveLength(1);
     },

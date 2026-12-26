@@ -250,6 +250,30 @@ export interface ArchiveTrigger {
 }
 
 /**
+ * The triggers whose evaluation can change a tag, from one read for all.
+ *
+ * Only a live canonical stand-in lets an original archive, and an event that may
+ * not untag changes nothing else. A page of new photos comes ahead of its
+ * stand-ins, and an evaluation of each costs the cloud four statements.
+ */
+export async function triggersThatCanAct(
+  db: DatabaseAdapter,
+  triggers: readonly ArchiveTrigger[],
+): Promise<ArchiveTrigger[]> {
+  const originals = triggers.flatMap((t) => (t.mayUntag ? [] : [t.originalId]));
+  if (originals.length === 0) return [...triggers];
+  const { records } = await db.query({
+    filters: [
+      { field: "parentId", operator: "in", value: originals },
+      { field: "standInRole", operator: "eq", value: "canonical" },
+      { field: "deletedAt", operator: "isNull" },
+    ],
+  });
+  const withCanonical = new Set(records.map((r) => r.parentId));
+  return triggers.filter((t) => t.mayUntag || withCanonical.has(t.originalId));
+}
+
+/**
  * The originals a batch of written records and labels touches, for
  * re-evaluation.
  *

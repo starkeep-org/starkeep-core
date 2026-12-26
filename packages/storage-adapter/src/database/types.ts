@@ -236,11 +236,14 @@ export type BatchOptions =
   | {
       readonly holdBack?: never;
       /**
-       * The batch finishes the change of this time, which has rows in the named
-       * tables. Their marks rise to the stored rows of this time, whichever batch
-       * stored them.
+       * The batch finishes the changes of these times, which have rows in the
+       * named tables. Their marks rise to the stored rows of these times,
+       * whichever batch stored them.
        */
-      readonly raise?: { readonly records?: HLCTimestamp; readonly labels?: HLCTimestamp };
+      readonly raise?: {
+        readonly records?: readonly HLCTimestamp[];
+        readonly labels?: readonly HLCTimestamp[];
+      };
     };
 
 /** What {@link DatabaseAdapter.batch} stored. */

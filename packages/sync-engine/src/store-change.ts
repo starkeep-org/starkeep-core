@@ -1,5 +1,5 @@
 /**
- * How a responder stores the rows of one change: all of them, or none.
+ * How a responder stores the rows of a change: all of them, or none.
  *
  * The rows of a change share one time, and a peer's watermark can only say
  * "everything up to this time". A peer that read half of a change would never
@@ -29,8 +29,13 @@ export interface ChangeRows {
   /**
    * The time of the change, for each table in which it has a row. A row counts
    * here also when it needs no write, because an earlier try may have stored it.
+   * Several changes that share a transaction name the time of each record. Their
+   * labels name their own times, so the last one is enough.
    */
-  readonly at: { readonly records?: HLCTimestamp; readonly labels?: HLCTimestamp };
+  readonly at: {
+    readonly records?: readonly HLCTimestamp[];
+    readonly labels?: readonly HLCTimestamp[];
+  };
 }
 
 export interface StoredChange {
@@ -52,13 +57,15 @@ export interface StoredChange {
  * missing.
  *
  * Only rows of one time can be stored in parts, because `holdBack` holds back
- * the mark of one time. With labels of several times, one transaction takes them
+ * the mark of one time. With rows of several times, one transaction takes them
  * all, or the database's refusal goes to the caller.
  *
  * A value that the database refuses would fail the change at every push and
  * hold back every later change of its writer. The change is then stored without
  * the refused labels and, when that is not enough, without its metadata. A
- * record that the database refuses still fails the change.
+ * record that the database refuses still fails the change. Rows of several times
+ * keep their metadata and fail together, because one refused value would cost
+ * all of them their metadata.
  */
 export async function storeChange(db: DatabaseAdapter, change: ChangeRows): Promise<StoredChange> {
   // Kept across the tries: the next one finds the labels of a stored part there
@@ -71,22 +78,33 @@ export async function storeChange(db: DatabaseAdapter, change: ChangeRows): Prom
     } catch (error) {
       const less = withoutRefused(rest, error);
       if (less === null) throw error;
+      if (less.operations !== rest.operations && !timeOf(rest)) throw error;
       refusal ??= error;
       rest = less;
     }
   }
 }
 
+/** The time that all rows of `change` share, or null when they have several. */
+function timeOf({ at, labels }: ChangeRows): HLCTimestamp | null {
+  const [time, ...others] = [
+    ...(at.records ?? []),
+    ...(at.labels ?? []),
+    ...labels.map((l) => l.updatedAt),
+  ];
+  return time && others.every((other) => compareHLC(other, time) === 0) ? time : null;
+}
+
 /** Whether every part was stored. The labels that won go into `won`. */
 async function storeParts(
   db: DatabaseAdapter,
-  { operations, labels, at }: ChangeRows,
+  change: ChangeRows,
   won: RecordLabel[],
 ): Promise<boolean> {
+  const { operations, labels, at } = change;
   const rows = operations.length + labels.length;
-  const time = at.records ?? at.labels;
-  const divisible = time && labels.every((l) => compareHLC(l.updatedAt, time) === 0);
-  let size = divisible ? MAX_CHANGE_ROWS : rows;
+  const time = timeOf(change);
+  let size = time ? MAX_CHANGE_ROWS : rows;
   for (let from = 0; ; ) {
     const to = Math.min(from + size, rows);
     const inLabels = (row: number) => Math.max(row - operations.length, 0);
@@ -96,13 +114,13 @@ async function storeParts(
     ];
     const last = to === rows;
     try {
-      const options = last ? { raise: at } : { holdBack: time };
+      const options = last || !time ? { raise: at } : { holdBack: time };
       const result = await db.batch(part, options);
       won.push(...result.labels);
       if (!result.stored || last) return result.stored;
       from = to;
     } catch (error) {
-      if (!divisible || !exceedsTransaction(error) || to - from <= 1) throw error;
+      if (!time || !exceedsTransaction(error) || to - from <= 1) throw error;
       // The later parts keep the smaller size, because their rows are alike and
       // each refused transaction costs its time.
       size = Math.ceil((to - from) / 2);
@@ -158,6 +176,15 @@ function withoutRefused(change: ChangeRows, error: unknown): ChangeRows | null {
 /** Whether another writer took the unique place of a row, such as a stand-in's slot. */
 export function losesUniquePlace(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === "23505";
+}
+
+/**
+ * Whether the database refused a row, by its value, its place, a grant or a
+ * limit, and still takes other rows. A lost connection or a timeout is no such
+ * refusal: it can meet every transaction, and each repeat costs its time.
+ */
+export function refusesRow(error: unknown): boolean {
+  return /^(22|23|42|54)...$/.test(String((error as { code?: unknown } | null)?.code));
 }
 
 /**

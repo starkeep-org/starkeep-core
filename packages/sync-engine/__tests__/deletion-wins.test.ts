@@ -648,6 +648,14 @@ describe("the cost of an exchange", () => {
         };
       }
       beforeBatch(side.db, ({ records }) => void (count.putSnapshot += records.length));
+      // The cloud reads the records of a page together.
+      const query = side.db.query.bind(side.db);
+      side.db.query = async (request) => {
+        for (const { field, value } of request.filters ?? []) {
+          if (field === "id" && Array.isArray(value)) count.get += value.length;
+        }
+        return query(request);
+      };
       return count;
     });
     // First as records the receiver lacks, then as changes to records it holds.
