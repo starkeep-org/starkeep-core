@@ -1917,13 +1917,38 @@ Scenario: [SYNC-661] A local operator reads no loss for changes that are still o
 @local @cloud
 Scenario: [SYNC-708] A local operator reads a loss although the cloud refuses another row at each sync
   # Intent: confirmed
-  # Test: packages/sync-engine/__tests__/settled-check.test.ts › "rows that a sync could not bring across"
+  # Test: packages/sync-engine/__tests__/settled-check.test.ts › "rows that stand still"
   # Coverage: partial. The tests assert the result that Admin shows, and a test of Admin's section asserts the words.
-  # Note: The refused row counts as missing in the cloud after three syncs in a row.
-  Given the cloud refuses one row of the example app from a local operator's computer at each sync
+  # Note: The refused row counts as missing in the cloud after three tries at least a minute apart. Until then, the line says "1 still to upload".
+  Given the cloud has refused one row of the example app from a local operator's computer at each sync for an hour
   And the computer lost a row of the example app that the cloud holds
   When the local operator clicks "Check now" in "Check sync integrity"
   Then the example app's line ends with "1 missing here, 1 missing in the cloud" in red
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-709] A local operator reads a loss in the cloud although the computer cannot store another row
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/settled-check.test.ts › "rows that stand still"
+  # Coverage: partial. The tests assert the result that Admin shows, and a test of Admin's section asserts the words.
+  # Note: The row counts as missing here after three tries at least a minute apart. Until then, the line says "1 still to download".
+  Given a local operator's computer has failed to store one row of the example app from the cloud at each sync for an hour
+  And the cloud lost a row of the example app that the computer holds
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then the example app's line ends with "1 missing here, 1 missing in the cloud" in red
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-710] A local operator reads no loss for new photos after the cloud failed for a few seconds
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/settled-check.test.ts › "are not made by a cloud that fails for a few seconds (%s)"
+  # Coverage: partial. The tests assert the result that Admin shows, and a test of Admin's section asserts the words.
+  Given a local operator's computer holds 5 new photos
+  And the cloud answered each upload of the last few seconds with an error
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then Drive's line says "5 still to upload"
 ```
 
 ```gherkin

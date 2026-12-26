@@ -984,11 +984,13 @@ export interface SyncEngine {
    *
    * A check judges only when no change is on its way, and a sync clears the way.
    * So this makes up to five tries with a sync between two of them, and stops
-   * after a sync that does not finish, unless the peer refused a row. A row that
-   * the peer refuses in three syncs in a row is not on its way: the check judges,
-   * and counts the row in {@link VerifyResult.missingAtPeer}. When every sync finished and no try
+   * after a sync that was cut short. When every sync finished and no try
    * settled, somebody keeps writing: {@link VerifyResult.settled} is false and
    * both pending numbers are zero.
+   *
+   * A row that three separate tries did not bring across stands still. After a
+   * sync of its own, this judges beside such rows, and counts them as missing.
+   * {@link verify} never does, because it cannot know whether the cause is over.
    *
    * The options go to the syncs. Like {@link sync}, this needs the engine for
    * itself.
@@ -1388,6 +1390,11 @@ export interface SyncEngineOptions {
    * computer leaves this out and sends every row that the peer lacks.
    */
   readonly repairAuthor?: string;
+  /**
+   * Milliseconds on a clock that never goes back, injectable so tests can drive
+   * time. Default `performance.now()`. The check separates its tries by it.
+   */
+  readonly monotonicNow?: () => number;
   /** The uploader's timers, injectable so tests can drive time. */
   readonly uploaderTimers?: import("./uploader.js").UploaderTimers;
 }
