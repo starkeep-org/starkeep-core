@@ -1741,6 +1741,8 @@ describe("a page of photos with their metadata", () => {
     const seen = (w.laptop.cloud.seen = watch());
     await w.laptop.engine.exchange();
     expect(seen.rows).toHaveLength(1);
+    // Each photo has two statements of its own, and the metadata shares one.
+    expect(seen.statements.filter((text) => /^insert.*_metadata"/.test(text))).toHaveLength(1);
     await settle(w);
     await allShow(
       w,

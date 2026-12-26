@@ -645,12 +645,14 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
           }
           for (const s of settled) if (s.wrote) written.set(s.held.id, s.held);
           const writes = settled.flatMap((s) => s.operations);
-          const isPhoto = (o: BatchOperation) => o.type === "putSnapshot";
+          // The store writes neighbouring new photos together, and neighbouring
+          // metadata.
+          const place = ({ type }: BatchOperation) =>
+            type === "putSnapshot" ? 0 : type === "putMetadata" ? 2 : 1;
           let overtaken: unknown;
           try {
             const result = await storeChange(databaseAdapter, {
-              // The store writes neighbouring metadata together, so it comes last.
-              operations: [...writes.filter(isPhoto), ...writes.filter((o) => !isPhoto(o))],
+              operations: writes.sort((a, b) => place(a) - place(b)),
               labels,
               at: {
                 records: run.filter((c) => c.records.length > 0).map((c) => c.at),
