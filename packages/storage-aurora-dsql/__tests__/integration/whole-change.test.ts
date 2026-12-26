@@ -1009,6 +1009,26 @@ describe("a page of changes that hold labels only", () => {
     }
   });
 
+  it("lacks only a label that is too long for its index, and names the same error", async () => {
+    const tooLong = "x".repeat(2_000);
+    for (const at of [0, 500, PAGE - 1]) {
+      await dropAllUserSchemas(pg);
+      await createCloudSchema(pg);
+      const labels = pageOf(PAGE, undefined, (i) => (i === at ? tooLong : `v${i}`));
+      const alone = await push({ labels: [labels[at]!] });
+      expect(alone.error?.message).toBe("key size too large");
+      expect((await held()).size).toBe(0);
+
+      const { begun, error, applied } = await push({ labels });
+      expect(begun).toBe(2);
+      expect(error).toEqual(alone.error);
+      const stored = labels.filter((_, i) => i !== at);
+      expect(await held()).toEqual(heldAfter(stored));
+      expect(applied).toHaveLength(PAGE - 1);
+      expect(await marks()).toEqual({ laptop: timeOf(stored.at(-1)!) });
+    }
+  });
+
   it("keeps the changes of two writers in one push apart", async () => {
     const laptop = clockOf("laptop");
     const phone = clockOf("phone");
@@ -1180,7 +1200,11 @@ describe("a page of changes that hold labels only", () => {
       ["08006", "connection lost"],
       ["57014", "statement timeout"],
       ["42501", "permission denied"],
+      // Limits of one value or one row, on labels of ordinary length.
       ["54000", "key size too large"],
+      ["54000", "maximum row size exceeded"],
+      ["54000", "maximum column size exceeded"],
+      ["54000", "datatype limit greater than 1048576 bytes not supported for text"],
       ["", "unknown"],
     ])(
       "fails at once with %j, %s, which a smaller transaction does not cure",
