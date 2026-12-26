@@ -198,9 +198,9 @@ interface Change {
  * of the two. Half of a change's rows for the labels, because each can raise the
  * mark of a record type of its own.
  *
- * 250 records keep well below the 10 MB of a transaction. How many bytes Aurora
- * DSQL counts for a record is not measured. By the measured rule for labels, a
- * record of 900 characters counts 13 KB, so 1,000 of them would not fit.
+ * 250 records keep well below the 10 MB of a transaction. A record of 900
+ * characters counts about 13 KB by an estimate, because its indexes count as
+ * well, so 1,000 of them would not fit.
  */
 const MAX_RUN = { records: 250, labels: MAX_CHANGE_ROWS / 2 };
 
