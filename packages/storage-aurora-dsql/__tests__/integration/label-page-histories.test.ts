@@ -34,7 +34,7 @@ const pg = new PGlite();
 afterAll(() => pg.close());
 
 const SERIES = 40;
-/** The most labels of one change. The smallest size limit still takes it. */
+/** The most labels of one change. A smaller size limit cuts it into parts. */
 const MOST_LABELS = 7;
 
 /** The records and labels that a writer changed at one time. */
@@ -150,7 +150,7 @@ async function series(seed: number): Promise<string[]> {
     // The first rounds meet a fault each, and the later ones store the rest.
     const fault = round < 6 ? (["stop", "conflict", "size"] as const)[pick(3)] : "none";
     let countdown = 1 + pick(3);
-    const sizeLimit = MOST_LABELS + pick(100);
+    const sizeLimit = 1 + pick(pick(2) === 0 ? MOST_LABELS : 100);
     let labelsIn = 0;
     const db = new AuroraDsqlDatabaseAdapter(
       { hostname: "pglite", region: "local" },

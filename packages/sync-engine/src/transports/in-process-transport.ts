@@ -641,7 +641,8 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       // Consecutive changes of one author that hold labels only, in one
       // transaction, because each transaction costs the cloud about 20 ms. The
       // marks rise to the time of the last one. `applyChange` leaves out every
-      // refused label at once.
+      // refused label at once. A run that is too large is divided here, between
+      // two changes, and `storeChange` divides a single change that is too large.
       const applyLabelRun = async (run: readonly LabelChange[]): Promise<void> => {
         try {
           await applyChange(
