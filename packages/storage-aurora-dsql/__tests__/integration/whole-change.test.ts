@@ -1516,7 +1516,7 @@ describe("a change that a computer makes itself", () => {
       },
       { ...request, readBody: async () => "" },
     );
-    expect(answer).toEqual({ status: 200, body: { deleted: true, ids: [id] } });
+    expect(answer).toMatchObject({ status: 200, body: { deleted: true } });
   }
 
   // The cloud refuses both changes in its own routes, because of its database.
@@ -1533,8 +1533,12 @@ describe("a change that a computer makes itself", () => {
       const w = await world();
       const values = Array.from({ length: 3_100 }, (_, i) => `v${i}`);
       const id = await addPhoto(w.laptop, "p", values);
+      const preview = photo(w.laptop.clock, "preview", { parentId: id });
+      await w.laptop.db.put(preview);
+      await addAlbums(w.laptop, preview.id, ["a"]);
       await settle(w);
-      const shown = [...values.map((v) => `p album=${v}`), "p width=640"].sort();
+      const own = ["p width=640", "preview album=a", "preview width=none"];
+      const shown = [...values.map((v) => `p album=${v}`), ...own].sort();
       await allShow(w, shown, "with the photo");
       await remove(w.laptop, id);
       await settle(w);

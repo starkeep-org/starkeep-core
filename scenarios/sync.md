@@ -254,7 +254,7 @@ Scenario: [SYNC-717] A member who deletes a photo with more than 3,000 labels in
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > [SYNC-717] stays with all its labels when the member deletes it in the cloud"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > keeps its preview when the cloud refuses the deletion"
-  Given two apps set 3,100 labels on a member's photo
+  Given two apps set 3,100 labels on a member's photo, which has a preview
   When the member deletes the photo in an app that runs in the cloud
   Then the app's error message says that the photo has too many labels for the cloud to delete it
   And every device of the member still shows the photo with its preview and all 3,100 labels after its next sync
@@ -280,9 +280,9 @@ Scenario: [SYNC-719] A member deletes and restores a photo with more than 3,000 
   # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change that a computer makes itself > [SYNC-719] deletes and restores a photo with 3,100 labels everywhere: the server's routes and a browser's offline copy"
   # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change that a computer makes itself > [SYNC-719] deletes and restores a photo with 3,100 labels everywhere: the SDK"
   # Test: apps/local-data-server/__tests__/integration/trash.test.ts › "restore > brings back all 3,200 labels of two apps, more than the cloud deletes in one step"
-  Given a member's photo has 3,100 labels on every device
+  Given a member's photo has a preview and 3,100 labels on every device
   When the member deletes the photo on a computer, and restores the photo there after the next sync
-  Then every device of the member shows the photo with all 3,100 labels after its next sync
+  Then every device of the member shows the photo with its preview and all 3,100 labels after its next sync
 ```
 
 ### How soon changes arrive
