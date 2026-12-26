@@ -934,7 +934,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       readonly moved: boolean;
       readonly position: Watermarks;
       readonly newest: Watermarks;
-      readonly offered: ReadonlyMap<string, unknown>;
+      readonly offered: ReadonlySet<string>;
       readonly leftOut?: ReadonlySet<string>;
     },
   ): void {
@@ -1343,7 +1343,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             moved: false,
             position: (await positions()).up,
             newest: bound,
-            offered: outboundByNode,
+            offered: new Set(outboundByNode.keys()),
           });
         }
         throw err;
@@ -1879,15 +1879,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           position: up,
           newest: bound,
           leftOut,
-          // A repair that was set aside had its try, and waits in no queue.
-          offered: new Map<string, unknown>([...outboundByNode, ...setAside]),
+          // A repair that was set aside and rows that a sync repeats in vain had
+          // their try, and wait in no queue.
+          offered: new Set([...outboundByNode.keys(), ...setAside.keys(), ...suppressedThisRound]),
         });
       }
       noteRound(stopped.down, {
         moved: downMoved,
         position: down,
         newest: nextPeerWatermarks,
-        offered: inboundByNode,
+        offered: new Set(inboundByNode.keys()),
       });
     }
 

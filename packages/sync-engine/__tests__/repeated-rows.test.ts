@@ -367,8 +367,12 @@ describe("beside rows that the cloud's position never reaches, a sync goes on wi
     w.pushes.length = 0;
 
     const refused = await w.engine.sync({ maxRounds: ROUND_LIMIT });
-    expect(refused).toMatchObject({ applied: 4 * PAGE, complete: false, stalled: true });
-    expect(w.pushes).toHaveLength(2);
+    expect(refused).toMatchObject({
+      applied: 4 * PAGE,
+      complete: false,
+      repairError: "the peer stopped at a row of the repair",
+    });
+    expect(w.pushes).toHaveLength(1);
 
     failing = false;
     const taken = await w.engine.sync({ maxRounds: ROUND_LIMIT });
