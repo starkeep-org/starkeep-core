@@ -32,7 +32,7 @@ function exchange(appId: string, body: unknown): Promise<{ statusCode: number; b
 
 const RECORDS_SELECT = /select \* from "common_data"\."records"/;
 const RECORDS_INSERT = /insert into "common_data"\."records"/;
-const RECORDS_BY_ID = /from "common_data"\."records" where "id" =/;
+const RECORDS_BY_ID = /from "common_data"\."records" where "id" in/;
 const RECORDS_NODE_WATERMARKS =
   /select "node_id", max\("updated_at"\).*from "common_data"\."node_watermarks_records" /;
 const VALID_HASH = "b".repeat(64);
@@ -62,8 +62,10 @@ function record(id: string, nodeId: string, wallTime: number) {
 function applyingStore(): FakeDsql {
   const db = fakeDsqlWithGrants()
     .on(RECORDS_BY_ID, [])
-    // The guarded upsert returns the id of a row it wrote.
-    .on(RECORDS_INSERT, (q) => [{ id: q.values[0] }])
+    // The insert returns the id of each row it wrote.
+    .on(RECORDS_INSERT, (q) =>
+      q.values.filter((v) => /^r\d$/.test(String(v))).map((id) => ({ id })),
+    )
     .on(RECORDS_SELECT, [])
     .on(RECORDS_NODE_WATERMARKS, []);
   setDbFactory(db);
@@ -119,9 +121,9 @@ describe("the exchange's rows notice", () => {
         sqlBefore: expect.any(Array),
       },
     ]);
-    // Both inserts ran, and so did the exchange's reads after them, before
-    // the publish started: the notice follows the answer.
-    expect(sent[0]!.sqlBefore.filter((sql) => RECORDS_INSERT.test(sql))).toHaveLength(2);
+    // The insert of both records ran, and so did the exchange's reads after it,
+    // before the publish started: the notice follows the answer.
+    expect(sent[0]!.sqlBefore.filter((sql) => RECORDS_INSERT.test(sql))).toHaveLength(1);
     expect(sent[0]!.sqlBefore).toEqual(db.log.map((q) => q.text));
   });
 

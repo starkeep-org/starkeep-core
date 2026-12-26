@@ -14,6 +14,7 @@ import {
   applyArchiveEvaluation,
   archiveTriggersFor,
   evaluateArchiving,
+  triggersThatCanAct,
 } from "../src/stand-ins/archiving.js";
 import { countBacklog, pageBacklog } from "../src/stand-ins/backlog.js";
 
@@ -384,6 +385,75 @@ describe("archiveTriggersFor", () => {
         [{ recordId: original.id, key: "faces", deletedAt: null }],
       ),
     ).toEqual([]);
+  });
+});
+
+describe("triggersThatCanAct", () => {
+  const originalsOf = async (
+    records: DataRecord[],
+    labels: Parameters<typeof archiveTriggersFor>[1] = [],
+  ) => (await triggersThatCanAct(db, archiveTriggersFor(records, labels))).map((t) => t.originalId);
+
+  it("keeps an original whose canonical stand-in arrives in the same page, and drops the others", async () => {
+    const [bare, original] = [await put({ fidelity: 6000 }), await put({ fidelity: 6000 })];
+    const canonical = await canonicalFor(original);
+    expect(await originalsOf([bare, original, canonical])).toEqual([original.id]);
+  });
+
+  it("keeps an original whose canonical stand-in arrives in a later page", async () => {
+    const original = await put({ fidelity: 6000 });
+    expect(await originalsOf([original])).toEqual([]);
+    const canonical = await canonicalFor(original);
+    expect(await originalsOf([canonical])).toEqual([original.id]);
+  });
+
+  it("keeps an original that arrives after its canonical stand-in", async () => {
+    const original = await put({ fidelity: 6000 });
+    await canonicalFor(original);
+    expect(await originalsOf([original])).toEqual([original.id]);
+  });
+
+  it("keeps every event that may clear a tag, without a stand-in", async () => {
+    const held = await put({ fidelity: 6000 });
+    const deleted = { ...(await put({ fidelity: 6000 })), deletedAt: clock.now() };
+    const labels = [{ recordId: held.id, key: "do-not-archive", deletedAt: null }];
+    expect(await originalsOf([deleted], labels)).toEqual([deleted.id, held.id]);
+  });
+
+  it("does not count a deleted or a smaller stand-in", async () => {
+    const original = await put({ fidelity: 6000 });
+    const gone = await canonicalFor(original);
+    await db.put({ ...gone, deletedAt: clock.now() });
+    await put({ type: "image/avif", parentId: original.id, standInRole: "smaller", fidelity: 640 });
+    expect(await originalsOf([original])).toEqual([]);
+  });
+
+  // Dropping an original must never change a tag that the evaluation would set.
+  it("drops only originals whose evaluation changes nothing", async () => {
+    const records: DataRecord[] = [];
+    for (const over of [
+      { fidelity: 6000 },
+      { fidelity: 6000, bytes: false },
+      { fidelity: 1000 },
+      { fidelity: 6000, canonicalThreshold: null },
+      { type: "video/mp4", fidelity: 6000 },
+      {},
+    ]) {
+      for (const canonical of [false, true]) {
+        const original = await put(over);
+        records.push(original);
+        if (canonical) await canonicalFor(original);
+      }
+    }
+    const kept = new Set(await originalsOf(records));
+    for (const { id } of records.filter((r) => !kept.has(r.id))) {
+      const action = await applyArchiveEvaluation(storage, await evaluate(id), {
+        mayUntag: false,
+        isArchived: async () => false,
+      });
+      expect(action).toBe("unchanged");
+    }
+    expect(kept.size).toBe(records.length / 2);
   });
 });
 
