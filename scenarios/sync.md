@@ -1929,7 +1929,7 @@ Scenario: [SYNC-708] A local operator reads a loss although the cloud refuses an
 ```gherkin
 @local @cloud
 Scenario: [SYNC-709] A local operator reads a loss in the cloud although the computer cannot store another row
-  # Intent: confirmed
+  # Intent: unclear
   # Test: packages/sync-engine/__tests__/settled-check.test.ts › "rows that stand still"
   # Coverage: partial. The tests assert the result that Admin shows, and a test of Admin's section asserts the words.
   # Note: The row counts as missing here after three tries at least a minute apart. Until then, the line says "1 still to download".
@@ -1941,12 +1941,12 @@ Scenario: [SYNC-709] A local operator reads a loss in the cloud although the com
 
 ```gherkin
 @local @cloud
-Scenario: [SYNC-710] A local operator reads no loss for new photos after the cloud failed for a few seconds
+Scenario: [SYNC-710] A local operator reads no loss for new photos while the cloud fails for a few seconds
   # Intent: confirmed
-  # Test: packages/sync-engine/__tests__/settled-check.test.ts › "are not made by a cloud that fails for a few seconds (%s)"
+  # Test: packages/sync-engine/__tests__/settled-check.test.ts › "rows that stand still"
   # Coverage: partial. The tests assert the result that Admin shows, and a test of Admin's section asserts the words.
   Given a local operator's computer holds 5 new photos
-  And the cloud answered each upload of the last few seconds with an error
+  And the cloud has answered each upload of the last few seconds with an error, and still does
   When the local operator clicks "Check now" in "Check sync integrity"
   Then Drive's line says "5 still to upload"
 ```
