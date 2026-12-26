@@ -909,6 +909,67 @@ describe("a repair beside a row that stands still", () => {
     expect((await lost(w, "app")).inCloud).toHaveLength(1);
   });
 
+  it.each([
+    { channel: "drive", obstacle: "not stored here" },
+    { channel: "app", obstacle: "not stored here" },
+    { channel: "app", obstacle: "refused alone" },
+  ] as const)(
+    "outlasts a few seconds in which the lost row does not cross ($obstacle, $channel)",
+    async ({ channel, obstacle }) => {
+      const { w, engine, ids, writer, reader, sync, stop, minutes, later, missing } = await oneSpan(
+        channel,
+        obstacle,
+      );
+      stop(await write(channel, writer));
+      await minutes(3);
+      lose(channel, reader, ids[100]!);
+      expect(await engine.checkNow()).toMatchObject(missing(2));
+      const clear = stop(ids[100]!);
+      for (let i = 0; i < 4; i += 1) {
+        later(2_000);
+        await sync();
+      }
+      clear();
+      await sync();
+      const left = await lost(w, channel);
+      expect(left.inCloud.length + left.here.length).toBe(1);
+      expect(await repairs(w)).toEqual({});
+    },
+  );
+
+  it("ends on Drive's channel when the cloud refuses the lost row and the new one", async () => {
+    const { w, engine, ids, hooks, minutes, rowsPerSync, missing } = await oneSpan(
+      "drive",
+      "refused with the whole push",
+    );
+    const stuck = await write("drive", w.local);
+    hooks.refuse = (request) => carries(request, stuck) || carries(request, ids[100]!);
+    await minutes(3);
+    lose("drive", w.cloud, ids[100]!);
+    expect(await engine.checkNow()).toMatchObject(missing(2));
+    await minutes(3);
+    expect(await repairs(w)).toEqual({});
+    expect(await rowsPerSync()).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it("holds back no other writer's stopped row when the cloud stops at the repair", async () => {
+    const { w, engine, rows, later } = await agreed("app", { stepMs: 1 });
+    const clear = cannotStore("app", w.cloud, await write("app", w.local));
+    for (let i = 0; i < 3; i += 1) {
+      later();
+      await engine.sync();
+    }
+    const old = rows["the cloud"][1]!;
+    lose("app", w.cloud, old);
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
+    clear();
+    cannotStore("app", w.cloud, old);
+    await engine.sync();
+    const left = (await lost(w, "app")).inCloud;
+    expect(left).toHaveLength(1);
+    expect(left[0]!.startsWith(old)).toBe(true);
+  });
+
   it.each(
     channels.flatMap((channel) =>
       [["the device"], ["the cloud"], ["the device", "the cloud"]].map((writers) => ({
