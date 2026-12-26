@@ -222,6 +222,11 @@ describe("batch, at the limit of 3,000 rows for one transaction", () => {
     const batch = db.batch([{ type: "putLabels", labels: labels(record, 3_000) }]);
     await expect(batch).rejects.toThrow(StorageError);
     await expect(batch).rejects.toThrow("batch changes 3001 rows with its marks");
+    // As the database's own refusal, which `exceedsTransaction` knows by both.
+    await expect(batch).rejects.toMatchObject({
+      code: "54000",
+      message: expect.stringContaining("transaction row limit exceeded"),
+    });
     expect(statements).toEqual([]);
   });
 

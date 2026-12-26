@@ -45,16 +45,17 @@ const MAX_ROWS = 3_000;
 
 /**
  * What the rows that the open transaction wrote, new or changed, count towards
- * Aurora DSQL's limit of 10 MB. The two numbers come within 2 percent of its
- * answers of 2026-12-26: of labels with the longest key and value it took 1,925
- * new ones and not 1,960, and it deleted 1,420 and not 1,463. Of short ones it
- * deleted 2,600 and not 2,750.
+ * Aurora DSQL's limit of 10 MB. The database does not say how it counts. The two
+ * numbers are an estimate for labels, whose texts are in two indexes as well:
+ * with names as long as in the cloud, about 1,950 new labels with the longest key
+ * and value fill a transaction. For metadata, which no index holds, the estimate
+ * is too high.
  */
 const MAX_BYTES = 10_000_000;
 const WRITTEN_BYTES = ["records", "record_labels", "record_image_metadata"]
   .map(
     (table) =>
-      `select sum(greatest(0, 17 * length(t::text) - 2700)) as bytes from common_data.${table} t
+      `select sum(greatest(0, 17 * length(t::text) - 2540)) as bytes from common_data.${table} t
        where xmin::text = pg_current_xact_id()::text`,
   )
   .join(" union all ");
@@ -80,6 +81,9 @@ const clockOf = (nodeId: string) =>
   createHLCClock({ nodeId, wallClockFunction: () => (now += 10) });
 
 class Stopped extends Error {}
+
+/** As long as a real one, because it counts in every row. */
+const MEMBER = "5b0c41f2-98a7-4f0e-a3f1-6f4f0d2c7b19";
 
 /** What the cloud did for one request. */
 interface Watch {
@@ -140,7 +144,7 @@ async function cloudStore(seen: Watch) {
           async end() {},
         }),
     },
-    "member",
+    MEMBER,
   );
   await db.init();
   return db;
@@ -907,12 +911,18 @@ describe("a change with a value that the database always refuses", () => {
     },
   );
 
-  // The routes and the SDK take a label value of 128 bytes at most.
-  it("stores the other labels of the step without one that is too long for an index", async () => {
+  // The routes and the SDK take a key of 64 characters and a value of 128 bytes at most.
+  it("stores the other labels of the step without two that are too long for an index", async () => {
     const w = await world();
     const id = await addPhoto(w.laptop, "p");
     await settle(w);
-    await addAlbums(w.laptop, id, ["a", "b".repeat(2_000), "c"]);
+    const hlc = w.laptop.clock.now();
+    const long = [
+      label(id, "album", "b".repeat(2_000), hlc),
+      label(id, "k".repeat(2_000), "", hlc),
+    ];
+    const others = ["a", "c"].map((value) => label(id, "album", value, hlc));
+    await w.laptop.db.upsertLabels([...long, ...others]);
     await addAlbums(w.laptop, id, ["later"]);
     await expect(w.laptop.engine.sync()).rejects.toThrow("key size too large");
     await w.phone.engine.sync();
