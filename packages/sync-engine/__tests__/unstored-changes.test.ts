@@ -7,10 +7,12 @@ import {
   compareHLC,
   createDataRecord,
   generateId,
+  serializeHLC,
   type HLCTimestamp,
   type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
+import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
 import { APP_ID, world, type Side, type World } from "./sync-test-harness/repair-world.js";
 
 const PHONE = "phone";
@@ -20,15 +22,25 @@ const DISK_ERROR = "NOT NULL constraint failed: record_labels.value";
 function device(w: World, page = 100) {
   let now = 0;
   const engine = w.start(page, { monotonicNow: () => now });
+  const later = (ms = 60_000) => {
+    now += ms;
+  };
   const sync = () => {
-    now += 60_000;
+    later();
     return engine.sync();
   };
-  return { engine, sync };
+  const syncs = async (count: number) => {
+    for (let i = 0; i < count; i += 1) await sync();
+  };
+  return { engine, sync, syncs, later };
 }
 
 /** A photo on one side, written by `author` when the side only relays it. */
-async function photo(side: Side, author = side.nodeId, at?: HLCTimestamp): Promise<StarkeepId> {
+async function photo(
+  side: Side,
+  author = side.nodeId,
+  { at, name }: { at?: HLCTimestamp; name?: string } = {},
+): Promise<StarkeepId> {
   const record = createDataRecord(
     {
       type: "image/jpeg",
@@ -37,6 +49,7 @@ async function photo(side: Side, author = side.nodeId, at?: HLCTimestamp): Promi
       objectStorageKey: "",
       mimeType: "image/jpeg",
       sizeBytes: 0,
+      ...(name ? { originalFilename: name } : {}),
     },
     side.clock,
   );
@@ -70,6 +83,36 @@ function refuseLabels(side: Side): () => void {
   };
   return () => void (side.db.putLabel = put);
 }
+
+/** Makes the device's app refuse each row that `refuses` picks, until the returned function runs. */
+function refuseRows(
+  side: Side,
+  refuses: (id: unknown) => boolean,
+  message = "no such column: mood",
+) {
+  const apply = side.applier.apply;
+  side.applier.apply = async (entry, ...rest) => {
+    if (refuses(entry.row?.["id"])) throw new Error(message);
+    return apply.call(side.applier, entry, ...rest);
+  };
+  return () => void (side.applier.apply = apply);
+}
+
+/** A row of the app, written by `author`. */
+async function row(side: Side, table: string, id: string, author = PHONE): Promise<HLCTimestamp> {
+  const timestamp = { ...side.clock.now(), nodeId: author };
+  await side.applier.apply({
+    appId: APP_ID,
+    table,
+    op: "insert",
+    where: { id },
+    row: { id, updated_at: serializeHLC(timestamp), deleted_at: null },
+    timestamp,
+  });
+  return timestamp;
+}
+
+const STORIES = { name: "stories", pkColumns: ["id"] };
 
 const holds = async (side: Side, id: StarkeepId) => (await side.db.get(id)) !== null;
 
@@ -116,7 +159,7 @@ describe("a label that this node cannot store", () => {
     const w = await world("drive");
     const { sync } = device(w);
     const refused = await label(w.cloud, await photo(w.cloud, PHONE), PHONE);
-    await photo(w.cloud, PHONE, refused.updatedAt);
+    await photo(w.cloud, PHONE, { at: refused.updatedAt });
     refuseLabels(w.local);
 
     await sync();
@@ -149,5 +192,218 @@ describe("a label that this node cannot store", () => {
     await engine.checkNow();
     await sync();
     expect(labels.size).toBe(1);
+  });
+});
+
+describe("the changes that this node could not store", () => {
+  it("[SYNC-735] names the first story when the installed app has no stories", async () => {
+    const w = await world("app");
+    const { engine, syncs } = device(w);
+    w.cloud.declareTable(STORIES);
+    const at = await row(w.cloud, "stories", "story-1");
+    await row(w.cloud, "stories", "story-2");
+
+    await syncs(2);
+    expect(engine.unstoredChanges()).toEqual([]);
+    await syncs(1);
+
+    expect(engine.unstoredChanges()).toEqual([
+      {
+        at,
+        change: {
+          kind: "appRow",
+          appId: APP_ID,
+          table: "stories",
+          rowId: "story-1",
+          fileName: null,
+        },
+        cause: "app-too-old",
+        error: expect.stringContaining('table "stories" not declared'),
+        holdsBack: true,
+      },
+    ]);
+  });
+
+  it("[SYNC-736] forgets the story once an update of the app brought the table", async () => {
+    const w = await world("app");
+    const { engine, syncs } = device(w);
+    w.cloud.declareTable(STORIES);
+    await row(w.cloud, "stories", "story-1");
+    await syncs(3);
+    expect(engine.unstoredChanges()).toHaveLength(1);
+
+    w.local.declareTable(STORIES);
+    // The entry stands until a sync brought the story.
+    expect(engine.unstoredChanges()).toMatchObject([{ cause: "app-too-old" }]);
+    await syncs(1);
+
+    expect(engine.unstoredChanges()).toEqual([]);
+    expect(w.local.appRows.has(`${APP_ID}::stories::story-1`)).toBe(true);
+  });
+
+  it("[SYNC-738] names the first photo on a full disk, where no position can be saved", async () => {
+    const w = await world("drive");
+    const { engine, sync } = device(w);
+    await photo(w.cloud, PHONE);
+    await sync();
+    const id = await photo(w.cloud, PHONE, { name: "IMG_2041.jpg" });
+    await photo(w.cloud, PHONE);
+    const full = async () => {
+      throw new Error("database or disk is full");
+    };
+    Object.assign(w.local.db, { putSnapshot: full, putLabel: full });
+    Object.assign(w.syncState, { setWatermarks: full, setPeerWatermarks: full });
+
+    for (let i = 0; i < 3; i += 1) await expect(sync()).rejects.toThrow("disk is full");
+
+    expect(engine.unstoredChanges()).toMatchObject([
+      {
+        change: { kind: "record", recordId: id, fileName: "IMG_2041.jpg", type: "image/jpeg" },
+        cause: "disk-full",
+        holdsBack: true,
+      },
+    ]);
+  });
+
+  it("[SYNC-739] keeps the error of any other cause, until the change is stored", async () => {
+    const w = await world("app");
+    const { engine, syncs } = device(w);
+    await row(w.cloud, "test_rows", "a");
+    const clear = refuseRows(w.local, () => true);
+    await syncs(3);
+    // The row is the newest of its writer, so nothing waits behind it.
+    expect(engine.unstoredChanges()).toMatchObject([
+      { cause: "other", error: "no such column: mood", holdsBack: false },
+    ]);
+
+    clear();
+    await syncs(1);
+    expect(engine.unstoredChanges()).toEqual([]);
+  });
+
+  it("[SYNC-740] names a photo of one device and a label of another", async () => {
+    const w = await world("drive");
+    const { engine, sync, syncs } = device(w);
+    const labelled = await photo(w.cloud, PHONE);
+    await sync();
+    await label(w.cloud, labelled, "tablet");
+    const refused = await photo(w.cloud, PHONE, { name: "IMG_2041.jpg" });
+    refuseLabels(w.local);
+    const put = w.local.db.putSnapshot;
+    w.local.db.putSnapshot = async (record, ...rest) => {
+      if (record.id === refused) throw new Error("the row does not store");
+      return put.call(w.local.db, record, ...rest);
+    };
+
+    await syncs(3);
+
+    const changes = engine.unstoredChanges().map(({ change }) => change);
+    expect(changes).toHaveLength(2);
+    expect(changes).toContainEqual({
+      kind: "record",
+      recordId: refused,
+      fileName: "IMG_2041.jpg",
+      type: "image/jpeg",
+    });
+    // The value of a label can be a person's name, and stays out.
+    expect(changes).toContainEqual({ kind: "label", recordId: labelled, key: "faces" });
+  });
+
+  it("[SYNC-743] keeps a lost change that did not come back, although its repair ended", async () => {
+    const w = await world("app");
+    const { engine, sync, syncs } = device(w);
+    for (const id of ["a", "b", "c"]) await row(w.cloud, "test_rows", id);
+    await sync();
+    w.local.appRows.delete(`${APP_ID}::test_rows::b`);
+    const clear = refuseRows(w.local, (id) => id === "b");
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 1 });
+
+    await syncs(3);
+    expect(await w.syncState.getInboundFloors()).toEqual({});
+    // No later sync asks for the row, so none of them says anything about it.
+    await syncs(2);
+    expect(engine.unstoredChanges()).toMatchObject([{ change: { rowId: "b" }, holdsBack: false }]);
+
+    // The next check starts the repair again, and its sync brings the row.
+    clear();
+    await engine.checkNow();
+    await sync();
+    expect(engine.unstoredChanges()).toEqual([]);
+  });
+
+  it("names both changes of a writer when a lost one fails beside a new one", async () => {
+    const w = await world("app");
+    const { engine, sync, syncs } = device(w);
+    for (const id of ["a", "b", "c"]) await row(w.cloud, "test_rows", id);
+    await sync();
+    w.local.appRows.delete(`${APP_ID}::test_rows::b`);
+    refuseRows(w.local, (id) => id === "b" || id === "d");
+    await row(w.cloud, "test_rows", "d");
+    await syncs(3);
+    await engine.checkNow();
+    await syncs(4);
+
+    // A new check asks for the lost change, and keeps the tries of the new one.
+    await engine.checkNow();
+    const ids = engine
+      .unstoredChanges()
+      .map(({ change }) => change.kind === "appRow" && change.rowId);
+    expect(ids.sort()).toEqual(["b", "d"]);
+  });
+
+  it("counts tries within a minute as one, and forgets them at a restart", async () => {
+    const w = await world("app");
+    const first = device(w);
+    await row(w.cloud, "test_rows", "a");
+    refuseRows(w.local, () => true);
+    for (let i = 0; i < 6; i += 1) {
+      first.later(10_000);
+      await first.engine.sync();
+    }
+    expect(first.engine.unstoredChanges()).toEqual([]);
+    await first.syncs(2);
+    expect(first.engine.unstoredChanges()).toHaveLength(1);
+
+    const second = device(w);
+    expect(second.engine.unstoredChanges()).toEqual([]);
+    await second.syncs(3);
+    expect(second.engine.unstoredChanges()).toHaveLength(1);
+  });
+
+  it("forgets a change that a newer version replaced", async () => {
+    const w = await world("app");
+    const { engine, syncs } = device(w);
+    await row(w.cloud, "test_rows", "a");
+    let refuses = true;
+    refuseRows(w.local, () => refuses);
+    await syncs(3);
+    expect(engine.unstoredChanges()).toHaveLength(1);
+
+    await row(w.cloud, "test_rows", "a", "tablet");
+    refuses = false;
+    await syncs(1);
+    expect(engine.unstoredChanges()).toEqual([]);
+  });
+
+  it("names the file of an app by its name", async () => {
+    const w = await world("app");
+    const { engine, syncs } = device(w);
+    const timestamp = { ...w.cloud.clock.now(), nodeId: PHONE };
+    await w.cloud.applier.apply({
+      appId: APP_ID,
+      table: FILE_RECORDS_TABLE,
+      op: "insert",
+      where: { id: "f" },
+      row: {
+        id: "f",
+        original_filename: "notes.pdf",
+        updated_at: serializeHLC(timestamp),
+        deleted_at: null,
+      },
+      timestamp,
+    });
+    refuseRows(w.local, () => true);
+    await syncs(3);
+    expect(engine.unstoredChanges()).toMatchObject([{ change: { fileName: "notes.pdf" } }]);
   });
 });

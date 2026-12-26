@@ -11,6 +11,7 @@ import type {
   Watermarks,
 } from "../../src/types.js";
 import type { RecordResidency } from "../../src/residency.js";
+import type { TableSpec } from "./mock-app-source.js";
 
 export type DT = "SR" | "AR" | "AW";
 
@@ -97,6 +98,8 @@ export interface Side {
    * so a tombstoned row is a row with `deleted_at` set, exactly as in SQL.
    */
   readonly appRows: Map<string, Record<string, unknown>>;
+  /** Adds a table to the app on this side, as a newer version of the app does. */
+  readonly declareTable: (table: TableSpec) => void;
 }
 
 export interface World {

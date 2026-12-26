@@ -3,6 +3,7 @@ import {
   type DataRecord,
   compareHLC,
   isCategoryId,
+  serializeHLC,
   type AnyRecord,
   type HLCTimestamp,
   type RecordLabel,
@@ -144,6 +145,8 @@ import type {
   SyncRecordItem,
   SyncResult,
   TransferOutcome,
+  UnstoredCause,
+  UnstoredChange,
   VerifyResult,
   Watermarks,
 } from "./types.js";
@@ -152,7 +155,7 @@ import { createChangeNotifier } from "./change-notifier.js";
 import { createMemoryUploadQueueStore } from "./upload-queue-store.js";
 import { createUploadTarget, createUploader } from "./uploader.js";
 import { createFileSyncEngine } from "./file-sync-engine.js";
-import { groupInboundByNodeId, inboundItemHlc } from "./inbound-order.js";
+import { groupInboundByNodeId, inboundItemHlc, type InboundItem } from "./inbound-order.js";
 import {
   changeLiveRecord,
   GUARDED_WRITE_ATTEMPTS,
@@ -967,6 +970,74 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
   }
 
+  /**
+   * The changes that this node could not store, by their time, which names the
+   * writer as well. One round notes one change of each writer: the first that
+   * failed. A writer has two when a lost change fails beside one that holds its
+   * newer changes back.
+   *
+   * `rejectedRows` counts tries for the check. This keeps what a person needs to
+   * know about the change, also after a repair gave it up, and on a full disk,
+   * where a round fails before `rejectedRows` counts. In memory only.
+   */
+  const unstored = new Map<string, UnstoredChange & { readonly tries: readonly number[] }>();
+
+  /** The cause of a failure, as far as this node can tell it apart. */
+  function causeOf(item: InboundItem, error: Error): UnstoredCause {
+    if (/\bdisk is full\b|\bENOSPC\b/.test(error.message)) return "disk-full";
+    if (item.kind !== "appRow") return "other";
+    // The app's manifest decides, and not the error: a declared table that the
+    // database lacks is a fault that no update of the app repairs.
+    const { appId, table } = item.entry;
+    const tables = appSyncableSource?.namespaces.get(appId)?.tables;
+    return tables && !tables.some(({ name }) => name === table) ? "app-too-old" : "other";
+  }
+
+  /**
+   * Take note of an answered round: `failed` holds the first change of each
+   * writer that did not store. A change that the round had to bring, and that
+   * did not fail, is here or replaced by a newer version.
+   */
+  function noteUnstored(
+    failed: ReadonlyMap<string, { readonly item: InboundItem; readonly error: Error }>,
+    round: {
+      /** The positions that the request named. */
+      readonly asked: Watermarks;
+      /** This node's own positions, without repairs. */
+      readonly own: Watermarks;
+      /** The newest change of each writer that the peer holds. */
+      readonly newest: Watermarks;
+      readonly inbound: ReadonlyMap<string, readonly InboundItem[]>;
+      readonly hasMore: boolean;
+    },
+  ): void {
+    for (const [key, { at }] of unstored) {
+      const author = at.nodeId;
+      if (!isAbove(at, round.asked[author])) continue;
+      const stop = failed.get(author);
+      if (stop && !isAbove(inboundItemHlc(stop.item), at)) continue;
+      const last = round.inbound.get(author)?.at(-1);
+      if (!round.hasMore || (last && !isAbove(at, inboundItemHlc(last)))) unstored.delete(key);
+    }
+    const now = monotonicNow();
+    for (const [author, { item, error }] of failed) {
+      const at = inboundItemHlc(item);
+      const key = serializeHLC(at);
+      const tries = unstored.get(key)?.tries ?? [];
+      const last = tries.at(-1);
+      const separate = last === undefined || now - last >= TRY_SPACING_MS;
+      const newest = round.newest[author];
+      unstored.set(key, {
+        at,
+        change: describeChange(item),
+        cause: causeOf(item, error),
+        error: error.message,
+        holdsBack: isAbove(at, round.own[author]) && newest !== undefined && isAbove(newest, at),
+        tries: separate ? [...tries, now].slice(-TRIES_BEFORE_STILL) : tries,
+      });
+    }
+  }
+
   const standsStill = (stop: RejectedRows | undefined): stop is RejectedRows =>
     stop?.tries.length === TRIES_BEFORE_STILL;
 
@@ -1441,9 +1512,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // the separate bytes watermark until they land. `brokenAt` holds that
     // first failed row.
     const brokenAt = new Map<string, number>();
-    const markBroken = (nodeId: string, index: number): void => {
+    const failed = new Map<string, { item: InboundItem; error: Error }>();
+    const markBroken = (nodeId: string, index: number, item: InboundItem, error: Error): void => {
       const prior = brokenAt.get(nodeId);
-      if (prior === undefined || index < prior) brokenAt.set(nodeId, index);
+      if (prior !== undefined && prior <= index) return;
+      brokenAt.set(nodeId, index);
+      failed.set(nodeId, { item, error });
     };
 
     for (const [nodeId, items] of inboundByNode) {
@@ -1568,7 +1642,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             console.warn(
               `[sync] record ${snapshot.id} from ${nodeId} would not apply: ${(err as Error).message}`,
             );
-            markBroken(nodeId, index);
+            markBroken(nodeId, index, item, err as Error);
             continue;
           }
 
@@ -1614,7 +1688,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             console.warn(
               `[sync] label "${incoming.key}" of ${incoming.recordId} from ${nodeId} would not apply: ${(err as Error).message}`,
             );
-            markBroken(nodeId, index);
+            markBroken(nodeId, index, item, err as Error);
             continue;
           }
         } else {
@@ -1622,23 +1696,33 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           if (!appSyncableSource) {
             // No applier configured — skip without advancing own watermark
             // (we have no way to durably accept this row).
-            markBroken(nodeId, index);
+            markBroken(nodeId, index, item, new Error("this node stores no rows of apps"));
             continue;
           }
-          clock.receive(entry.timestamp);
           try {
+            clock.receive(entry.timestamp);
             const merges = mergedTables.has(appTableScope(entry.appId, entry.table));
             await appSyncableSource.applier.apply(entry, undefined, merges ? { clock } : undefined);
           } catch (err) {
             console.warn(
               `[sync] appSyncableRow apply failed (app=${entry.appId} table=${entry.table}): ${(err as Error).message}`,
             );
-            markBroken(nodeId, index);
+            markBroken(nodeId, index, item, err as Error);
             continue;
           }
         }
       }
     }
+
+    // Before anything is saved: on a full disk, saving a position fails and ends
+    // the round.
+    noteUnstored(failed, {
+      asked: advertisedWatermarks,
+      own: ownWatermarks,
+      newest: response.responderWatermarks,
+      inbound: inboundByNode,
+      hasMore: response.hasMore,
+    });
 
     // Every row is in. Say so now, before the first download, so a reader
     // paints the round's placeholders while its bytes are still moving.
@@ -2486,6 +2570,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       return totals;
     },
 
+    unstoredChanges() {
+      return [...unstored.values()]
+        .filter(({ tries }) => tries.length === TRIES_BEFORE_STILL)
+        .map(({ tries: _, ...change }) => change);
+    },
+
     async verify(): Promise<VerifyResult> {
       retryRefusedAuthors();
       return judge();
@@ -2621,6 +2711,26 @@ type OutboundItem =
  * enough that a round of stand-ins does not turn into a re-fetch per file.
  */
 const LANDED_EVENT_INTERVAL_MS = 1_000;
+
+/** What a person needs to recognise a change. */
+function describeChange(item: InboundItem): UnstoredChange["change"] {
+  if (item.kind === "record") {
+    const { id, originalFilename, type } = item.record;
+    return { kind: "record", recordId: id, fileName: originalFilename ?? null, type };
+  }
+  if (item.kind === "label") {
+    return { kind: "label", recordId: item.label.recordId, key: item.label.key };
+  }
+  const { appId, table, row, where } = item.entry;
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  return {
+    kind: "appRow",
+    appId,
+    table,
+    rowId: text((row ?? where)?.["id"]),
+    fileName: table === FILE_RECORDS_TABLE ? text(row?.["original_filename"]) : null,
+  };
+}
 
 const isAbove = (hlc: HLCTimestamp, position: HLCTimestamp | undefined): boolean =>
   !position || compareHLC(hlc, position) > 0;

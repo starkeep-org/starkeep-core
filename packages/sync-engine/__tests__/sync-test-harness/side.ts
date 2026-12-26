@@ -50,5 +50,6 @@ export async function buildSide(opts: BuildSideOptions): Promise<Side> {
     namespaces: appSource.namespaces,
     clock,
     appRows: appSource.rows,
+    declareTable: appSource.declareTable,
   };
 }

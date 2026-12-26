@@ -33,6 +33,8 @@ export type {
   SyncOptions,
   SyncResult,
   CheckNowResult,
+  UnstoredCause,
+  UnstoredChange,
   VerifyResult,
   ResidencyDecider,
   ResidencyHooks,
