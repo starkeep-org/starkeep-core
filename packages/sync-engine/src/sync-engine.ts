@@ -2131,6 +2131,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         ({ nodeId }) => options.repairAuthor === undefined || nodeId === options.repairAuthor,
       );
       if (repairable.length > 0) {
+        // The syncs between two tries of the check can have stopped an author
+        // again, and the repair of a stopped author ships nothing.
+        retryRefusedAuthors();
         // Arm the repair rather than performing it. The floors lower the bound
         // the ordinary outbound scan already takes, so the next `sync()` does
         // the re-shipping through the path that is already tested — LWW makes

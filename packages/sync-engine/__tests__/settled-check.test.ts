@@ -402,6 +402,33 @@ describe("a real loss beside a change", () => {
       }
     });
   }
+
+  it.each(channels)(
+    "comes back after a check whose syncs sent an old version again and again (%s)",
+    async (channel) => {
+      const { w, engine, hooks, rows, requests, later } = await agreed(channel);
+      // The device missed an edit, so it offers the old version in every sync.
+      const newest = rows["the device"].at(-1)!;
+      const store: Map<string, unknown> = channel === "app" ? w.local.appRows : recordsOf(w.local);
+      const key = channel === "app" ? `${APP_ID}::test_rows::${newest}` : newest;
+      const old = structuredClone(store.get(key));
+      await write(channel, w.cloud, newest);
+      await engine.sync();
+      store.set(key, old);
+      lose(channel, w.cloud, rows["the device"][0]!);
+      requests.length = 0;
+      hooks.onExchange = async (request) => {
+        // Three syncs in vain stop a writer, so the first three tries settle nothing.
+        if (request.requestDigest && countsAsked(requests) <= 3) await write(channel, w.cloud);
+      };
+      expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
+      expect(countsAsked(requests)).toBe(4);
+      later();
+      expect((await engine.sync()).refusedAuthors).toBeUndefined();
+      expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
+      expect(await repairs(w)).toEqual({});
+    },
+  );
 });
 
 describe("a check that finds no settled moment", () => {
