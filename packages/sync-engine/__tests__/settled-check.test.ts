@@ -17,7 +17,8 @@ import {
 } from "@starkeep/protocol-primitives";
 import { SyncRefusedError } from "../src/errors.js";
 import { createInProcessSyncTransport } from "../src/transports/in-process-transport.js";
-import type { SyncEngineOptions, SyncExchangeRequest } from "../src/types.js";
+import type { CheckNowResult, SyncEngineOptions, SyncExchangeRequest } from "../src/types.js";
+import type { FailingObjectStorageAdapter } from "./sync-test-harness/failure-injection.js";
 import {
   APP_ID,
   world,
@@ -63,6 +64,11 @@ async function agreed(channel: Channel) {
     /** What the network does to a request. */
     fault: (_request: SyncExchangeRequest): Fault => "none",
   };
+  let now = 0;
+  /** Lets time pass on the device, a minute by default. */
+  const later = (ms = 60_000) => {
+    now += ms;
+  };
   const wait = () => hooks.onWait();
   const requests: SyncExchangeRequest[] = [];
   const inner = createInProcessSyncTransport({
@@ -80,6 +86,7 @@ async function agreed(channel: Channel) {
       : {}),
   });
   const options: Partial<SyncEngineOptions> = {
+    monotonicNow: () => now,
     localDatabaseAdapter: withWaits(w.local.db, wait),
     syncState: withWaits(w.syncState, wait),
     transport: {
@@ -89,7 +96,9 @@ async function agreed(channel: Channel) {
         if (hooks.refuse(request)) throw new SyncRefusedError("/sync/exchange failed: 403");
         const fault = hooks.fault(request);
         if (fault === "refused") throw new Error("/sync/exchange failed: 503");
-        const response = await inner.exchange(request);
+        const response = await inner.exchange(request).catch((err: Error) => {
+          throw new SyncRefusedError(`/sync/exchange failed: 500 ${err.message}`);
+        });
         if (fault === "answer-lost") throw new Error("/sync/exchange failed: 504");
         await hooks.onExchange(request);
         await wait();
@@ -116,13 +125,19 @@ async function agreed(channel: Channel) {
   await engine.sync();
   expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
   requests.length = 0;
-  return { w, engine, restart, hooks, requests, rows, of };
+  return { w, engine, restart, hooks, requests, rows, of, later };
 }
 
 /** Writes a row on one side, or edits the row that `id` names. */
-async function write(channel: Channel, side: Side, id: string = generateId()): Promise<string> {
+async function write(
+  channel: Channel,
+  side: Side,
+  id: string = generateId(),
+  author?: string,
+): Promise<string> {
+  const by = author ? { nodeId: author } : {};
   if (channel === "app") {
-    const timestamp = side.clock.now();
+    const timestamp = { ...side.clock.now(), ...by };
     const row = { id, value: "v", updated_at: serializeHLC(timestamp), deleted_at: null };
     await side.applier.apply({
       appId: APP_ID,
@@ -148,7 +163,7 @@ async function write(channel: Channel, side: Side, id: string = generateId()): P
   );
   await side.db.put({
     ...(existing ?? { ...fresh, id: id as StarkeepId }),
-    updatedAt: fresh.updatedAt,
+    updatedAt: { ...fresh.updatedAt, ...by },
   });
   return id;
 }
@@ -178,6 +193,55 @@ async function lost(w: World, channel: Channel) {
     here: there.filter((v) => !here.includes(v)),
   };
 }
+
+/** Makes a side fail to store one row, until the returned function runs. */
+function cannotStore(channel: Channel, side: Side, id: string): () => void {
+  if (channel === "app") {
+    const apply = side.applier.apply;
+    side.applier.apply = async function (entry, ...rest) {
+      if (entry.row?.["id"] === id) throw new Error("the row does not store");
+      return apply.call(side.applier, entry, ...rest);
+    };
+    return () => void (side.applier.apply = apply);
+  }
+  const put = side.db.putSnapshot;
+  side.db.putSnapshot = async function (record, ...rest) {
+    if (record.id === id) throw new Error("the row does not store");
+    return put.call(side.db, record, ...rest);
+  };
+  return () => void (side.db.putSnapshot = put);
+}
+
+/** A photo by another device that the cloud holds, and whose file this device cannot save. */
+async function fileThatNeverDownloads(w: World): Promise<void> {
+  const key = "common-data/image/stuck";
+  const base = createDataRecord(
+    {
+      type: "image/jpeg",
+      originAppId: APP_ID,
+      contentHash: "sha256:stuck",
+      objectStorageKey: key,
+      mimeType: "image/jpeg",
+      sizeBytes: 8,
+    },
+    w.cloud.clock,
+  );
+  await w.cloud.storage.put(key, new Uint8Array(8));
+  await w.cloud.db.put({ ...base, updatedAt: { ...base.updatedAt, nodeId: "P" } });
+  (w.local.storage as FailingObjectStorageAdapter).installRule({
+    matches: (name) => name === key,
+    recov: "persistent",
+    label: "a full disk",
+  });
+}
+
+const carries = (request: SyncExchangeRequest, id: string) =>
+  (request.records ?? []).some((record) => record.id === id) ||
+  (request.appSyncableRows ?? []).some((row) => row.row?.["id"] === id);
+const isPush = (request: SyncExchangeRequest) =>
+  (request.records ?? []).length + (request.appSyncableRows ?? []).length > 0;
+const named = (found: Pick<CheckNowResult, "missingAtPeer" | "missingLocally">) =>
+  found.missingAtPeer + found.missingLocally;
 
 const repairs = async (w: World) => ({
   ...(await w.syncState.getRepairFloors()),
@@ -375,22 +439,17 @@ describe("a check that finds no settled moment", () => {
 });
 
 describe("rows that a sync could not bring across", () => {
-  const carries = (request: SyncExchangeRequest, id: string) =>
-    (request.records ?? []).some((record) => record.id === id) ||
-    (request.appSyncableRows ?? []).some((row) => row.row?.["id"] === id);
-  const named = (found: { missingAtPeer: number; missingLocally: number }) =>
-    found.missingAtPeer + found.missingLocally;
-
   it.each(
     channels.flatMap((channel) =>
       (["refused", "answer-lost"] as const).map((fault) => ({ channel, fault })),
     ),
   )("stay owed after a push that failed ($fault, $channel)", async ({ channel, fault }) => {
-    const { w, engine, hooks } = await agreed(channel);
+    const { w, engine, hooks, later } = await agreed(channel);
     const ids: string[] = [];
     hooks.fault = (request) => (ids.some((id) => carries(request, id)) ? fault : "none");
-    // Also after more failures than a refusal needs to stand.
+    // Also after more failures than a row needs to stand still.
     for (let i = 0; i < 4; i += 1) {
+      later();
       ids.push(await write(channel, w.local));
       await expect(engine.sync()).rejects.toThrow(/50[34]/);
       const found = await engine.verify();
@@ -466,103 +525,282 @@ describe("rows that a sync could not bring across", () => {
     },
   );
 
-  it.each([
-    { how: "with the whole push", channel: "drive" },
-    { how: "with the whole push", channel: "app" },
-    { how: "alone", channel: "app" },
-  ] as const)(
-    "count as missing in the cloud when it refuses them $how in every sync ($channel)",
-    async ({ how, channel }) => {
-      const { w, engine, hooks, rows } = await agreed(channel);
-      const id = await write(channel, w.local);
-      const apply = w.cloud.applier.apply.bind(w.cloud.applier);
-      if (how === "alone") {
-        w.cloud.applier.apply = async (entry, ...rest) => {
-          if (entry.row?.["id"] === id) throw new Error("the row does not store");
-          return apply(entry, ...rest);
-        };
-      } else hooks.refuse = (request) => carries(request, id);
+  it("do not hide a missed edit while a file does not download", async () => {
+    const { w, engine, rows } = await agreed("drive");
+    const id = rows["the cloud"][3]!;
+    const old = structuredClone(recordsOf(w.local).get(id))!;
+    await write("drive", w.local, id);
+    await engine.sync();
+    recordsOf(w.local).set(id, old);
+    await fileThatNeverDownloads(w);
+    // The sync would otherwise send the old version again up to its limit.
+    expect((await engine.sync({ maxRounds: 5 })).complete).toBe(false);
+    expect(await engine.checkNow({ maxRounds: 5 })).toMatchObject({
+      settled: true,
+      missingAtPeer: 1,
+      missingLocally: 1,
+    });
+    await engine.sync({ maxRounds: 5 });
+    expect(await lost(w, "drive")).toEqual({ inCloud: [], here: [] });
+  });
+});
 
-      // One refusal can be a fault of a moment.
-      await engine.sync().catch(() => {});
-      expect(await engine.verify()).toMatchObject({ settled: false, missingAtPeer: 0 });
+describe("rows that stand still", () => {
+  type Obstacle = "refused with the whole push" | "refused alone" | "not stored here";
+  const obstacles: { obstacle: Obstacle; channel: Channel }[] = [
+    { obstacle: "refused with the whole push", channel: "drive" },
+    { obstacle: "refused with the whole push", channel: "app" },
+    { obstacle: "refused alone", channel: "drive" },
+    { obstacle: "refused alone", channel: "app" },
+    { obstacle: "not stored here", channel: "drive" },
+    { obstacle: "not stored here", channel: "app" },
+  ];
 
-      for (let press = 0; press < 3; press += 1) {
-        expect(await engine.checkNow(), `press ${press}`).toMatchObject({
-          settled: true,
-          missingAtPeer: 1,
-          missingLocally: 0,
-        });
-        await engine.sync().catch(() => {});
+  it.each(obstacles)(
+    "count as missing after three separate tries, and hide no loss ($obstacle, $channel)",
+    async ({ obstacle, channel }) => {
+      const { w, engine, hooks, rows, later } = await agreed(channel);
+      const up = obstacle !== "not stored here";
+      const [writer, missing, other, pending] = up
+        ? ([w.local, "missingAtPeer", "missingLocally", "pendingUpload"] as const)
+        : ([w.cloud, "missingLocally", "missingAtPeer", "pendingDownload"] as const);
+      const id = await write(channel, writer);
+      let clear = (): void => {
+        hooks.refuse = () => false;
+      };
+      if (obstacle === "refused with the whole push") hooks.refuse = (r) => carries(r, id);
+      else clear = cannotStore(channel, up ? w.cloud : w.local, id);
+      const sync = () => engine.sync().catch(() => {});
+      const moving = { settled: false, missingAtPeer: 0, missingLocally: 0 };
+
+      // Any number of tries within one minute is one try.
+      for (let i = 0; i < 4; i += 1) {
+        await sync();
+        expect(await engine.checkNow(), `at once, ${i}`).toMatchObject({ ...moving, [pending]: 1 });
       }
-      if (how === "with the whole push") {
-        expect(await w.syncState.getRepairFloors(), "a repair that cannot go out").toEqual({});
-      }
-      // A loss here is still found and repaired beside the refused row.
+      later();
+      await sync();
+      expect(await engine.checkNow(), "second").toMatchObject({ ...moving, [pending]: 1 });
+      later();
+      const third = { settled: true, [missing]: 1, [other]: 0 };
+      expect(await engine.checkNow(), "third").toMatchObject(third);
+      expect(await engine.checkNow(), "pressed again").toMatchObject(third);
+
       lose(channel, w.local, rows["the cloud"][1]!);
-      expect(await engine.checkNow()).toMatchObject({
+      lose(channel, w.cloud, rows["the device"][1]!);
+      expect(await engine.checkNow(), "with losses").toMatchObject({
         settled: true,
-        missingAtPeer: 1,
-        missingLocally: 1,
+        [missing]: 2,
+        [other]: 1,
       });
-      await engine.sync().catch(() => {});
-      expect((await lost(w, channel)).here).toEqual([]);
+      await sync();
+      expect((await lost(w, channel)).here).toHaveLength(up ? 0 : 1);
 
-      // A new row behind it is on its way until the cloud refuses that push too.
-      await write(channel, w.local);
-      expect((await engine.verify()).settled).toBe(false);
-      expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
+      // A new row behind it moves until separate tries failed for it as well.
+      later();
+      const behind = await write(channel, writer);
+      await sync();
+      expect(named(await engine.checkNow()), "a new row").toBe(0);
+      for (let i = 0; i < 2; i += 1) {
+        later();
+        await sync();
+      }
+      const all = await lost(w, channel);
+      // A device stores the rows behind one that it cannot store. The cloud does not.
+      expect(all[up ? "inCloud" : "here"].some((v) => v.startsWith(behind))).toBe(up);
+      expect(await engine.checkNow(), "the new row stands still").toMatchObject({
+        settled: true,
+        missingAtPeer: all.inCloud.length,
+        missingLocally: all.here.length,
+      });
 
-      w.cloud.applier.apply = apply;
-      hooks.refuse = () => false;
-      await engine.sync();
-      expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 0 });
+      // The first check after the end of the obstacle repeats no old answer.
+      clear();
+      const cleared = await engine.checkNow();
+      expect(cleared).toMatchObject({ settled: true, missingAtPeer: 0, missingLocally: 0 });
       expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
       expect(await repairs(w)).toEqual({});
     },
   );
 
-  /** Makes the cloud store every row but `id`, and halt the row's writer there. */
-  const cannotStore = (w: World, id: string) => {
-    const apply = w.cloud.applier.apply.bind(w.cloud.applier);
-    w.cloud.applier.apply = async (entry, ...rest) => {
-      if (entry.row?.["id"] === id) throw new Error("the row does not store");
-      return apply(entry, ...rest);
-    };
-  };
+  it.each(channels)(
+    "are not made by a cloud that fails for a few seconds (%s)",
+    async (channel) => {
+      const { w, engine, hooks } = await agreed(channel);
+      for (let i = 0; i < 5; i += 1) await write(channel, w.local);
+      let left = 4;
+      hooks.refuse = (request) => isPush(request) && left-- > 0;
+      for (let i = 0; i < 3; i += 1) await expect(engine.sync()).rejects.toThrow(/403/);
+      expect(await engine.checkNow()).toMatchObject({
+        settled: false,
+        missingAtPeer: 0,
+        pendingUpload: 5,
+      });
+      expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 0 });
+      expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
+    },
+  );
 
-  it("count one refusal for a sync of several rounds", async () => {
-    const { w, restart } = await agreed("app");
-    const engine = restart(2);
-    cannotStore(w, await write("app", w.local));
-    for (let i = 0; i < 8; i += 1) await write("app", w.cloud);
-    expect((await engine.sync()).rounds).toBeGreaterThan(3);
-    expect(await engine.verify()).toMatchObject({ settled: false, missingAtPeer: 0 });
+  it("are not made by a computer that wakes from sleep", async () => {
+    const { w, engine, hooks, later } = await agreed("drive");
+    await write("drive", w.local);
+    hooks.refuse = isPush;
+    await engine.sync().catch(() => {});
+    later(8 * 3_600_000);
+    for (let i = 0; i < 5; i += 1) await engine.sync().catch(() => {});
+    expect(await engine.checkNow()).toMatchObject({ settled: false, missingAtPeer: 0 });
   });
 
-  it("count from zero again once the cloud took a push", async () => {
-    const { w, engine, hooks } = await agreed("drive");
+  it("count again after an outage, because the obstacle can be over", async () => {
+    const { w, engine, hooks, later } = await agreed("drive");
     await write("drive", w.local);
-    hooks.refuse = (request) => (request.records ?? []).length > 0;
+    hooks.refuse = isPush;
+    for (let i = 0; i < 3; i += 1) {
+      later();
+      await engine.sync().catch(() => {});
+    }
     expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 1 });
     hooks.refuse = () => false;
-    await engine.sync();
-    await write("drive", w.local);
-    hooks.refuse = (request) => (request.records ?? []).length > 0;
-    await expect(engine.sync()).rejects.toThrow(/403/);
-    expect(await engine.verify()).toMatchObject({ settled: false, missingAtPeer: 0 });
+    hooks.fault = (request) => (isPush(request) ? "refused" : "none");
+    expect(await engine.checkNow()).toMatchObject({ settled: false, missingAtPeer: 0 });
+  });
+
+  it.each(channels)(
+    "start their count over once the other side took a row (%s)",
+    async (channel) => {
+      const { w, engine, hooks, later } = await agreed(channel);
+      hooks.refuse = isPush;
+      for (let round = 0; round < 3; round += 1) {
+        await write(channel, w.local);
+        for (let i = 0; i < 2; i += 1) {
+          later();
+          await engine.sync().catch(() => {});
+        }
+        expect(named(await engine.checkNow()), `round ${round}`).toBe(0);
+        hooks.refuse = () => false;
+        await engine.sync();
+        hooks.refuse = isPush;
+      }
+    },
+  );
+
+  it.each(channels)(
+    "are no part of a first upload over a slow connection (%s)",
+    { timeout: 60_000 },
+    async (channel) => {
+      const { w, restart, hooks, later } = await agreed(channel);
+      // One row in each push, and one push that arrives in three minutes. The
+      // rows of the second writer wait behind the others for all that time.
+      const engine = restart(1);
+      for (let i = 0; i < 15; i += 1) await write(channel, w.local);
+      for (let i = 0; i < 15; i += 1) await write(channel, w.local, generateId(), "P");
+      let minute = 0;
+      let arrived = false;
+      hooks.refuse = (request) => isPush(request) && minute % 3 === 1;
+      hooks.fault = (request) => {
+        if (!isPush(request)) return "none";
+        if (minute % 3 === 2 || arrived) return "refused";
+        arrived = true;
+        return minute % 2 === 0 ? "answer-lost" : "none";
+      };
+      let left = (await lost(w, channel)).inCloud.length;
+      expect(left).toBe(30);
+      for (; left > 0 && minute < 200; minute += 1) {
+        arrived = false;
+        await engine.sync().catch(() => {});
+        const found = await engine.checkNow();
+        expect(named(found), `minute ${minute}`).toBe(0);
+        left = (await lost(w, channel)).inCloud.length;
+        if (left > 0) expect(found.pendingUpload, `minute ${minute}`).toBeGreaterThan(0);
+        later();
+      }
+      expect(left).toBe(0);
+      expect(minute).toBeGreaterThan(60);
+    },
+  );
+
+  it.each(channels)("are no part of a long first download (%s)", async (channel) => {
+    const { w, restart, later } = await agreed(channel);
+    const engine = restart(1);
+    for (let i = 0; i < 15; i += 1) await write(channel, w.cloud);
+    for (let i = 0; i < 15; i += 1) await write(channel, w.cloud, generateId(), "P");
+    let minutes = 0;
+    for (let left = 30; left > 0; left = (await lost(w, channel)).here.length) {
+      minutes += 1;
+      expect(minutes).toBeLessThanOrEqual(30);
+      later();
+      await engine.sync({ maxRounds: 1 });
+      expect(named(await engine.checkNow({ maxRounds: 1 }))).toBe(0);
+    }
+    expect(minutes).toBeGreaterThan(10);
   });
 
   it("do not use up the refusals of a repair beside them", async () => {
-    const { w, engine, hooks, rows } = await agreed("app");
+    const { w, engine, hooks, rows, later } = await agreed("app");
     const old = rows["the cloud"][1]!;
     lose("app", w.cloud, old);
     expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 1 });
     hooks.refuse = (request) => carries(request, old);
-    cannotStore(w, await write("app", w.local));
+    cannotStore("app", w.cloud, await write("app", w.local));
+    later();
     expect((await engine.checkNow()).settled).toBe(false);
     expect(await w.syncState.getRepairFloors()).toMatchObject({ C: { refusals: 1 } });
   });
+});
+
+describe("a repair that the cloud refuses", () => {
+  it.each(channels)(
+    "waits, and each check from the third on names the loss (%s)",
+    async (channel) => {
+      const { w, engine, hooks, rows, later } = await agreed(channel);
+      const refused = rows["the cloud"][1]!;
+      lose(channel, w.cloud, refused);
+      lose(channel, w.cloud, rows["the device"][1]!);
+      expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
+      hooks.refuse = (request) => carries(request, refused);
+      for (let check = 1; check <= 7; check += 1) {
+        later();
+        const found = await engine.checkNow();
+        expect(found, `check ${check}`).toMatchObject(
+          check < 3
+            ? { settled: false, missingAtPeer: 0, pendingUpload: 1 }
+            : { settled: true, missingAtPeer: 1, pendingUpload: 0 },
+        );
+        // The other writer's row is back after the first sync.
+        expect((await lost(w, channel)).inCloud, `check ${check}`).toHaveLength(1);
+      }
+      hooks.refuse = () => false;
+      await engine.sync();
+      expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
+    },
+  );
+});
+
+it("a cloud without counts gives no answer to the check", async () => {
+  const { w, rows } = await agreed("drive");
+  lose("drive", w.cloud, rows["the device"][1]!);
+  const inner = createInProcessSyncTransport({
+    databaseAdapter: w.cloud.db,
+    clock: w.cloud.clock,
+    objectStorage: w.cloud.storage,
+  });
+  let asked = 0;
+  const engine = w.start(100, {
+    transport: {
+      exchange: async (request) => {
+        asked += 1;
+        const { digest: _digest, ...answer } = await inner.exchange(request);
+        return answer;
+      },
+    },
+  });
+  expect(await engine.checkNow()).toMatchObject({
+    supported: false,
+    settled: false,
+    missingAtPeer: 0,
+  });
+  expect(asked).toBe(1);
+  expect(await repairs(w)).toEqual({});
 });
 
 /** A small seeded generator, so a failing run repeats. */
@@ -575,16 +813,53 @@ function random(seed: number): () => number {
 }
 
 describe("random losses and changes", () => {
-  it.each(channels)(
-    "every loss at rest is found, and a change never counts as one (%s)",
+  /** What stays wrong for a whole run, beside the losses and the changes. */
+  const troubles = [
+    "nothing else",
+    "a file that never downloads",
+    "a row that the device cannot store",
+    "a row that the cloud refuses",
+    "a cloud that fails for a few seconds",
+  ] as const;
+
+  it.each(
+    channels.flatMap((channel) =>
+      troubles
+        // An app's own rows here carry no files.
+        .filter((trouble) => channel === "drive" || trouble !== "a file that never downloads")
+        .map((trouble) => ({ channel, trouble })),
+    ),
+  )(
+    "every loss at rest is found, and a change never counts as one ($channel, beside $trouble)",
     { timeout: 120_000 },
-    async (channel) => {
+    async ({ channel, trouble }) => {
       const totals = { losses: 0, foundBesideChanges: 0, moving: 0 };
-      for (let seed = 1; seed <= 300; seed += 1) {
-        const { w, engine, hooks, rows, of } = await agreed(channel);
+      for (let seed = 1; seed <= 100; seed += 1) {
+        const { w, engine, hooks, rows, of, later } = await agreed(channel);
         const next = random(seed);
         const pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)]!;
         const ids = () => [...rows["the device"], ...rows["the cloud"]];
+        // STA-542: a sync can repeat one row beside a file that does not
+        // download, up to its limit on rounds.
+        const options = { maxRounds: 12 };
+        const sync = () => engine.sync(options).catch(() => {});
+
+        // One row that never crosses. It is lost, and nothing repairs it.
+        let stuck: string | undefined;
+        let failing = 0;
+        const stick = async () => {
+          if (trouble === "a file that never downloads") await fileThatNeverDownloads(w);
+          if (trouble === "a row that the device cannot store") {
+            stuck = await write(channel, w.cloud);
+            cannotStore(channel, w.local, stuck);
+          }
+          if (trouble === "a row that the cloud refuses") {
+            stuck = await write(channel, w.local);
+            cannotStore(channel, w.cloud, stuck);
+          }
+        };
+        hooks.refuse = (request) => isPush(request) && failing-- > 0;
+
         /** Takes a row away, or puts an older version of the row back. */
         const loseOne = async () => {
           const side = of(pick(sides));
@@ -592,7 +867,7 @@ describe("random losses and changes", () => {
           if (channel === "drive" && next() < 0.4) {
             const older = structuredClone(recordsOf(side).get(id));
             await write(channel, of(pick(sides)), id);
-            await engine.sync();
+            await sync();
             if (older) recordsOf(side).set(id, older);
           } else lose(channel, side, id);
         };
@@ -603,8 +878,14 @@ describe("random losses and changes", () => {
           else await write(channel, of(side), pick(ids()));
         };
 
+        await stick();
+        for (let i = 0; i < 2; i += 1) {
+          await sync();
+          later();
+        }
         for (let step = 0; step < 3; step += 1) {
           if (next() < 0.5) await loseOne();
+          if (trouble === "a cloud that fails for a few seconds") failing = Math.floor(next() * 6);
           const before = await lost(w, channel);
           let changes = 0;
           hooks.onWait = async () => {
@@ -612,43 +893,68 @@ describe("random losses and changes", () => {
             changes += 1;
             await change();
           };
-          const found = await engine.checkNow();
+          const found = await engine.checkNow(options);
           hooks.onWait = async () => {};
-          const named = found.missingAtPeer + found.missingLocally;
           if (!found.settled) {
             totals.moving += 1;
-            expect(named, `seed ${seed}`).toBe(0);
+            expect(named(found), `seed ${seed}`).toBe(0);
           }
           if (before.inCloud.length + before.here.length === 0) {
-            expect(named, `seed ${seed}, nothing lost`).toBe(0);
-          } else if (changes > 0 && named > 0) totals.foundBesideChanges += 1;
+            expect(named(found), `seed ${seed}, nothing lost`).toBe(0);
+          } else if (changes > 0 && named(found) > 0) totals.foundBesideChanges += 1;
         }
 
-        // At rest, the numbers are exact, and one sync repairs everything.
-        await engine.sync();
+        // At rest, and after separate tries, the numbers are exact.
+        failing = 0;
+        const rest = async () => {
+          // One more than the three tries: a row written during the first
+          // minute's try has its own first try in the next minute.
+          for (let i = 0; i < 4; i += 1) {
+            later();
+            await sync();
+          }
+        };
+        await rest();
         await loseOne();
         await loseOne();
+        await rest();
+        const before = await lost(w, channel);
+        totals.losses += before.inCloud.length + before.here.length;
+        const found = await engine.checkNow(options);
+        // After the check, because its own sync can bring a row across.
         const real = await lost(w, channel);
-        totals.losses += real.inCloud.length + real.here.length;
-        const found = await engine.checkNow();
-        if (found.lastSync === undefined) {
-          expect(found, `seed ${seed}`).toMatchObject({
-            settled: true,
-            missingAtPeer: real.inCloud.length,
-            missingLocally: real.here.length,
-          });
-        }
-        await engine.sync();
-        expect(await lost(w, channel), `seed ${seed}`).toEqual({ inCloud: [], here: [] });
-        expect(await engine.checkNow(), `seed ${seed}`).toMatchObject({
+        expect(found, `seed ${seed}`).toMatchObject({
           settled: true,
-          missingAtPeer: 0,
-          missingLocally: 0,
+          missingAtPeer: real.inCloud.length,
+          missingLocally: real.here.length,
+        });
+
+        // The repair brings back every row that can cross.
+        await rest();
+        const left = await lost(w, channel);
+        const position = (version: string) => version.slice(version.indexOf("@") + 1);
+        const stuckAt = [...left.inCloud, ...left.here].find((v) => stuck && v.startsWith(stuck));
+        // Where the cloud refuses a row, the later rows of its writer wait too.
+        // On Drive's channel it refuses the whole push.
+        const behind = left.inCloud.filter(
+          (v) =>
+            trouble === "a row that the cloud refuses" &&
+            (channel === "drive" || (v.endsWith(":L") && position(v) > position(stuckAt!))),
+        );
+        const waits = new Set([stuckAt, ...behind].map((v) => v?.slice(0, v.indexOf("@"))));
+        expect(
+          [...left.inCloud, ...left.here].filter((v) => !waits.has(v.slice(0, v.indexOf("@")))),
+          `seed ${seed}`,
+        ).toEqual([]);
+        expect(await engine.checkNow(options), `seed ${seed}`).toMatchObject({
+          settled: true,
+          missingAtPeer: left.inCloud.length,
+          missingLocally: left.here.length,
         });
       }
-      expect(totals.losses).toBeGreaterThan(300);
-      expect(totals.foundBesideChanges).toBeGreaterThan(20);
-      expect(totals.moving).toBeGreaterThan(5);
+      expect(totals.losses).toBeGreaterThan(100);
+      expect(totals.foundBesideChanges).toBeGreaterThan(5);
+      expect(totals.moving).toBeGreaterThan(1);
     },
   );
 });

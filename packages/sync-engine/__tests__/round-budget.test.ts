@@ -1313,10 +1313,8 @@ describe("verify() — both directions", () => {
 
   it("does not lower a climbed inbound cursor when verify() runs mid-repair", async () => {
     // The inbound floor is a *cursor*: the exchange loop raises it to wherever
-    // each round's contiguous run reached. `applyRepairFloors` takes the lower
-    // of two values — right for lowering a coverage watermark, wrong for
-    // merging into a cursor — so a verify() during a repair used to put the
-    // cursor back at the bottom of the range it had been climbing out of.
+    // each round's contiguous run reached. Rows are on their way until the
+    // repair ends, so a verify() during it arms nothing.
     const { local, cloud } = await twoSides();
     const ids: StarkeepId[] = [];
     for (let i = 0; i < 12; i += 1) ids.push(await seedBlobRecord(cloud, 1 * MB));
@@ -1372,18 +1370,14 @@ describe("verify() — both directions", () => {
   });
 
   it("delays a second, lower hole found mid-repair rather than losing it", async () => {
-    // The cost side of `raiseInboundFloors`, made explicit. Keeping the higher
-    // of two floors is what stops a verify() from resetting a climbing cursor —
-    // but the same rule discards a *genuinely new* hole discovered below where
-    // the cursor has already reached. Round 3 asks for that trade to be shown
-    // to be a delay rather than a loss, since a repair that quietly skips a row
-    // and then retires its floor would leave the row gone with every signal
-    // reading clean.
+    // A verify() during a repair arms nothing, so that it does not reset a
+    // climbing cursor. That also leaves out a *genuinely new* hole below where
+    // the cursor has already reached. This has to be a delay rather than a
+    // loss, since a repair that quietly skips a row and then retires its floor
+    // would leave the row gone with every signal reading clean.
     //
-    // Two mechanisms conspire to defer it and neither one drops it: verify()
-    // advertises the floored map, so mid-repair it reports a pull backlog
-    // instead of loss and arms nothing; and when it does arm, the fresh floor
-    // loses to the climbed one. The repair above finishes, the floor retires,
+    // verify() advertises the floored map, so mid-repair it reports a pull
+    // backlog instead of loss. The repair above finishes, the floor retires,
     // and the next check finds the lower hole with nothing in its way.
     const { local, cloud } = await twoSides();
     const ids: StarkeepId[] = [];

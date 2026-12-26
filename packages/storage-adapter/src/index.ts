@@ -173,7 +173,6 @@ export {
   digestIsScoped,
   foldDigestScopes,
   mergeDigestBuckets,
-  raiseInboundFloors,
   repairFloorsFor,
   scopeDigestBuckets,
   toDigestBuckets,
