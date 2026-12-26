@@ -1180,7 +1180,7 @@ describe("per-record routes honor read/write grants", () => {
         recordRow({ id: "d1", type: "image/jpeg" }),
       ])
       .on(/from "common_data"\."record_labels" where "record_id" in/, [])
-      .on(/update "common_data"\."records" set "deleted_at"/, []);
+      .on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     const res = await handler(
       signedEvent({ appId: "pr2", method: "DELETE", subPath: "/data/records/d1" }),
@@ -1188,7 +1188,9 @@ describe("per-record routes honor read/write grants", () => {
     );
     expect(res.statusCode).toBe(200);
     expect(bodyOf(res)).toEqual({ deleted: true, ids: ["d1"] });
-    expect(db.calls(/update "common_data"\."records" set "deleted_at"/)).toHaveLength(1);
+    expect(db.calls(RECORDS_INSERT).map(insertedRow)).toEqual([
+      expect.objectContaining({ id: "d1", deleted_at: expect.any(String) }),
+    ]);
 
     const dbRo = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "read" }]).on(
       /from "common_data"\."records" where "id" =/,
@@ -1200,7 +1202,7 @@ describe("per-record routes honor read/write grants", () => {
       context,
     );
     expect(resRo.statusCode).toBe(403);
-    expect(dbRo.calls(/update "common_data"\."records" set "deleted_at"/)).toHaveLength(0);
+    expect(dbRo.calls(RECORDS_INSERT)).toHaveLength(0);
   });
 
   // The Trash restore, as on local-data-server: the same route takes a delete
@@ -1267,7 +1269,7 @@ describe("per-record routes honor read/write grants", () => {
         context,
       );
       expect(refused.statusCode).toBe(403);
-      expect(readOnly.calls(/update "common_data"\."records" set "deleted_at"/)).toHaveLength(0);
+      expect(readOnly.calls(RECORDS_INSERT)).toHaveLength(0);
     });
   });
 

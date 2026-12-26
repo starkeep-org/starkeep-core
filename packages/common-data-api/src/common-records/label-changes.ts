@@ -91,14 +91,14 @@ async function allLabels(db: DatabaseAdapter, recordIds: StarkeepId[]): Promise<
 export interface HeldLabels {
   readonly labels: readonly RecordLabel[];
   /**
-   * The labels that a stopped deletion or restore of the cloud left behind. Its
-   * mark never rose to them, so no device is sent them. The container that wrote
-   * them may be gone, so only a repeated request can send them, under its own time.
+   * The labels that a deletion or a restore of the cloud stored in parts without
+   * its last one, because it stopped or still runs. No mark rose to them, so no
+   * device is sent them, until another request stores them under its own time.
    */
   readonly unfinished: ReadonlySet<RecordLabel>;
 }
 
-/** The start of the node id of every container of the cloud. */
+/** The start of the node id of every container of the cloud, and of each change in parts. */
 const CLOUD_NODE = "cloud-";
 
 export async function readHeldLabels(

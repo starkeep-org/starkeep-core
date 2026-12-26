@@ -464,8 +464,7 @@ describe("a photo with more labels than one transaction takes", () => {
 
   /**
    * Stop the request ahead of each of its transactions, and repeat it. Another
-   * container answers the repeated request, and the first one never writes again,
-   * so nothing else raises its mark.
+   * container answers the repeated request, and the first one never writes again.
    */
   async function finishesAfterAStop(what: keyof typeof CHANGES) {
     const { request, before, after } = CHANGES[what];
@@ -500,6 +499,193 @@ describe("a photo with more labels than one transaction takes", () => {
   it("comes back with a repeated request after the first one stopped", async () => {
     await finishesAfterAStop("restore");
   }, 180_000);
+
+  /**
+   * A request that fails leaves its container running. The next write of the
+   * container must not send the devices the parts that the failed one stored.
+   */
+  it.each(["deletion", "restore"] as const)(
+    "keeps the parts of a stopped %s back while the same container goes on writing",
+    async (what) => {
+      const { request, before, after } = CHANGES[what];
+      const w = await world();
+      const id = await ready(w, what);
+      const other = await addOther();
+      await settle(w);
+      await sendInterrupted(
+        () => request(id),
+        3,
+        async () => {
+          throw new Error("the cloud stopped");
+        },
+      );
+      const labels = [{ recordId: other, key: "mark", value: "later" }];
+      expect((await call("POST", "/data/labels", { labels })).status).toBe(200);
+      await settle(w);
+      // The other photo and its label show beside each count.
+      expect((await shownBy(w.phone.db)).length, "phone after the stop").toBe(before + 2);
+      expect((await request(id)).status).toBe(200);
+      await settle(w);
+      await allShow(w, after + 2, "after the repeated request");
+      if (what === "deletion") {
+        expect((await restore(id)).status).toBe(200);
+        await settle(w);
+        await allShow(w, before + 2, "after the restore");
+      }
+    },
+    60_000,
+  );
+
+  /**
+   * Two containers change the photo at once, and both go on to the end. A
+   * request cannot tell the parts of a running one from those of a stopped one,
+   * so it takes them over. The guard on the photo lets one of the two win.
+   */
+  it.each(["deletion", "restore"] as const)(
+    "agrees everywhere after two containers finish a %s, one inside the other",
+    async (what) => {
+      const { request, after } = CHANGES[what];
+      for (let k = 2; k <= TRANSACTIONS; k += 1) {
+        await dropAndSeed();
+        const w = await world();
+        const id = await ready(w, what);
+        const { answer } = await sendInterrupted(
+          () => request(id),
+          k,
+          inOtherContainer(() => request(id)),
+        );
+        expect(answer.status).toBe(200);
+        await settle(w);
+        await allShow(w, after, `after a second request ahead of transaction ${k}`);
+        if (what === "deletion") {
+          expect((await restore(id)).status).toBe(200);
+          await settle(w);
+          await allShow(w, ROWS, `after a restore, with the second ahead of transaction ${k}`);
+        }
+      }
+    },
+    180_000,
+  );
+
+  it.each(["deletion", "restore"] as const)(
+    "agrees everywhere when the first %s ends while the second one runs",
+    async (what) => {
+      const { request, after } = CHANGES[what];
+      const w = await world();
+      const id = await ready(w, what);
+      let secondWaits = () => {};
+      let firstEnds = () => {};
+      const secondIsWaiting = new Promise<void>((resolve) => (secondWaits = resolve));
+      const firstHasEnded = new Promise<void>((resolve) => (firstEnds = resolve));
+      let second: ReturnType<typeof call> | undefined;
+      // The first request has stored one part. The second stores all but the photo.
+      const { answer } = await sendInterrupted(
+        () => request(id),
+        3,
+        async () => {
+          let seen = 0;
+          beforeWrite = async () => {
+            if ((seen += 1) !== TRANSACTIONS) return;
+            beforeWrite = async () => {};
+            secondWaits();
+            await firstHasEnded;
+          };
+          module = containers[1]!;
+          second = request(id);
+          await secondIsWaiting;
+          module = containers[0]!;
+        },
+      );
+      firstEnds();
+      expect([answer.status, (await second!).status]).toEqual([200, 200]);
+      await settle(w);
+      await allShow(w, after, "after both requests");
+      if (what === "deletion") {
+        expect((await restore(id)).status).toBe(200);
+        await settle(w);
+        await allShow(w, ROWS, "after a restore");
+      }
+    },
+    60_000,
+  );
+});
+
+/** A photo beside the one under test. */
+async function addOther(): Promise<string> {
+  const added = await call("POST", "/data/records", {
+    type: "image/jpeg",
+    contentHash: "f".repeat(64),
+    fileName: "other.jpg",
+    sizeBytes: 3,
+  });
+  return (added.body["record"] as { id: string }).id;
+}
+
+/** Let another container answer `requests`, ahead of a transaction of the first one. */
+function inOtherContainer(requests: () => Promise<unknown>) {
+  return async () => {
+    beforeWrite = async () => {};
+    module = containers[1]!;
+    await requests();
+    module = containers[0]!;
+  };
+}
+
+describe("two requests that delete or restore one photo at the same moment", () => {
+  const remove = (id: string) => call("DELETE", `/data/records/${id}`);
+  const restore = (id: string) => call("POST", `/data/records/${id}/restore`);
+
+  /** `meanwhile` runs whole after the first request has read the photo. */
+  async function keepsTheLabels(
+    startsDeleted: boolean,
+    first: (id: string) => ReturnType<typeof call>,
+    meanwhile: (id: string) => Promise<unknown>,
+  ) {
+    const w = await world();
+    const id = await labelledPhoto();
+    if (startsDeleted) await remove(id);
+    await settle(w);
+    const { interrupted } = await sendInterrupted(
+      () => first(id),
+      1,
+      inOtherContainer(() => meanwhile(id)),
+    );
+    expect(interrupted).toBe(true);
+    await settle(w);
+    const between = startsDeleted ? SHOWN : [];
+    expect(await shownByCloud()).toEqual(between);
+    expect(await shownBy(w.phone.db)).toEqual(between);
+    // Every label carries the time of the photo's deletion, so a restore finds it.
+    if (startsDeleted) await remove(id);
+    expect((await restore(id)).status).toBe(200);
+    await settle(w);
+    for (const shown of [
+      await shownByCloud(),
+      await shownBy(w.phone.db),
+      await shownBy(w.desktop.db),
+    ]) {
+      expect(shown).toEqual(SHOWN);
+    }
+  }
+
+  it("[SYNC-678] keep the labels with a photo that both delete", async () => {
+    await keepsTheLabels(false, remove, remove);
+  });
+  it("keep the labels when the other one deletes the photo and restores it", async () => {
+    await keepsTheLabels(false, remove, async (id) => {
+      await remove(id);
+      await restore(id);
+    });
+  });
+  it("keep the labels with a photo that both restore", async () => {
+    await keepsTheLabels(true, restore, restore);
+  });
+  it("keep the labels when the other one restores the photo and deletes it", async () => {
+    await keepsTheLabels(true, restore, async (id) => {
+      await restore(id);
+      await remove(id);
+    });
+  });
 });
 
 describe("a request that the cloud refuses", () => {
