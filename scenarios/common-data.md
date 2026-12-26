@@ -2162,7 +2162,9 @@ Scenario: [SHARED-120] An app cannot restore a stand-in whose slot another stand
   # Test: apps/local-data-server/__tests__/integration/stand-ins-write.test.ts › "restoring a stand-in > answers 409 when another stand-in has taken its slot since the delete"
   # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "planRecordRestore > leaves a stand-in whose slot a live sibling already holds"
   # Test: packages/common-data-api/__tests__/delete-and-restore.test.ts › "planRecordRestore > refuses a stand-in whose slot a live sibling already holds"
-  # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/stand-ins-write.test.ts` › "restoring a stand-in answers 409 when another stand-in has taken its slot since the delete" (integration) covers the last clause. Cloud: no route test.
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a phone that sends its own stand-in while the cloud restores the photo > gets the photo back beside its own stand-in"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a phone that sends its own stand-in while the cloud restores the photo > keeps the slot when the cloud restores the old stand-in alone"
+  # Coverage: partial. Local: `apps/local-data-server/__tests__/integration/stand-ins-write.test.ts` › "restoring a stand-in answers 409 when another stand-in has taken its slot since the delete" (integration) covers the last clause.
   Given a member deleted a photo with a 400-pixel stand-in
   And an app has since registered a new 400-pixel stand-in for the photo
   When an app restores the photo

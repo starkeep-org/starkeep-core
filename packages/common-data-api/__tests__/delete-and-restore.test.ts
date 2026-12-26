@@ -153,9 +153,7 @@ describe("planRecordRestore", () => {
   });
 
   it("refuses a stand-in whose slot a live sibling already holds", async () => {
-    // The record is the first row a restore writes, so the plan's answer for it is
-    // the write's answer. Refusing here gives the caller a verdict rather than an
-    // empty result.
+    // Refusing here gives the caller a verdict rather than an empty result.
     const original = await put({ fidelity: 6000 });
     const first = await put({
       type: "image/avif",
