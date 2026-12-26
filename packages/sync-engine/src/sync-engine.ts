@@ -49,6 +49,24 @@ const DEFAULT_TRANSFER_CONCURRENCY = 4;
 const DEFAULT_MAX_ROUNDS = 10_000;
 
 /**
+ * How many shipments of an author in a row may start with the same row in one
+ * sync. The author's rows then wait {@link REPEAT_RETRY_MS}, and the sync goes
+ * on with everything else.
+ *
+ * A shipment starts right above the peer's position or a repair floor, so the
+ * same first row says that neither moved past it. Two, because one repeat
+ * brings a reading of the peer's coverage that failed once.
+ */
+const SHIPMENTS_OF_ONE_ROW = 2;
+
+/**
+ * How long repeated rows wait within one sync. A long sync tries them again as
+ * often as the timer of an idle device would, so a fault of a moment does not
+ * hold them back until a long download ends.
+ */
+const REPEAT_RETRY_MS = 30_000;
+
+/**
  * How many consecutive drained syncs may re-ship an author's range without the
  * peer's coverage ever moving past it, before this node stops pushing that
  * author and says so.
@@ -525,10 +543,22 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const peerLacks = new Map<string, number>();
 
   /**
-   * How far this sync shipped each author's rows without a whole coverage
-   * report from the peer. Cleared when a sync starts.
+   * Per author, for the running sync: the first row of the last shipment, how
+   * many shipments in a row started with it, and when the last one ended. Null
+   * after a sync ran to its end, because a single round ships whatever it has.
    */
-  let unconfirmedShipments: Watermarks = {};
+  let repeats: Map<string, { first: HLCTimestamp; times: number; at: number }> | null = null;
+
+  /** Whether a shipment of the author of `first` that starts there waits. */
+  function waits(first: HLCTimestamp): boolean {
+    const last = repeats?.get(first.nodeId);
+    return (
+      last !== undefined &&
+      last.times >= SHIPMENTS_OF_ONE_ROW &&
+      compareHLC(last.first, first) === 0 &&
+      Date.now() - last.at < REPEAT_RETRY_MS
+    );
+  }
 
   function rememberBounded<T>(store: Map<T, number>, key: T): void {
     if (store.size >= TRANSFER_MEMORY_LIMIT) store.clear();
@@ -1024,13 +1054,29 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
     }
 
+    // Authors whose rows stay here this round: re-shipping them has not worked,
+    // over several drained syncs or within this one. They leave the round before
+    // the cut, because their rows would otherwise fill its budget, and the rows
+    // of the other authors would wait with them.
+    const suppressedThisRound = new Set<string>();
+    const ceilings = computeCeilings(truncations);
+    for (const [nodeId, first] of Object.entries(firstOfEach(candidates.map((c) => c.hlc)))) {
+      if (!refusedAuthors.has(nodeId) && !waits(first)) continue;
+      suppressedThisRound.add(nodeId);
+      ceilings.delete(nodeId);
+    }
+
     const cut = unreadableStream
       ? { taken: [] as RoundItem<OutboundItem>[], hasMore: true }
-      : cutRound(candidates, computeCeilings(truncations), scanBound(marks), {
-          maxBytes,
-          maxItems,
-        });
-    if (cut.hasMore) outboundHasMore = true;
+      : cutRound(
+          candidates.filter((c) => !suppressedThisRound.has(c.hlc.nodeId)),
+          ceilings,
+          scanBound(marks),
+          { maxBytes, maxItems },
+        );
+    // Rows that wait are still owed. Without them in this answer, a repair floor
+    // below retires over a hole that nothing filled.
+    if (cut.hasMore || suppressedThisRound.size > 0) outboundHasMore = true;
 
     const cappedRecords: AnyRecord[] = [];
     const cappedLabels: RecordLabel[] = [];
@@ -1050,17 +1096,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // Highest position actually shipped per author this round — what the
     // repeat-shipment backstop compares against the peer's coverage.
     const shippedHighWater: Record<string, HLCTimestamp> = {};
-    // Authors this node has stopped pushing this round.
-    const suppressedThisRound = new Set<string>();
     for (const [nodeId, items] of outboundByNode) {
-      if (refusedAuthors.has(nodeId)) {
-        // Re-shipping this author has not worked for several drained syncs
-        // running, so stop. Continuing is not free — it is a full re-scan of
-        // that author's history every tick — and it is not achieving anything
-        // that the last three attempts did not also fail to achieve.
-        suppressedThisRound.add(nodeId);
-        continue;
-      }
       // Every row ships. A row never waits for its file: the file is
       // owed to the peer until the peer's bytes watermark passes it, and the
       // uploader works from that watermark. See
@@ -1453,24 +1489,19 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // persistently run every round of the budget re-sending the same row.
     // Excluded here, the stall detector sees the round for what it is and
     // `sync()` returns `complete: false, stalled: true`.
-    const acceptedOutbound =
-      outboundRecords.filter((r) => !haltedByPeer.has(r.updatedAt.nodeId)).length +
-      outboundLabels.filter((l) => !haltedByPeer.has(l.updatedAt.nodeId)).length +
-      outboundAppRows.filter((e) => !haltedByPeer.has(e.timestamp.nodeId)).length;
-    // A peer that cannot read its own coverage confirms no shipment, so the
-    // next round offers the same rows again. One repeat brings a reading that
-    // failed once. After that, a shipment that reaches no higher than the ones
-    // before it is no progress, or the two sides would repeat it up to the cap
-    // on rounds. The next sync tries again.
-    const unconfirmed = response.coverageComplete === false;
-    const repeated =
-      unconfirmed &&
-      Object.entries(shippedHighWater).every(([nodeId, hlc]) => {
-        const sent = unconfirmedShipments[nodeId];
-        return sent !== undefined && compareHLC(hlc, sent) <= 0;
-      });
-    if (unconfirmed) {
-      unconfirmedShipments = mergeWatermarksUpward(unconfirmedShipments, shippedHighWater);
+    //
+    // A shipment that starts with the same row as the one before it is no
+    // progress either. The peer kept none of it, or holds newer versions by
+    // another author, or cannot read what it holds, and the next round would
+    // send the same rows again.
+    let shippedNew = false;
+    const shippedFirst = firstOfEach(cut.taken.map((item) => item.hlc));
+    for (const [nodeId, first] of Object.entries(shippedFirst)) {
+      const last = repeats?.get(nodeId);
+      const times = last && compareHLC(last.first, first) === 0 ? last.times + 1 : 1;
+      repeats?.set(nodeId, { first, times, at: Date.now() });
+      if (times >= SHIPMENTS_OF_ONE_ROW) suppressedThisRound.add(nodeId);
+      else if (!haltedByPeer.has(nodeId)) shippedNew = true;
     }
     // File work counts when bytes moved or a bytes watermark did. A file
     // offered again and found already there moves nothing, and counting it
@@ -1481,7 +1512,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         !sameWatermarks(priorPeerByteWatermarks, response.responderByteWatermarks));
     let progressed =
       appliedIds.length > 0 ||
-      (acceptedOutbound > 0 && !repeated) ||
+      shippedNew ||
       elidedCount > 0 ||
       download.transferred > 0 ||
       download.moved ||
@@ -1820,7 +1851,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // Each sync asks the peer afresh which files it lacks. The memory only
       // stops one sync from asking for the same missing file every round.
       peerLacks.clear();
-      unconfirmedShipments = {};
+      repeats = new Map();
       setAside.clear();
       repairOneByOne = false;
 
@@ -1916,6 +1947,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           break;
         }
       }
+      repeats = null;
 
       // The repeat-shipment backstop, judged once per sync rather than per
       // round — see {@link RESHIP_STRIKES_BEFORE_REFUSAL}.
@@ -2210,6 +2242,16 @@ function climbTo(floor: RepairFloor, reached: HLCTimestamp | undefined): RepairF
   if (reached === undefined || compareHLC(reached, floor) <= 0) return floor;
   const { refusals: _taken, ...rest } = floor;
   return { ...rest, ...reached };
+}
+
+/** The earliest position of each author. */
+function firstOfEach(positions: readonly HLCTimestamp[]): Watermarks {
+  const first: Watermarks = {};
+  for (const hlc of positions) {
+    const seen = first[hlc.nodeId];
+    if (seen === undefined || compareHLC(hlc, seen) < 0) first[hlc.nodeId] = hlc;
+  }
+  return first;
 }
 
 /** Two digests built over the same set of data planes, in any order. */
