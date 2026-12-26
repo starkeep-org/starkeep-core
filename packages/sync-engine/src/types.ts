@@ -998,6 +998,16 @@ export interface SyncEngine {
   checkNow(options?: SyncOptions): Promise<CheckNowResult>;
 
   /**
+   * The changes of the peer that this node failed to store in three tries at
+   * least a minute apart.
+   *
+   * For each writer, the first change that fails, because its newer changes wait
+   * behind it. A change leaves the list once it is stored or once a newer version
+   * replaces it. In memory only, so a restart counts the tries again.
+   */
+  unstoredChanges(): readonly UnstoredChange[];
+
+  /**
    * Pull a blob this node previously declined, on request.
    *
    * The reversal half of eliding, and the reason eliding is safe at all. An
@@ -1082,6 +1092,41 @@ export interface AcquireResult {
    * a decision.
    */
   readonly reason: ResidencyVerdict["reason"] | null;
+}
+
+/**
+ * Why a change did not store. `app-too-old` means that the installed version of
+ * the app declares no such table. `other` covers every cause that this node
+ * cannot tell apart, and only the error message says more.
+ */
+export type UnstoredCause = "app-too-old" | "disk-full" | "other";
+
+/** A change of the peer that this node could not store. */
+export interface UnstoredChange {
+  /** When the change was made, and by which node. */
+  readonly at: HLCTimestamp;
+  readonly change:
+    | {
+        readonly kind: "record";
+        readonly recordId: StarkeepId;
+        readonly fileName: string | null;
+        readonly type: string;
+      }
+    | { readonly kind: "label"; readonly recordId: StarkeepId; readonly key: string }
+    | {
+        readonly kind: "appRow";
+        readonly appId: string;
+        readonly table: string;
+        /** Null for a table without a text column `id`. */
+        readonly rowId: string | null;
+        /** Set for a file of the app. */
+        readonly fileName: string | null;
+      };
+  readonly cause: UnstoredCause;
+  /** The error message as this node got it. */
+  readonly error: string;
+  /** Whether newer changes of the same node wait until this one stores. */
+  readonly holdsBack: boolean;
 }
 
 export interface VerifyResult {

@@ -43,6 +43,8 @@ export interface MockAppRowStore {
    * counts everything the table holds.
    */
   readonly rows: Map<string, Record<string, unknown>>;
+  /** Adds a table to the app, as a newer version of the app does. */
+  readonly declareTable: (table: TableSpec) => void;
 }
 
 export interface TableSpec {
@@ -106,9 +108,10 @@ function columnsFor(t: TableSpec): readonly AppSyncableColumnInfo[] {
  * this implementation and against the real SQLite one, so a divergence on any
  * question a caller depends on fails the build.
  */
-export function makeMockAppSource(appId: string, tables: readonly TableSpec[]): MockAppRowStore {
+export function makeMockAppSource(appId: string, declared: readonly TableSpec[]): MockAppRowStore {
   const rows = new Map<string, Record<string, unknown>>();
-  const ns: AppSyncableNamespace = {
+  const tables = [...declared];
+  const namespace = (): AppSyncableNamespace => ({
     appId,
     tables: tables.map((t) => ({
       name: t.name,
@@ -118,10 +121,10 @@ export function makeMockAppSource(appId: string, tables: readonly TableSpec[]): 
     })),
     filesEnabled: tables.some((t) => t.name === FILE_RECORDS_TABLE),
     tableNames: tables.map((t) => t.name),
-  };
+  });
   const namespaces: AppSyncableNamespaceStore = {
-    get: (id) => (id === appId ? ns : null),
-    list: () => [ns],
+    get: (id) => (id === appId ? namespace() : null),
+    list: () => [namespace()],
   };
 
   function pkColumnsFor(table: string): readonly string[] {
@@ -348,7 +351,7 @@ export function makeMockAppSource(appId: string, tables: readonly TableSpec[]): 
     },
   };
 
-  return { applier, namespaces, rows };
+  return { applier, namespaces, rows, declareTable: (table) => void tables.push(table) };
 }
 
 /** nodeId from a serialized-HLC `updated_at`, or the entry timestamp's. */
