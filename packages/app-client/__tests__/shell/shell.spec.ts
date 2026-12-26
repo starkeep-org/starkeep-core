@@ -284,10 +284,12 @@ const moveTo = (env: Env) =>
   });
 
 /**
- * The worker registrations and the app's caches that origin A still holds. The
- * question goes through the test's open tab, because a new tab can freeze in
- * Firefox (STA-534): its new process deadlocks when the page and a service
- * worker that starts there both ask for the browser's random generator first.
+ * The worker registrations and the app's caches that origin A still holds,
+ * asked in the test's open tab. A new tab can freeze for good in Firefox
+ * (STA-534): its page and a service worker that starts in the same new process
+ * wait for each other to create the browser's random generator
+ * (`GetServiceLocked` in Firefox's `nsComponentManager.cpp`). The open tab's
+ * process already has the generator.
  */
 async function heldOnA(page: Page, env: Env): Promise<{ workers: number; caches: string[] }> {
   // A path the fixture proxies to the stand-in cloud, outside the worker's scope.
