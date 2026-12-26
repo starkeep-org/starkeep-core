@@ -21,6 +21,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { DatabaseSync } from "node:sqlite";
 import {
   SYNC_PROTOCOL_VERSION,
+  createDataRecord,
   createHLCClock,
   type CloudTokenSource,
 } from "@starkeep/protocol-primitives";
@@ -165,10 +166,13 @@ async function build(options: {
   readonly installed?: () => Array<{ appId: string }>;
   /** This machine's sign-in. Defaults to a signed-in machine; null is one nobody has signed in. */
   readonly tokens?: CloudTokenSource | null;
+  /** Writes to the local store before any engine starts. */
+  readonly seed?: (db: MockDatabaseAdapter) => Promise<unknown>;
 }) {
   const databaseAdapter = new MockDatabaseAdapter();
   const localObjectStorage = new MockObjectStorageAdapter();
   await databaseAdapter.init();
+  await options.seed?.(databaseAdapter);
   await localObjectStorage.init();
   const localDb = registryDb([{ appId: DRIVE_APP_ID }, ...options.apps]);
   const listInstalledApps = (): AppRegistryEntry[] =>
@@ -304,6 +308,83 @@ describe("a cloud that has never answered its health check", () => {
       up = true;
       supervisor.kick();
       await vi.waitFor(() => expect(requests).not.toEqual([]), { timeout: 10_000, interval: 2 });
+    } finally {
+      await supervisor?.stop();
+      supervisor = null;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 30_000);
+});
+
+describe("a cloud that answers and keeps no row", () => {
+  it("gets the rows twice for each sync, and the status names the changes until it keeps them", async () => {
+    let keeps = false;
+    let position = {};
+    let pushes = 0;
+    let requests = 0;
+    const server = createServer((req, res) => {
+      if (answersHealth(req, res)) return;
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        requests += 1;
+        const rows = (JSON.parse(body || "{}").records ?? []) as Array<{ updatedAt: object }>;
+        if (rows.length > 0) pushes += 1;
+        if (keeps && rows.length > 0) position = { L: rows.at(-1)!.updatedAt };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            records: [],
+            labels: [],
+            appSyncableRows: [],
+            responderWatermarks: position,
+            responderByteWatermarks: {},
+            // It always has more to send, as beside a file that never downloads.
+            hasMore: !keeps,
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    const waiting = "Some changes on this computer do not reach the cloud.";
+    try {
+      supervisor = await build({
+        apps: [],
+        cloudUrl: `http://127.0.0.1:${port}`,
+        seed: (db) =>
+          db.put(
+            createDataRecord(
+              {
+                type: "@test/note",
+                originAppId: "aaa-app",
+                contentHash: "sha256:note",
+                objectStorageKey: "",
+                mimeType: "application/octet-stream",
+                sizeBytes: 0,
+              },
+              createHLCClock({ nodeId: "L" }),
+            ),
+          ),
+      });
+      supervisor.start();
+      await vi.waitFor(() => expect(supervisor!.status().lastError).toBe(waiting), {
+        timeout: 10_000,
+        interval: 2,
+      });
+      // One round that pulls, and two that push.
+      expect({ pushes, requests }).toEqual({ pushes: 2, requests: 3 });
+      // The rest of the channel works, so the computer does not back off.
+      expect(supervisor.status().backoffMs).toBe(600_000);
+      expect(supervisor.status().lastExchangeAt).not.toBeNull();
+
+      expect(await supervisor.exchangeAll()).toMatchObject({ shipped: 2, complete: false });
+      expect({ pushes, requests }).toEqual({ pushes: 4, requests: 6 });
+      expect(supervisor.status().lastError).toBe(waiting);
+
+      keeps = true;
+      expect(await supervisor.exchangeAll()).toMatchObject({ complete: true });
+      expect(supervisor.status()).toMatchObject({ lastError: null });
     } finally {
       await supervisor?.stop();
       supervisor = null;
