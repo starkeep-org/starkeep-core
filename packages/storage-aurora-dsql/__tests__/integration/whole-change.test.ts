@@ -1543,6 +1543,10 @@ describe("a page of photos with their metadata", () => {
     const seen = (w.laptop.cloud.seen = watch());
     await w.laptop.engine.exchange();
     expect(seen.rows).toHaveLength(1);
+    // The deleted metadata of each lost preview comes behind all previews.
+    expect(
+      seen.statements.filter((text) => /^insert into "common_data"."records"/.test(text)),
+    ).toHaveLength(1);
     await settle(w);
     const shown = [
       ...parents.map((_, i) => `p${i} width=640`),
