@@ -97,6 +97,16 @@ Two more stored values keep a repair small, and each has its own way to lose som
 - **The end.** A check stores the end of the last damaged span, and the repair ends once a round passed the end. An end at the first damaged row loses the later ones (`models/repair-mutant-end.cfg`, and `models/bytes-mutant-end.cfg` for a repair of the device). A floor without an end, from an older version, runs up to the newest row. Each model of today's code takes both kinds.
 - **The flag that the files are offered.** The uploader stores its marks first, and the flag follows. In the other order, a stop between the two forgets the files (`models/repair-mutant-flag.cfg`).
 
+### 8. Rows that the cloud does not keep kept a sync going, or stopped a device
+
+A device that missed an edit offers its older version of the row in every round, and the cloud keeps the newer one. The cloud's position then never reaches the row. `RepeatedRows.tla` shows three faults and the rule of the code today. `repeated-rows.test.ts` and `stuck-rows.test.ts` in `packages/sync-engine/__tests__` show the same on the real engine.
+
+- One sync sent the row in every round while a file did not download, and never ended (`repeat-finding-loop`).
+- A guard stopped every row of the device after three finished syncs, so no new row reached the cloud (`repeat-finding-author`).
+- The guard did not count syncs beside a file that does not download, so each of them sent the row again (`repeat-finding-file`).
+
+Now the repeated rows wait, and a newer row takes them along. Behind a full page of them, the device goes on after three syncs in vain, and never behind a page that the cloud refused by name.
+
 ### Does anything heal these?
 
 Not automatically. `verify()` compares per-bucket row counts across records and labels, and on the right device it repairs findings 1, 2 and 6: on the writer for a label the cloud lacks, and on the reader for a label a second device lacks. However, it runs only when someone presses the button in the admin UI (`sync-supervisor.ts` says "on request only", with no timer), and no app calls it. Finding 3 is invisible to it, because both sides hold the same number of rows. In findings 1, 2 and 6, `sync()` returned `complete: true` and logs nothing.
@@ -216,7 +226,10 @@ The mutants show the model catches the rules the code's comments call load-beari
 - **NoRowForgotten** (`OutboundRepair.tla`). A lost row that a check has seen, or that its damaged spans cover, is in the cloud, or lies above the armed floor or the cloud's rows watermark, where a later round sends it.
 - **NoRowForgotten** (`BytesWatermark.tla`). A lost row that the armed repair covers is back on the device, or lies above the position that the device advertises. A row that the device loses behind the repair waits for the next check.
 - **NoFileForgotten** (`OutboundRepair.tla`). The file of a repaired row is in the cloud, or the upload queue, discovery or the cloud's own walk still leads to it.
-- **RepairEnds** (`OutboundRepair.tla`), the only liveness property. Every armed repair ends. It assumes weak fairness for the steps of a sync alone: a step that stays possible happens. Uploads get no fairness, so any upload may fail for ever. Stops and losses are bounded.
+- **NoRowHidden** (`RepeatedRows.tla`). The cloud's position lies above no row that the cloud lacks in every version.
+- **VainRoundsEnd** (`RepeatedRows.tla`). Rounds that only repeat rows come to an end until something changes.
+- **NewRowsArrive** and **SyncsEnd** (`RepeatedRows.tla`), two liveness properties. Every new row reaches the cloud, and every sync ends. They assume weak fairness for the steps of a sync, and for a cloud that refused a writer's rows to take them again.
+- **RepairEnds** (`OutboundRepair.tla`), a liveness property. Every armed repair ends. It assumes weak fairness for the steps of a sync alone: a step that stays possible happens. Uploads get no fairness, so any upload may fail for ever. Stops and losses are bounded.
 
 Convergence is not checked as a liveness property. `witness-converged` shows that convergence is reachable, not that it is guaranteed.
 
@@ -254,12 +267,22 @@ Convergence is not checked as a liveness property. `witness-converged` shows tha
 | `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                          |
 | `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                               |
 
+`RepeatedRows.tla` has its own actions:
+
+| Action           | Code                                                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Start`          | `sync()` in `sync-engine.ts`, which clears `passed` and the shipments of the last sync                                              |
+| `Round`          | `waits`, the cut, and the loop over `shippedHighWater` in `exchangeRound()`: the attempt of each author, and `passed` behind a page |
+| `End`            | `judgeAttempts` at the end of `sync()`. For the guard before, `strikes` stands for the count of finished syncs                      |
+| `Restart`        | A new engine over the same stores, or `verify()`, which clears `attempts`                                                           |
+| `Refuse`, `Heal` | `haltedAuthors` in the cloud's answer                                                                                               |
+
 ## What is not modelled
 
 - App-syncable tables. A third stream would behave like the label stream; the responder merges it into the same per-author order. Its rows can fail on a device, which labels cannot, but each app write takes its own HLC.
 - Byte budgets. Rows cost 0 bytes in both cuts.
 - Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a refused new row, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
-- `coverageComplete = false`; `refusedAuthors`. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
+- `coverageComplete = false`. `RepeatedRows.tla` models the rows that wait (`refusedAuthors`) for one device, and leaves out repairs, lost answers and single rounds, which `repeated-rows.test.ts` and `stuck-rows.test.ts` cover. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots).
 - Deletion. A tombstone is just another LWW version here. The rule that the user's last deletion, addition or restore wins, and the new change time that such a merge gives, live in `sync-engine/src/merge-record.ts`; `deletion-model.test.ts` runs every history of up to four steps on one record, and checks that every side ends in the last action and that nothing is sent afterwards.
 - Hard deletes of cloud rows.
