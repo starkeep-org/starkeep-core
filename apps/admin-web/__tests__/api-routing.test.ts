@@ -80,6 +80,7 @@ vi.mock("../src/routes/stand-ins", () =>
     "POST_FREE_UP_SPACE",
     "POST_REAP",
     "POST_VERIFY",
+    "GET_NOT_STORED",
     "GET_LIBRARY_STANDARDS",
   ]),
 );
