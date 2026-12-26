@@ -20,6 +20,7 @@ import { SyncRefusedError } from "../src/errors.js";
 import { createInProcessSyncTransport } from "../src/transports/in-process-transport.js";
 import type { CheckNowResult, SyncEngineOptions, SyncExchangeRequest } from "../src/types.js";
 import type { FailingObjectStorageAdapter } from "./sync-test-harness/failure-injection.js";
+import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
 import {
   APP_ID,
   world,
@@ -807,6 +808,35 @@ describe("rows that stand still", () => {
       missingAtPeer: 0,
       pendingUpload: 1,
     });
+  });
+
+  it.each(channels)("are no rows of a table that a round could not read (%s)", async (channel) => {
+    const { w, engine, requests, later } = await agreed(channel);
+    const id = await write(channel, w.local);
+    // A page of one table does not read. The check reads single rows, and those do.
+    const [store, scan] =
+      channel === "drive"
+        ? ([w.local.db, "queryLabelsSince"] as const)
+        : ([w.local.applier, "scanSince"] as const);
+    const scans = store as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const read = scans[scan]!;
+    scans[scan] = async (...args) => {
+      const files = args[1] === FILE_RECORDS_TABLE;
+      if (args.at(-1) !== 1 && !files) throw new Error("the page does not read");
+      return read.apply(store, args);
+    };
+    for (let i = 0; i < 4; i += 1) {
+      later();
+      await engine.sync();
+    }
+    expect(await engine.checkNow()).toMatchObject({
+      settled: false,
+      missingAtPeer: 0,
+      pendingUpload: 1,
+    });
+    expect(requests.some((request) => carries(request, id))).toBe(false);
+    scans[scan] = read;
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 0 });
   });
 
   it.each(channels)(

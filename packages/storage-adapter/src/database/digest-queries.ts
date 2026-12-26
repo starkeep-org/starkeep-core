@@ -240,8 +240,8 @@ export interface RepairFloor extends HLCTimestamp {
    */
   readonly offered?: boolean;
   /**
-   * How many syncs in a row the peer refused this repair and took the round
-   * without it. Only a repair towards the cloud carries it.
+   * How many tries in a row stopped at a row of this repair: the peer refused
+   * the row, or this node could not store it. Three end the repair.
    */
   readonly refusals?: number;
 }
