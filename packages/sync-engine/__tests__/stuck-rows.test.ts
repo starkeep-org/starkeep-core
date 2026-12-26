@@ -3,7 +3,7 @@
  * sync, and the cloud keeps the newer one. The device stops offering such a
  * stuck row, and every newer row of the same writer still goes out.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { serializeHLC, type StarkeepId } from "@starkeep/protocol-primitives";
 import { createSyncEngine } from "../src/sync-engine.js";
 import { createMemorySyncStateStore } from "./sync-test-harness/memory-sync-state.js";
@@ -55,6 +55,8 @@ async function stuck(channel: Channel, missed = 1) {
   w.wire.exchanges = 0;
   return { w, engine, add, ids };
 }
+
+afterEach(() => vi.useRealTimers());
 
 describe("after three finished syncs beside a missed edit", () => {
   it("a new photo reaches another device after both sync (SYNC-712)", async () => {
@@ -266,6 +268,34 @@ describe("a page that did not land yet is no stuck page", () => {
       expect(w.wire.sent[0]).toContain(ids[0]);
     },
   );
+});
+
+describe("beside the repeated rows of another writer", () => {
+  it("a new row still goes out, and then nothing is sent any more", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const w = await world("drive");
+    const add = (nodeId: string) => w.record({ ...w.local.clock.now(), nodeId });
+    await missEdit(w, await add("L"));
+    await missEdit(w, await add("W"));
+    const added = await add("W");
+    // One row for each request, and rounds that outlast the wait of the
+    // repeated rows: L's row takes the place that W's new row needs.
+    const engine = w.start(1, {
+      transport: {
+        exchange(request) {
+          vi.advanceTimersByTime(31_000);
+          return w.transport.exchange(request);
+        },
+      },
+    });
+
+    for (let i = 0; i < 6; i += 1) await sync(engine);
+
+    expect(await w.cloud.db.get(added)).not.toBeNull();
+    w.wire.sent.length = 0;
+    await sync(engine);
+    expect(w.wire.sent).toEqual([]);
+  });
 });
 
 describe("rows that the cloud refuses by name", () => {

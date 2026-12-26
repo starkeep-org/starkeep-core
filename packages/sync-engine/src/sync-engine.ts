@@ -565,7 +565,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       else if (last.times > 0) {
         if (!last.answered) continue;
         last.syncs += 1;
-        last.syncsUnchanged += 1;
+        // Rows are stuck only once the newest of them went out too. The rows of
+        // another author can take the places of this one until the sync ends.
+        const offered = compareHLC(passed[nodeId] ?? last.shipped, last.newest) >= 0;
+        if (offered || last.syncsUnchanged < SYNCS_UNTIL_STUCK - 1) last.syncsUnchanged += 1;
       } else if (!waiting.includes(nodeId)) attempts.delete(nodeId);
     }
   }
@@ -2001,7 +2004,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         }
       }
       insideSync = false;
-      passed = {};
 
       // Named also beside rows that wait or a file that does not move. Without
       // it, a host would schedule no next try of the repair.
@@ -2016,6 +2018,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (totals.complete || totals.stalled) {
         judgeAttempts(await loadPeerWatermarks(), waiting);
       }
+      passed = {};
       const stuck = Object.keys(stuckRows());
       if (stuck.length > 0) {
         totals.refusedAuthors = stuck;
@@ -2263,7 +2266,10 @@ interface Attempt extends Span {
   times: number;
   /** Syncs in a row that sent the first row in vain. */
   syncs: number;
-  /** The same, since the author's newest row landed. */
+  /**
+   * The same, since the author's newest row landed. The last sync of
+   * {@link SYNCS_UNTIL_STUCK} counts only when it sent that row.
+   */
   syncsUnchanged: number;
 }
 
