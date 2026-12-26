@@ -313,21 +313,27 @@ describe("beside rows that the cloud's position never reaches, a sync goes on wi
     expect(result.rounds).toBeLessThan(20);
   });
 
-  it("the rows of another writer, when the repeated rows of several writers fill the page", async () => {
-    const w = await world();
-    for (let i = 0; i < PAGE; i += 1) await w.record(w.local, `W${i}`);
-    const kept = await w.record(w.local, "S");
-    w.wire.answer = (_push, exchange, request) => {
-      const records = (request.records ?? []).filter((r) => r.updatedAt.nodeId === "S");
-      return exchange({ ...request, records });
-    };
+  it.each(["drops them without a word", "refuses their writers by name"])(
+    "the rows of another writer, when the rows of several writers fill the page and the cloud %s",
+    async (how) => {
+      const w = await world();
+      for (let i = 0; i < PAGE; i += 1) await w.record(w.local, `W${i}`);
+      const kept = await w.record(w.local, "S");
+      w.wire.answer = async (_push, exchange, request) => {
+        const authors = new Set((request.records ?? []).map((r) => r.updatedAt.nodeId));
+        const records = (request.records ?? []).filter((r) => r.updatedAt.nodeId === "S");
+        const response = await exchange({ ...request, records });
+        authors.delete("S");
+        return how.startsWith("drops") ? response : { ...response, haltedAuthors: [...authors] };
+      };
 
-    const result = await w.engine.sync({ maxRounds: ROUND_LIMIT });
+      const result = await w.engine.sync({ maxRounds: ROUND_LIMIT });
 
-    expect(await w.cloud.db.get(kept)).not.toBeNull();
-    expect(result).toMatchObject({ complete: false, stalled: true });
-    expect(result.rounds).toBeLessThan(10);
-  });
+      expect(await w.cloud.db.get(kept)).not.toBeNull();
+      expect(result).toMatchObject({ complete: false, stalled: true });
+      expect(result.rounds).toBeLessThan(10);
+    },
+  );
 
   it("a repair that the cloud fails to store for a while, in the next sync", async () => {
     const w = await world();

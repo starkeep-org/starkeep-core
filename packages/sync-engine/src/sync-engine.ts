@@ -1506,21 +1506,20 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // another author, or cannot read what it holds, and the next round would
     // send the same rows again.
     let shippedNew = false;
-    let startedToWait = false;
     for (const nodeId of Object.keys(shippedHighWater)) {
       const span = owed[nodeId]!;
       const last = unconfirmedShipments?.[nodeId];
       const times = last && compareHLC(last.first, span.first) === 0 ? last.times + 1 : 1;
       if (unconfirmedShipments)
         unconfirmedShipments[nodeId] = { ...span, times, at: performance.now() };
-      if (times === SHIPMENTS_OF_ONE_ROW) startedToWait = true;
       if (times >= SHIPMENTS_OF_ONE_ROW) suppressedThisRound.add(nodeId);
       else if (!haltedByPeer.has(nodeId)) shippedNew = true;
     }
-    // Rows that start to wait leave their place in the next round to authors
-    // that found none in this one.
+    // An author without a place in this shipment gets one once the rows that
+    // took it wait, so the sync goes on until then. Each shipment brings the
+    // wait of its rows closer.
     const roomForOthers =
-      startedToWait &&
+      Object.keys(shippedHighWater).length > 0 &&
       Object.keys(owed).some(
         (nodeId) => shippedHighWater[nodeId] === undefined && !suppressedThisRound.has(nodeId),
       );
