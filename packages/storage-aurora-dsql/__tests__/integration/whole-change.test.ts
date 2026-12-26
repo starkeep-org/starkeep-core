@@ -26,6 +26,8 @@ import {
 import { MockObjectStorageAdapter, type DatabaseAdapter } from "@starkeep/storage-adapter";
 import { createInProcessSyncTransport, createSyncEngine } from "@starkeep/sync-engine";
 import {
+  adapterRecordStore,
+  answerCommonRecordRoute,
   applyRecordDelete,
   applyRecordRestore,
   planRecordDelete,
@@ -1496,6 +1498,53 @@ describe("a change that a computer makes itself", () => {
   it.each(OWN)("leaves nothing behind when the computer stops in between: $name", async (c) => {
     await leavesWhole(c.name, true);
   });
+
+  /** The route that a computer's server and a browser's offline copy answer. */
+  async function deleteByRoute({ db, clock }: Side, id: StarkeepId) {
+    const types = new Set(["image/jpeg"]);
+    const request = { method: "DELETE", path: `data/records/${id}`, search: "" };
+    const answer = await answerCommonRecordRoute(
+      {
+        appId: "photos",
+        grants: () => ({ readableTypes: types, writableTypes: types }) as never,
+        declaredLabelKeys: () => new Set(["album"]),
+        database: db,
+        records: adapterRecordStore(db, clock),
+        clock,
+        standards: () => ({}) as never,
+        files: { has: async () => false, resolvePath: async () => null },
+      },
+      { ...request, readBody: async () => "" },
+    );
+    expect(answer).toEqual({ status: 200, body: { deleted: true, ids: [id] } });
+  }
+
+  // The cloud refuses both changes in its own routes, because of its database.
+  it.each<[string, Change["change"], Change["change"]]>([
+    ["the server's routes and a browser's offline copy", deleteByRoute, restorePhoto],
+    [
+      "the SDK",
+      async (s, id) => (await sdkOf(s)).data.delete(id),
+      async (s, id) => (await sdkOf(s)).data.restore(id),
+    ],
+  ])(
+    "[SYNC-719] deletes and restores a photo with 3,100 labels everywhere: %s",
+    async (_name, remove, restore) => {
+      const w = await world();
+      const values = Array.from({ length: 3_100 }, (_, i) => `v${i}`);
+      const id = await addPhoto(w.laptop, "p", values);
+      await settle(w);
+      const shown = [...values.map((v) => `p album=${v}`), "p width=640"].sort();
+      await allShow(w, shown, "with the photo");
+      await remove(w.laptop, id);
+      await settle(w);
+      await allShow(w, [], "after the deletion");
+      await restore(w.laptop, id);
+      await settle(w);
+      await allShow(w, shown, "after the restore");
+    },
+    60_000,
+  );
 
   it("sends 7,000 labels of one call whole, also when the computer syncs in between", async () => {
     const w = await world();

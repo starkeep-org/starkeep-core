@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { createHLCClock, serializeHLC, type StarkeepId } from "@starkeep/protocol-primitives";
+import { applyRecordDelete, planRecordDelete } from "@starkeep/common-data-api";
 import { MockObjectStorageAdapter, type DatabaseAdapter } from "@starkeep/storage-adapter";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import { createSyncEngine } from "@starkeep/sync-engine";
@@ -216,6 +217,25 @@ async function labelledPhoto(): Promise<string> {
   return recordId;
 }
 
+async function preview(parentId: string): Promise<string> {
+  const added = await call("POST", "/data/records", {
+    type: "image/jpeg",
+    contentHash: "b".repeat(64),
+    fileName: "preview.jpg",
+    sizeBytes: 2,
+    parentId,
+  });
+  expect(added.status, JSON.stringify(added.body)).toBe(201);
+  return (added.body["record"] as { id: string }).id;
+}
+/** The same photo with a preview, which has the label "album" = "p". */
+async function previewedPhoto(): Promise<string> {
+  const id = await labelledPhoto();
+  const labels = [{ recordId: await preview(id), key: "album", value: "p" }];
+  expect((await call("POST", "/data/labels", { labels })).status).toBe(200);
+  return id;
+}
+
 interface Request {
   setup: () => Promise<string>;
   send: (id: string) => ReturnType<typeof call>;
@@ -223,22 +243,23 @@ interface Request {
   after: string[];
 }
 const SHOWN = ["album=a", "mark=x", `photo ${TAKEN}`];
+const SHOWN_WITH_PREVIEW = ["album=a", "album=p", "mark=x", `photo ${TAKEN}`, "photo undated"];
 const REQUESTS = {
-  "the deletion of a photo": {
-    setup: labelledPhoto,
+  "the deletion of a photo with a preview": {
+    setup: previewedPhoto,
     send: (id) => call("DELETE", `/data/records/${id}`),
-    before: SHOWN,
+    before: SHOWN_WITH_PREVIEW,
     after: [],
   },
-  "the restore of a photo": {
+  "the restore of a photo with a preview": {
     setup: async () => {
-      const id = await labelledPhoto();
+      const id = await previewedPhoto();
       expect((await call("DELETE", `/data/records/${id}`)).status).toBe(200);
       return id;
     },
     send: (id) => call("POST", `/data/records/${id}/restore`),
     before: [],
-    after: SHOWN,
+    after: SHOWN_WITH_PREVIEW,
   },
   "a new photo with its capture time": {
     setup: async () => "",
@@ -338,7 +359,7 @@ async function dropAndSeed() {
 
 describe("a change that a member makes in the cloud", () => {
   it("[SYNC-672] brings a restored photo with its labels and capture time to a phone that syncs meanwhile", async () => {
-    await survives("the restore of a photo", "the phone syncs");
+    await survives("the restore of a photo with a preview", "the phone syncs");
   });
 
   it("[SYNC-673] brings both parts of a request that replaces one label and clears another", async () => {
@@ -350,7 +371,7 @@ describe("a change that a member makes in the cloud", () => {
   });
 
   it("[SYNC-675] restores a photo with its labels after the first try stopped", async () => {
-    await survives("the restore of a photo", "the cloud stops");
+    await survives("the restore of a photo with a preview", "the cloud stops");
   });
 
   it("[SYNC-715] gives a photo its capture time everywhere after the first try stopped", async () => {
@@ -366,260 +387,140 @@ describe("a change that a member makes in the cloud", () => {
   });
 });
 
-/**
- * One app sets at most 2,048 labels on a photo, so these belong to two apps. The
- * first transaction of each request is the whole change, which the database
- * refuses. Two parts with the labels follow, and then the photo itself.
- */
+/** Every row of the library, deleted ones and marks included. */
+async function everyRow() {
+  const tables = ["records", "record_labels", "record_image_metadata"];
+  const marks = ["node_watermarks_records", "node_watermarks_labels"];
+  return Promise.all(
+    [...tables, ...marks].map(
+      async (table) =>
+        (await pg.query(`select * from common_data.${table} order by 1, 2, 3, 4`)).rows,
+    ),
+  );
+}
+
+/** One app sets at most 2,048 labels on a photo, so these belong to two apps. */
 describe("a photo with more labels than one transaction takes", () => {
   const LABELS = 3_100;
-  const TRANSACTIONS = 4;
+  const REFUSED = { deletion: "delete", restore: "restore" } as const;
+  type What = keyof typeof REFUSED;
+  const send = (what: What, id: string) =>
+    what === "deletion"
+      ? call("DELETE", `/data/records/${id}`)
+      : call("POST", `/data/records/${id}/restore`);
 
-  async function crowdedPhoto(w: World): Promise<string> {
-    const id = ((await addPhoto({ captured_at: TAKEN })).body["record"] as { id: string }).id;
+  /** The phone labels the photo, and deletes it too for a restore. The cloud hears of both. */
+  async function crowd(w: World, id: string, what: What, count = LABELS) {
     await settle(w);
-    const hlc = w.phone.clock.now();
-    const labels = Array.from({ length: LABELS }, (_, i) => ({
-      recordId: id as never,
+    const { db, clock } = w.phone;
+    const recordId = id as StarkeepId;
+    const hlc = clock.now();
+    const labels = Array.from({ length: count }, (_, i) => ({
+      recordId,
       appId: i < 1_600 ? "photos" : "sorter",
       key: "album",
       value: `v${i}`,
       recordType: "image/jpeg",
       hlc,
     }));
-    await w.phone.db.batch([{ type: "upsertLabels", labels }]);
-    await settle(w);
-    return id;
-  }
-  const remove = (id: string) => call("DELETE", `/data/records/${id}`);
-  const restore = (id: string) => call("POST", `/data/records/${id}/restore`);
-  async function allShow(w: World, rows: number, message: string) {
-    for (const [who, shown] of [
-      ["cloud", await shownByCloud()],
-      ["phone", await shownBy(w.phone.db)],
-      ["desktop", await shownBy(w.desktop.db)],
-    ] as const) {
-      expect(shown.length, `${who} ${message}`).toBe(rows);
+    await db.batch([{ type: "upsertLabels", labels }]);
+    if (what === "restore") {
+      const photo = (await db.get(recordId))!;
+      const plan = await planRecordDelete(
+        db,
+        photo.parentId ? (await db.get(photo.parentId))! : photo,
+      );
+      if (!plan.ok) throw new Error("no deletion");
+      await applyRecordDelete(db, plan, clock);
     }
+    await settle(w);
+  }
+  async function datedPhoto(): Promise<string> {
+    return ((await addPhoto({ captured_at: TAKEN })).body["record"] as { id: string }).id;
+  }
+  async function refuses(w: World, what: What, id: string) {
+    const held = await everyRow();
+    const shown = await shownByCloud();
+    const answer = await send(what, id);
+    expect(answer).toEqual({
+      status: 409,
+      body: {
+        error: "TooManyLabels",
+        detail: `this item has too many labels for the cloud to ${REFUSED[what]} it`,
+      },
+    });
+    expect(await everyRow()).toEqual(held);
+    await settle(w);
+    expect(await shownByCloud()).toEqual(shown);
+    expect(await shownBy(w.phone.db)).toEqual(shown);
+    expect(await shownBy(w.desktop.db)).toEqual(shown);
+    return shown;
   }
 
-  it("[SYNC-713] is deleted and comes back with all its labels", async () => {
+  it("[SYNC-717] stays with all its labels when the member deletes it in the cloud", async () => {
     const w = await world();
-    const id = await crowdedPhoto(w);
-    await allShow(w, LABELS + 1, "with the photo");
-    changedRows = [];
-    expect((await remove(id)).status).toBe(200);
-    expect(changedRows).toHaveLength(TRANSACTIONS);
-    await settle(w);
-    await allShow(w, 0, "after the deletion");
-    changedRows = [];
-    expect((await restore(id)).status).toBe(200);
-    expect(changedRows).toHaveLength(TRANSACTIONS);
-    await settle(w);
-    await allShow(w, LABELS + 1, "after the restore");
+    const id = await datedPhoto();
+    await crowd(w, id, "deletion");
+    expect(await refuses(w, "deletion", id)).toHaveLength(LABELS + 1);
   }, 60_000);
 
-  const ROWS = LABELS + 1;
-  const CHANGES = {
-    deletion: { request: remove, before: ROWS, after: 0 },
-    restore: { request: restore, before: 0, after: ROWS },
-  };
-  async function ready(w: World, what: keyof typeof CHANGES): Promise<string> {
-    module = containers[0]!;
-    const id = await crowdedPhoto(w);
-    if (what === "restore") expect((await remove(id)).status).toBe(200);
-    await settle(w);
-    return id;
-  }
+  it("[SYNC-718] stays deleted when the member restores it in the cloud", async () => {
+    const w = await world();
+    const id = await datedPhoto();
+    await crowd(w, id, "restore");
+    expect(await refuses(w, "restore", id)).toEqual([]);
+  }, 60_000);
 
-  it.each(["deletion", "restore"] as const)(
-    "sends a phone that syncs between the parts of a %s all or nothing",
-    async (what) => {
-      const { request, before, after } = CHANGES[what];
-      for (let k = 1; k <= TRANSACTIONS; k += 1) {
-        await dropAndSeed();
-        const w = await world();
-        const id = await ready(w, what);
-        let during = -1;
-        const { answer, interrupted } = await sendInterrupted(
-          () => request(id),
-          k,
-          async () => {
-            beforeWrite = async () => {};
-            await w.phone.engine.sync();
-            during = (await shownBy(w.phone.db)).length;
-          },
-        );
-        expect({ interrupted, status: answer.status, during }).toEqual({
-          interrupted: true,
-          status: 200,
-          during: before,
-        });
-        await settle(w);
-        await allShow(w, after, `after an interruption ahead of transaction ${k}`);
-      }
-    },
-    120_000,
-  );
+  it("keeps its preview when the cloud refuses the deletion", async () => {
+    const w = await world();
+    const id = await datedPhoto();
+    await preview(id);
+    await crowd(w, id, "deletion");
+    expect(await refuses(w, "deletion", id)).toHaveLength(LABELS + 2);
+  }, 60_000);
 
-  /**
-   * Stop the request ahead of each of its transactions, and repeat it. Another
-   * container answers the repeated request, and the first one never writes again.
-   */
-  async function finishesAfterAStop(what: keyof typeof CHANGES) {
-    const { request, before, after } = CHANGES[what];
-    for (let k = 1; k <= TRANSACTIONS; k += 1) {
-      await dropAndSeed();
-      const w = await world();
-      const id = await ready(w, what);
-      const { answer } = await sendInterrupted(
-        () => request(id),
-        k,
-        async () => {
-          throw new Error("the cloud stopped");
-        },
-      );
-      expect(answer.status).toBe(500);
+  it("stays deleted when its preview has too many labels to restore", async () => {
+    const w = await world();
+    const id = await datedPhoto();
+    await crowd(w, await preview(id), "restore");
+    expect(await refuses(w, "restore", id)).toEqual([]);
+  }, 60_000);
+
+  it("is deleted and restored up to the limit: the photo, its capture time, two marks and 2,996 labels", async () => {
+    const w = await world();
+    const id = await datedPhoto();
+    await crowd(w, id, "deletion", MAX_ROWS - 4);
+    for (const [what, rows] of [
+      ["deletion", 0],
+      ["restore", MAX_ROWS - 3],
+    ] as const) {
+      changedRows = [];
+      expect((await send(what, id)).status).toBe(200);
+      expect(changedRows).toEqual([MAX_ROWS]);
       await settle(w);
-      expect((await shownBy(w.phone.db)).length, `phone after stop ${k}`).toBe(before);
-      module = containers[1]!;
-      expect((await request(id)).status).toBe(200);
-      await settle(w);
-      await allShow(w, after, `after stop ${k} and a repeated request`);
-      if (what === "deletion") {
-        expect((await restore(id)).status).toBe(200);
-        await settle(w);
-        await allShow(w, before, `after stop ${k}, a repeated request and a restore`);
-      }
+      expect(await shownByCloud()).toHaveLength(rows);
+      expect(await shownBy(w.phone.db)).toHaveLength(rows);
+      expect(await shownBy(w.desktop.db)).toHaveLength(rows);
     }
-  }
-  it("[SYNC-714] is deleted by a repeated request after the first one stopped", async () => {
-    await finishesAfterAStop("deletion");
-  }, 180_000);
-  it("comes back with a repeated request after the first one stopped", async () => {
-    await finishesAfterAStop("restore");
-  }, 180_000);
+  }, 60_000);
 
-  /**
-   * A request that fails leaves its container running. The next write of the
-   * container must not send the devices the parts that the failed one stored.
-   */
+  // The database answers this limit with the same SQLSTATE as the one on rows.
   it.each(["deletion", "restore"] as const)(
-    "keeps the parts of a stopped %s back while the same container goes on writing",
+    "is not what a %s blames when the database refuses a key",
     async (what) => {
-      const { request, before, after } = CHANGES[what];
-      const w = await world();
-      const id = await ready(w, what);
-      const other = await addOther();
-      await settle(w);
-      await sendInterrupted(
-        () => request(id),
-        3,
-        async () => {
-          throw new Error("the cloud stopped");
-        },
-      );
-      const labels = [{ recordId: other, key: "mark", value: "later" }];
-      expect((await call("POST", "/data/labels", { labels })).status).toBe(200);
-      await settle(w);
-      // The other photo and its label show beside each count.
-      expect((await shownBy(w.phone.db)).length, "phone after the stop").toBe(before + 2);
-      expect((await request(id)).status).toBe(200);
-      await settle(w);
-      await allShow(w, after + 2, "after the repeated request");
-      if (what === "deletion") {
-        expect((await restore(id)).status).toBe(200);
-        await settle(w);
-        await allShow(w, before + 2, "after the restore");
-      }
+      const id = await labelledPhoto();
+      if (what === "restore") expect((await send("deletion", id)).status).toBe(200);
+      const held = await everyRow();
+      beforeWrite = async () => {
+        throw Object.assign(new Error("key size too large"), { code: "54000" });
+      };
+      const answer = await send(what, id);
+      expect(answer.status).toBe(500);
+      expect(JSON.stringify(answer.body)).not.toMatch(/labels/);
+      expect(await everyRow()).toEqual(held);
     },
-    60_000,
-  );
-
-  /**
-   * Two containers change the photo at once, and both go on to the end. A
-   * request cannot tell the parts of a running one from those of a stopped one,
-   * so it takes them over. The guard on the photo lets one of the two win.
-   */
-  it.each(["deletion", "restore"] as const)(
-    "agrees everywhere after two containers finish a %s, one inside the other",
-    async (what) => {
-      const { request, after } = CHANGES[what];
-      for (let k = 2; k <= TRANSACTIONS; k += 1) {
-        await dropAndSeed();
-        const w = await world();
-        const id = await ready(w, what);
-        const { answer } = await sendInterrupted(
-          () => request(id),
-          k,
-          inOtherContainer(() => request(id)),
-        );
-        expect(answer.status).toBe(200);
-        await settle(w);
-        await allShow(w, after, `after a second request ahead of transaction ${k}`);
-        if (what === "deletion") {
-          expect((await restore(id)).status).toBe(200);
-          await settle(w);
-          await allShow(w, ROWS, `after a restore, with the second ahead of transaction ${k}`);
-        }
-      }
-    },
-    180_000,
-  );
-
-  it.each(["deletion", "restore"] as const)(
-    "agrees everywhere when the first %s ends while the second one runs",
-    async (what) => {
-      const { request, after } = CHANGES[what];
-      const w = await world();
-      const id = await ready(w, what);
-      let secondWaits = () => {};
-      let firstEnds = () => {};
-      const secondIsWaiting = new Promise<void>((resolve) => (secondWaits = resolve));
-      const firstHasEnded = new Promise<void>((resolve) => (firstEnds = resolve));
-      let second: ReturnType<typeof call> | undefined;
-      // The first request has stored one part. The second stores all but the photo.
-      const { answer } = await sendInterrupted(
-        () => request(id),
-        3,
-        async () => {
-          let seen = 0;
-          beforeWrite = async () => {
-            if ((seen += 1) !== TRANSACTIONS) return;
-            beforeWrite = async () => {};
-            secondWaits();
-            await firstHasEnded;
-          };
-          module = containers[1]!;
-          second = request(id);
-          await secondIsWaiting;
-          module = containers[0]!;
-        },
-      );
-      firstEnds();
-      expect([answer.status, (await second!).status]).toEqual([200, 200]);
-      await settle(w);
-      await allShow(w, after, "after both requests");
-      if (what === "deletion") {
-        expect((await restore(id)).status).toBe(200);
-        await settle(w);
-        await allShow(w, ROWS, "after a restore");
-      }
-    },
-    60_000,
   );
 });
-
-/** A photo beside the one under test. */
-async function addOther(): Promise<string> {
-  const added = await call("POST", "/data/records", {
-    type: "image/jpeg",
-    contentHash: "f".repeat(64),
-    fileName: "other.jpg",
-    sizeBytes: 3,
-  });
-  return (added.body["record"] as { id: string }).id;
-}
 
 /** Let another container answer `requests`, ahead of a transaction of the first one. */
 function inOtherContainer(requests: () => Promise<unknown>) {
@@ -642,7 +543,7 @@ describe("two requests that delete or restore one photo at the same moment", () 
     meanwhile: (id: string) => Promise<unknown>,
   ) {
     const w = await world();
-    const id = await labelledPhoto();
+    const id = await previewedPhoto();
     if (startsDeleted) await remove(id);
     await settle(w);
     const { interrupted } = await sendInterrupted(
@@ -652,7 +553,7 @@ describe("two requests that delete or restore one photo at the same moment", () 
     );
     expect(interrupted).toBe(true);
     await settle(w);
-    const between = startsDeleted ? SHOWN : [];
+    const between = startsDeleted ? SHOWN_WITH_PREVIEW : [];
     expect(await shownByCloud()).toEqual(between);
     expect(await shownBy(w.phone.db)).toEqual(between);
     // Every label carries the time of the photo's deletion, so a restore finds it.
@@ -664,7 +565,7 @@ describe("two requests that delete or restore one photo at the same moment", () 
       await shownBy(w.phone.db),
       await shownBy(w.desktop.db),
     ]) {
-      expect(shown).toEqual(SHOWN);
+      expect(shown).toEqual(SHOWN_WITH_PREVIEW);
     }
   }
 
@@ -755,16 +656,6 @@ describe("a label that arrives while the cloud deletes its photo", () => {
 });
 
 describe("a request that the cloud refuses", () => {
-  /** Every row of the library, deleted ones and marks included. */
-  const everyRow = async () => {
-    const tables = ["records", "record_labels", "record_image_metadata"];
-    const marks = ["node_watermarks_records", "node_watermarks_labels"];
-    return Promise.all(
-      [...tables, ...marks].map(
-        async (table) => (await pg.query(`select * from common_data.${table}`)).rows,
-      ),
-    );
-  };
   const values = (labels: object[], appId?: string) =>
     call("POST", "/data/labels/values", { labels }, appId);
 

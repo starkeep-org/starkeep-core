@@ -250,11 +250,38 @@ Scenario: [SYNC-674] A member's new photo stands at its capture time on a phone 
 
 ```gherkin
 @cloud
-Scenario: [SYNC-713] A member deletes and restores a photo with more than 3,000 labels in the cloud
+Scenario: [SYNC-717] A member who deletes a photo with more than 3,000 labels in the cloud keeps the photo and learns the reason
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > [SYNC-713] is deleted and comes back with all its labels"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > [SYNC-717] stays with all its labels when the member deletes it in the cloud"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > keeps its preview when the cloud refuses the deletion"
   Given two apps set 3,100 labels on a member's photo
-  When the member deletes the photo in the cloud, and restores the photo later
+  When the member deletes the photo in an app that runs in the cloud
+  Then the app's error message says that the photo has too many labels for the cloud to delete it
+  And every device of the member still shows the photo with its preview and all 3,100 labels after its next sync
+```
+
+```gherkin
+@cloud
+Scenario: [SYNC-718] An app in the cloud cannot restore a photo with more than 3,000 labels
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > [SYNC-718] stays deleted when the member restores it in the cloud"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > stays deleted when its preview has too many labels to restore"
+  Given a member deleted a photo with 3,100 labels on a computer
+  And the computer synced the deletion
+  When an app in the cloud restores the photo
+  Then the app receives a refusal that says that the photo has too many labels for the cloud to restore it
+  And the photo stays in the Trash on every device after its next sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-719] A member deletes and restores a photo with more than 3,000 labels on a computer
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change that a computer makes itself > [SYNC-719] deletes and restores a photo with 3,100 labels everywhere: the server's routes and a browser's offline copy"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change that a computer makes itself > [SYNC-719] deletes and restores a photo with 3,100 labels everywhere: the SDK"
+  # Test: apps/local-data-server/__tests__/integration/trash.test.ts › "restore > brings back all 3,200 labels of two apps, more than the cloud deletes in one step"
+  Given a member's photo has 3,100 labels on every device
+  When the member deletes the photo on a computer, and restores the photo there after the next sync
   Then every device of the member shows the photo with all 3,100 labels after its next sync
 ```
 
@@ -1354,18 +1381,6 @@ Scenario: [SYNC-679] A member's photo comes back with a label that an app added 
   And an app adds a third label at the moment when the member deletes the photo in the cloud
   When the member restores the photo
   Then every device of the member shows the photo with all three labels after its next sync
-```
-
-```gherkin
-@cloud
-Scenario: [SYNC-714] A member deletes a photo with more than 3,000 labels after the first try stopped in the middle
-  # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > [SYNC-714] is deleted by a repeated request after the first one stopped"
-  Given two apps set 3,100 labels on a member's photo
-  And the cloud stops in the middle of the member's request to delete the photo
-  When the member deletes the photo again
-  Then no device of the member shows the photo after its next sync
-  And a later restore brings the photo back with all 3,100 labels
 ```
 
 ```gherkin

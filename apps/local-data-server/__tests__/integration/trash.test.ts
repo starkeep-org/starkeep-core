@@ -166,6 +166,48 @@ describe("restore", () => {
     expect(record.labels.map((l) => l.key)).toContain("favourite");
   });
 
+  it("brings back all 3,200 labels of two apps, more than the cloud deletes in one step", async () => {
+    const labelKeys = Array.from({ length: 50 }, (_, i) => ({ key: `k${i}`, description: "test" }));
+    const infraRequirements = {
+      ...(testAppManifest().infraRequirements as Record<string, unknown>),
+      labelKeys,
+    };
+    const labellers = [
+      await installApp(server, testAppManifest({ id: "labeller-one", infraRequirements })),
+      await installApp(server, testAppManifest({ id: "labeller-two", infraRequirements })),
+    ];
+    const created = await createRecordWithBytes(app, { bytes: "crowded", fileName: "crowded.jpg" });
+    const recordId = created.record.id;
+    const labels = labelKeys.flatMap(({ key }) =>
+      Array.from({ length: 32 }, (_, i) => ({ recordId, key, value: `v${i}` })),
+    );
+    const count = async () => {
+      let live = 0;
+      for (const { fetch } of labellers) {
+        const res = await fetch(`/data/records/${recordId}?include=labels`);
+        if (res.status === 404) continue;
+        live += ((await res.json()) as { record: { labels: unknown[] } }).record.labels.length;
+      }
+      return live;
+    };
+    for (const labeller of labellers) {
+      const res = await labeller.fetch("/data/labels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ labels }),
+      });
+      expect(res.status, await res.text()).toBe(200);
+    }
+    const before = await count();
+    expect(before).toBeGreaterThanOrEqual(3_200);
+    const deleted = await app.fetch(`/data/records/${recordId}`, { method: "DELETE" });
+    expect(deleted.status).toBe(200);
+    expect(await count()).toBe(0);
+    const restored = await app.fetch(`/data/records/${recordId}/restore`, { method: "POST" });
+    expect(restored.status).toBe(200);
+    expect(await count()).toBe(before);
+  });
+
   it("takes a file of a type no app recognizes to the Trash and back", async () => {
     // `other/other` has no per-category metadata table, so the cascade has no row to reach.
     const created = await createRecordWithBytes(drive, {
