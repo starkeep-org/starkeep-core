@@ -455,7 +455,9 @@ describe("an automatic write of a record that a member deletes at the same momen
       get(target, prop) {
         const value = Reflect.get(target, prop) as unknown;
         if (typeof value !== "function") return value;
-        if (prop !== "put" && prop !== "putSnapshot") return value.bind(target) as unknown;
+        if (!["put", "putSnapshot", "batch"].includes(prop as string)) {
+          return value.bind(target) as unknown;
+        }
         return async (...args: unknown[]) => {
           if (pending) {
             pending = false;

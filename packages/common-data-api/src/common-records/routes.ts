@@ -43,7 +43,7 @@ import {
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
 import {
-  changeLiveRecord,
+  putRecordMetadata,
   LABEL_QUERY_TARGET,
   labelPageFrom,
   loadStandInSummariesForPage,
@@ -60,6 +60,7 @@ import {
 import { planChanges, readChanges } from "../query/changes.js";
 import { planLabelQuery } from "../query/common-data-plan.js";
 import { applyRecordDelete, planRecordDelete } from "../stand-ins/delete.js";
+import { replaceAndClearLabels } from "./label-changes.js";
 import { renderStandInSummary } from "../stand-ins/read.js";
 
 /** One request, as the routes see it. */
@@ -118,9 +119,9 @@ export interface CommonRecordRouteContext {
 
 /**
  * A {@link CommonRecordStore} over a database adapter, for a node with no SDK,
- * such as a browser's offline copy. `putMetadata` moves the record's clock
- * after the row, as the SDK's does, because the outbound sync scan is a delta
- * scan over `updated_at`; `version` stays, since a derived fact is not a new
+ * such as a browser's offline copy. `putMetadata` moves the record's clock with
+ * the row, as the SDK's does, because the outbound sync scan is a delta scan
+ * over `updated_at`; `version` stays, since a derived fact is not a new
  * revision.
  */
 export function adapterRecordStore(
@@ -137,9 +138,7 @@ export function adapterRecordStore(
     },
     async putMetadata(recordType, row) {
       if (!hasMetadataTable(typeCategory(recordType))) return;
-      await db.putMetadata(recordType, row);
-      const existing = await db.get(row.recordId);
-      if (existing) await changeLiveRecord(db, existing, clock);
+      await putRecordMetadata(db, recordType, row, clock);
     },
   };
 }
@@ -837,7 +836,7 @@ async function addLabels(ctx: CommonRecordRouteContext, text: string): Promise<C
 // Body: { labels: [{ recordId, key, values: [...] }, …] }
 //
 // The set-valued write. Upserts the listed values and tombstones the rest of
-// that key's values on that record, atomically per entry — the diff an app
+// that key's values on that record, in one transaction — the diff an app
 // would otherwise have to compute itself, non-atomically, from a read it would
 // have to do first. An empty `values` clears the key.
 //
@@ -901,21 +900,19 @@ async function replaceLabelValues(
   if (!plan.ok) return fail(plan.status, { error: "InvalidLabelWrite", detail: plan.error });
 
   const typeByRecord = new Map(plan.writes.map((w) => [w.recordId, w.recordType]));
-  const hlc = ctx.clock.now();
-  await ctx.database.replaceLabelValues(
+  const hlc = await replaceAndClearLabels(
+    ctx.database,
     sets.map((e) => ({
       recordId: e.recordId,
       appId: ctx.appId,
       key: e.key,
       values: e.values,
       recordType: typeByRecord.get(e.recordId)!,
-      hlc,
     })),
-  );
-  // Omitted `value` — retract every value of the key, which is what an empty
-  // `values` asked for.
-  await ctx.database.retractLabels(
-    clearPlan.writes.map((e) => ({ recordId: e.recordId, key: e.key, appId: ctx.appId, hlc })),
+    // Omitted `value` — retract every value of the key, which is what an empty
+    // `values` asked for.
+    clearPlan.writes.map((e) => ({ recordId: e.recordId, key: e.key, appId: ctx.appId })),
+    ctx.clock,
   );
   ctx.onChange?.(
     normalized.map((e) => e.recordId),

@@ -186,6 +186,7 @@ import {
   resolveContentRead,
   planRecordDelete,
   applyRecordDelete,
+  replaceAndClearLabels,
   planRecordRestore,
   applyRecordRestore,
   RESTORE_SLOT_TAKEN,
@@ -5209,7 +5210,7 @@ async function handleEvent(
     // Body: { labels: [{ recordId, key, values: [...] }, …] }
     //
     // The set-valued write: upserts the listed values and tombstones the rest of
-    // that key's values on that record, atomically per entry. An empty `values`
+    // that key's values on that record, in one transaction. An empty `values`
     // clears the key. This is what a **single-valued** key uses to update, since
     // a plain add never overwrites — "set the count to 4" written as an add
     // leaves `count=3` beside it.
@@ -5267,26 +5268,19 @@ async function handleEvent(
       if (!plan.ok) return clientErr(plan.error, plan.status);
 
       const typeByRecord = new Map(plan.writes.map((w) => [w.recordId, w.recordType]));
-      const hlc = clock.now();
-      await db.replaceLabelValues(
+      const hlc = await replaceAndClearLabels(
+        db,
         sets.map((e) => ({
           recordId: e.recordId,
           appId,
           key: e.key,
           values: e.values,
           recordType: typeByRecord.get(e.recordId)!,
-          hlc,
         })),
-      );
-      // Omitted `value` — retract every value of the key, which is what an empty
-      // `values` asked for.
-      await db.retractLabels(
-        clearPlan.writes.map((e) => ({
-          recordId: e.recordId,
-          key: e.key,
-          appId,
-          hlc,
-        })),
+        // Omitted `value` — retract every value of the key, which is what an
+        // empty `values` asked for.
+        clearPlan.writes.map((e) => ({ recordId: e.recordId, key: e.key, appId })),
+        clock,
       );
       await runArchiveTriggers(
         db,
@@ -5789,7 +5783,22 @@ async function handleEvent(
           clock,
         );
         try {
-          await db.put(fresh);
+          // With its metadata in one transaction, so a sync never sends the
+          // record without it. Only on the created path: a dedup hit is somebody
+          // else's record and rewriting its derived columns would be a surprise,
+          // exactly as re-labelling it would be.
+          await db.batch([
+            { type: "put", record: fresh },
+            ...(inlineMetadata
+              ? [
+                  {
+                    type: "putMetadata" as const,
+                    recordType: fresh.type,
+                    row: { recordId: fresh.id, ...inlineMetadata },
+                  },
+                ]
+              : []),
+          ]);
         } catch (err) {
           if (!standInFields || !isStandInSlotConflict(err)) throw err;
           // Another writer took the slot between the plan and the write.
@@ -5800,16 +5809,6 @@ async function handleEvent(
             standInFields.standInRole === "smaller" ? standInFields.fidelity : undefined,
           );
           return { refused: standInExists(occupant?.id ?? "") };
-        }
-        // In the same OCC unit as the record row, so a sync scan never sees
-        // the record without its metadata. Only on the created path: a dedup
-        // hit is somebody else's record and rewriting its derived columns
-        // would be a surprise, exactly as re-labelling it would be.
-        if (inlineMetadata) {
-          await db.putMetadata(fresh.type, {
-            recordId: fresh.id,
-            ...inlineMetadata,
-          });
         }
         return { record: fresh, created: true, touched: [...touched, fresh] };
       });
@@ -6443,9 +6442,8 @@ async function handleEvent(
       // `version` deliberately stays put — it counts revisions of the record,
       // and a derived fact arriving is not a new revision of anything.
       //
-      // Ordered after the metadata write so a failure retries the half that
-      // matters: a lost metadata write is repaired by the next write, while a
-      // lost bump leaves nothing that knows the record is owed.
+      // Both land in one transaction, because a lost bump leaves nothing that
+      // knows the record is owed.
       //
       // The sync apply path does **not** come through here. It writes metadata
       // through the adapter directly, because bumping on apply would make every
@@ -6459,8 +6457,10 @@ async function handleEvent(
         // holds; only the clock can have moved.
         const existing = await db.get(recordId);
         if (!existing || existing.deletedAt) return;
-        await db.putMetadata(existing.type, { recordId, ...metadata });
-        await changeLiveRecord(db, existing, clock);
+        const row = { recordId, ...metadata };
+        await changeLiveRecord(db, existing, clock, () => ({}), [
+          { type: "putMetadata", recordType: existing.type, row },
+        ]);
       });
       return ok({ ok: true });
     }

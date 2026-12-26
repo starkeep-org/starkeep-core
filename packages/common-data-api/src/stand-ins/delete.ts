@@ -21,12 +21,19 @@
  * servers keeps the two answers the same.
  */
 
-import type { DataRecord, HLCClock, StarkeepId } from "@starkeep/protocol-primitives";
 import {
-  deleteRecordMetadata,
-  restoreRecordMetadata,
-  type DatabaseAdapter,
-} from "@starkeep/storage-adapter";
+  compareHLC,
+  hasMetadataTable,
+  typeCategory,
+  type DataRecord,
+  type HLCClock,
+  type HLCTimestamp,
+  type RecordLabel,
+  type StarkeepId,
+} from "@starkeep/protocol-primitives";
+import type { BatchOperation, DatabaseAdapter } from "@starkeep/storage-adapter";
+import { inParts, storeOwnChange } from "@starkeep/sync-engine";
+import { readHeldLabels, type HeldLabels } from "../common-records/label-changes.js";
 
 /** Upper bound on one original's children; far above any real original. */
 const MAX_CHILDREN = 1_000;
@@ -65,6 +72,56 @@ export async function planRecordDelete(
 }
 
 /**
+ * Store a record's deletion or restore whole, with its metadata and labels.
+ *
+ * Another device reads all rows of one time at once, so it would keep a record
+ * that arrived without its labels that way for good, and so would every device
+ * after a stop in between.
+ *
+ * Aurora DSQL takes no transaction for a record with more than about 3,000
+ * labels. There the labels go first, in parts, and the record last. Until then
+ * no device is sent any part, and a repeated request finds the record unchanged
+ * and finishes it, with the labels that the stopped one left behind. The last
+ * part names the labels again, for one that another request added meanwhile.
+ *
+ * `rows` are the record and its metadata. `labels` is the operation for the
+ * labels that the change takes, and `takes` and `deletedAt` describe the same
+ * labels and their new state for the parts.
+ */
+async function storeWithLabels(
+  db: DatabaseAdapter,
+  record: DataRecord,
+  hlc: HLCTimestamp,
+  held: HeldLabels,
+  change: {
+    readonly rows: readonly BatchOperation[];
+    readonly labels: BatchOperation;
+    readonly takes: (label: RecordLabel) => boolean;
+    readonly deletedAt: HLCTimestamp | null;
+  },
+): Promise<void> {
+  const next = (labels: RecordLabel[]): RecordLabel[] =>
+    labels.map((l) => ({ ...l, deletedAt: change.deletedAt, updatedAt: hlc }));
+  const own = held.labels.filter((l) => l.recordId === record.id);
+  const unfinished = next(own.filter((l) => held.unfinished.has(l)));
+  await storeOwnChange(
+    db,
+    [
+      ...change.rows,
+      ...(unfinished.length > 0 ? [{ type: "putLabels", labels: unfinished } as const] : []),
+      change.labels,
+    ],
+    { records: hlc, labels: hlc },
+    () => [
+      ...inParts(next(own.filter((l) => held.unfinished.has(l) || change.takes(l)))).map(
+        (labels): BatchOperation[] => [{ type: "putLabels", labels }],
+      ),
+      [...change.rows, change.labels],
+    ],
+  );
+}
+
+/**
  * Tombstone the record and its cascade, each with its metadata and labels.
  *
  * Each row takes its own clock reading rather than sharing one, so the rows
@@ -77,20 +134,35 @@ export async function applyRecordDelete(
   clock: HLCClock,
 ): Promise<DataRecord[]> {
   const deleted: DataRecord[] = [];
+  const records = [...plan.cascade, plan.record];
+  const held = await readHeldLabels(
+    db,
+    records.map((r) => r.id),
+  );
   // Children first: a peer applying rows in clock order then never holds a
   // live stand-in whose original is already gone.
-  for (const record of [...plan.cascade, plan.record]) {
+  for (const record of records) {
     // The record may come from a device whose clock runs ahead of this one, and
     // a deletion below its last change would lose against it in sync.
     clock.receive(record.updatedAt);
     const hlc = clock.now();
-    await db.delete(record.id as StarkeepId, hlc);
-    // Tombstoned, not destroyed, so that a restore is complete: dimensions and a
-    // ThumbHash are reported by an app over the bytes, and the platform cannot
-    // re-derive either. The reaper performs the hard delete at the end of the
-    // retention window, with everything else.
-    await deleteRecordMetadata(db, record, hlc);
-    await db.tombstoneLabelsForRecord(record.id as StarkeepId, hlc);
+    const recordId = record.id as StarkeepId;
+    const typeId = typeCategory(record.type);
+    await storeWithLabels(db, record, hlc, held, {
+      rows: [
+        { type: "delete", id: recordId, hlc },
+        // Tombstoned, not destroyed, so that a restore is complete: dimensions and a
+        // ThumbHash are reported by an app over the bytes, and the platform cannot
+        // re-derive either. The reaper performs the hard delete at the end of the
+        // retention window, with everything else.
+        ...(hasMetadataTable(typeId)
+          ? [{ type: "tombstoneMetadata", typeId, recordId, hlc } as const]
+          : []),
+      ],
+      labels: { type: "tombstoneLabels", recordId, hlc },
+      takes: (label) => label.deletedAt === null,
+      deletedAt: hlc,
+    });
     deleted.push({ ...record, updatedAt: hlc, deletedAt: hlc, version: record.version + 1 });
   }
   return deleted;
@@ -208,7 +280,12 @@ export async function applyRecordRestore(
   clock: HLCClock,
 ): Promise<DataRecord[]> {
   const restored: DataRecord[] = [];
-  for (const record of [plan.record, ...plan.cascade]) {
+  const records = [plan.record, ...plan.cascade];
+  const held = await readHeldLabels(
+    db,
+    records.map((r) => r.id),
+  );
+  for (const record of records) {
     const deletedAt = record.deletedAt;
     if (!deletedAt) continue;
     if (record.standInRole !== null && (await slotTaken(db, record))) {
@@ -229,9 +306,19 @@ export async function applyRecordRestore(
     // A full-row write rather than an "undelete": `put` recomputes the stand-in
     // slot, which `delete` cleared, so a restored canonical stand-in takes its
     // slot back instead of coming home without one.
-    await db.put(live);
-    await restoreRecordMetadata(db, record);
-    await db.restoreLabelsForRecord(record.id as StarkeepId, deletedAt, hlc);
+    const recordId = record.id as StarkeepId;
+    const typeId = typeCategory(record.type);
+    await storeWithLabels(db, record, hlc, held, {
+      rows: [
+        { type: "put", record: live },
+        ...(hasMetadataTable(typeId)
+          ? [{ type: "restoreMetadata", typeId, recordId } as const]
+          : []),
+      ],
+      labels: { type: "restoreLabels", recordId, deletedAt, hlc },
+      takes: (label) => label.deletedAt !== null && compareHLC(label.deletedAt, deletedAt) === 0,
+      deletedAt: null,
+    });
     restored.push(live);
   }
   return restored;

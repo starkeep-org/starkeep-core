@@ -585,34 +585,6 @@ describe("exchange round: a write between two table scans", () => {
     expect(await device.db.get(late)).not.toBeNull();
   });
 
-  // STA-364: a restore writes the photo and then its labels under one time, in
-  // two transactions. The photo alone lifts the mark to that time.
-  it.fails("a photo restored in the cloud while a device reads keeps its label", async () => {
-    const { device, cloud, other } = await driveSides();
-    const id = await writeLabelledPhoto(cloud.db, other);
-    const engine = driveEngine(device, cloud, {});
-    await engine.sync();
-    const deletedAt = other.now();
-    await cloud.db.delete(id, deletedAt);
-    await cloud.db.tombstoneLabelsForRecord(id, deletedAt);
-    await engine.sync();
-
-    const restoredAt = other.now();
-    const deleted = (await cloud.db.get(id))!;
-    await cloud.db.put({
-      ...deleted,
-      deletedAt: null,
-      liveSince: restoredAt,
-      updatedAt: restoredAt,
-    });
-    await engine.sync();
-    await cloud.db.restoreLabelsForRecord(id, deletedAt, restoredAt);
-    await engine.sync();
-
-    expect((await device.db.get(id))!.deletedAt).toBeNull();
-    expect((await device.db.getLabelsByRecordIds([id])).get(id) ?? []).toHaveLength(1);
-  });
-
   it("a photo stored on the device between its own reads reaches the cloud", async () => {
     const { device, cloud } = await driveSides();
     await writeLabelledPhoto(device.db, device.clock);

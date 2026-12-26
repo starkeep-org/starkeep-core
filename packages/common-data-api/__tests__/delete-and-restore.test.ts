@@ -17,6 +17,9 @@ import {
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
 import { MockDatabaseAdapter } from "@starkeep/storage-adapter";
+import { createInProcessSyncTransport, createSyncEngine } from "@starkeep/sync-engine";
+import { createMemorySyncStateStore } from "../../sync-engine/__tests__/sync-test-harness/memory-sync-state.js";
+import { buildSide } from "../../sync-engine/__tests__/sync-test-harness/side.js";
 import {
   applyRecordDelete,
   applyRecordRestore,
@@ -359,5 +362,89 @@ describe("a server whose clock runs behind the record", () => {
         action === "restore" ? after.updatedAt : read.liveSince,
       );
     }
+  });
+});
+
+describe("a device that syncs during a restore in the cloud", () => {
+  it("gets the photo with its label", async () => {
+    const device = await buildSide({
+      role: "local",
+      nodeId: "L",
+      wallClock: Date.now,
+      appId: "photos",
+    });
+    const cloud = await buildSide({
+      role: "cloud",
+      nodeId: "C",
+      wallClock: Date.now,
+      appId: "photos",
+    });
+    // Another container over the cloud's store, with a clock of its own.
+    const other = createHLCClock({ nodeId: "C2" });
+    const engine = createSyncEngine({
+      localDatabaseAdapter: device.db,
+      localObjectStorage: device.storage,
+      remoteObjectStorage: cloud.storage,
+      transport: createInProcessSyncTransport({
+        databaseAdapter: cloud.db,
+        clock: cloud.clock,
+        objectStorage: cloud.storage,
+        syncCommonRecords: true,
+      }),
+      clock: device.clock,
+      syncState: createMemorySyncStateStore(),
+      syncCommonRecords: true,
+    });
+    const photo = createDataRecord(
+      {
+        type: "image/jpeg",
+        originAppId: "photos",
+        contentHash: "sha256:x",
+        objectStorageKey: "",
+        mimeType: "application/octet-stream",
+        sizeBytes: 0,
+      },
+      other,
+    );
+    await cloud.db.put(photo);
+    await cloud.db.upsertLabels([
+      {
+        recordId: photo.id,
+        appId: "photos",
+        key: "favourite",
+        value: "",
+        recordType: photo.type,
+        hlc: other.now(),
+      },
+    ]);
+    await engine.sync();
+    const deletion = await planRecordDelete(cloud.db, photo);
+    if (!deletion.ok) throw new Error("no deletion");
+    await applyRecordDelete(cloud.db, deletion, other);
+    await engine.sync();
+    expect((await device.db.get(photo.id))!.deletedAt).not.toBeNull();
+
+    // The device syncs ahead of each write of the restore.
+    let writes = 0;
+    const interrupted = new Proxy(cloud.db, {
+      get(target, name) {
+        const value = Reflect.get(target, name) as unknown;
+        if (typeof value !== "function") return value;
+        if (!/^(put|batch|restore)/.test(String(name))) return value.bind(target) as unknown;
+        return async (...args: unknown[]) => {
+          writes += 1;
+          await engine.sync();
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    const restore = await planRecordRestore(cloud.db, (await cloud.db.get(photo.id))!);
+    if (!restore.ok) throw new Error("no restore");
+    await applyRecordRestore(interrupted, restore, other);
+    await engine.sync();
+
+    expect(writes).toBeGreaterThan(0);
+    expect((await device.db.get(photo.id))!.deletedAt).toBeNull();
+    expect((await device.db.getLabelsByRecordIds([photo.id])).get(photo.id)).toHaveLength(1);
   });
 });
