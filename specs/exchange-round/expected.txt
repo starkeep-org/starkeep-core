@@ -86,7 +86,7 @@ repair-away pass quick
 repair-finding-refused RepairEnds quick
 repair-mutant-away NoRowForgotten quick
 repair-witness-gives-up WitnessGivesUp quick
-repeat-finding-author         NewRowsArrive               quick
+repeat-finding-author         NewRowsArrive               slow
 repeat-finding-loop           SyncsEnd                    slow
 repeat-finding-file           VainRoundsEnd               slow
 repeat-fixed                  pass                        slow
@@ -94,11 +94,15 @@ repeat-fixed-file             pass                        slow
 repeat-fixed-pages            pass                        slow
 repeat-fixed-writers          pass                        quick
 repeat-fixed-refused          pass                        quick
-repeat-fixed-drops            pass                        slow
+repeat-fixed-refused-twice    pass                        slow
+repeat-fixed-drops            pass                        quick
 repeat-limit-drops            NoRowHidden                 slow
+repeat-fixed-behind           pass                        quick
+repeat-limit-behind           NoRowHidden                 slow
+repeat-mutant-behind          NoRowHidden                 slow
 repeat-mutant-walk            NoRowHidden                 slow
 repeat-mutant-refused         NoRowHidden                 slow
-repeat-mutant-counts          NewRowsArrive               quick
+repeat-mutant-counts          NewRowsArrive               slow
 repeat-mutant-whole           OffersEnd                   slow
 repeat-mutant-room            SyncsEnd                    slow
 repeat-witness-walk           WitnessWalk                 slow

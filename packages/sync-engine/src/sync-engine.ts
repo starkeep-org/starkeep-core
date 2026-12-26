@@ -530,10 +530,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   let insideSync = false;
   /**
    * Per author, for the running sync: how far it went on behind a page of stuck
-   * rows. The peer answered for every row up to there in this sync, so a later
-   * row hides none that the peer did not see.
+   * rows. A later row hides every row up to there that the peer lacks. The
+   * device therefore goes on behind a page only after the peer's position
+   * reached into the page, or after a second answered shipment of the page.
    */
   let passed: Watermarks = {};
+  /** Per author with an entry in `passed`: up to where its rows went out in that sync. */
+  const offeredBehind: Watermarks = {};
 
   /** Per author with stuck rows: its newest row, up to which everything waits. */
   function stuckRows(): Watermarks {
@@ -1524,7 +1527,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const behindStuck = passed[nodeId] !== undefined;
       const last = shippedInVain.get(nodeId);
       if (behindStuck && answered) {
-        passed[nodeId] = shipped;
+        const reached = response.responderWatermarks[nodeId];
+        if (
+          (reached && compareHLC(reached, passed[nodeId]!) > 0) ||
+          compareHLC(shipped, offeredBehind[nodeId]!) <= 0
+        ) {
+          passed[nodeId] = shipped;
+        } else outboundHasMore = true; // The next round sends the page again.
+        offeredBehind[nodeId] = shipped;
         if (last) last.newest = span.newest;
         shippedNew = true;
         continue;
@@ -1558,6 +1568,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       ) {
         // A whole page is stuck, and more rows follow it.
         passed[nodeId] = shipped;
+        offeredBehind[nodeId] = shipped;
         shippedNew = true;
       } else suppressedThisRound.add(nodeId);
     }

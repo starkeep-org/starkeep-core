@@ -41,6 +41,8 @@ CONSTANTS
                \* "any": beside any shipment
   WalkAfter,   \* syncs in vain before the device goes on behind a page
   WalkRefused, \* the device goes on behind a refused page as well
+  Again,       \* behind a stuck page, a page that did not move the cloud's
+               \* position goes out once more before the device goes on
   Counts,      \* the third sync in vain counts for an author ...
                \* "offered": when its newest row went out in that sync.
                \* "always": also without. "whole": no sync counts without,
@@ -52,7 +54,8 @@ VARIABLES
   top,         \* the device holds rows 1..top
   crow,        \* the rows that the cloud keeps under their author
   pc,
-  tries,       \* per author: the last attempt (first = 0 is none)
+  tries,       \* per author: the last attempt (first = 0 is none). `behind`
+               \* is the last row sent behind a stuck page in this sync
   passed,      \* per author: how far this sync went on behind a stuck page
   high, prior, strikes, \* the guard before: the highest shipped positions
   waiting, finished,    \* what the last round tells the end of a sync
@@ -81,7 +84,8 @@ First(S, n) == {t \in S : Cardinality({u \in S : u < t}) < n}
 Of(S, w) == {t \in S : Author(t) = w}
 Held == 1..Edited \* the cloud holds a newer version of these
 Position(w) == Max(Of(crow, w))
-None == [first |-> 0, newest |-> 0, times |-> 0, syncs |-> 0, unchanged |-> 0, answered |-> FALSE]
+None == [first |-> 0, newest |-> 0, times |-> 0, syncs |-> 0, unchanged |-> 0, answered |-> FALSE,
+         behind |-> 0]
 Zero == [w \in W |-> 0]
 
 Init ==
@@ -116,8 +120,9 @@ Resting(owed, newest, late) ==
                       [] Rule = "author" -> rests \/ strikes[w] >= Syncs
                       [] Rule = "loop" -> strikes[w] >= Syncs}
 
-\* What an answered shipment of `sent` means for each of its authors.
-Attempt(sent, newest, halted) ==
+\* What an answered shipment of `sent` means for each of its authors, when the
+\* cloud keeps `took` of it.
+Attempt(sent, newest, halted, took) ==
   [w \in W |->
     LET mine  == Of(sent, w)
         tells == w \notin halted \/ WalkRefused
@@ -125,9 +130,12 @@ Attempt(sent, newest, halted) ==
         times == IF again THEN Min2(tries[w].times + 1, Twice + 1) ELSE 1
         syncs == IF again THEN tries[w].syncs ELSE 0
     IN  CASE mine = {} -> [kind |-> "none", last |-> 0, try |-> tries[w]]
-          \* Behind a stuck page the attempt stays, and the walk goes on.
+          \* Behind a stuck page the attempt stays. The walk goes on once the
+          \* cloud's position moved, or once the page went out a second time.
           [] mine # {} /\ passed[w] # 0 /\ tells ->
-               [kind |-> "walks", last |-> Max(mine), try |-> [tries[w] EXCEPT !.newest = newest[w]]]
+               [kind |-> IF ~Again \/ Of(took, w) # {} \/ Max(mine) <= tries[w].behind
+                         THEN "walks" ELSE "again",
+                last |-> Max(mine), try |-> [tries[w] EXCEPT !.behind = Max(mine)]]
           [] OTHER ->
                [kind |-> IF times < Twice THEN "first"
                          ELSE IF /\ Rule = "stuck" /\ tells /\ syncs >= WalkAfter
@@ -135,7 +143,7 @@ Attempt(sent, newest, halted) ==
                          ELSE "waits",
                 last |-> Max(mine),
                 try |-> [first |-> Min(mine), newest |-> newest[w], times |-> times,
-                         syncs |-> syncs, answered |-> tells,
+                         syncs |-> syncs, answered |-> tells, behind |-> Max(mine),
                          unchanged |-> IF again /\ tries[w].newest = newest[w]
                                        THEN tries[w].unchanged ELSE 0]]]
 
@@ -148,20 +156,21 @@ Round ==
      \E sent \in {First(may, Limit)}, dropped \in (IF drops < MaxDrops THEN BOOLEAN ELSE {FALSE}) :
      \E by \in {{Author(t) : t \in sent}} :
      \E halted \in {IF refusing THEN by \cap {1} ELSE {}} :
-     \E got \in {Attempt(sent, newest, halted)} :
-        LET took   == IF dropped THEN {} ELSE {t \in sent \ Held : Author(t) \notin halted}
-            holds  == IF Rule = "loop" THEN rest ELSE rest \cup {w \in by : got[w].kind = "waits"}
-            new    == \/ \E w \in by : got[w].kind = "walks"
+     \E took \in {IF dropped THEN {} ELSE {t \in sent \ Held : Author(t) \notin halted}} :
+     \E got \in {Attempt(sent, newest, halted, took)} :
+        LET holds  == IF Rule = "loop" THEN rest ELSE rest \cup {w \in by : got[w].kind = "waits"}
+            new    == \/ \E w \in by : got[w].kind \in {"walks", "again"}
                       \/ \E w \in by \ halted : got[w].kind = "first" \/ Rule = "loop"
             starts == Room = "any" \/ \E w \in by : got[w].try.times <= Twice
             room   == sent # {} /\ starts /\ \E w \in W \ (by \cup holds) : owed[w] # {}
-            done   == /\ sent = may /\ holds = {} /\ halted = {} /\ ~FileStuck /\ pulls <= 1
+            done   == /\ sent = may /\ (\A w \in by : got[w].kind # "again") /\ holds = {} /\ halted = {} /\ ~FileStuck /\ pulls <= 1
         IN /\ dropped => sent # {}
            /\ crow' = crow \cup took
            /\ drops' = IF dropped THEN drops + 1 ELSE drops
            /\ pulls' = IF pulls > 0 THEN pulls - 1 ELSE 0
            /\ passed' = [w \in W |-> IF got[w].kind = "walks" THEN got[w].last
-                                     ELSE IF w \in by THEN 0 ELSE passed[w]]
+                                     ELSE IF w \in by /\ got[w].kind # "again" THEN 0
+                                     ELSE passed[w]]
            /\ tries' = [w \in W |-> got[w].try]
            /\ high' = [w \in W |-> Max2(high[w], got[w].last)]
            /\ waiting' = holds /\ finished' = done
@@ -226,7 +235,7 @@ TypeOK ==
   /\ pc \in {"idle", "round", "end"} /\ waiting \subseteq W
   /\ passed \in [W -> 0..MaxTime] /\ strikes \in [W -> 0..Syncs]
   /\ \A w \in W : /\ tries[w].first \in 0..MaxTime /\ tries[w].newest \in 0..MaxTime
-                  /\ tries[w].times \in 0..(Twice + 1)
+                  /\ tries[w].times \in 0..(Twice + 1) /\ tries[w].behind \in 0..MaxTime
                   /\ tries[w].unchanged <= tries[w].syncs /\ tries[w].syncs <= Syncs
   /\ vain \in 0..(VainLimit + 2) /\ offers \in [W -> 0..(OfferLimit + 1)]
 

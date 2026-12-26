@@ -4,7 +4,7 @@
  * stuck row, and every newer row of the same writer still goes out.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { serializeHLC, type StarkeepId } from "@starkeep/protocol-primitives";
+import { generateId, serializeHLC, type StarkeepId } from "@starkeep/protocol-primitives";
 import { createSyncEngine } from "../src/sync-engine.js";
 import { createMemorySyncStateStore } from "./sync-test-harness/memory-sync-state.js";
 import {
@@ -39,6 +39,15 @@ async function missEdit(w: World, id: string): Promise<void> {
   }
   const marks = await w.syncState.getWatermarks();
   await w.syncState.setWatermarks({ ...marks, P: at });
+}
+
+/** Another device adds `count` rows to the cloud, which this device then downloads. */
+async function cloudRows(w: World, count: number): Promise<void> {
+  const row = (await w.local.db.query({})).records[0]!;
+  for (let i = 0; i < count; i += 1) {
+    const at = { ...w.cloud.clock.now(), nodeId: "P" };
+    await w.cloud.db.put({ ...row, id: generateId() as StarkeepId, createdAt: at, updatedAt: at });
+  }
 }
 
 /** A device whose newest `missed` rows have an edit in the cloud that it does not know. */
@@ -111,7 +120,9 @@ describe("after three finished syncs beside a missed edit", () => {
 
   it.each(["drive", "app"] as const)("the unchanged row costs no request, %s", async (channel) => {
     const { w, engine } = await stuck(channel);
-    for (let i = 0; i < 4; i += 1) await sync(engine);
+    const rounds: number[] = [];
+    for (let i = 0; i < 5; i += 1) rounds.push((await sync(engine)).rounds);
+    expect(rounds).toEqual([1, 2, 2, 2, 1]);
     w.wire.sent.length = 0;
     w.wire.exchanges = 0;
 
@@ -178,11 +189,13 @@ describe("after three finished syncs beside a missed edit", () => {
 });
 
 describe("a single round", () => {
-  it("counts a shipment as progress, and sends no stuck row", async () => {
+  it("counts each shipment as progress, and sends no stuck row", async () => {
     const { w, engine, add } = await stuck("drive");
     // The first round only learns the cloud's position.
     await engine.exchange();
-    expect(await engine.exchange()).toMatchObject({ shipped: 1, progressed: true });
+    for (let i = 0; i < 3; i += 1) {
+      expect(await engine.exchange()).toMatchObject({ shipped: 1, progressed: true });
+    }
     for (let i = 0; i < 4; i += 1) await sync(engine);
     expect(await engine.exchange()).toMatchObject({ shipped: 0, blocked: true });
     await add();
@@ -208,13 +221,22 @@ describe("with more stuck rows than one page", () => {
   it("a new row from before the three syncs reaches the cloud within them", async () => {
     const { w, engine, add } = await stuck("drive", MISSED);
     await add();
-    for (let i = 0; i < 3; i += 1) await sync(engine);
+    await sync(engine);
+    await sync(engine);
+    const third = await sync(engine);
     expect(await w.missingInCloud()).toEqual([]);
+    expect(third).toMatchObject({ complete: true, stalled: false });
+    expect(third.refusedAuthors).toBeUndefined();
   });
 
   it("every sync ends after a few rounds, and the unchanged rows then cost no request", async () => {
     const { w, engine } = await stuck("drive", MISSED);
-    for (let i = 0; i < 4; i += 1) expect((await sync(engine)).rounds).toBeLessThan(8);
+    for (let i = 0; i < 4; i += 1) {
+      const result = await sync(engine);
+      expect(result.rounds).toBeLessThan(8);
+      // The first sync only learns the cloud's position.
+      expect(result.complete).toBe(i === 0);
+    }
     w.wire.sent.length = 0;
     w.wire.exchanges = 0;
     for (let i = 0; i < 4; i += 1) {
@@ -225,20 +247,22 @@ describe("with more stuck rows than one page", () => {
   });
 });
 
-describe("a page that did not land yet is no stuck page", () => {
-  /** An engine over `w` whose cloud loses the rows of the pushes that `drops` names. */
-  function losing(w: World, drops: (push: number) => boolean) {
-    let push = 0;
-    return w.start(PAGE, {
-      transport: {
-        exchange(request) {
-          if ((request.records ?? []).length > 0) push += 1;
-          return w.transport.exchange(drops(push) ? { ...request, records: [] } : request);
-        },
+/** An engine over `w` whose cloud loses the rows of the pushes that `drops` names. */
+function losing(w: World, drops: (push: number, ids: readonly string[]) => boolean) {
+  let push = 0;
+  return w.start(PAGE, {
+    transport: {
+      exchange(request) {
+        const ids = (request.records ?? []).map((row) => row.id);
+        if (ids.length > 0) push += 1;
+        const lost = ids.length > 0 && drops(push, ids);
+        return w.transport.exchange(lost ? { ...request, records: [] } : request);
       },
-    });
-  }
+    },
+  });
+}
 
+describe("a page that did not land yet is no stuck page", () => {
   it.each([2, 4])("so no later page hides it, when the cloud loses %i pushes", async (lost) => {
     const w = await world("drive");
     for (let i = 0; i < 2 * PAGE + 5; i += 1) await w.record();
@@ -270,6 +294,93 @@ describe("a page that did not land yet is no stuck page", () => {
   );
 });
 
+describe("behind a stuck page", () => {
+  it.each([1, PAGE, 2 * PAGE + 3])(
+    "one lost push hides and holds back none of %i new rows",
+    async (count) => {
+      const { w, add } = await stuck("drive", PAGE);
+      const fresh = new Set<string>();
+      for (let i = 0; i < count; i += 1) fresh.add(await add());
+      let lost = 0;
+      const engine = losing(w, (_push, ids) => ids.some((id) => fresh.has(id)) && ++lost === 1);
+
+      for (let i = 0; i < 3; i += 1) await sync(engine);
+
+      expect(lost).toBeGreaterThan(1);
+      expect(await w.missingInCloud()).toEqual([]);
+    },
+  );
+
+  it.each([
+    { pages: 1, requests: 4 },
+    { pages: 3, requests: 8 },
+    { pages: 10, requests: 22 },
+  ])(
+    "a new row costs $requests requests once, with $pages stuck pages",
+    async ({ pages, requests }) => {
+      const { w, engine, add } = await stuck("drive", pages * PAGE);
+      for (let i = 0; i < 4; i += 1) await sync(engine);
+
+      for (const expected of [requests, 2]) {
+        w.wire.exchanges = 0;
+        await add();
+        expect(await sync(engine)).toMatchObject({ complete: true, stalled: false });
+        expect(w.wire.exchanges).toBe(expected);
+        expect(await w.missingInCloud()).toEqual([]);
+      }
+    },
+  );
+});
+
+describe("rows that the cloud lost go out again", () => {
+  it("a new row beside a stuck one, in the next sync", async () => {
+    const { w, add } = await stuck("drive");
+    let added = "";
+    let lost = 0;
+    const engine = losing(w, (_push, ids) => ids.includes(added) && ++lost === 1);
+    for (let i = 0; i < 4; i += 1) await sync(engine);
+    added = await add();
+
+    await sync(engine);
+    expect(await w.missingInCloud()).toEqual([added]);
+    await sync(engine);
+
+    expect(await w.missingInCloud()).toEqual([]);
+  });
+
+  it("after a check, when three syncs sent them in vain", async () => {
+    const w = await world("drive");
+    const id = await w.record();
+    let losingAll = true;
+    const engine = losing(w, () => losingAll);
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    losingAll = false;
+    await sync(engine);
+    expect(await w.missingInCloud()).toEqual([id]);
+
+    await engine.verify();
+    await sync(engine);
+
+    expect(await w.missingInCloud()).toEqual([]);
+  });
+
+  it("after three syncs that the limit of rounds stopped", async () => {
+    const w = await world("drive");
+    await w.record();
+    let losingAll = true;
+    const engine = losing(w, () => losingAll);
+    for (let i = 0; i < 3; i += 1) {
+      await cloudRows(w, 3 * PAGE);
+      await engine.sync({ maxRounds: 2 });
+    }
+    losingAll = false;
+
+    await sync(engine);
+
+    expect(await w.missingInCloud()).toEqual([]);
+  });
+});
+
 describe("beside the repeated rows of another writer", () => {
   it("a new row still goes out, and then nothing is sent any more", async () => {
     vi.useFakeTimers({ toFake: ["performance"] });
@@ -298,32 +409,95 @@ describe("beside the repeated rows of another writer", () => {
   });
 });
 
-describe("rows that the cloud refuses by name", () => {
-  it("are never passed, because a later row would hide them for good", async () => {
-    const w = await world("drive");
-    const ids: StarkeepId[] = [];
-    for (let i = 0; i < 2 * PAGE + 5; i += 1) ids.push(await w.record());
-    const offered = new Set<string>();
-    let refusing = true;
+describe("rows that the cloud does not take in", () => {
+  /** An engine whose cloud answers, but stores no push that holds one of the rows `at`. */
+  function refusing(
+    w: World,
+    kind: "refuses them by name" | "cannot read its tables",
+    at: { on: boolean; rows?: ReadonlySet<string> },
+  ) {
+    const offered: string[][] = [];
     const engine = w.start(PAGE, {
       transport: {
         async exchange(request) {
-          const rows = request.records ?? [];
-          for (const row of rows) offered.add(row.id);
-          if (!refusing || rows.length === 0) return w.transport.exchange(request);
+          const ids = (request.records ?? []).map((row) => row.id as string);
+          if (ids.length > 0) offered.push(ids);
+          if (!at.on || !ids.some((id) => at.rows?.has(id) ?? true)) {
+            return w.transport.exchange(request);
+          }
           const response = await w.transport.exchange({ ...request, records: [] });
-          return { ...response, haltedAuthors: ["L"] };
+          return kind === "refuses them by name"
+            ? { ...response, haltedAuthors: ["L"] }
+            : { ...response, responderWatermarks: {}, coverageComplete: false };
         },
       },
     });
+    return { engine, offered };
+  }
+  const kinds = ["refuses them by name", "cannot read its tables"] as const;
+
+  it.each(kinds)("are never passed when it %s, also during a download", async (kind) => {
+    const w = await world("drive");
+    const ids: string[] = [];
+    for (let i = 0; i < 2 * PAGE + 5; i += 1) ids.push(await w.record());
+    const at = { on: true };
+    const { engine, offered } = refusing(w, kind, at);
 
     for (let i = 0; i < 6; i += 1) {
+      await cloudRows(w, 5 * PAGE);
       expect(await sync(engine)).toMatchObject({ complete: false, stalled: true });
     }
-    expect([...offered]).toEqual(ids.slice(0, PAGE));
+    expect([...new Set(offered.flat())]).toEqual(ids.slice(0, PAGE));
 
-    refusing = false;
+    at.on = false;
     await sync(engine);
+    expect(await w.missingInCloud()).toEqual([]);
+  });
+
+  it.each(kinds)("are never passed when it %s after two syncs in vain", async (kind) => {
+    const { w, add, ids } = await stuck("drive", PAGE);
+    const added = await add();
+    const at = { on: false, rows: new Set(ids) };
+    const { engine, offered } = refusing(w, kind, at);
+    for (let i = 0; i < 2; i += 1) await sync(engine);
+    at.on = true;
+    await cloudRows(w, 5 * PAGE);
+
+    await sync(engine);
+
+    expect(offered.flat()).not.toContain(added);
+  });
+
+  it.each(kinds)("never count as stuck when it %s", async (kind) => {
+    const w = await world("drive");
+    await w.record();
+    const at = { on: true };
+    const { engine } = refusing(w, kind, at);
+    // One round learns the cloud's position, and one sends the row.
+    for (let i = 0; i < 5; i += 1) expect((await sync(engine)).rounds).toBe(2);
+    at.on = false;
+
+    await sync(engine);
+
+    expect(await w.missingInCloud()).toEqual([]);
+  });
+
+  it.each(kinds)("do not keep a sync going behind a stuck page when it %s", async (kind) => {
+    const { w, add } = await stuck("drive", PAGE);
+    const fresh = new Set<string>();
+    for (let i = 0; i < PAGE + 5; i += 1) fresh.add(await add());
+    const at = { on: true, rows: fresh };
+    const { engine, offered } = refusing(w, kind, at);
+    for (let i = 0; i < 4; i += 1) {
+      await cloudRows(w, 10 * PAGE);
+      offered.length = 0;
+      await sync(engine);
+      expect(offered.length).toBeLessThan(6);
+    }
+    at.on = false;
+
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+
     expect(await w.missingInCloud()).toEqual([]);
   });
 });

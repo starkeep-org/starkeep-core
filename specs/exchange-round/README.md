@@ -108,7 +108,9 @@ A device that missed an edit offers its older version of the row in every round,
 
 Now the repeated rows wait, and a newer row takes them along. Behind a full page of them, the device goes on after three syncs in vain, and never behind a page that the cloud refused by name. The last of the three syncs counts only when it sent the writer's newest row.
 
-The rule has a limit. A cloud that loses rows without a word hides a page for good when it loses four pushes of the page over three syncs and then keeps the next page (`repeat-limit-drops`). Three lost pushes hide nothing (`repeat-fixed-drops`).
+The next page behind it can be new to the cloud. The device sends such a page a second time when the cloud's position did not move, and only then goes on. Without the second push, one lost push hid the page (`repeat-mutant-behind`).
+
+The rule has a limit in a cloud that loses pushes without a word and then keeps a later page. Four lost pushes over three syncs hide the first page (`repeat-limit-drops`), and two in a row hide a page behind a stuck one (`repeat-limit-behind`). "Check now" brings the rows back, and a restart does not. Three lost pushes of the first page hide nothing (`repeat-fixed-drops`), nor does one behind it (`repeat-fixed-behind`).
 
 ### Does anything heal these?
 
@@ -220,17 +222,21 @@ Fixes A, B, E and F are implemented, and the tests for findings 1, 3, 4 and 6 ar
 | repeat-finding-file              | the guard before, beside a file that never downloads                        | VainRoundsEnd    | 111             | 19    |
 | repeat-fixed                     | the code today: rows to pull, 1 restart                                     | pass             | 1,420           | 20    |
 | repeat-fixed-file                | as above, beside a file that never downloads                                | pass             | 871             | 20    |
-| repeat-fixed-pages               | three repeated rows, one row per request                                    | pass             | 1,047           | 25    |
+| repeat-fixed-pages               | three repeated rows, one row per request                                    | pass             | 1,500           | 29    |
 | repeat-fixed-writers             | two writers, one row per request                                            | pass             | 4,361           | 43    |
-| repeat-fixed-refused             | the cloud refuses the writer by name, twice                                 | pass             | 11,217          | 38    |
-| repeat-fixed-drops               | the cloud loses 3 pushes without a word                                     | pass             | 461             | 19    |
+| repeat-fixed-refused             | the cloud refuses the writer by name, once                                  | pass             | 4,183           | 34    |
+| repeat-fixed-refused-twice       | as above, twice                                                             | pass             | 11,497          | 38    |
+| repeat-fixed-drops               | the cloud loses 3 pushes without a word                                     | pass             | 463             | 19    |
 | repeat-limit-drops               | the cloud loses 4 pushes: a known limit                                     | NoRowHidden      | 331             | 13    |
+| repeat-fixed-behind              | a missed edit, and the cloud loses 1 push                                   | pass             | 492             | 19    |
+| repeat-limit-behind              | a missed edit, and the cloud loses 2 pushes: a known limit                  | NoRowHidden      | 621             | 15    |
+| repeat-mutant-behind             | a page behind a stuck one goes out once                                     | NoRowHidden      | 357             | 14    |
 | repeat-mutant-walk               | the device goes on behind a page at once                                    | NoRowHidden      | 58              | 7     |
 | repeat-mutant-refused            | the device goes on behind a refused page                                    | NoRowHidden      | 1,641           | 16    |
 | repeat-mutant-counts             | a sync counts without the newest row                                        | NewRowsArrive    | 4,042           | -     |
 | repeat-mutant-whole              | no sync counts without the newest row                                       | OffersEnd        | 59              | 17    |
 | repeat-mutant-room               | rows without a place always keep a sync going                               | SyncsEnd         | 100             | -     |
-| repeat-witness-walk              | a new row lands behind a repeated page                                      | reached          | 85              | 15    |
+| repeat-witness-walk              | a new row lands behind a repeated page                                      | reached          | 97              | 16    |
 | repeat-witness-rest              | rows rest after three syncs in vain                                         | reached          | 63              | 12    |
 
 The mutants show the model catches the rules the code's comments call load-bearing. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
