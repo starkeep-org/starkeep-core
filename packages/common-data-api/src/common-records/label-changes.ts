@@ -106,7 +106,7 @@ export async function readHeldLabels(
   recordIds: StarkeepId[],
 ): Promise<HeldLabels> {
   const labels = await allLabels(db, recordIds);
-  // A request leaves only whole parts behind.
+  // A request that stops leaves whole parts behind, so fewer labels hold none.
   if (labels.length < MAX_CHANGE_ROWS) return { labels, unfinished: new Set() };
   const marks = await db.getLabelNodeWatermarks();
   const unfinished = labels.filter(({ updatedAt }) => {
