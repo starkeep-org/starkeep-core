@@ -1535,7 +1535,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           passed[nodeId] = shipped;
         } else outboundHasMore = true; // The next round sends the page again.
         offeredBehind[nodeId] = shipped;
-        if (last) last.newest = span.newest;
         shippedNew = true;
         continue;
       }
@@ -1546,7 +1545,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         if (!haltedByPeer.has(nodeId)) shippedNew = true;
         continue;
       }
-      const again = !behindStuck && last && compareHLC(last.first, span.first) === 0;
+      const again = last && compareHLC(last.first, span.first) === 0;
       const unchanged = again && compareHLC(last.newest, span.newest) === 0;
       const attempt: Attempt = {
         ...span,
@@ -2033,7 +2032,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (totals.complete || totals.stalled) {
         judgeAttempts(await loadPeerWatermarks(), waiting);
       }
-      passed = {};
       const stuck = Object.keys(stuckRows());
       if (stuck.length > 0) {
         totals.refusedAuthors = stuck;
@@ -2267,7 +2265,7 @@ function mergeWatermarksUpward(prior: Watermarks, reported: Watermarks): Waterma
 
 interface Span {
   readonly first: HLCTimestamp;
-  newest: HLCTimestamp;
+  readonly newest: HLCTimestamp;
 }
 
 /** A shipment that started at the peer's position for its author. */
