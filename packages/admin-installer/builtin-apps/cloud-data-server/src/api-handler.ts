@@ -3869,9 +3869,9 @@ export async function handler(
 }
 
 /**
- * A deletion or a restore, or null when it changes more rows than Aurora DSQL
- * takes in one transaction. Only the labels of an item can be so many. Nothing
- * of the change is stored then, because the whole of it is one transaction.
+ * A deletion or a restore, or null when it changes more rows or more bytes than
+ * Aurora DSQL takes in one transaction. Records and usual metadata stay far below,
+ * so the labels are too many. Nothing of the change is stored then.
  */
 async function unlessTooManyLabels<T>(change: () => Promise<T>): Promise<T | null> {
   try {

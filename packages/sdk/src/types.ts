@@ -152,7 +152,8 @@ export interface DataOperations {
    *
    * **One call is one change, in one transaction, at every size.** SQLite, the
    * store of a computer, has no limit. A store with one, such as Aurora DSQL
-   * with 3,000 rows, refuses a larger call with its error and stores nothing.
+   * with 3,000 rows and 10 MB, refuses a larger call with its error and stores
+   * nothing.
    *
    * An omitted `value` sets a bare flag, which is stored as the empty string.
    */

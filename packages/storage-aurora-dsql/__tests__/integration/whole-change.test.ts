@@ -43,29 +43,10 @@ import { guardNodeWatermarks } from "../../src/node-watermarks.js";
 import { PG_RAW_PARSERS } from "../../src/pg-timestamps.js";
 import { createCloudSchema } from "../pg-cloud-schema.js";
 import { dropAllUserSchemas } from "../pglite-reset.js";
+import { MAX_ROWS, commitRefusal, tooManyRows } from "../transaction-limits.js";
 
 const pg = new PGlite();
 afterAll(() => pg.close());
-
-/** The most rows that Aurora DSQL changes in one transaction. */
-const MAX_ROWS = 3_000;
-
-/**
- * What the rows that the open transaction wrote, new or changed, count towards
- * Aurora DSQL's limit of 10 MB. The database does not say how it counts. The two
- * numbers are an estimate for labels, whose texts are in two indexes as well:
- * with names as long as in the cloud, about 1,950 new labels with the longest key
- * and value fill a transaction. The estimate says nothing about metadata, which
- * no index holds.
- */
-const MAX_BYTES = 10_000_000;
-const WRITTEN_BYTES = ["records", "record_labels", "record_image_metadata"]
-  .map(
-    (table) =>
-      `select sum(greatest(0, 17 * length(t::text) - 2540)) as bytes from common_data.${table} t
-       where xmin::text = pg_current_xact_id()::text`,
-  )
-  .join(" union all ");
 
 /**
  * The limits of Aurora DSQL for one row: 1 MiB for a text, 2 MiB for all columns,
@@ -124,12 +105,10 @@ async function cloudStore(seen: Watch) {
               seen.rows.push(0);
             }
             if (/^COMMIT/.test(text)) {
-              const sums = await pg.query<{ bytes: string | null }>(WRITTEN_BYTES);
-              if (sums.rows.reduce((sum, { bytes }) => sum + Number(bytes), 0) > MAX_BYTES) {
+              const refusal = await commitRefusal(pg);
+              if (refusal) {
                 seen.tooLarge += 1;
-                throw Object.assign(new Error("transaction size limit 10mb exceeded"), {
-                  code: "54000",
-                });
+                throw refusal;
               }
             }
             if (text === "BEGIN") inside = true;
@@ -142,9 +121,7 @@ async function cloudStore(seen: Watch) {
               const changed = result.rows.length || (result.affectedRows ?? 0);
               const total = (seen.rows.pop() ?? 0) + changed;
               seen.rows.push(total);
-              if (total > MAX_ROWS) {
-                throw Object.assign(new Error("transaction row limit exceeded"), { code: "54000" });
-              }
+              if (total > MAX_ROWS) throw tooManyRows();
             }
             return { rows: result.rows };
           },
@@ -1340,31 +1317,40 @@ describe("a change with a value that the database always refuses", () => {
 });
 
 describe("a request to the cloud that replaces and clears more labels than one transaction takes", () => {
-  const VALUES = 1_600;
-  const values = (name: string) => Array.from({ length: VALUES }, (_, i) => `${name}${i}`);
-
-  it("brings both halves to a phone that syncs in between", async () => {
-    for (let k = 1; k <= 3; k += 1) {
-      const w = await world();
-      const id = await addPhoto(w.laptop, "p");
-      const hlc = w.laptop.clock.now();
-      await w.laptop.db.upsertLabels(values("x").map((value) => label(id, "mark", value, hlc)));
-      await settle(w);
-      let seen = 0;
-      const cloud = await cloudStore(
-        watch(async () => {
-          if ((seen += 1) === k) await w.phone.engine.sync();
-        }),
-      );
-      const of = { recordId: id, appId: "photos", recordType: "image/jpeg" };
-      const replace = { ...of, key: "album", values: values("a") };
-      await replaceAndClearLabels(cloud, [replace], [{ ...of, key: "mark" }], clockOf("cloud-2"));
-      expect(seen, "the whole request, then each half").toBe(3);
-      await settle(w);
-      const shown = values("a").map((value) => `p album=${value}`);
-      await allShow(w, [...shown, "p width=640"].sort(), `after transaction ${k}`);
-    }
-  }, 60_000);
+  it.each([
+    { limit: "3,000 rows", count: 1_600, length: 1 },
+    { limit: "10 MB", count: 1_300, length: 128 },
+  ])(
+    "brings both halves to a phone that syncs in between: $limit",
+    async ({ count, length }) => {
+      const values = (name: string) =>
+        Array.from({ length: count }, (_, i) => `${name}${i}`.padEnd(length, "-"));
+      for (let k = 1; k <= 3; k += 1) {
+        const w = await world();
+        const id = await addPhoto(w.laptop, "p");
+        const hlc = w.laptop.clock.now();
+        await w.laptop.db.upsertLabels(values("x").map((value) => label(id, "mark", value, hlc)));
+        await settle(w);
+        let seen = 0;
+        const cloud = await cloudStore(
+          watch(async () => {
+            if ((seen += 1) === k) await w.phone.engine.sync();
+          }),
+        );
+        const of = { recordId: id, appId: "photos", recordType: "image/jpeg" };
+        const replace = { ...of, key: "album", values: values("a") };
+        const clear = { ...of, key: "mark" };
+        // As long as a real name, because it counts in every row.
+        const clock = clockOf(`cloud-2026/12/26/[$LATEST]${"2".repeat(32)}`);
+        await replaceAndClearLabels(cloud, [replace], [clear], clock);
+        expect(seen, "the whole request, then each half").toBe(3);
+        await settle(w);
+        const shown = values("a").map((value) => `p album=${value}`);
+        await allShow(w, [...shown, "p width=640"].sort(), `after transaction ${k}`);
+      }
+    },
+    60_000,
+  );
 });
 
 /**

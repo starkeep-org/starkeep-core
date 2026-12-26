@@ -29,14 +29,19 @@ import {
 } from "../../../../../storage-aurora-dsql/__tests__/pg-cloud-schema.js";
 import { PG_RAW_PARSERS } from "../../../../../storage-aurora-dsql/src/pg-timestamps.js";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
+import {
+  MAX_ROWS,
+  commitRefusal,
+  tooManyRows,
+} from "../../../../../storage-aurora-dsql/__tests__/transaction-limits.js";
 import { SqliteDatabaseAdapter } from "../../../../../storage-sqlite/src/index.js";
 import { nodeSqliteDriver } from "../../../../../storage-sqlite/src/node-entry.js";
 import { createMemorySyncStateStore } from "../../../../../sync-engine/__tests__/sync-test-harness/memory-sync-state.js";
 
 const DRIVE = "starkeep-drive";
-const MEMBER = "user-a";
-/** The most rows that Aurora DSQL changes in one transaction. */
-const MAX_ROWS = 3_000;
+// These names are as long as real ones, because they count towards the size of a transaction.
+const MEMBER = "5b0c41f2-98a7-4f0e-a3f1-6f4f0d2c7b19";
+const nodeName = (name: string) => `${name}-1c2e7d90-5a3b-4c6f-8e21-b7d40f9a6c35`;
 
 type HandlerModule = typeof import("../../src/api-handler.js");
 /** Two containers of the function, each with a writer id of its own. */
@@ -61,6 +66,13 @@ function cloudClient(): DatabaseClient {
         await beforeWrite();
         changedRows.push(0);
       }
+      if (/^\s*commit\b/i.test(text)) {
+        const refusal = await commitRefusal(pg);
+        if (refusal) {
+          changedRows[changedRows.length - 1] = 0;
+          throw refusal;
+        }
+      }
       if (begins) inside = true;
       if (/^\s*(commit|rollback)\b/i.test(text)) inside = false;
       const result = await pg.query<Record<string, unknown>>(text, values as unknown[], {
@@ -71,7 +83,7 @@ function cloudClient(): DatabaseClient {
         changedRows.push(total);
         if (total > MAX_ROWS) {
           changedRows[changedRows.length - 1] = 0;
-          throw Object.assign(new Error("transaction row limit exceeded"), { code: "54000" });
+          throw tooManyRows();
         }
       }
       return { rows: result.rows };
@@ -90,12 +102,12 @@ beforeAll(async () => {
   token = await mintTestUserToken({ sub: MEMBER });
   pg = new PGlite();
   await pg.waitReady;
-  containers = [await startContainer("first"), await startContainer("second")];
+  containers = [await startContainer("1"), await startContainer("2")];
 });
 
 async function startContainer(name: string): Promise<HandlerModule> {
   vi.resetModules();
-  process.env.AWS_LAMBDA_LOG_STREAM_NAME = `2026/12/25/[$LATEST]${name}`;
+  process.env.AWS_LAMBDA_LOG_STREAM_NAME = `2026/12/25/[$LATEST]${name.repeat(32)}`;
   const container = await import("../../src/api-handler.js");
   // The setup file reaches the test's own copy of this module only.
   const state = await import("../../src/platform-state.js");
@@ -297,7 +309,7 @@ const REQUESTS = {
 } satisfies Record<string, Request>;
 
 async function world(): Promise<World> {
-  return { phone: await device("phone"), desktop: await device("desktop") };
+  return { phone: await device(nodeName("phone")), desktop: await device(nodeName("desktop")) };
 }
 
 /** Send the request with `action` ahead of its `k`-th write transaction. */
@@ -406,7 +418,10 @@ async function everyRow() {
 
 /** One app sets at most 2,048 labels on a photo, so these belong to two apps. */
 describe("a photo with more labels than one transaction takes", () => {
-  const LABELS = 3_100;
+  const CROWDS = [
+    { limit: "3,000 rows", count: 3_100, length: 1 },
+    { limit: "10 MB", count: 2_900, length: 128 },
+  ];
   const REFUSED = { deletion: "delete", restore: "restore" } as const;
   type What = keyof typeof REFUSED;
   const send = (what: What, id: string) =>
@@ -415,7 +430,7 @@ describe("a photo with more labels than one transaction takes", () => {
       : call("POST", `/data/records/${id}/restore`);
 
   /** The phone labels the photo, and deletes it too for a restore. The cloud hears of both. */
-  async function crowd(w: World, id: string, what: What, count = LABELS) {
+  async function crowd(w: World, id: string, what: What, count: number, length = 1) {
     await settle(w);
     const { db, clock } = w.phone;
     const recordId = id as StarkeepId;
@@ -424,7 +439,7 @@ describe("a photo with more labels than one transaction takes", () => {
       recordId,
       appId: i < 1_600 ? "photos" : "sorter",
       key: "album",
-      value: `v${i}`,
+      value: `v${i}`.padEnd(length, "-"),
       recordType: "image/jpeg",
       hlc,
     }));
@@ -462,46 +477,54 @@ describe("a photo with more labels than one transaction takes", () => {
     return shown;
   }
 
-  it("[SYNC-717] stays with all its labels when the member deletes it in the cloud", async () => {
-    const w = await world();
-    const id = await datedPhoto();
-    await crowd(w, id, "deletion");
-    expect(await refuses(w, "deletion", id)).toHaveLength(LABELS + 1);
-  }, 60_000);
+  it.each(CROWDS)(
+    "[SYNC-717] stays with all its labels when the member deletes it in the cloud: $limit",
+    async ({ count, length }) => {
+      const w = await world();
+      const id = await datedPhoto();
+      await crowd(w, id, "deletion", count, length);
+      expect(await refuses(w, "deletion", id)).toHaveLength(count + 1);
+    },
+    60_000,
+  );
 
-  it("[SYNC-718] stays deleted when the member restores it in the cloud", async () => {
-    const w = await world();
-    const id = await datedPhoto();
-    await crowd(w, id, "restore");
-    expect(await refuses(w, "restore", id)).toEqual([]);
-  }, 60_000);
+  it.each(CROWDS)(
+    "[SYNC-718] stays deleted when the member restores it in the cloud: $limit",
+    async ({ count, length }) => {
+      const w = await world();
+      const id = await datedPhoto();
+      await crowd(w, id, "restore", count, length);
+      expect(await refuses(w, "restore", id)).toEqual([]);
+    },
+    60_000,
+  );
 
   it("keeps its preview when the cloud refuses the deletion", async () => {
     const w = await world();
     const id = await datedPhoto();
     await preview(id);
-    await crowd(w, id, "deletion");
-    expect(await refuses(w, "deletion", id)).toHaveLength(LABELS + 2);
+    await crowd(w, id, "deletion", 2_900);
+    expect(await refuses(w, "deletion", id)).toHaveLength(2_900 + 2);
   }, 60_000);
 
   it("stays deleted when its preview has too many labels to restore", async () => {
     const w = await world();
     const id = await datedPhoto();
-    await crowd(w, await preview(id), "restore");
+    await crowd(w, await preview(id), "restore", 2_900, 128);
     expect(await refuses(w, "restore", id)).toEqual([]);
   }, 60_000);
 
-  it("is deleted and restored up to the limit: the photo, its capture time, two marks and 2,996 labels", async () => {
+  it("is deleted and restored in one transaction each with the 2,600 labels that one takes", async () => {
     const w = await world();
     const id = await datedPhoto();
-    await crowd(w, id, "deletion", MAX_ROWS - 4);
+    await crowd(w, id, "deletion", 2_600);
     for (const [what, rows] of [
       ["deletion", 0],
-      ["restore", MAX_ROWS - 3],
+      ["restore", 2_601],
     ] as const) {
       changedRows = [];
       expect((await send(what, id)).status).toBe(200);
-      expect(changedRows).toEqual([MAX_ROWS]);
+      expect(changedRows, "the labels, the photo, its capture time and two marks").toEqual([2_604]);
       await settle(w);
       expect(await shownByCloud()).toHaveLength(rows);
       expect(await shownBy(w.phone.db)).toHaveLength(rows);
@@ -509,7 +532,7 @@ describe("a photo with more labels than one transaction takes", () => {
     }
   }, 60_000);
 
-  // The database answers this limit with the same SQLSTATE as the one on rows.
+  // The database answers this limit with the same SQLSTATE as those on a transaction.
   it.each(["deletion", "restore"] as const)(
     "is not what a %s blames when the database refuses a key",
     async (what) => {

@@ -90,7 +90,7 @@ interface RecordChange {
  * Another device reads all rows of one time at once, so it would keep a record
  * that arrived without its labels that way for good, and so would every device
  * after a stop in between. The cascade lands with the record, because Aurora DSQL
- * refuses a transaction above 3,000 rows, and then nothing may be stored.
+ * refuses a transaction above 3,000 rows or 10 MB, and then nothing may be stored.
  *
  * Two requests can delete one record at once. The labels carry the time of the
  * first, and a restore finds them by the time on the record, so the second must

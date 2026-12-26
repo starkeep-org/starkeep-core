@@ -13,7 +13,8 @@ import { exceedsTransaction } from "@starkeep/sync-engine";
  * once, and they land in one transaction.
  *
  * A request that is too large for one transaction becomes two changes, the
- * second with a later time. Each arrives whole.
+ * second with a later time. Each arrives whole. A request fails when one of the
+ * two is still too large, and the app sends it in smaller ones.
  */
 export async function replaceAndClearLabels(
   db: DatabaseAdapter,
