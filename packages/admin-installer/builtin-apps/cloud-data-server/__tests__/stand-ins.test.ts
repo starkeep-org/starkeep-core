@@ -503,27 +503,28 @@ describe("DELETE /data/records/:id", () => {
       .on(CHILDREN_OF, [smallRow(), canonicalRow()])
       .on(GET_BY_ID, [parentRow()])
       .on(/from "common_data"\."record_labels" where "record_id" in/, [])
-      .on(/update "common_data"\."records" set "deleted_at"/, []);
+      .on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     const res = await handler(request("del1", "DELETE", `/data/records/${PARENT_ID}`), context);
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).ids).toEqual([SMALL_ID, CANONICAL_ID, PARENT_ID]);
-    const tombstoned = db
-      .calls(/update "common_data"\."records" set "deleted_at"/)
-      // The id is the last caller value; the owner predicate follows it.
-      .map((q) => q.values[q.values.length - 2]);
-    expect(tombstoned).toEqual([SMALL_ID, CANONICAL_ID, PARENT_ID]);
+    const written = db.calls(RECORDS_INSERT).map(inserted);
+    expect(written.map((row) => row["id"])).toEqual([SMALL_ID, CANONICAL_ID, PARENT_ID]);
+    // A tombstone frees its stand-in slot.
+    for (const row of written) {
+      expect(row).toMatchObject({ deleted_at: expect.any(String), stand_in_slot: null });
+    }
   });
 
   it("refuses the canonical stand-in alone while its original is live", async () => {
     const db = fakeDsqlWithGrants(GRANTS)
       .on(GET_BY_ID, (q) => (q.values.includes(CANONICAL_ID) ? [canonicalRow()] : [parentRow()]))
-      .on(/update "common_data"\."records" set "deleted_at"/, []);
+      .on(RECORDS_INSERT, writtenRecord);
     setDbFactory(db);
     const res = await handler(request("del2", "DELETE", `/data/records/${CANONICAL_ID}`), context);
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).error).toBe("CanonicalStandIn");
-    expect(db.calls(/update "common_data"\."records" set "deleted_at"/)).toHaveLength(0);
+    expect(db.calls(RECORDS_INSERT)).toHaveLength(0);
   });
 });
 
@@ -804,9 +805,9 @@ describe("the platform's archiving decision", () => {
       // After the delete, nothing live shares the object.
       .on(SHARING, () => (deleted ? [] : [parentRow()]))
       .on(LABELS_BY_IDS, [])
-      .on(/update "common_data"\."records" set "deleted_at"/, () => {
+      .on(RECORDS_INSERT, (q) => {
         deleted = true;
-        return [];
+        return writtenRecord(q);
       });
     setDbFactory(db);
     s3Mock.on(PutObjectTaggingCommand).resolves({});
@@ -829,9 +830,9 @@ describe("the platform's archiving decision", () => {
       .on(LIVE_STAND_IN, () => (inserts >= 2 ? [canonicalRow()] : []))
       .on(SHARING, [parentRow()])
       .on(LABELS_BY_IDS, [])
-      .on(RECORDS_INSERT, () => {
+      .on(RECORDS_INSERT, (q) => {
         inserts += 1;
-        return [];
+        return writtenRecord(q);
       });
     setDbFactory(db);
     s3Mock.on(PutObjectTaggingCommand).resolves({});
@@ -855,9 +856,9 @@ describe("the platform's archiving decision", () => {
       .on(GET_BY_ID, () => [parentRow(deleted ? { deleted_at: TOMBSTONE_HLC } : {})])
       .on(SHARING, [parentRow({ id: "01SIBLINGSIBLINGSIBLINGSB" })])
       .on(LABELS_BY_IDS, [])
-      .on(/update "common_data"\."records" set "deleted_at"/, () => {
+      .on(RECORDS_INSERT, (q) => {
         deleted = true;
-        return [];
+        return writtenRecord(q);
       });
     setDbFactory(db);
     s3Mock.on(PutObjectTaggingCommand).resolves({});

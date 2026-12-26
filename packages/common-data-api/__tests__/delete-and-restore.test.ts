@@ -26,6 +26,7 @@ import {
   planRecordDelete,
   planRecordRestore,
 } from "../src/stand-ins/delete.js";
+import { replaceAndClearLabels } from "../src/common-records/label-changes.js";
 
 const clock = createHLCClock({ nodeId: "node-a" });
 let db: MockDatabaseAdapter;
@@ -362,6 +363,54 @@ describe("a server whose clock runs behind the record", () => {
         action === "restore" ? after.updatedAt : read.liveSince,
       );
     }
+  });
+});
+
+describe("a server whose clock runs behind a label", () => {
+  it("stamps the deletion and the restore after the label's last change", async () => {
+    const behind = createHLCClock({ nodeId: "server" });
+    const ahead = createHLCClock({ nodeId: "phone", wallClockFunction: () => Date.now() + 60_000 });
+    // The clock of this file may have heard of a time ahead in another test.
+    const made = createHLCClock({ nodeId: "server-2" });
+    const record = { ...(await put()), createdAt: made.now(), updatedAt: made.now() };
+    await db.put(record);
+    const recordId = record.id as StarkeepId;
+    await db.upsertLabels([
+      { recordId, appId: "photos", key: "k", value: "", recordType: record.type, hlc: ahead.now() },
+    ]);
+    const stored = async () => (await db.getLabel(recordId, "photos", "k", ""))!;
+    const labelled = await stored();
+    const deletion = await planRecordDelete(db, record);
+    if (!deletion.ok) throw new Error("no deletion");
+    await applyRecordDelete(db, deletion, behind);
+    const deleted = await stored();
+    expect(compareHLC(deleted.updatedAt, labelled.updatedAt)).toBeGreaterThan(0);
+    const restore = await planRecordRestore(db, (await db.get(recordId))!);
+    if (!restore.ok) throw new Error("no restore");
+    await applyRecordRestore(db, restore, behind);
+    expect(compareHLC((await stored()).updatedAt, deleted.updatedAt)).toBeGreaterThan(0);
+  });
+});
+
+/** Aurora DSQL answers every limit with this code, so the code alone says too little. */
+describe("a database that refuses a change for another limit than its rows", () => {
+  it("is asked once, and the request fails with its error", async () => {
+    const record = await put();
+    const plan = await planRecordDelete(db, record);
+    if (!plan.ok) throw new Error("no deletion");
+    let asked = 0;
+    db.batch = async () => {
+      asked += 1;
+      throw Object.assign(new Error("key size too large"), { code: "54000" });
+    };
+    await expect(applyRecordDelete(db, plan, clock)).rejects.toThrow("key size too large");
+    expect(asked, "for a deletion").toBe(1);
+    const of = { recordId: record.id as StarkeepId, appId: "photos", recordType: record.type };
+    const replace = { ...of, key: "k", values: ["v"] };
+    await expect(
+      replaceAndClearLabels(db, [replace], [{ ...of, key: "other" }], clock),
+    ).rejects.toThrow("key size too large");
+    expect(asked, "for a deletion and a label request").toBe(2);
   });
 });
 

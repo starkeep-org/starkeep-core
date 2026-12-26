@@ -15,7 +15,13 @@ import { signRequest } from "@starkeep/app-client";
 import { installUserTokenFixture } from "./user-token.js";
 import { serializeHLC } from "@starkeep/protocol-primitives";
 import type { APIGatewayEvent, LambdaContext } from "../src/handler-utils.js";
-import { CHILDREN_OF, fakeDsqlWithGrants, recordRow, type FakeDsql } from "./fake-dsql.js";
+import {
+  CHILDREN_OF,
+  fakeDsqlWithGrants,
+  recordRow,
+  writtenRecord,
+  type FakeDsql,
+} from "./fake-dsql.js";
 
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
@@ -823,7 +829,7 @@ describe("DELETE /data/records/:id cascades to labels", () => {
       .on(CHILDREN_OF, [])
       .on(RECORDS_SELECT, [recordRow({ id: "rec1", type: "image/jpeg" })])
       .on(/from "common_data"\."record_labels" where "record_id" in/, [])
-      .on(RECORDS_UPDATE, [])
+      .on(RECORDS_INSERT, writtenRecord)
       .on(LABELS_UPDATE, []);
     setDbFactory(db);
 

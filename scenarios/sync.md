@@ -1335,6 +1335,17 @@ Scenario: [SYNC-675] A member restores a photo with its labels after the first t
 
 ```gherkin
 @cloud
+Scenario: [SYNC-678] A member's photo that two devices deleted at the same moment comes back with its labels
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "two requests that delete or restore one photo at the same moment > [SYNC-678] keep the labels with a photo that both delete"
+  Given a photo with two labels
+  And the member deletes the photo in the cloud from two devices at the same moment
+  When the member restores the photo
+  Then every device of the member shows the photo with both labels after its next sync
+```
+
+```gherkin
+@cloud
 Scenario: [SYNC-714] A member deletes a photo with more than 3,000 labels after the first try stopped in the middle
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/whole-change-routes.test.ts › "a photo with more labels than one transaction takes > [SYNC-714] is deleted by a repeated request after the first one stopped"

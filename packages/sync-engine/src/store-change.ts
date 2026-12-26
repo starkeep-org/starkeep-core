@@ -146,24 +146,27 @@ export function inParts<T>(rows: readonly T[]): T[][] {
 
 /**
  * Store a change that this node makes itself, in one transaction. Only when the
- * database takes no transaction of that size, store `parts` one after the
- * other, and raise the marks with the last one. SQLite takes any size, so a
- * computer, whose store keeps no marks, never shows a part.
+ * database takes no transaction of that size, store the parts of `split` one
+ * after the other, and raise the marks to its `at` with the last one. SQLite
+ * takes any size, so a computer, whose store keeps no marks, never shows a part.
  *
- * A stop between two parts leaves the earlier ones stored. So the last part
- * holds the row by which a repeated request sees that the change is unfinished.
+ * A stop between two parts leaves the earlier ones stored. So `at` names a writer
+ * of this change alone, whose mark no other write raises, and the last part holds
+ * the row by which a repeated request sees that the change is unfinished.
+ *
+ * False when another writer changed a record since the caller read it.
  */
 export async function storeOwnChange(
   db: DatabaseAdapter,
   operations: readonly BatchOperation[],
-  at: ChangeRows["at"],
-  parts: () => BatchOperation[][],
-): Promise<void> {
+  split: () => { parts: BatchOperation[][]; at: ChangeRows["at"] },
+): Promise<boolean> {
   try {
-    await db.batch(operations);
+    return (await db.batch(operations)).stored;
   } catch (error) {
     if (!exceedsTransaction(error)) throw error;
-    await storeInOrder(db, parts(), at);
+    const { parts, at } = split();
+    return storeInOrder(db, parts, at);
   }
 }
 
