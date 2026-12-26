@@ -1215,14 +1215,18 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
 
     const ceilings = computeCeilings(truncations);
+    // Only the author's own repair carries a lost newest row. Such a row lies above
+    // the peer's position, so any other round offers it like a new one.
+    const shipsUpTo = (author: string) =>
+      (repairs[author] ? lastTaken : priorPeerWatermarks)[author];
     for (const author of leftOut) {
       const ceiling = ceilings.get(author);
-      const last = lastTaken[author];
+      const last = shipsUpTo(author);
       // The scan stopped behind the repair, so it read every row of it.
       if (ceiling && (!last || compareHLC(ceiling, last) >= 0)) ceilings.delete(author);
     }
     const mayShip = candidates.filter(
-      ({ hlc }) => !leftOut.has(hlc.nodeId) || !isAbove(hlc, lastTaken[hlc.nodeId]),
+      ({ hlc }) => !leftOut.has(hlc.nodeId) || !isAbove(hlc, shipsUpTo(hlc.nodeId)),
     );
     // Authors whose rows stay here this round: re-shipping them has not worked,
     // over several drained syncs or within this one. They leave the round before
