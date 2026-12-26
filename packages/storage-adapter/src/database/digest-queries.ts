@@ -54,6 +54,11 @@ import { compareHLC } from "@starkeep/protocol-primitives";
 /** Width of the wall-clock field in a serialized HLC — see `serializeHLC`. */
 const WALL_TIME_HEX_DIGITS = 12;
 
+/** The bucket that a row with this change time counts in. */
+export function bucketOf(hlc: HLCTimestamp, prefixLength: number): string {
+  return hlc.wallTime.toString(16).padStart(WALL_TIME_HEX_DIGITS, "0").slice(0, prefixLength);
+}
+
 /** Widest counter a serialized HLC can carry (four hex digits). */
 const MAX_HLC_COUNTER = 0xffff;
 
