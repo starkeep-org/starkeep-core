@@ -57,11 +57,19 @@ afterAll(() => pg.close());
 function refuseLongValues(text: string, values: readonly unknown[]) {
   const sizes = values.map((v) => (typeof v === "string" ? Buffer.byteLength(v) : 0));
   const longest = sizes.reduce((a, b) => Math.max(a, b), 0);
+  // One insert can hold the metadata of several photos.
+  const width =
+    sizes.length /
+    (/^insert .* values (.*?) on conflict/.exec(text)?.[1]!.split("), (").length ?? 1);
+  const tooWide = sizes.some(
+    (_, i) =>
+      i % width === 0 && sizes.slice(i, i + width).reduce((a, b) => a + b, 0) > 2 * 1024 ** 2,
+  );
   let limit: string | null = null;
   if (!text.includes("_metadata")) limit = longest > 1024 ? "key size too large" : null;
   else if (longest > 1024 ** 2) {
     limit = "datatype limit greater than 1048576 bytes not supported for text";
-  } else if (sizes.reduce((a, b) => a + b, 0) > 2 * 1024 ** 2) limit = "maximum row size exceeded";
+  } else if (tooWide) limit = "maximum row size exceeded";
   if (limit) throw Object.assign(new Error(limit), { code: "54000" });
 }
 
@@ -1324,7 +1332,7 @@ describe("a page of photos with their metadata", () => {
     const { begun, seen, error, appliedRecords } = await push({ records });
     expect(error).toBeNull();
     expect(begun).toBe(4);
-    expect(seen.statements.length).toBeLessThan(2_100);
+    expect(seen.statements.length).toBeLessThan(40);
     expect(await held()).toEqual(records.map((r) => rowOf(r)));
     expect(await marks()).toEqual({ laptop: timeOf(records.at(-1)!) });
     expect(appliedRecords.map((r) => r.id)).toEqual(records.map((r) => r.id));
@@ -1337,7 +1345,7 @@ describe("a page of photos with their metadata", () => {
     const { begun, seen, error, appliedRecords } = await push({ records });
     expect(error).toBeNull();
     expect(begun).toBe(4);
-    expect(seen.statements.length).toBeLessThan(1_100);
+    expect(seen.statements.length).toBeLessThan(40);
     expect(await held()).toEqual(before);
     expect(appliedRecords).toEqual([]);
   });
@@ -1379,7 +1387,9 @@ describe("a page of photos with their metadata", () => {
     const metadataOf = (i: number) =>
       [{ width: i, iso: 100 }, { width: i, camera_make: `make${i}` }, { width: i }][i % 3]!;
     const records = pageOf(30, undefined, metadataOf);
-    expect((await push({ records })).begun).toBe(1);
+    const { begun, seen } = await push({ records });
+    expect(begun).toBe(1);
+    expect(seen.statements.filter((text) => /^insert.*_metadata"/.test(text))).toHaveLength(3);
     const { rows } = await pg.query<Record<string, unknown>>(
       "select record_id, width, iso, camera_make from common_data.record_image_metadata",
     );
@@ -1579,6 +1589,21 @@ describe("a page of photos with their metadata", () => {
     expect(await marks()).toEqual({ laptop: timeOf(mine.at(-1)!), phone: timeOf(theirs!) });
   });
 
+  // A photo's ID comes from its file, so two devices can add the same photo.
+  it("keeps the later version of a photo that another device adds meanwhile", async () => {
+    const records = pageOf(100);
+    const [theirs] = changed([records[50]!], clockOf("phone"), "phone");
+    let once = false;
+    const { begun, error } = await push({ records }, async () => {
+      if (once) return;
+      once = true;
+      expect((await push({ records: [theirs!] })).error).toBeNull();
+    });
+    expect([begun, error]).toEqual([1 + 4, null]);
+    const others = records.filter((r) => r.id !== theirs!.id);
+    expect(await held()).toEqual([...others, theirs!].map((r) => rowOf(r)));
+  });
+
   it("stores every photo when the transaction conflicts for longer than the store repeats it", async () => {
     const records = pageOf(100);
     let conflicts = 0;
@@ -1710,7 +1735,7 @@ describe("a page of photos with their metadata", () => {
     const seen = (w.laptop.cloud.seen = watch());
     await w.laptop.engine.sync();
     expect((await held()).map((r) => r.id)).toContain(ids[290]);
-    expect(seen.statements.length).toBeLessThan(700);
+    expect(seen.statements.length).toBeLessThan(60);
   }, 60_000);
 });
 
