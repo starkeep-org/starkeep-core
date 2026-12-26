@@ -250,11 +250,11 @@ describe("beside rows that the cloud's position never reaches, a sync goes on wi
   it("a newer row of the same writer, after three syncs that each repeated the old one", async () => {
     const w = await world();
     await w.missEdit();
-    for (let i = 0; i < 3; i += 1) {
+    for (const refusedAuthors of [undefined, undefined, ["L"]]) {
       for (let row = 0; row < 3 * PAGE; row += 1) await w.record(w.cloud, "P");
       const result = await w.engine.sync({ maxRounds: ROUND_LIMIT });
       expect(result.complete).toBe(false);
-      expect(result.refusedAuthors).toBeUndefined();
+      expect(result.refusedAuthors).toEqual(refusedAuthors);
     }
     const added = await w.record(w.local);
 

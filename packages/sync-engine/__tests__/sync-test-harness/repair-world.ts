@@ -213,6 +213,7 @@ export async function world(
     syncState,
     uploadQueue,
     wire,
+    transport,
     start,
     appRow,
     appFile,
