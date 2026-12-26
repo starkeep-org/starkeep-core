@@ -1804,7 +1804,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           moved: upMoved,
           position: up,
           newest: scanBound(marks),
-          offered: outboundByNode,
+          // A repair that was set aside had its try, and waits in no queue.
+          offered: new Map<string, unknown>([...outboundByNode, ...setAside]),
         });
       }
       noteRound(stopped.down, {
