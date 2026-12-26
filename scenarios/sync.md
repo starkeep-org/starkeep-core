@@ -1929,7 +1929,7 @@ Scenario: [SYNC-708] A local operator reads a loss although the cloud refuses an
 ```gherkin
 @local @cloud
 Scenario: [SYNC-709] A local operator reads a loss in the cloud although the computer cannot store another row
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/sync-engine/__tests__/settled-check.test.ts › "rows that stand still"
   # Coverage: partial. The tests assert the result that Admin shows, and a test of Admin's section asserts the words.
   # Note: The row counts as missing here after three tries at least a minute apart. Until then, the line says "1 still to download".
