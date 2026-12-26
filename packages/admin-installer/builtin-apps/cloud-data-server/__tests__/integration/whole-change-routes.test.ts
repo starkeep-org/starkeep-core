@@ -9,7 +9,12 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
-import { createHLCClock, serializeHLC, type StarkeepId } from "@starkeep/protocol-primitives";
+import {
+  createDataRecord,
+  createHLCClock,
+  serializeHLC,
+  type StarkeepId,
+} from "@starkeep/protocol-primitives";
 import { applyRecordDelete, planRecordDelete } from "@starkeep/common-data-api";
 import { MockObjectStorageAdapter, type DatabaseAdapter } from "@starkeep/storage-adapter";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
@@ -586,6 +591,62 @@ describe("two requests that delete or restore one photo at the same moment", () 
       await restore(id);
       await remove(id);
     });
+  });
+});
+
+describe("a phone that sends its own stand-in while the cloud restores the photo", () => {
+  /** Restore the photo or its stand-in, while the phone's stand-in takes the slot. */
+  async function restores(what: "photo" | "stand-in") {
+    const w = await world();
+    const id = await labelledPhoto();
+    await settle(w);
+    const standIn = async ({ db, clock }: Device, originalFilename: string) => {
+      const record = createDataRecord(
+        {
+          type: "image/jpeg",
+          originAppId: "photos",
+          contentHash: `sha256:${originalFilename}`,
+          objectStorageKey: "",
+          mimeType: "image/jpeg",
+          sizeBytes: 0,
+          originalFilename,
+          parentId: id as StarkeepId,
+          standInRole: "smaller",
+          fidelity: 400,
+        },
+        clock,
+      );
+      await db.put(record);
+      return record.id;
+    };
+    const old = await standIn(w.desktop, "old");
+    await w.desktop.engine.sync();
+    await standIn(w.phone, "new");
+    const target = what === "photo" ? id : old;
+    expect((await call("DELETE", `/data/records/${target}`)).status).toBe(200);
+    const { answer, interrupted } = await sendInterrupted(
+      () => call("POST", `/data/records/${target}/restore`),
+      1,
+      inOtherContainer(() => w.phone.engine.sync()),
+    );
+    expect(interrupted).toBe(true);
+    await settle(w);
+    const live = await pg.query<{ name: string }>(
+      "select original_filename as name from common_data.records where deleted_at is null order by 1",
+    );
+    expect(live.rows.map((r) => r.name)).toEqual(["new", "p.jpg"]);
+    expect(await shownBy(w.phone.db)).toEqual(await shownByCloud());
+    expect(await shownBy(w.desktop.db)).toEqual(await shownByCloud());
+    return { answer, id };
+  }
+
+  it("gets the photo back beside its own stand-in", async () => {
+    const { answer, id } = await restores("photo");
+    expect(answer).toEqual({ status: 200, body: { restored: true, ids: [id] } });
+  });
+  it("keeps the slot when the cloud restores the old stand-in alone", async () => {
+    const { answer } = await restores("stand-in");
+    expect(answer).toMatchObject({ status: 409, body: { error: "SlotTaken" } });
   });
 });
 

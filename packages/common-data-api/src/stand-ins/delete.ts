@@ -34,6 +34,7 @@ import {
 import {
   GUARDED_WRITE_ATTEMPTS,
   LABEL_QUERY_TARGET,
+  isStandInSlotConflict,
   rowToLabel,
   type BatchOperation,
   type DatabaseAdapter,
@@ -94,7 +95,7 @@ interface RecordChange {
  * Two requests can delete one record at once. The labels carry the time of the
  * first, and a restore finds them by the time on the record, so the second must
  * not move that time. `change` therefore guards each write by the row that it
- * was given, and runs again on the new rows when another request was faster.
+ * was given, and runs again on the new rows when another writer was faster.
  */
 async function storeWhole(
   db: DatabaseAdapter,
@@ -108,8 +109,13 @@ async function storeWhole(
     // change below their last one would lose against it in sync.
     clock.receive(await lastChange(db, records));
     const changes = await change(records);
-    const { stored } = await db.batch(changes.flatMap((c) => c.rows));
-    if (stored) return changes.map((c) => c.record);
+    try {
+      const { stored } = await db.batch(changes.flatMap((c) => c.rows));
+      if (stored) return changes.map((c) => c.record);
+    } catch (error) {
+      // A stand-in landed in a slot after `change` found it free.
+      if (!isStandInSlotConflict(error)) throw error;
+    }
     const fresh: DataRecord[] = [];
     for (const record of records) fresh.push((await db.get(record.id)) ?? record);
     records = fresh;
@@ -196,18 +202,17 @@ export type RestorePlan =
  * with one asymmetry that is not a choice. The delete takes its own clock reading
  * per row, deliberately, so the rows keep distinct positions in the per-node order
  * the sync scan walks — which means there is no shared stamp a restore could select
- * on. So the cascade is every tombstoned child, and the one kind that must not come
- * back is refused by {@link applyRecordRestore} as it writes, where the question
- * can be answered: two stand-ins that both lost their original are both tombstoned
- * at plan time, so the slot looks free to either until the first one lands.
+ * on. So the cascade is every tombstoned child, and {@link applyRecordRestore}
+ * leaves out the one kind that must not come back: two stand-ins that both lost
+ * their original are both tombstoned at plan time, so the slot looks free to either.
  *
  * Refuses a record that is not deleted, which is not a no-op worth being quiet
  * about: a Trash view offering restore on a live record is a view reading a stale
  * page, and the person should be told rather than shown a success.
  *
  * Refuses a stand-in whose slot a live sibling already holds, for the same
- * reason. The cascade's losers are answered as the restore writes, but the record
- * itself is written first, so for it the plan-time answer is the write-time one.
+ * reason. A sibling that takes the slot after the plan is
+ * {@link RESTORE_SLOT_TAKEN}'s case.
  */
 export async function planRecordRestore(
   db: DatabaseAdapter,
