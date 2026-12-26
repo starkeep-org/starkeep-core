@@ -1587,27 +1587,36 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // set-valued key gets its own LWW domain. Looking up without it
           // would compare an incoming `faces=Bob` against whichever row
           // happened to be found — and drop it as stale.
-          const current = await localDatabaseAdapter.getLabel(
-            incoming.recordId,
-            incoming.appId,
-            incoming.key,
-            incoming.value,
-          );
-          if (current === null || compareHLC(current.updatedAt, incoming.updatedAt) < 0) {
-            clock.receive(incoming.updatedAt);
-            // putLabel, not upsertLabels: this writes the snapshot verbatim
-            // including its tombstone, so an inbound retraction stays
-            // retracted instead of being revived.
-            // Surface the labelled record as changed. Nothing on the record
-            // row moved — a label write must never touch records.updated_at
-            // — but subscribers key on record ids. A write the guard kept out
-            // (a newer local label landed since the read) changed nothing.
-            if (await localDatabaseAdapter.putLabel(incoming)) {
-              appliedIds.push(incoming.recordId);
+          //
+          // Guarded like a record: a label that does not store holds back its
+          // own writer's later changes, and nothing else.
+          try {
+            const current = await localDatabaseAdapter.getLabel(
+              incoming.recordId,
+              incoming.appId,
+              incoming.key,
+              incoming.value,
+            );
+            if (current === null || compareHLC(current.updatedAt, incoming.updatedAt) < 0) {
+              clock.receive(incoming.updatedAt);
+              // putLabel, not upsertLabels: this writes the snapshot verbatim
+              // including its tombstone, so an inbound retraction stays
+              // retracted instead of being revived.
+              // Surface the labelled record as changed. Nothing on the record
+              // row moved — a label write must never touch records.updated_at
+              // — but subscribers key on record ids. A write the guard kept out
+              // (a newer local label landed since the read) changed nothing.
+              if (await localDatabaseAdapter.putLabel(incoming)) {
+                appliedIds.push(incoming.recordId);
+              }
             }
+          } catch (err) {
+            console.warn(
+              `[sync] label "${incoming.key}" of ${incoming.recordId} from ${nodeId} would not apply: ${(err as Error).message}`,
+            );
+            markBroken(nodeId, index);
+            continue;
           }
-          // No blob to pull, so a label can never fail the way a record
-          // with a missing blob can.
         } else {
           const entry = item.entry;
           if (!appSyncableSource) {
