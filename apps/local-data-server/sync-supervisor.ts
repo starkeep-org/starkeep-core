@@ -30,6 +30,7 @@ import type {
   AppSyncableApplier,
   ScanCapableApplier,
   ResidencyHooks,
+  UnstoredChange,
   VerifyResult,
 } from "../../packages/sync-engine/src/types.js";
 import type { UploaderStats } from "../../packages/sync-engine/src/uploader.js";
@@ -153,6 +154,8 @@ export interface SyncSupervisorOptions {
   readonly notices?: Partial<
     Pick<NoticeConnectionOptions, "createSocket" | "brokerUrl" | "random" | "log">
   >;
+  /** The clock that tells separate tries of a change apart. Tests set it. */
+  readonly monotonicNow?: () => number;
 }
 
 interface EngineEntry {
@@ -245,6 +248,8 @@ export interface SyncSupervisor {
    * unreachable on this node.
    */
   verifyAll(): Promise<Array<{ appId: string; result: VerifyResult | null; error: string | null }>>;
+  /** Per channel, the changes that did not store (`SyncEngine.unstoredChanges`). */
+  unstoredChanges(): Array<{ appId: string; changes: readonly UnstoredChange[] }>;
   /**
    * Reset per-app backoff and trigger an immediate exchange across every
    * engine. Use after a recoverable external state change (most notably an
@@ -407,6 +412,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     afterDriveDrain,
     getTokenSource,
     nodeId,
+    monotonicNow,
   } = options;
 
   const engines = new Map<string, EngineEntry>();
@@ -555,6 +561,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       maxBytes,
       maxItems,
       ...(residency ? { residency } : {}),
+      ...(monotonicNow ? { monotonicNow } : {}),
       // The upload queue lives beside the records it names, one channel per
       // engine.
       uploadQueue: createSqliteUploadQueueStore({ db: localDb, channel: DRIVE_APP_ID }),
@@ -600,6 +607,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       maxBytes,
       maxItems,
       ...(residency ? { residency } : {}),
+      ...(monotonicNow ? { monotonicNow } : {}),
       uploadQueue: createSqliteUploadQueueStore({ db: localDb, channel: appId }),
       appSyncableSource: {
         namespaces: narrowedNamespaces,
@@ -1257,6 +1265,9 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
             }),
           );
           out.push({ appId: entry.appId, result, error: null });
+          // Fetch what the check found missing here at once. A channel with
+          // change notices has no timer that would do it.
+          if (result.missingLocally > 0) scheduleNudge(entry.appId);
           if (lastSync) {
             try {
               failOnWorkWithoutNotice(lastSync);
@@ -1271,6 +1282,13 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
         }
       }
       return out;
+    },
+
+    unstoredChanges() {
+      return Array.from(engines.values(), ({ appId, engine }) => ({
+        appId,
+        changes: engine.unstoredChanges(),
+      }));
     },
 
     kick() {

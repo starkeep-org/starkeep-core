@@ -1117,8 +1117,8 @@ export interface UnstoredChange {
         readonly kind: "appRow";
         readonly appId: string;
         readonly table: string;
-        /** Null for a table without a text column `id`. */
-        readonly rowId: string | null;
+        /** The row's primary key, or its `id` in a table that this node does not know. */
+        readonly rowId: string;
         /** Set for a file of the app. */
         readonly fileName: string | null;
       };

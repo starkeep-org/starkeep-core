@@ -31,6 +31,7 @@ import {
   listRetainedAppData,
 } from "../../packages/admin-installer/src/local/registry.js";
 import { buildAppDataPreview } from "./app-data-preview.js";
+import { notStoredAnswer } from "./not-stored.js";
 import { deletePerAppSyncState } from "./per-app-sync-state-store.js";
 import { LOCAL_WATCHER_APP_ID } from "../../packages/admin-installer/src/iam.js";
 import { canonicalSignedPath, APP_SIG_MAX_SKEW_MS } from "../../packages/app-client/src/sign.js";
@@ -3895,8 +3896,10 @@ async function main() {
           const result = installLocal(localDb, body.manifest, {
             ...(typeof body.sourceDir === "string" ? { sourceDir: body.sourceDir } : {}),
           });
-          // Bring up a sync loop for the freshly-installed app.
+          // Bring up a sync loop for the freshly-installed app. An update of a
+          // running one can make room for a change that did not store before.
           supervisor?.rescan();
+          supervisor?.schedulePushFor(result.appId);
           json(res, { appId: result.appId, hmacSecret: result.hmacSecret });
         } catch (err) {
           if (err instanceof ManifestValidationError) {
@@ -4064,6 +4067,25 @@ async function main() {
           sourceDir: row.sourceDir,
         }));
         json(res, { apps });
+        return;
+      }
+
+      // GET /admin/sync/not-stored — the changes of the cloud that this computer
+      // could not store. Below `/admin/`, and not in the answer of
+      // `/sync/verify`, because the answer names photos and albums, and every web
+      // page in the person's browser can read `/sync/verify`.
+      if (path === "/admin/sync/not-stored" && req.method === "GET") {
+        const apps = listAppRegistry(localDb);
+        json(
+          res,
+          await notStoredAnswer(supervisor?.unstoredChanges() ?? [], {
+            app: (id) => {
+              const app = apps.find(({ appId }) => appId === id);
+              return app ? { name: app.name, version: app.version } : null;
+            },
+            fileName: async (id) => (await databaseAdapter.get(id))?.originalFilename ?? null,
+          }),
+        );
         return;
       }
 

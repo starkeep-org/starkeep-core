@@ -6,6 +6,8 @@
  * The idle timer runs every second here, so a channel that kept its timer
  * shows up in the cloud's exchange log at once.
  */
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   LOCAL_TABLES,
@@ -507,6 +509,61 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
       cloud.failures.refusedRows.clear();
     }
   }, 60_000);
+
+  it("fetches a lost row right after the check that found it, without a notice", async () => {
+    const add = async (note_id: string) => {
+      const res = await only.app.fetch("/app-data/db/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ row: { note_id, body: "hi" } }),
+      });
+      expect(res.status).toBeLessThan(300);
+    };
+    const table = `"${appSyncableTableName("testapp", "notes")}"`;
+    // An earlier test ends with a row that the cloud still lacks. The counts
+    // would hide the loss here behind that one.
+    cloud.failures.refusedRows.clear();
+    expect((await only.app.fetch("/sync/verify", { method: "POST" })).status).toBe(200);
+    expect(await syncNow(only.app)).toBe(true);
+    await add("lost-here");
+    await add("kept-here");
+    await eventually(() =>
+      expect(cloud.appRows("testapp", "notes").map((row) => row["note_id"])).toEqual(
+        expect.arrayContaining(["lost-here", "kept-here"]),
+      ),
+    );
+    // Nothing is on its way any more, so only the check can start an exchange.
+    expect(await syncNow(only.app)).toBe(true);
+    await sleep(500);
+    const local = new DatabaseSync(join(only.server.starkeepDir, "data.db"));
+    try {
+      local.exec(`DELETE FROM ${table} WHERE note_id = 'lost-here'`);
+      const res = await only.app.fetch("/sync/verify", { method: "POST" });
+      expect(await res.json()).toMatchObject({
+        channels: expect.arrayContaining([
+          { appId: "testapp", error: null, result: expect.objectContaining({ missingLocally: 1 }) },
+        ]),
+      });
+      await eventually(
+        () =>
+          expect(
+            local.prepare(`SELECT note_id FROM ${table} WHERE note_id = 'lost-here'`).all(),
+          ).toHaveLength(1),
+        { timeoutMs: 5_000 },
+      );
+    } finally {
+      local.close();
+    }
+  }, 30_000);
+
+  it("asks the cloud for an app's rows right after an update of the app", async () => {
+    await sleep(500);
+    cloud.clearExchangeLog();
+    only.app = await installApp(only.server, testAppManifest({ version: "1.1.0" }));
+    await eventually(() => expect(cloud.exchangeLog.map((e) => e.appId)).toContain("testapp"), {
+      timeoutMs: 5_000,
+    });
+  }, 30_000);
 
   it("syncs the channels after one whose repair the cloud refuses", async () => {
     const inCloud = async (id: string) => (await cloud.adapter.get(id as StarkeepId)) !== null;

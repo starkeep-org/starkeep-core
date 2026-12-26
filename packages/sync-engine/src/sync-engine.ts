@@ -988,15 +988,21 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       .filter(({ tries }) => tries.length === TRIES_BEFORE_STILL)
       .map(({ tries: _, ...change }) => change);
 
-  /** The cause of a failure, as far as this node can tell it apart. */
-  function causeOf(item: InboundItem, error: Error): UnstoredCause {
-    if (/\bdisk is full\b|\bENOSPC\b/.test(error.message)) return "disk-full";
-    if (item.kind !== "appRow") return "other";
-    // The app's manifest decides, and not the error: a declared table that the
-    // database lacks is a fault that no update of the app repairs.
-    const { appId, table } = item.entry;
-    const tables = appSyncableSource?.namespaces.get(appId)?.tables;
-    return tables && !tables.some(({ name }) => name === table) ? "app-too-old" : "other";
+  /** The change of `item`, and why it did not store, as far as this node can tell. */
+  function explain(
+    item: InboundItem,
+    error: Error,
+  ): Pick<UnstoredChange, "change" | "cause" | "error"> {
+    // The app's manifest decides whether the app is too old, and not the error:
+    // a declared table that the database lacks is a fault that no update repairs.
+    const tables =
+      item.kind === "appRow"
+        ? appSyncableSource?.namespaces.get(item.entry.appId)?.tables
+        : undefined;
+    const table = tables?.find(({ name }) => item.kind === "appRow" && name === item.entry.table);
+    let cause: UnstoredCause = tables && !table ? "app-too-old" : "other";
+    if (/\bdisk is full\b|\bENOSPC\b/.test(error.message)) cause = "disk-full";
+    return { change: describeChange(item, table?.pkColumns), cause, error: error.message };
   }
 
   /**
@@ -1035,9 +1041,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const newest = round.newest[author];
       unstored.set(key, {
         at,
-        change: describeChange(item),
-        cause: causeOf(item, error),
-        error: error.message,
+        ...explain(item, error),
         holdsBack: isAbove(at, round.own[author]) && newest !== undefined && isAbove(newest, at),
         tries: separate ? [...tries, now].slice(-TRIES_BEFORE_STILL) : tries,
       });
@@ -2727,8 +2731,14 @@ type OutboundItem =
  */
 const LANDED_EVENT_INTERVAL_MS = 1_000;
 
-/** What a person needs to recognise a change. */
-function describeChange(item: InboundItem): UnstoredChange["change"] {
+/**
+ * What a person needs to recognise a change. `keyColumns` are the primary key
+ * of an app's table, where this node knows the table.
+ */
+function describeChange(
+  item: InboundItem,
+  keyColumns: readonly string[] | undefined,
+): UnstoredChange["change"] {
   if (item.kind === "record") {
     const { id, originalFilename, type } = item.record;
     return { kind: "record", recordId: id, fileName: originalFilename ?? null, type };
@@ -2737,13 +2747,13 @@ function describeChange(item: InboundItem): UnstoredChange["change"] {
     return { kind: "label", recordId: item.label.recordId, key: item.label.key };
   }
   const { appId, table, row, where } = item.entry;
-  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  const fileName = table === FILE_RECORDS_TABLE ? row?.["original_filename"] : null;
   return {
     kind: "appRow",
     appId,
     table,
-    rowId: text((row ?? where)?.["id"]),
-    fileName: table === FILE_RECORDS_TABLE ? text(row?.["original_filename"]) : null,
+    rowId: (keyColumns ?? ["id"]).map((c) => (row ?? where)?.[c] ?? "?").join("/"),
+    fileName: typeof fileName === "string" ? fileName : null,
   };
 }
 
