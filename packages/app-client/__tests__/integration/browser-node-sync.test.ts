@@ -354,6 +354,9 @@ describe("a browser node's repair of the cloud", () => {
     });
     expect(changesSent(first)).toBe(true);
     expect(changesSent({ ...first, repairError: undefined })).toBe(false);
+    // Rows that wait beside the repair are changes that the cloud lacks.
+    expect(changesSent({ ...first, stalled: true })).toBe(false);
+    expect(changesSent({ ...first, refusedAuthors: ["L"] })).toBe(false);
     const inCloud = () => cloud.appRows("dice", "scores").map((row) => row["id"]);
     expect(inCloud().sort()).toEqual(["s2", "s3"]);
     expect(answers.refused).toBe(1);

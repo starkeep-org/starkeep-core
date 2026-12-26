@@ -6,11 +6,12 @@
  * every place of a span and of a page, and stop the device at every write.
  */
 import { describe, expect, it } from "vitest";
-import type { HLCTimestamp, StarkeepId } from "@starkeep/protocol-primitives";
+import { generateId, type HLCTimestamp, type StarkeepId } from "@starkeep/protocol-primitives";
 import { createMemoryUploadQueueStore, type UploadQueueStore } from "../src/upload-queue-store.js";
 import type { SyncEngine, SyncExchangeRequest, SyncStateStore } from "../src/types.js";
 import {
   loseRecord,
+  PAGE,
   ROUND_LIMIT,
   settle,
   world,
@@ -529,6 +530,38 @@ describe("a repair that the cloud refuses", () => {
     expect(await w.cloud.db.get(added)).not.toBeNull();
     expect(await syncs(w, 2)).toEqual([]);
     expect(await w.floors()).toEqual([]);
+  });
+
+  it("is named in each sync beside a missed edit, whose row waits during a download", async () => {
+    const w = await world("drive");
+    const ids: StarkeepId[] = [];
+    for (let i = 0; i < 2 * PAGE; i += 1) ids.push(await w.record());
+    const missed = await w.record();
+    const engine = w.start();
+    await settle(w, engine);
+    loseRecord(w.cloud, ids[2]!);
+    w.wire.refuses = names(ids[2]!);
+    await engine.verify();
+    // The cloud holds an edit of P, and the device's position is past it.
+    const old = (await w.local.db.get(missed))!;
+    const edited = { ...old, updatedAt: { ...w.cloud.clock.now(), nodeId: "P" } };
+    await w.cloud.db.put(edited);
+    const marks = await w.syncState.getWatermarks();
+    await w.syncState.setWatermarks({ ...marks, P: edited.updatedAt });
+
+    for (const left of [[1], [2], []]) {
+      for (let i = 0; i < 3 * PAGE; i += 1) {
+        const id = generateId() as StarkeepId;
+        const updatedAt = { ...w.cloud.clock.now(), nodeId: "P" };
+        await w.cloud.db.put({ ...old, id, contentHash: `sha256:${id}`, updatedAt });
+      }
+      const result = await engine.sync({ maxRounds: ROUND_LIMIT });
+      expect(result).toMatchObject({ complete: false, stalled: true });
+      expect(await refusals(w)).toEqual(left);
+      // The third refusal ends the repair, and then no try is left to name.
+      if (left.length > 0) expect(result.repairError).toContain("403");
+      else expect(result.repairError).toBeUndefined();
+    }
   });
 
   it("counts on after a restart", async () => {

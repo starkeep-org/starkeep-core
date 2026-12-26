@@ -1970,6 +1970,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
       unconfirmedShipments = null;
 
+      // Named also beside rows that wait or a file that does not move. Without
+      // it, a host would schedule no next try of the repair.
+      const [repairError] = setAside.values();
+      if (repairError !== undefined && (totals.complete || totals.stalled)) {
+        totals.repairError = repairError;
+      }
+
       // The repeat-shipment backstop, judged once per sync rather than per
       // round — see {@link RESHIP_STRIKES_BEFORE_REFUSAL}.
       //
@@ -2008,11 +2015,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         // change that on its own.
         totals.complete = false;
       }
-      const [repairError] = setAside.values();
-      if (totals.complete && repairError !== undefined) {
-        totals.repairError = repairError;
-        totals.complete = false;
-      }
+      if (totals.repairError !== undefined) totals.complete = false;
 
       return totals;
     },
