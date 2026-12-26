@@ -181,10 +181,9 @@ describe("exchange round: findings from the TLA+ model", () => {
   // models/finding-batch-crash.cfg
   //
   // A batch of labels shares one HLC (`sdk.setLabels` takes one `clock.now()`
-  // for the whole call). A responder that wrote it one row per transaction
-  // lifted coverage to that HLC with the first row, so a round that died
-  // mid-batch hid the rest of it from the pull-first round. No record is
-  // involved.
+  // for the whole call). If its rows landed one per transaction, the first row
+  // would lift coverage to that HLC, and a round that dies mid-batch would hide
+  // the rest from the pull-first round. No record is involved.
   it("a round that dies mid-batch does not lose the rest of the batch", async () => {
     const { L, C } = await sides("L", "C");
     const id = await seedRecord(L);
@@ -219,8 +218,8 @@ describe("exchange round: findings from the TLA+ model", () => {
   // models/finding-batch-concurrent.cfg
   //
   // The same batch, with another device reading while the cloud stores it. A
-  // reader that got only the first row advanced its watermark to the batch's
-  // HLC, and no later scan above the watermark returned the rest.
+  // reader that got only the first row would advance its watermark to the
+  // batch's HLC, and no later scan above the watermark would return the rest.
   it("a device reading mid-batch is not left without the rest of the batch", async () => {
     const { L, M, C } = await sides("L", "M", "C");
     const id = await seedRecord(L);
