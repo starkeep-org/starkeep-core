@@ -1115,11 +1115,12 @@ describe("a repair beside a row that stands still", () => {
     },
   );
 
-  it.each(channels)(
-    "brings a row back while the cloud refuses the lost newest row of another writer (%s)",
-    async (channel) => {
+  it.each(cases)(
+    "brings a row back while the cloud refuses the lost newest row by $side ($channel)",
+    async ({ channel, side }) => {
       const { w, engine, hooks, rows, later } = await agreed(channel, { stepMs: 1 });
-      const newest = rows["the cloud"].at(-1)!;
+      const newest = rows[side].at(-1)!;
+      const other = rows[side === "the device" ? "the cloud" : "the device"][1]!;
       lose(channel, w.cloud, newest);
       hooks.refuse = (request) => carries(request, newest);
       const minutes = async (count: number) => {
@@ -1128,8 +1129,9 @@ describe("a repair beside a row that stands still", () => {
           await engine.sync().catch(() => {});
         }
       };
-      await minutes(3);
-      lose(channel, w.cloud, rows["the device"][1]!);
+      // The first sync learns that the row is lost, and three more offer it.
+      await minutes(4);
+      lose(channel, w.cloud, other);
       expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
       await minutes(1);
       expect((await lost(w, channel)).inCloud.map(idOf)).toEqual([newest]);
