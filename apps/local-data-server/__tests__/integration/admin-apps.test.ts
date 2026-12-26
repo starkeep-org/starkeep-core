@@ -147,6 +147,18 @@ describe("install", () => {
     expect(list.apps.map((a) => a.appId)).toContain("origin-null-app");
   });
 
+  it("refuses to name the changes that did not store to a web page", async () => {
+    const route = `${server.url}/admin/sync/not-stored`;
+    for (const Origin of ["https://evil.example", "null", server.url]) {
+      const page = await fetch(route, { headers: { Origin } });
+      expect(page.status, Origin).toBe(403);
+      expect(await page.json(), Origin).toEqual({ error: "Manage apps from admin-web" });
+    }
+    const admin = await fetch(route);
+    expect(admin.status).toBe(200);
+    expect(await admin.json()).toEqual({ protocolVersion: PROTOCOL_VERSION, channels: [] });
+  });
+
   it("refuses a sourceDir that is not a string", async () => {
     const res = await fetch(`${server.url}/admin/apps/install`, {
       method: "POST",
