@@ -342,6 +342,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * several times.
    */
   const setAside = new Map<string, string>();
+  /** Per direction and author: the last separate try that stopped inside the repair. */
+  const repairStops = { up: new Map<string, number>(), down: new Map<string, number>() };
 
   async function loadOwnWatermarks(): Promise<Watermarks> {
     if (!syncState) return {};
@@ -901,6 +903,18 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     );
   }
 
+  /**
+   * Whether a repair that stopped at one of its own rows made a separate try. A
+   * peer or a store that fails for a few seconds must not end a repair.
+   */
+  function isSeparateStop(direction: Map<string, number>, author: string): boolean {
+    const at = check?.beganAt ?? monotonicNow();
+    const last = direction.get(author);
+    if (last !== undefined && at - last < TRY_SPACING_MS) return false;
+    direction.set(author, at);
+    return true;
+  }
+
   /** The position of each author on the way up and down, repairs included. */
   async function positions(): Promise<{ up: Watermarks; down: Watermarks }> {
     return {
@@ -1142,9 +1156,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
     // A repair ends before the first row that stands still. Beside such a row the
     // peer would refuse the repair with it or stop at it, and the repair would
-    // send the same rows in every sync. The next round offers the row again.
+    // send the same rows in every sync. The next round offers the row again. The
+    // round after a failed repair leaves it out too, or it would hide whether the
+    // peer refuses the repair alone.
     const leftOut = new Set(
-      Object.keys(repairs).length === 0
+      withRepairs && Object.keys(repairs).length === 0
         ? []
         : [...stopped.up].filter(([, stop]) => standsStill(stop)).map(([author]) => author),
     );
@@ -1844,7 +1860,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           if (!repairs[author] || !shipped || isAbove(shipped, lastTaken[author])) continue;
           const err = new SyncRefusedError("the peer stopped at a row of the repair");
           setAside.set(author, err.message);
-          await countRefusal(author, err);
+          // The next round goes without the repair and offers what this one left out.
+          progressed = true;
+          if (isSeparateStop(repairStops.up, author)) await countRefusal(author, err);
         }
       }
 
@@ -1864,16 +1882,28 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (Object.keys(inbound).length > 0) {
         const next: RepairFloors = {};
         for (const [nodeId, floor] of Object.entries(inbound)) {
-          // Retire only when this author's run was unbroken, and the peer has
-          // nothing further or the run passed the end of the damaged spans.
           const landed = ownSafeAdvance.get(nodeId);
-          if (!inboundBrokeFor.has(nodeId)) {
-            if (!response.hasMore || passedEnd(floor, landed)) continue;
-          } else if (standsStill(stopped.down.get(nodeId))) {
-            // The run reached a row that stands still, where a repair ends.
+          const brokenIndex = brokenAt.get(nodeId);
+          const broken =
+            brokenIndex === undefined
+              ? undefined
+              : inboundItemHlc(inboundByNode.get(nodeId)![brokenIndex]!);
+          // Retire once the run passed the end of the damaged spans, or the peer
+          // has nothing further. A run that broke above this node's own position
+          // holds every row of the repair as well.
+          if (
+            passedEnd(floor, landed) ||
+            (broken ? isAbove(broken, ownWatermarks[nodeId]) : !response.hasMore)
+          ) {
             continue;
           }
           next[nodeId] = climbTo(floor, landed);
+          // The run stopped at a row of the repair itself, and got no further.
+          if (broken && next[nodeId] === floor && isSeparateStop(repairStops.down, nodeId)) {
+            const refusals = (floor.refusals ?? 0) + 1;
+            if (refusals >= MAX_REPAIR_REFUSALS) delete next[nodeId];
+            else next[nodeId] = { ...floor, refusals };
+          }
         }
         if (!sameWatermarks(inbound, next)) downMoved = true;
         await syncState.setInboundFloors(next);
