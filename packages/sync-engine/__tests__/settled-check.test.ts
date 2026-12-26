@@ -1063,6 +1063,51 @@ describe("a repair beside a row that stands still", () => {
     },
   );
 
+  it.each(all.filter(({ obstacle }) => obstacle !== "not stored here"))(
+    "ends when the cloud lost its newest row and refuses it ($obstacle, $channel)",
+    async ({ channel, obstacle }) => {
+      const { w, engine, ids, stop, minutes, rowsPerSync, missing } = await oneSpan(
+        channel,
+        obstacle,
+      );
+      const newest = ids.at(-1)!;
+      lose(channel, w.cloud, newest);
+      const clear = stop(newest);
+      expect(await engine.checkNow()).toMatchObject(missing(1));
+      // The row waits as an ordinary one as well, so the count starts three tries later.
+      await minutes(6);
+      expect(await repairs(w)).toEqual({});
+      expect(await rowsPerSync()).toEqual([1, 1, 1, 1, 1]);
+      expect(await engine.checkNow()).toMatchObject(missing(1));
+      clear();
+      await minutes(1);
+      expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
+    },
+  );
+
+  it.each(channels)(
+    "brings a row back while the cloud refuses the lost newest row of another writer (%s)",
+    async (channel) => {
+      const { w, engine, hooks, rows, later } = await agreed(channel, { stepMs: 1 });
+      const newest = rows["the cloud"].at(-1)!;
+      lose(channel, w.cloud, newest);
+      hooks.refuse = (request) => carries(request, newest);
+      const minutes = async (count: number) => {
+        for (let i = 0; i < count; i += 1) {
+          later();
+          await engine.sync().catch(() => {});
+        }
+      };
+      await minutes(3);
+      lose(channel, w.cloud, rows["the device"][1]!);
+      expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
+      await minutes(1);
+      expect((await lost(w, channel)).inCloud.map(idOf)).toEqual([newest]);
+      await minutes(5);
+      expect(await repairs(w)).toEqual({});
+    },
+  );
+
   it.each(channels)(
     "brings back the newest row that the cloud took, while it refuses the next (%s)",
     async (channel) => {
