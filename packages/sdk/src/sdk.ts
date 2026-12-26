@@ -23,7 +23,7 @@ async function sha256Hex(data: Uint8Array | Buffer): Promise<string> {
     .join("");
 }
 import { putRecordMetadata, type BatchOperation } from "@starkeep/storage-adapter";
-import { createChangeNotifier, inParts, storeOwnChange } from "@starkeep/sync-engine";
+import { createChangeNotifier } from "@starkeep/sync-engine";
 import {
   createCommonDataApi,
   planRecordDelete,
@@ -424,16 +424,11 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
           return { recordId: e.recordId, key: e.key, value: e.value ?? "", recordType };
         });
 
-        // One change, so one transaction. A database that takes none of that
-        // size gets parts, and a repeated call finishes a write that stopped.
+        // One change, so one transaction. SQLite takes any size, and a store
+        // with a limit refuses the whole call.
         const hlc = clock.now();
         const labels = rows.map((r) => ({ ...r, appId, hlc }));
-        await storeOwnChange(
-          databaseAdapter,
-          [{ type: "upsertLabels", labels }],
-          { labels: hlc },
-          () => inParts(labels).map((part) => [{ type: "upsertLabels", labels: part }]),
-        );
+        await databaseAdapter.batch([{ type: "upsertLabels", labels }]);
         logLabelChange(rows.map((r) => r.recordId));
       },
 
@@ -501,12 +496,7 @@ export async function createStarkeepSdk(options: StarkeepSdkOptions): Promise<St
           appId,
           hlc,
         }));
-        await storeOwnChange(
-          databaseAdapter,
-          [{ type: "retractLabels", retractions }],
-          { labels: hlc },
-          () => inParts(retractions).map((part) => [{ type: "retractLabels", retractions: part }]),
-        );
+        await databaseAdapter.batch([{ type: "retractLabels", retractions }]);
         logLabelChange(entries.map((e) => e.recordId));
       },
 

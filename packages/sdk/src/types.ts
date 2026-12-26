@@ -105,7 +105,7 @@ export interface DataOperations {
    * The bump is what makes the write visible to sync at all: metadata rides the
    * record row over the wire, and the outbound scan is a delta scan over
    * `updated_at`. `version` is untouched — a derived fact arriving is not a new
-   * revision of the record.
+   * revision of the record. Writes nothing for a deleted record.
    *
    * The sync apply path must not use this. It writes through the database
    * adapter directly, because bumping on apply would make every applied row a
@@ -150,15 +150,9 @@ export interface DataOperations {
    * 4" — use {@link replaceLabelValues}, which is the only call that removes
    * what it did not write.
    *
-   * **Owns the chunking at every size**, so there is no bulk/non-bulk split
-   * and no cliff where a caller's hand-rolled loop quietly stops being the
-   * right shape — the one-record case is a batch of one. DSQL caps a
-   * transaction at 3,000 modified rows; this splits accordingly, and the
-   * splits are **not** atomic with each other, so a failure partway leaves
-   * earlier chunks written. That is safe to retry: the upsert is idempotent.
-   *
-   * Chunking is on **rows**, not records: a record contributes as many rows as
-   * the caller gave it values, so rows-per-record is no longer fixed.
+   * **One call is one change, in one transaction, at every size.** SQLite, the
+   * store of a computer, has no limit. A store with one, such as Aurora DSQL
+   * with 3,000 rows, refuses a larger call with its error and stores nothing.
    *
    * An omitted `value` sets a bare flag, which is stored as the empty string.
    */
