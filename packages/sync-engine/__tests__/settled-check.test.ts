@@ -774,6 +774,25 @@ describe("a repair that the cloud refuses", () => {
       expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
     },
   );
+
+  it("stands still also when new rows go across at each sync", async () => {
+    const { w, engine, hooks, rows, later } = await agreed("app");
+    const old = rows["the cloud"][1]!;
+    lose("app", w.cloud, old);
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 1 });
+    // A 503 ends no repair, so this one waits for as long as its page is too slow.
+    hooks.fault = (request) => (carries(request, old) ? "refused" : "none");
+    for (let check = 1; check <= 5; check += 1) {
+      later();
+      const added = await write("app", w.local);
+      await engine.sync();
+      const found = await engine.checkNow();
+      expect(found, `check ${check}`).toMatchObject(
+        check < 3 ? { settled: false, pendingUpload: 1 } : { settled: true, missingAtPeer: 1 },
+      );
+      expect((await lost(w, "app")).inCloud.some((v) => v.startsWith(added))).toBe(false);
+    }
+  });
 });
 
 it("a cloud without counts gives no answer to the check", async () => {
