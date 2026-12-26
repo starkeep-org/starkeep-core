@@ -656,8 +656,8 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
           for (const operation of operations) {
             labels.push(...(await this.writeRaw(operation, written)));
           }
-          if (raise?.records) written.records.push(writtenStamp(raise.records));
-          if (raise?.labels) written.labels.push(writtenStamp(raise.labels));
+          written.records.push(...(raise?.records ?? []).map(writtenStamp));
+          written.labels.push(...(raise?.labels ?? []).map(writtenStamp));
         }, holdBack),
       );
     } catch (error) {

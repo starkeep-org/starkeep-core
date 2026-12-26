@@ -224,7 +224,7 @@ function refusingLabels(db: DatabaseAdapter): DatabaseAdapter {
       if (prop === "batch") {
         return async (operations: BatchOperation[]) => {
           if (operations.some((o) => o.type === "putLabels" && o.labels.length > 0)) {
-            throw new Error("[test] injected label failure");
+            throw Object.assign(new Error("[test] injected label failure"), { code: "42501" });
           }
           return target.batch(operations);
         };

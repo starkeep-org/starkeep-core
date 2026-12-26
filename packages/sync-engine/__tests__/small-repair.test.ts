@@ -571,7 +571,8 @@ describe("a repair that the cloud refuses", () => {
     const added = await w.record();
     const pushes = pushesOf(w, ({ records }) => records.some((r) => r.id === ids[2]));
     expect(await syncs(w, 1)).toEqual([]);
-    expect(pushes.refused).toHaveLength(1);
+    // One push. The cloud tries the photo with its neighbours, and then alone.
+    expect(new Set(pushes.refused).size).toBe(1);
     expect(pushes.stored.get(added)).toBe(pushes.refused[0]! + 1);
     expect(await refusals(w)).toEqual([1]);
     expect(await w.cloud.db.get(added)).not.toBeNull();

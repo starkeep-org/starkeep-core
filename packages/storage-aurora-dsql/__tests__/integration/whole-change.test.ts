@@ -16,6 +16,7 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   createDataRecord,
   createHLCClock,
+  generateId,
   serializeHLC,
   type DataRecord,
   type HLCClock,
@@ -337,8 +338,14 @@ async function pushInterrupted(
   from = w.laptop,
 ) {
   let seen = 0;
+  let stopped = false;
   from.cloud.seen = watch(async () => {
-    if ((seen += 1) === k) await action(w);
+    if (stopped) throw new Stopped();
+    if ((seen += 1) !== k) return;
+    await action(w).catch((error: unknown) => {
+      stopped = true;
+      throw error;
+    });
   });
   await from.engine.exchange().catch((error: unknown) => {
     if (!(error instanceof Stopped)) throw error;
@@ -845,6 +852,37 @@ describe("a change with more rows than one transaction takes", () => {
   });
 });
 
+/** One request to the cloud, and what it cost. */
+async function push(
+  request: { labels?: RecordLabel[]; records?: DataRecord[] },
+  before?: Watch["before"],
+) {
+  let begun = 0;
+  const seen = watch(async () => {
+    begun += 1;
+    await before?.();
+  });
+  const applied: RecordLabel[] = [];
+  const appliedRecords: DataRecord[] = [];
+  const responder = createInProcessSyncTransport({
+    databaseAdapter: await cloudStore(seen),
+    clock: clockOf("cloud"),
+    objectStorage: new MockObjectStorageAdapter(),
+    syncCommonRecords: true,
+    onApplied: async ({ records, labels }) => {
+      appliedRecords.push(...records);
+      applied.push(...labels);
+    },
+  });
+  const error = await responder.exchange({ watermarks: {}, limit: 1, ...request }).then(
+    () => null,
+    (e: Error) => e,
+  );
+  return { begun, seen, applied, appliedRecords, error };
+}
+
+const failure = (code: string, message = "refused") => Object.assign(new Error(message), { code });
+
 // Each label has a time of its own, so each is a change of its own. The cloud's
 // function ends after 30 seconds, and a transaction takes it about 20 ms.
 describe("a page of changes that hold labels only", () => {
@@ -873,31 +911,6 @@ describe("a page of changes that hold labels only", () => {
   const pageOf = (count: number, clock = clockOf("laptop"), valueOf = (i: number) => `v${i}`) =>
     Array.from({ length: count }, (_, i) => labelAt(clock.now(), valueOf(i)));
 
-  /** One request to the cloud, and what it cost. */
-  async function push(
-    request: { labels: RecordLabel[]; records?: DataRecord[] },
-    before?: Watch["before"],
-  ) {
-    let begun = 0;
-    const seen = watch(async () => {
-      begun += 1;
-      await before?.();
-    });
-    const applied: RecordLabel[] = [];
-    const responder = createInProcessSyncTransport({
-      databaseAdapter: await cloudStore(seen),
-      clock: clockOf("cloud"),
-      objectStorage: new MockObjectStorageAdapter(),
-      syncCommonRecords: true,
-      onApplied: async ({ labels }) => void applied.push(...labels),
-    });
-    const error = await responder.exchange({ watermarks: {}, limit: 1, ...request }).then(
-      () => null,
-      (e: Error) => e,
-    );
-    return { begun, seen, applied, error };
-  }
-
   /** The cloud's labels by value, read past the marks. */
   async function held(): Promise<Map<string, string>> {
     const { rows } = await pg.query<{ value: string; updated_at: string }>(
@@ -915,8 +928,6 @@ describe("a page of changes that hold labels only", () => {
     return Object.fromEntries(rows.map((m) => [m.node_id, m.updated_at]));
   }
   const timeOf = (label: RecordLabel) => serializeHLC(label.updatedAt);
-  const failure = (code: string, message = "refused") =>
-    Object.assign(new Error(message), { code });
 
   it("[SYNC-720] takes one transaction, also when the cloud holds the page", async () => {
     const labels = pageOf(PAGE);
@@ -956,14 +967,13 @@ describe("a page of changes that hold labels only", () => {
       await addPhoto(w.laptop, "q");
       await steps(["d", "e"]);
       if (!(await pushInterrupted(w, k, INTERRUPTIONS["the cloud stops"]))) {
-        expect(k).toBe(4);
+        // The labels and the photo between them share one transaction.
+        expect(k).toBe(2);
         break;
       }
       await w.phone.engine.sync();
       const labelled = ["p album=a", "p album=b", "p album=c", "p width=640"];
-      expect(await visible(w.phone.db), `phone after a stop ahead of ${k}`).toEqual(
-        [["p width=640"], labelled, [...labelled, "q width=640"]][k - 1],
-      );
+      expect(await visible(w.phone.db), "phone after the stop").toEqual(["p width=640"]);
       await settle(w);
       await allShow(
         w,
@@ -1231,6 +1241,477 @@ describe("a page of changes that hold labels only", () => {
       });
     }
   });
+});
+
+// The cloud stores up to 250 neighbouring photos of one writer in one transaction.
+// A photo and its metadata still arrive together, whichever way the page goes.
+describe("a page of photos with their metadata", () => {
+  const PAGE = 1_000;
+  type Sent = DataRecord & { metadata?: Record<string, unknown> };
+
+  beforeEach(async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await dropAllUserSchemas(pg);
+    await createCloudSchema(pg);
+    return () => vi.restoreAllMocks();
+  });
+
+  const sent = (clock: HLCClock, name: string, extra: object = {}, metadata: object = {}): Sent => {
+    const record = photo(clock, name, extra);
+    return { ...record, metadata: { recordId: record.id, width: 640, ...metadata } };
+  };
+  const pageOf = (
+    count: number,
+    clock = clockOf("laptop"),
+    metadataOf: (i: number) => object = () => ({}),
+  ) => Array.from({ length: count }, (_, i) => sent(clock, `p${i}`, {}, metadataOf(i)));
+  /** The same photos after a later change of each. */
+  const changed = (records: Sent[], clock: HLCClock, name: string): Sent[] =>
+    records.map((r) => ({
+      ...r,
+      originalFilename: name,
+      updatedAt: clock.now(),
+      version: r.version + 1,
+    }));
+
+  interface Row {
+    id: string;
+    name: string;
+    at: string;
+    width: number | null;
+    deleted: boolean;
+  }
+  async function held(): Promise<Row[]> {
+    const { rows } = await pg.query<Row>(
+      `select r.id, r.original_filename as name, r.updated_at as at, m.width,
+              r.deleted_at is not null as deleted
+         from common_data.records r
+         left join common_data.record_image_metadata m on m.record_id = r.id
+        order by r.updated_at`,
+    );
+    return rows;
+  }
+  const rowOf = (r: Sent, width: number | null = 640): Row => ({
+    id: r.id,
+    name: r.originalFilename!,
+    at: serializeHLC(r.updatedAt),
+    width,
+    deleted: r.deletedAt !== null,
+  });
+  /** The time of each writer's mark, the highest over the types. */
+  async function marks(): Promise<Record<string, string>> {
+    const { rows } = await pg.query<{ node_id: string; at: string }>(
+      "select node_id, max(updated_at) as at from common_data.node_watermarks_records group by node_id",
+    );
+    return Object.fromEntries(rows.map((m) => [m.node_id, m.at]));
+  }
+  const timeOf = (r: Sent) => serializeHLC(r.updatedAt);
+  /** Fails when a mark covers a photo that the cloud lacks, or lacks the metadata of. */
+  async function coversOnlyWhole(records: Sent[], refused: Sent[] = []) {
+    const mark = await marks();
+    const rows = new Map((await held()).map((r) => [r.id, r]));
+    const below = records.filter((r) => timeOf(r) <= (mark[r.updatedAt.nodeId] ?? ""));
+    const broken = below.filter((r) => {
+      const row = rows.get(r.id);
+      return !row || (row.width === null && !refused.includes(r));
+    });
+    expect(broken.map((r) => r.originalFilename)).toEqual([]);
+    return below.length;
+  }
+
+  it("[SYNC-724] takes four transactions for 1,000 new photos", async () => {
+    const records = pageOf(PAGE);
+    const { begun, seen, error, appliedRecords } = await push({ records });
+    expect(error).toBeNull();
+    expect(begun).toBe(4);
+    expect(seen.statements.length).toBeLessThan(2_100);
+    expect(await held()).toEqual(records.map((r) => rowOf(r)));
+    expect(await marks()).toEqual({ laptop: timeOf(records.at(-1)!) });
+    expect(appliedRecords.map((r) => r.id)).toEqual(records.map((r) => r.id));
+  });
+
+  it("[SYNC-725] takes four transactions for 1,000 photos that the cloud holds, and changes none", async () => {
+    const records = pageOf(PAGE);
+    await push({ records });
+    const before = await held();
+    const { begun, seen, error, appliedRecords } = await push({ records });
+    expect(error).toBeNull();
+    expect(begun).toBe(4);
+    expect(seen.statements.length).toBeLessThan(1_100);
+    expect(await held()).toEqual(before);
+    expect(appliedRecords).toEqual([]);
+  });
+
+  it("raises the mark of every type over photos that the cloud holds already", async () => {
+    const clock = clockOf("laptop");
+    const types = ["image/jpeg", "image/png"];
+    const records = Array.from({ length: 20 }, (_, i) =>
+      sent(clock, `p${i}`, { type: types[i % 2], mimeType: types[i % 2] }),
+    );
+    await push({ records });
+    const read = async () =>
+      (
+        await pg.query(
+          "select type, updated_at from common_data.node_watermarks_records order by type",
+        )
+      ).rows;
+    const high = await read();
+    expect(high).toHaveLength(2);
+    await pg.query("update common_data.node_watermarks_records set updated_at = $1", [
+      timeOf(records[4]!),
+    ]);
+    expect((await push({ records })).begun).toBe(1);
+    expect(await read()).toEqual(high);
+  });
+
+  it("adds the columns that the cloud lacks to photos it holds", async () => {
+    const records = pageOf(40);
+    await push({ records });
+    const more = records.map((r) => ({ ...r, metadata: { recordId: r.id, height: 480 } }));
+    expect((await push({ records: more })).begun).toBe(1);
+    const { rows } = await pg.query(
+      "select distinct width, height from common_data.record_image_metadata",
+    );
+    expect(rows).toEqual([{ width: 640, height: 480 }]);
+  });
+
+  it("keeps the columns of each photo when the photos name different ones", async () => {
+    const metadataOf = (i: number) =>
+      [{ width: i, iso: 100 }, { width: i, camera_make: `make${i}` }, { width: i }][i % 3]!;
+    const records = pageOf(30, undefined, metadataOf);
+    expect((await push({ records })).begun).toBe(1);
+    const { rows } = await pg.query<Record<string, unknown>>(
+      "select record_id, width, iso, camera_make from common_data.record_image_metadata",
+    );
+    const byId = new Map(rows.map((r) => [r["record_id"], r]));
+    records.forEach((r, i) => {
+      const { iso = null, camera_make = null } = metadataOf(i) as Record<string, unknown>;
+      expect(byId.get(r.id)).toEqual({ record_id: r.id, width: i, iso, camera_make });
+    });
+  });
+
+  it("[SYNC-726] reaches every device whole, whatever comes ahead of any transaction", async () => {
+    for (const [what, action] of Object.entries(INTERRUPTIONS)) {
+      for (let k = 1; ; k += 1) {
+        const w = await world();
+        const old = await addPhoto(w.laptop, "old");
+        await settle(w);
+        const names = Array.from({ length: 6 }, (_, i) => `p${i}`);
+        for (const name of names.slice(0, 3)) await addPhoto(w.laptop, name, ["a", "b"]);
+        // A deletion ends the shared transaction.
+        await deletePhoto(w.laptop, old);
+        for (const name of names.slice(3)) await addPhoto(w.laptop, name, ["a"]);
+        const when = `${what}, ahead of ${k}`;
+        const interrupted = await pushInterrupted(w, k, action);
+        await w.phone.engine.sync();
+        const shown = await visible(w.phone.db);
+        expect(
+          shown.filter((line) => line.endsWith("width=none")),
+          when,
+        ).toEqual([]);
+        if (!interrupted) {
+          expect(k).toBe(4);
+          break;
+        }
+        await settle(w);
+        await allShow(
+          w,
+          names
+            .flatMap((name, i) => [
+              `${name} width=640`,
+              `${name} album=a`,
+              ...(i < 3 ? [`${name} album=b`] : []),
+            ])
+            .sort(),
+          when,
+        );
+      }
+    }
+  }, 60_000);
+
+  // One refused value divides the page down to single photos, so this passes
+  // every size that a group can have.
+  it("covers no missing photo with a mark after a stop ahead of any transaction", async () => {
+    let whole = 0;
+    for (let k = 1; whole < 300; k += 1) {
+      await dropAllUserSchemas(pg);
+      await createCloudSchema(pg);
+      const records = pageOf(300, undefined, (i) => (i === 40 ? { iso: 12.5 } : {}));
+      let begun = 0;
+      await push({ records }, async () => {
+        await coversOnlyWhole(records, [records[40]!]);
+        if ((begun += 1) >= k) throw new Stopped();
+      });
+      whole = await coversOnlyWhole(records, [records[40]!]);
+      await push({ records });
+      expect(await held(), `after a stop ahead of ${k}`).toEqual(
+        records.map((r, i) => rowOf(r, i === 40 ? null : 640)),
+      );
+    }
+  }, 120_000);
+
+  it("[SYNC-727] lacks only the metadata that the database refuses", async () => {
+    for (const metadata of [{ camera_make: "a\u0000b" }, { iso: 12.5 }]) {
+      await dropAllUserSchemas(pg);
+      await createCloudSchema(pg);
+      const records = pageOf(PAGE, undefined, (i) => (i === 500 ? metadata : {}));
+      const { begun, error, appliedRecords } = await push({ records });
+      expect(error).not.toBeNull();
+      // The third group fails, then one of its eight parts, and then one photo of 32.
+      expect(begun).toBe(3 + (1 + 7) + (32 + 1) + 1);
+      expect(await held()).toEqual(records.map((r, i) => rowOf(r, i === 500 ? null : 640)));
+      expect(await marks()).toEqual({ laptop: timeOf(records.at(-1)!) });
+      expect(appliedRecords).toHaveLength(PAGE);
+    }
+  });
+
+  it.each([0, 124, 249])(
+    "leaves out only a metadata text above 1 MiB, of photo %i among 250",
+    async (place) => {
+      const long = { camera_make: "x".repeat(1024 ** 2 + 1) };
+      const records = pageOf(250, undefined, (i) => (i === place ? long : { camera_make: "x" }));
+      const { begun, error, appliedRecords } = await push({ records });
+      expect(error).toMatchObject({
+        code: "54000",
+        message: "datatype limit greater than 1048576 bytes not supported for text",
+      });
+      // The group, its eight parts, the photos of one part, and one without its metadata.
+      expect(begun).toBe(1 + 8 + (place === 249 ? 250 % 32 : 32) + 1);
+      expect(await held()).toEqual(records.map((r, i) => rowOf(r, i === place ? null : 640)));
+      expect(await marks()).toEqual({ laptop: timeOf(records.at(-1)!) });
+      expect(appliedRecords).toHaveLength(250);
+    },
+  );
+
+  it("reports the error that the first refused photo gets alone", async () => {
+    const records = pageOf(250, undefined, (i) => ({
+      iso: i === 10 ? 12.5 : 100,
+      camera_make: i === 200 ? "x".repeat(1024 ** 2 + 1) : "x",
+    }));
+    const { error } = await push({ records });
+    const refused = [records[10], records[200]];
+    expect(await held()).toEqual(records.map((r) => rowOf(r, refused.includes(r) ? null : 640)));
+    await dropAllUserSchemas(pg);
+    await createCloudSchema(pg);
+    const alone = await push({ records: [records[10]!] });
+    expect(error?.message).toMatch(/invalid input syntax/);
+    expect(error?.message).toBe(alone.error?.message);
+  });
+
+  it("[SYNC-728] keeps one preview for each photo when two computers made them", async () => {
+    const w = await world();
+    const parents: StarkeepId[] = [];
+    for (let i = 0; i < 40; i += 1) parents.push(await addPhoto(w.laptop, `p${i}`));
+    await settle(w);
+    for (const [side, name] of [
+      [w.phone, "first"],
+      [w.laptop, "second"],
+    ] as const) {
+      for (const parentId of parents) {
+        await side.db.put(
+          photo(side.clock, name, { parentId, standInRole: "canonical", fidelity: 100 }),
+        );
+      }
+    }
+    await w.phone.engine.sync();
+    const seen = (w.laptop.cloud.seen = watch());
+    await w.laptop.engine.exchange();
+    expect(seen.rows).toHaveLength(1);
+    await settle(w);
+    const shown = [
+      ...parents.map((_, i) => `p${i} width=640`),
+      ...parents.map(() => "first width=none"),
+    ];
+    await allShow(w, shown.sort());
+  });
+
+  it("stores one of two previews for one slot that arrive next to each other", async () => {
+    const clock = clockOf("laptop");
+    const parent = sent(clock, "p");
+    const standIn = { parentId: parent.id, standInRole: "canonical", fidelity: 100 };
+    const records = [
+      parent,
+      sent(clock, "first", standIn),
+      sent(clock, "second", standIn),
+      sent(clock, "later"),
+    ];
+    const { error } = await push({ records });
+    expect(error).toBeNull();
+    const live = (await held()).filter((r) => !r.deleted).map((r) => r.name);
+    expect(live).toEqual(["p", "first", "later"]);
+    expect((await held()).filter((r) => r.deleted).map((r) => r.name)).toEqual(["second"]);
+  });
+
+  it("takes a preview for the slot that a deletion ahead of it frees", async () => {
+    const clock = clockOf("laptop");
+    const parent = sent(clock, "p");
+    const standIn = { parentId: parent.id, standInRole: "canonical", fidelity: 100 };
+    const old = sent(clock, "old", standIn);
+    await push({ records: [parent, old] });
+    const at = clock.now();
+    const deleted = { ...old, deletedAt: at, updatedAt: at, version: old.version + 1 };
+    const records = [sent(clock, "q"), deleted, sent(clock, "new", standIn)];
+    records[1] = { ...deleted, metadata: undefined };
+    expect((await push({ records })).error).toBeNull();
+    expect((await held()).filter((r) => !r.deleted).map((r) => r.name)).toEqual(["p", "q", "new"]);
+  });
+
+  // The other writer's change lands between the read and the write of the page.
+  it("keeps a photo that another device changed meanwhile, and stores the others", async () => {
+    const laptop = clockOf("laptop");
+    const records = pageOf(100, laptop);
+    await push({ records });
+    const mine = changed(records, laptop, "laptop");
+    const [theirs] = changed([records[50]!], clockOf("phone"), "phone");
+    let once = false;
+    const { begun, error, appliedRecords } = await push({ records: mine }, async () => {
+      if (once) return;
+      once = true;
+      expect((await push({ records: [theirs!] })).error).toBeNull();
+    });
+    expect(error).toBeNull();
+    // The whole page fails once, and its four parts read again.
+    expect(begun).toBe(1 + 4);
+    const names = (await held()).map((r) => r.name);
+    expect(names.filter((n) => n === "laptop")).toHaveLength(99);
+    expect((await held()).find((r) => r.id === theirs!.id)).toEqual(rowOf(theirs!));
+    expect(appliedRecords).toHaveLength(99);
+    expect(await marks()).toEqual({ laptop: timeOf(mine.at(-1)!), phone: timeOf(theirs!) });
+  });
+
+  it("stores every photo when the transaction conflicts for longer than the store repeats it", async () => {
+    const records = pageOf(100);
+    let conflicts = 0;
+    const { begun, error } = await push({ records }, async () => {
+      if ((conflicts += 1) <= 6)
+        throw failure("OC000", "change conflicts with another transaction");
+    });
+    expect(error).toBeNull();
+    expect(begun).toBe(6 + 4);
+    expect(await held()).toEqual(records.map((r) => rowOf(r)));
+  });
+
+  // A repeat of each photo would run into the time limit of the cloud's function.
+  it.each([
+    ["08006", "connection lost"],
+    ["", "Connection terminated unexpectedly"],
+    ["ETIMEDOUT", "read ETIMEDOUT"],
+    ["57014", "canceling statement due to statement timeout"],
+    ["57P01", "terminating connection due to administrator command"],
+    ["53300", "too many connections"],
+  ])("fails at once with %j, %s, behind the photos already stored", async (code, message) => {
+    const records = pageOf(PAGE);
+    const original = AuroraDsqlDatabaseAdapter.prototype.batch;
+    let tries = 0;
+    vi.spyOn(AuroraDsqlDatabaseAdapter.prototype, "batch").mockImplementation(async function (
+      this: AuroraDsqlDatabaseAdapter,
+      operations,
+      options,
+    ) {
+      if ((tries += 1) > 1) throw failure(code, message);
+      return original.call(this, operations, options);
+    });
+    expect((await push({ records })).error?.message).toBe(message);
+    expect(tries).toBe(2);
+    expect(await held()).toEqual(records.slice(0, 250).map((r) => rowOf(r)));
+    expect(await marks()).toEqual({ laptop: timeOf(records[249]!) });
+  });
+
+  // The cloud lacks the grant or the table for one kind of file, for example.
+  it("stores the photos ahead of one that the database refuses for another reason", async () => {
+    const records = pageOf(100);
+    const original = AuroraDsqlDatabaseAdapter.prototype.batch;
+    vi.spyOn(AuroraDsqlDatabaseAdapter.prototype, "batch").mockImplementation(async function (
+      this: AuroraDsqlDatabaseAdapter,
+      operations,
+      options,
+    ) {
+      if (operations.some((o) => o.type === "putSnapshot" && o.record.id === records[60]!.id)) {
+        throw failure("42501", "permission denied");
+      }
+      return original.call(this, operations, options);
+    });
+    expect((await push({ records })).error?.message).toBe("permission denied");
+    expect(await held()).toEqual(records.slice(0, 60).map((r) => rowOf(r)));
+    expect(await marks()).toEqual({ laptop: timeOf(records[59]!) });
+  });
+
+  // A photo's ID comes from its file, and older versions used other IDs. The index
+  // of names and contents refuses the second record at every push.
+  it("stores the photos ahead of a copy of the same file under another ID", async () => {
+    const clock = clockOf("laptop");
+    const records = pageOf(50, clock);
+    const id = generateId();
+    const copy = { ...sent(clock, "p10"), id, metadata: { recordId: id, width: 640 } };
+    const { error } = await push({ records: [...records, copy, sent(clock, "later")] });
+    expect(error?.message).toMatch(/unique constraint/);
+    expect(await held()).toEqual(records.map((r) => rowOf(r)));
+    expect(await marks()).toEqual({ laptop: timeOf(records.at(-1)!) });
+  });
+
+  it("goes in smaller groups when large metadata fills the transaction", async () => {
+    const records = pageOf(100, undefined, () => ({ camera_make: "m".repeat(12_000) }));
+    const { begun, seen, error } = await push({ records });
+    expect(error).toBeNull();
+    expect([seen.tooLarge, begun]).toEqual([1, 1 + 4]);
+    expect(await held()).toEqual(records.map((r) => rowOf(r)));
+  });
+
+  it("keeps the later version of a photo that the page holds twice", async () => {
+    const clock = clockOf("laptop");
+    const records = pageOf(5, clock);
+    const [later] = changed([records[2]!], clock, "later");
+    const last = sent(clock, "last");
+    expect((await push({ records: [...records, later!, last] })).error).toBeNull();
+    const stored = [records[0]!, records[1]!, records[3]!, records[4]!, later!, last];
+    expect(await held()).toEqual(stored.map((r) => rowOf(r)));
+  });
+
+  it("keeps the photos of two writers in one push apart", async () => {
+    const [laptop, phone] = [pageOf(10), pageOf(10, clockOf("phone"))];
+    const theirs = phone.map((r, i) => ({ ...r, originalFilename: `phone${i}` }));
+    let begun = 0;
+    const { error } = await push({ records: [...laptop, ...theirs] }, async () => {
+      if ((begun += 1) >= 2) throw failure("08006", "connection lost");
+    });
+    expect(error?.message).toBe("connection lost");
+    expect(begun).toBe(1 + 1);
+    expect(await marks()).toEqual({ laptop: timeOf(laptop.at(-1)!) });
+    expect(await held()).toEqual(laptop.map((r) => rowOf(r)));
+  });
+
+  it("restores photos together with their metadata", async () => {
+    const w = await world();
+    const ids: StarkeepId[] = [];
+    for (let i = 0; i < 5; i += 1) ids.push(await addPhoto(w.laptop, `p${i}`));
+    await settle(w);
+    for (const id of ids) await deletePhoto(w.laptop, id);
+    await settle(w);
+    for (const id of ids) await restorePhoto(w.laptop, id);
+    const seen = (w.laptop.cloud.seen = watch());
+    await w.laptop.engine.exchange();
+    expect(seen.rows).toHaveLength(1);
+    await settle(w);
+    await allShow(
+      w,
+      ids.map((_, i) => `p${i} width=640`),
+    );
+  });
+
+  // The cloud's function ends after 30 seconds, here after a number of statements.
+  // A repair starts over at each sync, so its page has to fit.
+  it("[SYNC-729] brings back a lost photo behind 300 that the cloud holds, in one sync", async () => {
+    const w = await world();
+    const ids: StarkeepId[] = [];
+    for (let i = 0; i < 300; i += 1) ids.push(await addPhoto(w.laptop, `p${i}`));
+    await settle(w);
+    await pg.query("delete from common_data.records where id = $1", [ids[290]]);
+    await w.laptop.engine.verify();
+    const seen = (w.laptop.cloud.seen = watch());
+    await w.laptop.engine.sync();
+    expect((await held()).map((r) => r.id)).toContain(ids[290]);
+    expect(seen.statements.length).toBeLessThan(700);
+  }, 60_000);
 });
 
 // Every push of the change fails alike, and the later changes must still arrive.
