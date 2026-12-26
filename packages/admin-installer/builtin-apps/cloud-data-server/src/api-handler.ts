@@ -3021,6 +3021,8 @@ async function planCloudLabelWrites(
   appId: string,
   entries: Array<{ recordId: StarkeepId; key: string; value?: string }>,
 ) {
+  // A request that only clears keys writes no label, and Postgres refuses `id in ()`.
+  if (entries.length === 0) return { ok: true as const, writes: [] };
   const ids = [...new Set(entries.map((e) => e.recordId))];
   const found = await db.query({
     filters: [
