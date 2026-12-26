@@ -1506,15 +1506,24 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // another author, or cannot read what it holds, and the next round would
     // send the same rows again.
     let shippedNew = false;
+    let startedToWait = false;
     for (const nodeId of Object.keys(shippedHighWater)) {
       const span = owed[nodeId]!;
       const last = unconfirmedShipments?.[nodeId];
       const times = last && compareHLC(last.first, span.first) === 0 ? last.times + 1 : 1;
       if (unconfirmedShipments)
         unconfirmedShipments[nodeId] = { ...span, times, at: performance.now() };
+      if (times === SHIPMENTS_OF_ONE_ROW) startedToWait = true;
       if (times >= SHIPMENTS_OF_ONE_ROW) suppressedThisRound.add(nodeId);
       else if (!haltedByPeer.has(nodeId)) shippedNew = true;
     }
+    // Rows that start to wait leave their place in the next round to authors
+    // that found none in this one.
+    const roomForOthers =
+      startedToWait &&
+      Object.keys(owed).some(
+        (nodeId) => shippedHighWater[nodeId] === undefined && !suppressedThisRound.has(nodeId),
+      );
     // File work counts when bytes moved or a bytes watermark did. A file
     // offered again and found already there moves nothing, and counting it
     // would keep a round loop running over files nobody can advance.
@@ -1525,6 +1534,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     let progressed =
       appliedIds.length > 0 ||
       shippedNew ||
+      roomForOthers ||
       elidedCount > 0 ||
       download.transferred > 0 ||
       download.moved ||
