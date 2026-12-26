@@ -111,12 +111,6 @@ const TRIES_BEFORE_STILL = 3;
 /** Tries closer together than this are one try: they can meet one fault. */
 const TRY_SPACING_MS = 60_000;
 
-/** A row that a try did not bring across, with the table it counts in. */
-interface WaitingRow {
-  readonly hlc: HLCTimestamp;
-  readonly scope: string;
-}
-
 /** Where one writer's rows stopped in one direction. */
 interface StoppedAt {
   /** The last row that went across. */
@@ -125,8 +119,6 @@ interface StoppedAt {
   readonly tries: readonly number[];
   /** The newest row that the last try covered. */
   readonly newest: HLCTimestamp;
-  /** The rows that the last try offered and that did not cross, up to a page. */
-  readonly waiting: readonly WaitingRow[];
   /** The check whose sync made the last try, or null for an ordinary sync. */
   readonly check: RunningCheck | null;
 }
@@ -158,14 +150,13 @@ import { createChangeNotifier } from "./change-notifier.js";
 import { createMemoryUploadQueueStore } from "./upload-queue-store.js";
 import { createUploadTarget, createUploader } from "./uploader.js";
 import { createFileSyncEngine } from "./file-sync-engine.js";
-import { groupInboundByNodeId, inboundItemHlc, type InboundItem } from "./inbound-order.js";
+import { groupInboundByNodeId, inboundItemHlc } from "./inbound-order.js";
 import {
   changeLiveRecord,
   GUARDED_WRITE_ATTEMPTS,
   applyRecordMetadata,
   applyRepairFloors,
   armRepairFloors,
-  bucketOf,
   bucketsPeerIsMissing,
   deleteRecordMetadata,
   restoreRecordMetadata,
@@ -944,7 +935,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       readonly position: Watermarks;
       readonly newest: Watermarks;
       readonly offered: ReadonlyMap<string, unknown>;
-      readonly waiting: readonly WaitingRow[];
       readonly leftOut?: ReadonlySet<string>;
     },
   ): void {
@@ -968,7 +958,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         position: from,
         tries: separate ? [...tries, at].slice(-TRIES_BEFORE_STILL) : tries,
         newest,
-        waiting: round.waiting.filter(({ hlc }) => hlc.nodeId === author),
         check,
       });
     }
@@ -988,26 +977,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (check && stop.check === check && standsStill(stop)) out[author] = stop.newest;
     }
     return out;
-  }
-
-  /**
-   * The spans that a repair can make whole. A repair starts below the last row
-   * that went across and ends there, so it brings no row that stands still. A
-   * span that lacks only such rows needs none.
-   */
-  function repairableSpans(
-    missing: readonly DigestBucket[],
-    direction: Map<string, StoppedAt>,
-  ): DigestBucket[] {
-    const spanOf = (hlc: HLCTimestamp) => bucketOf(hlc, DEFAULT_BUCKET_PREFIX_LENGTH);
-    return missing.filter(({ nodeId, bucket, scope, count }) => {
-      const stop = direction.get(nodeId);
-      if (!standsStill(stop)) return true;
-      const waiting = stop.waiting.filter(
-        (row) => spanOf(row.hlc) === bucket && (scope === undefined || scope === row.scope),
-      );
-      return count > waiting.length;
-    });
   }
 
   const standing = (direction: Map<string, StoppedAt>) =>
@@ -1154,11 +1123,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
     }
 
-    // A repair ends before the first row that stands still. Beside such a row the
-    // peer would refuse the repair with it or stop at it, and the repair would
-    // send the same rows in every sync. The next round offers the row again. The
-    // round after a failed repair leaves it out too, or it would hide whether the
-    // peer refuses the repair alone.
+    // A round with a repair leaves out the rows that stand still. With such a row,
+    // the peer would refuse the repair or stop at the row, and the repair would
+    // send its span again in every sync. The next round offers the row. The round
+    // after a failed repair leaves it out too, or it would hide whether the peer
+    // refuses the repair alone.
     const leftOut = new Set(
       withRepairs && Object.keys(repairs).length === 0
         ? []
@@ -1278,9 +1247,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           bound,
           { maxBytes, maxItems },
         );
-    const waitingUp = candidates
-      .filter(({ hlc }) => isAbove(hlc, lastTaken[hlc.nodeId]))
-      .map(({ hlc, value }) => ({ hlc, scope: scopeOf(value) }));
     // Rows that wait are still owed. Without them in this answer, a repair floor
     // below retires over a hole that nothing filled.
     if (cut.hasMore || suppressedThisRound.size > 0) outboundHasMore = true;
@@ -1378,7 +1344,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             position: (await positions()).up,
             newest: bound,
             offered: outboundByNode,
-            waiting: waitingUp,
           });
         }
         throw err;
@@ -1460,10 +1425,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // the separate bytes watermark until they land. `brokenAt` holds that
     // first failed row.
     const brokenAt = new Map<string, number>();
-    const waitingDown: WaitingRow[] = [];
     const markBroken = (nodeId: string, index: number): void => {
-      const item = inboundByNode.get(nodeId)![index]!;
-      waitingDown.push({ hlc: inboundItemHlc(item), scope: scopeOf(item) });
       const prior = brokenAt.get(nodeId);
       if (prior === undefined || index < prior) brokenAt.set(nodeId, index);
     };
@@ -1917,7 +1879,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           position: up,
           newest: bound,
           leftOut,
-          waiting: waitingUp,
           // A repair that was set aside had its try, and waits in no queue.
           offered: new Map<string, unknown>([...outboundByNode, ...setAside]),
         });
@@ -1927,7 +1888,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         position: down,
         newest: nextPeerWatermarks,
         offered: inboundByNode,
-        waiting: waitingDown,
       });
     }
 
@@ -2160,10 +2120,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const settled = !outboundOwed && !inboundOwed;
 
     if (syncState && settled) {
-      const repairable = repairableSpans(missing, stopped.up).filter(
+      const repairable = missing.filter(
         ({ nodeId }) => options.repairAuthor === undefined || nodeId === options.repairAuthor,
       );
-      const repairableHere = repairableSpans(missingHere, stopped.down);
       if (repairable.length > 0) {
         // Arm the repair rather than performing it. The floors lower the bound
         // the ordinary outbound scan already takes, so the next `sync()` does
@@ -2173,14 +2132,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           armRepairFloors(await loadRepairFloors(), repairFloorsFor(repairable)),
         );
       }
-      if (repairableHere.length > 0) {
+      if (missingHere.length > 0) {
         // The symmetric repair, and it works the same way from the other end:
         // what we *advertise* as our own coverage is what the responder scans
         // above, so lowering it makes the peer re-ship into the hole. Nothing
         // else can — our watermark is unchanged by a loss underneath it, so
         // the peer believes we have the row.
         await syncState.setInboundFloors(
-          armRepairFloors(await loadInboundFloors(), repairFloorsFor(repairableHere)),
+          armRepairFloors(await loadInboundFloors(), repairFloorsFor(missingHere)),
         );
       }
     }
@@ -2640,12 +2599,6 @@ type OutboundItem =
  * enough that a round of stand-ins does not turn into a re-fetch per file.
  */
 const LANDED_EVENT_INTERVAL_MS = 1_000;
-
-/** The table of the check's counts that holds the row. */
-const scopeOf = (item: OutboundItem | InboundItem): string =>
-  item.kind === "appRow"
-    ? appTableScope(item.entry.appId, item.entry.table)
-    : COMMON_DATA_DIGEST_SCOPE;
 
 const isAbove = (hlc: HLCTimestamp, position: HLCTimestamp | undefined): boolean =>
   !position || compareHLC(hlc, position) > 0;

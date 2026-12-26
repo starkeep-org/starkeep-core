@@ -13,4 +13,4 @@ The numbers of a check count rows, not spans of about three days. The field `Ver
 
 `raiseInboundFloors()` of the storage adapter is gone. A check arms no repair while one moves, so `armRepairFloors()` serves both directions, and a repair that one row holds no longer keeps an older lost row from coming back.
 
-A repair ends before the first row that stands still. A check arms none for a span that lacks only such rows, and a round with a repair leaves them to the next round. The new `bucketOf()` of the storage adapter names the bucket that a row counts in.
+A repair ends also beside a row that stands still. A round with a repair leaves such rows to the next round, so the first sync after a check sends the damaged span once, and each later sync sends only the rows that stand still.
