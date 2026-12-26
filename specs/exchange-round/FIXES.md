@@ -48,7 +48,7 @@ Model: `MergedApply = TRUE`.
 
 ## Fix C: never let coverage, or a reader, see part of an HLC (finding 2)
 
-**Status: implemented** for the responder's apply. `storeChange` in `sync-engine/src/store-change.ts` stores the records, their metadata and the labels of one author and one HLC with one `DatabaseAdapter.batch` (C1). A change above 2,500 rows lands in parts, and the last part raises the marks (C2). The writes of a side's own deletions and restores are still open. The rest of this section is the proposal as it was made.
+**Status: implemented** for the responder's apply. `storeChange` in `sync-engine/src/store-change.ts` stores the records, their metadata and the labels of one author and one HLC with one `DatabaseAdapter.batch` (C1). A change above 2,500 rows, or above the 10 MB that a transaction takes, lands in parts, and the last part raises the marks (C2). The writes of a side's own deletions and restores are still open. The rest of this section is the proposal as it was made.
 
 There are two ways to achieve this. The model passes both.
 

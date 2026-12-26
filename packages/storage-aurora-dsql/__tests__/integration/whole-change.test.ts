@@ -7,7 +7,8 @@
  * same rows.
  *
  * PGlite is one connection, so an interruption lies between two transactions
- * and never inside one. The client plays the limit of 3,000 rows of Aurora DSQL.
+ * and never inside one. The client plays the limits of Aurora DSQL for one
+ * transaction: 3,000 rows and 10 MB.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
@@ -42,6 +43,22 @@ afterAll(() => pg.close());
 /** The most rows that Aurora DSQL changes in one transaction. */
 const MAX_ROWS = 3_000;
 
+/**
+ * What the rows that the open transaction wrote, new or changed, count towards
+ * Aurora DSQL's limit of 10 MB. The two numbers come within 2 percent of its
+ * answers of 2026-12-26: of labels with the longest key and value it took 1,925
+ * new ones and not 1,960, and it deleted 1,420 and not 1,463. Of short ones it
+ * deleted 2,600 and not 2,750.
+ */
+const MAX_BYTES = 10_000_000;
+const WRITTEN_BYTES = ["records", "record_labels", "record_image_metadata"]
+  .map(
+    (table) =>
+      `select sum(greatest(0, 17 * length(t::text) - 2700)) as bytes from common_data.${table} t
+       where xmin::text = pg_current_xact_id()::text`,
+  )
+  .join(" union all ");
+
 let now: number;
 const clockOf = (nodeId: string) =>
   createHLCClock({ nodeId, wallClockFunction: () => (now += 10) });
@@ -55,11 +72,14 @@ interface Watch {
   statements: string[];
   /** The rows that each write transaction changed, its marks included. */
   rows: number[];
+  /** How many of the transactions the database refused for their size. */
+  tooLarge: number;
 }
 const watch = (before: Watch["before"] = async () => {}): Watch => ({
   before,
   statements: [],
   rows: [],
+  tooLarge: 0,
 });
 
 async function cloudStore(seen: Watch) {
@@ -74,6 +94,15 @@ async function cloudStore(seen: Watch) {
             if (text === "BEGIN" || (writes && !inside)) {
               await seen.before();
               seen.rows.push(0);
+            }
+            if (/^COMMIT/.test(text)) {
+              const sums = await pg.query<{ bytes: string | null }>(WRITTEN_BYTES);
+              if (sums.rows.reduce((sum, { bytes }) => sum + Number(bytes), 0) > MAX_BYTES) {
+                seen.tooLarge += 1;
+                throw Object.assign(new Error("transaction size limit 10mb exceeded"), {
+                  code: "54000",
+                });
+              }
             }
             if (text === "BEGIN") inside = true;
             if (/^(COMMIT|ROLLBACK)/.test(text)) inside = false;
@@ -140,8 +169,8 @@ async function world() {
   await createCloudSchema(pg);
   const cloudClock = clockOf("cloud");
   return {
-    laptop: await device("laptop", cloudClock),
-    phone: await device("phone", cloudClock),
+    laptop: await device("laptop-5b0c41f2-98a7-4f0e-a3f1-6f4f0d2c7b19", cloudClock),
+    phone: await device("phone-c2d7e8a0-1f63-4b52-8f0a-94be3a7715d6", cloudClock),
   };
 }
 type World = Awaited<ReturnType<typeof world>>;
@@ -436,14 +465,14 @@ describe("a change with more rows than one transaction takes", () => {
   const PARTS = 3;
 
   /** Four photos, and `count` labels on them under one time. */
-  async function manyLabels(count = LABELS, valueOf = (i: number) => `v${i}`) {
+  async function manyLabels(count = LABELS, valueOf = (i: number) => `v${i}`, key = "album") {
     const w = await world();
     const ids: StarkeepId[] = [];
     for (let i = 0; i < 4; i += 1) ids.push(await addPhoto(w.laptop, `p${i}`));
     await settle(w);
     const hlc = w.laptop.clock.now();
     const labels = Array.from({ length: count }, (_, i) =>
-      label(ids[i % 4]!, "album", valueOf(i), hlc),
+      label(ids[i % 4]!, key, valueOf(i), hlc),
     );
     // In the chunks of one call of the SDK.
     for (let i = 0; i < count; i += 3_000) {
@@ -599,6 +628,121 @@ describe("a change with more rows than one transaction takes", () => {
     await settle(w);
     await allShow(w, []);
   }, 60_000);
+
+  // The rows fit one transaction by their number and not by their bytes.
+  describe("or with more bytes", () => {
+    const COUNT = 2_500;
+    const KEY = "k".repeat(64);
+    const longest = (i: number) => String(i).padStart(128, "x");
+    const everywhere = async (w: World, count: number) => {
+      for (const db of [await cloudStore(watch()), w.laptop.db, w.phone.db]) {
+        expect(await labelsIn(db)).toBe(count);
+      }
+    };
+
+    it("[SYNC-723] is stored in two parts, and the later change arrives too", async () => {
+      const w = await manyLabels(COUNT, longest, KEY);
+      const later = await addPhoto(w.laptop, "later", ["x"]);
+      const seen = (w.laptop.cloud.seen = watch());
+      w.laptop.cloud.applied = 0;
+      await w.laptop.engine.exchange();
+      expect(seen.tooLarge).toBe(1);
+      // The refused transaction and the last one also write the mark.
+      expect(seen.rows).toEqual([COUNT + 1, COUNT / 2, COUNT / 2 + 1]);
+      expect(w.laptop.cloud.applied).toBe(COUNT);
+      await settle(w);
+      await everywhere(w, COUNT + 1);
+      expect(await w.phone.db.get(later)).not.toBeNull();
+    }, 60_000);
+
+    it("sends the phone all labels or none, and is complete after a stop", async () => {
+      for (const stops of [false, true]) {
+        for (const k of [1, 2, 3]) {
+          const w = await manyLabels(COUNT, longest, KEY);
+          let during = -1;
+          const interrupted = await pushInterrupted(w, k, async () => {
+            await w.phone.engine.sync();
+            during = await labelsIn(w.phone.db);
+            if (stops) throw new Stopped();
+          });
+          expect(interrupted).toBe(true);
+          expect(during, `phone ahead of transaction ${k}`).toBe(0);
+          // The part before the stop needs no write again, so the rest fits.
+          const seen = (w.laptop.cloud.seen = watch());
+          await w.laptop.engine.exchange();
+          if (stops) expect(seen.tooLarge).toBe(k === 3 ? 0 : 1);
+          await settle(w);
+          await everywhere(w, COUNT);
+        }
+      }
+    }, 120_000);
+
+    it("meets the limit once, however many parts follow", async () => {
+      const w = await manyLabels(LABELS, longest, KEY);
+      const seen = (w.laptop.cloud.seen = watch());
+      await w.laptop.engine.exchange();
+      expect(seen.tooLarge).toBe(1);
+      expect(seen.rows).toHaveLength(1 + Math.ceil(LABELS / 1_250));
+      await settle(w);
+      await everywhere(w, LABELS);
+    }, 120_000);
+
+    // A deletion changes rows that the cloud holds already.
+    it("deletes and restores a photo with its labels everywhere", async () => {
+      const w = await world();
+      const id = await addPhoto(w.laptop, "p");
+      const hlc = w.laptop.clock.now();
+      const labels = Array.from({ length: 2_400 }, (_, i) => label(id, KEY, longest(i), hlc));
+      await w.laptop.db.upsertLabels(labels);
+      await settle(w);
+      for (const change of [deletePhoto, restorePhoto]) {
+        await change(w.laptop, id);
+        const seen = (w.laptop.cloud.seen = watch());
+        await w.laptop.engine.exchange();
+        expect(seen.tooLarge).toBe(1);
+        await settle(w);
+        const live = change === restorePhoto ? 2_401 : 0;
+        for (const db of [await cloudStore(watch()), w.laptop.db, w.phone.db]) {
+          expect(await visible(db)).toHaveLength(live);
+        }
+      }
+    }, 60_000);
+
+    it("counts large metadata of a photo together with its labels", async () => {
+      const w = await world();
+      const record = photo(w.laptop.clock, "p");
+      const camera_make = "c".repeat(300_000);
+      await w.laptop.db.put(record);
+      await w.laptop.db.putMetadata(record.type, { recordId: record.id, camera_make, width: 640 });
+      await w.laptop.db.upsertLabels(
+        Array.from({ length: 1_200 }, (_, i) =>
+          label(record.id, KEY, longest(i), record.updatedAt),
+        ),
+      );
+      const seen = (w.laptop.cloud.seen = watch());
+      await w.laptop.engine.exchange();
+      expect(seen.tooLarge).toBe(1);
+      await settle(w);
+      for (const db of [await cloudStore(watch()), w.phone.db]) {
+        expect(await visible(db)).toHaveLength(1_201);
+        expect(await db.getMetadata(record.type, record.id)).toMatchObject({ camera_make });
+      }
+    }, 60_000);
+
+    it("leaves out a refused label as well, and stores the later changes", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const w = await manyLabels(COUNT, (i) => (i === 0 ? "v\u0000" : longest(i)), KEY);
+      await addPhoto(w.laptop, "later", ["x"]);
+      const seen = (w.laptop.cloud.seen = watch());
+      await expect(w.laptop.engine.exchange()).rejects.toThrow(/invalid byte sequence/);
+      expect(seen.tooLarge).toBe(1);
+      await settle(w);
+      for (const db of [await cloudStore(watch()), w.phone.db]) {
+        expect(await labelsIn(db)).toBe(COUNT);
+      }
+      vi.restoreAllMocks();
+    }, 60_000);
+  });
 
   // Aurora DSQL refuses a zero byte in a text. The cloud's function ends after 30
   // seconds, so the push must not look for the refused labels one by one.

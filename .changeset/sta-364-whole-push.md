@@ -4,7 +4,7 @@
 "@starkeep/storage-aurora-dsql": minor
 ---
 
-The cloud stores a pushed change whole or not at all. Three labels that an app sets in one step, a deleted or restored photo with its labels, or a new photo with its capture time and preview now arrive in the cloud in one transaction. Before, another device that synced in between, or a cloud that stopped in between, kept a part of the change for good. The cloud's update protects devices on every version. A change of more than 2,500 rows takes several transactions, and no device is sent any of its rows before the last one is stored.
+The cloud stores a pushed change whole or not at all. Three labels that an app sets in one step, a deleted or restored photo with its labels, or a new photo with its capture time and preview now arrive in the cloud in one transaction. Before, another device that synced in between, or a cloud that stopped in between, kept a part of the change for good. The cloud's update protects devices on every version. A change of more than 2,500 rows, or one that passes the 10 MB of a transaction in Aurora DSQL, takes several transactions, and no device is sent any of its rows before the last one is stored.
 
 When the database refuses a value for good, such as a label with a zero byte, the cloud stores the rest of the change without that label, or without the metadata that holds the value. The sync reports the error, and the later changes arrive.
 
