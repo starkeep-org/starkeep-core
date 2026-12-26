@@ -48,8 +48,8 @@ const MAX_ROWS = 3_000;
  * Aurora DSQL's limit of 10 MB. The database does not say how it counts. The two
  * numbers are an estimate for labels, whose texts are in two indexes as well:
  * with names as long as in the cloud, about 1,950 new labels with the longest key
- * and value fill a transaction. For metadata, which no index holds, the estimate
- * is too high.
+ * and value fill a transaction. The estimate says nothing about metadata, which
+ * no index holds.
  */
 const MAX_BYTES = 10_000_000;
 const WRITTEN_BYTES = ["records", "record_labels", "record_image_metadata"]
