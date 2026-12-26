@@ -305,7 +305,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /**
    * Per author: up to where the peer answered a push without halting. Its own
    * coverage can stay below this for good, because a newer version by another
-   * author replaces a row there. In memory only: the next push asks again.
+   * author replaces a row there. In memory only: the next push asks again, and
+   * a push that the peer refuses ends the claim for its authors.
    */
   let takenByPeer: Watermarks = {};
   /**
@@ -1350,6 +1351,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (inPush.length === 0) {
         // The peer's own answer to the rows, unlike an outage.
         if (err instanceof SyncRefusedError && offersRows) {
+          // What it took of these authors before, it may have lost since.
+          takenByPeer = Object.fromEntries(
+            Object.entries(takenByPeer).filter(([author]) => !shippedHighWater[author]),
+          );
           noteTry(rejectedRows.up, {
             moved: false,
             position: (await positions()).up,
