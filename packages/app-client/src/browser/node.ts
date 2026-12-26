@@ -148,6 +148,7 @@ function replicaNodeId(raw: ReturnType<SqliteDatabaseAdapter["getRawDatabase"]>)
  * repair that stays behind brings back older rows, so it leaves none unsent.
  */
 export function changesSent(result: SyncResult): boolean {
+  if (result.stalled || result.refusedAuthors) return false;
   return result.complete || result.repairError !== undefined;
 }
 

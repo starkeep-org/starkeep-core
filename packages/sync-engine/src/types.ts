@@ -1251,10 +1251,10 @@ export interface SyncResult {
    */
   peerCoverageDegraded?: string;
   /**
-   * Why the peer did not take a repair in this sync. Set only when the repair
-   * is all that is left: every new row is with the peer, so no host may call
-   * one unsent. The next sync tries the repair again, and a host that waits for
-   * changes has to schedule one.
+   * Why the peer did not take a repair in this sync. The next sync tries the
+   * repair again, and a host that waits for changes has to schedule one. When
+   * the sync is not {@link stalled} and names no {@link refusedAuthors}, the
+   * repair is all that is left, so no host may call a new row unsent.
    */
   repairError?: string;
 }
