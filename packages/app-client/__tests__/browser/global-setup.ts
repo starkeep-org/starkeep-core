@@ -68,6 +68,8 @@ export default async function setup() {
     path: string;
     channel: string | null;
     keyId: string | null;
+    /** Whether the network was on when the request arrived. */
+    online: boolean;
     answer: number | "dropped" | "open";
   }> = [];
   function record(req: IncomingMessage, res: ServerResponse): void {
@@ -88,6 +90,7 @@ export default async function setup() {
       path,
       channel: header("x-starkeep-sync-channel"),
       keyId: header("x-starkeep-browser-key-id"),
+      online: !offline,
       answer: "open",
     };
     seen.push(entry);
