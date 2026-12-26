@@ -550,6 +550,20 @@ describe("a photo with more labels than one transaction takes", () => {
   );
 });
 
+// The store counts each key to clear as a row, and the database only the labels that it finds.
+it("replaces one label and clears 3,100 keys, most of which no photo has", async () => {
+  const recordId = await labelledPhoto();
+  const others = Array.from({ length: 3_100 }, (_, i) => `photo-${i}`);
+  const answer = await call("POST", "/data/labels/values", {
+    labels: [
+      { recordId, key: "album", values: ["b"] },
+      ...[recordId, ...others].map((id) => ({ recordId: id, key: "mark", values: [] })),
+    ],
+  });
+  expect(answer, JSON.stringify(answer.body)).toMatchObject({ status: 200 });
+  expect(await shownByCloud()).toEqual(["album=b", `photo ${TAKEN}`]);
+}, 60_000);
+
 /** Let another container answer `requests`, ahead of a transaction of the first one. */
 function inOtherContainer(requests: () => Promise<unknown>) {
   return async () => {
