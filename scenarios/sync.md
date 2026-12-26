@@ -193,6 +193,7 @@ Scenario: [SYNC-723] An app's 2,500 labels of the greatest length reach another 
 Scenario: [SYNC-677] A member's phone gets the later labels although the cloud's database refuses one label of an earlier step
   # Intent: unclear
   # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change with a value that the database always refuses > [SYNC-677] stores the other labels of the step, and the later one: %j"
+  # Note: The same holds for a label that is too long for the database. A photo whose camera text has a zero character, or is longer than 1 MiB, arrives without its metadata.
   Given an app on a member's laptop adds the labels "a" and "c" and a label with a zero character to a photo in one step
   And the app adds the label "later" to the photo in the next step
   When the laptop syncs, and then the member's phone syncs

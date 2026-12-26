@@ -81,10 +81,21 @@ describe("a change that the database refuses for its size", () => {
     },
   );
 
-  // The database gives the same code for a single text that is too long.
+  // The database gives the same code for all its limits.
   it("fails after one try for another limit", async () => {
-    const { db, tries } = database(0, "key size too large");
-    await expect(push(db, 10)).rejects.toThrow("key size too large");
+    const { db, tries } = database(0, "transaction age limit of 300s exceeded");
+    await expect(push(db, 10)).rejects.toThrow("age limit");
     expect(tries).toHaveLength(1);
+  });
+
+  // No smaller part can hold such a value, so only the metadata can still go.
+  it.each([
+    "key size too large",
+    "maximum row size exceeded",
+    "datatype limit greater than 1048576 bytes not supported for text",
+  ])("is tried once more without its metadata, and in no smaller part: %s", async (message) => {
+    const { db, tries } = database(0, message);
+    await expect(push(db, 10)).rejects.toThrow(message);
+    expect(tries.map((t) => t.rows)).toEqual([11, 10]);
   });
 });
