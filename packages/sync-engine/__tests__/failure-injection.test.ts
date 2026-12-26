@@ -329,15 +329,15 @@ describe("an inbound write that fails holds the author's watermark", () => {
         syncCommonRecords: true,
       });
 
-    await expect(
-      engineWith(
-        failingMethod(local.db, "putLabel", {
-          message: "[test] label write failed",
-          failFor: 1,
-        }),
-      ).exchange(),
-    ).rejects.toThrow("[test] label write failed");
-    expect(await syncState.getWatermarks()).toEqual({});
+    await engineWith(
+      failingMethod(local.db, "putLabel", {
+        message: "[test] label write failed",
+        failFor: 1,
+      }),
+    ).exchange();
+    // The position stops at the record, below the label.
+    const record = await cloud.db.get(id);
+    expect(await syncState.getWatermarks()).toEqual({ C: record!.updatedAt });
 
     await engineWith(local.db).sync();
 

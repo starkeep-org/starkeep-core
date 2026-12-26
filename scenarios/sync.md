@@ -2189,6 +2189,17 @@ Scenario: [SYNC-705] A member's computer keeps sending new photos and notes afte
   Then the new photo and the note appear on the member's phone after both sync
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-742] A member's new photo reaches the cloud although the computer cannot store a label
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "a label that this node cannot store > [SYNC-742] keeps no photo of this node from the cloud, and no other writer's photo from here"
+  # Coverage: partial. The test reads the cloud, not the member's other devices.
+  Given a member's computer cannot store one label that a phone wrote
+  When the member adds a photo to the computer
+  Then the photo appears on the member's other devices after the next sync
+```
+
 ## What the logs show
 
 ```gherkin
