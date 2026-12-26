@@ -170,6 +170,8 @@ interface EngineEntry {
   unsubscribeForwarding: () => void;
   lastExchangeAt: string | null;
   lastError: string | null;
+  /** Whether the last round left rows here because the cloud's position never reaches them. */
+  rowsWait: boolean;
   backoffMs: number;
   /**
    * Serializes everything that touches this engine — ticks, nudges,
@@ -383,6 +385,9 @@ const SYNC_NOW_MAX_ROUNDS = 50;
  */
 const SYNC_NOW_UPLOAD_MS = 10_000;
 
+/** The sync error of a channel whose rows wait, because the cloud's position never reaches them. */
+const ROWS_WAIT_ERROR = "Some changes on this computer do not reach the cloud.";
+
 export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSupervisor {
   const {
     sdk,
@@ -497,6 +502,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       unsubscribeForwarding,
       lastExchangeAt: null,
       lastError: null,
+      rowsWait: false,
       backoffMs: exchangeIntervalMs,
       stopped: false,
       runner: createEngineRunner({ cancelled: () => paused || entry.stopped }),
@@ -694,6 +700,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     return (result, round) => {
       const elapsedMs = Date.now() - roundStartedAt;
       roundStartedAt = Date.now();
+      entry.rowsWait = (result.refusedAuthors?.length ?? 0) > 0;
       const moved = result.applied + result.shipped + result.elided + result.landed;
       if (moved === 0 && !result.blocked) return;
       console.log(
@@ -704,6 +711,15 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           `bytesHasMore=${result.bytesHasMore}`,
       );
     };
+  }
+
+  /**
+   * The sync error after a sync that ran to its end. The rest of the channel
+   * works, so rows that the cloud does not keep change nothing about when the
+   * channel syncs: no backoff, and no timer beside a notice connection.
+   */
+  function errorAfterSync(entry: EngineEntry): string | null {
+    return entry.rowsWait ? ROWS_WAIT_ERROR : null;
   }
 
   /** The gate's answer for every channel at once, with a failed check as their sync error. */
@@ -753,7 +769,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       // state is after the first (pull-only) round.
       await syncChannel(entry);
       entry.lastExchangeAt = new Date().toISOString();
-      entry.lastError = null;
+      entry.lastError = errorAfterSync(entry);
       entry.backoffMs = exchangeIntervalMs;
       if (entry.appId === DRIVE_APP_ID && afterDriveDrain) {
         try {
@@ -812,7 +828,8 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
 
   /** Whether a channel waits for notices rather than its idle timer. */
   function noticeWaits(entry: EngineEntry): boolean {
-    return noticeCovered.has(entry.appId) && entry.lastError === null && versionGate.state().open;
+    const failed = entry.lastError !== null && entry.lastError !== ROWS_WAIT_ERROR;
+    return noticeCovered.has(entry.appId) && !failed && versionGate.state().open;
   }
 
   /** Clears a channel's idle tick and runs its exchange now. */
@@ -1108,7 +1125,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
             try {
               await syncChannel(entry);
               entry.lastExchangeAt = new Date().toISOString();
-              entry.lastError = null;
+              entry.lastError = errorAfterSync(entry);
               entry.backoffMs = exchangeIntervalMs;
             } catch (err) {
               if (err instanceof SyncVersionMismatchError) {
@@ -1168,7 +1185,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
           // that wait keeps its error and its timer.
           failOnWorkWithoutNotice(r);
           entry.lastExchangeAt = new Date().toISOString();
-          entry.lastError = null;
+          entry.lastError = errorAfterSync(entry);
           if (r.complete) {
             entry.backoffMs = exchangeIntervalMs;
             // The wait of an earlier failure ends, and a channel with notices needs no timer.
