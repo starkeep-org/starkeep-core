@@ -547,11 +547,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * many shipments in a row started with it, and when the last one ended. Null
    * after a sync ran to its end, because a single round ships whatever it has.
    */
-  let repeats: Map<string, { first: HLCTimestamp; times: number; at: number }> | null = null;
+  let unconfirmedShipments: Record<
+    string,
+    { first: HLCTimestamp; times: number; at: number }
+  > | null = null;
 
   /** Whether a shipment of the author of `first` that starts there waits. */
   function waits(first: HLCTimestamp): boolean {
-    const last = repeats?.get(first.nodeId);
+    const last = unconfirmedShipments?.[first.nodeId];
     return (
       last !== undefined &&
       last.times >= SHIPMENTS_OF_ONE_ROW &&
@@ -1497,9 +1500,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     let shippedNew = false;
     const shippedFirst = firstOfEach(cut.taken.map((item) => item.hlc));
     for (const [nodeId, first] of Object.entries(shippedFirst)) {
-      const last = repeats?.get(nodeId);
+      const last = unconfirmedShipments?.[nodeId];
       const times = last && compareHLC(last.first, first) === 0 ? last.times + 1 : 1;
-      repeats?.set(nodeId, { first, times, at: Date.now() });
+      if (unconfirmedShipments) unconfirmedShipments[nodeId] = { first, times, at: Date.now() };
       if (times >= SHIPMENTS_OF_ONE_ROW) suppressedThisRound.add(nodeId);
       else if (!haltedByPeer.has(nodeId)) shippedNew = true;
     }
@@ -1851,7 +1854,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // Each sync asks the peer afresh which files it lacks. The memory only
       // stops one sync from asking for the same missing file every round.
       peerLacks.clear();
-      repeats = new Map();
+      unconfirmedShipments = {};
       setAside.clear();
       repairOneByOne = false;
 
@@ -1947,7 +1950,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           break;
         }
       }
-      repeats = null;
+      unconfirmedShipments = null;
 
       // The repeat-shipment backstop, judged once per sync rather than per
       // round — see {@link RESHIP_STRIKES_BEFORE_REFUSAL}.
@@ -2217,6 +2220,16 @@ function mergeWatermarksUpward(prior: Watermarks, reported: Watermarks): Waterma
   return out;
 }
 
+/** The earliest position of each author. */
+function firstOfEach(positions: readonly HLCTimestamp[]): Watermarks {
+  const first: Watermarks = {};
+  for (const hlc of positions) {
+    const seen = first[hlc.nodeId];
+    if (seen === undefined || compareHLC(hlc, seen) < 0) first[hlc.nodeId] = hlc;
+  }
+  return first;
+}
+
 /** Two watermark maps holding the same positions for the same authors. */
 function sameWatermarks(a: Watermarks, b: Watermarks): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
@@ -2242,16 +2255,6 @@ function climbTo(floor: RepairFloor, reached: HLCTimestamp | undefined): RepairF
   if (reached === undefined || compareHLC(reached, floor) <= 0) return floor;
   const { refusals: _taken, ...rest } = floor;
   return { ...rest, ...reached };
-}
-
-/** The earliest position of each author. */
-function firstOfEach(positions: readonly HLCTimestamp[]): Watermarks {
-  const first: Watermarks = {};
-  for (const hlc of positions) {
-    const seen = first[hlc.nodeId];
-    if (seen === undefined || compareHLC(hlc, seen) < 0) first[hlc.nodeId] = hlc;
-  }
-  return first;
 }
 
 /** Two digests built over the same set of data planes, in any order. */
