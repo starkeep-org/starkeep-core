@@ -982,6 +982,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    */
   const unstored = new Map<string, UnstoredChange & { readonly tries: readonly number[] }>();
 
+  /** See {@link SyncEngine.unstoredChanges}. */
+  const unstoredNow = (): readonly UnstoredChange[] =>
+    [...unstored.values()]
+      .filter(({ tries }) => tries.length === TRIES_BEFORE_STILL)
+      .map(({ tries: _, ...change }) => change);
+
   /** The cause of a failure, as far as this node can tell it apart. */
   function causeOf(item: InboundItem, error: Error): UnstoredCause {
     if (/\bdisk is full\b|\bENOSPC\b/.test(error.message)) return "disk-full";
@@ -2158,7 +2164,18 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       console.warn("[sync] local digest incomplete; skipping verification");
       return NOT_VERIFIED;
     }
-    if (response.digestScopes !== undefined && !sameScopes(local.scopes, response.digestScopes)) {
+    // Tables that only the peer has. When the installed app is too old for a
+    // change, their rows are missing here, and no fault of the comparison. A
+    // table without such a change can be one that a newer version dropped.
+    const onlyAtPeer = new Set(
+      digestIsScoped(peerDigest) && unstoredNow().some(({ cause }) => cause === "app-too-old")
+        ? response.digestScopes?.filter((scope) => !local.scopes.includes(scope))
+        : [],
+    );
+    if (
+      response.digestScopes !== undefined &&
+      !sameScopes([...local.scopes, ...onlyAtPeer], response.digestScopes)
+    ) {
       // Same reasoning as the prefix-length check above, one level up: both
       // sides sum their *own* tables into shared buckets, so a table set that
       // differs — an app upgraded on one end, a table added — makes every
@@ -2226,7 +2243,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // The syncs between two tries of the check can have stopped an author again.
       // A stopped author ships nothing: neither its repair, nor its new rows after
       // a repair here brought the edit that this node had missed.
-      if (repairable.length > 0 || missingHere.length > 0) retryRefusedAuthors();
+      // No repair can bring rows into a table that the app does not have.
+      const fetchable = missingHere.filter(({ scope }) => !scope || !onlyAtPeer.has(scope));
+      if (repairable.length > 0 || fetchable.length > 0) retryRefusedAuthors();
       if (repairable.length > 0) {
         // Arm the repair rather than performing it. The floors lower the bound
         // the ordinary outbound scan already takes, so the next `sync()` does
@@ -2236,14 +2255,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           armRepairFloors(await loadRepairFloors(), repairFloorsFor(repairable)),
         );
       }
-      if (missingHere.length > 0) {
+      if (fetchable.length > 0) {
         // The symmetric repair, and it works the same way from the other end:
         // what we *advertise* as our own coverage is what the responder scans
         // above, so lowering it makes the peer re-ship into the hole. Nothing
         // else can — our watermark is unchanged by a loss underneath it, so
         // the peer believes we have the row.
         await syncState.setInboundFloors(
-          armRepairFloors(await loadInboundFloors(), repairFloorsFor(missingHere)),
+          armRepairFloors(await loadInboundFloors(), repairFloorsFor(fetchable)),
         );
       }
     }
@@ -2570,11 +2589,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       return totals;
     },
 
-    unstoredChanges() {
-      return [...unstored.values()]
-        .filter(({ tries }) => tries.length === TRIES_BEFORE_STILL)
-        .map(({ tries: _, ...change }) => change);
-    },
+    unstoredChanges: unstoredNow,
 
     async verify(): Promise<VerifyResult> {
       retryRefusedAuthors();

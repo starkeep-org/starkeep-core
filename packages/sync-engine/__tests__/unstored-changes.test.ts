@@ -407,3 +407,61 @@ describe("the changes that this node could not store", () => {
     expect(engine.unstoredChanges()).toMatchObject([{ change: { fileName: "notes.pdf" } }]);
   });
 });
+
+describe("a check of an app that lacks a table", () => {
+  /** A device whose app has no stories, after three failed tries of the first one. */
+  async function withStories() {
+    const w = await world("app");
+    const d = device(w);
+    for (const id of ["a", "b"]) await row(w.cloud, "test_rows", id);
+    await d.sync();
+    w.cloud.declareTable(STORIES);
+    // The newer version has a second new table, which holds no row yet.
+    w.cloud.declareTable({ name: "chapters", pkColumns: ["id"] });
+    await row(w.cloud, "stories", "story-1");
+    await d.syncs(3);
+    d.later();
+    return { w, ...d };
+  }
+
+  it("[SYNC-735] counts the story as missing here, and starts no repair for it", async () => {
+    const { w, engine } = await withStories();
+    expect(await engine.checkNow()).toMatchObject({
+      supported: true,
+      settled: true,
+      localRows: 2,
+      peerRows: 3,
+      missingLocally: 1,
+      missingAtPeer: 0,
+    });
+    expect(await w.syncState.getInboundFloors()).toEqual({});
+  });
+
+  it("still finds and repairs a loss in a table that both sides have", async () => {
+    const { w, engine, sync } = await withStories();
+    w.local.appRows.delete(`${APP_ID}::test_rows::a`);
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 2 });
+    await sync();
+    expect(w.local.appRows.has(`${APP_ID}::test_rows::a`)).toBe(true);
+  });
+
+  it("[SYNC-736] agrees once an update of the app brought the table", async () => {
+    const { w, engine } = await withStories();
+    w.local.declareTable(STORIES);
+    w.local.declareTable({ name: "chapters", pkColumns: ["id"] });
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 0 });
+    expect(engine.unstoredChanges()).toEqual([]);
+  });
+
+  it("stays unanswered beside a table that only the cloud has when no change names it", async () => {
+    const w = await world("app");
+    const { engine, syncs, later } = device(w);
+    w.cloud.declareTable(STORIES);
+    await row(w.cloud, "test_rows", "a");
+    refuseRows(w.local, () => true);
+    await syncs(3);
+    later();
+    expect(engine.unstoredChanges()).toMatchObject([{ cause: "other" }]);
+    expect(await engine.checkNow()).toMatchObject({ supported: false });
+  });
+});
