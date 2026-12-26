@@ -170,7 +170,6 @@ export {
   armRepairFloors,
   bucketsPeerIsMissing,
   buildBucketDigest,
-  bucketOf,
   digestIsScoped,
   foldDigestScopes,
   mergeDigestBuckets,
