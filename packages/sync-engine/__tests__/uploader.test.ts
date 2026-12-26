@@ -507,6 +507,77 @@ describe.each(stores)("uploader (%s store)", (_name, makeStore) => {
     expect(w.cloud.started).toEqual([lost.key]);
   });
 
+  it("keeps the start of a re-read when a later floor lowers the watermark", async () => {
+    const w = await setup(makeStore);
+    const lost = await w.seed(2 * MB);
+    const later = await w.seed(2 * MB);
+    w.cloud.holds.add(later.key);
+    // The first floor arrives before discovery ran, so the re-read has no
+    // cursor and starts from the beginning.
+    w.readAgain({ [AUTHOR]: { ...lost.hlc, wallTime: 0 } }, { [AUTHOR]: later.hlc });
+    w.setCloudBytes({ [AUTHOR]: later.hlc });
+    w.afterExchange(w.clock.now());
+    await settle();
+
+    // The second floor lies at the lost file, and lowers the watermark to it.
+    w.readAgain({ [AUTHOR]: lost.hlc }, { [AUTHOR]: later.hlc });
+    w.setCloudBytes({ [AUTHOR]: lost.hlc });
+    w.afterExchange(w.clock.now());
+    await settle();
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
+  });
+
+  it("ends a re-read from the beginning, and then reads only later files", async () => {
+    const w = await setup(makeStore);
+    const lost = await w.seed(100_000);
+    const files = [lost];
+    for (let i = 0; i < DISCOVERY_PAGE_ROWS; i += 1) files.push(await w.seed(100_000));
+    for (const file of files.slice(1)) w.cloud.holds.add(file.key);
+    const middle = files[5]!;
+    const newest = files[files.length - 1]!;
+    w.readAgain({ [AUTHOR]: { ...lost.hlc, wallTime: 0 } }, { [AUTHOR]: newest.hlc });
+    w.setCloudBytes({ [AUTHOR]: newest.hlc });
+    w.afterExchange(w.clock.now());
+    await settle();
+    w.setCloudBytes({ [AUTHOR]: middle.hlc });
+    w.afterExchange(w.clock.now());
+    await settle();
+    expect(w.store.cursors()).toEqual({});
+
+    // The re-read takes two pages. The first one sets the cursor.
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([lost.key]);
+    expect(w.store.rescans()).toEqual({});
+    expect(w.store.cursors()).toEqual({ [AUTHOR]: newest.hlc });
+
+    w.cloud.prepared.length = 0;
+    const next = await w.seed(100_000);
+    await w.uploader.drain();
+    expect(w.cloud.prepared).toEqual([[next.key]]);
+    expect(w.cloud.started).toEqual([lost.key, next.key]);
+  });
+
+  it("starts at the lowered watermark when it never read the author's files", async () => {
+    // Another device sent these files, and no re-read waits.
+    const w = await setup(makeStore);
+    const files: Array<{ key: string; hlc: HLCTimestamp }> = [];
+    for (let i = 0; i < 4; i += 1) files.push(await w.seed(2 * MB));
+    for (const file of files) w.cloud.holds.add(file.key);
+    w.setCloudBytes({ [AUTHOR]: files[3]!.hlc });
+    w.afterExchange(w.clock.now());
+    await w.uploader.drain();
+    expect(w.store.cursors()).toEqual({});
+
+    w.cloud.holds.delete(files[2]!.key);
+    w.setCloudBytes({ [AUTHOR]: files[1]!.hlc });
+    w.afterExchange(w.clock.now());
+    await w.uploader.drain();
+    expect(w.cloud.started).toEqual([files[2]!.key]);
+    expect(w.cloud.prepared.flat().sort()).toEqual([files[2]!.key, files[3]!.key].sort());
+    expect(w.store.rescans()).toEqual({});
+  });
+
   it("keeps a repair floor that arrives while discovery reads a page", async () => {
     const w = await setup(makeStore);
     const older = await w.seed(2 * MB);
