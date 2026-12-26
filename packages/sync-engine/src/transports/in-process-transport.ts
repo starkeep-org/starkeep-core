@@ -194,12 +194,6 @@ const MAX_RUN_LABELS = MAX_CHANGE_ROWS / 2;
 /** The changes that share a transaction after a larger one failed. */
 const SMALL_RUN = 32;
 
-/** One author's labels of one time. */
-interface LabelChange {
-  readonly at: HLCTimestamp;
-  readonly labels: readonly RecordLabel[];
-}
-
 /** The records and labels from `start` on that share its time, and where they end. */
 function changeAt(items: readonly InboundItem[], start: number) {
   const at = inboundItemHlc(items[start]!);
@@ -639,17 +633,15 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       };
 
       // Consecutive changes of one author that hold labels only, in one
-      // transaction, because each transaction costs the cloud about 20 ms. The
-      // marks rise to the time of the last one. `applyChange` leaves out every
-      // refused label at once. A run that is too large is divided here, between
-      // two changes, and `storeChange` divides a single change that is too large.
-      const applyLabelRun = async (run: readonly LabelChange[]): Promise<void> => {
+      // transaction, because each transaction costs the cloud about 20 ms. `run`
+      // holds the labels of each change. The marks rise to the time of the last
+      // one. `applyChange` leaves out every refused label at once. A run that is
+      // too large is divided here, between two changes, and `storeChange` divides
+      // a single change that is too large.
+      const applyLabelRun = async (run: readonly RecordLabel[][]): Promise<void> => {
+        const labels = run.flat();
         try {
-          await applyChange(
-            run.at(-1)!.at,
-            [],
-            run.flatMap((change) => change.labels),
-          );
+          await applyChange(labels.at(-1)!.updatedAt, [], labels);
         } catch (error) {
           if (run.length === 1 || !fitsWhenSmaller(error)) throw error;
           // Two steps rather than halves: the store repeats a conflict for most
@@ -694,13 +686,13 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             await applyChange(change.at, change.records, change.labels);
             continue;
           }
-          const run: LabelChange[] = [change];
+          const run = [change.labels];
           for (let rows = change.labels.length; start < items.length; ) {
             const next = changeAt(items, start);
             rows += next.labels.length;
             // Neither a record nor an app row can join.
             if (next.records.length > 0 || next.end === start || rows > MAX_RUN_LABELS) break;
-            run.push(next);
+            run.push(next.labels);
             start = next.end;
           }
           await applyLabelRun(run);
