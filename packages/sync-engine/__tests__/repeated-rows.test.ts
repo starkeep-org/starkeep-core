@@ -339,7 +339,7 @@ describe("beside rows that the cloud's position never reaches, a sync goes on wi
   });
 
   it("the same rows, once the cloud keeps them again during a long download", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+    vi.useFakeTimers({ toFake: ["Date", "performance"], now: 10_000_000 });
     const w = await world();
     const waiting: StarkeepId[] = [];
     for (let i = 0; i < 3 * PAGE; i += 1) waiting.push(await w.record(w.local));
@@ -350,7 +350,11 @@ describe("beside rows that the cloud's position never reaches, a sync goes on wi
 
     const result = await w.engine.sync({
       maxRounds: ROUND_LIMIT,
-      onRound: () => vi.setSystemTime(Date.now() + 10_000),
+      onRound: (_round, rounds) => {
+        vi.advanceTimersByTime(10_000);
+        // The computer's clock goes back an hour while the rows wait.
+        if (rounds === 4) vi.setSystemTime(Date.now() - 3_600_000);
+      },
     });
 
     expect(result).toMatchObject({ complete: true, stalled: false });
