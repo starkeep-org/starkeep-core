@@ -1179,6 +1179,7 @@ describe("per-record routes honor read/write grants", () => {
       .on(/from "common_data"\."records" where "id" =/, [
         recordRow({ id: "d1", type: "image/jpeg" }),
       ])
+      .on(/from "common_data"\."record_labels" where "record_id" in/, [])
       .on(/update "common_data"\."records" set "deleted_at"/, []);
     setDbFactory(db);
     const res = await handler(
@@ -1213,6 +1214,7 @@ describe("per-record routes honor read/write grants", () => {
     it("lifts a deleted record's tombstone and answers its ids", async () => {
       const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }])
         .on(/from "common_data"\."records" where "id" =/, [deletedRow("t1")])
+        .on(/from "common_data"\."record_labels" where "record_id" in/, [])
         .on(/where "parent_id" = \$1 and "deleted_at" is not null/, [])
         .on(RECORDS_INSERT, writtenRecord);
       setDbFactory(db);

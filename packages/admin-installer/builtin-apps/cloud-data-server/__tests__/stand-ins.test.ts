@@ -502,6 +502,7 @@ describe("DELETE /data/records/:id", () => {
     const db = fakeDsqlWithGrants(GRANTS)
       .on(CHILDREN_OF, [smallRow(), canonicalRow()])
       .on(GET_BY_ID, [parentRow()])
+      .on(/from "common_data"\."record_labels" where "record_id" in/, [])
       .on(/update "common_data"\."records" set "deleted_at"/, []);
     setDbFactory(db);
     const res = await handler(request("del1", "DELETE", `/data/records/${PARENT_ID}`), context);

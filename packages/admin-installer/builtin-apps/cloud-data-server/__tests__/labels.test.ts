@@ -822,6 +822,7 @@ describe("DELETE /data/records/:id cascades to labels", () => {
     const db = fakeDsqlWithGrants([{ type_id: "image/jpeg", access: "readwrite" }])
       .on(CHILDREN_OF, [])
       .on(RECORDS_SELECT, [recordRow({ id: "rec1", type: "image/jpeg" })])
+      .on(/from "common_data"\."record_labels" where "record_id" in/, [])
       .on(RECORDS_UPDATE, [])
       .on(LABELS_UPDATE, []);
     setDbFactory(db);
