@@ -546,8 +546,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /**
    * Per author, for the running sync: the rows that the round of the last
    * shipment read, how many shipments in a row started with the first of them,
-   * and when the last one ended. Null after a sync ran to its end, because a
-   * single round ships whatever it has.
+   * and when the last one ended, on a clock that no change of the computer's
+   * time moves. Null after a sync ran to its end, because a single round ships
+   * whatever it has.
    */
   let unconfirmedShipments: Record<string, Span & { times: number; at: number }> | null = null;
 
@@ -562,7 +563,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       last.times >= SHIPMENTS_OF_ONE_ROW &&
       compareHLC(last.first, first) === 0 &&
       compareHLC(last.newest, newest) === 0 &&
-      Date.now() - last.at < REPEAT_RETRY_MS
+      performance.now() - last.at < REPEAT_RETRY_MS
     );
   }
 
@@ -1509,7 +1510,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const span = owed[nodeId]!;
       const last = unconfirmedShipments?.[nodeId];
       const times = last && compareHLC(last.first, span.first) === 0 ? last.times + 1 : 1;
-      if (unconfirmedShipments) unconfirmedShipments[nodeId] = { ...span, times, at: Date.now() };
+      if (unconfirmedShipments)
+        unconfirmedShipments[nodeId] = { ...span, times, at: performance.now() };
       if (times >= SHIPMENTS_OF_ONE_ROW) suppressedThisRound.add(nodeId);
       else if (!haltedByPeer.has(nodeId)) shippedNew = true;
     }
