@@ -25,6 +25,8 @@ export function LocalAppsSection({
   refresh,
   localOnline,
   leading,
+  updateAppId = null,
+  onUpdateOpened,
 }: {
   apps: LocalAppEntry[] | null;
   /** Data that uninstalls kept on this machine, by app. */
@@ -37,6 +39,9 @@ export function LocalAppsSection({
   localOnline: boolean | null;
   /** Cards rendered ahead of the discovered apps — the built-in Drive. */
   leading?: ReactNode;
+  /** An app whose update dialog opens once this section knows its state. */
+  updateAppId?: string | null;
+  onUpdateOpened?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   // An app whose Start found its recorded port held by another program. The
@@ -310,6 +315,21 @@ export function LocalAppsSection({
     });
     return () => registerLocal(null);
   }, [registerLocal]);
+
+  // The dialog waits for the cloud's registry, which adds the cloud's checkbox,
+  // and for the run state: an update stops a running app, and starts it again
+  // only when it knows that the app ran.
+  const { registryRead, requestUpdate } = update;
+  useEffect(() => {
+    if (updateAppId === null || apps === null || !registryRead) return;
+    const entry = apps.find((a) => a.appId === updateAppId);
+    if (entry?.status === "unknown") return;
+    if (entry?.status === "active") {
+      if (!runStatus[entry.appId]) return;
+      requestUpdate(entry, "update");
+    }
+    onUpdateOpened?.();
+  }, [updateAppId, apps, registryRead, runStatus, requestUpdate, onUpdateOpened]);
 
   // Hide core's example app by removing its folder from Discover apps.
   const handleHide = async (entry: LocalAppEntry) => {

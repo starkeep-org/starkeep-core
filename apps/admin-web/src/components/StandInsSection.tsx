@@ -6,6 +6,7 @@ import {
   NotStoredEntry,
   type NotStoredAnswer,
 } from "@/components/NotStoredEntry";
+import type { LocalAppEntry } from "@/lib/app-types";
 import { saveDeploymentSettings } from "@/lib/deployment-settings-client";
 
 /**
@@ -697,7 +698,7 @@ function ReapLine({ report }: { report: ReapReport }) {
 function VerifySync() {
   const [channels, setChannels] = useState<VerifyChannel[] | null>(null);
   // Null when the data server did not say, which is not the same as none.
-  const [notStored, setNotStored] = useState<NotStoredAnswer | null>(null);
+  const [notStored, setNotStored] = useState<ShownNotStored | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -766,6 +767,7 @@ function VerifySync() {
                       entry={entry}
                       channel={entries}
                       protocolVersion={notStored.protocolVersion}
+                      installed={notStored.apps.find(({ appId }) => appId === c.appId) ?? null}
                       busy={busy}
                       onTryAgain={() => void run()}
                     />
@@ -782,12 +784,30 @@ function VerifySync() {
 /** How often the page asks whether a change that did not store has arrived. */
 const NOT_STORED_INTERVAL_MS = 10_000;
 
-async function readNotStored(): Promise<NotStoredAnswer | null> {
+/** The entries, and the installed apps when an entry asks for an update. */
+type ShownNotStored = NotStoredAnswer & { apps: LocalAppEntry[] };
+
+async function readNotStored(): Promise<ShownNotStored | null> {
   try {
     const res = await fetch("/api/sync/not-stored");
-    return res.ok ? ((await res.json()) as NotStoredAnswer) : null;
+    if (!res.ok) return null;
+    const answer = (await res.json()) as NotStoredAnswer;
+    const tooOld = answer.channels.some(({ changes }) =>
+      changes.some(({ cause }) => cause === "app-too-old"),
+    );
+    return { ...answer, apps: tooOld ? await readApps() : [] };
   } catch {
     return null;
+  }
+}
+
+/** Admin's list of apps, which says whether an app's folder holds another version. */
+async function readApps(): Promise<LocalAppEntry[]> {
+  try {
+    const res = await fetch("/api/apps/list");
+    return res.ok ? ((await res.json()) as { apps: LocalAppEntry[] }).apps : [];
+  } catch {
+    return [];
   }
 }
 

@@ -527,3 +527,54 @@ describe("Start on a local-only app while the cloud registry is unread", () => {
     expect(within(dialog).queryByText(SKEW_WARNING)).toBeNull();
   });
 });
+
+describe("Update from the Storage page", () => {
+  const opened = vi.fn();
+  /** The sections as the Dashboard renders them for `/?update=dice`. */
+  function open(entry: LocalAppEntry | null = CHANGED, updateAppId = "dice") {
+    opened.mockClear();
+    render(
+      <AppUpdateProvider cloudAdministered signedIn refreshApps={() => {}}>
+        <LocalAppsSection
+          apps={entry ? [entry] : []}
+          refresh={async () => undefined}
+          localOnline={true}
+          updateAppId={updateAppId}
+          onUpdateOpened={opened}
+        />
+      </AppUpdateProvider>,
+    );
+  }
+  const dialog = async () => within(await updateDialog());
+
+  it("[SYNC-736] updates the cloud, then the computer, and leaves a stopped app stopped", async () => {
+    open();
+    const shown = await dialog();
+    expect(opened).toHaveBeenCalled();
+    await userEvent.click(shown.getByRole("button", { name: "Update" }));
+    await vi.waitFor(() => expect(state.calls).toEqual([CLOUD_DEPLOY, "install"]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(state.calls).not.toContain("start");
+  });
+
+  it("starts an app again that ran before the update", async () => {
+    running = true;
+    open();
+    await userEvent.click((await dialog()).getByRole("button", { name: "Update" }));
+    await vi.waitFor(() => expect(state.calls).toEqual([CLOUD_DEPLOY, "install", "start"]));
+  });
+
+  it("waits for the cloud's registry, which adds the cloud to the dialog", async () => {
+    cloudList = "hang";
+    open();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("heading", { name: "Update Dice?" })).toBeNull();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing for an app that is not installed", async () => {
+    open(null);
+    await vi.waitFor(() => expect(opened).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Update Dice?" })).toBeNull();
+  });
+});

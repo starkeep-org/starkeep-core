@@ -213,6 +213,8 @@ export interface LocalHandlers {
 
 interface AppUpdateValue {
   registry: CloudRegistry;
+  /** The registry was read at least once for the cloud this machine administers now. */
+  registryRead: boolean;
   refreshRegistry: () => Promise<void>;
   /** A cloud install is in progress. Every cloud install shares one run slot. */
   cloudRunning: boolean;
@@ -227,8 +229,11 @@ interface AppUpdateValue {
   requestUpdate: (entry: LocalAppEntry, origin: UpdateOrigin) => boolean;
 }
 
-/** Start on a local card, or Redeploy on the cloud tile of one surface. */
-export type UpdateOrigin = "start" | { redeploy: AppSurface };
+/**
+ * Start on a local card, Update on the Storage page, or Redeploy on the cloud
+ * tile of one surface. Update leaves a stopped app stopped.
+ */
+export type UpdateOrigin = "start" | "update" | { redeploy: AppSurface };
 
 const AppUpdateContext = createContext<AppUpdateValue | null>(null);
 
@@ -260,6 +265,7 @@ export function AppUpdateProvider({
   const [registry, setRegistry] = useState<CloudRegistry>(
     cloudAdministered ? { kind: "loading" } : { kind: "none" },
   );
+  const [readFor, setReadFor] = useState<boolean | null>(null);
   const [installing, setInstalling] = useState<CloudInstallRequest | null>(null);
   const [cloudRunning, setCloudRunning] = useState(false);
   const installDone = useRef<((result: CloudInstallResult) => void) | null>(null);
@@ -278,6 +284,7 @@ export function AppUpdateProvider({
   const refreshRegistry = useCallback(async () => {
     if (!cloudAdministered) {
       setRegistry({ kind: "none" });
+      setReadFor(false);
       return;
     }
     try {
@@ -320,6 +327,8 @@ export function AppUpdateProvider({
     } catch (err) {
       console.warn("cloud registry list failed:", err);
       setRegistry({ kind: "error" });
+    } finally {
+      setReadFor(true);
     }
   }, [cloudAdministered]);
 
@@ -364,7 +373,7 @@ export function AppUpdateProvider({
       // A current cloud install becomes a redeploy of that surface. A behind
       // one gains the surface when a code-only change left it out, as a
       // mobile registration deploys no code.
-      if (origin !== "start") {
+      if (typeof origin === "object") {
         const chosen = origin.redeploy;
         if (behind.cloud.kind === "none") {
           behind = { ...behind, cloud: { kind: "redeploy", surfaces: [chosen] } };
@@ -424,6 +433,7 @@ export function AppUpdateProvider({
 
   const value: AppUpdateValue = {
     registry,
+    registryRead: readFor === cloudAdministered,
     refreshRegistry,
     cloudRunning,
     installCloud,

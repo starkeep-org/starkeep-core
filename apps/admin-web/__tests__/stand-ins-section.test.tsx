@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { StandInsSection } from "../src/components/StandInsSection";
 
 // No one is signed in; the route decides where a settings change goes.
@@ -616,6 +617,16 @@ describe("the stand-in section", () => {
       /** What the data server answers, which a test changes on the way. */
       let missing: number;
       let notStored: () => { status?: number; body: unknown };
+      /** Photos as Admin's app list holds it. */
+      let photosApp: Record<string, unknown>;
+      beforeEach(() => {
+        photosApp = {
+          appId: "photos",
+          status: "active",
+          sourceDir: "~/apps/photos",
+          manifest: { id: "photos", name: "Photos", version: "1.0.0" },
+        };
+      });
 
       /** Shows the section after one check of `channel`, with `changes` that did not store. */
       async function check(
@@ -635,6 +646,7 @@ describe("the stand-in section", () => {
           stubFetch({
             "GET /api/residency/stand-ins": () => ({ body: STAND_INS }),
             "GET /api/sync/not-stored": () => notStored(),
+            "GET /api/apps/list": () => ({ body: { apps: [photosApp] } }),
             "POST /api/sync/verify": () => ({
               body: {
                 channels: [
@@ -663,7 +675,7 @@ describe("the stand-in section", () => {
         const user = userEvent.setup({
           advanceTimers: (ms) => void (vi.isFakeTimers() && vi.advanceTimersByTime(ms)),
         });
-        render(<StandInsSection />);
+        render(<StandInsSection />, { wrapper: MemoryRouter });
         const verify = await panel("Check sync integrity");
         await user.click(verify.getByRole("button", { name: "Check now" }));
         const list = await verify.findByRole("status");
@@ -697,6 +709,24 @@ describe("the stand-in section", () => {
         expect(entry.textContent).toContain("Photos on this computer is too old for this change.");
         expect(entry.textContent).toContain("Newer changes from the same device wait too.");
         expect(within(entry).queryByRole("button", { name: "Try again" })).toBeNull();
+      });
+
+      it("[SYNC-736] leads to the update once the app's folder holds another version", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const { verify } = await check(PHOTOS, [story]);
+        expect(verify.queryByRole("link", { name: "Update Photos" })).toBeNull();
+        photosApp["sourceState"] = "changed";
+        await vi.advanceTimersByTimeAsync(10_000);
+        const link = await verify.findByRole("link", { name: "Update Photos" });
+        expect(link.getAttribute("href")).toBe("/?update=photos");
+        expect(verify.getByRole("group").textContent).not.toMatch(/Get the newer version/);
+      });
+
+      it("[SYNC-741] names the folder that needs the newer version", async () => {
+        const { verify } = await check(PHOTOS, [story]);
+        const entry = verify.getByRole("group", { name: "stories" });
+        expect(entry.textContent).toContain("Get the newer version into ~/apps/photos first.");
+        expect(within(entry).queryByRole("link")).toBeNull();
       });
 
       it("[SYNC-738] leads to the section that frees space on a full disk", async () => {
