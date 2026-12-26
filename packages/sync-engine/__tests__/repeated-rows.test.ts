@@ -406,13 +406,21 @@ describe("a transfer that works runs to its end", () => {
     for (let i = 0; i < 6 * PAGE; i += 1) await w.record(w.local);
     // As a merge does. The cloud's position for the device then never moves, and
     // the rows still go one page after the other.
-    const putSnapshot = w.cloud.db.putSnapshot.bind(w.cloud.db);
-    w.cloud.db.putSnapshot = (row, options) =>
-      putSnapshot({ ...row, updatedAt: w.cloud.clock.now() }, options);
+    const batch = w.cloud.db.batch.bind(w.cloud.db);
+    w.cloud.db.batch = (operations, options) =>
+      batch(
+        operations.map((o) =>
+          o.type === "putSnapshot"
+            ? { ...o, record: { ...o.record, updatedAt: w.cloud.clock.now() } }
+            : o,
+        ),
+        options,
+      );
 
     const result = await w.engine.sync({ maxRounds: ROUND_LIMIT });
 
     expect(result).toMatchObject({ shipped: 6 * PAGE, complete: true, stalled: false });
+    expect(await w.cloud.db.getNodeWatermarks()).not.toHaveProperty("L");
   });
 
   it("a first upload of many pages", async () => {
