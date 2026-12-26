@@ -121,6 +121,18 @@ Scenario: [SYNC-009] An app on another computer reads a label set on the first c
 
 ```gherkin
 @local @cloud
+Scenario: [SYNC-722] Two of a member's computers label the same photos at the same moment, and both finish their sync
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a page of changes that hold labels only > [SYNC-722] ends beside a device that writes the same labels meanwhile"
+  # Coverage: partial. The test plays the database's answer to two transactions that meet, and reads what the cloud holds.
+  Given an app labels the same photos on a member's laptop and desktop while both are offline
+  When both computers are online again and sync at the same moment
+  Then both syncs finish
+  And the app in the cloud reads the later of the two changes on each photo
+```
+
+```gherkin
+@local @cloud
 Scenario: [SYNC-646] A member's labelled photo reaches a computer that synced while the photo arrived in the cloud
   # Intent: confirmed
   # Test: packages/storage-aurora-dsql/__tests__/integration/scan-bound.test.ts › "a row that another container stores between two scans reaches the device > a photo, then its label"
@@ -193,6 +205,7 @@ Scenario: [SYNC-723] An app's 2,500 labels of the greatest length reach another 
 Scenario: [SYNC-677] A member's phone gets the later labels although the cloud's database refuses one label of an earlier step
   # Intent: unclear
   # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a change with a value that the database always refuses > [SYNC-677] stores the other labels of the step, and the later one: %j"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a page of changes that hold labels only > [SYNC-677] lacks only the labels that the database refuses, wherever they stand"
   # Note: The same holds for a label that is too long for the database. A photo whose camera text has a zero character, or is longer than 1 MiB, arrives without its metadata.
   Given an app on a member's laptop adds the labels "a" and "c" and a label with a zero character to a photo in one step
   And the app adds the label "later" to the photo in the next step
@@ -282,6 +295,17 @@ Scenario: [SYNC-014] A member's large library reaches a new computer completely 
   When the member signs a new computer in and leaves the data server running
   Then Drive on the new computer eventually lists all 50,000 records
   And the member never has to start a sync by hand
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-720] A member's 1,000 labels, each added in a step of its own, are in the cloud within a few seconds
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a page of changes that hold labels only > [SYNC-720] takes one transaction, also when the cloud holds the page"
+  # Coverage: partial. The test counts the transactions and statements of the cloud's store, not the seconds.
+  Given an app on a member's signed-in laptop labels 1,000 photos one after the other while the laptop is offline
+  When the laptop is online again and syncs
+  Then an app in the cloud finds all 1,000 photos by their labels within a few seconds
 ```
 
 ### Change notices
@@ -1230,6 +1254,17 @@ Behaviors owned elsewhere:
 - Signing a computer out and back in: ACCESS-068 and ACCESS-078 in [users-and-access.md](users-and-access.md).
 - A member removed from the data group and added back: ACCESS-008 and ACCESS-009 in [users-and-access.md](users-and-access.md).
 - A computer failing once to decide about one file's bytes: RESIDENCY-013 in [residency-and-stand-ins.md](residency-and-stand-ins.md).
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-721] A member's labels of many steps reach the phone although the cloud stopped while it took them in
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/whole-change.test.ts › "a page of changes that hold labels only > [SYNC-721] reaches every device after a stop ahead of any transaction"
+  Given a member labels a photo in three steps, adds another photo and labels the first photo in two more steps on the laptop
+  And the cloud stops after it began to take these changes in
+  When the laptop syncs again, and then the member's phone syncs
+  Then the phone shows both photos and all five labels
+```
 
 ```gherkin
 @local @cloud

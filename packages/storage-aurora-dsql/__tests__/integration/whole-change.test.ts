@@ -15,9 +15,11 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   createDataRecord,
   createHLCClock,
+  serializeHLC,
   type DataRecord,
   type HLCClock,
   type HLCTimestamp,
+  type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
 import { MockObjectStorageAdapter, type DatabaseAdapter } from "@starkeep/storage-adapter";
@@ -858,6 +860,298 @@ describe("a change with more rows than one transaction takes", () => {
         expect(await labelsIn(w.phone.db)).toBe(LABELS - 1);
       }
     }, 170_000);
+  });
+});
+
+// Each label has a time of its own, so each is a change of its own. The cloud's
+// function ends after 30 seconds, and a transaction takes it about 20 ms.
+describe("a page of changes that hold labels only", () => {
+  const PAGE = 1_000;
+  const PHOTO = "photo" as StarkeepId;
+
+  beforeEach(async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await dropAllUserSchemas(pg);
+    await createCloudSchema(pg);
+    return () => vi.restoreAllMocks();
+  });
+
+  const labelAt = (at: HLCTimestamp, value: string, recordType = "image/jpeg"): RecordLabel => ({
+    recordId: PHOTO,
+    appId: "photos",
+    key: "album",
+    value,
+    recordType,
+    createdAt: at,
+    updatedAt: at,
+    nodeId: at.nodeId,
+    deletedAt: null,
+  });
+  /** `count` labels, one step each. */
+  const pageOf = (count: number, clock = clockOf("laptop"), valueOf = (i: number) => `v${i}`) =>
+    Array.from({ length: count }, (_, i) => labelAt(clock.now(), valueOf(i)));
+
+  /** One request to the cloud, and what it cost. */
+  async function push(
+    request: { labels: RecordLabel[]; records?: DataRecord[] },
+    before?: Watch["before"],
+  ) {
+    let begun = 0;
+    const seen = watch(async () => {
+      begun += 1;
+      await before?.();
+    });
+    const applied: RecordLabel[] = [];
+    const responder = createInProcessSyncTransport({
+      databaseAdapter: await cloudStore(seen),
+      clock: clockOf("cloud"),
+      objectStorage: new MockObjectStorageAdapter(),
+      syncCommonRecords: true,
+      onApplied: async ({ labels }) => void applied.push(...labels),
+    });
+    const error = await responder.exchange({ watermarks: {}, limit: 1, ...request }).then(
+      () => null,
+      (e: Error) => e,
+    );
+    return { begun, seen, applied, error };
+  }
+
+  /** The cloud's labels by value, read past the marks. */
+  async function held(): Promise<Map<string, string>> {
+    const { rows } = await pg.query<{ value: string; updated_at: string }>(
+      "select value, updated_at from common_data.record_labels",
+    );
+    return new Map(rows.map((l) => [l.value, l.updated_at]));
+  }
+  const heldAfter = (labels: RecordLabel[]) =>
+    new Map(labels.map((l) => [l.value, serializeHLC(l.updatedAt)]));
+  /** The time of each writer's mark. */
+  async function marks(): Promise<Record<string, string>> {
+    const { rows } = await pg.query<{ node_id: string; updated_at: string }>(
+      "select node_id, updated_at from common_data.node_watermarks_labels",
+    );
+    return Object.fromEntries(rows.map((m) => [m.node_id, m.updated_at]));
+  }
+  const timeOf = (label: RecordLabel) => serializeHLC(label.updatedAt);
+  const failure = (code: string, message = "refused") =>
+    Object.assign(new Error(message), { code });
+
+  it("[SYNC-720] takes one transaction, also when the cloud holds the page", async () => {
+    const labels = pageOf(PAGE);
+    const first = await push({ labels });
+    // One row for each label, and the mark.
+    expect(first.seen.rows).toEqual([PAGE + 1]);
+    expect(first.seen.statements.length).toBeLessThan(12);
+    expect(first.applied).toHaveLength(PAGE);
+    expect(await marks()).toEqual({ laptop: timeOf(labels.at(-1)!) });
+
+    const again = await push({ labels });
+    expect(again.seen.rows).toEqual([0]);
+    expect(again.seen.statements.length).toBeLessThan(12);
+    expect(again.applied).toEqual([]);
+    expect(await held()).toEqual(heldAfter(labels));
+  });
+
+  it("raises the mark over labels that the cloud holds already", async () => {
+    const labels = pageOf(20);
+    await push({ labels });
+    await pg.query("update common_data.node_watermarks_labels set updated_at = $1", [
+      timeOf(labels[4]!),
+    ]);
+    expect((await push({ labels })).seen.rows).toEqual([1]);
+    expect(await marks()).toEqual({ laptop: timeOf(labels.at(-1)!) });
+  });
+
+  it("[SYNC-721] reaches every device after a stop ahead of any transaction", async () => {
+    for (let k = 1; ; k += 1) {
+      const w = await world();
+      const id = await addPhoto(w.laptop, "p");
+      await settle(w);
+      const steps = async (names: string[]) => {
+        for (const name of names) await addAlbums(w.laptop, id, [name]);
+      };
+      await steps(["a", "b", "c"]);
+      await addPhoto(w.laptop, "q");
+      await steps(["d", "e"]);
+      if (!(await pushInterrupted(w, k, INTERRUPTIONS["the cloud stops"]))) {
+        expect(k).toBe(4);
+        break;
+      }
+      await w.phone.engine.sync();
+      const labelled = ["p album=a", "p album=b", "p album=c", "p width=640"];
+      expect(await visible(w.phone.db), `phone after a stop ahead of ${k}`).toEqual(
+        [["p width=640"], labelled, [...labelled, "q width=640"]][k - 1],
+      );
+      await settle(w);
+      await allShow(
+        w,
+        ["p album=d", "p album=e", "q width=640", ...labelled].sort(),
+        `after a stop ahead of ${k}`,
+      );
+    }
+  });
+
+  it("[SYNC-677] lacks only the labels that the database refuses, wherever they stand", async () => {
+    const tenPlaces = Array.from({ length: 10 }, (_, i) => i * 100 + 99);
+    for (const refused of [[0], [500], [PAGE - 1], tenPlaces]) {
+      await dropAllUserSchemas(pg);
+      await createCloudSchema(pg);
+      const labels = pageOf(PAGE, undefined, (i) =>
+        refused.includes(i) ? `v${i}\u0000` : `v${i}`,
+      );
+      const { begun, error, applied } = await push({ labels });
+      expect(begun).toBe(2);
+      expect(error?.message).toMatch(/invalid byte sequence/);
+      const stored = labels.filter((_, i) => !refused.includes(i));
+      expect(await held()).toEqual(heldAfter(stored));
+      expect(applied).toHaveLength(stored.length);
+      expect(await marks()).toEqual({ laptop: timeOf(stored.at(-1)!) });
+    }
+  });
+
+  it("keeps the changes of two writers in one push apart", async () => {
+    const laptop = clockOf("laptop");
+    const phone = clockOf("phone");
+    const labels = Array.from({ length: 10 }, (_, i) =>
+      labelAt((i % 2 === 0 ? laptop : phone).now(), `v${i}`),
+    );
+    let begun = 0;
+    const { seen, error } = await push({ labels }, async () => {
+      // The second writer's transaction fails, and the first one's is stored.
+      if ((begun += 1) === 2) throw failure("08006", "connection lost");
+    });
+    expect(error?.message).toBe("connection lost");
+    expect(seen.rows).toHaveLength(1);
+    expect(await marks()).toEqual({ laptop: timeOf(labels[8]!) });
+    expect((await push({ labels })).seen.rows).toHaveLength(2);
+    expect(await marks()).toEqual({ laptop: timeOf(labels[8]!), phone: timeOf(labels[9]!) });
+    expect(await held()).toEqual(heldAfter(labels));
+  });
+
+  it("stores the rest of a change that started in the page before", async () => {
+    const clock = clockOf("laptop");
+    const at = clock.now();
+    const start = labelAt(at, "start");
+    const rest = [labelAt(at, "rest"), ...pageOf(5, clock)];
+    await push({ labels: [start] });
+    expect((await push({ labels: rest })).seen.rows).toHaveLength(1);
+    expect(await held()).toEqual(heldAfter([start, ...rest]));
+    expect(await marks()).toEqual({ laptop: timeOf(rest.at(-1)!) });
+  });
+
+  it("keeps the later time of a label that the page holds twice", async () => {
+    const clock = clockOf("laptop");
+    const older = labelAt(clock.now(), "twice");
+    const between = pageOf(3, clock);
+    const newer = { ...labelAt(clock.now(), "twice"), deletedAt: clock.now() };
+    const last = labelAt(clock.now(), "last");
+    // The request names the newer one first.
+    const { begun, error } = await push({ labels: [newer, last, older, ...between] });
+    expect([begun, error]).toEqual([1, null]);
+    expect(await held()).toEqual(heldAfter([...between, newer, last]));
+    expect(await marks()).toEqual({ laptop: timeOf(last) });
+  });
+
+  it("fits one transaction also when each label raises the mark of another type", async () => {
+    const clock = clockOf("laptop");
+    const labels = Array.from({ length: 3_000 }, (_, i) =>
+      labelAt(clock.now(), `v${i}`, `type/${i}`),
+    );
+    const { seen, error } = await push({ labels });
+    expect(error).toBeNull();
+    expect(seen.rows).toEqual([2_500, 2_500, 1_000]);
+    expect((await held()).size).toBe(3_000);
+  });
+
+  describe("whose shared transaction fails", () => {
+    /** Fails each transaction that names one of the `busy` labels among more than `alone` ones. */
+    const failing = (busy: string[], code: string, alone = 1) => {
+      let tries = 0;
+      const original = AuroraDsqlDatabaseAdapter.prototype.batch;
+      vi.spyOn(AuroraDsqlDatabaseAdapter.prototype, "batch").mockImplementation(async function (
+        this: AuroraDsqlDatabaseAdapter,
+        operations,
+        options,
+      ) {
+        tries += 1;
+        const labels = operations.flatMap((o) => (o.type === "putLabels" ? o.labels : []));
+        if (labels.length > alone && labels.some((l) => busy.includes(l.value))) {
+          throw failure(code);
+        }
+        return original.call(this, operations, options);
+      });
+      return () => tries;
+    };
+
+    // `batch` gives up on a conflict after 775 ms of waits, so the failed
+    // transactions decide how long the push takes.
+    it.each([
+      [1, 1 + 31 + 1 + 32],
+      [10, 1 + 22 + 10 + 320],
+    ])("ends when %i labels conflict in each longer transaction", async (count, expected) => {
+      const busy = Array.from({ length: count }, (_, i) => `v${i * 100 + 50}`);
+      const labels = pageOf(PAGE);
+      const tries = failing(busy, "OC000");
+      expect((await push({ labels })).error).toBeNull();
+      expect(tries()).toBe(expected);
+      expect(await held()).toEqual(heldAfter(labels));
+      expect(await marks()).toEqual({ laptop: timeOf(labels.at(-1)!) });
+    });
+
+    it.each(["OC000", "40001", "54000"])(
+      "stores every change before one that always fails with %s, and none after it",
+      async (code) => {
+        const labels = pageOf(PAGE);
+        const tries = failing(["v500"], code, 0);
+        expect((await push({ labels })).error?.message).toBe("refused");
+        expect(tries()).toBe(1 + 16 + 21);
+        expect(await held()).toEqual(heldAfter(labels.slice(0, 500)));
+        expect(await marks()).toEqual({ laptop: timeOf(labels[499]!) });
+      },
+    );
+
+    it.each(["08006", "57014", "42501", ""])(
+      "fails at once with %j, which a smaller transaction does not cure",
+      async (code) => {
+        const tries = failing(["v500"], code);
+        expect((await push({ labels: pageOf(PAGE) })).error?.message).toBe("refused");
+        expect(tries()).toBe(1);
+        expect((await held()).size).toBe(0);
+      },
+    );
+  });
+
+  // Aurora DSQL lets the first commit win. The other device's request commits
+  // while this one is in its transaction, which then fails and starts again.
+  it("[SYNC-722] ends beside a device that writes the same labels meanwhile", async () => {
+    // After six conflicts the page goes in runs of 32.
+    for (const [conflicts, transactions] of [
+      [1, 2],
+      [6, 6 + 32],
+    ] as const) {
+      await dropAllUserSchemas(pg);
+      await createCloudSchema(pg);
+      await push({ labels: pageOf(PAGE) });
+      const newer = pageOf(PAGE);
+      const phone = clockOf("phone");
+      let written = 0;
+      let others: RecordLabel[] = [];
+      const laptop = await push({ labels: newer }, async () => {
+        if (written === conflicts) return;
+        written += 1;
+        others = pageOf(100, phone);
+        const other = await push({ labels: others });
+        expect([other.begun, other.error]).toEqual([1, null]);
+        throw failure("OC000", "change conflicts with another transaction");
+      });
+      expect(laptop.error).toBeNull();
+      expect(laptop.begun).toBe(transactions);
+      expect(await held()).toEqual(heldAfter([...newer, ...others]));
+      expect(await marks()).toEqual({
+        laptop: timeOf(newer.at(-1)!),
+        phone: timeOf(others.at(-1)!),
+      });
+    }
   });
 });
 

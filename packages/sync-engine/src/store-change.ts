@@ -159,3 +159,12 @@ function withoutRefused(change: ChangeRows, error: unknown): ChangeRows | null {
 export function losesUniquePlace(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === "23505";
 }
+
+/**
+ * Whether a smaller transaction can succeed where this one failed: a conflict
+ * with another writer that outlasted the store's own tries (40001, and `OC…` of
+ * Aurora DSQL), or a limit of the database (class 54).
+ */
+export function fitsWhenSmaller(error: unknown): boolean {
+  return /^(40001$|OC|54)/.test(String((error as { code?: unknown } | null)?.code));
+}
