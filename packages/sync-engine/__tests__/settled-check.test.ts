@@ -403,30 +403,57 @@ describe("a real loss beside a change", () => {
     });
   }
 
+  /**
+   * The device misses an edit of its newest row, so it offers the old version in
+   * every sync. Three syncs in vain stop a writer, and the first three tries of
+   * the next check settle nothing, so the check itself stops this one.
+   */
+  async function stoppedByCheck(channel: Channel, base: Awaited<ReturnType<typeof agreed>>) {
+    const { w, engine, hooks, rows, requests } = base;
+    const newest = rows["the device"].at(-1)!;
+    const store: Map<string, unknown> = channel === "app" ? w.local.appRows : recordsOf(w.local);
+    const key = channel === "app" ? `${APP_ID}::test_rows::${newest}` : newest;
+    const old = structuredClone(store.get(key));
+    await write(channel, w.cloud, newest);
+    await engine.sync();
+    store.set(key, old);
+    requests.length = 0;
+    hooks.onExchange = async (request) => {
+      if (request.requestDigest && countsAsked(requests) <= 3) await write(channel, w.cloud);
+    };
+  }
+
   it.each(channels)(
     "comes back after a check whose syncs sent an old version again and again (%s)",
     async (channel) => {
-      const { w, engine, hooks, rows, requests, later } = await agreed(channel);
-      // The device missed an edit, so it offers the old version in every sync.
-      const newest = rows["the device"].at(-1)!;
-      const store: Map<string, unknown> = channel === "app" ? w.local.appRows : recordsOf(w.local);
-      const key = channel === "app" ? `${APP_ID}::test_rows::${newest}` : newest;
-      const old = structuredClone(store.get(key));
-      await write(channel, w.cloud, newest);
-      await engine.sync();
-      store.set(key, old);
+      const base = await agreed(channel);
+      const { w, engine, rows, requests, later } = base;
+      await stoppedByCheck(channel, base);
       lose(channel, w.cloud, rows["the device"][0]!);
-      requests.length = 0;
-      hooks.onExchange = async (request) => {
-        // Three syncs in vain stop a writer, so the first three tries settle nothing.
-        if (request.requestDigest && countsAsked(requests) <= 3) await write(channel, w.cloud);
-      };
       expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
       expect(countsAsked(requests)).toBe(4);
       later();
       expect((await engine.sync()).refusedAuthors).toBeUndefined();
       expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
       expect(await repairs(w)).toEqual({});
+    },
+  );
+
+  it.each(channels)(
+    "holds back no new row after a check that finds rows missing only here (%s)",
+    async (channel) => {
+      const base = await agreed(channel, { stepMs: 1 });
+      const { w, engine, rows, requests, later } = base;
+      await stoppedByCheck(channel, base);
+      // The old version and this loss cancel out in the counts of the writer.
+      lose(channel, w.local, rows["the device"][1]!);
+      const found = await engine.checkNow();
+      expect(found).toMatchObject({ settled: true, missingAtPeer: 0, missingLocally: 1 });
+      expect(countsAsked(requests)).toBe(4);
+      await write(channel, w.local);
+      later();
+      expect((await engine.sync()).refusedAuthors).toBeUndefined();
+      expect((await lost(w, channel)).inCloud).toEqual([]);
     },
   );
 });
