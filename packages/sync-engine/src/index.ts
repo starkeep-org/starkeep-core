@@ -48,6 +48,8 @@ export {
   type StreamTruncation,
 } from "./round-cut.js";
 
+export { MAX_CHANGE_ROWS, exceedsTransaction, inParts, storeOwnChange } from "./store-change.js";
+
 export {
   decideResidency,
   type RecordConstraints,

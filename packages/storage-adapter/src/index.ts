@@ -1,6 +1,7 @@
 export type { DatabaseAdapter } from "./database/adapter.js";
 export {
   changeLiveRecord,
+  putRecordMetadata,
   GUARDED_WRITE_ATTEMPTS,
   type RecordFacts,
 } from "./database/live-record.js";
