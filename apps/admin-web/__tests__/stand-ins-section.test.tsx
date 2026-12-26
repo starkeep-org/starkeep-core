@@ -527,8 +527,13 @@ describe("the stand-in section", () => {
 
     it.each([
       [
+        { missingLocally: 1 },
+        "7 rows here, 7 in the cloud — 1 missing here, fetching it again",
+        false,
+      ],
+      [
         { missingLocally: 3, missingAtPeer: 2 },
-        "7 rows here, 7 in the cloud — 3 missing here, 2 missing in the cloud",
+        "7 rows here, 7 in the cloud — 3 missing here, fetching them again, 2 missing in the cloud",
         true,
       ],
       [
@@ -549,6 +554,7 @@ describe("the stand-in section", () => {
         "fetch",
         stubFetch({
           "GET /api/residency/stand-ins": () => ({ body: STAND_INS }),
+          "GET /api/sync/not-stored": () => ({ body: { protocolVersion: "1.3.0", channels: [] } }),
           "POST /api/sync/verify": () => ({
             body: {
               channels: [
@@ -581,6 +587,229 @@ describe("the stand-in section", () => {
       const list = await verify.findByRole("status");
       expect(list.textContent).toBe(`photos — ${line}`);
       expect(list.querySelector(".text-destructive") !== null).toBe(red);
+    });
+
+    describe("with a change that this computer could not store", () => {
+      const CHANGED_AT = new Date(new Date().getFullYear(), 11, 26, 9, 14).getTime();
+      const photo = {
+        at: { wallTime: CHANGED_AT, counter: 2, nodeId: "phone-1" },
+        change: { kind: "record", recordId: "r1", fileName: "photo-1.jpg", type: "image/jpeg" },
+        cause: "other",
+        error: "the row does not store",
+        holdsBack: true,
+      };
+      const story = {
+        ...photo,
+        change: {
+          kind: "appRow",
+          appId: "photos",
+          table: "stories",
+          rowId: "story-1",
+          fileName: null,
+        },
+        cause: "app-too-old",
+        error: 'table "stories" not declared for app "photos"',
+      };
+      const PHOTOS = { appId: "photos", app: { name: "Photos", version: "1.0.0" } };
+      const DRIVE = { appId: "starkeep-drive", app: null };
+
+      /** What the data server answers, which a test changes on the way. */
+      let missing: number;
+      let notStored: () => { status?: number; body: unknown };
+
+      /** Shows the section after one check of `channel`, with `changes` that did not store. */
+      async function check(
+        channel: { appId: string; app: { name: string; version: string } | null },
+        changes: unknown[],
+        result: Record<string, unknown> = {},
+      ) {
+        missing = 1;
+        notStored = () => ({
+          body: {
+            protocolVersion: "1.3.0",
+            channels: changes.length > 0 ? [{ ...channel, changes }] : [],
+          },
+        });
+        vi.stubGlobal(
+          "fetch",
+          stubFetch({
+            "GET /api/residency/stand-ins": () => ({ body: STAND_INS }),
+            "GET /api/sync/not-stored": () => notStored(),
+            "POST /api/sync/verify": () => ({
+              body: {
+                channels: [
+                  {
+                    appId: channel.appId,
+                    result: {
+                      supported: true,
+                      settled: true,
+                      localRows: 121 - missing,
+                      peerRows: 121,
+                      missingAtPeer: 0,
+                      missingLocally: missing,
+                      pendingUpload: 0,
+                      pendingDownload: 0,
+                      filesOwed: 0,
+                      filesOwedCapped: false,
+                      ...result,
+                    },
+                    error: null,
+                  },
+                ],
+              },
+            }),
+          }),
+        );
+        const user = userEvent.setup({
+          advanceTimers: (ms) => void (vi.isFakeTimers() && vi.advanceTimersByTime(ms)),
+        });
+        render(<StandInsSection />);
+        const verify = await panel("Check sync integrity");
+        await user.click(verify.getByRole("button", { name: "Check now" }));
+        const list = await verify.findByRole("status");
+        return { user, verify, list };
+      }
+
+      const checks = () => calls.filter(({ url }) => url === "/api/sync/verify").length;
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("[SYNC-048] says that the computer fetches a lost change again", async () => {
+        const { verify, list } = await check(DRIVE, []);
+        expect(list.textContent).toBe(
+          "starkeep-drive — 120 rows here, 121 in the cloud — 1 missing here, fetching it again",
+        );
+        expect(list.querySelector(".text-destructive")).toBeNull();
+        expect(verify.queryByRole("group")).toBeNull();
+      });
+
+      it("[SYNC-735] says that the app is too old for the change", async () => {
+        const { verify, list } = await check(PHOTOS, [story]);
+        expect(list.textContent).toMatch(
+          /^photos — 120 rows here, 121 in the cloud — 1 missing here/,
+        );
+        expect(list.textContent).not.toMatch(/fetching/);
+        expect(list.querySelector(".text-destructive")?.textContent).toMatch(/1 missing here$/);
+        const entry = verify.getByRole("group", { name: "stories" });
+        expect(entry.textContent).toMatch(/^stories · changed Dec 26, 9:14\sAM/);
+        expect(entry.textContent).toContain("Photos on this computer is too old for this change.");
+        expect(entry.textContent).toContain("Newer changes from the same device wait too.");
+        expect(within(entry).queryByRole("button", { name: "Try again" })).toBeNull();
+      });
+
+      it("[SYNC-738] leads to the section that frees space on a full disk", async () => {
+        const full = { ...photo, cause: "disk-full", error: "database or disk is full" };
+        const { verify, list } = await check(DRIVE, [full], {
+          settled: false,
+          missingLocally: 0,
+          pendingDownload: 400,
+        });
+        expect(list.textContent).toContain("400 still to download");
+        const entry = verify.getByRole("group", { name: "photo-1.jpg" });
+        expect(entry.textContent).toContain("This computer's disk is full.");
+        const link = within(entry).getByRole("link", { name: "Free up space" });
+        const target = document.querySelector(link.getAttribute("href")!);
+        expect(target?.getAttribute("aria-label")).toBe("Free up space");
+      });
+
+      it("[SYNC-739] shows any other error, and checks again on request", async () => {
+        const { user, verify } = await check(DRIVE, [photo]);
+        const entry = verify.getByRole("group", { name: "photo-1.jpg" });
+        expect(entry.textContent).toContain("the row does not store");
+        missing = 0;
+        notStored = () => ({ body: { protocolVersion: "1.3.0", channels: [] } });
+        await user.click(within(entry).getByRole("button", { name: "Try again" }));
+        await waitFor(() =>
+          expect(verify.getByRole("status").textContent).toBe(
+            "starkeep-drive — 121 rows here, 121 in the cloud — agreed",
+          ),
+        );
+        expect(checks()).toBe(2);
+      });
+
+      it("[SYNC-740] names a photo and a label, without the label's value", async () => {
+        const label = {
+          ...photo,
+          at: { ...photo.at, nodeId: "tablet-1" },
+          change: { kind: "label", recordId: "r2", key: "faces" },
+          labelledFile: "photo-2.jpg",
+        };
+        const unknown = {
+          ...label,
+          at: { ...photo.at, nodeId: "tablet-2" },
+          labelledFile: null,
+        };
+        const { verify } = await check(DRIVE, [photo, label, unknown]);
+        const names = verify.getAllByRole("group").map((e) => e.getAttribute("aria-label"));
+        expect(names).toEqual(["photo-1.jpg", "faces · photo-2.jpg", "faces"]);
+      });
+
+      it("[SYNC-743] does not say that newer changes wait when none does", async () => {
+        const { verify, list } = await check(DRIVE, [{ ...photo, holdsBack: false }]);
+        expect(verify.getByRole("group").textContent).not.toMatch(/Newer changes/);
+        expect(list.textContent).not.toMatch(/fetching/);
+      });
+
+      it("[SYNC-744] copies the IDs, times, versions and the error, and no name", async () => {
+        const { user, verify } = await check(PHOTOS, [story]);
+        await user.click(verify.getByRole("button", { name: "Copy details" }));
+        expect(await verify.findByRole("button", { name: "Copied" })).toBeTruthy();
+        const lines = (await navigator.clipboard.readText()).split("\n");
+        expect(lines).toEqual([
+          "Change: row story-1 of table stories",
+          `Changed: ${new Date(CHANGED_AT).toISOString()}, counter 2, by device phone-1`,
+          expect.stringMatching(/^Copied: \d{4}-\d\d-\d\dT/),
+          "App: photos 1.0.0",
+          "Starkeep protocol: 1.3.0",
+          "Cause: app-too-old",
+          'Error: table "stories" not declared for app "photos"',
+        ]);
+      });
+
+      it("leaves the file's name out of the copied details", async () => {
+        const { user, verify } = await check(DRIVE, [photo]);
+        await user.click(verify.getByRole("button", { name: "Copy details" }));
+        const copied = await navigator.clipboard.readText();
+        expect(copied).toContain("Change: record r1 (image/jpeg)");
+        expect(copied).not.toContain("photo-1.jpg");
+      });
+
+      it("takes the entry away once the change arrived, and checks once more", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const { verify } = await check(DRIVE, [photo]);
+        expect(verify.getAllByRole("group")).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(10_000);
+        // The change still does not store, so the check does not run again.
+        expect(checks()).toBe(1);
+
+        missing = 0;
+        notStored = () => ({ body: { protocolVersion: "1.3.0", channels: [] } });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await waitFor(() => expect(verify.getByRole("status").textContent).toMatch(/agreed$/));
+        expect(verify.queryByRole("group")).toBeNull();
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(checks()).toBe(2);
+      });
+
+      it("keeps the entry while the data server does not answer", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const { verify } = await check(DRIVE, [photo]);
+        notStored = () => ({ status: 503, body: { offline: true } });
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(verify.getAllByRole("group")).toHaveLength(1);
+        expect(checks()).toBe(1);
+      });
+
+      it("promises no repair when the data server does not say what did not store", async () => {
+        const { list, user, verify } = await check(DRIVE, [photo]);
+        notStored = () => ({ status: 404, body: { error: "Not found" } });
+        await user.click(verify.getByRole("button", { name: "Check now" }));
+        await waitFor(() => expect(verify.queryByRole("group")).toBeNull());
+        expect(list.textContent).toMatch(/1 missing here$/);
+        expect(list.querySelector(".text-destructive")).not.toBeNull();
+      });
     });
 
     it("says so when no channel is running", async () => {

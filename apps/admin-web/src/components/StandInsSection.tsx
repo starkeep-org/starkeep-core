@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  FREE_UP_SPACE_ID,
+  NotStoredEntry,
+  type NotStoredAnswer,
+} from "@/components/NotStoredEntry";
 import { saveDeploymentSettings } from "@/lib/deployment-settings-client";
 
 /**
@@ -448,7 +453,7 @@ function FreeUpSpace() {
   );
 
   return (
-    <section className="space-y-3" aria-label="Free up space">
+    <section id={FREE_UP_SPACE_ID} className="space-y-3" aria-label="Free up space">
       <h3 className="text-sm font-medium">Free up space</h3>
       <p className="text-sm text-muted-foreground">
         Removes files from this machine, largest first, only after proving the cloud holds the file,
@@ -691,6 +696,8 @@ function ReapLine({ report }: { report: ReapReport }) {
  */
 function VerifySync() {
   const [channels, setChannels] = useState<VerifyChannel[] | null>(null);
+  // Null when the data server did not say, which is not the same as none.
+  const [notStored, setNotStored] = useState<NotStoredAnswer | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -704,6 +711,7 @@ function VerifySync() {
         setError(body.error ?? `The data server answered ${res.status}`);
         return;
       }
+      setNotStored(await readNotStored());
       setChannels(body.channels ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -711,6 +719,25 @@ function VerifySync() {
       setBusy(false);
     }
   }, []);
+
+  // A change that arrives takes its entry away without a click. After the last
+  // one, the check runs once more, because its line still names the loss.
+  const waiting = !busy && (notStored?.channels.length ?? 0) > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    let ended = false;
+    const timer = setInterval(() => {
+      void readNotStored().then((now) => {
+        if (ended || now === null) return;
+        setNotStored(now);
+        if (now.channels.length === 0) void run();
+      });
+    }, NOT_STORED_INTERVAL_MS);
+    return () => {
+      ended = true;
+      clearInterval(timer);
+    };
+  }, [waiting, run]);
 
   return (
     <section className="space-y-3" aria-label="Check sync integrity">
@@ -726,18 +753,49 @@ function VerifySync() {
       )}
       {channels && channels.length > 0 && (
         <ul className="space-y-1 text-sm" role="status">
-          {channels.map((c) => (
-            <li key={c.appId}>
-              <span className="font-medium">{c.appId}</span> — <VerifyLine channel={c} />
-            </li>
-          ))}
+          {channels.map((c) => {
+            const entries = notStored?.channels.find(({ appId }) => appId === c.appId);
+            return (
+              <li key={c.appId}>
+                <span className="font-medium">{c.appId}</span> —{" "}
+                <VerifyLine channel={c} fetching={notStored !== null && !entries} />
+                {notStored &&
+                  entries?.changes.map((entry) => (
+                    <NotStoredEntry
+                      key={`${entry.at.nodeId} ${entry.at.wallTime} ${entry.at.counter}`}
+                      entry={entry}
+                      channel={entries}
+                      protocolVersion={notStored.protocolVersion}
+                      busy={busy}
+                      onTryAgain={() => void run()}
+                    />
+                  ))}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
   );
 }
 
-function VerifyLine({ channel }: { channel: VerifyChannel }) {
+/** How often the page asks whether a change that did not store has arrived. */
+const NOT_STORED_INTERVAL_MS = 10_000;
+
+async function readNotStored(): Promise<NotStoredAnswer | null> {
+  try {
+    const res = await fetch("/api/sync/not-stored");
+    return res.ok ? ((await res.json()) as NotStoredAnswer) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `fetching` says that the computer fetches the changes that are missing here
+ * again, because it has failed to store none of them.
+ */
+function VerifyLine({ channel, fetching }: { channel: VerifyChannel; fetching: boolean }) {
   if (channel.error) return <span className="text-destructive">{channel.error}</span>;
   const r = channel.result;
   if (!r) return <span className="text-muted-foreground">no result</span>;
@@ -747,7 +805,10 @@ function VerifyLine({ channel }: { channel: VerifyChannel }) {
     return <span className="text-muted-foreground">the cloud did not answer the check</span>;
   }
   const notes: string[] = [];
-  if (r.missingLocally > 0) notes.push(`${r.missingLocally} missing here`);
+  if (r.missingLocally > 0) {
+    notes.push(`${r.missingLocally} missing here`);
+    if (fetching) notes.push(`fetching ${r.missingLocally === 1 ? "it" : "them"} again`);
+  }
   if (r.missingAtPeer > 0) notes.push(`${r.missingAtPeer} missing in the cloud`);
   if (r.pendingUpload > 0) notes.push(`${r.pendingUpload} still to upload`);
   if (r.pendingDownload > 0) notes.push(`${r.pendingDownload} still to download`);
@@ -760,7 +821,11 @@ function VerifyLine({ channel }: { channel: VerifyChannel }) {
     );
   }
   return (
-    <span className={r.missingAtPeer > 0 || r.missingLocally > 0 ? "text-destructive" : ""}>
+    <span
+      className={
+        r.missingAtPeer > 0 || (r.missingLocally > 0 && !fetching) ? "text-destructive" : ""
+      }
+    >
       <span className="tabular-nums">{r.localRows}</span> {r.localRows === 1 ? "row" : "rows"} here,{" "}
       <span className="tabular-nums">{r.peerRows}</span> in the cloud
       {notes.length > 0 ? ` — ${notes.join(", ")}` : " — agreed"}
