@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
+import type { LocalAppEntry } from "@/lib/app-types";
 
 /** One change of the cloud that this computer could not store, from the data server. */
 export interface NotStoredChange {
@@ -82,12 +84,15 @@ export function NotStoredEntry({
   entry,
   channel,
   protocolVersion,
+  installed,
   busy,
   onTryAgain,
 }: {
   entry: NotStoredChange;
   channel: NotStoredChannel;
   protocolVersion: string;
+  /** The app as Admin's list holds it, or null when the list does not name it. */
+  installed: LocalAppEntry | null;
   /** A check runs. */
   busy: boolean;
   onTryAgain: () => void;
@@ -100,6 +105,10 @@ export function NotStoredEntry({
     "disk-full": "This computer's disk is full.",
     other: entry.error,
   }[entry.cause];
+
+  // "Update" installs what the app's folder holds, so it helps only when the
+  // folder holds another version.
+  const updatable = installed?.status === "active" && installed.sourceState === "changed";
 
   const copy = () => {
     void navigator.clipboard.writeText(detailsOf(entry, channel, protocolVersion)).then(() => {
@@ -114,8 +123,18 @@ export function NotStoredEntry({
         <span className="font-medium">{name}</span> · changed {formatTime(entry.at.wallTime)}
       </p>
       <p className="break-words">{cause}</p>
+      {entry.cause === "app-too-old" && installed && !updatable && (
+        <p className="break-words">
+          Get the newer version into <code>{installed.sourceDir}</code> first.
+        </p>
+      )}
       {entry.holdsBack && <p>Newer changes from the same device wait too.</p>}
       <div className="flex flex-wrap gap-2 pt-1">
+        {entry.cause === "app-too-old" && updatable && (
+          <Button size="sm" variant="outline" asChild>
+            <Link to={`/?update=${encodeURIComponent(channel.appId)}`}>Update {appName}</Link>
+          </Button>
+        )}
         {entry.cause === "disk-full" && (
           <Button size="sm" variant="outline" asChild>
             <a href={`#${FREE_UP_SPACE_ID}`}>Free up space</a>

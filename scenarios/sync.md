@@ -2016,6 +2016,34 @@ Scenario: [SYNC-735] A local operator reads that an app on this computer is too 
 
 ```gherkin
 @local @cloud
+Scenario: [SYNC-736] A local operator who updates the app from the entry gets the missing change
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "the changes that this node could not store > [SYNC-736] forgets the story once an update of the app brought the table"
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "a check of an app that lacks a table > [SYNC-736] agrees once an update of the app brought the table"
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-736] leads to the update once the app's folder holds another version"
+  # Test: apps/admin-web/__tests__/app-update.test.tsx › "Update from the Storage page > [SYNC-736] updates the cloud, then the computer, and leaves a stopped app stopped"
+  # Coverage: partial. The tests assert the sync, the entry and the update dialog apart.
+  Given an entry in "Check sync integrity" says "Photos on this computer is too old for this change."
+  And the folder of Photos on the computer holds the newer version
+  When the local operator clicks "Update Photos" and confirms the update
+  Then the story is on the computer after its next sync
+  And the entry is gone, and Photos' line says "agreed"
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-741] A local operator whose computer holds no newer version of the app reads where it belongs
+  # Intent: unclear
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-741] names the folder that needs the newer version"
+  Given an entry in "Check sync integrity" says "Photos on this computer is too old for this change."
+  And the folder of Photos on the computer holds the installed version
+  When the local operator reads the entry
+  Then the entry names the folder that needs the newer version
+  And the entry offers no "Update Photos"
+```
+
+```gherkin
+@local @cloud
 Scenario: [SYNC-737] A local operator reads what to do about a change with a field that the app's table lacks
   # Intent: unclear
   # Test: apps/local-data-server/__tests__/integration/not-stored.test.ts › "the changes that this computer could not store > gives the error message for a column that the app's table lacks"

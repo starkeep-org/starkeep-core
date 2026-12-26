@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { readCloudConfig, type CloudConfig } from "../lib/cloud-config";
@@ -43,6 +43,10 @@ import { ACTION_OCCASIONAL, ACTION_OPEN, ACTION_START } from "../lib/action-colo
 // ---------------------------------------------------------------------------
 
 export function DashboardPage() {
+  // "Update" on the Storage page opens `/?update=<app>`. The address loses the
+  // name once the dialog opened, so a reload does not open it again.
+  const [search, setSearch] = useSearchParams();
+  const clearUpdate = useCallback(() => setSearch({}, { replace: true }), [setSearch]);
   const [refreshKey, setRefreshKey] = useState(0);
   const [localRefreshKey, setLocalRefreshKey] = useState(0);
 
@@ -424,6 +428,8 @@ export function DashboardPage() {
             kept={kept}
             refresh={refreshApps}
             localOnline={localOnline}
+            updateAppId={cloudConfig === undefined ? null : search.get("update")}
+            onUpdateOpened={clearUpdate}
             leading={
               <>
                 <AppCard
