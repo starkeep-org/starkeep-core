@@ -1687,7 +1687,9 @@ describe("a page of photos with their metadata", () => {
     const records = pageOf(5, clock);
     const [later] = changed([records[2]!], clock, "later");
     const last = sent(clock, "last");
-    expect((await push({ records: [...records, later!, last] })).error).toBeNull();
+    const { begun, error } = await push({ records: [...records, later!, last] });
+    // The later version starts a new group, so no group fails.
+    expect([begun, error]).toEqual([2, null]);
     const stored = [records[0]!, records[1]!, records[3]!, records[4]!, later!, last];
     expect(await held()).toEqual(stored.map((r) => rowOf(r)));
   });
