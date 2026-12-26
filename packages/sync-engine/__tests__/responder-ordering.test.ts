@@ -295,6 +295,55 @@ describe("an author's records, labels and app rows", () => {
     expect(compareHLC(response.responderWatermarks["L"]!, early.updatedAt)).toBe(0);
   });
 
+  it("apply an app row between two labels in its turn, and halt there when it fails", async () => {
+    // Labels of several times share a transaction, and the app row ends it.
+    for (const fails of [false, true]) {
+      const { local, cloud } = await twoSides();
+      const { id } = authoredRecord(local, "L", 1);
+      const at = { wallTime: 20, counter: 0, nodeId: "L" };
+      const response = await createInProcessSyncTransport({
+        databaseAdapter: cloud.db,
+        clock: cloud.clock,
+        objectStorage: cloud.storage,
+        syncCommonRecords: true,
+        appSyncableSource: {
+          namespaces: cloud.namespaces,
+          applier: failingApplier(cloud.applier, () => fails),
+        },
+      }).exchange({
+        watermarks: {},
+        labels: [10, 30].map((wallTime) => ({
+          ...authoredLabel(id, { wallTime, counter: 0, nodeId: "L" }),
+          value: `at ${wallTime}`,
+        })),
+        appSyncableRows: [
+          {
+            timestamp: at,
+            appId: "photos",
+            table: "test_rows",
+            op: "insert",
+            row: { id: "r1", updated_at: serializeHLC(at) },
+          },
+        ],
+      });
+      const labels = (await cloud.db.getLabelsByRecordIds([id])).get(id) ?? [];
+      expect(labels.map((l) => l.value).sort()).toEqual(fails ? ["at 10"] : ["at 10", "at 30"]);
+      expect(cloud.appRows.size).toBe(fails ? 0 : 1);
+      expect(response.haltedAuthors ?? []).toEqual(fails ? ["L"] : []);
+    }
+  });
+
+  it("move the responder's clock past the last of several labels", async () => {
+    const { local, cloud } = await twoSides();
+    const { id } = authoredRecord(local, "L", 1);
+    const times = [5_000, 6_000, 7_000].map((wallTime) => ({ wallTime, counter: 0, nodeId: "L" }));
+    await responderFor(cloud).exchange({
+      watermarks: {},
+      labels: times.map((at) => ({ ...authoredLabel(id, at), value: `at ${at.wallTime}` })),
+    });
+    expect(compareHLC(cloud.clock.now(), times.at(-1)!)).toBeGreaterThan(0);
+  });
+
   it("halt one author without touching another in the same shipment", async () => {
     // The halt is a `break` out of one author's run, not out of the shipment.
     // Two devices' rows arrive together; only M's app row fails, so L's rows

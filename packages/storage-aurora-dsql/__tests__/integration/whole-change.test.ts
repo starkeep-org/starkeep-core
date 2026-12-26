@@ -1092,8 +1092,11 @@ describe("a page of changes that hold labels only", () => {
       const busy = Array.from({ length: count }, (_, i) => `v${i * 100 + 50}`);
       const labels = pageOf(PAGE);
       const tries = failing(busy, "OC000");
-      expect((await push({ labels })).error).toBeNull();
+      const { error, applied } = await push({ labels });
+      expect(error).toBeNull();
       expect(tries()).toBe(expected);
+      // The failed transactions stored nothing, so each label is named once.
+      expect(applied.map((l) => l.value)).toEqual(labels.map((l) => l.value));
       expect(await held()).toEqual(heldAfter(labels));
       expect(await marks()).toEqual({ laptop: timeOf(labels.at(-1)!) });
     });
@@ -1109,6 +1112,31 @@ describe("a page of changes that hold labels only", () => {
         expect(await marks()).toEqual({ laptop: timeOf(labels[499]!) });
       },
     );
+
+    // Aurora DSQL refuses a transaction above 10 MB only when it commits.
+    it("stores the page when the database refuses its size at the commit", async () => {
+      const query = pg.query.bind(pg) as (...args: unknown[]) => Promise<{ rows: unknown[] }>;
+      let labelsIn = 0;
+      let refused = 0;
+      vi.spyOn(pg, "query").mockImplementation((async (text: string, ...rest: unknown[]) => {
+        if (text === "BEGIN") labelsIn = 0;
+        if (text === "COMMIT" && labelsIn > 500) {
+          refused += 1;
+          await query("ROLLBACK");
+          throw failure("54000", "transaction size limit 10mb exceeded");
+        }
+        const result = await query(text, ...rest);
+        if (/^insert into "common_data"."record_labels"/.test(text)) labelsIn += result.rows.length;
+        return result;
+      }) as never);
+      const labels = pageOf(PAGE);
+      const { begun, error, applied } = await push({ labels });
+      expect(error).toBeNull();
+      expect([refused, begun]).toEqual([1, 1 + 32]);
+      expect(applied).toHaveLength(PAGE);
+      expect(await held()).toEqual(heldAfter(labels));
+      expect(await marks()).toEqual({ laptop: timeOf(labels.at(-1)!) });
+    });
 
     it.each(["08006", "57014", "42501", ""])(
       "fails at once with %j, which a smaller transaction does not cure",
