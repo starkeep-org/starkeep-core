@@ -283,25 +283,23 @@ const moveTo = (env: Env) =>
     drainUntil: Math.floor(Date.now() / 1000) + 29 * DAY,
   });
 
-/** The worker registrations and the app's caches that origin A still holds. */
-async function heldOnA(
-  context: BrowserContext,
-  env: Env,
-): Promise<{ workers: number; caches: string[] }> {
-  const probe = await context.newPage();
+/**
+ * The worker registrations and the app's caches that origin A still holds. The
+ * question goes through the test's open tab, because a new tab can freeze in
+ * Firefox (STA-534): its new process deadlocks when the page and a service
+ * worker that starts there both ask for the browser's random generator first.
+ */
+async function heldOnA(page: Page, env: Env): Promise<{ workers: number; caches: string[] }> {
   // A path the fixture proxies to the stand-in cloud, outside the worker's scope.
-  await probe.goto(`${origin(env.server.url)}/__stand-in-cloud/proxied`);
-  const held = await probe.evaluate(async () => ({
+  await page.goto(`${origin(env.server.url)}/__stand-in-cloud/proxied`);
+  return page.evaluate(async () => ({
     workers: (await navigator.serviceWorker.getRegistrations()).length,
     caches: (await caches.keys()).filter((name) => name.includes(":dice")),
   }));
-  await probe.close();
-  return held;
 }
 
 test("lands a browser with no waiting changes on the new address, and keeps nothing on the old one (APP-LIFE-316)", async ({
   page,
-  context,
   env,
 }) => {
   await page.goto(env.server.url);
@@ -314,12 +312,11 @@ test("lands a browser with no waiting changes on the new address, and keeps noth
   await page.goto(`${env.server.url}notes/7?tab=2`, { waitUntil: "commit" });
   await page.waitForURL(`${env.server.urlB}notes/7?tab=2`, { timeout: 5_000 });
   await opened(page);
-  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+  expect(await heldOnA(page, env)).toEqual({ workers: 0, caches: [] });
 });
 
 test("lands on the page the member opened, not the page the member left, when the worker learns of the move during that navigation (APP-LIFE-316, STA-294)", async ({
   page,
-  context,
   env,
 }) => {
   await page.goto(env.server.url);
@@ -341,7 +338,7 @@ test("lands on the page the member opened, not the page the member left, when th
   await page.goto(`${env.server.url}notes/7?tab=2`, { waitUntil: "commit" });
   await page.waitForURL(`${env.server.urlB}notes/7?tab=2`, { timeout: 10_000 });
   await opened(page);
-  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+  expect(await heldOnA(page, env)).toEqual({ workers: 0, caches: [] });
 });
 
 test("moves the changes waiting on the old address to the cloud, then lands on the same page at the new one (APP-LIFE-293)", async ({
@@ -370,7 +367,7 @@ test("moves the changes waiting on the old address to the cloud, then lands on t
   await opened(page);
   await copyOpen(page);
   await expect(page.locator("#rows")).toContainText(rowId);
-  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+  expect(await heldOnA(page, env)).toEqual({ workers: 0, caches: [] });
 });
 
 test("keeps the old address's pages and copy working with no network after the move (APP-LIFE-313)", async ({
@@ -453,7 +450,7 @@ test("moves the waiting changes while the cloud still takes them, though the bro
   await page.waitForURL(env.server.urlB, { timeout: 40_000 });
   const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
   expect(cloud.ids).toContain(rowId);
-  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+  expect(await heldOnA(page, env)).toEqual({ workers: 0, caches: [] });
 });
 
 test("moves the waiting changes after a round that fails once, though the browser's clock puts the move over 30 days ago (APP-LIFE-293)", async ({
@@ -490,7 +487,7 @@ test("moves the waiting changes after a round that fails once, though the browse
   await page.waitForURL(env.server.urlB, { timeout: 40_000 });
   const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
   expect(cloud.ids).toContain(rowId);
-  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+  expect(await heldOnA(page, env)).toEqual({ workers: 0, caches: [] });
 });
 
 test("deletes the changes still waiting on the old address more than 30 days after the move, and lands on the new one (APP-LIFE-317)", async ({
@@ -516,7 +513,7 @@ test("deletes the changes still waiting on the old address more than 30 days aft
   await page.waitForURL(`${env.server.urlB}notes/7`, { timeout: 40_000 });
   const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
   expect(cloud.ids).not.toContain(rowId);
-  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+  expect(await heldOnA(page, env)).toEqual({ workers: 0, caches: [] });
 });
 
 test("asks a member whose session on the old address ended to sign in there, then moves the changes (APP-LIFE-315)", async ({
@@ -553,5 +550,5 @@ test("asks a member whose session on the old address ended to sign in there, the
   await page.waitForURL(`${origin(env.server.urlB)}${back}`, { timeout: 40_000 });
   const cloud = (await standIn(env, "rows?table=scores")) as { ids: string[] };
   expect(cloud.ids).toContain(rowId);
-  expect(await heldOnA(context, env)).toEqual({ workers: 0, caches: [] });
+  expect(await heldOnA(page, env)).toEqual({ workers: 0, caches: [] });
 });
