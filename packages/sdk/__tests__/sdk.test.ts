@@ -4,7 +4,6 @@ import {
   MockDatabaseAdapter,
   MockObjectStorageAdapter,
   type BatchOperation,
-  type BatchOptions,
   type BatchResult,
 } from "@starkeep/storage-adapter";
 import { createStarkeepSdk } from "../src/sdk.js";
@@ -304,7 +303,7 @@ describe("label operations", () => {
 describe("a label call of any size is one change", () => {
   /**
    * The rows of one call share one time, so they have to land in one
-   * transaction. Only a database that takes none of that size gets parts.
+   * transaction. A database that takes none of that size refuses the call.
    *
    * Records go in through the adapter directly rather than `putWithFile`:
    * 3,001 blob writes and hashes would make this a slow test about the wrong
@@ -315,14 +314,11 @@ describe("a label call of any size is one change", () => {
   class CountingAdapter extends MockDatabaseAdapter {
     /** The rows that a batch may name, as Aurora DSQL limits them. */
     limit = Infinity;
-    /** Each stored batch: the rows it names, and what it does with the marks. */
-    batches: Array<{ rows: number; marks: "held back" | "raised" | "as usual" }> = [];
+    /** The rows that each stored batch names. */
+    batches: number[] = [];
     queryIdListSizes: number[] = [];
 
-    override async batch(
-      operations: readonly BatchOperation[],
-      options: BatchOptions = {},
-    ): Promise<BatchResult> {
+    override async batch(operations: readonly BatchOperation[]): Promise<BatchResult> {
       const rows = operations.reduce(
         (sum, o) =>
           sum +
@@ -336,8 +332,7 @@ describe("a label call of any size is one change", () => {
       if (rows > this.limit) {
         throw Object.assign(new Error("transaction row limit exceeded"), { code: "54000" });
       }
-      const marks = options.holdBack ? "held back" : options.raise ? "raised" : "as usual";
-      this.batches.push({ rows, marks });
+      this.batches.push(rows);
       return super.batch(operations);
     }
 
@@ -395,19 +390,16 @@ describe("a label call of any size is one change", () => {
   it.each(Object.entries(CALLS))("stores 3,001 rows of %s in one transaction", async (_, call) => {
     const { sdk, localDatabase, ids } = await sdkWithBareRecords(CHUNK + 1);
     await call(sdk, ids);
-    expect(localDatabase.batches).toEqual([{ rows: CHUNK + 1, marks: "as usual" }]);
+    expect(localDatabase.batches).toEqual([CHUNK + 1]);
   });
 
   it.each(Object.entries(CALLS))(
-    "splits %s for a database with a limit, and raises the marks with the last part",
+    "stores nothing of %s on a database that takes no transaction of that size, and says so",
     async (_, call) => {
       const { sdk, localDatabase, ids } = await sdkWithBareRecords(CHUNK + 1);
       localDatabase.limit = CHUNK;
-      await call(sdk, ids);
-      expect(localDatabase.batches).toEqual([
-        { rows: 2_500, marks: "held back" },
-        { rows: 501, marks: "raised" },
-      ]);
+      await expect(call(sdk, ids)).rejects.toThrow("transaction row limit exceeded");
+      expect(localDatabase.batches).toEqual([]);
     },
   );
 
@@ -444,7 +436,7 @@ describe("a label call of any size is one change", () => {
       { recordId: ids[0] as never, key: "quality", value: "high" },
     ]);
 
-    expect(localDatabase.batches).toEqual([{ rows: 1, marks: "as usual" }]);
+    expect(localDatabase.batches).toEqual([1]);
     const labels = (await sdk.data.getLabelsByIds([ids[0] as never])).get(ids[0] as never)!;
     expect(labels).toHaveLength(1);
   });
@@ -459,7 +451,7 @@ describe("a label call of any size is one change", () => {
       { recordId: ids[0] as never, key: "face", value: "Bob" },
     ]);
 
-    expect(localDatabase.batches).toEqual([{ rows: 2, marks: "as usual" }]);
+    expect(localDatabase.batches).toEqual([2]);
     const labels = (await sdk.data.getLabelsByIds([ids[0] as never])).get(ids[0] as never)!;
     expect(labels.map((l) => l.value).sort()).toEqual(["Alice", "Bob"]);
   });
