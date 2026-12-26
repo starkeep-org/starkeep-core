@@ -151,6 +151,7 @@ const ROUTES: Array<[string, string, string, string]> = [
   ["POST", "/api/residency/free-up-space", "stand-ins", "POST_FREE_UP_SPACE"],
   ["POST", "/api/residency/reap", "stand-ins", "POST_REAP"],
   ["POST", "/api/sync/verify", "stand-ins", "POST_VERIFY"],
+  ["GET", "/api/sync/not-stored", "stand-ins", "GET_NOT_STORED"],
   ["GET", "/api/library/stand-in-standards", "stand-ins", "GET_LIBRARY_STANDARDS"],
   ["GET", "/api/deployment-settings", "deployment-settings", "GET"],
   ["PUT", "/api/deployment-settings", "deployment-settings", "PUT"],
