@@ -141,6 +141,60 @@ describe("batch, when COMMIT reports a conflict", () => {
   });
 });
 
+describe("batch, with several new photos", () => {
+  const added = (record: DataRecord, metadata: object = {}): BatchOperation[] => [
+    { type: "putSnapshot", record, replaces: null },
+    { type: "putMetadata", recordType: record.type, row: { recordId: record.id, ...metadata } },
+  ];
+  const inserts = () => statements.filter((s) => s.startsWith("insert into"));
+
+  it("stores the photos in one statement, and metadata with the same columns in another", async () => {
+    const records = Array.from({ length: 400 }, photo);
+    const result = await db.batch(records.flatMap((r, i) => added(r, { width: i, height: 2 })));
+    expect(result.stored).toBe(true);
+    // The third one raises the mark.
+    expect(inserts()).toHaveLength(3);
+    const stored = await db.getMetadataByIds(
+      "image",
+      records.map((r) => r.id),
+    );
+    records.forEach((r, i) => expect(stored.get(r.id)).toMatchObject({ width: i, height: 2 }));
+    expect(await db.get(records[399]!.id)).toEqual(records[399]);
+    expect((await db.getNodeWatermarks())["phone"]).toEqual(records[399]!.updatedAt);
+  });
+
+  it("stores more photos than one statement takes", async () => {
+    const records = Array.from({ length: 1_100 }, photo);
+    const operations = records.map(
+      (record): BatchOperation => ({ type: "putSnapshot", record, replaces: null }),
+    );
+    expect((await db.batch(operations)).stored).toBe(true);
+    expect(inserts()).toHaveLength(3);
+    for (const { id } of [records[0]!, records[999]!, records[1_000]!, records[1_099]!]) {
+      expect(await db.get(id)).not.toBeNull();
+    }
+  });
+
+  it("stores nothing when it holds one of the photos already", async () => {
+    const [first, held, last] = [photo(), photo(), photo()];
+    await db.put(held);
+    const result = await db.batch([first, held, last].flatMap((r) => added(r, { width: 1 })));
+    expect(result).toEqual({ stored: false, labels: [] });
+    expect(await db.get(first.id)).toBeNull();
+    expect(await db.get(last.id)).toBeNull();
+    expect(await db.getMetadata("image", held.id)).toBeNull();
+  });
+
+  it("keeps the order of two metadata writes of one photo", async () => {
+    const record = photo();
+    const [put, metadata] = added(record, { width: 1 });
+    const later = { recordId: record.id, width: 2 };
+    const again: BatchOperation = { type: "putMetadata", recordType: record.type, row: later };
+    expect((await db.batch([put!, metadata!, again])).stored).toBe(true);
+    expect(await db.getMetadata("image", record.id)).toMatchObject({ width: 2 });
+  });
+});
+
 describe("batch, when the connection ends during COMMIT", () => {
   it("rejects with that error and repeats nothing, because the batch can be stored", async () => {
     const record = photo();
