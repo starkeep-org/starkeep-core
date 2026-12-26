@@ -215,7 +215,17 @@ function cannotStore(channel: Channel, side: Side, id: string): () => void {
     if (record.id === id) throw new Error("the row does not store");
     return put.call(side.db, record, ...rest);
   };
-  return () => void (side.db.putSnapshot = put);
+  const batch = side.db.batch;
+  side.db.batch = async function (operations, ...rest) {
+    if (operations.some((o) => o.type === "putSnapshot" && o.record.id === id)) {
+      throw new Error("the row does not store");
+    }
+    return batch.call(side.db, operations, ...rest);
+  };
+  return () => {
+    side.db.putSnapshot = put;
+    side.db.batch = batch;
+  };
 }
 
 /** A photo by another device that the cloud holds, and whose file this device cannot save. */
