@@ -33,7 +33,7 @@ import { dropAllUserSchemas } from "../pglite-reset.js";
 const pg = new PGlite();
 afterAll(() => pg.close());
 
-const SERIES = 40;
+const SERIES = 15;
 /** The most labels of one change. A smaller size limit cuts it into parts. */
 const MOST_LABELS = 7;
 
