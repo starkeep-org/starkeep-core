@@ -420,6 +420,13 @@ describe("triggersThatCanAct", () => {
     expect(await originalsOf([deleted], labels)).toEqual([deleted.id, held.id]);
   });
 
+  // The tag has to come off a deleted original, or its file goes to the archive.
+  it("keeps a deleted original beside new ones without a stand-in", async () => {
+    const deleted = { ...(await put({ fidelity: 6000 })), deletedAt: clock.now() };
+    const bare = await put({ fidelity: 6000 });
+    expect(await originalsOf([bare, deleted])).toEqual([deleted.id]);
+  });
+
   it("does not count a deleted or a smaller stand-in", async () => {
     const original = await put({ fidelity: 6000 });
     const gone = await canonicalFor(original);

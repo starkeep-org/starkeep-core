@@ -163,6 +163,14 @@ describe("batch, with several new photos", () => {
     expect((await db.getNodeWatermarks())["phone"]).toEqual(records[399]!.updatedAt);
   });
 
+  it("keeps the metadata of a photo and a video with the same columns apart", async () => {
+    const [image, video] = [photo(), { ...photo(), type: "video/mp4", mimeType: "video/mp4" }];
+    const size = { width: 4, height: 3 };
+    expect((await db.batch([...added(image, size), ...added(video, size)])).stored).toBe(true);
+    expect(await db.getMetadata("image", image.id)).toMatchObject(size);
+    expect(await db.getMetadata("video", video.id)).toMatchObject(size);
+  });
+
   it("stores more photos than one statement takes", async () => {
     const records = Array.from({ length: 1_100 }, photo);
     const operations = records.map(
