@@ -1142,6 +1142,25 @@ describe("a repair beside a row that stands still", () => {
     },
   );
 
+  it.each(all.filter(({ obstacle }) => obstacle !== "not stored here"))(
+    "brings an older row back while the cloud refuses the writer's lost newest one ($obstacle, $channel)",
+    async ({ channel, obstacle }) => {
+      const { w, engine, ids, stop, minutes, rowsPerSync, missing } = await oneSpan(
+        channel,
+        obstacle,
+      );
+      const newest = ids.at(-1)!;
+      lose(channel, w.cloud, ids[100]!);
+      lose(channel, w.cloud, newest);
+      stop(newest);
+      expect(await engine.checkNow()).toMatchObject(missing(2));
+      await minutes(6);
+      expect((await lost(w, channel)).inCloud.map(idOf)).toEqual([newest]);
+      expect(await repairs(w)).toEqual({});
+      expect(await rowsPerSync()).toEqual([1, 1, 1, 1, 1]);
+    },
+  );
+
   it.each(cases)(
     "brings a row back while the cloud refuses the lost newest row by $side ($channel)",
     async ({ channel, side }) => {
