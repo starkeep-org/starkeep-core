@@ -70,22 +70,18 @@ const test = base.extend<{ context: BrowserContext; page: Page }, { env: Env }>(
   },
   page: async ({ context }, use, testInfo) => {
     const p = context.pages()[0] ?? (await context.newPage());
-    // What the browser did, attached to a failed test's report.
+    // What the browser did, printed when the test fails. A request with no later
+    // line got no answer.
     const events: string[] = [];
     const log = (line: string) => events.push(`${Date.now() - started}ms ${line}`);
     const started = Date.now();
     p.on("console", (m) => log(`console ${m.type()}: ${m.text()}`));
     p.on("pageerror", (e) => log(`page error: ${e.message}`));
+    context.on("request", (r) => log(`asked ${r.method()} ${r.url()}`));
     context.on("response", (r) => log(`${r.status()} ${r.request().method()} ${r.url()}`));
     context.on("requestfailed", (r) => log(`failed ${r.url()}: ${r.failure()?.errorText}`));
     await use(p);
-    if (testInfo.status !== testInfo.expectedStatus) {
-      if (process.env["SHELL_DEBUG"]) console.log(events.join("\n"));
-      await testInfo.attach("browser events", {
-        body: events.join("\n"),
-        contentType: "text/plain",
-      });
-    }
+    if (testInfo.status !== testInfo.expectedStatus) console.log(events.join("\n"));
   },
 });
 
