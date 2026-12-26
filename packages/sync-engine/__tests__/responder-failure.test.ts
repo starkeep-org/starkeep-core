@@ -193,11 +193,10 @@ describe("a round the responder dropped", () => {
   });
 
   it("keeps the repair floor when the peer dropped the repair round", async () => {
-    // N2. The mirror of `round-budget.test.ts`'s "keeps the floor when the
+    // The mirror of `round-budget.test.ts`'s "keeps the floor when the
     // repair round's upload failed", with the failure moved to the far end of
-    // the wire. `truncatedByFailure` records uploads only, so the floor — the
-    // only record that the hole still needs filling — used to retire against a
-    // round in which nothing landed.
+    // the wire. The floor is the only record that the hole still needs filling,
+    // so it must not retire against a round in which nothing landed.
     const cloudApp = appSource();
     let failing = false;
     const cloud = await makeCloud(cloudApp, () => failing);

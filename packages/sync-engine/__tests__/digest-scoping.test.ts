@@ -136,18 +136,18 @@ function loseRecord(side: Side, id: StarkeepId): void {
 }
 
 // ---------------------------------------------------------------------------
-// r4 #31 — the swap R7 now catches
+// A swap between two app tables, which the scopes show
 // ---------------------------------------------------------------------------
 
 describe("a compensating swap across two app tables", () => {
   /**
    * The scenario, on the channel shape where it can actually occur.
    *
-   * A per-app channel carries several of one app's tables. Before scoping, all
-   * of them were summed into one counter per `(author, bucket)`, so a row lost
-   * from `test_rows` and a row written to `_starkeep_sync_records` inside the
-   * same 3.1-day bucket produced an identical total — and `verify()`, the one
-   * check that would ever find the loss, reported clean.
+   * A per-app channel carries several of one app's tables. Summed into one
+   * counter per `(author, bucket)`, a row lost from `test_rows` and a row
+   * written to `_starkeep_sync_records` inside the same 3.1-day bucket give an
+   * identical total — and `verify()`, the one check that would ever find the
+   * loss, would report clean.
    *
    * The whole harness runs on a single monotonic wall clock, so every row seeded
    * here lands in one bucket by construction. That is what makes the case sharp
@@ -211,7 +211,7 @@ describe("a compensating swap across two app tables", () => {
 });
 
 // ---------------------------------------------------------------------------
-// r3 #9 — the swap that is still masked, and why
+// A swap between a record and a label, which stays masked, and why
 // ---------------------------------------------------------------------------
 
 describe("a compensating swap between a record and a label", () => {
@@ -219,12 +219,11 @@ describe("a compensating swap between a record and a label", () => {
    * **This is a known limit, not a passing feature**, and the assertion says so
    * rather than pretending otherwise.
    *
-   * Round 3 asks for the case where "the peer lost a record and gained a label".
-   * R7 does not reach it: records and labels are both the `shared` scope, and —
-   * more to the point — they are summed together inside
-   * `DatabaseAdapter.bucketDigest` itself, one level below anything this package
-   * tags. No amount of scoping above that line can separate two counts that
-   * arrived already added up.
+   * The peer lost a record and gained a label. Scopes do not reach it: records
+   * and labels are both the `shared` scope, and — more to the point — they are
+   * summed together inside `DatabaseAdapter.bucketDigest` itself, one level below
+   * anything this package tags. No amount of scoping above that line can separate
+   * two counts that arrived already added up.
    *
    * Fixing it means splitting `bucketDigest`'s own return into a record scope
    * and a label scope, in every applier that implements it. That is a protocol
@@ -297,7 +296,7 @@ describe("comparing against a peer whose digest carries no scopes", () => {
    * disagree over a missing *field*, manufacturing precisely the whole-library
    * repair the prefix-length and scope-set guards exist to prevent. So the
    * comparison drops to the coarser precision both sides can express, which is
-   * the same rule applied everywhere else on this branch: claim only what the
+   * the same rule as everywhere else in the check: claim only what the
    * evidence supports.
    */
   it("does not read a missing scope field as whole-library divergence", async () => {

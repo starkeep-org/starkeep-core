@@ -486,15 +486,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // every bucket it holds gets reported as loss on the peer's end.
     let readable = true;
     // The common-record probes are inside the guard for the same reason the
-    // app-table loop below is, and their absence from it was the whole of R5:
-    // on the Drive channel these are the *only* two streams, so `readable` could
-    // never be false there and `verify()`'s unreadable-outbound guard could
-    // never fire. Worse, both callers got an exception rather than the
-    // fail-safe answer — including the one whose comment promised the pushing
-    // round would log it properly, which it does not: it throws too.
-    // `localBucketDigest` already catches this exact failure for common
-    // records, so leaving it uncaught here meant one fault produced
-    // `supported: false` through one guard and a thrown round through the other.
+    // app-table loop below is. On the Drive channel these are the *only* two
+    // streams, so without the guard both callers would get an exception in place
+    // of `readable: false`. `localBucketDigest` catches the same failure, so one
+    // fault gives one answer, `supported: false`.
     if (syncCommonRecords) {
       try {
         if ((await localDatabaseAdapter.querySince(peerWatermarks, 1)).rows.length > 0) {
@@ -2484,8 +2479,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     },
 
     async checkNow(options?: SyncOptions): Promise<CheckNowResult> {
-      // Once, and not at each try: the tries sync in between, and the count of
-      // repeated shipments has to see those syncs as a row of syncs.
+      // Not again at each try: the tries sync in between, and the count of
+      // repeated shipments has to see those syncs as a row of syncs. A repair
+      // that a try starts clears it once more, in `judge`.
       retryRefusedAuthors();
       check = Symbol("check");
       let result: VerifyResult;

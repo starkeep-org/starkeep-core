@@ -569,7 +569,7 @@ describe("verify()", () => {
   });
 
   it("converges when the peer holds an older version of a row we hold newer", async () => {
-    // The case counts-not-checksums rests on, and until now only prose. The
+    // The case that a digest of counts, not checksums, rests on. The
     // peer's copy is not *missing*, it is stale — so its `updated_at` lands in
     // an earlier bucket than ours. Both buckets therefore disagree: ours has a
     // row the peer's does not, and the peer's has one ours does not. Only the
