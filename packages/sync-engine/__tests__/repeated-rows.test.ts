@@ -246,6 +246,31 @@ describe("beside rows that the cloud's position never reaches, a sync goes on wi
     expect(await w.cloud.db.get(added)).not.toBeNull();
   });
 
+  it("a newer row of the same writer that lands while a round reads the tables", async () => {
+    const w = await world();
+    const missed = await w.missEdit();
+    for (let i = 0; i < 10 * PAGE; i += 1) await w.record(w.cloud, "P");
+    let added: StarkeepId | undefined;
+    let marksRead = false;
+    const readMarks = w.local.db.getNodeWatermarks.bind(w.local.db);
+    w.local.db.getNodeWatermarks = async () => {
+      const marks = await readMarks();
+      marksRead = w.wire.requests === 5;
+      return marks;
+    };
+    const scan = w.local.db.querySince.bind(w.local.db);
+    w.local.db.querySince = async (...args) => {
+      if (marksRead) added ??= await w.record(w.local);
+      return scan(...args);
+    };
+
+    const result = await w.engine.sync({ maxRounds: ROUND_LIMIT });
+
+    // The round that read the row cannot send it yet. The next round does.
+    expect(w.pushes).toEqual([[missed], [missed], [missed, added]]);
+    expect(result).toMatchObject({ complete: true, stalled: false });
+  });
+
   it("each newer row once, when the cloud keeps none of them", async () => {
     const w = await world();
     const ids = [await w.record(w.local)];

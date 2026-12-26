@@ -143,7 +143,7 @@ export function scanBound(marks: readonly Watermarks[]): Watermarks {
 }
 
 /** Whether `item` landed before the round's first scan, by {@link scanBound}. */
-function withinBound(item: RoundItem<unknown>, bound: Watermarks): boolean {
+export function withinBound(item: RoundItem<unknown>, bound: Watermarks): boolean {
   const mark = bound[item.hlc.nodeId];
   return mark !== undefined && compareHLC(item.hlc, mark) <= 0;
 }

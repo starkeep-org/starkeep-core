@@ -153,6 +153,7 @@ import {
   computeCeilings,
   cutRound,
   scanBound,
+  withinBound,
   type RoundItem,
   type StreamTruncation,
 } from "./round-cut.js";
@@ -1065,7 +1066,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // of the other authors would wait with them.
     const suppressedThisRound = new Set<string>();
     const ceilings = computeCeilings(truncations);
-    const owed = spanOfEach(candidates.map((c) => c.hlc));
+    const bound = scanBound(marks);
+    // Only rows that this round may send. A row that landed during the scans
+    // would otherwise count as sent, and wait with the repeated ones.
+    const owed = spanOfEach(candidates.filter((c) => withinBound(c, bound)).map((c) => c.hlc));
     for (const [nodeId, span] of Object.entries(owed)) {
       if (!refusedAuthors.has(nodeId) && !waits(span)) continue;
       suppressedThisRound.add(nodeId);
@@ -1077,7 +1081,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       : cutRound(
           candidates.filter((c) => !suppressedThisRound.has(c.hlc.nodeId)),
           ceilings,
-          scanBound(marks),
+          bound,
           { maxBytes, maxItems },
         );
     // Rows that wait are still owed. Without them in this answer, a repair floor
