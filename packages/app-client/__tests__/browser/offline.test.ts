@@ -47,6 +47,7 @@ async function client(
   over: {
     accessRefreshMs?: number;
     roundEveryMs?: number;
+    noticeRandom?: number;
     workerUrl?: URL;
     fetch?: typeof globalThis.fetch;
   } = {},
@@ -493,7 +494,9 @@ describe("the offline copy", () => {
     // A member this browser has never seen has no key yet.
     await member(`new-${run}`);
     await offline(true);
-    const c = await client();
+    // The change notices need the key too. Start them ten seconds after the
+    // open, so the round alone registers the key.
+    const c = await client({ noticeRandom: 0.99 });
     await until(() => c.status === "offline-ready");
     expect(await c.sync()).toBe("offline");
     expect((await insert(c, "first", 1)).status).toBe(200);
@@ -502,8 +505,7 @@ describe("the offline copy", () => {
     await offline(false);
     expect(await c.sync()).toBe("complete");
     await until(() => c.pendingChanges() === 0);
-    // The worker's notice connection starts after a random delay, so its key
-    // registration can arrive before the network is on (STA-500).
+    // Skip a request that arrived after `back` but before the network was on.
     const after = (await seen(back)).filter((e) => e.online);
     expect(after[0]).toMatchObject({ path: "/apps/dice/api/session/browser-key", answer: 200 });
     expect(after.some((e) => e.path.endsWith("/sync/exchange") && e.answer === 200)).toBe(true);
