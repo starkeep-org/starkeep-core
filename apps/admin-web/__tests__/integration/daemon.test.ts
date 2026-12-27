@@ -45,6 +45,12 @@ const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
 createServer((req, res) => res.end("ok")).listen(port, "127.0.0.1");
 `;
 
+// The same server, but it lives on for a moment after SIGTERM, so a Stop that does not wait
+// answers while the process group and the port still exist.
+const SLOW_TO_STOP_SERVER_MJS = `${SERVER_MJS}
+process.on("SIGTERM", () => setTimeout(() => process.exit(0), 500));
+`;
+
 // The same server, but it ignores SIGTERM, like a dev server stuck in shutdown.
 const STUBBORN_SERVER_MJS = `${SERVER_MJS}
 process.on("SIGTERM", () => {});
@@ -58,7 +64,7 @@ beforeAll(async () => {
   writeAdminConfig(dataDir, { appParentDirs: [parent] });
 
   daemonAppDir = makeAppDir(parent, "daemon-app", daemonAppManifest);
-  writeFileSync(join(daemonAppDir, "server.mjs"), SERVER_MJS);
+  writeFileSync(join(daemonAppDir, "server.mjs"), SLOW_TO_STOP_SERVER_MJS);
   makeAppDir(
     parent,
     "stubborn-app",
@@ -227,12 +233,12 @@ describe("start → status → stop lifecycle", () => {
     expect(((await res.json()) as { stopped: boolean }).stopped).toBe(true);
 
     expect(isAlive(-pid), "the process group").toBe(false);
-    // A dead process keeps its own pid until its parent, here the test's process, collects it.
-    await eventually(() => expect(isAlive(pid)).toBe(false));
     expect(await portIsFree(firstPort)).toBe(true);
     expect(existsSync(join(pidsDir, "daemon-app.pid"))).toBe(false);
     expect(existsSync(join(pidsDir, "daemon-app.meta.json"))).toBe(false);
     expect((await status("daemon-app")).running).toBe(false);
+    // A dead process keeps its own pid until its parent, here the test's process, collects it.
+    await eventually(() => expect(isAlive(pid)).toBe(false));
   });
 
   it("stop when nothing is running is 404", async () => {
@@ -269,9 +275,9 @@ describe("a daemon that ignores SIGTERM", () => {
 
     expect((await act({ action: "stop", id: "stubborn-app" })).status).toBe(200);
     expect(isAlive(-pid), "the process group").toBe(false);
-    await eventually(() => expect(isAlive(pid)).toBe(false));
     expect(await portIsFree(port)).toBe(true);
     expect((await status("stubborn-app")).running).toBe(false);
+    await eventually(() => expect(isAlive(pid)).toBe(false));
   }, 20_000);
 });
 
