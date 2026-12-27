@@ -948,6 +948,7 @@ Some apps keep data that all their users read and change together, and the insta
 @cloud
 Scenario: [APP-DATA-624] A member finds an entry that another member added when the page loads the list again
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "entries that all users of an app read and change together > show what another member added at the next load (APP-DATA-624)"
   # Note: An open page receives no notice of the change. The app decides when it loads the list, such as when its window gets the focus.
   Given the member and another member each have the todo list of one app open in their own browsers
   And the other member adds the todo "Buy stamps"
@@ -959,6 +960,8 @@ Scenario: [APP-DATA-624] A member finds an entry that another member added when 
 @cloud
 Scenario Outline: [APP-DATA-625] An app developer's app never finds personal rows among shared entries, or shared entries among personal rows
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "entries that all users of an app read and change together > never mix with personal rows, in either direction or through a join (APP-DATA-625)"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-shared-entries.test.ts › "the walls around the set > keeps apart one ID of two people and of the set, in one app"
   Given an app developer's app keeps personal rows in "drafts" and shared entries in "todos"
   And two members each hold drafts and added todos
   When the app, acting for the first member, <request>
@@ -977,6 +980,7 @@ Scenario Outline: [APP-DATA-625] An app developer's app never finds personal row
 @cloud
 Scenario: [APP-DATA-630] An app developer's app reads who added each shared entry and cannot set it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "a table with the rule "everyone" > names the signed-in person as the author, whatever the request says (APP-DATA-630)"
   # Note: The platform takes the person from the sign-in. An entry of a table with the rule "everyone" names its author too.
   Given an app developer's app acts for a member
   When the app adds a result whose "created_by" names another member
@@ -989,6 +993,7 @@ Scenario: [APP-DATA-630] An app developer's app reads who added each shared entr
 @cloud
 Scenario: [APP-DATA-633] An app developer's app shows the names of the people who use it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the people of an app > are those with a name who may use it, and the authors of its entries (APP-DATA-633)"
   # Note: The names are the ones that a cloud operator typed. The list of people leaves out a person without a name, and an answer about such a person's entry holds the id alone.
   Given an app developer's app keeps shared entries
   And three members with names may use the app, and a fourth member lost the app after adding a todo
@@ -1004,6 +1009,7 @@ Scenario: [APP-DATA-633] An app developer's app shows the names of the people wh
 @cloud
 Scenario Outline: [APP-DATA-626] A member cannot change or delete a result that another member added
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "a table with the rule "author" > refuses every change of another member, also with a changed page (APP-DATA-626)"
   # Note: The rule holds for every request, so a modified page meets the same refusal as the app's own buttons.
   Given another member added the result "42 points" to a table with the rule "author"
   When the member <attempt> through the app
@@ -1022,6 +1028,7 @@ Scenario Outline: [APP-DATA-626] A member cannot change or delete a result that 
 @cloud
 Scenario: [APP-DATA-627] A member changes, deletes and adds again a result of the member's own
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "a table with the rule "author" > lets the author change, delete and add again (APP-DATA-627)"
   Given the member added a result to a table with the rule "author"
   When the member changes the result, deletes it, and adds it again under the same id
   Then every user of the app sees the result as the member stored it last
@@ -1032,6 +1039,7 @@ Scenario: [APP-DATA-627] A member changes, deletes and adds again a result of th
 @cloud
 Scenario: [APP-DATA-628] A cloud operator who uses an app deletes another person's result and cannot change it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "a table with the rule "author" > lets an admin delete an entry and change none (APP-DATA-628)"
   Given a member added two results to a table with the rule "author"
   And a cloud operator is signed in to the same app
   When the cloud operator changes the first result and deletes the second one
@@ -1043,6 +1051,7 @@ Scenario: [APP-DATA-628] A cloud operator who uses an app deletes another person
 @cloud
 Scenario: [APP-DATA-629] A member changes and deletes todos that another member added
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "a table with the rule "everyone" > lets each member change and delete another one's entries (APP-DATA-629)"
   Given another member added two todos to a table with the rule "everyone"
   When the member renames the first todo and deletes the second one
   Then both members see the new name and no longer see the second todo
@@ -1055,6 +1064,9 @@ Scenario: [APP-DATA-629] A member changes and deletes todos that another member 
 @cloud
 Scenario Outline: [APP-DATA-631] An app developer's app keeps one correct outcome when two members act on one shared entry at the same moment
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-shared-entries.test.ts › "two changes at the same moment > keeps both changes of different fields"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-shared-entries.test.ts › "two changes at the same moment > answers a change that named the entry's time with stale"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-shared-entries.test.ts › "two changes at the same moment > never brings back an entry that somebody deleted in between"
   Given a todo that every user of the app may change
   When one member <first> while another member <second> at the same moment
   Then every user of the app sees <outcome>
@@ -1071,6 +1083,7 @@ Scenario Outline: [APP-DATA-631] An app developer's app keeps one correct outcom
 @cloud
 Scenario: [APP-DATA-632] An app developer's app keeps the first of two results that two members add under one id at the same moment
   # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-shared-entries.test.ts › "two changes at the same moment > gives an ID that two people add to the first one"
   Given a table with the rule "author" holds no result with the id "r1"
   When two members add a result with the id "r1" at the same moment
   Then one result stays, with the values and the id of one member

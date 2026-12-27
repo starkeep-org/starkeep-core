@@ -450,6 +450,8 @@ Scenario: [APP-LIFE-020] A local operator sees the dependency command a local in
 @cloud
 Scenario: [APP-LIFE-638] A cloud operator reads before a cloud install which data all users of an app keep together
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > names each table, who changes it, and who counts as a user (APP-LIFE-638)"
+  # Test: apps/admin-web/__tests__/consent-cli-parity.test.tsx › "the consent dialog and the terminal install say the same words > for app shared data"
   # Note: The terminal install prints the same lines.
   Given an app's manifest declares the shared tables "results" with the rule "author" and "todos" with the rule "everyone"
   When the cloud operator starts the app's cloud install
@@ -1714,6 +1716,8 @@ Scenario: [APP-LIFE-090] A cloud operator is asked for consent again on a redepl
 @cloud
 Scenario Outline: [APP-LIFE-640] A cloud operator cannot install an update that turns personal rows into shared entries, or back
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/cloud-app-tables.test.ts › "an install with tables that all users of the app keep together (STA-463) > refuses to turn a stored table from personal to shared, or back (APP-LIFE-640)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > never take over a personal table, whatever the versions in between declared (APP-LIFE-640)"
   # Note: The refusal also covers a table that a version in between no longer declared, and the kept data of an uninstalled app. The app developer gives the new table a new name.
   Given the cloud holds an app's table "notes" as <before>
   When the cloud operator installs a version that declares "notes" as <after>
@@ -1730,6 +1734,8 @@ Scenario Outline: [APP-LIFE-640] A cloud operator cannot install an update that 
 @cloud
 Scenario: [APP-LIFE-641] A cloud operator approves an update that changes a shared table's rule, and stored entries follow the new rule
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > asks again for another table or another rule, and not for another order (APP-LIFE-641)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "a table with the rule "author" > follows a changed rule, and keeps entries and authors (APP-LIFE-641)"
   Given two members added entries to an app's shared table with the rule "everyone"
   When the cloud operator installs a version that gives the table the rule "author"
   Then the consent shows the new rule and asks for approval
@@ -2279,6 +2285,7 @@ Scenario Outline: [APP-LIFE-311] A cloud operator who installs in the cloud an a
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for a public website, with the file grants marked approved, and deploys only after approval"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for a background job, with the file grants marked approved, and deploys only after approval"
   # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for an offline copy, with the file grants marked approved, and deploys only after approval"
+  # Test: apps/admin-web/__tests__/cloud-apps-section.test.tsx › "a locally approved app that asks for a cloud-only permission > opens the dialog for app shared data, with the file grants marked approved, and deploys only after approval"
   # Note: APP-LIFE-097 states the rule for an app that asks for nothing cloud-only. Consent lines for cloud compute and outside-client routes belong to STA-145.
   Given "dice" is installed on this computer, and its folder matches the approved manifest
   And "dice"'s manifest asks for <permission>
@@ -4067,6 +4074,7 @@ Scenario: [APP-LIFE-165] A member finds none of their old rows in a cloud app re
 @cloud
 Scenario: [APP-LIFE-642] A cloud operator uninstalls an app and gets its shared entries back, or deletes them after seeing their number
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > come back after an uninstall, and go after a count of their entries (APP-LIFE-642)"
   Given the users of an app added shared entries, and the cloud operator uninstalled the app and kept its data
   When the cloud operator installs the app again
   Then every user of the app finds the shared entries with their authors

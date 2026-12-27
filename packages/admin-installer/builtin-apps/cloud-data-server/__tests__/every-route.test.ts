@@ -1495,7 +1495,7 @@ describe("a route of an app, below the address of the set of all users", () => {
   } as const;
 
   it.each(ROUTES.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
-    "%s answers a user of the app by the closed list, and every other account its refusal (ACCESS-635, ACCESS-643)",
+    "%s answers a user of the app by the closed list, and every other account its refusal (ACCESS-634, ACCESS-636)",
     async (_name, r) => {
       for (const [i, path] of belowSet(r.subPath).entries()) {
         for (const who of ACCOUNT_NAMES) {
@@ -1525,25 +1525,25 @@ describe("a route of an app, below the address of the set of all users", () => {
     },
   );
 
-  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
-    "%s answers no other door there (ACCESS-634)",
-    async (_name, r) => {
+  it("answers no other door (ACCESS-635)", async () => {
+    for (const r of ROUTES) {
       for (const [name, door] of Object.entries(DOORS) as [DoorName, Door][]) {
         if (name === "the app's server") continue;
         for (const path of belowSet(r.subPath)) {
-          expect(door.reaches(r.method, path), `${name}: ${path}`).toBe(false);
+          const label = `${name}: ${r.method} ${path}`;
+          expect(door.reaches(r.method, path), label).toBe(false);
           actAs("member");
           const res = await door.send({
             method: r.method,
             subPath: ofPerson(path),
             body: bodyFor(r),
           });
-          expect([401, 403, 404], `${name}: ${path}: ${res.body}`).toContain(res.statusCode);
-          expect(db.calls(SET_READ), `${name}: ${path}`).toEqual([]);
+          expect([401, 403, 404], `${label}: ${res.body}`).toContain(res.statusCode);
+          expect(db.calls(SET_READ), label).toEqual([]);
         }
       }
-    },
-  );
+    }
+  });
 
   it("knows no other set, and takes no person's ID for one (ACCESS-634)", async () => {
     for (const set of ["set-somebody", "", "SET-EVERYONE", "{person}", "person-1"]) {

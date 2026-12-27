@@ -1,3 +1,5 @@
+import { validateManifest } from "@starkeep/admin-manifest";
+import { cloudAppTableName, sharedTableStoredAs } from "@starkeep/protocol-primitives";
 import { describe, expect, it } from "vitest";
 import {
   appTableObjectName,
@@ -119,6 +121,84 @@ describe("an install with tables that all users of the app keep together (STA-46
     );
     expect(appTablesRefusal(app([], ["n".repeat(40)]), state())).toBeNull();
     expect(appTablesRefusal(app([], ["n".repeat(41)]), state())).toContain("a name too long");
+  });
+});
+
+describe("the names of any two apps' tables", () => {
+  /** A repeatable row of numbers, so that a failure can run again. */
+  const numbers = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+  };
+  /** Pieces that bring the names of two tables as close together as they can come. */
+  const IDS = ["a", "b", "starkeep-set", "-", "--"];
+  const NAMES = ["a", "b", "b___starkeep_set_", "_starkeep_set_", "_", "__"];
+
+  it("never meet inside one app, and never pass the install when two apps share one (STA-463)", () => {
+    const next = numbers(463);
+    const word = (pieces: string[]) =>
+      Array.from(
+        { length: 1 + Math.floor(next() * 4) },
+        () => pieces[Math.floor(next() * pieces.length)],
+      ).join("");
+    const table = (name: string) => ({
+      name,
+      columns: [{ name: "id", type: "text", primaryKey: true, notNull: true }],
+    });
+    const randomApp = () => {
+      const [id, personal, shared] = [word(IDS), word(NAMES), word(NAMES)];
+      const { valid } = validateManifest({
+        id,
+        name: id,
+        version: "1.0.0",
+        tier: "official",
+        protocolMinVersion: "1.4.0",
+        targets: ["cloud"],
+        infraRequirements: {
+          appSpecificSyncable: { tables: [table(personal)] },
+          appSharedData: { tables: [{ ...table(shared), changeBy: "author" }] },
+        },
+      });
+      const tables = tablesOfApp({ tables: [{ name: personal }], files: true });
+      return valid ? { appId: id, personal: tables, shared: [shared] } : null;
+    };
+    const stored = (app: NonNullable<ReturnType<typeof randomApp>>) => [
+      ...app.personal,
+      ...app.shared.map(sharedTableStoredAs),
+    ];
+    type App = NonNullable<ReturnType<typeof randomApp>>;
+    const holders = new Map<string, App>();
+    const refusedTo = { personal: 0, shared: 0 };
+    let valid = 0;
+    for (let run = 0; run < 20_000; run += 1) {
+      const app = randomApp();
+      if (!app) continue;
+      valid += 1;
+      const names = stored(app).map((name) => cloudAppTableName(app.appId, name));
+      expect(new Set(names).size, JSON.stringify(app)).toBe(names.length);
+      const holder = names.map((name) => holders.get(name)).find((h) => h && h.appId !== app.appId);
+      for (const name of names) if (!holders.has(name)) holders.set(name, app);
+      if (!holder) continue;
+      const role = `sktest_app_${holder.appId.replaceAll("-", "_")}`;
+      const held = stored(holder).map((name) => cloudAppTableName(holder.appId, name));
+      const installed = state({
+        appIds: [holder.appId],
+        appTables: held.map((name) => ({ name, writers: [role] })),
+      });
+      const refusal = appTablesRefusal({ ...app, stackPrefix: "sktest" }, installed);
+      expect(refusal, JSON.stringify([holder, app])).toMatch(
+        /has the same name as another app's|a name too long/,
+      );
+      const isShared = held.some(
+        (name) => name.includes("___starkeep_set_") && names.includes(name),
+      );
+      refusedTo[isShared ? "shared" : "personal"] += 1;
+    }
+    expect(valid).toBeGreaterThan(500);
+    expect(refusedTo.personal).toBeGreaterThan(0);
+    expect(refusedTo.shared).toBeGreaterThan(0);
   });
 });
 
