@@ -19,9 +19,9 @@ export const NOT_AUTHOR = "not-author";
  * 500 entries at once, so without a limit one user of the app could store a few
  * large entries and make the list fail for all the others. One letter beyond
  * Latin-1 doubles the memory of its whole text, so 500 entries at the limit can
- * take 32 MB.
+ * take 16 MB.
  */
-export const SHARED_ENTRY_MAX_BYTES = 32 * 1024;
+export const SHARED_ENTRY_MAX_BYTES = 16 * 1024;
 
 /** The code of the 400 for a write that makes an entry larger than {@link SHARED_ENTRY_MAX_BYTES}. */
 export const ENTRY_TOO_LARGE = "entry-too-large";
