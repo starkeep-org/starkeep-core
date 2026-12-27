@@ -79,3 +79,20 @@ export async function loadSharedNamespace(
   if (tables.length === 0) return null;
   return { appId, tables, filesEnabled: false, tableNames: tables.map((t) => t.name) };
 }
+
+/**
+ * Whether the app's installed version declares files that all its users keep
+ * together. A version without them leaves the table of the files, so the table
+ * alone says nothing.
+ */
+export async function keepsSharedFiles(client: DatabaseClient, appId: string): Promise<boolean> {
+  const query = qb
+    .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
+    .select("shared_files_enabled")
+    .where("app_id", "=", appId)
+    .compile();
+  const { rows } = await withOccRetry("namespaces.sharedFiles", () =>
+    client.query(query.sql, [...query.parameters]),
+  );
+  return rows[0]?.["shared_files_enabled"] === true;
+}

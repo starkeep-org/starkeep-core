@@ -20,7 +20,12 @@ export type {
   DatabaseClient,
   DatabaseClientFactory,
 } from "./types.js";
-export { DsqlAppSyncableNamespaceStore, loadSharedNamespace } from "./app-syncable/namespace.js";
+export {
+  DsqlAppSyncableNamespaceStore,
+  keepsSharedFiles,
+  loadSharedNamespace,
+} from "./app-syncable/namespace.js";
+export { DsqlSharedFiles, type AnnouncedSharedFile } from "./app-syncable/shared-files.js";
 export { DsqlAppSyncableApplier } from "./app-syncable/apply.js";
 export {
   DsqlSharedEntryApplier,

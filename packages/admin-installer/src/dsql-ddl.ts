@@ -743,6 +743,9 @@ export async function runAppInstallDdl(
           .addColumn("created_at", "timestamptz", (col) => col.notNull())
           // Null until the app confirms the file, and again once it removes it.
           .addColumn("kept_at", "timestamptz")
+          // Set once the app removes the file. The row stays for a while, so a
+          // repeated removal succeeds, and bytes that arrive late go, too.
+          .addColumn("removed_at", "timestamptz")
           .addPrimaryKeyConstraint(primaryKeyName(SHARED_FILES_TABLE), [
             OWNER_COLUMN,
             "id",

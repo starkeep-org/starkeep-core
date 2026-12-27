@@ -19,6 +19,7 @@ import { registerBrowserKey } from "../src/browser-keys.js";
 import { handleJobRoute } from "../src/job-routes.js";
 import { loadAccessGrants } from "../src/access-enforcer.js";
 import { answerSetRequest, sharedEntries } from "../src/app-shared-data.js";
+import { answerFileRequest, sharedFileKey, type SharedFileBytes } from "../src/app-shared-files.js";
 import { answerLibraryViewRoute } from "../src/library-view-routes.js";
 import { storeMobileKey } from "../src/mobile-keys.js";
 import { issueTicket } from "../src/push-ticket.js";
@@ -97,6 +98,9 @@ function _throughASet(
   grants: Parameters<typeof loadAccessGrants>,
   entries: Parameters<typeof sharedEntries>,
   request: Parameters<typeof answerSetRequest>,
+  view: ViewScope,
+  file: Parameters<typeof answerFileRequest>,
+  bytes: SharedFileBytes,
 ): void {
   // @ts-expect-error Jobs run for one person.
   void handleJobRoute(job[0], set, job[2]);
@@ -116,7 +120,7 @@ function _throughASet(
   void signDelegationToken(token[0], set, token[2]);
   // @ts-expect-error A set reaches no common data, so it has no rights to it.
   void loadAccessGrants(grants[0], set);
-  // @ts-expect-error A set reaches no file.
+  // @ts-expect-error A set reaches no file through the routes of files.
   const files: BrokerSubject = { ...subject, reaches: set.reaches };
   void files;
   // @ts-expect-error A person's own scope opens no shared entry.
@@ -125,6 +129,16 @@ function _throughASet(
   void sharedEntries(either, entries[1], entries[2], entries[3]);
   // @ts-expect-error The addresses of a set take the scope of a set.
   void answerSetRequest(own, request[1], request[2]);
+  // @ts-expect-error A person's own scope opens no shared file.
+  void answerFileRequest(own, file[1], file[2], file[3]);
+  // @ts-expect-error A view opens no shared file.
+  void answerFileRequest(view, file[1], file[2], file[3]);
+  // @ts-expect-error A person's own scope names no shared file.
+  sharedFileKey(own, "a");
+  // @ts-expect-error A view names no shared file.
+  sharedFileKey(view, "a");
+  // @ts-expect-error A key that no function checked reaches no bytes.
+  void bytes.delete("apps/planner/set-everyone/syncable/a");
   // @ts-expect-error Nobody turns a set into the own library.
   const mine: OwnScope = set;
   void mine;

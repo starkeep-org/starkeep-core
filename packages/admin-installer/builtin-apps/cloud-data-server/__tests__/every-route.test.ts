@@ -27,7 +27,7 @@ import {
   SSMClient,
 } from "@aws-sdk/client-ssm";
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
-import { S3Client } from "@aws-sdk/client-s3";
+import { HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { signRequest } from "@starkeep/app-client";
 import { sharedTableInfo } from "@starkeep/common-data-api";
 import * as protocol from "@starkeep/protocol-primitives";
@@ -322,6 +322,17 @@ function actAs(name: AccountName): void {
     .on(/from \(select 1\) as "one" left join "app_data"\."planner___starkeep_set_tasks"/, [ENTRY])
     .on(/^(update|insert into) "app_data"\."planner___starkeep_set_tasks"/, [{ written: 1 }])
     .on(/"app_data"\."planner___starkeep_(set_tasks|node_watermarks)"/, []);
+  // One file of the set, whose bytes have arrived.
+  db.on(/^select "shared_files_enabled" from/, [{ shared_files_enabled: true }])
+    .on(/^select coalesce\(sum/, [{ bytes: "7" }])
+    .on(/^select "id" from "app_data"\."planner___starkeep_shared_files"/, [])
+    .on(/^(select|insert into|update) .*"app_data"\."planner___starkeep_shared_files"/, [
+      { id: FILE_ID, mime_type: "image/png", size_bytes: "7", content_hash: FILE_HASH },
+    ]);
+  s3Mock.on(HeadObjectCommand).resolves({
+    ContentLength: 7,
+    ChecksumSHA256: Buffer.from(FILE_HASH, "hex").toString("base64"),
+  });
   mod.__setDatabaseClientFactoryForTests(db);
 }
 
@@ -417,6 +428,8 @@ interface Request {
   method: string;
   subPath: string;
   body: string | undefined;
+  /** Whether the app's own server code marks the request. */
+  appServer?: boolean;
 }
 
 interface Door {
@@ -431,8 +444,9 @@ interface Door {
   send(request: Request): ReturnType<typeof send>;
 }
 
-const appHeaders = ({ method, subPath, body }: Request) =>
+const appHeaders = ({ method, subPath, body, appServer = false }: Request) =>
   signRequest({
+    appServer,
     appId: APP,
     hmacSecret: `${APP}-secret`,
     method,
@@ -692,7 +706,7 @@ interface Route {
    * What the same request answers below the address of the set of all users of
    * the app (STA-463), or at its own address when that one is of the set.
    */
-  throughSet: "sets" | "rows" | "people" | "not found";
+  throughSet: "sets" | "rows" | "people" | "files" | "not found";
   body?: unknown;
   /** The conditions of `handleEvent` that the route meets, as the source writes them. */
   conditions: readonly string[];
@@ -733,6 +747,10 @@ const APP_DATA = `subPath.startsWith("/app-data/")`;
 /** The addresses of the entries that all users of the app keep together (STA-463). */
 const SETS = "/app-data/sets";
 const SET_TASKS = `${SETS}/set-everyone/db/tasks`;
+/** The files that they keep together, and one that the person started to upload. */
+const SET_FILES = `${SETS}/set-everyone/files`;
+const FILE_ID = "5b7a4d1e-0000-4000-8000-000000000001";
+const FILE_HASH = "ab".repeat(32);
 
 /** Every file route, for one key. */
 const fileRoutes = (asks: Asks, key: string): Route[] => [
@@ -1130,6 +1148,25 @@ const ROUTES: readonly Route[] = [
     platform: { "the app's server": 200 },
     body: { where: { id: "1" } },
   }),
+  // The app's server gets an answer with the mark alone, as the pass below the set sends it.
+  ...(
+    [
+      ["POST", "", { mimeType: "image/png", sizeBytes: 7, contentHash: FILE_HASH }],
+      ["POST", `/${FILE_ID}/keep`],
+      ["POST", "/links", { files: [{ id: FILE_ID, name: "sketch.png" }] }],
+      ["DELETE", `/${FILE_ID}`],
+    ] as const
+  ).map(([method, path, body]) =>
+    route(
+      method,
+      `${SET_FILES}${path}`,
+      "app",
+      "not found",
+      "files",
+      "answerSetRequest({ subPath })",
+      { platform: { "the app's server": 403 }, body },
+    ),
+  ),
   route("GET", "/app-data/files", "app", "not found", "not found", is("/app-data/files")),
   route(
     "POST",
@@ -1465,16 +1502,24 @@ const belowSet = (subPath: string) =>
       );
 /** What a set must never touch: common data, and every table of the app but the shared one. */
 const BEYOND_THE_SET =
-  /"common_data"|"public_sharing"|"access_grants"|"planner__(?!_starkeep_(set_|node_watermarks))/;
-const SET_READ = /"shared_tables_json"/;
+  /"common_data"|"public_sharing"|"access_grants"|"planner__(?!_starkeep_(set_|shared_files|node_watermarks))/;
+const SET_READ = /"shared_tables_json"|"shared_files_enabled"/;
+const OUR_FILES = "apps/planner/set-everyone/syncable/";
 
-/** Nothing of a person or of common data was touched, and no session could open a file. */
-function expectOnlyTheSet(label: string): void {
+/**
+ * Nothing of a person or of common data was touched. No session could open a
+ * file, or, for a request about the set's files, any file but these.
+ */
+function expectOnlyTheSet(label: string, files = false): void {
   expect(
     db.log.filter((q) => BEYOND_THE_SET.test(q.text)),
     label,
   ).toEqual([]);
-  expect(s3Mock.calls(), label).toHaveLength(0);
+  const keys = s3Mock.calls().map(({ args }) => (args[0].input as { Key?: string }).Key ?? "");
+  expect(
+    keys.filter((key) => !files || !key.startsWith(OUR_FILES)),
+    label,
+  ).toEqual([]);
   expect(parametersOfPerson(), label).toEqual([]);
   for (const { args } of stsMock.commandCalls(AssumeRoleCommand)) {
     const { Tags, Policy } = args[0].input;
@@ -1483,8 +1528,14 @@ function expectOnlyTheSet(label: string): void {
       Tags.map((tag) => tag.Value),
       label,
     ).toEqual(["set-everyone"]);
-    expect(Policy, label).toContain("dsql:DbConnect");
-    expect(Policy, label).not.toContain("s3:");
+    const { Statement } = JSON.parse(Policy!) as { Statement: { Resource: string }[] };
+    const resources = Statement.map((s) => s.Resource);
+    if (files && Policy!.includes("s3:")) {
+      expect(resources, label).toEqual([`arn:aws:s3:::fake-bucket/${OUR_FILES}*`]);
+    } else {
+      expect(Policy, label).toContain("dsql:DbConnect");
+      expect(Policy, label).not.toContain("s3:");
+    }
   }
 }
 
@@ -1505,6 +1556,7 @@ describe("a route of an app, below the address of the set of all users", () => {
             method: r.method,
             subPath: ofPerson(path),
             body: bodyFor(r),
+            appServer: true,
           });
           if (account.app) {
             expect(res.statusCode, label).toBe(account.app.status);
@@ -1514,18 +1566,42 @@ describe("a route of an app, below the address of the set of all users", () => {
           const answers = i === 0 && r.throughSet !== "not found";
           expect(res.statusCode, `${label}: ${res.body}`).toBe(answers ? 200 : 404);
           expect(db.calls(SET_READ).length, label).toBe(answers ? 1 : 0);
-          if (answers && r.throughSet !== "rows") {
-            expect(JSON.parse(res.body), label).toEqual(
-              ANSWERS[r.throughSet as keyof typeof ANSWERS],
-            );
+          if (answers && (r.throughSet === "sets" || r.throughSet === "people")) {
+            expect(JSON.parse(res.body), label).toEqual(ANSWERS[r.throughSet]);
           }
-          expectOnlyTheSet(label);
+          const links = [...res.body.matchAll(/https:\/\/[^/"]+\/([^?"]+)\?/g)].map(
+            ([, key]) => key!,
+          );
+          expect(
+            links.filter((key) => !key.startsWith(OUR_FILES)),
+            label,
+          ).toEqual([]);
+          if (/\/files(\/links)?$/.test(r.subPath) && r.throughSet === "files") {
+            expect(links, label).toHaveLength(1);
+          }
+          expectOnlyTheSet(label, r.throughSet === "files");
         }
       }
     },
   );
 
-  it("answers no other door (ACCESS-635)", async () => {
+  // The pass above shows that the same requests succeed with the mark.
+  it("opens no shared file without the mark of the app's server (APP-DATA-765)", async () => {
+    const files = ROUTES.filter((r) => r.throughSet === "files");
+    expect(files).toHaveLength(4);
+    for (const r of files) {
+      actAs("member");
+      const { method, subPath } = r;
+      const res = await DOORS["the app's server"].send({ method, subPath, body: bodyFor(r) });
+      expect(res.statusCode, subPath).toBe(403);
+      expect(JSON.parse(res.body), subPath).toMatchObject({ code: "app-server-only" });
+      expect(db.calls(/_starkeep_shared_files"/), subPath).toEqual([]);
+      expect(s3Mock.calls(), subPath).toHaveLength(0);
+      expectOnlyTheSet(subPath);
+    }
+  });
+
+  it("answers no other door, also with the mark (ACCESS-635, ACCESS-777)", async () => {
     for (const r of ROUTES) {
       for (const [name, door] of Object.entries(DOORS) as [DoorName, Door][]) {
         if (name === "the app's server") continue;
@@ -1537,6 +1613,7 @@ describe("a route of an app, below the address of the set of all users", () => {
             method: r.method,
             subPath: ofPerson(path),
             body: bodyFor(r),
+            appServer: true,
           });
           expect([401, 403, 404], `${label}: ${res.body}`).toContain(res.statusCode);
           expect(db.calls(SET_READ), label).toEqual([]);
@@ -1547,13 +1624,19 @@ describe("a route of an app, below the address of the set of all users", () => {
 
   it("knows no other set, and takes no person's ID for one (ACCESS-634)", async () => {
     for (const set of ["set-somebody", "", "SET-EVERYONE", "{person}", "person-1"]) {
-      for (const rest of ["db/tasks", "people"]) {
+      for (const [method, rest] of [
+        ["GET", "db/tasks"],
+        ["GET", "people"],
+        ["POST", "files/links"],
+        ["DELETE", `files/${FILE_ID}`],
+      ] as const) {
         actAs("member");
         const subPath = ofPerson(`${SETS}/${set}/${rest}`);
         const res = await DOORS["the app's server"].send({
-          method: "GET",
+          method,
           subPath,
           body: undefined,
+          appServer: true,
         });
         expect(res.statusCode, subPath).toBe(404);
         expectNothingReached(subPath, []);
