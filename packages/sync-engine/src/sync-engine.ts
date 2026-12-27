@@ -475,7 +475,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    */
   async function hasOutboundBacklog(up?: Watermarks): Promise<OutboundBacklog> {
     const peerWatermarks =
-      up ?? applyRepairFloors(await loadPeerWatermarks(), await loadRepairFloors());
+      up ?? lowerToFloors(await loadPeerWatermarks(), await loadRepairFloors());
     // `readable` exists because the two callers want opposite things from a
     // stream that would not read. `sync()` only needs to know whether to spend a
     // pull-first round, and guessing "no backlog" there costs nothing — the
@@ -913,7 +913,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /** The position of each author on the way up and down, repairs included. */
   async function positions(): Promise<{ up: Watermarks; down: Watermarks }> {
     return {
-      up: applyRepairFloors(
+      up: lowerToFloors(
         mergeWatermarks(await loadPeerWatermarks(), takenByPeer),
         await loadRepairFloors(),
       ),
@@ -1061,7 +1061,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // return the rows that it took, so this node's own position says so as well,
     // also after the peer lost its newest row.
     const lastTaken = mergeWatermarks(priorPeerWatermarks, ownWatermarks);
-    const peerWatermarks = applyRepairFloors(priorPeerWatermarks, repairs);
+    const peerWatermarks = lowerToFloors(priorPeerWatermarks, repairs);
 
     // ---------------------------------------------------------------------
     // Outbound: gather SR records and AR/AW rows the peer hasn't seen, then
@@ -2830,7 +2830,7 @@ async function transferOutcomeSafe(
 }
 
 /**
- * This node's own positions, or a bytes watermark, lowered to each author's
+ * The positions of either side, for rows or for files, lowered to each author's
  * repair floor, where they are higher.
  *
  * Unlike `applyRepairFloors`, an author with no entry stays without one: no
