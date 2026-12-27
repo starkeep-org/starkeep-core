@@ -474,12 +474,15 @@ Residual risks:
 
 An app with `files: "everyone"` under `infraRequirements.appSharedData` keeps files that every user of the app reaches through the app's own server (STA-463). The admin approves the files at the cloud install, and an update that adds them asks again. The code is `app-shared-files.ts` in `cloud-data-server/src/` and `app-syncable/shared-files.ts` in `storage-aurora-dsql/src/`.
 
-**Every request about shared files signs, reads and deletes only keys of the form `apps/<the calling app>/set-everyone/syncable/<UUID>`, and no other request does so with such a key.** Six walls hold this rule, and each one holds without the others:
+**Every request about shared files signs, reads and deletes only keys of the form `apps/<the calling app>/set-everyone/syncable/<UUID>`, and no other request does so with such a key.** Four walls hold this rule, and each one holds without the others:
 
 - **One function makes the key.** `sharedFileKey` takes the scope of the set and an ID in the form of a UUID. The storage functions of `app-shared-files.ts` take no other text as a key, which the compiler checks.
 - **The scope decides the library.** Only the decision in `request-scope.ts` makes the scope of a set, and no function about personal files takes such a scope. The routes of files below `/files` and `/app-data/files` build or compare each key with the ID of the person.
 - **The AWS session.** The requests use a session of their own, with the tag `set-everyone` and a policy that names `apps/<appId>/set-everyone/syncable/*` alone. The session opens no database. The session of the shared entries reaches no file.
 - **The table.** `<appId>___starkeep_shared_files` holds one row for each file, and a request finds a file through its row alone. No manifest can declare a table with this name, and no address for entries reads it.
+
+Two more walls keep a member from a file that the app would refuse:
+
 - **The mark of the app's server.** The app client signs these requests with the word `app-server:` before the app's ID. The data proxy, which passes on what a page asks for, never does so in any version, so a page gets a 403. Without the mark, a page could open a file that the app would refuse.
 - **The uploader confirms.** A file opens only after the app confirmed it for the person who started the upload. Each link shows the ID of its file, so a member may know the ID of a file that the app no longer shows to the member. This wall keeps the member from attaching the file to an own entry.
 
@@ -503,7 +506,7 @@ Residual risks:
 - **A mistake in the app's server shows a private file.** Starkeep cannot notice such a mistake.
 - **A page that names a link in a `<script>` tag runs the file.** A link of S3 cannot carry `X-Content-Type-Options`, so the author guide forbids the tag.
 - **Another app's script on the shared address acts as the signed-in person** (T13 in `SECURITY.md`). An own address closes this.
-- **A member who uploads and removes files again and again fills the bucket with earlier versions**, past the limit of 1 GB.
+- **A member who uploads and removes files again and again fills the bucket with earlier versions**, past the limit of 1 GB. The upload link of a removed file also still stores the same bytes until the link ends. These bytes count toward no limit, and a cleanup takes them two hours after the removal.
 
 ### An outside client's delegation
 
