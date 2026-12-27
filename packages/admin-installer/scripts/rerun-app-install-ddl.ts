@@ -146,6 +146,7 @@ async function main(): Promise<void> {
       ir.labelKeys,
       ir.publicSharing,
       ir.appSharedData?.tables,
+      ir.appSharedData?.files === "everyone",
     );
     console.log("install DDL complete.");
   } finally {

@@ -52,7 +52,11 @@ import {
   CLOUD_TABLES,
   COMMON_DATA_SCHEMA,
 } from "@starkeep/protocol-primitives";
-import { BYTE_COVERAGE_TABLE, NODE_WATERMARKS_TABLE } from "@starkeep/common-data-api";
+import {
+  BYTE_COVERAGE_TABLE,
+  NODE_WATERMARKS_TABLE,
+  SHARED_FILES_TABLE,
+} from "@starkeep/common-data-api";
 import { OWNER_COLUMN } from "./owner-scope.js";
 import { ownerScopedCompiler, type PostgresCompiler } from "./query-builder.js";
 import type { DatabaseClient } from "./types.js";
@@ -249,8 +253,10 @@ const NAMES_WATERMARKS = new RegExp(
   `"?${COMMON_DATA_SCHEMA}"?\\."?node_watermarks_(?:records|labels)"?|"?${APP_DATA_SCHEMA}"?\\."?[A-Za-z0-9_]+__${NODE_WATERMARKS_TABLE}"?`,
 );
 
-/** How the names of the app tables end that are a node's own bookkeeping and never sync. */
-const UNSYNCED_APP_TABLES = [BYTE_COVERAGE_TABLE, NODE_WATERMARKS_TABLE].map((t) => `__${t}`);
+/** How the names of the app tables end that the platform keeps for itself and that never sync. */
+const UNSYNCED_APP_TABLES = [BYTE_COVERAGE_TABLE, NODE_WATERMARKS_TABLE, SHARED_FILES_TABLE].map(
+  (t) => `__${t}`,
+);
 
 /**
  * `schema.table`, when writes to it must raise entries: records, labels, and

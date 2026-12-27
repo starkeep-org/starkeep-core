@@ -32,6 +32,13 @@ describe("an install that the cloud database cannot hold (R54)", () => {
     expect(refusal(["a"], { tableCount: 1003 })).toContain("has room for 0 more tables,");
   });
 
+  it("counts the table for the files that all users keep together (STA-463)", () => {
+    const tables = tablesOfApp({ tables: [], files: false }, true);
+    expect(tables).toHaveLength(3);
+    expect(refusal(tables, { tableCount: 998 })).toContain("planner needs 3.");
+    expect(refusal(tables, { tableCount: 997 })).toBeNull();
+  });
+
   it("counts only the tables that the cloud lacks, so an app updates on a full cloud", () => {
     const own = (name: string) => ({ name: `planner__${name}`, writers: ["sktest_app_planner"] });
     const over = { tableCount: 999, appTables: many(9).map(own), appIds: ["planner"] };

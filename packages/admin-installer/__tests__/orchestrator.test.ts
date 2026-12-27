@@ -456,7 +456,7 @@ describe("install", () => {
       ...photosManifest,
       infraRequirements: {
         ...photosManifest.infraRequirements,
-        appSharedData: { tables: [results], files: false },
+        appSharedData: { tables: [results], files: "everyone" },
       },
     };
     const install = () =>
@@ -478,7 +478,7 @@ describe("install", () => {
       upgrades: ["0006_field_hlcs", "0009_account_names", "0010_app_shared_data"],
     });
     await install();
-    expect(vi.mocked(runAppInstallDdl).mock.calls.at(-1)?.at(-1)).toEqual([results]);
+    expect(vi.mocked(runAppInstallDdl).mock.calls.at(-1)?.slice(-2)).toEqual([[results], true]);
   });
 
   it("drives every step pending→done in order and returns the role + receipt", async () => {
@@ -1873,6 +1873,7 @@ describe("an app that ships a mobile build", () => {
       mobileManifest.infraRequirements.labelKeys,
       mobileManifest.infraRequirements.publicSharing,
       undefined,
+      false,
     );
     expect(createAppExecRole).not.toHaveBeenCalled();
     expect(installComputeStack).not.toHaveBeenCalled();

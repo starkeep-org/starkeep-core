@@ -87,8 +87,20 @@ const install = (
   tables = [table("notes")],
   files = true,
   shared: AppSharedTable[] = [],
+  sharedFiles = false,
 ) =>
-  runAppInstallDdl(opts, appId, [], appId === "starkeep-drive", tables, files, [], false, shared);
+  runAppInstallDdl(
+    opts,
+    appId,
+    [],
+    appId === "starkeep-drive",
+    tables,
+    files,
+    [],
+    false,
+    shared,
+    sharedFiles,
+  );
 const uninstall = (appId: string) => runAppUninstallDdl(opts, appId, appId, [], false);
 const insert = (name: string, id = "1") =>
   state.pg.query(
@@ -442,6 +454,63 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
     await install("planner", [], false);
     await uninstall("planner");
     expect(await countRetainedAppDataDsql(opts, "planner")).toMatchObject({ files: null });
+  });
+
+  describe("with files", () => {
+    const FILES = "app_data.league___starkeep_shared_files";
+    const withFiles = (sharedFiles = true) =>
+      install("league", [], false, [shared("todos", "everyone")], sharedFiles);
+    const addFile = (id: string, kept: boolean) =>
+      as("league", () =>
+        state.pg.query(
+          `INSERT INTO ${FILES} (user_id, id, mime_type, size_bytes, content_hash, created_by, created_at, kept_at)
+           VALUES ('set-everyone', $1, 'image/png', 7, 'h', 'anna', now(), ${kept ? "now()" : "NULL"})`,
+          [id],
+        ),
+      );
+    const files = async () => (await state.pg.query(`SELECT * FROM ${FILES} ORDER BY id`)).rows;
+    const flag = async (from = "app_syncable_namespaces") =>
+      (
+        await state.pg.query<{ f: boolean | null }>(
+          `SELECT shared_files_enabled AS f FROM platform.${from} WHERE app_id = 'league'`,
+        )
+      ).rows[0]?.f;
+
+    it("gain a table that the app's role alone reaches, and that no list of tables names", async () => {
+      await withFiles();
+      expect(await flag()).toBe(true);
+      expect(await registered()).toEqual({ personal: [], shared: ["todos by everyone"] });
+      await addFile("1", true);
+      expect(await files()).toHaveLength(1);
+      await install("planner");
+      await expect(as("planner", files)).rejects.toThrow("permission denied");
+      expect(await tables()).not.toContain("planner___starkeep_shared_files");
+    });
+
+    it("stay out of reach without the entry, and come back with it (APP-LIFE-784)", async () => {
+      await withFiles();
+      await addFile("1", true);
+      const before = await files();
+      await withFiles(false);
+      expect(await flag()).toBe(false);
+      expect(await files()).toEqual(before);
+      await withFiles();
+      expect(await flag()).toBe(true);
+      expect(await files()).toEqual(before);
+    });
+
+    it("come back after an uninstall, and go with the app's data (APP-LIFE-783)", async () => {
+      await withFiles();
+      await addFile("1", true);
+      const before = await files();
+      await uninstall("league");
+      expect(await flag("retained_app_data")).toBe(true);
+      await withFiles();
+      expect(await files()).toEqual(before);
+      await uninstall("league");
+      await runAppDataDeleteDdl(opts, "league");
+      expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
+    });
   });
 
   it("never take over a personal table, whatever the versions in between declared (APP-LIFE-640)", async () => {
