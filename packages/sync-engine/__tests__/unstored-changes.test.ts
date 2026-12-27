@@ -385,6 +385,26 @@ describe("the changes that this node could not store", () => {
     expect(engine.unstoredChanges()).toEqual([]);
   });
 
+  it("forgets a lost change that a newer version replaced after its repair ended", async () => {
+    const w = await world("app");
+    const { engine, sync, syncs } = device(w);
+    for (const id of ["a", "b", "c"]) await row(w.cloud, "test_rows", id);
+    await sync();
+    w.local.appRows.delete(`${APP_ID}::test_rows::b`);
+    let refuses = true;
+    refuseRows(w.local, (id) => refuses && id === "b");
+    await engine.checkNow();
+    await syncs(3);
+    expect(engine.unstoredChanges()).toHaveLength(1);
+
+    // No sync asks for the old version any more, so only the check can tell.
+    refuses = false;
+    await row(w.cloud, "test_rows", "b", "tablet");
+    await sync();
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 0 });
+    expect(engine.unstoredChanges()).toEqual([]);
+  });
+
   it("names the file of an app by its name", async () => {
     const w = await world("app");
     const { engine, syncs } = device(w);
