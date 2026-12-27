@@ -1,9 +1,8 @@
 /**
  * The account actions around each account's apps (STA-351) and the name of its
- * person (STA-463): what the list
- * shows, what a creation with a list does and refuses, and that a cloud
- * database that fails or never answers breaks no action that needs Cognito
- * alone.
+ * person (STA-463): what the list shows, what a creation with a list does and
+ * refuses, and that a cloud database that fails or never answers breaks no
+ * action that needs Cognito alone.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {

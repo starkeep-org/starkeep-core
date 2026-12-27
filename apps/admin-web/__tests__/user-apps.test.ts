@@ -1,7 +1,8 @@
 /**
  * /api/users — which cloud apps each account may use (STA-351), and the name
- * of its person (STA-463). The cloud's database is a stand-in here; `packages/operator/__tests__/integration/`
- * covers the reads and the save on a real one.
+ * of its person (STA-463). The cloud's database is a stand-in here;
+ * `packages/operator/__tests__/integration/` covers the reads and the saves on
+ * a real one.
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
