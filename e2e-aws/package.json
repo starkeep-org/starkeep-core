@@ -13,6 +13,7 @@
     "release-1-stack": "tsx src/release-1-stack.ts",
     "library-view-proof": "tsx src/library-view-proof/run.ts",
     "library-view-steps": "tsx src/library-view-steps.ts",
+    "shared-data-steps": "tsx src/shared-data-steps.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/"
   },

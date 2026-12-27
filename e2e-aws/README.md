@@ -133,6 +133,23 @@ test admin's sign-in. The test admin can use apps. The command creates no user,
 opens no browser, holds the run lock only while it works, and never tears down.
 Without `STARKEEP_AWS_TESTS=1` it makes no AWS call and exits 1.
 
+## The entries that all users of an app keep together (`src/shared-data-steps.ts`)
+
+Two members change shared entries of League at the same moment, against the real
+database. No local test has the refusal that Aurora DSQL gives at `COMMIT`. The
+steps need a test cloud with League:
+
+```bash
+export STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=<prefix>
+pnpm --filter @starkeep/league-app bundle
+pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir <core>/test-apps/league
+pnpm --filter @starkeep/e2e-aws shared-data-steps
+```
+
+The steps create the accounts Sam and Kim on the first run and keep them. Their
+passwords are in `shared-data-accounts.json` in the run state of the prefix, for
+a try by hand. The steps delete the entries that they add.
+
 ## What it does (ordered steps)
 
 1. Create-if-missing the bootstrap CloudFormation stack; read its outputs. Then

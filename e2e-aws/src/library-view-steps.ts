@@ -76,7 +76,7 @@ const VIEWS = "/api/library-views";
 const ENDS_WITHIN_MS = 130_000;
 
 type Person = "owner" | "viewer" | "stranger";
-interface Account {
+export interface Account {
   readonly email: string;
   readonly password: string;
 }
@@ -107,7 +107,7 @@ const cognitoOf = (config: TestStackConfig) =>
   new CognitoIdentityProviderClient({ region: regionFromUserPoolId(config.userPoolId) });
 
 /** A member with a library, whose password works at once. */
-async function addAccount(
+export async function addAccount(
   config: TestStackConfig,
   email: string,
 ): Promise<Account & { readonly sub: string }> {
@@ -190,7 +190,7 @@ interface Answer {
 }
 
 /** One person's signed-in page, as requests with its session cookie. */
-class Session {
+export class Session {
   constructor(
     private readonly origin: string,
     private readonly cookie: string,
@@ -683,7 +683,10 @@ async function steps(
   });
 }
 
-async function main(): Promise<void> {
+/** Run `work` on the disposable test cloud of the prefix, and let no other run in meanwhile. */
+export async function onTestCloud(
+  work: (paths: RunPaths, config: TestStackConfig, admin: AdminSession) => Promise<void>,
+): Promise<void> {
   if (!AWS_TESTS_ENABLED) throw new Error("Set STARKEEP_AWS_TESTS=1 to run against AWS.");
   refuseUnlessDisposable(STACK_PREFIX);
   const paths = runPaths(STACK_PREFIX);
@@ -696,12 +699,17 @@ async function main(): Promise<void> {
     const reason = whyNotDisposable(STACK_PREFIX, liveDeployments(), database);
     if (reason) throw new Error(refusalMessage(reason));
     const { session } = await signInTestAdmin(paths, config);
-    await steps(paths, config, await accountsOf(paths, config), session);
-    console.log(`The accounts for a try by hand are in ${accountsPath(paths)}`);
+    await work(paths, config, session);
   } finally {
     releaseRunLock(paths);
   }
 }
+
+const main = () =>
+  onTestCloud(async (paths, config, admin) => {
+    await steps(paths, config, await accountsOf(paths, config), admin);
+    console.log(`The accounts for a try by hand are in ${accountsPath(paths)}`);
+  });
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((err: unknown) => {
