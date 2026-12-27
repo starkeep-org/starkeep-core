@@ -3,19 +3,26 @@
  * routes that pass the page's requests on to `@starkeep/app-client`.
  *
  * The server checks nothing about who may change an entry, because Starkeep
- * does.
+ * does. A todo can name one file. Starkeep leaves the access to files to the app,
+ * and League lets every member open, attach and remove each one.
  */
 import { Hono } from "hono";
 import {
   addSharedEntry,
   changeSharedEntry,
   deleteSharedEntry,
+  keepSharedFile,
   listPeople,
   listSharedEntries,
+  removeSharedFile,
+  sharedFileLinks,
+  startSharedFile,
+  type NewSharedFile,
   type SharedDataCaller,
   type SharedDataResult,
   type SharedEntry,
   type SharedEntryQuery,
+  type SharedFileResult,
 } from "@starkeep/app-client";
 import { createSessionRoutes, createSignInPage } from "@starkeep/app-client/auth";
 import { appBasePath, honoOriginGate } from "@starkeep/app-client/hono";
@@ -56,7 +63,7 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
   /** Runs a route for the signed-in person and answers its result as JSON. */
   async function answer(
     req: Request,
-    run: (person: SignedIn) => Promise<SharedDataResult<unknown>>,
+    run: (person: SignedIn) => Promise<SharedDataResult<unknown> | SharedFileResult<unknown>>,
   ): Promise<Response> {
     const person = await signedIn(req);
     if (!person) return Response.json({ error: "Not signed in" }, { status: 401 });
@@ -76,7 +83,12 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
       if (!todos.ok) return todos;
       const authors = [...results.value, ...todos.value].map((entry) => entry.created_by);
       const names = await namesOf(authors, caller);
-      return { ok: true, value: { me: id, results: results.value, todos: todos.value, ...names } };
+      // The IDs come from the stored entries and never from the page.
+      const files = todos.value.flatMap((todo) => fileOf(todo) ?? []);
+      const links = await sharedFileLinks(APP_ID, files, caller);
+      if (!links.ok) return links;
+      const value = { me: id, results: results.value, todos: todos.value, links: links.value };
+      return { ok: true, value: { ...value, ...names } };
     }),
   );
 
@@ -100,9 +112,43 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
     }),
   );
 
+  app.post("/api/files", (c) =>
+    answer(c.req.raw, async ({ caller }) =>
+      startSharedFile(APP_ID, (await sent(c.req.raw)) as unknown as NewSharedFile, caller),
+    ),
+  );
+  // Confirm the file and then name it in the todo, so no todo names a missing file.
+  app.put("/api/todos/:id/file", (c) =>
+    answer(c.req.raw, async ({ caller }) => {
+      const { fileId, name } = await sent(c.req.raw);
+      const kept = await keepSharedFile(APP_ID, String(fileId), caller);
+      if (!kept.ok) return kept;
+      const file = { file_id: kept.value.id, file_name: String(name) };
+      return changeSharedEntry(APP_ID, "todos", { id: c.req.param("id") }, file, caller);
+    }),
+  );
+  app.delete("/api/todos/:id/file", (c) =>
+    answer(c.req.raw, async ({ caller }) => {
+      const id = c.req.param("id");
+      const listed = await listSharedEntries(APP_ID, "todos", caller, { where: { id } });
+      if (!listed.ok) return listed;
+      const file = listed.value.entries.map(fileOf)[0];
+      if (!file) return { ok: true, value: null };
+      const none = { file_id: null, file_name: null };
+      const changed = await changeSharedEntry(APP_ID, "todos", { id }, none, caller);
+      return changed.ok ? removeSharedFile(APP_ID, file.id, caller) : changed;
+    }),
+  );
+
   app.get("/", () => page(appBasePath()));
   app.notFound((c) => c.json({ error: `League has no route for ${c.req.path}` }, 404));
   return app;
+}
+
+/** The file that a todo names. */
+function fileOf(todo: SharedEntry): { id: string; name: string } | undefined {
+  const { file_id: id, file_name: name } = todo;
+  return typeof id === "string" ? { id, name: String(name ?? "file") } : undefined;
 }
 
 async function sent(req: Request): Promise<Record<string, unknown>> {

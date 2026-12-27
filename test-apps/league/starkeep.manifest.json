@@ -2,9 +2,9 @@
   "id": "league",
   "name": "League",
   "version": "0.1.0",
-  "description": "Platform test fixture: results and todos that all users of the app keep together.",
+  "description": "Platform test fixture: results, todos and files that all users of the app keep together.",
   "tier": "official",
-  "protocolMinVersion": "1.4.0",
+  "protocolMinVersion": "1.6.0",
   "targets": ["cloud"],
   "infraRequirements": {
     "appSharedData": {
@@ -23,10 +23,13 @@
           "columns": [
             { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
             { "name": "title", "type": "text", "notNull": true },
-            { "name": "done", "type": "boolean", "notNull": true }
+            { "name": "done", "type": "boolean", "notNull": true },
+            { "name": "file_id", "type": "text" },
+            { "name": "file_name", "type": "text" }
           ]
         }
-      ]
+      ],
+      "files": "everyone"
     },
     "compute": {
       "enabled": true,

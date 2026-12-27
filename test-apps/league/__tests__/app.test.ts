@@ -2,6 +2,7 @@
  * League's routes against testkit's stand-in for the cloud, and its manifest
  * against the installer's check.
  */
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateManifest } from "@starkeep/admin-manifest";
 import type { FakeSharedData } from "@starkeep/testkit";
@@ -33,7 +34,8 @@ interface Loaded {
   people: string[];
   names: Record<string, string>;
   results: { id: string; points: number; created_by: string; updated_at: string }[];
-  todos: { id: string; title: string; done: boolean; created_by: string }[];
+  todos: { id: string; title: string; done: boolean; created_by: string; file_id: string | null }[];
+  links: Record<string, string>;
 }
 
 async function load(person: string): Promise<Loaded> {
@@ -101,6 +103,33 @@ describe("League", () => {
     expect(await changed.json()).toMatchObject({ reason: "changed" });
     const missing = await request(SAM, "PATCH", "/api/results/r9", { points: 1 });
     expect(await missing.json()).toMatchObject({ reason: "missing" });
+  });
+
+  it("lets every member attach, open and remove the file of a todo (APP-DATA-760, APP-DATA-768)", async () => {
+    await request(SAM, "POST", "/api/todos", { id: "t1", title: "Draw it", done: false });
+    const bytes = Buffer.from("the bytes of sketch.png");
+    const started = await request(SAM, "POST", "/api/files", {
+      mimeType: "image/png",
+      sizeBytes: bytes.length,
+      contentHash: createHash("sha256").update(bytes).digest("hex"),
+    });
+    const { value } = (await started.json()) as {
+      value: { id: string; upload: { url: string; headers: Record<string, string> } };
+    };
+    const attach = () =>
+      request(SAM, "PUT", "/api/todos/t1/file", { fileId: value.id, name: "sketch.png" });
+    // No todo names a file whose bytes are missing.
+    expect(await (await attach()).json()).toMatchObject({ reason: "not-arrived" });
+    expect((await load(KIM)).todos[0]!.file_id).toBeNull();
+    const { url, headers } = value.upload;
+    expect((await fetch(url, { method: "PUT", headers, body: bytes })).status).toBe(200);
+    expect((await attach()).status).toBe(200);
+
+    const link = (await load(KIM)).links[value.id]!;
+    expect(await (await fetch(link)).text()).toBe("the bytes of sketch.png");
+    expect((await request(KIM, "DELETE", "/api/todos/t1/file")).status).toBe(200);
+    expect(await load(SAM)).toMatchObject({ todos: [{ file_id: null }], links: {} });
+    expect((await fetch(link)).status).toBe(404);
   });
 
   it("answers 401 without a person, and asks the cloud nothing", async () => {

@@ -2,7 +2,7 @@
 
 All users of League keep one list of results and one list of todos. The member
 who added a result changes it, and an admin may also delete it. Every member
-changes and deletes every todo.
+changes and deletes every todo, and attaches a file to a todo or removes it.
 
 The page offers "Change" and "Delete" on every entry, also on another member's
 result. The refusal therefore comes from Starkeep and not from a hidden button.
@@ -18,8 +18,8 @@ pnpm --filter @starkeep/league-app dev
 ```
 
 The command prints one address each for Sam, Kim and Alex, who is an admin. All
-three share the entries of `createFakeSharedData` from `@starkeep/testkit`, a
-stand-in for the cloud. The entries disappear when the command ends.
+three share the entries and files of `createFakeSharedData` from `@starkeep/testkit`, a
+stand-in for the cloud. The entries and files disappear when the command ends.
 
 ## How it runs
 
