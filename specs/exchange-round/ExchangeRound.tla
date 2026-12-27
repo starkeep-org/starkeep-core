@@ -29,7 +29,7 @@
 (* What is not modelled: app-syncable tables (a third stream behaves like  *)
 (* the label stream), byte budgets (rows cost 0 bytes in both cuts),       *)
 (* repair floors, digests, the uploader and bytes watermark,              *)
-(* coverageComplete = FALSE, refusedAuthors,                               *)
+(* coverageComplete = FALSE, rows that wait (RepeatedRows.tla),            *)
 (* keepLiveOnTombstone and stand-in re-authoring on the cloud, deletion    *)
 (* (a tombstone is just another LWW version here).                         *)
 (*                                                                         *)

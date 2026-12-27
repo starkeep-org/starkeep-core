@@ -581,8 +581,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /**
    * Per author: the last shipment that started at the peer's position, until
-   * the peer's position covers it. `rejectedRows` holds the opposite, rows that
-   * one side refuses.
+   * the position reaches its first row. `rejectedRows` holds the opposite, rows
+   * that one side refuses.
    */
   const shippedInVain = new Map<string, Attempt>();
   /** Whether a sync runs. A single round ships whatever is not stuck. */
@@ -617,7 +617,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /** Counts one more sync for each author whose rows the peer answered for and does not report. */
   function judgeAttempts(peer: Watermarks): void {
     for (const [nodeId, last] of shippedInVain) {
-      if (!isAbove(last.shipped, peer[nodeId])) shippedInVain.delete(nodeId);
+      if (!isAbove(last.first, peer[nodeId])) shippedInVain.delete(nodeId);
       else if (last.times > 0 && last.answered) last.syncsInVain += 1;
     }
   }
@@ -1857,7 +1857,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // send the same rows again.
     let shippedNew = false;
     let startsWait = false;
-    for (const [nodeId, shipped] of Object.entries(shippedHighWater)) {
+    for (const nodeId of Object.keys(shippedHighWater)) {
       const span = owed[nodeId]!;
       const last = insideSync ? shippedInVain.get(nodeId) : undefined;
       const again = last && compareHLC(last.first, span.first) === 0;
@@ -1866,7 +1866,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         const unchanged = again && compareHLC(last.newest, span.newest) === 0;
         shippedInVain.set(nodeId, {
           ...span,
-          shipped,
           answered: !haltedByPeer.has(nodeId) && response.coverageComplete !== false,
           at: performance.now(),
           times,
@@ -2703,7 +2702,6 @@ interface Span {
 
 /** A shipment that started at the peer's position for its author. */
 interface Attempt extends Span {
-  readonly shipped: HLCTimestamp;
   /** The peer took in the rows and could say what it holds. */
   readonly answered: boolean;
   /** When it ended, on a clock that no change of the computer's time moves. */

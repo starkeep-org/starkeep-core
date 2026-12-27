@@ -99,6 +99,23 @@ Two more stored values keep a repair small, and each has its own way to lose som
 - **The end.** A check stores the end of the last damaged span, and the repair ends once a round passed the end. An end at the first damaged row loses the later ones (`models/repair-mutant-end.cfg`, and `models/bytes-mutant-end.cfg` for a repair of the device). A floor without an end, from an older version, runs up to the newest row. Each model of today's code takes both kinds.
 - **The flag that the files are offered.** The uploader stores its marks first, and the flag follows. In the other order, a stop between the two forgets the files (`models/repair-mutant-flag.cfg`).
 
+### 8. Rows that the cloud does not keep kept a sync going, or stopped a device
+
+A device that missed an edit offers its older version of the row in every round, and the cloud keeps the newer one. The cloud's position then never reaches the row. `RepeatedRows.tla` shows three faults of the code before, and the rules of the code today. `winning-answer.test.ts`, `stuck-rows.test.ts` and `repeated-rows.test.ts` in `packages/sync-engine/__tests__` show the same on the real engine.
+
+- One sync sent the row in every round while a file did not download, and never ended (`repeat-finding-loop`).
+- A guard stopped every row of the device after three finished syncs, so no new row reached the cloud (`repeat-finding-author`).
+- The guard did not count syncs beside a file that does not download, so each of them sent the row again (`repeat-finding-file`).
+
+Now the cloud answers a push with the version that won, and the device stores it. An older version goes out once, and once more for each answer that got lost (`SentOnce`).
+
+Rows still repeat with an older cloud, or when the device cannot store the version. Such rows wait after three syncs in vain, and a newer row of the writer takes them along.
+
+Two limits remain, and "Check now" ends both:
+
+- An answer gets lost, or leaves a version out, and the push also carried a newer row. The cloud's position then covers the older version, so the device never offers it again (`repeat-limit-short`).
+- Stuck rows fill the places that a scan gives to their writer. A new row behind them waits (`repeat-limit-pages`).
+
 ### Does anything heal these?
 
 Not automatically. `verify()` compares per-bucket row counts across records and labels, and on the right device it repairs findings 1, 2 and 6: on the writer for a label the cloud lacks, and on the reader for a label a second device lacks. However, it runs only when someone presses the button in the admin UI (`sync-supervisor.ts` says "on request only", with no timer), and no app calls it. Finding 3 is invisible to it, because both sides hold the same number of rows. In findings 1, 2 and 6, `sync()` returned `complete: true` and logs nothing.
@@ -230,6 +247,28 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | cloudrows-witness-cloud          | the cloud merges fields of two devices                                      | reached          | 911             | 7     |
 | cloudrows-witness-device         | a device merges fields                                                      | reached          | -               | -     |
 | cloudrows-witness-rest           | nobody owes a row after all writes                                          | reached          | 4,992           | 11    |
+| repeat-finding-loop              | `RepeatedRows`: the guard before, without a limit inside one sync           | SyncsEnd         | 51              | -     |
+| repeat-finding-author            | the guard before, which stops a writer                                      | NewRowsArrive    | 79              | -     |
+| repeat-finding-file              | the guard before, beside a file that never downloads                        | VainRoundsEnd    | 87              | 19    |
+| repeat-answer                    | the code today: 2 missed edits, 1 restart                                   | pass             | 315             | 11    |
+| repeat-answer-pages              | 3 missed edits, one row per request                                         | pass             | 174             | 14    |
+| repeat-answer-writers            | as above, two writers                                                       | pass             | 71              | 13    |
+| repeat-answer-refused            | the cloud refuses the writer by name, once                                  | pass             | 322             | 14    |
+| repeat-answer-short              | two answers get lost or leave versions out                                  | pass             | 617             | 16    |
+| repeat-answer-drops              | the cloud loses 2 pushes without a word                                     | pass             | 168             | 15    |
+| repeat-answer-unstorable         | the device cannot store one of two versions                                 | pass             | 309             | 19    |
+| repeat-limit-short               | an answer to a push with a newer row gets lost: a known limit               | VersionsArrive   | 112             | -     |
+| repeat-fixed                     | an older cloud: rows to pull, 1 restart                                     | pass             | 1,397           | 20    |
+| repeat-fixed-file                | as above, beside a file that never downloads                                | pass             | 693             | 20    |
+| repeat-fixed-writers             | an older cloud, three writers                                               | pass             | 2,287           | 25    |
+| repeat-fixed-refused             | an older cloud refuses the writer by name, twice                            | pass             | 2,848           | 24    |
+| repeat-fixed-pages               | an older cloud, the rows of two writers fill a page                         | pass             | 5,702           | 49    |
+| repeat-fixed-drops               | the cloud loses 6 pushes without a word                                     | pass             | 1,303           | 25    |
+| repeat-limit-pages               | an older cloud, stuck rows fill a page: a known limit                       | NewRowsArrive    | 1,610           | -     |
+| repeat-mutant-newest             | the third sync counts only with the newest row                              | OffersEnd        | 85              | 22    |
+| repeat-mutant-room               | rows without a place always keep a sync going                               | SyncsEnd         | 100             | -     |
+| repeat-witness-back              | a missed edit arrives with an answer                                        | reached          | 7               | 4     |
+| repeat-witness-rest              | rows rest after three syncs in vain                                         | reached          | 74              | 15    |
 
 The mutants show the model catches the rules the code's comments call load-bearing. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
 
@@ -249,6 +288,11 @@ The mutants show the model catches the rules the code's comments call load-beari
 - **OneInSlot** (`CloudRows.tla`). No side ever holds two live stand-ins for one slot.
 - **MergesEnd** (`CloudRows.tla`). No history uses up the model's times, so no merge answers another one for ever.
 - **Settles** (`CloudRows.tla`), a liveness property. The exchanges end once the writes end, when each step of a sync that stays possible happens.
+- **NoRowHidden** (`RepeatedRows.tla`). The cloud's position lies above no row that the cloud lacks in every version.
+- **SentOnce** (`RepeatedRows.tla`). An older version that the device can replace goes out once, and once more for each answer that got lost or left a version out.
+- **VainRoundsEnd** (`RepeatedRows.tla`). Rounds that only repeat rows come to an end until something changes.
+- **OffersEnd** (`RepeatedRows.tla`). While the cloud refuses no writer by name and no row of a writer lands, the device stops sending the writer's rows after a bounded number of syncs. Beside a refused writer there is no bound: in slow rounds with full requests, the refused rows can take the last place of each sync.
+- **NewRowsArrive**, **VersionsArrive** and **SyncsEnd** (`RepeatedRows.tla`), three liveness properties. Every new row reaches the cloud, every version that the device can store reaches the device, and every sync ends. They assume weak fairness for the steps of a sync, and for a cloud that refused a writer's rows to take them again.
 - **RepairEnds** (`OutboundRepair.tla`), a liveness property. Every armed repair ends. It assumes weak fairness for the steps of a sync alone: a step that stays possible happens. Uploads get no fairness, so any upload may fail for ever. Stops and losses are bounded.
 
 `ExchangeRound.tla` does not check convergence as a liveness property. `witness-converged` shows that convergence is reachable, not that it is guaranteed. `CloudRows.tla` checks it as `Settles`, for a few small shapes.
@@ -289,12 +333,22 @@ The mutants show the model catches the rules the code's comments call load-beari
 | `Discover`, `Upload(t)`              | `discoverPage`, `presignNext` and `transfer` in `uploader.ts`                                                                                          |
 | `Stop`                               | The device stops, or an answer gets lost on the way back                                                                                               |
 
+`RepeatedRows.tla` has its own actions:
+
+| Action           | Code                                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Start`          | `sync()` in `sync-engine.ts`, which clears the shipments of the last sync                                                                                                                         |
+| `Round`          | `waits`, the cut, and the loop over `shippedHighWater` in `exchangeRound()`: the attempt of each writer. `back` stands for the answer of `addWinningVersions` in `transports/winning-versions.ts` |
+| `End`            | `judgeAttempts` at the end of `sync()`. For the guard before, `strikes` stands for the count of finished syncs                                                                                    |
+| `Restart`        | A new engine over the same stores, or `verify()`, which clears `shippedInVain`                                                                                                                    |
+| `Refuse`, `Heal` | `haltedAuthors` in the cloud's answer                                                                                                                                                             |
+
 ## What is not modelled
 
 - App-syncable tables. A third stream would behave like the label stream; the responder merges it into the same per-author order. Its rows can fail on a device, which labels cannot, but each app write takes its own HLC.
 - Byte budgets. Rows cost 0 bytes in both cuts.
 - Digests. `OutboundRepair.tla` models outbound repair floors, the uploader and the responder's bytes watermark, for one device and one author. It leaves out halted authors, a refused new row, files kept out of the cloud, a file lost without its row, and discovery in several pages. `uploader.test.ts` covers a floor that arrives while discovery reads a page, and a second reading over several pages. `BytesWatermark.tla` models the requester's bytes watermark and inbound repair floor, for one device and one author, with rows-only rounds (`downloadFiles: false`) and a crash between any two saves. It leaves out residency declines and tombstones.
-- `coverageComplete = false`; `refusedAuthors`. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
+- `coverageComplete = false`. `RepeatedRows.tla` models the rows that wait (`refusedAuthors`) for one device. It leaves out repairs, single rounds, the read rights of the caller, and the way that a scan shares its places among the writers. What the requester does with `haltedAuthors` (it reports the round incomplete) does not affect safety, so it is left out.
 - The cloud authoring rows itself (`keepLiveOnTombstone`, stand-in slots, a merged app row), in `ExchangeRound.tla`. `CloudRows.tla` models it with each side's scans as one step, a round that ships all that a side owes, two fields for each row, and at most three writes. No change in it holds two stand-ins for one slot: the responder reads the slot before the change's transaction, and every writer gives each record a time of its own.
 - A value that the database refuses. The responder then stores the rest of the change in one transaction, or in parts under the held-back mark, so no other device sees another order of steps. `whole-change.test.ts` in `storage-aurora-dsql` stops the cloud before each of these transactions.
 - Deletion. A tombstone is just another LWW version here. The rule that the user's last deletion, addition or restore wins, and the new change time that such a merge gives, live in `sync-engine/src/merge-record.ts`; `deletion-model.test.ts` runs every history of up to four steps on one record, and checks that every side ends in the last action and that nothing is sent afterwards.

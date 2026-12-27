@@ -11,7 +11,7 @@ while read -r name expect tier; do
   out=$(./run.sh "models/$name.cfg" check "${SECONDS_PER_MODEL:-600}" 2>&1)
   if echo "$out" | grep -q "No error has been found"; then got=pass
   elif v=$(echo "$out" | sed -n 's/^Error: Invariant \([A-Za-z]*\) is violated.*/\1/p' | head -1); [ -n "$v" ]; then got=$v
-  # TLC does not name the property; each model that checks one checks a single one.
+  # TLC does not name the property, so a model that has to fail checks only one.
   elif echo "$out" | grep -q "Temporal properties were violated"; then
     got=$(sed -n 's/^PROPERTY //p' "models/$name.cfg")
   else got=incomplete; fi
