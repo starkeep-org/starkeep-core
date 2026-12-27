@@ -77,6 +77,10 @@ function setUp(limitMs: number, run: (at: AtStep) => Promise<void>): void {
         }),
         limit,
       ]);
+    } catch (err) {
+      // The group's `afterAll` does not know a server whose app never installed.
+      await server?.stop();
+      throw err;
     } finally {
       clearTimeout(timer);
     }
