@@ -1,5 +1,33 @@
 # @starkeep/protocol-primitives
 
+## 0.18.0
+
+### Minor Changes
+
+- 35d5bc5: Add the cloud's answers about which apps an account may use: the codes `APP_NOT_ALLOWED` (403) and `ACCOUNT_APPS_UNAVAILABLE` (503), `appNotAllowedMessage(appName)` and `ACCOUNT_APPS_UNAVAILABLE_MESSAGE`. `CLOUD_TABLES` names the two new tables, `accounts` and `appEntitlements`.
+- e462e1e: Add `NO_COMMON_DATA` and `NO_COMMON_DATA_MESSAGE`, the code and the text of the cloud's answer to an account that holds no common data: "This account has no common data on this cloud". The former answer said "no data library". The status stays 403, and the answer now carries the new code `NO_COMMON_DATA`. An app that the account may use still reaches its own rows, files, jobs and secrets.
+- 5e2c8db: `RecordAvailability` gains an optional `unchecked: true` on `instant`. The cloud sets the mark when its check for a file failed, so a reader that needs proof can tell a confirmed file from an assumed one.
+- 967976e: An app's manifest can offer views of a member's library with the new entry `infraRequirements.libraryViews`. The entry names the tables, columns and label keys that another member may read, beside the records of the app's file types, and two short texts for the consent dialog. The app must target the cloud and set `protocolMinVersion` to 1.3.0 or later. `PROTOCOL_VERSION` is now 1.3.0.
+- 9091512: The stores record when each field of an app's row changed, in the platform's new column `_starkeep_field_hlcs`. Sync does not use the times yet: the later change to a row still replaces the whole row.
+
+  Migration `0003_field_hlcs` adds the column to every table that an app declared in a SQLite store, and an app's install creates it. `AppSyncableTableInfo.fieldHlcs` says that a table has the column, and `AppSyncableRowEntry.fieldHlcs` carries the value beside the row. No read returns the column, no query or write can name it, and an app's manifest cannot declare it.
+
+  An upgrade that reaches a store behind a later one now prints "added upgrade <id>" instead of the same upgrade twice.
+
+  In the cloud, an app's read runs again when an upgrade changed a table in between, instead of failing.
+
+- ed3d8e2: A photo is in the library or in the Trash by the member's last action, whichever devices had heard of it. An app's automatic write, such as recording measurements or a photo's size, no longer brings a deleted photo back. Only a restore, or adding the photo again after the deletion, does.
+
+  `DataRecord` has a new optional field `liveSince`, the time at which a member last added or restored the record. The stores keep it in the new column `live_since`, and the row's change time at that write in `live_since_as_of`. Migration `0004_record_live_since` adds both columns to a SQLite store. The field stays absent on a row that an older version wrote last, also when a newer version wrote the row before.
+
+  The final removal of a deleted photo's files waits for the retention window after the last change of the deleted record, not after the deletion.
+
+  `putSnapshot(record, { replaces })` requires `replaces`, and no longer writes over a row because the new row is later. It writes only while the stored row still has the given change time, or, for `null`, while no row is stored, and `changeLiveRecord` reads, changes and writes a live record that way. `markSelfCanonical` and `recordOriginalFidelity` answer `null` when the record was deleted meanwhile; `ORIGINAL_GONE` and `FIDELITY_RECORD_GONE` are the refusals for that case.
+
+### Patch Changes
+
+- 17f0317: The code comments and the app-client README use Photos and a table of tasks as their examples. No behaviour changes.
+
 ## 0.17.0
 
 ### Minor Changes

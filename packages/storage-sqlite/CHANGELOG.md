@@ -1,5 +1,62 @@
 # @starkeep/storage-sqlite
 
+## 0.13.0
+
+### Minor Changes
+
+- 4ff32a3: An app can ask a data server for every change since a value that the server gave it: `POST /data/records/changes` answers changed records, the ids of deleted ones and the next value. The answer includes changes that a slow device sends late, which `updated_after` skips. The cloud, a computer and a browser's offline copy answer the same question. A class that implements `DatabaseAdapter` must add `queryChanges`.
+- 9091512: The stores record when each field of an app's row changed, in the platform's new column `_starkeep_field_hlcs`. Sync does not use the times yet: the later change to a row still replaces the whole row.
+
+  Migration `0003_field_hlcs` adds the column to every table that an app declared in a SQLite store, and an app's install creates it. `AppSyncableTableInfo.fieldHlcs` says that a table has the column, and `AppSyncableRowEntry.fieldHlcs` carries the value beside the row. No read returns the column, no query or write can name it, and an app's manifest cannot declare it.
+
+  An upgrade that reaches a store behind a later one now prints "added upgrade <id>" instead of the same upgrade twice.
+
+  In the cloud, an app's read runs again when an upgrade changed a table in between, instead of failing.
+
+- e1ee939: Sync merges two versions of an app's row field by field. Changes to different fields of one row on two devices both survive, and the later change of one field wins. A deletion holds against an edit that had not heard of it, also when the edit is later.
+
+  `AppSyncableApplier.apply` takes a third argument with the node's clock and then merges a peer's row where the table has the mark `fieldHlcs`. Its outcome names the HLC of a merged row. The new method `readStored`, optional for an applier, reads the stored rows of an exchange at once. The exchange's answer names in `mergedTables` the tables that the responder merges, and a device merges only those. `mergeAppRows` answers `changes` instead of a whole `row`.
+
+  `SYNC_PROTOCOL_VERSION` stays 2. While the cloud or a device runs an older version, the later change to a row can still replace the whole row.
+
+- f7ef29a: `DatabaseAdapter.batch` stores a whole change in one transaction. Besides `put` and `delete`, a batch takes metadata (`putMetadata`, `tombstoneMetadata`, `restoreMetadata`), labels (`putLabels`, `upsertLabels`, `retractLabels`, `replaceLabelValues`, `tombstoneLabels`, `restoreLabels`) and the guarded record write `putSnapshot`. When the guard finds another version of the record, the store undoes the whole batch.
+
+  `batch` now answers `{ stored, labels }`: whether the batch is stored, and which labels of `putLabels` won against the stored ones. The Aurora DSQL adapter refuses a batch that names more than 3,000 rows, its marks included, before the first statement. The error has the code `54000` and the words of the database's own refusal.
+
+  **Breaking for a store of your own.** A class that implements `DatabaseAdapter` no longer compiles until its `batch` returns a `BatchResult` and handles the new operations. The suite `@starkeep/storage-adapter/conformance/batch` checks such a store. Callers of `batch` need no change.
+
+- ed3d8e2: A photo is in the library or in the Trash by the member's last action, whichever devices had heard of it. An app's automatic write, such as recording measurements or a photo's size, no longer brings a deleted photo back. Only a restore, or adding the photo again after the deletion, does.
+
+  `DataRecord` has a new optional field `liveSince`, the time at which a member last added or restored the record. The stores keep it in the new column `live_since`, and the row's change time at that write in `live_since_as_of`. Migration `0004_record_live_since` adds both columns to a SQLite store. The field stays absent on a row that an older version wrote last, also when a newer version wrote the row before.
+
+  The final removal of a deleted photo's files waits for the retention window after the last change of the deleted record, not after the deletion.
+
+  `putSnapshot(record, { replaces })` requires `replaces`, and no longer writes over a row because the new row is later. It writes only while the stored row still has the given change time, or, for `null`, while no row is stored, and `changeLiveRecord` reads, changes and writes a live record that way. `markSelfCanonical` and `recordOriginalFidelity` answer `null` when the record was deleted meanwhile; `ORIGINAL_GONE` and `FIDELITY_RECORD_GONE` are the refusals for that case.
+
+### Patch Changes
+
+- Updated dependencies [35d5bc5]
+- Updated dependencies [35d5bc5]
+- Updated dependencies [e462e1e]
+- Updated dependencies [5e2c8db]
+- Updated dependencies [e0b2e65]
+- Updated dependencies [4ff32a3]
+- Updated dependencies [12da6be]
+- Updated dependencies [967976e]
+- Updated dependencies [30919ab]
+- Updated dependencies [9091512]
+- Updated dependencies [e1ee939]
+- Updated dependencies [392d787]
+- Updated dependencies [f7ef29a]
+- Updated dependencies [974d6ca]
+- Updated dependencies [17f0317]
+- Updated dependencies [ed3d8e2]
+- Updated dependencies [95fe1f0]
+- Updated dependencies [d2703ca]
+  - @starkeep/protocol-primitives@0.18.0
+  - @starkeep/storage-adapter@0.14.0
+  - @starkeep/common-data-api@0.13.0
+
 ## 0.12.1
 
 ### Patch Changes

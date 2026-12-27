@@ -2,6 +2,86 @@
 
 Published as `@starkeep/shared-space-api` up to 0.11.0.
 
+## 0.13.0
+
+### Minor Changes
+
+- 4ff32a3: An app can ask a data server for every change since a value that the server gave it: `POST /data/records/changes` answers changed records, the ids of deleted ones and the next value. The answer includes changes that a slow device sends late, which `updated_after` skips. The cloud, a computer and a browser's offline copy answer the same question. A class that implements `DatabaseAdapter` must add `queryChanges`.
+- e1ee939: Sync merges two versions of an app's row field by field. Changes to different fields of one row on two devices both survive, and the later change of one field wins. A deletion holds against an edit that had not heard of it, also when the edit is later.
+
+  `AppSyncableApplier.apply` takes a third argument with the node's clock and then merges a peer's row where the table has the mark `fieldHlcs`. Its outcome names the HLC of a merged row. The new method `readStored`, optional for an applier, reads the stored rows of an exchange at once. The exchange's answer names in `mergedTables` the tables that the responder merges, and a device merges only those. `mergeAppRows` answers `changes` instead of a whole `row`.
+
+  `SYNC_PROTOCOL_VERSION` stays 2. While the cloud or a device runs an older version, the later change to a row can still replace the whole row.
+
+- 392d787: A node stores each change that it makes itself whole or not at all. A deletion or a restore of a photo with its previews, their labels and their metadata, a new photo with its capture time and preview, metadata that an app adds later, and a request that replaces one label and clears another each take one transaction. Before, a device that synced in between, or a server that stopped in between, kept a part of the change for good. The cloud and a computer take part with this release, and a browser's offline copy with the next build of its app.
+
+  The cloud refuses to delete or to restore a photo when the photo and its previews have too many labels for one transaction of its database, which changes at most 3,000 rows and 10 MB. A deletion passes with about 1,400 labels with the longest values, or with about 2,600 short ones. The routes answer 409 with the error `TooManyLabels` and store nothing. Before, such a deletion answered 500 and left the photo deleted with live labels. A computer deletes and restores such a photo, and its sync brings the change to the cloud.
+
+  Two deletions of one photo at the same moment no longer leave its labels with another time than the photo. Before, a later restore brought the photo back without its labels.
+
+  A label that arrives while its photo is deleted no longer differs between the cloud and a device. `tombstoneLabelsForRecord` leaves a label with a later change than the deletion live, as it leaves a label that arrives after the deletion.
+
+  `batch` of the Aurora DSQL store refuses more than 3,000 rows with the error code `54000` and the text `transaction row limit exceeded`, as the database does. The shared metadata route and `putMetadata` of the SDK write nothing for a deleted record. A request that replaces some labels and clears others, and is too large for one transaction, lands as two changes, one after the other. `setLabels` and `retractLabels` of the SDK store a call of any size in one transaction and split none, so a store with a limit refuses a call above it and stores nothing.
+
+  A request to the cloud's route `data/labels/values` that only clears labels works. Before, a request whose entries all had empty `values` answered 500 and cleared nothing (STA-568). A computer answered such a request rightly.
+
+  New exports: `replaceAndClearLabels` in `@starkeep/common-data-api`, `putRecordMetadata` in `@starkeep/storage-adapter`, and `exceedsTransaction` in `@starkeep/sync-engine`. `changeLiveRecord` takes further operations that land in its transaction.
+
+- ed3d8e2: A photo is in the library or in the Trash by the member's last action, whichever devices had heard of it. An app's automatic write, such as recording measurements or a photo's size, no longer brings a deleted photo back. Only a restore, or adding the photo again after the deletion, does.
+
+  `DataRecord` has a new optional field `liveSince`, the time at which a member last added or restored the record. The stores keep it in the new column `live_since`, and the row's change time at that write in `live_since_as_of`. Migration `0004_record_live_since` adds both columns to a SQLite store. The field stays absent on a row that an older version wrote last, also when a newer version wrote the row before.
+
+  The final removal of a deleted photo's files waits for the retention window after the last change of the deleted record, not after the deletion.
+
+  `putSnapshot(record, { replaces })` requires `replaces`, and no longer writes over a row because the new row is later. It writes only while the stored row still has the given change time, or, for `null`, while no row is stored, and `changeLiveRecord` reads, changes and writes a live record that way. `markSelfCanonical` and `recordOriginalFidelity` answer `null` when the record was deleted meanwhile; `ORIGINAL_GONE` and `FIDELITY_RECORD_GONE` are the refusals for that case.
+
+### Patch Changes
+
+- e0b2e65: A list ordered by capture time, and every public link, now works in the cloud for an app that may read only images, only videos, or neither. The query used to read the metadata of both, and the cloud database refused the whole query.
+
+  A list with `variant` leaves out each derived copy of a type that the app may not read. Both data servers used to answer with a URL to its file.
+
+- 9091512: The stores record when each field of an app's row changed, in the platform's new column `_starkeep_field_hlcs`. Sync does not use the times yet: the later change to a row still replaces the whole row.
+
+  Migration `0003_field_hlcs` adds the column to every table that an app declared in a SQLite store, and an app's install creates it. `AppSyncableTableInfo.fieldHlcs` says that a table has the column, and `AppSyncableRowEntry.fieldHlcs` carries the value beside the row. No read returns the column, no query or write can name it, and an app's manifest cannot declare it.
+
+  An upgrade that reaches a store behind a later one now prints "added upgrade <id>" instead of the same upgrade twice.
+
+  In the cloud, an app's read runs again when an upgrade changed a table in between, instead of failing.
+
+- 17f0317: The code comments and the app-client README use Photos and a table of tasks as their examples. No behaviour changes.
+- 95fe1f0: A sync that brings the cloud many photos at once no longer runs into the time limit of the cloud's function. The cloud stores up to 250 consecutive photos of one device in one transaction, so 1,000 photos take four transactions instead of 1,000. Each photo still arrives together with its metadata or not at all. When the database refuses the metadata of one photo, or another device changes one of the photos meanwhile, the others still arrive. After the page, the cloud decides about archiving only for photos that have a standard preview.
+
+  `raise` of `DatabaseAdapter.batch` takes a list of times for each table instead of one time.
+
+- d2703ca: Deleting or restoring a file of a type no app recognizes (`other/other`) now succeeds. The request used to answer an error after the file had already moved to the Trash or back, because the cascade wrote a metadata table that this type does not have.
+- Updated dependencies [35d5bc5]
+- Updated dependencies [35d5bc5]
+- Updated dependencies [e462e1e]
+- Updated dependencies [5e2c8db]
+- Updated dependencies [e0b2e65]
+- Updated dependencies [4ff32a3]
+- Updated dependencies [12da6be]
+- Updated dependencies [a8afc80]
+- Updated dependencies [967976e]
+- Updated dependencies [30919ab]
+- Updated dependencies [25d604d]
+- Updated dependencies [f06598e]
+- Updated dependencies [9091512]
+- Updated dependencies [e1ee939]
+- Updated dependencies [392d787]
+- Updated dependencies [f7ef29a]
+- Updated dependencies [974d6ca]
+- Updated dependencies [17f0317]
+- Updated dependencies [ed3d8e2]
+- Updated dependencies [c6fb85c]
+- Updated dependencies [9ff4a1b]
+- Updated dependencies [2a8a1dc]
+- Updated dependencies [95fe1f0]
+  - @starkeep/protocol-primitives@0.18.0
+  - @starkeep/storage-adapter@0.14.0
+  - @starkeep/sync-engine@0.17.0
+
 ## 0.12.1
 
 ### Patch Changes
