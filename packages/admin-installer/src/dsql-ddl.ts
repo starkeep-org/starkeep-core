@@ -956,8 +956,6 @@ export interface RetainedAppDataDsql {
   appId: string;
   name: string;
   tables: AppSyncableTableInfo[];
-  /** The tables that all users of the app kept together. */
-  sharedTables: AppSyncableTableInfo[];
   filesEnabled: boolean;
   retainedAt: string;
 }
@@ -965,7 +963,10 @@ export interface RetainedAppDataDsql {
 /** What deleting one app's kept cloud data would destroy, by counts. */
 export interface AppDataCountsDsql {
   retained: RetainedAppDataDsql;
-  /** Declared tables, rows not soft-deleted, every user together. */
+  /**
+   * Rows not soft-deleted, every user together: the tables of the record, and
+   * every other table that the deletion drops.
+   */
   tables: Array<{ name: string; rowCount: number; shared?: true }>;
   totalRows: number;
   /** From the reserved file-records table. Null when the app keeps no files. */
@@ -986,14 +987,7 @@ export async function countRetainedAppDataDsql(
     try {
       const row = await db
         .selectFrom(CLOUD_TABLES.retainedAppData)
-        .select([
-          "app_id",
-          "name",
-          "tables_json",
-          "files_enabled",
-          "retained_at",
-          ...((await registersSharedTables(db)) ? SHARED_REGISTRY_COLUMNS : []),
-        ])
+        .select(["app_id", "name", "tables_json", "files_enabled", "retained_at"])
         .where("app_id", "=", appId)
         .executeTakeFirst();
       if (!row) return null;
@@ -1001,14 +995,11 @@ export async function countRetainedAppDataDsql(
         appId,
         name: String(row.name),
         tables: parseAppSyncableTables(appId, String(row.tables_json)),
-        sharedTables:
-          typeof row.shared_tables_json === "string"
-            ? parseAppSyncableTables(appId, row.shared_tables_json)
-            : [],
         filesEnabled: row.files_enabled === true,
         retainedAt: String(row.retained_at),
       };
-      const present = new Set((await readAppTables(db)).map((t) => t.name));
+      const appTables = await readAppTables(db);
+      const present = new Set(appTables.map((t) => t.name));
       const tables: AppDataCountsDsql["tables"] = [];
       const rowsOf = async (stored: string): Promise<number> => {
         if (!present.has(cloudAppTableName(appId, stored))) return 0;
@@ -1038,8 +1029,22 @@ export async function countRetainedAppDataDsql(
         }
         tables.push({ name: t.name, rowCount: await rowsOf(t.name) });
       }
-      for (const { name } of retained.sharedTables) {
-        tables.push({ name, rowCount: await rowsOf(sharedTableStoredAs(name)), shared: true });
+      // The record holds the last manifest's personal tables. The deletion also
+      // drops the shared ones and each table that only an earlier version
+      // declared, so their rows count, too.
+      const pgRole = appPgRole(opts.stackPrefix, appId);
+      const ofApp = cloudAppTableName(appId, "").length;
+      const setPrefix = sharedTableStoredAs("");
+      const declared = new Set(retained.tables.map((t) => t.name));
+      for (const { name, writers } of appTables) {
+        const stored = name.slice(ofApp);
+        if (!writers.includes(pgRole) || declared.has(stored)) continue;
+        if (stored.startsWith(setPrefix)) {
+          const shared = stored.slice(setPrefix.length);
+          tables.push({ name: shared, rowCount: await rowsOf(stored), shared: true });
+        } else if (!stored.startsWith("_starkeep_")) {
+          tables.push({ name: stored, rowCount: await rowsOf(stored) });
+        }
       }
       return {
         retained,
