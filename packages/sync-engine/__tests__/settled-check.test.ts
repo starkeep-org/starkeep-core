@@ -419,8 +419,9 @@ describe("a real loss beside a change", () => {
 
   /**
    * The device misses an edit of its newest row, and an earlier version of the
-   * cloud says nothing, so the device offers the old version in every sync. Three syncs in vain stop a writer, and the first three tries of
-   * the next check settle nothing, so the check itself stops this one.
+   * cloud says nothing, so the device offers the old version in every sync. Three
+   * syncs in vain stop a writer, and the first three tries of the next check
+   * settle nothing, so the check itself stops this one.
    */
   async function stoppedByCheck(channel: Channel, base: Awaited<ReturnType<typeof agreed>>) {
     const { w, engine, hooks, rows, requests } = base;
