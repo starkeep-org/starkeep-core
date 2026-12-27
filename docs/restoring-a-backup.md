@@ -82,6 +82,8 @@ Never copy a row of `platform.library_views` back. Each row lets one member view
 
 A table whose name contains `___starkeep_set_` holds the entries that all users of one app keep together. Copy such a row back into the same table alone, and keep `set-everyone` in `user_id` and the value of `created_by`. Never copy it into a person's rows, and never copy a person's row into such a table, because every user of the app would read the row.
 
+The table `<app>___starkeep_shared_files` lists the files that all users of one app keep together. A backup of the database holds no bytes. A file that a member removed after the backup stands in the restored table, and the files bucket holds its bytes only as an earlier version, under `apps/<app>/set-everyone/syncable/<id>`. Never copy such a row back. To bring the file back, download the earlier version in the S3 console, and attach the file in the app again.
+
 ## 4. Delete the new cluster
 
 Delete the new cluster when you finish, so it costs nothing more. Turn its deletion protection off first, because AWS refuses to delete a protected cluster:

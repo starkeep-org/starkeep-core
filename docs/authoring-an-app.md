@@ -582,6 +582,75 @@ Build the page with these rules:
 
 `test-apps/league` in this repository is the worked example.
 
+#### Files that all users of your app keep together (cloud target only)
+
+An app whose entries name files, such as a picture of a todo, sets
+`"files": "everyone"` beside the tables:
+
+```json
+"protocolMinVersion": "1.6.0",
+"infraRequirements": {
+  "appSharedData": {
+    "tables": [ … ],
+    "files": "everyone"
+  }
+}
+```
+
+Starkeep stores the bytes and gives each file an ID. Your app stores the ID in
+an entry of a shared table, so the manifest needs at least one such table.
+Declare a column for the ID and one for the name of the file. The install dialog
+says that all users of the app keep files together, and an update that adds
+shared files asks again.
+
+**Your app decides who may open, add and remove a file.** Starkeep checks that the
+person may use the app and knows nothing about your entries. An app in which some
+members see less than others therefore follows three rules:
+
+1. Take the ID of a file from the stored entry and never from the page.
+2. Check the person's access to that entry before each call.
+3. Offer the page no data proxy. The proxy refuses shared files, but the proxy
+   opens every entry of a shared table to every user of the app.
+
+Your app's server calls four functions from `@starkeep/app-client`:
+
+| Function           | What it does                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------- |
+| `startSharedFile`  | Takes the type, the size and the SHA-256 of a file, and answers an ID and an upload link.     |
+| `keepSharedFile`   | Confirms the file once the bytes are there, for the person who started the upload.            |
+| `sharedFileLinks`  | Answers a link for each confirmed file. Pass all files of a page at once, each with its name. |
+| `removeSharedFile` | Removes a file for everybody. The links of the file stop at once.                             |
+
+Add a file in this order:
+
+1. The page reads the file, computes the SHA-256 and asks your server to start.
+2. The page sends the bytes to the link, and never through your server:
+   `fetch(upload.url, { method: "PUT", headers: upload.headers, body: file })`.
+3. Your server confirms the file and then stores the ID in the entry.
+
+Never store the ID before the confirmation. Starkeep removes an upload that your
+app did not confirm: after one hour, `keepSharedFile` answers `missing`, and after
+two hours the bytes go. To remove a file, clear the ID in the entry first and call
+`removeSharedFile` second, so no entry names a file that is gone.
+
+A refusal carries a `reason`: `too-large` for a file of more than 25 MB, `full`
+when the files of the app would hold more than 1 GB together, `not-arrived`,
+`missing` or `other`. After a lost answer, send the same confirmation or removal
+again. On a computer each call answers `cloudRequired`.
+
+Show the files with these rules:
+
+- Ask for new links when the page loads and when the window gets the focus. A
+  link lives five minutes and opens the file for whoever holds the link.
+- Show a picture in an `<img>` tag, and read a text with `fetch`. PNG, JPEG, GIF
+  and WebP keep their type, Markdown and plain text arrive as plain text, and
+  every other file arrives as plain bytes. A link that a person opens in a tab
+  saves the file.
+- Never name a link in a `<script>` tag. The browser would run another person's
+  file with the rights of your page.
+- Render Markdown with a library that removes HTML, because the text is another
+  person's input.
+
 #### Change a table in an update
 
 A new version of your app can add an optional field to a table that holds rows.

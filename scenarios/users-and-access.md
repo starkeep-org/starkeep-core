@@ -3172,7 +3172,7 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
   # Intent: confirmed
   # Suboptimal: Computers, phones, offline copies, jobs and outside clients gain access in later versions.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door (ACCESS-635)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
   Given an app developer's app keeps shared entries that a member may read
   When <caller> asks for the shared entries or tries to change one
   Then the answer refuses the caller or says that no such address exists
@@ -3226,6 +3226,8 @@ Scenario: [ACCESS-643] A cloud operator who deletes a member's account leaves th
 @cloud
 Scenario Outline: [ACCESS-776] An app developer's app gets a not-found answer for shared files that do not exist for it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "the way to an app's shared files > is not found where no such file exists for the app (ACCESS-776)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "the way to an app's shared files > leads another app to its own files alone (ACCESS-776, ACCESS-777)"
   Given an app developer's app acts for a member
   When the app asks for <what>
   Then the app receives a not-found answer or an answer without the file
@@ -3247,6 +3249,8 @@ Scenario Outline: [ACCESS-776] An app developer's app gets a not-found answer fo
 Scenario Outline: [ACCESS-777] Shared files stay out of reach for everything except the app's own server in the cloud
   # Intent: confirmed
   # Suboptimal: Outside clients and jobs gain access in later versions.
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "the way to an app's shared files > leads another app to its own files alone (ACCESS-776, ACCESS-777)"
   Given an app developer's app keeps shared files that a member may open
   When <caller> asks for a shared file, starts an upload or tries to remove a file
   Then the answer refuses the caller or says that no such address exists
@@ -3268,6 +3272,7 @@ Scenario Outline: [ACCESS-777] Shared files stay out of reach for everything exc
 @cloud
 Scenario Outline: [ACCESS-778] A member reaches an app's shared files exactly when the member may use the app
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "the way to an app's shared files > opens exactly for a member who may use the app (ACCESS-778)"
   # Note: A lost app closes within two minutes, as ACCESS-263 states for the app as a whole. A link that the member already holds ends by itself (APP-DATA-766).
   Given an app keeps shared files
   And a member's account <account>
@@ -3286,6 +3291,7 @@ Scenario Outline: [ACCESS-778] A member reaches an app's shared files exactly wh
 @cloud
 Scenario: [ACCESS-779] A cloud operator who deletes a member's account leaves the member's shared files to the others
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "the way to an app's shared files > stays open to the others after an account is deleted (ACCESS-779)"
   Given a disabled member uploaded shared files of an app, and kept personal files in the app
   When the cloud operator deletes the member's account and cloud library
   Then the other users of the app still open the shared files
