@@ -5,6 +5,8 @@ const WHERE = "infraRequirements.appSharedData";
 
 /** The first protocol version with app shared data. */
 const FIRST_PROTOCOL = "1.4.0";
+/** The first protocol version with shared files. */
+const FIRST_PROTOCOL_WITH_FILES = "1.6.0";
 
 /** Columns that a cloud install creates beside the declared ones, and that no other rule refuses. */
 const CLOUD_COLUMNS: readonly string[] = [OWNER_COLUMN, "node_id"];
@@ -20,10 +22,20 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
       `${WHERE} is declared but targets omits "cloud". The cloud decides who may change an entry.`,
     );
   }
-  if (!protocolSatisfies(FIRST_PROTOCOL, manifest.protocolMinVersion)) {
+  const [field, first] =
+    shared.files === "everyone"
+      ? [`${WHERE}.files`, FIRST_PROTOCOL_WITH_FILES]
+      : [WHERE, FIRST_PROTOCOL];
+  if (!protocolSatisfies(first, manifest.protocolMinVersion)) {
     problems.push(
-      `${WHERE} needs protocolMinVersion "${FIRST_PROTOCOL}" or later (got ` +
+      `${field} needs protocolMinVersion "${first}" or later (got ` +
         `"${manifest.protocolMinVersion}"), so an older platform refuses the app by its version`,
+    );
+  }
+  if (shared.files === "everyone" && shared.tables.length === 0) {
+    problems.push(
+      `${WHERE}.files needs a table under ${WHERE}.tables. An app finds a shared file only by ` +
+        `the ID that one of its shared entries holds`,
     );
   }
 
