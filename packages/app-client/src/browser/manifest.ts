@@ -3,7 +3,7 @@
  * type is structural, so a page passes its bundled manifest object without
  * the manifest package and its validator.
  */
-import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
+import type { AppSyncableDeclaration, SyncableTableDeclaration } from "@starkeep/storage-sqlite";
 
 export interface OfflineManifest {
   id: string;
@@ -35,9 +35,18 @@ export function offlineApp(manifest: OfflineManifest): {
   return { appId: manifest.id, declaration: infra.appSpecificSyncable };
 }
 
+/** The names of a table's key fields, in one order. */
+const keyOf = (table: SyncableTableDeclaration) =>
+  table.columns
+    .filter(({ primaryKey }) => primaryKey)
+    .map(({ name }) => name)
+    .sort()
+    .join();
+
 /**
  * `held` with the tables, fields and indexes that only `other` declares. A
- * field that both declare stays as `held` has it. Returns `held` itself when
+ * field that both declare stays as `held` has it, and so does a table with
+ * another key, because every write to it would fail. Returns `held` itself when
  * `other` adds nothing.
  */
 export function withTablesOf(
@@ -47,11 +56,11 @@ export function withTablesOf(
   let adds = other.files === true && held.files !== true;
   const tables = held.tables.map((table) => {
     const theirs = other.tables.find(({ name }) => name === table.name);
-    // SQLite takes `Due` and `due` for one column.
-    const names = new Set(table.columns.map(({ name }) => name.toLowerCase()));
-    const columns = theirs?.columns.filter(({ name }) => !names.has(name.toLowerCase())) ?? [];
+    if (!theirs || keyOf(theirs) !== keyOf(table)) return table;
+    const names = new Set(table.columns.map(({ name }) => name));
+    const columns = theirs.columns.filter(({ name }) => !names.has(name));
     const indexed = new Set(table.indexes?.map((index) => index.columns.join()));
-    const indexes = theirs?.indexes?.filter((index) => !indexed.has(index.columns.join())) ?? [];
+    const indexes = theirs.indexes?.filter((index) => !indexed.has(index.columns.join())) ?? [];
     if (columns.length === 0 && indexes.length === 0) return table;
     adds = true;
     return {

@@ -66,7 +66,7 @@ describe("withTablesOf", () => {
   });
 
   it("keeps the fields of both versions, and its own type of a field that both declare", () => {
-    const number = { name: "Title", type: "integer" } as const;
+    const number = { name: "title", type: "integer" } as const;
     const color = { name: "color", type: "text" } as const;
     const mine = { tables: [{ name: "tasks", columns: [id, title, color] }] };
     const theirs = { tables: [{ name: "tasks", columns: [id, number, due] }] };
