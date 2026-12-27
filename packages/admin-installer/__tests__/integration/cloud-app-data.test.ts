@@ -437,6 +437,11 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
     const counts = await countRetainedAppDataDsql(opts, "league");
     // The deletion takes every file of the app, whatever the last version declared.
     expect(counts?.files).toEqual({ count: 1, totalBytes: 7 });
+    // Without a file, the confirmation of the deletion names none.
+    await install("planner", [], true);
+    await install("planner", [], false);
+    await uninstall("planner");
+    expect(await countRetainedAppDataDsql(opts, "planner")).toMatchObject({ files: null });
   });
 
   it("never take over a personal table, whatever the versions in between declared (APP-LIFE-640)", async () => {
