@@ -2391,6 +2391,19 @@ Scenario: [SYNC-734] One entry that a computer cannot store holds back no other 
   Then each device shows the other device's new entry
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-712] A member's new photo reaches the member's phone, although the computer missed an earlier edit from the phone
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/stuck-rows.test.ts › "after three finished syncs beside a missed edit > [SYNC-712] a new photo reaches another device after both sync"
+  # Coverage: partial. The test calls the sync engine directly, makes the computer miss the edit, and reads the phone's store, not a screen.
+  # Note: A defect in an earlier version of Starkeep caused the missed edit.
+  Given a member edited a photo on a phone, and the member's computer synced several times and still shows the photo without the edit
+  And the member's cloud runs an earlier version of Starkeep
+  When the member adds a new photo on the computer
+  Then the new photo appears on the member's phone after both sync
+```
+
 ## What the logs show
 
 ```gherkin
