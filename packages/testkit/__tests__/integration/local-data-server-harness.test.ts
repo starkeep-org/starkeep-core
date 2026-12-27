@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { createServer, type Server } from "node:net";
+import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { getFreePort, startLocalDataServer } from "../../src/local-data-server.js";
 
 /** Holds a loopback port, as another process in a parallel test run would. */
@@ -71,6 +71,26 @@ describe("local-data-server harness", () => {
       }),
     ).rejects.toThrow(/did not become healthy|not-a-dir/);
   }, 30_000);
+
+  it("names the request and shows the output when nobody answers the sign-in", async () => {
+    // Takes every connection and answers none, as a stuck cloud does.
+    const silent = createServer();
+    const sockets = new Set<Socket>();
+    silent.on("connection", (socket) => sockets.add(socket.on("error", () => undefined)));
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const { port } = silent.address() as AddressInfo;
+    try {
+      await expect(
+        startLocalDataServer({
+          config: { apiGatewayUrl: `http://127.0.0.1:${port}` },
+          startTimeoutMs: 10_000,
+        }),
+      ).rejects.toThrow(/no answer to the pool's sign-in within 10000ms[\s\S]*listening on/);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => silent.close(resolve));
+    }
+  }, 60_000);
 
   it("retries on a fresh port when another process takes the ephemeral one first", async () => {
     const taken = await occupyPort();
