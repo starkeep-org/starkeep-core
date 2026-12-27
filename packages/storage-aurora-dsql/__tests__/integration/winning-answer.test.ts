@@ -530,7 +530,7 @@ describe("the memory of an answer", () => {
   });
 
   it("holds rows of a table that lacks a column that the app declares", async () => {
-    // An update of the app adds a column to the list of tables, not to a table that exists.
+    // An update of the app names a new field in the registry before the table has its column.
     await pg.exec("ALTER TABLE app_data.app__members DROP COLUMN note");
     const { groups, back } = await lose([undefined, undefined, undefined]);
     expect(back).toEqual([0, 1, 2]);
