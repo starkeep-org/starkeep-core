@@ -13,6 +13,7 @@ import {
   type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
+import { SyncRefusedError } from "../src/errors.js";
 import { MAX_ANSWER_BYTES } from "../src/transports/winning-versions.js";
 import type { SyncExchangeResponse, SyncTransport } from "../src/types.js";
 import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
@@ -24,6 +25,7 @@ import {
   settle,
   world,
   type Channel,
+  loseRecord,
   type World,
 } from "./sync-test-harness/repair-world.js";
 
@@ -127,6 +129,26 @@ describe("missed edits", () => {
     }
   });
 
+  it("with long texts that this device cannot store go out again in one sync only", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { w, add, rows } = await agreed("app", 20);
+    const text = "x".repeat(600_000);
+    await missEdits(w, rows, text);
+    await add();
+    const apply = w.local.applier.apply.bind(w.local.applier);
+    vi.spyOn(w.local.applier, "apply").mockImplementation(async (entry, ...rest) => {
+      if (entry.row?.["payload"] === text) throw new Error("no room");
+      return apply(entry, ...rest);
+    });
+    const engine = w.start(100);
+    expect((await sync(engine)).rounds).toBeLessThan(8);
+    await add();
+    w.wire.sent.length = 0;
+    for (let i = 0; i < 4; i += 1) await sync(engine);
+    expect(w.wire.sent).toHaveLength(1);
+    expect(await w.missingInCloud()).toEqual([]);
+  });
+
   it("without a place in the answer leave the cloud's stored position for files alone", async () => {
     const { w, rows } = await agreed("drive", 20);
     await missEdits(w, rows, "x".repeat(600_000));
@@ -138,6 +160,20 @@ describe("missed edits", () => {
     expect(w.wire.exchanges - pushes).toBeGreaterThan(2);
     // A lower stored position would make each exchange look for the file again.
     expect(looks).toHaveBeenCalledTimes(1);
+  });
+
+  it("with long texts arrive although new rows fill each answer of the cloud", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { w, add, rows } = await agreed("app", 3);
+    await missEdits(w, rows);
+    await add();
+    for (let i = 0; i < 6 * PAGE; i += 1) {
+      const text = "x".repeat(MAX_ANSWER_BYTES / 4);
+      await w.cloud.applier.apply(appEntry(generateId(), byP(w), { payload: text }));
+    }
+    const engine = w.start();
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    for (const row of rows) expect(await shown(w, row)).toBe("edited");
   });
 
   it("[SYNC-733] with long texts all arrive in one sync, and no answer passes the limit", async () => {
@@ -265,6 +301,112 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     for (let i = 0; i < 4; i += 1) await sync(engine).catch(() => {});
     expect(await shown(w, rows[0]!)).toBe("edited");
     expect(w.wire.sent).toHaveLength(2);
+  });
+
+  /** Loses the answers to the pushes that `lost` names, counted from 1. */
+  const losing = (w: World, lost: (push: number) => Error | null): SyncTransport => {
+    let pushes = 0;
+    return {
+      async exchange(request) {
+        const before = w.wire.sent.length;
+        const answer = await w.transport.exchange(request);
+        const error = w.wire.sent.length > before ? lost((pushes += 1)) : null;
+        if (error) throw error;
+        return answer;
+      },
+    };
+  };
+  const timeout = () => new Error("the answer got lost");
+
+  it("arrives after a lost answer, also beside a newer row of the same writer", async () => {
+    const { w, add, rows } = await agreed(channel, 2);
+    await missEdits(w, rows);
+    const newest = await add();
+    const engine = w.start(PAGE, {
+      transport: losing(w, (push) => (push === 1 ? timeout() : null)),
+    });
+    await expect(sync(engine)).rejects.toThrow("got lost");
+    const stored = vi.spyOn(w.syncState, "setPeerWatermarks");
+    await expect(sync(engine)).resolves.toMatchObject({ complete: true });
+    for (const row of rows) expect(await shown(w, row)).toBe("edited");
+    expect(await w.missingInCloud()).not.toContain(newest);
+    // The lower start is stored nowhere, and each row went out twice.
+    const positions = new Set(stored.mock.calls.map(([marks]) => serializeHLC(marks["L"]!)));
+    expect(positions.size).toBe(1);
+    expect(w.wire.sent).toHaveLength(2 * 3);
+    await sync(engine);
+    expect(w.wire.sent).toHaveLength(2 * 3);
+  });
+
+  it("arrives after a lost answer in the first round of a repair", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { w, add, rows } = await agreed(channel, 3);
+    await missEdits(w, rows);
+    await add();
+    const position = (await w.syncState.getPeerWatermarks())["L"]!;
+    await w.syncState.setRepairFloors({ L: { ...position, wallTime: 1, end: position } });
+    const engine = w.start(PAGE, {
+      transport: losing(w, (push) => (push === 1 ? timeout() : null)),
+    });
+    for (let i = 0; i < 4; i += 1) await sync(engine).catch(() => {});
+    for (const row of rows) expect(await shown(w, row)).toBe("edited");
+    expect(await w.missingInCloud()).toEqual([]);
+    expect(await w.syncState.getRepairFloors()).toEqual({});
+  });
+
+  it("arrives after a lost answer when a repair of newer or of older rows starts then", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const repairs of ["newer", "older"]) {
+      const { w, add, rows } = await agreed(channel, 3);
+      const [old, ...edited] = rows;
+      await missEdits(w, edited);
+      const from = w.local.clock.now();
+      const newer = await add();
+      await add();
+      // Beside newer rows, the first push of the repair gets no answer either.
+      const answersLost = repairs === "newer" ? 2 : 1;
+      const engine = w.start(PAGE, {
+        transport: losing(w, (push) => (push <= answersLost ? timeout() : null)),
+      });
+      await expect(sync(engine)).rejects.toThrow("got lost");
+      // The cloud loses a row, and a check starts its repair.
+      const lost = repairs === "newer" ? newer : old!;
+      if (channel === "app") w.cloud.appRows.delete(lost);
+      else loseRecord(w.cloud, lost as StarkeepId);
+      const start = repairs === "newer" ? from : { ...from, wallTime: 1 };
+      await w.syncState.setRepairFloors({ L: { ...start, end: w.local.clock.now() } });
+      for (let i = 0; i < 4; i += 1) await sync(engine).catch(() => {});
+      for (const row of edited) expect(await shown(w, row)).toBe("edited");
+      expect(await w.missingInCloud()).toEqual([]);
+      expect(await w.syncState.getRepairFloors()).toEqual({});
+    }
+  });
+
+  it("does not make rows go out again that a refused push stored", async () => {
+    const { w, add, rows } = await agreed(channel, 1);
+    await missEdits(w, rows);
+    await add();
+    const refusal = new SyncRefusedError("403");
+    const engine = w.start(PAGE, { transport: losing(w, (push) => (push === 1 ? refusal : null)) });
+    await expect(sync(engine)).rejects.toThrow("403");
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    expect(w.wire.sent).toHaveLength(2);
+  });
+
+  it("holds up no backlog when no push gets an answer", async () => {
+    const w = await world(channel);
+    const add = () => (channel === "app" ? w.appRow() : w.record());
+    await add();
+    await settle(w);
+    w.wire.sent.length = 0;
+    for (let i = 0; i < 10 * PAGE; i += 1) await add();
+    const engine = w.start(PAGE, { transport: losing(w, timeout) });
+    let syncs = 0;
+    for (; (await w.missingInCloud()).length > 0 && syncs < 50; syncs += 1) {
+      await sync(engine).catch(() => {});
+    }
+    expect(syncs).toBeLessThan(2 * 10 + 2);
+    expect(w.wire.sent.length).toBeLessThanOrEqual(2 * 10 * PAGE);
   });
 
   it("comes with the scan during a repair of this device, and nothing repeats", async () => {
