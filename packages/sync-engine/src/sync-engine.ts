@@ -581,7 +581,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /**
    * Per author: the last shipment that started at the peer's position, until
-   * the position reaches its first row.
+   * the position reaches its first row and the next push does not start there.
    */
   const shippedInVain = new Map<string, Attempt>();
   /** Whether the round is part of a sync. A single round ships whatever is not stuck. */
@@ -591,8 +591,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * Per author: where the next push starts once more, below the peer's position.
    * The peer got these rows, and no newer version of the first one arrived here:
    * the answer left the version out, or it got `lost`. The peer's position can
-   * cover that row all the same. In memory only, so a restart in between leaves
-   * such an edit to the check.
+   * cover that row all the same. A push that brings no news of the start repeats
+   * it once. In memory only, so a restart in between leaves such an edit to the
+   * check.
    */
   let unanswered: Record<string, HLCTimestamp & { readonly lost?: boolean }> = {};
 
@@ -625,7 +626,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /** Counts one more sync for each author whose rows the peer answered for and does not report. */
   function judgeAttempts(peer: Watermarks): void {
     for (const [nodeId, last] of shippedInVain) {
-      if (!isAbove(last.first, peer[nodeId])) shippedInVain.delete(nodeId);
+      // With a start left, the rows go out again although the position covers them.
+      if (!isAbove(last.first, peer[nodeId]) && !unanswered[nodeId]) shippedInVain.delete(nodeId);
       else if (last.times > 0 && last.answered) last.syncsInVain += 1;
     }
   }
@@ -1483,10 +1485,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // or with a new row at fault, it throws, and every repair stays.
       const inPush = Object.keys(repairs).filter((author) => shippedHighWater[author]);
       if (inPush.length > 0 && !options?.signal?.aborted) unanswered = again;
-      else if (!(err instanceof SyncRefusedError)) {
+      else {
         for (const author of Object.keys(shippedHighWater)) {
-          if (again[author]?.lost) continue;
-          unanswered[author] = { ...justBelow(owed[author]!.first), lost: true };
+          // A refusal sets no start of its own, and the peer can have stored the rows.
+          const start =
+            err instanceof SyncRefusedError ? again[author] : justBelow(owed[author]!.first);
+          if (start && !again[author]?.lost) unanswered[author] = { ...start, lost: true };
         }
       }
       if (options?.signal?.aborted) throw err;
@@ -1528,11 +1532,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
     // The peer can report a position below a version without a place in its
     // answer. Each answer without a push reports the true one, which covers it.
-    if (response.coverageComplete !== false) {
-      for (const [author, shipped] of Object.entries(shippedHighWater)) {
-        const position = response.responderWatermarks[author];
-        if (position && isAbove(shipped, position)) unanswered[author] = position;
-      }
+    for (const [author, shipped] of Object.entries(shippedHighWater)) {
+      const start = again[author];
+      const position = response.responderWatermarks[author];
+      if (response.coverageComplete === false) {
+        if (start && !start.lost) unanswered[author] = { ...start, lost: true };
+      } else if (position && isAbove(shipped, position)) unanswered[author] = position;
     }
     const taken = Object.entries(shippedHighWater).filter(([author]) => !haltedByPeer.has(author));
     const nowTaken = mergeWatermarks(takenByPeer, Object.fromEntries(taken));
