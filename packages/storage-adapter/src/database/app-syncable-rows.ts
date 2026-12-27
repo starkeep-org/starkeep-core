@@ -24,7 +24,12 @@
  * would close a cycle. Everything below needs only the fields it names.
  */
 
-import { FIELD_HLCS_COLUMN, serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
+import {
+  FIELD_HLCS_COLUMN,
+  pgColumnType,
+  serializeHLC,
+  type HLCTimestamp,
+} from "@starkeep/protocol-primitives";
 import { sql, type CompiledQuery, type Kysely, type SqlBool } from "kysely";
 import {
   appRowFields,
@@ -354,43 +359,81 @@ export const ROW_BYTES = "_starkeep_row_bytes";
 
 /**
  * The read of every stored row with one of `keys`, each a whole primary key:
- * the key and `columns`, by default `updated_at` and the HLCs, which decide a
- * merge. The app's values stay in the store unless `columns` is `"all"`, because
+ * the key and `read`, by default `updated_at` and the HLCs, which decide a
+ * merge. The app's values stay in the store unless `read` is `"all"`, because
  * a stored row can be far larger than the arriving one, and the function holds
- * all rows of an exchange at once.
+ * all rows of an exchange at once. Only the cloud uses this, because SQLite has
+ * no arrays.
  *
- * A condition on each column alone lets the database seek the primary key's
- * index. With a key of several columns, those conditions also match other
- * combinations of the same values, which the last condition leaves out.
+ * Keys of several columns come as one array for each column. For a list of
+ * 1,000 tuples, Aurora DSQL reads the member's whole table. The table stands in
+ * the statement as a table and never in raw text, because the owner scope only
+ * sees tables there. Two spellings of one key bring its row twice.
  *
  * With `measured`, each row also has the bytes of its JSON under
- * {@link ROW_BYTES}, and the values stay in the store. Only Postgres has the
- * function. It takes the row whole, because a table can lack a column that the
- * app declares: an update of the app adds none to a table that exists.
+ * {@link ROW_BYTES}, and the values stay in the store. The size takes the row
+ * whole, because a table can lack a column that the app declares: an update of
+ * the app adds none to a table that exists.
  */
 export function buildStoredRowsRead(
   k: Kysely<Record<string, Record<string, unknown>>>,
   table: string,
-  pkColumns: readonly string[],
+  { pkColumns, columns }: AppRowTable,
   keys: readonly Record<string, unknown>[],
-  columns: readonly string[] | "all" = ["updated_at", FIELD_HLCS_COLUMN],
+  read: readonly string[] | "all" = ["updated_at", FIELD_HLCS_COLUMN],
   measured = false,
 ): CompiledQuery {
   const from = k.selectFrom(table);
-  let query = columns === "all" ? from.selectAll() : from.select([...pkColumns, ...columns]);
-  for (const column of pkColumns) {
-    query = query.where(column, "in", [...new Set(keys.map((key) => key[column]))]);
-  }
+  // The join has a second column of each key column's name.
+  const several = pkColumns.length > 1;
+  const named = (name: string) => (several ? `${table}.${name}` : name);
+  let query =
+    read !== "all"
+      ? from.select([...pkColumns, ...read].map(named))
+      : several
+        ? from.selectAll(table)
+        : from.selectAll();
   if (measured) {
     const json = sql`row_to_json(${sql.table(table)}.*)::text`;
     query = query.select(sql<number>`octet_length(${json})`.as(ROW_BYTES));
   }
-  if (pkColumns.length > 1) {
-    const columns = sql.join(pkColumns.map((column) => sql.ref(column)));
-    const tuples = keys.map((key) => sql`(${sql.join(pkColumns.map((column) => key[column]))})`);
-    query = query.where(sql<SqlBool>`(${columns}) in (${sql.join(tuples)})`);
+  const first = pkColumns[0]!;
+  if (!several) {
+    return query.where(first, "in", [...new Set(keys.map((key) => key[first]))]).compile();
   }
-  return query.compile();
+  const array = (name: string, values: unknown[]) => {
+    const column = columns.find((c) => c.name === name);
+    if (!column) throw new Error(`the key column "${name}" of ${table} has no type`);
+    return sql`${values}::${sql.raw(pgColumnType(column.type))}[]`;
+  };
+  // JSON keeps the text "null" apart from a missing value, which matches no row.
+  const wanted = [
+    ...new Map(keys.map((key) => [JSON.stringify(pkColumns.map((c) => key[c])), key])).values(),
+  ];
+  const arrays = pkColumns.map((name) =>
+    array(
+      name,
+      wanted.map((key) => key[name]),
+    ),
+  );
+  const matches = pkColumns.map(
+    (name) => sql`${sql.ref(`wanted.${name}`)} = ${sql.ref(`${table}.${name}`)}`,
+  );
+  const alias = sql`"wanted"(${sql.join(pkColumns.map((name) => sql.ref(name)))})`;
+  return (
+    query
+      .innerJoin(sql`unnest(${sql.join(arrays)})`.as<"wanted">(alias), (join) =>
+        join.on(sql<SqlBool>`${sql.join(matches, sql` and `)}`),
+      )
+      // The join alone would read the member's whole table. The same condition
+      // on every key column costs 20 times as much for 1,000 keys.
+      .where(
+        sql<SqlBool>`${sql.ref(`${table}.${first}`)} = any(${array(first, [
+          ...new Set(wanted.map((key) => key[first])),
+        ])})`,
+      )
+      .compile()
+  );
 }
 
 /**
