@@ -1758,6 +1758,47 @@ describe("files that the computer did not report", () => {
       }
     });
 
+    it("starts no second comparison while the one after the first scan hangs", async () => {
+      const n = await node();
+      let release = () => {};
+      try {
+        const hang = new Promise<void>((resolve) => (release = resolve));
+        disk.beforeListing = () => (disk.listings.length > 1 ? hang : undefined);
+        const started = n.restart();
+        await awake(30 * MINUTE);
+        expect(disk.listings).toEqual([n.dir, n.dir]);
+        release();
+        await started;
+      } finally {
+        release();
+        await n.cleanup();
+      }
+    });
+
+    it("holds one thread while several folders of a network disk hang", async () => {
+      const n = await node();
+      const other = await mkdtemp(join(tmpdir(), "wtrack-watch-"));
+      let release = () => {};
+      try {
+        const mgr = await n.restart();
+        await mgr.startWatch({ id: "other", directoryPath: other, recursive: false });
+        disk.listings.length = 0;
+        const hang = new Promise<void>((resolve) => (release = resolve));
+        disk.beforeListing = () => hang;
+        await awake(30 * MINUTE);
+        expect(disk.listings).toHaveLength(1);
+
+        disk.beforeListing = undefined;
+        release();
+        await settle();
+        expect([...disk.listings].sort()).toEqual([n.dir, other].sort());
+      } finally {
+        release();
+        await n.cleanup();
+        await rm(other, { recursive: true, force: true });
+      }
+    });
+
     it("leaves no row of a folder that someone removes while a file is stored", async () => {
       const n = await node();
       try {
