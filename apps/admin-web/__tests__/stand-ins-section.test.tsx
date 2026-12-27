@@ -783,6 +783,12 @@ describe("the stand-in section", () => {
         expect(document.activeElement).toBe(again);
       });
 
+      it("does not have a screen reader read the whole list for a change inside an entry", async () => {
+        const { verify } = await check(DRIVE, [photo]);
+        // The list is a status, which a screen reader reads whole by default.
+        expect(verify.getByRole("group").getAttribute("aria-atomic")).toBe("false");
+      });
+
       it("[SYNC-740] names a photo and a label, without the label's value", async () => {
         const label = {
           ...photo,

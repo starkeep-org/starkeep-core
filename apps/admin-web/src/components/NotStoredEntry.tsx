@@ -117,8 +117,10 @@ export function NotStoredEntry({
     });
   };
 
+  // The list around the entry is a status, which a screen reader reads whole at
+  // each change. `aria-atomic` keeps "Copied" to the button alone.
   return (
-    <div role="group" aria-label={name} className="my-2 ml-4 space-y-1">
+    <div role="group" aria-label={name} aria-atomic={false} className="my-2 ml-4 space-y-1">
       <p className="break-words">
         <span className="font-medium">{name}</span> · changed {formatTime(entry.at.wallTime)}
       </p>
