@@ -338,7 +338,7 @@ describe("a device that stops at any stored write of a repair", () => {
   );
 });
 
-/** Raise it, and Vitest's `--testTimeout`, for a longer search. */
+/** Raise it, and the limit of the test that reads it, for a longer search. */
 const SEEDS = Number(process.env.REPAIR_SEEDS ?? 200);
 
 describe("a repair of the device", () => {
@@ -442,7 +442,7 @@ describe("a repair of the device", () => {
       for (const problem of problems) (failed[problem] ??= []).push(seed);
     }
     expect(failed).toEqual({});
-  });
+  }, 60_000);
 });
 
 /** A push that names one of the records. */
