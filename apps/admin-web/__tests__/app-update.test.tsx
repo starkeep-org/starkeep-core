@@ -287,6 +287,31 @@ describe("Start when both installs are behind", () => {
     expect(state.calls).toEqual([]);
   });
 
+  it("[APP-LIFE-755] names a field that the update leaves out, in place of the update button", async () => {
+    const at = (version: string, ...columns: string[]): ManifestSummary => ({
+      ...folder,
+      version,
+      infraRequirements: {
+        ...folder.infraRequirements,
+        appSpecificSyncable: {
+          tables: [{ name: "rolls", columns: columns.map((name) => ({ name, type: "text" })) }],
+        },
+      },
+    });
+    cloudManifest = at("1.0.0", "points", "color");
+    await show({
+      ...CHANGED,
+      manifest: at("1.0.0", "points", "color"),
+      folderManifest: at("1.1.0", "points"),
+    });
+    const { user, dialog } = await start();
+    const problem = /^Dice cannot leave out the field "color" of "rolls", .* Keep the field/;
+    expect(within(dialog).getAllByText(problem).length).toBeGreaterThan(0);
+    expect(within(dialog).queryByRole("button", { name: "Update & Start" })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(state.calls).toEqual([]);
+  });
+
   it("warns, and skips the cloud, when the operator unchecks it", async () => {
     await show();
     const { user, dialog } = await start();

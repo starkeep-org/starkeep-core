@@ -1,9 +1,9 @@
 /**
  * `starkeep update` of an app whose new version asks for a table that the
- * installed one cannot become: the update stops before it pulls the folder.
+ * installed one cannot become: that app's folder and installs stay as they are.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,8 @@ process.env.STARKEEP_DIR = join(scratch, "dot-starkeep");
 const installed = vi.hoisted(() => ({
   local: null as null | Record<string, unknown>,
   cloud: null as null | Record<string, unknown>,
+  others: [] as Record<string, unknown>[],
+  reached: [] as string[],
 }));
 
 vi.mock("../src/app-steps", async (original) => ({
@@ -27,8 +29,10 @@ vi.mock("@starkeep/operator/apps", async (original) => ({
 vi.mock("../src/cloud", async (original) => ({
   ...(await original<typeof import("../src/cloud")>()),
   cloudInstalled: () => installed.cloud !== null,
-  readCloudApps: async () => (installed.cloud ? [installed.cloud] : []),
-  runCloud: async () => {
+  readCloudApps: async () => [installed.cloud, ...installed.others].filter((app) => app !== null),
+  runCloud: async (_io: unknown, { owner }: { owner: string }) => {
+    installed.reached.push(owner);
+    if (installed.others.length > 0) return {};
     throw new Error("the update reached the cloud");
   },
 }));
@@ -80,16 +84,18 @@ describe("an update that the app's tables cannot follow", () => {
     git(work, "commit", "-q", "-m", "next");
     git(work, "push", "-q", "origin", "main");
   };
-  const update = async (...flags: string[]) => {
+  const run = async (...args: string[]) => {
     let err = "";
-    const code = await main(["update", "todo", "--yes", ...flags], {
+    let out = "";
+    const code = await main(["update", "--yes", ...args], {
       cwd: scratch,
       interactive: false,
-      stdout: () => {},
+      stdout: (t) => (out += t),
       stderr: (t) => (err += t),
     });
-    return { code, err };
+    return { code, err, out };
   };
+  const update = (...flags: string[]) => run("todo", ...flags);
 
   beforeEach(() => {
     const dir = mkdtempSync(join(scratch, "case-"));
@@ -102,6 +108,8 @@ describe("an update that the app's tables cannot follow", () => {
     execFileSync("git", ["clone", "-q", join(dir, "upstream.git"), clone]);
     const row = { appId: "todo", status: "active", manifest: manifest("1.0.0", "text") };
     installed.local = { ...row, sourceDir: clone };
+    installed.others = [];
+    installed.reached = [];
     installed.cloud = { ...row, folder: clone, webApp: true, behind: true, codeBehind: true };
   });
 
@@ -114,7 +122,7 @@ describe("an update that the app's tables cannot follow", () => {
     const { code, err } = await update(place);
     expect(code).toBe(1);
     expect(err).toContain(REFUSAL);
-    expect(err).toContain("Nothing changed.");
+    expect(err).toContain("No app changed.");
     expect(git(clone, "rev-parse", "HEAD")).toBe(before);
   });
 
@@ -122,6 +130,59 @@ describe("an update that the app's tables cannot follow", () => {
     publish(manifest("2.0.0", "integer"));
     const { err } = await update();
     expect(err.split(REFUSAL)).toHaveLength(2);
+  });
+
+  it("[APP-LIFE-756] leaves out only the app that cannot follow, and ends with status 1", async () => {
+    const other = { ...manifest("1.0.0", "text"), id: "notes", name: "Notes" };
+    publish(manifest("2.0.0", "integer"));
+    const before = git(clone, "rev-parse", "HEAD");
+    for (const shares of [false, true]) {
+      const dir = shares ? join(clone, "notes") : mkdtempSync(join(scratch, "notes-"));
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "starkeep.manifest.json"), JSON.stringify(other));
+      installed.others = [{ ...installed.cloud, appId: "notes", manifest: other, folder: dir }];
+      installed.reached = [];
+      const { code, err, out } = await run("--apps", "--cloud");
+      expect(code).toBe(1);
+      expect(err.split(REFUSAL)).toHaveLength(2);
+      expect(git(clone, "rev-parse", "HEAD")).toBe(before);
+      expect(out).toContain("Not updated: todo.");
+      if (shares) {
+        expect(installed.reached).toEqual([]);
+        expect(out).toContain("Not updated: notes, which shares a repository with an app whose");
+        expect(err).toContain("No app changed.");
+      } else {
+        expect(installed.reached.join()).toMatch(/^notes/);
+        expect(err).toContain("The update left out todo.");
+        expect(err).not.toContain("No app changed.");
+      }
+    }
+  });
+
+  it("names the app and the reason in the result of --json", async () => {
+    publish(manifest("2.0.0", "integer"));
+    const { code, out } = await update("--json");
+    expect(code).toBe(1);
+    const result = out
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .at(-1);
+    expect(result).toMatchObject({ type: "result", ok: false });
+    expect(JSON.stringify(result)).toContain(JSON.stringify({ todo: [REFUSAL] }));
+  });
+
+  it("[APP-LIFE-755] stops before a later version without a field, and takes a step back without it", async () => {
+    const due = { name: "due", type: "timestamp" };
+    installed.local = null;
+    for (const [version, message] of [
+      ["2.0.0", 'cannot leave out the field "due" of "tasks"'],
+      ["0.9.0", "the update reached the cloud"],
+    ] as const) {
+      installed.cloud = { ...installed.cloud, manifest: manifest("1.0.0", "text", due) };
+      publish(manifest(version, "text"));
+      expect((await update("--cloud")).err, version).toContain(message);
+    }
   });
 
   it("goes on with a new optional field", async () => {

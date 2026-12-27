@@ -4,10 +4,11 @@ import { tableChangeProblems, updateProblems, type StoredTable } from "../src/ta
 const ID = { name: "id", type: "text", notNull: true, primaryKey: true };
 const TITLE = { name: "title", type: "text" };
 const table = (name: string, ...columns: object[]) => ({ name, columns: [ID, ...columns] });
-const app = (personal: object[], shared: object[] = []) =>
+const app = (personal: object[], shared: object[] = [], version?: string) =>
   ({
     id: "todo",
     name: "Todo",
+    version,
     infraRequirements: {
       appSpecificSyncable: { tables: personal },
       appSharedData: { tables: shared },
@@ -48,18 +49,46 @@ describe("what a table can follow", () => {
     ]);
   });
 
-  it("refuses another required mark, and an update without a required field", () => {
-    const required = { ...TITLE, notNull: true };
-    expect(change(table("tasks", TITLE), table("tasks", required))).toEqual([
-      'Todo cannot make "title" in "tasks" required, because an entry that exists may have no value. Keep the field optional.',
-    ]);
-    expect(change(table("tasks", required), table("tasks", TITLE))).toEqual([
-      'Todo cannot make "title" in "tasks" optional, because the table still refuses an entry without a value. Keep the field required.',
-    ]);
-    expect(change(table("tasks", required), table("tasks"))).toEqual([
-      'Todo cannot leave out the required field "title" of "tasks", because the table still refuses an entry without a value. Keep the field.',
-    ]);
+  it("[APP-LIFE-755] refuses a later version without a field, and takes a step back", () => {
+    const color = { name: "color", type: "text" };
+    const from = (version: string) => app([table("tasks", TITLE, color)], [], version);
+    const to = (version: string) => app([table("tasks", TITLE)], [], version);
+    const refusal =
+      'Todo cannot leave out the field "color" of "tasks", because a new device could not store the entries that have a value in it. Keep the field in the manifest.';
+    for (const [installed, next] of [
+      ["1.0.0", "1.0.1"],
+      ["1.9.0", "1.10.0"],
+      ["v9", "v10"],
+    ] as const) {
+      expect(updateProblems(from(installed), to(next)), next).toEqual([refusal]);
+      expect(updateProblems(from(next), to(installed)), installed).toEqual([]);
+      expect(updateProblems(from(next), to(next)), next).toEqual([]);
+    }
+    // Data that an uninstall kept names no version.
+    const stored = [{ ...table("tasks", TITLE, color), shared: false }] as never;
+    expect(tableChangeProblems(stored, to("2.0.0"))).toEqual([]);
   });
+
+  it("refuses another required mark, also of a field that a step back leaves out", () => {
+    const required = { ...TITLE, notNull: true };
+    const refusal =
+      'Todo must declare "title" in "tasks" as before, because the table cannot change whether an entry needs a value.';
+    expect(change(table("tasks", TITLE), table("tasks", required))).toEqual([refusal]);
+    expect(change(table("tasks", required), table("tasks", TITLE))).toEqual([refusal]);
+    expect(change(table("tasks", required), table("tasks"))).toEqual([refusal]);
+  });
+
+  it.each(["user_id", "node_id"])(
+    "refuses the new field %s, which would lose its values",
+    (name) => {
+      const field = { name, type: "text" };
+      expect(change(table("tasks", TITLE), table("tasks", TITLE, field))).toEqual([
+        `Todo cannot add the field "${name}" to "tasks", because Starkeep keeps a value of its own under this name. Choose another name.`,
+      ]);
+      expect(change(table("tasks", field), table("tasks", field, TITLE))).toEqual([]);
+      expect(change({ name: "lists", columns: [ID] }, table("tasks", field))).toEqual([]);
+    },
+  );
 
   it("refuses a table that turns from personal to shared or back", () => {
     const tasks = table("tasks", TITLE);

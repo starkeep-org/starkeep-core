@@ -56,6 +56,8 @@ vi.mock("pg", () => {
   return { default: { Pool: FakePool, Client: class {} }, Pool: FakePool };
 });
 
+import { createAppSpecificFactory } from "@starkeep/common-data-api";
+import { createHLCClock } from "@starkeep/protocol-primitives";
 import { tableChangeProblems } from "@starkeep/admin-manifest/table-changes";
 import { runAppInstallDdl, runAppUninstallDdl } from "../../src/dsql-ddl";
 import { createDsqlRegistry } from "../../src/registry";
@@ -63,6 +65,7 @@ import {
   DsqlAppSyncableApplier,
   DsqlAppSyncableNamespaceStore,
 } from "../../../storage-aurora-dsql/src/index";
+import { PG_RAW_PARSERS } from "../../../storage-aurora-dsql/src/pg-timestamps";
 import { initializeCloudSchema } from "../../src/dsql-schema-init";
 
 const opts = {
@@ -129,6 +132,20 @@ const addRows = async () => {
 const contentOf = async (table: string) =>
   (await state.pg.query(`SELECT * FROM app_data.${table}`)).rows;
 
+/** The store that a request of the cloud data server opens. */
+async function openStore() {
+  const client = {
+    query: async (text: string, values?: unknown[]) =>
+      (await state.pg.query(text, values, { parsers: PG_RAW_PARSERS })) as {
+        rows: Record<string, unknown>[];
+      },
+    async end() {},
+  };
+  const namespace = new DsqlAppSyncableNamespaceStore(client);
+  await namespace.load();
+  return { namespace, applier: new DsqlAppSyncableApplier(client, namespace, "u") };
+}
+
 beforeAll(async () => {
   state.pg = new PGlite();
   await state.pg.waitReady;
@@ -165,6 +182,25 @@ describe("an update with a new optional field", () => {
     expect((await entries()).map(({ name, added }) => ({ name, added }))).toEqual([
       { name: "tasks", added: ["due", "note"] },
       { name: "chores", added: ["due", "note"] },
+    ]);
+
+    const app = createAppSpecificFactory({
+      ...(await openStore()),
+      clock: createHLCClock({ nodeId: "cloud" }),
+      fileStorage: {} as never,
+      userId: () => "u",
+    } as never)({ subjectType: "app", subjectId: "todo" } as never)!;
+    const [monday, friday] = ["2026-12-28T00:00:00.000Z", "2027-01-01T00:00:00.000Z"];
+    await app.insertRow("tasks", { id: "2", done: false, due: friday });
+    await app.insertRow("tasks", { id: "3", done: false, due: monday });
+    await app.insertRow("tasks", { id: "4", done: true, due: monday });
+    const { rows } = (await app.query("tasks", {
+      where: JSON.stringify({ done: { eq: false } }),
+      order: "due.asc",
+    } as never)) as unknown as { rows: Record<string, unknown>[] };
+    expect(rows.map(({ id, due }) => ({ id, due }))).toEqual([
+      { id: "3", due: monday },
+      { id: "2", due: friday },
     ]);
   });
 
@@ -256,20 +292,26 @@ describe("the tables that an install compares with the new version", () => {
     ]);
   });
 
+  it("let an app pass whose installed version already has a field with a name of the platform", async () => {
+    const withNames = { ...V1, columns: [...V1.columns, column("user_id"), column("node_id")] };
+    // `runAppInstallDdl` is the part of an install behind the check, as an older platform ran it.
+    await install(withNames);
+    expect(await problems(withNames)).toEqual([]);
+    expect(
+      await problems({ ...withNames, columns: [...withNames.columns, column("note")] }),
+    ).toEqual([]);
+    await install(V1);
+    expect(await problems(V1)).toEqual([]);
+  });
+
   it("keep a left-out field from a return with another type, whose saves the database refuses", async () => {
     await install(V2);
     await install(V1);
     // `runAppInstallDdl` is the part of an install behind the check. It goes through.
     await install(retyped("due", "text"));
-    const client = {
-      query: async (text: string, values?: unknown[]) =>
-        (await state.pg.query(text, values)) as { rows: Record<string, unknown>[] },
-      async end() {},
-    };
-    const namespaces = new DsqlAppSyncableNamespaceStore(client);
-    await namespaces.load();
+    const { applier } = await openStore();
     const save = (due: string) =>
-      new DsqlAppSyncableApplier(client, namespaces, "u").apply(
+      applier.apply(
         {
           timestamp: { wallTime: 5, counter: 0, nodeId: "n" },
           appId: "todo",
