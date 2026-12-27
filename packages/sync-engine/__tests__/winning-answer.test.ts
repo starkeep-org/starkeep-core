@@ -382,6 +382,32 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     }
   });
 
+  it.runIf(channel === "drive")(
+    "arrives after a lost answer when a repair of other writers fills the next push",
+    async () => {
+      const w = await world(channel);
+      const by = (writer: string) => w.record({ ...w.local.clock.now(), nodeId: writer });
+      const old = [await by("W"), await by("X"), await by("W"), await by("X")];
+      const row = await w.record();
+      await by("W");
+      await by("X");
+      await settle(w);
+      await missEdits(w, [row]);
+      await w.record();
+      const engine = w.start(2, {
+        transport: losing(w, (push) => (push === 1 ? timeout() : null)),
+      });
+      await expect(sync(engine)).rejects.toThrow("got lost");
+      for (const id of old) loseRecord(w.cloud, id);
+      const end = w.local.clock.now();
+      const floor = (nodeId: string) => ({ ...end, nodeId, wallTime: 0, end: { ...end, nodeId } });
+      await w.syncState.setRepairFloors({ W: floor("W"), X: floor("X") });
+      await sync(engine);
+      expect(await shown(w, row)).toBe("edited");
+      expect(await w.missingInCloud()).toEqual([]);
+    },
+  );
+
   it("does not make rows go out again that a refused push stored", async () => {
     const { w, add, rows } = await agreed(channel, 1);
     await missEdits(w, rows);
