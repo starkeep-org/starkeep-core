@@ -1618,6 +1618,31 @@ describe("files that the computer did not report", () => {
       }
     });
 
+    it("leaves an item out that someone deletes while a comparison reads its file", async () => {
+      const n = await node();
+      try {
+        const path = join(n.dir, "deleted.txt");
+        await writeFile(path, "deleted by a member");
+        const mgr = await n.restart();
+        const id = recordIdFor(mgr, path);
+        const later = new Date(Date.now() + MINUTE);
+        await utimes(path, later, later);
+        disk.beforeHash = () => {
+          disk.beforeStat = async () => {
+            disk.beforeStat = undefined;
+            await deleteRecord(n, id);
+          };
+        };
+
+        await awake(22 * MINUTE);
+
+        expect((await n.db.get(id as StarkeepId))?.deletedAt).not.toBeNull();
+        expect(mgr.getStatus(WATCH_ID)).toMatchObject({ syncedFiles: 0, excluded: [path] });
+      } finally {
+        await n.cleanup();
+      }
+    });
+
     it("leaves a deleted item out, at its own path and as a copy", async () => {
       const n = await node({ recursive: true });
       try {

@@ -522,11 +522,6 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
     db.prepare(query.sql).run(...(query.parameters as (string | number)[]));
   }
 
-  function deleteTrackingRecord(filePath: string): void {
-    const query = qb.deleteFrom("watch_files").where("file_path", "=", filePath).compile();
-    db.prepare(query.sql).run(...(query.parameters as string[]));
-  }
-
   function deleteTrackingRecords(watchId: string): void {
     const query = qb.deleteFrom("watch_files").where("watch_id", "=", watchId).compile();
     db.prepare(query.sql).run(...(query.parameters as string[]));
@@ -772,34 +767,31 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       // the new mtime; returning here without doing so would strand the file in
       // the "pending" placeholder set above, permanently dropping syncedFiles
       // below totalFiles (the "7/8, never synced" symptom).
-      if (existing && existing.contentHash === contentHash) {
-        const restored = await ensureLocalObject(existing.dataRecordId, filePath);
-        if (!restored) {
-          // The code below replaces the row and the entry. An add-only pass keeps
-          // them until then, because it must not lose them when that code fails.
-          if (!addOnly) {
-            deleteTrackingRecord(filePath);
-            active.files.delete(filePath);
-          }
-        } else {
-          active.files.set(filePath, {
-            ...existing,
-            mtime: fileStat.mtimeMs,
-            status: "synced",
-            libraryState: "synced",
-          });
-          upsertTrackingRecord(
-            active,
-            filePath,
-            existing.relativePath,
-            existing.contentHash,
-            existing.dataRecordId,
-            fileStat.mtimeMs,
-            fileStat.size,
-            "synced",
-          );
-          return;
-        }
+      //
+      // Without a live record there is nothing to restore, and the code below
+      // replaces the row and the entry.
+      if (
+        existing &&
+        existing.contentHash === contentHash &&
+        (await ensureLocalObject(existing.dataRecordId, filePath))
+      ) {
+        active.files.set(filePath, {
+          ...existing,
+          mtime: fileStat.mtimeMs,
+          status: "synced",
+          libraryState: "synced",
+        });
+        upsertTrackingRecord(
+          active,
+          filePath,
+          existing.relativePath,
+          existing.contentHash,
+          existing.dataRecordId,
+          fileStat.mtimeMs,
+          fileStat.size,
+          "synced",
+        );
+        return;
       }
 
       const known = await recordForFile(filename, contentHash);
