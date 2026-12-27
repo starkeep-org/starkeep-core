@@ -485,6 +485,13 @@ describe("what an install checks in the cloud database", () => {
     );
     expect(tableCount).toBe(rows[0]!.n);
     expect(appIds.sort()).toEqual(["photos", "planner"]);
+    // An upgrade that still runs does not count for an app with shared tables (STA-463).
+    const upgrades = async () => (await registry.cloudTables()).upgrades;
+    expect(await upgrades()).toContain("0006_field_hlcs");
+    await state.pg.exec(
+      `UPDATE platform.schema_migrations SET finished_at = NULL WHERE id = '0006_field_hlcs'`,
+    );
+    expect(await upgrades()).not.toContain("0006_field_hlcs");
     expect(appTables).toHaveLength(8);
     for (const { name, writers } of appTables)
       expect(writers).toContain(`sktest_app_${name.split("__")[0]}`);

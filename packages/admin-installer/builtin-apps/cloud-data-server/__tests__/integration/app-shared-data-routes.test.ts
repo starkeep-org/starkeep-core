@@ -24,7 +24,7 @@ import {
   type SharedDataCaller,
 } from "@starkeep/app-client";
 import type { AppSharedTable, SyncableTable } from "@starkeep/admin-manifest";
-import { EVERYONE_SET_ID } from "@starkeep/protocol-primitives";
+import { EVERYONE_SET_ID, deserializeHLC, serializeHLC } from "@starkeep/protocol-primitives";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { __resetAccountAppsForTests } from "../../src/account-apps.js";
@@ -349,6 +349,26 @@ describe("entries that all users of an app read and change together", () => {
     expect(await seen("sam", "todos")).toEqual(["t-kim kim's (kim)", "t-sam sam's (sam)"]);
   });
 
+  it("take their times after the last ones of the set, and never move a personal row's time", async () => {
+    // Another container, whose clock ran an hour ahead, wrote the last entry of the set.
+    const ahead = Date.now() + 3_600_000;
+    await install("fresh", [personal("drafts")], [shared("todos", "everyone")]);
+    await state.pg.query(
+      `INSERT INTO app_data.fresh___starkeep_node_watermarks (user_id, table_name, node_id, updated_at)
+       VALUES ($1, '_starkeep_set_todos', 'cloud-other', $2)`,
+      [EVERYONE_SET_ID, serializeHLC({ wallTime: ahead, counter: 0, nodeId: "cloud-other" })],
+    );
+    const row = { id: "1", title: "x" };
+    const timeAt = async (path: string) => {
+      expect((await ask("sam", "POST", path, { row }, "fresh")).status).toBe(200);
+      const { body } = await ask("sam", "GET", path, undefined, "fresh");
+      const [stored] = body["rows"] as { updated_at: string }[];
+      return deserializeHLC(stored!.updated_at).wallTime;
+    };
+    expect(await timeAt(`${SET}/db/todos`)).toBeGreaterThanOrEqual(ahead);
+    expect(await timeAt("/app-data/db/drafts")).toBeLessThan(ahead);
+  });
+
   it("send no notice, and open a session of the set that reaches no file", async () => {
     await install("unopened", [], [shared("todos", "everyone")]);
     await addSharedEntry(
@@ -546,6 +566,16 @@ describe("the way to an app's shared entries", () => {
         const { status } = await ask("sam", method, path, body, appId);
         expect(status, `${method} ${path} of ${appId}`).toBe(404);
       }
+    }
+    // Each address knows its own methods alone.
+    for (const [method, path] of [
+      ["POST", "/app-data/sets"],
+      ["POST", `${SET}/people`],
+      ["DELETE", `${SET}/people`],
+      ["PUT", `${SET}/db/todos`],
+    ] as const) {
+      const { status } = await ask("sam", method, path, { row: { id: "9", title: "x" } });
+      expect(status, `${method} ${path}`).toBe(404);
     }
     expect(await everything()).toEqual(before);
   });

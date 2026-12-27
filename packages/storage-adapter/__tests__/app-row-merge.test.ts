@@ -55,6 +55,14 @@ describe("appRowFields", () => {
       "dropped",
     ]);
   });
+
+  it("leaves out the author of a shared entry, and keeps a person's own field of that name", () => {
+    const table = { pkColumns: ["id"], columns: [column("id", true), column("created_by")] };
+    expect(appRowFields(table)).toEqual(["created_by", "deleted_at"]);
+    expect(appRowFields({ ...table, changeBy: "everyone" }, ["created_by"])).toEqual([
+      "deleted_at",
+    ]);
+  });
 });
 
 describe("validFieldHlcs", () => {

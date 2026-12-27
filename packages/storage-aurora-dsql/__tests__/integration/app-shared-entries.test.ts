@@ -150,6 +150,8 @@ describe("the rule of a shared table", () => {
       await expect(write()).rejects.toBeInstanceOf(NotTheAuthor);
     }
     expect(await entryOf("results", "1")).toMatchObject({ title: "3:1", created_by: "anna" });
+    // A refusal leaves no transaction open for the next statement of the request.
+    await expect(pg.query("SAVEPOINT open")).rejects.toThrow("transaction block");
 
     await expect(change(ANNA, "results", "1", { title: "3:2" })).resolves.toEqual({ changes: 1 });
     const own = await entryOf("results", "1");
@@ -362,19 +364,39 @@ describe("two changes at the same moment", () => {
     expect(await entryOf("todos", "1")).toMatchObject({ title: "Milk" });
   });
 
-  it("starts again when the entry is no longer the one it read", async () => {
-    await add(ANNA, "todos", { id: "1", title: "Milk" });
+  /** Let the other write land between the read and the write, outside this transaction. */
+  function meetsBeforeTheWrite(other: () => Promise<unknown>) {
     let once = true;
     before = async (sql) => {
       if (!once || !/^update/i.test(sql)) return;
       once = false;
-      // The other change lands outside this transaction.
       await pg.query("ROLLBACK");
-      await theirs("todos", "1", { note: "theirs" });
+      await other();
       await pg.query("BEGIN");
     };
+  }
+
+  it("starts again when the entry is no longer the one it read", async () => {
+    await add(ANNA, "todos", { id: "1", title: "Milk" });
+    meetsBeforeTheWrite(() => theirs("todos", "1", { note: "theirs" }));
     await expect(change(ANNA, "todos", "1", { title: "Mine" })).resolves.toEqual({ changes: 1 });
-    expect(await entryOf("todos", "1")).toMatchObject({ title: "Mine", note: "theirs" });
+    const row = (await entryOf("todos", "1"))!;
+    expect(row).toMatchObject({ title: "Mine", note: "theirs" });
+    // The note keeps the time of the other change, which only a second read shows.
+    const { fields, rest } = JSON.parse(row["_starkeep_field_hlcs"]!) as {
+      fields: Record<string, string>;
+      rest: string;
+    };
+    expect(deserializeHLC(fields["note"] ?? rest).nodeId).toBe("c2");
+  });
+
+  it("never writes over an entry that turned into another person's", async () => {
+    await add(ANNA, "results", { id: "1", title: "Anna's" });
+    meetsBeforeTheWrite(() =>
+      pg.query(`UPDATE ${stored("results")} SET created_by = 'ben', title = 'Ben''s'`),
+    );
+    await expect(change(ANNA, "results", "1", { title: "x" })).rejects.toBeInstanceOf(NotTheAuthor);
+    expect(await entryOf("results", "1")).toMatchObject({ title: "Ben's", created_by: "ben" });
   });
 });
 
