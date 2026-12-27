@@ -144,6 +144,8 @@ async function main(): Promise<void> {
       ir.appSpecificSyncable.tables,
       ir.appSpecificSyncable.files,
       ir.labelKeys,
+      ir.publicSharing,
+      ir.appSharedData?.tables,
     );
     console.log("install DDL complete.");
   } finally {

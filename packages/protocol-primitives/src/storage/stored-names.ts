@@ -52,6 +52,17 @@ export function cloudAppTable(appId: string, table: string): string {
 }
 
 /**
+ * What the cloud stores a table under that all users of the app keep together,
+ * for {@link cloudAppTableName}: `league` and `todos` give
+ * `league___starkeep_set_todos`. No manifest may name a table this way, so a
+ * personal table never takes the place of a shared one, whatever the app's
+ * earlier versions declared.
+ */
+export function sharedTableStoredAs(table: string): string {
+  return `_starkeep_set_${table}`;
+}
+
+/**
  * The column of an app's table that records the HLC of each field. The platform
  * alone reads and writes it, and no app can name it. An empty value means that
  * every field changed at the row's `updated_at`. `app-row-merge.ts` of

@@ -16,7 +16,7 @@
 
 import { Kysely, PostgresDialect, sql } from "kysely";
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
-import type { FileAccess, LabelKey, SyncableTable } from "@starkeep/admin-manifest";
+import type { AppSharedTable, FileAccess, LabelKey, SyncableTable } from "@starkeep/admin-manifest";
 import {
   APP_GRANTABLE_CATEGORIES,
   typeCategory,
@@ -31,6 +31,7 @@ import {
   cloudAppTable,
   cloudAppTableName,
   pgMetadataTableName,
+  sharedTableStoredAs,
 } from "@starkeep/protocol-primitives";
 import {
   FILE_RECORDS_TABLE,
@@ -39,6 +40,8 @@ import {
   BYTE_COVERAGE_TABLE,
   appSyncableTableInfo,
   parseAppSyncableTables,
+  sharedTableInfo,
+  sharedTableToCreate,
 } from "@starkeep/common-data-api";
 import type { AppSyncableTableInfo } from "@starkeep/common-data-api";
 import {
@@ -206,6 +209,24 @@ async function platformTableExists(db: Kysely<DdlDb>, name: string): Promise<boo
     .select("table_name")
     .where("table_schema", "=", schema!)
     .where("table_name", "=", table!)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/**
+ * Whether the registries hold the columns for shared tables, which upgrade
+ * 0010_app_shared_data adds. An app without shared tables needs none of them.
+ */
+async function registersSharedTables(db: Kysely<DdlDb>): Promise<boolean> {
+  const columns = await columnsOf(kyselyRunner(db as never), CLOUD_TABLES.appSyncableNamespaces);
+  return columns.includes("shared_tables_json");
+}
+
+async function hasNamespace(db: Kysely<DdlDb>, appId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
+    .select("app_id")
+    .where("app_id", "=", appId)
     .executeTakeFirst();
   return row !== undefined;
 }
@@ -381,6 +402,7 @@ export async function runAppInstallDdl(
   appSyncableFilesEnabled: boolean = false,
   labelKeys: LabelKey[] = [],
   publicSharing: boolean = false,
+  sharedTables: AppSharedTable[] = [],
 ): Promise<void> {
   const pgRole = appPgRole(opts.stackPrefix, appId);
   // Every statement below is idempotent (IF [NOT] EXISTS, probe-then-act,
@@ -533,9 +555,11 @@ export async function runAppInstallDdl(
       // primary key and in every index: each user's rows are a library of
       // their own, and an app may use fixed row ids, so two users' rows with
       // one id are two rows. The broker's user-scoped compiler fills and
-      // filters the column; see storage-aurora-dsql's `owner-scope.ts`.
+      // filters the column; see storage-aurora-dsql's `owner-scope.ts`. In a
+      // table that all users keep together, the column holds the ID of the set.
       const syncedTables = [
         ...appSyncableTables,
+        ...sharedTables.map((table) => sharedTableToCreate(table)),
         ...(appSyncableFilesEnabled
           ? [{ name: FILE_RECORDS_TABLE, columns: FILE_RECORDS_COLUMNS, indexes: [] }]
           : []),
@@ -679,7 +703,11 @@ export async function runAppInstallDdl(
       }
 
       // Upsert namespace registry row so the pull path knows which tables exist.
-      if (appSyncableTables.length > 0 || appSyncableFilesEnabled) {
+      // An update that declares no table any more empties the row. An app that
+      // never declared one has none.
+      const declaresTables =
+        appSyncableTables.length > 0 || appSyncableFilesEnabled || sharedTables.length > 0;
+      if (declaresTables || (await hasNamespace(db, appId))) {
         // Column types travel with the registry row because the query parser
         // validates a filter value against its column before either engine
         // sees it, and the parser has nowhere else to read them from — it runs
@@ -691,19 +719,31 @@ export async function runAppInstallDdl(
         if (appSyncableFilesEnabled) {
           tablesInfo.push(FILE_RECORDS_TABLE_INFO);
         }
-        const tablesJson = JSON.stringify(tablesInfo);
+        // The installer refuses shared tables on a cloud without these columns.
+        const shared =
+          sharedTables.length > 0 || (await registersSharedTables(db))
+            ? {
+                shared_tables_json:
+                  sharedTables.length > 0
+                    ? JSON.stringify(sharedTables.map((table) => sharedTableInfo(table)))
+                    : null,
+                shared_files_enabled: false,
+              }
+            : {};
+        const entry = {
+          tables_json: JSON.stringify(tablesInfo),
+          files_enabled: appSyncableFilesEnabled,
+          ...shared,
+        };
         await db
           .insertInto(CLOUD_TABLES.appSyncableNamespaces)
-          .values({
-            app_id: appId,
-            tables_json: tablesJson,
-            files_enabled: appSyncableFilesEnabled,
-          })
+          .values({ app_id: appId, ...entry })
           .onConflict((oc) =>
-            oc.column("app_id").doUpdateSet((eb) => ({
-              tables_json: eb.ref("excluded.tables_json"),
-              files_enabled: eb.ref("excluded.files_enabled"),
-            })),
+            oc
+              .column("app_id")
+              .doUpdateSet((eb) =>
+                Object.fromEntries(Object.keys(entry).map((c) => [c, eb.ref(`excluded.${c}`)])),
+              ),
           )
           .execute();
       }
@@ -806,9 +846,14 @@ export async function runAppUninstallDdl(
       // The record goes in before the namespace row comes out. A replay after
       // a drop between the two finds no namespace row and the record already
       // written, so no ordering of failures loses the table list.
+      const kept = [
+        "tables_json",
+        "files_enabled",
+        ...((await registersSharedTables(db)) ? SHARED_REGISTRY_COLUMNS : []),
+      ];
       const namespace = await db
         .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
-        .select(["tables_json", "files_enabled"])
+        .select(kept)
         .where("app_id", "=", appId)
         .executeTakeFirst();
       if (namespace) {
@@ -817,14 +862,11 @@ export async function runAppUninstallDdl(
           .values({
             app_id: appId,
             name: appName,
-            tables_json: namespace.tables_json,
-            files_enabled: namespace.files_enabled,
+            ...Object.fromEntries(kept.map((c) => [c, namespace[c]])),
           })
           .onConflict((oc) =>
             oc.column("app_id").doUpdateSet((eb) => ({
-              name: eb.ref("excluded.name"),
-              tables_json: eb.ref("excluded.tables_json"),
-              files_enabled: eb.ref("excluded.files_enabled"),
+              ...Object.fromEntries(["name", ...kept].map((c) => [c, eb.ref(`excluded.${c}`)])),
               retained_at: sql`now()`,
             })),
           )
@@ -906,11 +948,16 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
   });
 }
 
+/** What a registry row holds about shared tables, on a cloud with upgrade 0010_app_shared_data. */
+const SHARED_REGISTRY_COLUMNS = ["shared_tables_json", "shared_files_enabled"];
+
 /** A cloud uninstall's kept data, as `platform.retained_app_data` records it. */
 export interface RetainedAppDataDsql {
   appId: string;
   name: string;
   tables: AppSyncableTableInfo[];
+  /** The tables that all users of the app kept together. */
+  sharedTables: AppSyncableTableInfo[];
   filesEnabled: boolean;
   retainedAt: string;
 }
@@ -919,7 +966,7 @@ export interface RetainedAppDataDsql {
 export interface AppDataCountsDsql {
   retained: RetainedAppDataDsql;
   /** Declared tables, rows not soft-deleted, every user together. */
-  tables: Array<{ name: string; rowCount: number }>;
+  tables: Array<{ name: string; rowCount: number; shared?: true }>;
   totalRows: number;
   /** From the reserved file-records table. Null when the app keeps no files. */
   files: { count: number; totalBytes: number } | null;
@@ -939,7 +986,14 @@ export async function countRetainedAppDataDsql(
     try {
       const row = await db
         .selectFrom(CLOUD_TABLES.retainedAppData)
-        .select(["app_id", "name", "tables_json", "files_enabled", "retained_at"])
+        .select([
+          "app_id",
+          "name",
+          "tables_json",
+          "files_enabled",
+          "retained_at",
+          ...((await registersSharedTables(db)) ? SHARED_REGISTRY_COLUMNS : []),
+        ])
         .where("app_id", "=", appId)
         .executeTakeFirst();
       if (!row) return null;
@@ -947,20 +1001,30 @@ export async function countRetainedAppDataDsql(
         appId,
         name: String(row.name),
         tables: parseAppSyncableTables(appId, String(row.tables_json)),
+        sharedTables:
+          typeof row.shared_tables_json === "string"
+            ? parseAppSyncableTables(appId, row.shared_tables_json)
+            : [],
         filesEnabled: row.files_enabled === true,
         retainedAt: String(row.retained_at),
       };
       const present = new Set((await readAppTables(db)).map((t) => t.name));
-      const tables: Array<{ name: string; rowCount: number }> = [];
+      const tables: AppDataCountsDsql["tables"] = [];
+      const rowsOf = async (stored: string): Promise<number> => {
+        if (!present.has(cloudAppTableName(appId, stored))) return 0;
+        const c = await db
+          .selectFrom(cloudAppTable(appId, stored))
+          .select((eb) => eb.fn.countAll<string>().as("n"))
+          .where("deleted_at", "is", null)
+          .executeTakeFirst();
+        return Number(c?.n ?? 0);
+      };
       let files: { count: number; totalBytes: number } | null = retained.filesEnabled
         ? { count: 0, totalBytes: 0 }
         : null;
       for (const t of retained.tables) {
-        if (!present.has(cloudAppTableName(appId, t.name))) {
-          if (t.name !== FILE_RECORDS_TABLE) tables.push({ name: t.name, rowCount: 0 });
-          continue;
-        }
         if (t.name === FILE_RECORDS_TABLE) {
+          if (!present.has(cloudAppTableName(appId, t.name))) continue;
           const f = await db
             .selectFrom(cloudAppTable(appId, FILE_RECORDS_TABLE))
             .select([
@@ -972,12 +1036,10 @@ export async function countRetainedAppDataDsql(
           files = { count: Number(f?.n ?? 0), totalBytes: Number(f?.bytes ?? 0) };
           continue;
         }
-        const c = await db
-          .selectFrom(cloudAppTable(appId, t.name))
-          .select((eb) => eb.fn.countAll<string>().as("n"))
-          .where("deleted_at", "is", null)
-          .executeTakeFirst();
-        tables.push({ name: t.name, rowCount: Number(c?.n ?? 0) });
+        tables.push({ name: t.name, rowCount: await rowsOf(t.name) });
+      }
+      for (const { name } of retained.sharedTables) {
+        tables.push({ name, rowCount: await rowsOf(sharedTableStoredAs(name)), shared: true });
       }
       return {
         retained,

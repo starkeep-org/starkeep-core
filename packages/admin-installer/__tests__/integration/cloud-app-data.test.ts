@@ -10,7 +10,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
-import type { SyncableTable } from "@starkeep/admin-manifest";
+import type { AppSharedTable, SyncableTable } from "@starkeep/admin-manifest";
 import { dropAllUserSchemas } from "../../../storage-aurora-dsql/__tests__/pglite-reset";
 
 const state = vi.hoisted(() => ({
@@ -62,6 +62,7 @@ import {
 } from "../../src/dsql-ddl";
 import { CLOUD_MIGRATIONS } from "../../src/dsql-migrations";
 import { initializeCloudSchema } from "../../src/dsql-schema-init";
+import { appTablesRefusal, tablesOfApp } from "../../src/cloud-app-tables";
 import { createDsqlRegistry } from "../../src/registry";
 import { createOldAppSchema } from "../helpers/app-schemas";
 
@@ -81,8 +82,13 @@ const table = (name: string, ...indexes: string[][]): SyncableTable => ({
   ],
   indexes: indexes.map((columns) => ({ columns })),
 });
-const install = (appId: string, tables = [table("notes")], files = true) =>
-  runAppInstallDdl(opts, appId, [], appId === "starkeep-drive", tables, files);
+const install = (
+  appId: string,
+  tables = [table("notes")],
+  files = true,
+  shared: AppSharedTable[] = [],
+) =>
+  runAppInstallDdl(opts, appId, [], appId === "starkeep-drive", tables, files, [], false, shared);
 const uninstall = (appId: string) => runAppUninstallDdl(opts, appId, appId, [], false);
 const insert = (name: string, id = "1") =>
   state.pg.query(
@@ -309,6 +315,120 @@ describe("an app's data after its uninstall", () => {
     expect(await countRetainedAppDataDsql(opts, "planner")).toBeNull();
     // A replay after a drop that hid the answer.
     await runAppDataDeleteDdl(opts, "planner");
+  });
+});
+
+describe("the tables that all users of an app keep together (STA-463)", () => {
+  const shared = (name: string, changeBy: AppSharedTable["changeBy"]): AppSharedTable => ({
+    ...table(name, ["body"]),
+    changeBy,
+  });
+  const TODOS = `app_data.league___starkeep_set_todos`;
+  const add = (id: string, author: string) =>
+    as("league", () =>
+      state.pg.query(
+        `INSERT INTO ${TODOS} (user_id, id, updated_at, node_id, created_by)
+         VALUES ('set-everyone', $1, 't', 'n', $2)`,
+        [id, author],
+      ),
+    );
+  const entries = async () =>
+    (await state.pg.query(`SELECT id, created_by FROM ${TODOS} ORDER BY 1`)).rows;
+  const registered = async () => {
+    const { rows } = await state.pg.query<Record<string, string | null>>(
+      `SELECT * FROM platform.app_syncable_namespaces WHERE app_id = 'league'`,
+    );
+    const names = (json: string | null | undefined) =>
+      json == null
+        ? null
+        : (JSON.parse(json) as { name: string; changeBy?: string }[]).map((t) =>
+            t.changeBy ? `${t.name} by ${t.changeBy}` : t.name,
+          );
+    return { personal: names(rows[0]?.tables_json), shared: names(rows[0]?.shared_tables_json) };
+  };
+
+  it("stand under names of their own, and the registry lists them apart", async () => {
+    await install("league", [table("drafts")], false, [shared("todos", "everyone")]);
+    expect((await tables()).filter((t) => t.startsWith("league__")).sort()).toEqual([
+      "league___starkeep_byte_coverage",
+      "league___starkeep_node_watermarks",
+      "league___starkeep_set_todos",
+      "league__drafts",
+    ]);
+    expect(await registered()).toEqual({ personal: ["drafts"], shared: ["todos by everyone"] });
+    const { rows } = await state.pg.query<{ c: string; required: boolean }>(
+      `SELECT column_name AS c, is_nullable = 'NO' AS required FROM information_schema.columns
+       WHERE table_schema = 'app_data' AND table_name = 'league___starkeep_set_todos'`,
+    );
+    const required = new Map(rows.map((r) => [r.c, r.required]));
+    expect(required.get("created_by")).toBe(true);
+    expect(required.get("_starkeep_field_hlcs")).toBe(false);
+    await add("1", "anna");
+    await install("planner");
+    await expect(as("planner", entries)).rejects.toThrow("permission denied");
+  });
+
+  it("need no personal table, and a dropped list leaves the registry", async () => {
+    await install("league", [], false, [shared("todos", "author")]);
+    expect(await registered()).toEqual({ personal: [], shared: ["todos by author"] });
+    await install("league", [], false);
+    expect(await registered()).toEqual({ personal: [], shared: null });
+    // An app that never kept data gets no entry.
+    await install("tool", [], false);
+    const { rows } = await state.pg.query(
+      `SELECT app_id FROM platform.app_syncable_namespaces WHERE app_id = 'tool'`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("follow a changed rule, and every entry keeps its author (APP-LIFE-641)", async () => {
+    await install("league", [], false, [shared("todos", "everyone")]);
+    await add("1", "anna");
+    await add("2", "ben");
+    const before = await entries();
+    await install("league", [], false, [shared("todos", "author")]);
+    expect(await registered()).toMatchObject({ shared: ["todos by author"] });
+    expect(await entries()).toEqual(before);
+  });
+
+  it("come back after an uninstall, and go after a count of their entries (APP-LIFE-642)", async () => {
+    await install("league", [table("drafts")], false, [shared("todos", "author")]);
+    await add("1", "anna");
+    await add("2", "ben");
+    const before = await entries();
+    await uninstall("league");
+    await install("league", [table("drafts")], false, [shared("todos", "author")]);
+    expect(await entries()).toEqual(before);
+    await uninstall("league");
+    expect((await countRetainedAppDataDsql(opts, "league"))?.tables).toEqual([
+      { name: "drafts", rowCount: 0 },
+      { name: "todos", rowCount: 2, shared: true },
+    ]);
+    await runAppDataDeleteDdl(opts, "league");
+    expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
+  });
+
+  it("never take over a personal table, whatever the versions in between declared (APP-LIFE-640)", async () => {
+    const registry = createDsqlRegistry(opts);
+    const refusal = async (personal: string[], shared: string[]) =>
+      appTablesRefusal(
+        {
+          appId: "league",
+          stackPrefix: "sktest",
+          personal: tablesOfApp({ tables: personal.map((name) => ({ name })), files: false }),
+          shared,
+        },
+        await registry.cloudTables(),
+      );
+    await install("league", [table("notes")], false, [shared("todos", "author")]);
+    // A version in between declares neither table, and then the app goes.
+    await install("league", [table("other")], false);
+    for (const step of [async () => {}, () => uninstall("league")]) {
+      await step();
+      expect(await refusal([], ["notes"])).toContain("table notes");
+      expect(await refusal(["todos"], [])).toContain("table todos");
+      expect(await refusal(["notes"], ["todos"])).toBeNull();
+    }
   });
 });
 

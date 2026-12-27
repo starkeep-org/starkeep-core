@@ -35,7 +35,11 @@ import {
 } from "./cloud-app-tables";
 import { createDsqlPool } from "./dsql-pool";
 import { kyselyRunner } from "./dsql-migrations/runner";
-import { CloudDatabaseBehindError, requireAppDataMoved } from "./dsql-migrations/state";
+import {
+  CloudDatabaseBehindError,
+  readCloudLedger,
+  requireAppDataMoved,
+} from "./dsql-migrations/state";
 import { installerPgUser } from "./dsql-schema-init";
 import { isRetryableDsqlConflict, isTransientConnectionError } from "./retry-on-access-denied";
 
@@ -667,7 +671,9 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           .select("app_id")
           .union(k.selectFrom(CLOUD_TABLES.retainedAppData).select("app_id"))
           .execute();
+        const ledger = (await readCloudLedger(kyselyRunner(k as never))) ?? [];
         return {
+          upgrades: ledger.filter((row) => row.finishedAt !== null).map((row) => row.id),
           tableCount: Number(count.rows[0]!.n),
           appTables: cloudAppTablesFrom(tables.rows),
           appIds: ids.map((r) => String(r.app_id)),

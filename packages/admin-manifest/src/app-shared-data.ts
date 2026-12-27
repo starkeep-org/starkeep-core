@@ -1,13 +1,10 @@
-import { protocolSatisfies } from "@starkeep/protocol-primitives";
+import { AUTHOR_COLUMN, protocolSatisfies } from "@starkeep/protocol-primitives";
 import type { AppManifest } from "./schema.js";
 
 const WHERE = "infraRequirements.appSharedData";
 
 /** The first protocol version with app shared data. */
 const FIRST_PROTOCOL = "1.4.0";
-
-/** The column in which the platform keeps the author of a shared entry. */
-const AUTHOR_COLUMN = "created_by";
 
 /** Why the manifest's shared tables are not sound, one line each. Empty without the entry. */
 export function appSharedDataProblems(manifest: AppManifest): string[] {

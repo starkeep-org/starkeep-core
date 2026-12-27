@@ -5,6 +5,9 @@
  */
 export const EVERYONE_SET_ID = "set-everyone";
 
+/** The column of a shared table in which the platform keeps the ID of the person who added the entry. */
+export const AUTHOR_COLUMN = "created_by";
+
 /**
  * The code of the 403 for a change of another person's entry in a shared table
  * whose rule is "author".

@@ -574,7 +574,9 @@ describe("install DDL for Drive (fileAccessAll)", () => {
       ).toBe(true);
     }
     // No namespace row: Drive has no app-specific syncable data
-    expect(s.some((t) => t.includes("app_syncable_namespaces"))).toBe(false);
+    expect(s.some((t) => t.startsWith('insert into "platform"."app_syncable_namespaces"'))).toBe(
+      false,
+    );
   });
 });
 

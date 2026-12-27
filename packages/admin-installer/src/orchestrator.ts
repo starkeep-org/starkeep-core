@@ -373,7 +373,12 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // Before the first change: an install that the cloud's database cannot hold
   // would stop halfway through its tables.
   const refusal = appTablesRefusal(
-    { appId, stackPrefix: config.stackPrefix, tables: tablesOfApp(ir.appSpecificSyncable) },
+    {
+      appId,
+      stackPrefix: config.stackPrefix,
+      personal: tablesOfApp(ir.appSpecificSyncable),
+      shared: (ir.appSharedData?.tables ?? []).map((table) => table.name),
+    },
     await registry.cloudTables(),
   );
   if (refusal) throw new Error(refusal);
@@ -527,6 +532,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
         ir.appSpecificSyncable.files,
         ir.labelKeys,
         ir.publicSharing,
+        ir.appSharedData?.tables,
       );
       // In this step, because binding the role again needs the DDL rights that
       // the next step takes away.

@@ -21,6 +21,12 @@ export const APP_DATA_MIGRATION_ID = "0003_app_data";
 /** The upgrade that adds the column for the HLC of each field to every app's tables. */
 export const FIELD_HLCS_MIGRATION_ID = "0006_field_hlcs";
 
+/** The upgrade that adds the name of each person. */
+export const ACCOUNT_NAMES_MIGRATION_ID = "0009_account_names";
+
+/** The upgrade that registers the tables that all users of an app keep together. */
+export const APP_SHARED_DATA_MIGRATION_ID = "0010_app_shared_data";
+
 /** The cleanup's refusal before that upgrade finished (CLOUD-SETUP-225). */
 export const NOTHING_TO_CLEAN_UP =
   "Nothing to clean up yet: the cloud has not finished the move to the common data layout.";
@@ -42,7 +48,8 @@ export const CLOUD_MIGRATION_CATALOG: readonly CloudCatalogEntry[] = [
   { id: FIELD_HLCS_MIGRATION_ID, kind: "additive", afterDeploy: true },
   { id: "0007_library_views", kind: "additive" },
   { id: "0008_record_live_since", kind: "additive" },
-  { id: "0009_account_names", kind: "additive" },
+  { id: ACCOUNT_NAMES_MIGRATION_ID, kind: "additive" },
+  { id: APP_SHARED_DATA_MIGRATION_ID, kind: "additive" },
 ];
 
 /** The ledger table of the cloud database. */

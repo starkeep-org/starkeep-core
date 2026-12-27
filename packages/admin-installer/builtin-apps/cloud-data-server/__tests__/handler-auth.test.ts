@@ -122,7 +122,7 @@ describe("unauthenticated routes", () => {
       status: "ok",
       protocolVersion: PROTOCOL_VERSION,
       syncProtocolVersion: 2,
-      databaseUpgrade: "0009_account_names",
+      databaseUpgrade: "0010_app_shared_data",
     });
   });
 
