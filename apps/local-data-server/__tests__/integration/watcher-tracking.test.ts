@@ -17,18 +17,20 @@
  * still faked is the cloud, which is a {@link ReplicaProbe} over a second object
  * store, because that is all the cloud is to this code.
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import {
   mkdtemp,
   readFile,
+  mkdir,
   writeFile,
   utimes,
   rm,
   unlink,
   lstat,
   readlink,
+  rename,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,6 +64,69 @@ import {
 } from "@starkeep/common-data-api";
 import { createFileWatchManager, type FileWatchManager } from "../../watcher.js";
 
+/**
+ * Where a test reaches into the watcher's file work. Every call goes on to the
+ * real disk. `silent` stands for a computer that drops each file notification:
+ * the listener starts and never hears anything, unless a test speaks for it.
+ */
+const disk = vi.hoisted(() => ({
+  silent: false,
+  listeners: new Map<string, (event: string, filename: string) => void>(),
+  calls: 0,
+  listings: [] as string[],
+  hashed: [] as string[],
+  beforeListing: undefined as ((dir: string) => unknown) | undefined,
+  afterListing: undefined as ((dir: string) => unknown) | undefined,
+  beforeStat: undefined as ((path: string) => unknown) | undefined,
+  beforeHash: undefined as ((path: string) => void) | undefined,
+}));
+
+const inWatchedFolder = (path: unknown): path is string => String(path).includes("wtrack-watch-");
+
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  return {
+    ...real,
+    watch: (dir: string, options: object, listener: (event: string, name: string) => void) => {
+      if (!disk.silent) return real.watch(dir, options, listener as never);
+      real.accessSync(dir);
+      disk.listeners.set(dir, listener);
+      return { close: () => disk.listeners.delete(dir) };
+    },
+    createReadStream: (path: string, ...rest: []) => {
+      if (inWatchedFolder(path)) {
+        disk.calls++;
+        disk.hashed.push(path);
+        disk.beforeHash?.(path);
+      }
+      return real.createReadStream(path, ...rest);
+    },
+  };
+});
+
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    readdir: async (dir: string, ...rest: []) => {
+      if (!inWatchedFolder(dir)) return real.readdir(dir, ...rest);
+      disk.calls++;
+      disk.listings.push(dir);
+      await disk.beforeListing?.(dir);
+      const entries = await real.readdir(dir, ...rest);
+      await disk.afterListing?.(dir);
+      return entries;
+    },
+    stat: async (path: string, ...rest: []) => {
+      if (inWatchedFolder(path)) {
+        disk.calls++;
+        await disk.beforeStat?.(path);
+      }
+      return real.stat(path, ...rest);
+    },
+  };
+});
+
 const WATCH_ID = "w1";
 const WATCHER_APP = "starkeep-drive";
 
@@ -88,7 +153,7 @@ interface Node {
   cleanup(): Promise<void>;
 }
 
-async function node(options: { keepOriginals?: boolean } = {}): Promise<Node> {
+async function node(options: { keepOriginals?: boolean; recursive?: boolean } = {}): Promise<Node> {
   const root = await mkdtemp(join(tmpdir(), "wtrack-root-"));
   const dir = await mkdtemp(join(tmpdir(), "wtrack-watch-"));
   const db = new SqliteDatabaseAdapter({
@@ -147,7 +212,11 @@ async function node(options: { keepOriginals?: boolean } = {}): Promise<Node> {
         probes: () => probes,
         standards: () => DEFAULT_STAND_IN_STANDARDS,
       });
-      await current.startWatch({ id: WATCH_ID, directoryPath: dir, recursive: false });
+      await current.startWatch({
+        id: WATCH_ID,
+        directoryPath: dir,
+        recursive: options.recursive ?? false,
+      });
       return current;
     },
     watcher() {
@@ -977,4 +1046,174 @@ describe("adding back a record that is already live", () => {
 
     await n.cleanup();
   });
+});
+
+describe("files that the computer did not report", () => {
+  const MINUTE = 60_000;
+
+  beforeEach(() => {
+    disk.silent = true;
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.assign(disk, {
+      silent: false,
+      beforeListing: undefined,
+      afterListing: undefined,
+      beforeStat: undefined,
+      beforeHash: undefined,
+    });
+    disk.listeners.clear();
+    disk.listings.length = 0;
+    disk.hashed.length = 0;
+  });
+
+  /** Wait until the watcher has touched no file for a while. */
+  async function settle(): Promise<void> {
+    let seen = -1;
+    while (seen !== disk.calls) {
+      seen = disk.calls;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
+  /** The computer stays awake for this long, and the watcher finishes what it starts. */
+  async function awake(ms: number): Promise<void> {
+    for (let left = ms; left > 0; left -= 5 * MINUTE) {
+      await vi.advanceTimersByTimeAsync(Math.min(left, 5 * MINUTE));
+      await settle();
+    }
+  }
+
+  /** The clock moves on and no timer fires, as while the computer sleeps. */
+  function asleep(ms: number): void {
+    vi.setSystemTime(Date.now() + ms);
+  }
+
+  async function recordAt(n: Node, path: string) {
+    const file = n
+      .watcher()
+      .getWatchFiles(WATCH_ID)
+      .find((f) => f.filePath === path);
+    return file?.dataRecordId ? n.db.get(file.dataRecordId as StarkeepId) : null;
+  }
+
+  // STA-595
+  it.fails("brings in a file that arrived after the first scan's listing", async () => {
+    const n = await node();
+    try {
+      await writeFile(join(n.dir, "early.txt"), "early");
+      const late = join(n.dir, "late.txt");
+      disk.afterListing = async () => {
+        disk.afterListing = undefined;
+        await writeFile(late, "late");
+      };
+
+      const mgr = await n.restart();
+
+      expect(await recordAt(n, late)).toMatchObject({ originalFilename: "late.txt" });
+      expect(mgr.getStatus(WATCH_ID)).toMatchObject({
+        state: "watching",
+        syncedFiles: 2,
+        totalFiles: 2,
+      });
+    } finally {
+      await n.cleanup();
+    }
+  });
+
+  // STA-595
+  it.fails("brings in a new file without a notification after 10 minutes", async () => {
+    const n = await node();
+    try {
+      const mgr = await n.restart();
+      const path = join(n.dir, "new.txt");
+      await writeFile(path, "new");
+
+      await awake(11 * MINUTE);
+
+      expect(await recordAt(n, path)).toMatchObject({ originalFilename: "new.txt" });
+      expect(counts(mgr)).toEqual({ synced: 1, total: 1 });
+    } finally {
+      await n.cleanup();
+    }
+  });
+
+  // STA-595
+  it.fails("brings in an edit without a notification after 10 minutes", async () => {
+    const n = await node();
+    try {
+      const path = join(n.dir, "edited.txt");
+      await writeFile(path, "before");
+      await n.restart();
+      await writeFile(path, "after the edit");
+      const later = new Date(Date.now() + MINUTE);
+      await utimes(path, later, later);
+
+      await awake(11 * MINUTE);
+
+      expect((await recordAt(n, path))?.contentHash).toBe(
+        createHash("sha256").update("after the edit").digest("hex"),
+      );
+    } finally {
+      await n.cleanup();
+    }
+  });
+
+  // STA-595
+  it.fails("brings in a file without a notification a minute after a wake", async () => {
+    const n = await node();
+    try {
+      await n.restart();
+      const path = join(n.dir, "around-the-sleep.txt");
+      await writeFile(path, "around the sleep");
+
+      // Less than the 10 minutes in all, so only the wake explains the arrival.
+      asleep(5 * MINUTE);
+      await awake(1.5 * MINUTE);
+
+      expect(await recordAt(n, path)).not.toBeNull();
+    } finally {
+      await n.cleanup();
+    }
+  });
+
+  // STA-595
+  it.fails.each(["missing", "empty"])(
+    "recovers a folder that was %s at the start once its files are back",
+    async (start) => {
+      const n = await node();
+      try {
+        const known = join(n.dir, "known.txt");
+        await writeFile(known, "known");
+        const id = recordIdFor(await n.restart(), known);
+        await n.watcher().shutdown();
+        const away = join(n.root, "away");
+        await rename(n.dir, away);
+        if (start === "empty") await mkdir(n.dir);
+        const mgr = await n.restart();
+        expect(mgr.getStatus(WATCH_ID)!.state).toBe(start === "empty" ? "watching" : "error");
+
+        await rm(n.dir, { recursive: true, force: true });
+        await rename(away, n.dir);
+        await writeFile(join(n.dir, "new.txt"), "new");
+        await awake(11 * MINUTE);
+
+        expect(mgr.getStatus(WATCH_ID)).toMatchObject({
+          state: "watching",
+          error: undefined,
+          syncedFiles: 2,
+          totalFiles: 2,
+          possiblyLost: [],
+          evicted: [],
+        });
+        expect(recordIdFor(mgr, known)).toBe(id);
+        expect(disk.listeners.has(n.dir)).toBe(true);
+      } finally {
+        await n.cleanup();
+      }
+    },
+  );
 });
