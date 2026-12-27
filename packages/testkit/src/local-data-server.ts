@@ -331,7 +331,7 @@ export async function startLocalDataServer(
     try {
       await Promise.race([signInHere(), limit]);
     } catch (err) {
-      child.kill("SIGKILL");
+      await terminate();
       if (ownsDir) await rm(starkeepDir, { recursive: true, force: true });
       throw new Error(
         `local-data-server could not sign in to ${String(cloudUrl)}: ${(err as Error).message}\n` +

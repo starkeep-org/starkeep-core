@@ -80,12 +80,17 @@ describe("local-data-server harness", () => {
     await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
     const { port } = silent.address() as AddressInfo;
     try {
-      await expect(
-        startLocalDataServer({
-          config: { apiGatewayUrl: `http://127.0.0.1:${port}` },
-          startTimeoutMs: 10_000,
-        }),
-      ).rejects.toThrow(/no answer to the pool's sign-in within 10000ms[\s\S]*listening on/);
+      const failure = await startLocalDataServer({
+        config: { apiGatewayUrl: `http://127.0.0.1:${port}` },
+        startTimeoutMs: 10_000,
+      }).then(
+        () => "started",
+        (err: Error) => err.message,
+      );
+      expect(failure).toMatch(/no answer to the pool's sign-in within 10000ms[\s\S]*listening on/);
+      // The failed start leaves no server behind.
+      const url = /listening on (\S+)/.exec(failure)![1];
+      await expect(fetch(`${url}/health`)).rejects.toThrow("fetch failed");
     } finally {
       for (const socket of sockets) socket.destroy();
       await new Promise((resolve) => silent.close(resolve));
