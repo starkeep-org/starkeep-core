@@ -42,6 +42,8 @@ export interface DeleteAppDataResult {
     tables: Array<{ name: string; rowCount: number; shared?: true }>;
     totalRows: number;
     files?: { count: number; totalBytes: number };
+    /** The files that all users of the app keep together. */
+    sharedFiles?: { count: number; totalBytes: number };
   };
 }
 
@@ -53,14 +55,17 @@ export function deletionSummary(counts: AppDataCountsDsql): string {
     const whose = t.shared ? " (shared by all users of the app)" : "";
     lines.push(`  ${t.name}${whose}: ${t.rowCount.toLocaleString()} rows`);
   }
-  if (counts.files) {
-    lines.push(
-      `  files: ${counts.files.count.toLocaleString()} (${counts.files.totalBytes.toLocaleString()} bytes)`,
-    );
+  for (const [what, files] of [
+    ["files", counts.files],
+    ["files that all users keep together", counts.sharedFiles],
+  ] as const) {
+    if (!files) continue;
+    const { count, totalBytes } = files;
+    lines.push(`  ${what}: ${count.toLocaleString()} (${totalBytes.toLocaleString()} bytes)`);
   }
   lines.push(
     "",
-    `Deleting it removes ${rows}${counts.files ? " and the files" : ""} from the cloud, ` +
+    `Deleting it removes ${rows}${counts.files || counts.sharedFiles ? " and the files" : ""} from the cloud, ` +
       "for every account in this deployment. Files the app added to Drive stay.",
     "Devices that keep this app's data do not upload it again after the deletion: " +
       "each device keeps its own copy, and the cloud's copy stays partial.",
@@ -143,6 +148,7 @@ export const deleteAppDataOp: Operation<DeleteAppDataInput, DeleteAppDataResult>
         ...(seen.files
           ? { files: { count: seen.files.count, totalBytes: seen.files.totalBytes } }
           : {}),
+        ...(seen.sharedFiles ? { sharedFiles: seen.sharedFiles } : {}),
       }
     : undefined;
   if (outcome === "cancelled") {

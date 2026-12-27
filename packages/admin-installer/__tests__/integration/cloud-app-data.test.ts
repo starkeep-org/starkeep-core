@@ -508,8 +508,27 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
       await withFiles();
       expect(await files()).toEqual(before);
       await uninstall("league");
+      // Two of the three files are confirmed. Members keep no files of their own.
+      await addFile("2", true);
+      await addFile("3", false);
+      const counts = await countRetainedAppDataDsql(opts, "league");
+      expect(counts).toMatchObject({ files: null, sharedFiles: { count: 2, totalBytes: 14 } });
+      expect(counts?.tables).toEqual([{ name: "todos", rowCount: 0, shared: true }]);
       await runAppDataDeleteDdl(opts, "league");
       expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
+    });
+
+    it("count before a deletion also when the last version declared none (APP-LIFE-783)", async () => {
+      await withFiles();
+      await addFile("1", true);
+      await withFiles(false);
+      await uninstall("league");
+      expect(await countRetainedAppDataDsql(opts, "league")).toMatchObject({
+        sharedFiles: { count: 1, totalBytes: 7 },
+      });
+      await install("planner");
+      await uninstall("planner");
+      expect(await countRetainedAppDataDsql(opts, "planner")).toMatchObject({ sharedFiles: null });
     });
   });
 

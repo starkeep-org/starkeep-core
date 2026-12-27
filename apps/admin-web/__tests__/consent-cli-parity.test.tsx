@@ -137,6 +137,7 @@ describe("the consent dialog and the terminal install say the same words", () =>
             { name: "results", changeBy: "author" },
             { name: "todos", changeBy: "everyone" },
           ],
+          files: "everyone",
         },
       },
       { kind: "skip", reason: "none" },

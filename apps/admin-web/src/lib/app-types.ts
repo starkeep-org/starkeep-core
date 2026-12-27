@@ -126,7 +126,7 @@ export interface ManifestSummary {
     /** Each person's own tables. */
     appSpecificSyncable?: NonNullable<TablesManifest["infraRequirements"]>["appSpecificSyncable"];
     /** The tables that all users of the app keep together. */
-    appSharedData?: { tables: ConsentSharedTable[]; files?: false };
+    appSharedData?: { tables: ConsentSharedTable[]; files?: false | "everyone" };
   };
   /** The mobile builds the app ships; see the manifest's `mobile` field. */
   mobile?: {

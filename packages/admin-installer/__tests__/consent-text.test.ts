@@ -365,6 +365,10 @@ describe("the consent to app shared data", () => {
     name: "League",
     infraRequirements: { appSharedData: { tables } },
   });
+  const withFiles = (files: false | "everyone" = "everyone") => ({
+    ...league(TODOS),
+    infraRequirements: { appSharedData: { tables: [TODOS], files } },
+  });
   const skip = { kind: "skip" } as const;
 
   it("names each table, who changes it, and who counts as a user (APP-LIFE-638)", () => {
@@ -377,6 +381,25 @@ describe("the consent to app shared data", () => {
       "  - todos: every user can change and delete every entry.",
       '  - Accounts with "All apps" are users of League too.',
     ]);
+  });
+
+  it("names the files that all users keep together, and who decides about them (APP-LIFE-780)", () => {
+    const line =
+      "  - All users of League keep files together. League decides who can open, add and remove a file.";
+    const printed = consentLines(withFiles(), skip, { target: "cloud" });
+    expect(printed).toContain(line);
+    expect(printed.filter((l) => l !== line)).toEqual(
+      consentLines(league(TODOS), skip, { target: "cloud" }),
+    );
+    expect(consentLines(withFiles(), skip, { target: "local" })).toHaveLength(1);
+  });
+
+  it("asks again for an update that adds or drops shared files (APP-LIFE-781)", () => {
+    expect(consentDiffers(league(TODOS), withFiles())).toBe(true);
+    expect(consentDiffers(withFiles(), league(TODOS))).toBe(true);
+    expect(consentDiffers(withFiles(), withFiles())).toBe(false);
+    // An installed version without the entry and one with "files: false" ask for the same.
+    expect(consentDiffers(league(TODOS), withFiles(false))).toBe(false);
   });
 
   it("says nothing on this computer, and nothing for an app without shared tables", () => {
