@@ -166,10 +166,11 @@ Every time that a side compares comes from the clock of one writer, here the pho
 
 **A push without an answer starts once more.** The cloud can take a push whose answer gets lost. A newer row in the push then lifts the cloud's watermark over an older version beside it, and the device would offer that version no more. The next push therefore starts at the first row of the lost one. The device uses this start once, because a device whose pushes never get an answer would otherwise send the same rows in every sync. A push that the cloud refuses sets no such start.
 
-"Check now" is the only way to a missed edit once the cloud's watermark covers the older version. This happens in four cases:
+"Check now" is the only way to a missed edit once the cloud's watermark covers the older version. This happens in five cases:
 
 - The answer to the repeated push gets lost as well.
 - The device restarts after a lost answer, or after an answer that left a version out. The device keeps the start of the next push in memory only.
+- The cloud stores a newer photo of the writer and refuses a later one in the same push.
 - The device cannot store the version, and a newer row of the writer goes out.
 - The version alone needs more than the limit of an answer, and a newer row of the writer goes out.
 
