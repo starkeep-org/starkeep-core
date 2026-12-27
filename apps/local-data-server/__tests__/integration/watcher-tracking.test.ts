@@ -37,6 +37,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import {
   createDataRecord,
   contentAddressedId,
@@ -76,13 +77,15 @@ import { createFileWatchManager, type FileWatchManager } from "../../watcher.js"
 const disk = vi.hoisted(() => ({
   silent: false,
   listeners: new Map<string, (event: string, filename: string) => void>(),
+  listenersStarted: 0,
   calls: 0,
   listings: [] as string[],
   hashed: [] as string[],
   beforeListing: undefined as ((dir: string) => unknown) | undefined,
   afterListing: undefined as ((dir: string) => unknown) | undefined,
   beforeStat: undefined as ((path: string) => unknown) | undefined,
-  beforeHash: undefined as ((path: string) => void) | undefined,
+  /** A returned promise holds the read back until it settles. */
+  beforeHash: undefined as ((path: string) => unknown) | undefined,
 }));
 
 const inWatchedFolder = (path: unknown): path is string => String(path).includes("wtrack-watch-");
@@ -95,13 +98,22 @@ vi.mock("node:fs", async (original) => {
       if (!disk.silent) return real.watch(dir, options, listener as never);
       real.accessSync(dir);
       disk.listeners.set(dir, listener);
+      disk.listenersStarted++;
       return { close: () => disk.listeners.delete(dir) };
     },
     createReadStream: (path: string, ...rest: []) => {
       if (inWatchedFolder(path)) {
         disk.calls++;
         disk.hashed.push(path);
-        disk.beforeHash?.(path);
+        const held = disk.beforeHash?.(path);
+        if (held instanceof Promise) {
+          return Readable.from(
+            (async function* () {
+              await held;
+              yield* real.createReadStream(path, ...rest);
+            })(),
+          );
+        }
       }
       return real.createReadStream(path, ...rest);
     },
@@ -1544,6 +1556,34 @@ describe("files that the computer did not report", () => {
       }
     });
 
+    it("keeps an add-back that ends while the comparison reads a left-out file with its old bytes", async () => {
+      const n = await node();
+      try {
+        const path = join(n.dir, "left-out.txt");
+        await writeFile(path, "deleted");
+        const mgr = await n.restart();
+        const id = recordIdFor(mgr, path);
+        await deleteRecord(n, id);
+        await mgr.recheckRecords([id]);
+        const later = new Date(Date.now() + MINUTE);
+        await utimes(path, later, later);
+
+        // The comparison's read ends after the whole add-back.
+        let addBack: ReturnType<FileWatchManager["addBack"]> | undefined;
+        disk.beforeHash = (read) => {
+          if (!addBack) return (addBack = mgr.addBack(read));
+        };
+        await awake(11 * MINUTE);
+
+        expect(await addBack).toEqual({ ok: true, recordId: id });
+        expect(mgr.getStatus(WATCH_ID)).toMatchObject({ syncedFiles: 1, excluded: [] });
+        await n.restart();
+        expect(n.watcher().getStatus(WATCH_ID)).toMatchObject({ syncedFiles: 1, excluded: [] });
+      } finally {
+        await n.cleanup();
+      }
+    });
+
     it("keeps an add-back that settles the path during the first scan", async () => {
       const n = await node();
       try {
@@ -1910,6 +1950,21 @@ describe("files that the computer did not report", () => {
         await n.cleanup();
       }
     });
+  });
+
+  it("starts one listener per folder, however often it compares", async () => {
+    const n = await node();
+    try {
+      disk.listenersStarted = 0;
+      await n.restart();
+      disk.listings.length = 0;
+      await awake(60 * MINUTE);
+
+      expect(disk.listings.length).toBeGreaterThanOrEqual(5);
+      expect(disk.listenersStarted).toBe(1);
+    } finally {
+      await n.cleanup();
+    }
   });
 
   it("reads no file twice when nothing changes, also with a coarse mtime", async () => {
