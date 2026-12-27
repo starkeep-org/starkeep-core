@@ -1650,6 +1650,27 @@ describe("files that the computer did not report", () => {
       }
     });
 
+    it("works on one missed file at a time, so a network folder that hangs holds one thread", async () => {
+      const n = await node();
+      try {
+        const mgr = await n.restart();
+        for (let i = 0; i < 12; i++) await writeFile(join(n.dir, `m-${i}.txt`), `missed ${i}`);
+        let open = 0;
+        let most = 0;
+        disk.beforeStat = async () => {
+          most = Math.max(most, ++open);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          open--;
+        };
+        await awake(11 * MINUTE);
+
+        expect(counts(mgr)).toEqual({ synced: 12, total: 12 });
+        expect(most).toBe(1);
+      } finally {
+        await n.cleanup();
+      }
+    });
+
     it("lets notifications in between many missed files, and ends soon after a removal", async () => {
       const n = await node();
       try {
@@ -1668,11 +1689,9 @@ describe("files that the computer did not report", () => {
         };
         await awake(11 * MINUTE);
 
-        // The files that are already in hand come first, at most four at a time.
-        const turn = disk.hashed.indexOf(join(n.dir, "reported.txt"));
-        expect(turn).toBeGreaterThanOrEqual(10);
-        expect(turn).toBeLessThan(14);
-        expect(disk.hashed.length).toBeLessThan(104);
+        // Only the file that is already in hand comes first.
+        expect(disk.hashed.indexOf(join(n.dir, "reported.txt"))).toBe(10);
+        expect(disk.hashed.length).toBe(100);
       } finally {
         await n.cleanup();
       }

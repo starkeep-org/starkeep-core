@@ -936,14 +936,10 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
     }
   }
 
-  async function processInBatches(
-    active: ActiveWatch,
-    files: string[],
-    addOnly = false,
-  ): Promise<void> {
+  async function processInBatches(active: ActiveWatch, files: string[]): Promise<void> {
     for (let i = 0; i < files.length; i += MAX_CONCURRENCY) {
       const batch = files.slice(i, i + MAX_CONCURRENCY);
-      await Promise.allSettled(batch.map((f) => ingestFile(active, f, addOnly)));
+      await Promise.allSettled(batch.map((f) => ingestFile(active, f)));
     }
   }
 
@@ -1000,10 +996,10 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         if (onDisk && isMissed(active.files.get(filePath), onDisk)) missed.push(filePath);
       }
 
-      // Each batch takes its own turn on the queue, so events run in between.
-      for (let i = 0; i < missed.length && !isStopped(active); i += MAX_CONCURRENCY) {
-        const batch = missed.slice(i, i + MAX_CONCURRENCY);
-        active.queue = active.queue.then(() => processInBatches(active, batch, true));
+      // Each file takes its own turn on the queue, so events run in between.
+      for (const filePath of missed) {
+        if (isStopped(active)) return;
+        active.queue = active.queue.then(() => ingestFile(active, filePath, true)).catch(() => {});
         await active.queue;
       }
     } finally {
