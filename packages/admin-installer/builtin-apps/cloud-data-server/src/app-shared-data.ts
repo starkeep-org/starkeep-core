@@ -21,6 +21,7 @@ import {
 } from "@starkeep/common-data-api";
 import {
   AUTHOR_COLUMN,
+  ENTRY_TOO_LARGE,
   EVERYONE_SET_ID,
   NOT_AUTHOR,
   USER_SEGMENT_PATTERN,
@@ -30,6 +31,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import {
   DsqlSharedEntryApplier,
+  EntryTooLarge,
   NotTheAuthor,
   UnknownChangeRule,
   isRetryableDsqlConflict,
@@ -235,6 +237,7 @@ function noting(client: DatabaseClient): DatabaseClient {
 /** What a refused request answers, or null for a failure of the server. */
 function refusalOf(err: unknown, client: DatabaseClient): APIGatewayResponse | null {
   if (err instanceof NotTheAuthor) return clientErr(err.message, 403, NOT_AUTHOR);
+  if (err instanceof EntryTooLarge) return clientErr(err.message, 400, ENTRY_TOO_LARGE);
   if (err instanceof UnknownChangeRule) return clientErr(err.message, 503);
   if (isRetryableDsqlConflict(err)) {
     return clientErr("Too many changes met at the same moment. Try again.", 503);

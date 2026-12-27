@@ -24,6 +24,7 @@ export { DsqlAppSyncableNamespaceStore, loadSharedNamespace } from "./app-syncab
 export { DsqlAppSyncableApplier } from "./app-syncable/apply.js";
 export {
   DsqlSharedEntryApplier,
+  EntryTooLarge,
   NotTheAuthor,
   UnknownChangeRule,
   type SharedEntryWriter,

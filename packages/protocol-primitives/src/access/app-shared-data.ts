@@ -13,3 +13,23 @@ export const AUTHOR_COLUMN = "created_by";
  * whose rule is "author".
  */
 export const NOT_AUTHOR = "not-author";
+
+/**
+ * How many bytes the values of one shared entry may hold. A read loads up to
+ * 500 entries at once, so without a limit one user of the app could store a few
+ * large entries and make the list fail for all the others.
+ */
+export const SHARED_ENTRY_MAX_BYTES = 64 * 1024;
+
+/** The code of the 400 for a write that makes an entry larger than {@link SHARED_ENTRY_MAX_BYTES}. */
+export const ENTRY_TOO_LARGE = "entry-too-large";
+
+/** The size of an entry's values, with text in UTF-8. */
+export function sharedEntryBytes(values: readonly unknown[]): number {
+  const encoder = new TextEncoder();
+  return values.reduce<number>((sum, value) => {
+    if (value === null || value === undefined) return sum;
+    const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+    return sum + encoder.encode(text).length;
+  }, 0);
+}

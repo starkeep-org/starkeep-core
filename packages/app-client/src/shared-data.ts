@@ -12,7 +12,7 @@
  * `cloudRequired`.
  */
 
-import { EVERYONE_SET_ID, NOT_AUTHOR } from "@starkeep/protocol-primitives";
+import { ENTRY_TOO_LARGE, EVERYONE_SET_ID, NOT_AUTHOR } from "@starkeep/protocol-primitives";
 import { loadAppCredentials, type AppCredentials } from "./credentials";
 import { signedFetch, USER_TOKEN_HEADER } from "./sign";
 
@@ -28,9 +28,10 @@ export interface SharedDataCaller {
  * - `not-author`: another person added the entry, and the table's rule is "author".
  * - `changed`: the entry changed since the read that `ifUpdatedAt` names.
  * - `missing`: no entry has the key, or somebody deleted it.
+ * - `too-large`: the entry would hold more than 64 KiB. `error` names the limit.
  * - `other`: everything else. `status` and `error` say what.
  */
-export type SharedDataRefusal = "not-author" | "changed" | "missing" | "other";
+export type SharedDataRefusal = "not-author" | "changed" | "missing" | "too-large" | "other";
 
 /** How a call ended. */
 export type SharedDataResult<T> =
@@ -119,7 +120,9 @@ function refusalOf(status: number, body: unknown): SharedDataResult<never> {
         ? "changed"
         : skipped === "missing"
           ? "missing"
-          : "other";
+          : status === 400 && code === ENTRY_TOO_LARGE
+            ? "too-large"
+            : "other";
   return {
     ok: false,
     cloudRequired: false,

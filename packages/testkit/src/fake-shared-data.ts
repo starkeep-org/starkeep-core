@@ -28,11 +28,19 @@ import {
 } from "@starkeep/common-data-api";
 import {
   APP_NOT_ALLOWED,
+  AUTHOR_COLUMN,
+  ENTRY_TOO_LARGE,
   EVERYONE_SET_ID,
   NOT_AUTHOR,
+  SHARED_ENTRY_MAX_BYTES,
   createHLCClock,
+  sharedEntryBytes,
 } from "@starkeep/protocol-primitives";
-import { MockObjectStorageAdapter } from "@starkeep/storage-adapter";
+import {
+  MockObjectStorageAdapter,
+  appRowFields,
+  classifySkippedWrite,
+} from "@starkeep/storage-adapter";
 import {
   SqliteAppSyncableApplier,
   appSyncableNamespaceTables,
@@ -108,17 +116,25 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
     userId: () => EVERYONE_SET_ID,
   })({ subjectType: "app", subjectId: appId })!;
 
-  /** The author of the entry with this key, deleted or not, or null without an entry. */
-  function authorOf(table: string, key: Row): string | null {
+  /** The stored entry with this key, deleted or not, or undefined without one. */
+  function heldOf(table: string, key: Row): Row | undefined {
     const info = infos.find((candidate) => candidate.name === table);
-    if (!info) return null;
+    if (!info) return undefined;
     const values = info.pkColumns.map((column) => key[column]);
-    if (values.some((value) => typeof value !== "string" && typeof value !== "number")) return null;
+    if (values.some((value) => typeof value !== "string" && typeof value !== "number"))
+      return undefined;
     const where = info.pkColumns.map((column) => `"${column}" = ?`).join(" AND ");
-    const row = db
-      .prepare(`SELECT created_by FROM "${appSyncableTableName(appId, table)}" WHERE ${where}`)
-      .get(...(values as (string | number)[])) as { created_by: string } | undefined;
-    return row?.created_by ?? null;
+    return db
+      .prepare(`SELECT * FROM "${appSyncableTableName(appId, table)}" WHERE ${where}`)
+      .get(...(values as (string | number)[])) as Row | undefined;
+  }
+
+  /** Whether an entry with these values is larger than the cloud takes. */
+  function isTooLarge(table: string, after: Row): boolean {
+    const info = infos.find((candidate) => candidate.name === table);
+    if (!info) return false;
+    const columns = [...info.pkColumns, ...appRowFields(info)].filter((c) => c !== AUTHOR_COLUMN);
+    return sharedEntryBytes(columns.map((column) => after[column])) > SHARED_ENTRY_MAX_BYTES;
   }
 
   async function answerRows(
@@ -151,7 +167,8 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
     if (!key) return refusal(400, `${method === "POST" ? "row" : "where"} is required`);
     if (method === "PATCH" && !sent.patch) return refusal(400, "where and patch are required");
 
-    const author = authorOf(table, key);
+    const held = heldOf(table, key);
+    const author = held ? String(held[AUTHOR_COLUMN]) : null;
     const mayChange =
       rules.get(table) !== "author" ||
       author === null ||
@@ -161,15 +178,18 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
       return refusal(403, "Only the person who added the entry may change it", NOT_AUTHOR);
     }
 
-    const ifUpdatedAt = sent.ifUpdatedAt;
+    const { ifAbsent, ifUpdatedAt } = sent;
     const { created_by: _author, ...patch } = sent.patch ?? {};
+    const op = method === "POST" ? "insert" : "update";
+    const skipped = classifySkippedWrite(op, held, { ifAbsent, ifUpdatedAt });
+    const goesOn = skipped === "superseded" || (op === "insert" && skipped === "missing");
+    if (method !== "DELETE" && goesOn && isTooLarge(table, { ...held, ...key, ...patch })) {
+      const limit = SHARED_ENTRY_MAX_BYTES / 1024;
+      return refusal(400, `An entry may hold at most ${limit} KiB`, ENTRY_TOO_LARGE);
+    }
     const result =
       method === "POST"
-        ? await rows.insertRow(
-            table,
-            { ...key, created_by: author ?? person.id },
-            { ifAbsent: sent.ifAbsent },
-          )
+        ? await rows.insertRow(table, { ...key, created_by: author ?? person.id }, { ifAbsent })
         : method === "PATCH"
           ? await rows.updateRow(table, key, patch, { ifUpdatedAt })
           : await rows.deleteRow(table, key, { ifUpdatedAt });
