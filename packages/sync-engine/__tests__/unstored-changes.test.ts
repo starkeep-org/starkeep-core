@@ -538,6 +538,24 @@ describe("a check of an app that lacks a table", () => {
     expect(w.local.appRows.has(`${APP_ID}::test_rows::a`)).toBe(true);
   });
 
+  it("forgets a lost row that a newer version replaced, also while the story waits", async () => {
+    const { w, engine, syncs } = await withStories();
+    w.local.appRows.delete(`${APP_ID}::test_rows::a`);
+    let refuses = true;
+    refuseRows(w.local, (id) => refuses && id === "a");
+    await engine.checkNow();
+    await syncs(3);
+    const tables = () =>
+      engine.unstoredChanges().map(({ change }) => change.kind === "appRow" && change.table);
+    expect(tables().sort()).toEqual(["stories", "test_rows"]);
+
+    refuses = false;
+    await row(w.cloud, "test_rows", "a", "tablet");
+    await syncs(3);
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 1 });
+    expect(tables()).toEqual(["stories"]);
+  });
+
   it("[SYNC-736] agrees once an update of the app brought the table", async () => {
     const { w, engine } = await withStories();
     w.local.declareTable(STORIES);
