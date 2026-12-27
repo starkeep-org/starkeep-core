@@ -1502,7 +1502,7 @@ const belowSet = (subPath: string) =>
       );
 /** What a set must never touch: common data, and every table of the app but the shared one. */
 const BEYOND_THE_SET =
-  /"common_data"|"public_sharing"|"access_grants"|"planner__(?!_starkeep_(set_|shared_files|node_watermarks))/;
+  /"common_data"|"public_sharing"|"access_grants"|"planner__(?!_starkeep_set_|_starkeep_shared_files|_starkeep_node_watermarks)/;
 const SET_READ = /"shared_tables_json"|"shared_files_enabled"/;
 const OUR_FILES = "apps/planner/set-everyone/syncable/";
 

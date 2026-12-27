@@ -1006,7 +1006,7 @@ describe("the cleanup of leftovers", () => {
                 sizeBytes: SKETCH.length,
                 checksumSha256: sha256(SKETCH).digest("base64"),
                 storageClass: "STANDARD",
-                availability: "available" as const,
+                availability: { state: "instant" as const },
               }
             : null;
         },
@@ -1020,6 +1020,7 @@ describe("the cleanup of leftovers", () => {
           step();
           return { rows: (await state.pg.query(text, values)).rows as Record<string, unknown>[] };
         },
+        end: async () => {},
       };
       const connections = { client, openFiles: async () => bytes };
       const rows = new DsqlSharedFiles(client, APP, EVERYONE_SET_ID);
