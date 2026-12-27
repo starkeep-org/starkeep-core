@@ -127,7 +127,12 @@ async function send(
       : {}),
   });
   statements = [];
-  return transport.exchange({ watermarks: {}, limit: 1_000, ...request });
+  return transport.exchange({
+    watermarks: {},
+    limit: 1_000,
+    takesWinningVersions: true,
+    ...request,
+  });
 }
 
 const at = (second: number, nodeId = "laptop"): HLCTimestamp => ({

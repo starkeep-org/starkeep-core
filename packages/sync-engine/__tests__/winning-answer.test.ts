@@ -13,8 +13,9 @@ import {
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
 import { MAX_ANSWER_BYTES } from "../src/transports/winning-versions.js";
-import type { SyncTransport } from "../src/types.js";
+import type { SyncExchangeResponse, SyncTransport } from "../src/types.js";
 import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
+import { toOlderCloud } from "./sync-test-harness/older-cloud.js";
 import {
   APP_ID,
   PAGE,
@@ -146,6 +147,7 @@ describe("an answer that also holds new rows", () => {
     const answer = await w.transport.exchange({
       watermarks,
       limit: 100,
+      takesWinningVersions: true,
       appSyncableRows: rows.map((row) => {
         const { updated_at: at } = w.local.appRows.get(row)!;
         return appEntry(appKey(row), deserializeHLC(at as string), { payload: "own" });
@@ -176,6 +178,31 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     await engine.checkNow({ maxRounds: ROUND_LIMIT });
     await sync(engine);
     expect(await shown(w, rows[0]!)).toHaveLength(MAX_ANSWER_BYTES / 4);
+  });
+
+  it("stays away from a device that does not ask for it, and costs no read", async () => {
+    const { w, rows } = await agreed(channel, 3);
+    await missEdits(w, rows);
+    const reads = [
+      vi.spyOn(w.cloud.db, "getLabels"),
+      vi.spyOn(w.cloud.applier, "readRows" as "apply"),
+    ];
+    const answers: SyncExchangeResponse[] = [];
+    const engine = w.start(PAGE, {
+      transport: {
+        async exchange(request) {
+          const answer = await w.transport.exchange(toOlderCloud(request));
+          answers.push(answer);
+          return answer;
+        },
+      },
+    });
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    expect(w.wire.sent.length).toBeGreaterThan(0);
+    expect(answers.flatMap((a) => [...a.records, ...a.appSyncableRows])).toEqual([]);
+    expect(answers.some((a) => a.hasMore)).toBe(false);
+    for (const read of reads) expect(read).not.toHaveBeenCalled();
+    expect(await shown(w, rows[0]!)).toBe("own");
   });
 
   it("costs one more shipment for a lost answer", async () => {

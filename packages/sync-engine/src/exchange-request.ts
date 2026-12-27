@@ -120,11 +120,13 @@ export function sanitizeExchangeRequest(
   const bytes = clampBudget(raw["maxBytes"], "maxBytes", maxBytes);
   if (bytes !== undefined) request.maxBytes = bytes;
 
-  if (raw["requestDigest"] !== undefined && raw["requestDigest"] !== null) {
-    if (typeof raw["requestDigest"] !== "boolean") {
-      throw new InvalidExchangeRequest(`"requestDigest" must be a boolean`);
+  for (const field of ["requestDigest", "takesWinningVersions"] as const) {
+    const value = raw[field];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== "boolean") {
+      throw new InvalidExchangeRequest(`"${field}" must be a boolean`);
     }
-    request.requestDigest = raw["requestDigest"];
+    request[field] = value;
   }
 
   const prefixLength = raw["digestPrefixLength"];

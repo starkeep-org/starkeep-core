@@ -1455,6 +1455,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         records: outboundItems.length > 0 ? outboundItems : undefined,
         labels: outboundLabels.length > 0 ? outboundLabels : undefined,
         appSyncableRows: outboundAppRows.length > 0 ? outboundAppRows : undefined,
+        takesWinningVersions: true,
         limit: maxItems,
         maxBytes,
       });

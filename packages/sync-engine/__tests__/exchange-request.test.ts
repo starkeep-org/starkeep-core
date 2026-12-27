@@ -113,11 +113,16 @@ describe("shapes that cannot be read are refused", () => {
     expect(request.records).toBe(records);
   });
 
-  it("rejects a non-boolean requestDigest", () => {
-    expect(() => sanitizeExchangeRequest({ watermarks: {}, requestDigest: "yes" })).toThrow(
-      /"requestDigest" must be a boolean/,
-    );
-  });
+  it.each(["requestDigest", "takesWinningVersions"] as const)(
+    "keeps the boolean %s, and rejects any other value",
+    (field) => {
+      expect(sanitizeExchangeRequest({ watermarks: {}, [field]: true })[field]).toBe(true);
+      expect(sanitizeExchangeRequest({ watermarks: {} })).not.toHaveProperty(field);
+      expect(() => sanitizeExchangeRequest({ watermarks: {}, [field]: "yes" })).toThrow(
+        `"${field}" must be a boolean`,
+      );
+    },
+  );
 });
 
 describe("digestPrefixLength is dropped rather than refused", () => {

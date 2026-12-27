@@ -23,7 +23,7 @@ import type {
 } from "../../src/types.js";
 import type { FailingObjectStorageAdapter } from "./failure-injection.js";
 import { createMemorySyncStateStore } from "./memory-sync-state.js";
-import { answerOfOlderCloud } from "./older-cloud.js";
+import { toOlderCloud } from "./older-cloud.js";
 import { FILE_RECORDS_TABLE } from "./mock-app-source.js";
 import { buildSide } from "./side.js";
 import { uploadAfterRound, uploaderClockFor } from "./uploader-clock.js";
@@ -96,11 +96,11 @@ export async function world(
       for (const e of request.appSyncableRows ?? []) {
         wire.sent.push(`${e.table}/${String(e.row?.["id"])}@${serializeHLC(e.timestamp)}`);
       }
-      const answer = await inner.exchange(request).catch((err: Error) => {
+      const read = wire.olderCloud ? toOlderCloud(request) : request;
+      const response = await inner.exchange(read).catch((err: Error) => {
         // The cloud's own answer to a fault in its code or its database.
         throw new SyncRefusedError(`/sync/exchange failed: 500 ${err.message}`);
       });
-      const response = wire.olderCloud ? answerOfOlderCloud(request, answer) : answer;
       wire.received +=
         response.records.length +
         (response.labels?.length ?? 0) +

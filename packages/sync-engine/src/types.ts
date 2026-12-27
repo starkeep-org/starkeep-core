@@ -396,6 +396,13 @@ export interface SyncExchangeRequest {
   readonly labels?: RecordLabel[];
   /** App-syncable row deltas the caller believes the peer hasn't seen. */
   readonly appSyncableRows?: AppSyncableRowEntry[];
+  /**
+   * Whether the caller handles the newer version of a pushed row in the answer,
+   * although the version lies at or below the caller's own position. A caller
+   * from before this field syncs up to its round cap when it cannot store such a
+   * version, so the responder returns none without the field.
+   */
+  readonly takesWinningVersions?: boolean;
   /** Max items the responder should ship in this round. */
   readonly limit?: number;
   /**
