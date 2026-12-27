@@ -2105,8 +2105,10 @@ Scenario: [SYNC-740] A local operator recognises a missing photo and a missing l
 Scenario: [SYNC-743] A local operator reads the error when a lost change does not come back
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "the changes that this node could not store > [SYNC-743] keeps a lost change that did not come back, although its repair ended"
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "a version that the cloud returns for a pushed row, and that this node cannot store > [SYNC-743] is named after three tries, and goes once a later push brings it"
   # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-743] does not say that newer changes wait when none does"
   # Coverage: partial. The tests assert the changes that the computer names and the words of Admin apart.
+  # Note: The same entry appears for a newer version that the cloud returned for a changed album, and that the computer could not store.
   Given a local operator's computer lost an album that the cloud holds
   And the computer failed three times, a minute apart, to store the album again
   When the local operator clicks "Check now" in "Check sync integrity"

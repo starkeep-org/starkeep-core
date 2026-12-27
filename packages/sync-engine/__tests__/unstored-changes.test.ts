@@ -472,6 +472,71 @@ describe("the changes that this node could not store", () => {
   });
 });
 
+describe("a version that the cloud returns for a pushed row, and that this node cannot store", () => {
+  /** This node changed row "a" itself, and an older version of it skipped the phone's later edit. */
+  async function missedEdit() {
+    const w = await world("app");
+    const d = device(w);
+    await row(w.local, "test_rows", "a", "L");
+    await d.sync();
+    await row(w.local, "test_rows", "a", "L");
+    const edit = await row(w.cloud, "test_rows", "a");
+    await w.syncState.setWatermarks({ ...(await w.syncState.getWatermarks()), [PHONE]: edit });
+    return { w, ...d, edit };
+  }
+  const named = ({ engine }: Pick<ReturnType<typeof device>, "engine">) =>
+    engine
+      .unstoredChanges()
+      .map(({ at, change, holdsBack }) => [change.kind === "appRow" && change.rowId, at, holdsBack])
+      .sort();
+
+  it("[SYNC-743] is named after three tries, and goes once a later push brings it", async () => {
+    const { w, engine, sync, syncs, edit } = await missedEdit();
+    const clear = refuseRows(w.local, (id) => id === "a");
+    await syncs(2);
+    expect(named({ engine })).toEqual([]);
+    await sync();
+    expect(named({ engine })).toEqual([["a", edit, false]]);
+
+    // The phone's newer rows arrive beside it, and say nothing about it.
+    await row(w.cloud, "test_rows", "b");
+    await sync();
+    expect(w.local.appRows.has(`${APP_ID}::test_rows::b`)).toBe(true);
+    expect(named({ engine })).toEqual([["a", edit, false]]);
+
+    clear();
+    await row(w.local, "test_rows", "c", "L");
+    await sync();
+    expect(engine.unstoredChanges()).toEqual([]);
+  });
+
+  it("counts its tries on in the repair that a check starts", async () => {
+    const { w, engine, sync, edit } = await missedEdit();
+    refuseRows(w.local, (id) => id === "a");
+    // The newer row of this node lifts the cloud's position over the older version.
+    await row(w.local, "test_rows", "c", "L");
+    await sync();
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 1 });
+    await sync();
+    await sync();
+    expect(named({ engine })).toEqual([["a", edit, false]]);
+  });
+
+  it("hides no new change of its writer that fails as well", async () => {
+    const { w, engine, syncs, edit } = await missedEdit();
+    refuseRows(w.local, (id) => id === "a" || id === "b");
+    const failing = await row(w.cloud, "test_rows", "b");
+    await row(w.cloud, "test_rows", "d");
+    await syncs(3);
+    expect(named({ engine })).toEqual([
+      ["a", edit, false],
+      ["b", failing, false],
+    ]);
+    // The new change still comes with every answer.
+    expect((await w.syncState.getWatermarks())[PHONE]).toEqual(edit);
+  });
+});
+
 describe("a check of an app that lacks a table", () => {
   /** A device whose app has no stories, after three failed tries of the first one. */
   async function withStories() {

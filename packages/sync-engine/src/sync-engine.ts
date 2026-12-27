@@ -997,9 +997,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /**
    * The changes that this node could not store, by their time, which names the
-   * writer as well. One round notes one change of each writer: the first that
-   * failed. A writer has two when a lost change fails beside one that holds its
-   * newer changes back.
+   * writer as well. One round notes the first change of each writer that failed,
+   * and the first one among the versions that the peer returned for a pushed row.
+   * A writer has two when a lost change fails beside one that holds its newer
+   * changes back.
    *
    * `rejectedRows` counts tries for the check. This keeps what a person needs to
    * know about the change, also after a repair gave it up, and on a full disk,
@@ -1032,14 +1033,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /**
    * Take note of an answered round: `failed` holds the first and the last change
-   * of each writer that did not store. A change that the round had to bring, and that
-   * did not fail, is here or replaced by a newer version.
+   * of each writer that did not store, and `returned` the same of the returned
+   * versions. A change that the round had to bring, and that did not fail, is here
+   * or replaced by a newer version. So is a returned version that did not fail.
    */
   function noteUnstored(
-    failed: ReadonlyMap<
-      string,
-      { readonly item: InboundItem; readonly error: Error; readonly last: InboundItem }
-    >,
+    failed: ReadonlyMap<string, FailedChanges>,
+    returned: ReadonlyMap<string, FailedChanges>,
     round: {
       /** The positions that the request named. */
       readonly asked: Watermarks;
@@ -1053,14 +1053,18 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   ): void {
     for (const [key, { at }] of unstored) {
       const author = at.nodeId;
-      if (!isAbove(at, round.asked[author])) continue;
-      const stop = failed.get(author);
+      const asked = isAbove(at, round.asked[author]);
+      const stop = (asked ? failed : returned).get(author);
       if (stop && !isAbove(inboundItemHlc(stop.item), at)) continue;
-      const last = round.inbound.get(author)?.at(-1);
-      if (!round.hasMore || (last && !isAbove(at, inboundItemHlc(last)))) unstored.delete(key);
+      const items = round.inbound.get(author) ?? [];
+      const last = items.at(-1);
+      const settled = asked
+        ? !round.hasMore || (last && !isAbove(at, inboundItemHlc(last)))
+        : items.some((item) => compareHLC(inboundItemHlc(item), at) === 0);
+      if (settled) unstored.delete(key);
     }
     const now = monotonicNow();
-    for (const [author, { item, error, last: lastFailed }] of failed) {
+    for (const [author, { item, error, last: lastFailed }] of [...failed, ...returned]) {
       const at = inboundItemHlc(item);
       const key = serializeHLC(at);
       const tries = unstored.get(key)?.tries ?? [];
@@ -1585,22 +1589,24 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // the separate bytes watermark until they land. `brokenAt` holds that
     // first failed row.
     const brokenAt = new Map<string, number>();
-    const failed = new Map<string, { item: InboundItem; error: Error; last: InboundItem }>();
+    const failed = new Map<string, FailedChanges>();
+    const failedReturns = new Map<string, FailedChanges>();
     // A row at or below the position that this node named is no part of the run.
     // The peer returns it as the newer version of a row that this node pushed
     // (`transports/winning-versions.ts`).
     const isReturned = (hlc: HLCTimestamp) => !isAbove(hlc, advertisedWatermarks[hlc.nodeId]);
     const markBroken = (nodeId: string, index: number, item: InboundItem, error: Error): void => {
-      // This node pushes its older version again, and the peer answers again.
-      if (isReturned(inboundItemHlc(item))) return;
+      const returned = isReturned(inboundItemHlc(item));
+      const noted = returned ? failedReturns : failed;
       // An author's items come in order, so the first call names the first failure.
-      const first = failed.get(nodeId);
+      const first = noted.get(nodeId);
       if (first) {
         first.last = item;
         return;
       }
-      brokenAt.set(nodeId, index);
-      failed.set(nodeId, { item, error, last: item });
+      noted.set(nodeId, { item, error, last: item });
+      // This node pushes its older version again, and the peer answers again.
+      if (!returned) brokenAt.set(nodeId, index);
     };
 
     for (const [nodeId, items] of inboundByNode) {
@@ -1804,7 +1810,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
 
     // Before a position is saved: on a full disk, that fails and ends the round.
-    noteUnstored(failed, {
+    noteUnstored(failed, failedReturns, {
       asked: advertisedWatermarks,
       own: ownWatermarks,
       newest: response.responderWatermarks,
@@ -2733,6 +2739,13 @@ function mergeWatermarksUpward(prior: Watermarks, reported: Watermarks): Waterma
 interface Span {
   readonly first: HLCTimestamp;
   readonly newest: HLCTimestamp;
+}
+
+/** What one round could not store of a writer: the first change, why, and the last one. */
+interface FailedChanges {
+  readonly item: InboundItem;
+  readonly error: Error;
+  last: InboundItem;
 }
 
 /** A shipment that started at the peer's position for its author. */
