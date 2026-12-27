@@ -1001,8 +1001,8 @@ export interface SyncEngine {
    * The changes of the peer that this node failed to store in three tries at
    * least a minute apart.
    *
-   * For each writer, the first change that fails, because its newer changes wait
-   * behind it. A change leaves the list once it is stored or once a newer version
+   * For each writer, the first change that fails, because the writer's position
+   * stays below it. A change leaves the list once it is stored or once a newer version
    * replaces it. In memory only, so a restart counts the tries again.
    */
   unstoredChanges(): readonly UnstoredChange[];
@@ -1125,7 +1125,7 @@ export interface UnstoredChange {
   readonly cause: UnstoredCause;
   /** The error message as this node got it. */
   readonly error: string;
-  /** Whether newer changes of the same node wait until this one stores. */
+  /** Whether this node lacks newer changes of the same node because of this one. */
   readonly holdsBack: boolean;
 }
 

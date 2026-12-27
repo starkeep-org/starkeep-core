@@ -1006,12 +1006,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   /**
-   * Take note of an answered round: `failed` holds the first change of each
-   * writer that did not store. A change that the round had to bring, and that
+   * Take note of an answered round: `failed` holds the first and the last change
+   * of each writer that did not store. A change that the round had to bring, and that
    * did not fail, is here or replaced by a newer version.
    */
   function noteUnstored(
-    failed: ReadonlyMap<string, { readonly item: InboundItem; readonly error: Error }>,
+    failed: ReadonlyMap<
+      string,
+      { readonly item: InboundItem; readonly error: Error; readonly last: InboundItem }
+    >,
     round: {
       /** The positions that the request named. */
       readonly asked: Watermarks;
@@ -1032,17 +1035,22 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (!round.hasMore || (last && !isAbove(at, inboundItemHlc(last)))) unstored.delete(key);
     }
     const now = monotonicNow();
-    for (const [author, { item, error }] of failed) {
+    for (const [author, { item, error, last: lastFailed }] of failed) {
       const at = inboundItemHlc(item);
       const key = serializeHLC(at);
       const tries = unstored.get(key)?.tries ?? [];
       const last = tries.at(-1);
       const separate = last === undefined || now - last >= TRY_SPACING_MS;
+      // The newer changes of the same answer are here, unless they failed as well.
+      // The ones behind the answer never come, because each round starts at `at`.
       const newest = round.newest[author];
+      const received = inboundItemHlc(round.inbound.get(author)!.at(-1)!);
+      const newerMissing =
+        isAbove(inboundItemHlc(lastFailed), at) || (newest && isAbove(newest, received));
       unstored.set(key, {
         at,
         ...explain(item, error),
-        holdsBack: isAbove(at, round.own[author]) && newest !== undefined && isAbove(newest, at),
+        holdsBack: isAbove(at, round.own[author]) && !!newerMissing,
         tries: separate ? [...tries, now].slice(-TRIES_BEFORE_STILL) : tries,
       });
     }
@@ -1522,12 +1530,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // the separate bytes watermark until they land. `brokenAt` holds that
     // first failed row.
     const brokenAt = new Map<string, number>();
-    const failed = new Map<string, { item: InboundItem; error: Error }>();
+    const failed = new Map<string, { item: InboundItem; error: Error; last: InboundItem }>();
     const markBroken = (nodeId: string, index: number, item: InboundItem, error: Error): void => {
-      const prior = brokenAt.get(nodeId);
-      if (prior !== undefined && prior <= index) return;
+      // An author's items come in order, so the first call names the first failure.
+      const first = failed.get(nodeId);
+      if (first) {
+        first.last = item;
+        return;
+      }
       brokenAt.set(nodeId, index);
-      failed.set(nodeId, { item, error });
+      failed.set(nodeId, { item, error, last: item });
     };
 
     for (const [nodeId, items] of inboundByNode) {

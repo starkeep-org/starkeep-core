@@ -265,6 +265,28 @@ describe("the changes that this node could not store", () => {
     ]);
   });
 
+  it("says that newer changes wait only when this device lacks one", async () => {
+    const w = await world("drive");
+    const { engine, syncs } = device(w, 4);
+    const refused = await photo(w.cloud, PHONE);
+    const newer = [await photo(w.cloud, PHONE)];
+    const put = w.local.db.putSnapshot;
+    w.local.db.putSnapshot = async (record, ...rest) => {
+      if (record.id === refused) throw new Error("the row does not store");
+      return put.call(w.local.db, record, ...rest);
+    };
+    await syncs(3);
+    // A newer photo of the same answer stores beside the refused one.
+    expect(await holds(w.local, newer[0]!)).toBe(true);
+    expect(engine.unstoredChanges()).toMatchObject([{ holdsBack: false }]);
+
+    // Each answer starts at the refused photo, so the fifth photo never comes.
+    for (let i = 0; i < 3; i += 1) newer.push(await photo(w.cloud, PHONE));
+    await syncs(1);
+    expect(await holds(w.local, newer[3]!)).toBe(false);
+    expect(engine.unstoredChanges()).toMatchObject([{ holdsBack: true }]);
+  });
+
   it("[SYNC-739] keeps the error of any other cause, until the change is stored", async () => {
     const w = await world("app");
     const { engine, syncs } = device(w);
