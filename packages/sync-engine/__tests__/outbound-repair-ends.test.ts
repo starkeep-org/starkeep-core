@@ -143,7 +143,7 @@ describe("a repair towards the cloud ends", () => {
 });
 
 const DAY = 86_400_000;
-/** Raise it, and Vitest's `--testTimeout`, for a longer search. */
+/** Raise it, and the limit of the test that reads it, for a longer search. */
 const SEEDS = Number(process.env.REPAIR_SEEDS ?? 200);
 
 /** One repair among random faults. Answers what went wrong, or nothing. */
@@ -385,7 +385,7 @@ describe("a repair towards the cloud covers every missing row", () => {
       for (const problem of new Set(await randomRepair(seed))) (failed[problem] ??= []).push(seed);
     }
     expect(failed).toEqual({});
-  });
+  }, 60_000);
 });
 
 /**
