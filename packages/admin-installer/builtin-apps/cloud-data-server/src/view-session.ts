@@ -1,3 +1,5 @@
+import { EVERYONE_SET_ID } from "@starkeep/protocol-primitives";
+
 /** What every session policy names. */
 interface SessionPlace {
   region: string;
@@ -15,10 +17,29 @@ const opensDatabase = ({ region, accountId, databaseHost }: SessionPlace) => ({
 
 /**
  * The AWS session of an app's shared entries (STA-463). The entries are rows
- * alone, so the session opens the database and reaches no file.
+ * alone, so the session opens the database and reaches no file. The rows about
+ * shared files go through it, too.
  */
 export function setSessionPolicy(place: SessionPlace): string {
   return JSON.stringify({ Version: "2012-10-17", Statement: [opensDatabase(place)] });
+}
+
+/**
+ * The AWS session for the bytes of an app's shared files (STA-463). It reaches
+ * the files of this app's set alone, and no database. Every link to a shared
+ * file ends with it.
+ */
+export function setFilesSessionPolicy({ bucket, appId }: { bucket: string; appId: string }) {
+  return JSON.stringify({
+    Version: "2012-10-17",
+    Statement: [
+      {
+        Effect: "Allow",
+        Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+        Resource: `arn:aws:s3:::${bucket}/apps/${appId}/${EVERYONE_SET_ID}/syncable/*`,
+      },
+    ],
+  });
 }
 
 /**
