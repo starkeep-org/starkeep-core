@@ -98,6 +98,14 @@ const ALLOWED = [
   THIS_FILE,
 ];
 
+/**
+ * The registry's columns for the tables that all users of an app keep together
+ * (STA-463). They look like the old SQLite names and are none.
+ */
+const NEW_COLUMNS = /shared_(tables_json|files_enabled)/g;
+const OLD_NAME = new RegExp(OLD_NAMES.map(([pattern]) => `(?:${pattern})`).join("|"));
+const holdsOldName = (line: string) => OLD_NAME.test(line.replace(NEW_COLUMNS, ""));
+
 /** Not code: working papers, release notes, and scenarios that describe the move. */
 const NOT_SEARCHED = [":!pipeline", ":!*CHANGELOG.md", ":!.changeset", ":!scenarios"];
 
@@ -116,7 +124,9 @@ function matches(pattern: string): string[] {
 describe("the stored names from before the common data layout", () => {
   it("appear only in migrations, the move of old files, and their tests", () => {
     const found = new Set(OLD_NAMES.flatMap(([pattern]) => matches(pattern)));
-    const outside = [...found].filter((line) => !ALLOWED.some((path) => line.startsWith(path)));
+    const outside = [...found].filter(
+      (line) => !ALLOWED.some((path) => line.startsWith(path)) && holdsOldName(line),
+    );
     expect(outside).toEqual([]);
   });
 
@@ -135,5 +145,9 @@ describe("the stored names from before the common data layout", () => {
         pattern,
       ).not.toEqual([]);
     }
+    for (const [, example] of OLD_NAMES) {
+      expect(holdsOldName(`${example} shared_tables_json`), example).toBe(true);
+    }
+    expect(holdsOldName('SELECT "shared_tables_json", shared_files_enabled')).toBe(false);
   });
 });

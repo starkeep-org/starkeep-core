@@ -1,5 +1,4 @@
 ---
-"@starkeep/admin-installer": minor
 "@starkeep/common-data-api": minor
 "@starkeep/storage-aurora-dsql": minor
 ---
