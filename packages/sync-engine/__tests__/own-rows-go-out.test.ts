@@ -59,8 +59,9 @@ async function missedEdits(): Promise<World> {
 
 /** What the network or the cloud does to the answer of one exchange, counted from 1 in each sync. */
 type Answer = (exchange: number, answer: SyncExchangeResponse) => SyncExchangeResponse;
+const LOST = "the answer got lost";
 const lost = () => {
-  throw new Error("the answer got lost");
+  throw new Error(LOST);
 };
 const answers: Record<string, Answer> = {
   "all answers arrive": (_, answer) => answer,
@@ -112,7 +113,10 @@ describe.each(Object.keys(answers))("beside full answers, when %s", (name) => {
       for (let i = 0; i < SYNCS; i += 1) {
         await w.appRow();
         exchanges = 0;
-        const done = await engine.sync({ maxRounds: ROUNDS }).catch(() => null);
+        const done = await engine.sync({ maxRounds: ROUNDS }).catch((err: Error) => {
+          if (err.message !== LOST) throw err;
+          return null;
+        });
         expect(exchanges).toBeLessThan(ROUNDS);
         waiting.push(await w.missingInCloud());
         // A sync that ends by itself leaves nothing here.

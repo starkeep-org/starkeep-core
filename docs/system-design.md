@@ -164,13 +164,14 @@ Every time that a side compares comes from the clock of one writer, here the pho
 
 **A row that the cloud does not keep stops no new one while such rows leave room in a page.** An older cloud sends no such answer, and a device can fail to store a version. The device then offers the row in three syncs. After that the row waits, costs no request, and goes out again together with the next new row of its writer. When such rows fill the writer's part of a page, by default 1,000 rows for all writers together, the new rows behind them wait as well. `SyncResult.refusedAuthors` names the writers of the waiting rows. "Check now" compares both sides and brings the newer version.
 
-**A push without an answer starts once more.** The cloud can take a push whose answer gets lost. A newer row in the push then lifts the cloud's watermark over an older version beside it, and the device would offer that version no more. The next push therefore starts at the first row of the lost one. The device keeps this start in memory and uses it once, because a device whose pushes never get an answer would otherwise send the same rows in every sync. A push that the cloud refuses sets no such start.
+**A device's own new rows go out and each sync ends, whatever the cloud's answers hold.** These two promises rank above every missed edit, so no push starts below the watermark that the cloud reports. A push from a lower start would send the rows after the missed edit again, and the new rows would find no place in the page while the answers stay full or get lost.
 
-"Check now" is the only way to a missed edit once the cloud's watermark covers the older version. This happens in six cases:
+"Check now" is the only way to a missed edit once the cloud's watermark covers the older version. This happens in seven cases:
 
-- The answer to the repeated push gets lost as well.
-- The device restarts after a lost answer.
-- A sync stops after an answer that left a version out and before the next push.
+- Two answers in a row have no room for the version.
+- A sync stops after an answer without room and before the next push.
+- The cloud refuses the push right after an answer without room.
+- An answer gets lost after the cloud stored a newer row of the writer.
 - The cloud stores a newer photo of the writer and refuses a later one in the same push.
 - The device cannot store the version, and a newer row of the writer goes out.
 - The version alone needs more than the limit of an answer, and a newer row of the writer goes out.

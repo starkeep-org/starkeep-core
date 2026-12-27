@@ -7,10 +7,10 @@
 (* cloud keeps the newer one, so the cloud's position never reaches the    *)
 (* row. The cloud answers the push with the newer version, and the device  *)
 (* stores it. The cloud reports a position below the first version that    *)
-(* found no place in the answer, and after a lost answer the device starts *)
-(* once more at the first row of the push. A device can fail to store a    *)
-(* version, and an older cloud returns none. The rows then stay stuck, and *)
-(* three things can go wrong.                                              *)
+(* found no place in the answer. No push starts below the position that    *)
+(* the cloud reports. A device can fail to store a version, and an older   *)
+(* cloud returns none. The rows then stay stuck, and three things can go   *)
+(* wrong.                                                                  *)
 (* A sync that sends the rows in every round never ends. A device that     *)
 (* stops sending keeps its new rows to itself. And a device that sends a   *)
 (* newer row past a row that the cloud lacks hides the lacking row for     *)
@@ -36,12 +36,13 @@ CONSTANTS
   MaxLeftOut,  \* answers that leave versions out
   MaxLost,     \* pushes whose answer gets lost, which ends the sync
   Lowered,     \* the cloud reports a position below a version left out
+  Full,        \* no answer has room for a version, because the device never
+               \* stores the new rows that fill it
+  AnyLost,     \* any number of pushes gets no answer
   Again,       \* where a push starts once more below the cloud's position.
-               \* "today": at the first row of a push without an answer, and at
-               \* rows that wait while the cloud reports a lower position. An
-               \* author without a place in the push keeps the start.
-               \* "forget": the same, and each push clears it for every author.
-               \* "lost": only after a lost answer. "never"
+               \* "never": nowhere. "waits": at rows that wait while the cloud
+               \* reported a lower position. "lost": once at the first row of a
+               \* push without an answer
   MaxPulls,    \* rounds in which the cloud has something for the device
   FileStuck,   \* a file never downloads, so no sync finishes
   Slow,        \* a round can last longer than the rows wait
@@ -167,8 +168,8 @@ Round ==
      \E halted \in {IF refusing THEN by \cap {1} ELSE {}} :
      \E took \in {IF dropped THEN {} ELSE {t \in sent \ Held : Author(t) \notin halted}} :
      \E beaten \in {IF Answers THEN {t \in sent \cap Held : Author(t) \notin halted} ELSE {}} :
-     \E gone \in (IF lost < MaxLost /\ sent # {} THEN BOOLEAN ELSE {FALSE}) :
-     \E back \in (IF gone THEN {{}} ELSE IF leftOut < MaxLeftOut THEN SUBSET beaten ELSE {beaten}) :
+     \E gone \in (IF (AnyLost \/ lost < MaxLost) /\ sent # {} THEN BOOLEAN ELSE {FALSE}) :
+     \E back \in (IF gone \/ Full THEN {{}} ELSE IF leftOut < MaxLeftOut THEN SUBSET beaten ELSE {beaten}) :
      \E out \in {IF gone THEN {} ELSE beaten \ back} :
      \E got \in {Attempt(sent, newest, halted)} :
         LET landed == {t \in back : t > Unstorable}
@@ -178,26 +179,28 @@ Round ==
             starts == Room = "any" \/ \E w \in by : got[w].try.times <= Twice
             room   == sent # {} /\ starts /\ \E w \in W \ (by \cup holds) : owed[w] # {}
             done   == /\ sent = may /\ holds = {} /\ halted = {} /\ ~FileStuck /\ pulls <= 1
-                      /\ out = {}
+                      /\ out = {} /\ ~Full
+            \* A position that moves counts as progress, also when it falls.
+            moved  == \E w \in W : LET at == Max(Of(crow \cup took, w)) IN
+                        Reported(w) # IF Lowered /\ Of(out, w) # {} THEN Min2(at, Min(Of(out, w)) - 1) ELSE at
         IN /\ dropped => sent # {}
-           /\ out # {} => back # {} \/ pulls > 0
+           /\ out # {} => back # {} \/ pulls > 0 \/ Full
            /\ crow' = crow \cup took
            /\ stale' = stale \ landed
            /\ sends' = [t \in Held |-> IF t \in beaten THEN Min2(sends[t] + 1, MaxLeftOut + MaxLost + 2) ELSE sends[t]]
-           /\ leftOut' = IF out = {} THEN leftOut ELSE leftOut + 1
-           /\ lost' = IF gone THEN lost + 1 ELSE lost
+           /\ leftOut' = IF out = {} \/ Full THEN leftOut ELSE leftOut + 1
+           /\ lost' = IF gone /\ ~AnyLost THEN lost + 1 ELSE lost
            /\ cap' = [w \in W |-> IF Lowered /\ ~gone THEN Min(Of(out, w)) ELSE 0]
            /\ again' = [w \in W |->
-                CASE w \in by -> IF gone /\ again[w] = 0 /\ Again # "never" THEN Min(Of(sent, w)) ELSE 0
-                  [] w \in rest /\ ~gone /\ Again \in {"today", "forget"}
-                     /\ Position(w) >= Min(owed[w]) -> Min(owed[w])
-                  [] OTHER -> IF Again = "forget" THEN 0 ELSE again[w]]
+                CASE w \in by -> IF gone /\ again[w] = 0 /\ Again = "lost" THEN Min(Of(sent, w)) ELSE 0
+                  [] w \in rest /\ ~gone /\ Again = "waits" /\ Position(w) >= Min(owed[w]) -> Min(owed[w])
+                  [] OTHER -> again[w]]
            /\ drops' = IF dropped THEN drops + 1 ELSE drops
            /\ pulls' = IF pulls > 0 THEN pulls - 1 ELSE 0
            /\ tries' = IF gone THEN tries ELSE [w \in W |-> got[w].try]
            /\ high' = [w \in W |-> Max2(high[w], got[w].last)]
            /\ waiting' = holds /\ finished' = (done /\ ~gone)
-           /\ pc' = IF gone THEN "idle" ELSE IF done \/ ~(new \/ room \/ pulls > 0 \/ landed # {}) THEN "end" ELSE "round"
+           /\ pc' = IF gone THEN "idle" ELSE IF done \/ ~(new \/ room \/ pulls > 0 \/ landed # {} \/ moved) THEN "end" ELSE "round"
            /\ vain' = IF lands # {} THEN 0
                       ELSE IF sent # {} /\ halted = {}
                       THEN (IF vain > VainLimit + 1 THEN VainLimit + 1 ELSE vain + 1)
