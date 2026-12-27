@@ -74,8 +74,9 @@ export function claimedBy(positions: Watermarks): (at: HLCTimestamp) => boolean 
 
 /**
  * Adds the versions that won over `lost` to `page`, as far as the answer has
- * room. Answers whether a version found no place: the caller pushes the row
- * again in its next round, and the version comes then.
+ * room. Answers whether a version found no place. The version comes when the
+ * caller pushes its row again, which it does while no newer row of the same
+ * writer has landed here.
  *
  * Every version comes from the scoped reads of the scan, so the caller gets
  * nothing here that an empty request would not return. A read that fails leaves
