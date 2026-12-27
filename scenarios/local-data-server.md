@@ -1118,6 +1118,8 @@ Scenario: [LDS-792] A local operator who unplugs the disk of a watched folder se
   # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing when the folder vanishes after the listing"
   # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing when the folder vanishes after its files are checked"
   # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing when the folder vanishes while a file is hashed"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > keeps every item and reports no loss when the folder vanishes before the store's %s"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > keeps the entries of a file that becomes a folder or a link, and of a linked subfolder"
   # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > while other things happen > reports no loss for a rename after the listing"
   # Coverage: partial. The tests move or lock a folder and unplug no disk. They read the watch status that the Local folders dialog shows, not the rendered dialog.
   Given the local operator watches a folder on an external disk whose files are all in the library
