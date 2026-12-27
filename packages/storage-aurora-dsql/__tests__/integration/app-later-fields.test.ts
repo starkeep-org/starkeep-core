@@ -11,7 +11,7 @@ import { DsqlAppSyncableApplier } from "../../src/app-syncable/apply.js";
 import { DsqlAppSyncableNamespaceStore } from "../../src/app-syncable/namespace.js";
 import { guardNodeWatermarks } from "../../src/node-watermarks.js";
 import { PG_RAW_PARSERS } from "../../src/pg-timestamps.js";
-import { APP, TABLE, TASKS, createTodoCloud, type TodoCloud } from "../later-fields-cloud.js";
+import { APP, TABLE, TASKS, V1, createTodoCloud, type TodoCloud } from "../later-fields-cloud.js";
 import { createDatabasePool } from "../pglite-pool.js";
 
 const { takeDatabase, releaseAll, closeAll } = createDatabasePool();
@@ -21,6 +21,8 @@ afterEach(() => vi.restoreAllMocks());
 
 const at = (s: number, nodeId = "sam") => serializeHLC({ wallTime: s, counter: 0, nodeId });
 const DUE = "2026-12-28T00:00:00.000Z";
+/** `node-postgres` hands a `bigint`, type 20, over as text. */
+const PARSERS = { ...PG_RAW_PARSERS, 20: (value: string) => value };
 const merge = { clock: createHLCClock({ nodeId: "cloud", wallClockFunction: () => 1000 }) };
 
 let pg: PGlite;
@@ -39,7 +41,7 @@ async function request() {
     async query(text: string, values?: unknown[]) {
       statements.push(text);
       const { rows } = await pg.query<Record<string, unknown>>(text, values, {
-        parsers: PG_RAW_PARSERS,
+        parsers: PARSERS,
       });
       return { rows };
     },
@@ -251,6 +253,15 @@ describe("a version that the cloud returns for a push that lost", () => {
     const applier = await request();
     for (const step of cloud.update().slice(0, count)) await step();
     expect((await returned(applier)).map((v) => v.row)).toEqual([row(2, {}).row]);
+  });
+
+  it("has a number in a later field as a number, also after an update during the exchange", async () => {
+    await exchange(await request(), row(2, {}));
+    const applier = await request();
+    const size = { name: "size", type: "bigint", notNull: false, primaryKey: false } as const;
+    for (const step of cloud.update([...V1, size])) await step();
+    await exchange(await request(), row(4, { size: 5 }, { hlcs: { size: at(4) } }));
+    expect((await returned(applier)).map((v) => v.row!["size"])).toEqual([5]);
   });
 });
 

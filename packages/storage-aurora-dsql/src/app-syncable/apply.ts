@@ -699,7 +699,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
         toEntries: async (rows: Record<string, unknown>[]) => {
           const names = new Set(rows.flatMap((row) => Object.keys(row)));
           const known = await this.knowing(appId, info, names);
-          return rows.map((row) =>
+          return fromPgRows(rows, this.convertersFor(appId, name)).map((row) =>
             rowToWireEntry(appId, name, row, pkColumns, deserializeHLC, known),
           );
         },
