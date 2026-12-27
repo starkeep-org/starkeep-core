@@ -3163,7 +3163,7 @@ Scenario Outline: [ACCESS-634] An app developer's app gets a not-found answer fo
     | the people of the app, although its manifest declares no shared entries               |
     | shared entries under the id of a set that does not exist                              |
     | shared entries under another member's id                                              |
-    | an address below the shared entries that the platform does not name, such as files    |
+    | an address below the shared entries that the platform does not name, such as notes    |
 ```
 
 ```gherkin
@@ -3220,6 +3220,76 @@ Scenario: [ACCESS-643] A cloud operator who deletes a member's account leaves th
   Then the other users of the app still find the results and the todos
   And the app receives no name for the deleted member
   And the member's personal rows are gone
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-776] An app developer's app gets a not-found answer for shared files that do not exist for it
+  # Intent: confirmed
+  Given an app developer's app acts for a member
+  When the app asks for <what>
+  Then the app receives a not-found answer or an answer without the file
+  And no file of the member and no shared file changes
+
+  Examples:
+    | what                                                                              |
+    | shared files, although its manifest declares shared entries alone                 |
+    | a shared file of another app by its id                                            |
+    | shared files under the id of a set that does not exist                            |
+    | shared files under another member's id                                            |
+    | a file that the app removed                                                       |
+    | a file that a member uploaded and that the app has not confirmed                  |
+    | an address below the shared files that the platform does not name                 |
+```
+
+```gherkin
+@cloud @local @mobile
+Scenario Outline: [ACCESS-777] Shared files stay out of reach for everything except the app's own server in the cloud
+  # Intent: confirmed
+  # Suboptimal: Outside clients and jobs gain access in later versions.
+  Given an app developer's app keeps shared files that a member may open
+  When <caller> asks for a shared file, starts an upload or tries to remove a file
+  Then the answer refuses the caller or says that no such address exists
+  And no link arrives and no shared file changes
+
+  Examples:
+    | caller                                                    |
+    | the member's computer, signed in to the account           |
+    | the member's phone app                                    |
+    | an offline copy in the member's browser                   |
+    | a scheduled job that runs for the member                  |
+    | an outside client with the member's consent               |
+    | a visitor who holds one of the member's public links      |
+    | a member who views another member's library               |
+    | another app that acts for the member                      |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-778] A member reaches an app's shared files exactly when the member may use the app
+  # Intent: confirmed
+  # Note: A lost app closes within two minutes, as ACCESS-263 states for the app as a whole. A link that the member already holds ends by itself (APP-DATA-766).
+  Given an app keeps shared files
+  And a member's account <account>
+  When the member opens the app
+  Then the member <result>
+
+  Examples:
+    | account                                    | result                                                     |
+    | may use all apps                           | opens and adds shared files                                |
+    | has no common data and may use the app     | opens and adds shared files                                |
+    | may use only other apps                    | gets a refusal and opens no shared file                    |
+    | lost the app two minutes ago               | gets a refusal, and the member's files stay for the others |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-779] A cloud operator who deletes a member's account leaves the member's shared files to the others
+  # Intent: confirmed
+  Given a disabled member uploaded shared files of an app, and kept personal files in the app
+  When the cloud operator deletes the member's account and cloud library
+  Then the other users of the app still open the shared files
+  And the member's personal files are gone
 ```
 
 ## Viewing another member's library
