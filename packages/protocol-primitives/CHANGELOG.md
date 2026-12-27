@@ -1,5 +1,21 @@
 # @starkeep/protocol-primitives
 
+## 0.19.0
+
+### Minor Changes
+
+- 2b9d78a: An app's server can read and change app shared data. `listSharedEntries`, `addSharedEntry`, `putSharedEntry`, `changeSharedEntry` and `deleteSharedEntry` act for the signed-in person, and `listPeople` answers the names of the app's users. A refusal says whether the person is not the author, the entry changed since the read, the entry is missing, the entry would hold more than 16 KiB, or the app runs on a computer, where shared entries do not exist.
+- e3d88ac: An app's manifest can declare tables that all users of the app read and change together, with the new entry `infraRequirements.appSharedData`. Each table names its rule in `changeBy`: "author" lets only the member who added an entry change it, and "everyone" lets every user of the app change it. The app must target the cloud and set `protocolMinVersion` to 1.4.0 or later. `PROTOCOL_VERSION` is now 1.4.0. A table name that starts with `_starkeep_` is refused, because these names belong to the platform.
+- a0b258e: An app's table can gain fields after it was made. `AppSyncableTableInfo.added` lists such fields, and an empty one that nobody has set never wins over a value. Under one change time, a value wins over an empty field in every table. A row leaves such a field out when it travels. A value for a field that the table lacks is refused with `MissingFieldError`, which names the app, the table and the field, and sync offers the row again.
+
+  An update of an app adds each new optional field to the tables on a computer. A browser's offline copy and a phone add the fields when the new version opens. The rows, the changes that wait for sync and the credentials stay. An update in the cloud adds the fields too, also to the tables of shared entries. An exchange that runs meanwhile reads the app's registry entry again, through the optional `AppSyncableNamespaceStore.load`.
+
+  An update that a table cannot follow now stops before it changes anything: another type, another key, another required mark, a new required field, a new field with the name `user_id` or `node_id`, a table that turns from personal to shared or back, or a later version that leaves out a field. A step back to an older version may leave out an optional field. The new entry point `@starkeep/admin-manifest/table-changes` holds the check, `installLocal` throws `TableChangeError`, and `starkeep update` and Admin name the problem before they pull or install. `starkeep update` goes on with the other apps and ends with exit code 1. Before, an update with a changed type went through and the stored type stayed.
+
+  `PG_RAW_PARSERS` and `applyPgTypeParsers` return a stored timestamp in canonical form.
+
+  `PROTOCOL_VERSION` is 1.5.0. An app whose update adds a field declares `protocolMinVersion` 1.5.0.
+
 ## 0.18.0
 
 ### Minor Changes

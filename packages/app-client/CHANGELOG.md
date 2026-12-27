@@ -1,5 +1,37 @@
 # @starkeep/app-client
 
+## 0.20.0
+
+### Minor Changes
+
+- 2b9d78a: An app's server can read and change app shared data. `listSharedEntries`, `addSharedEntry`, `putSharedEntry`, `changeSharedEntry` and `deleteSharedEntry` act for the signed-in person, and `listPeople` answers the names of the app's users. A refusal says whether the person is not the author, the entry changed since the read, the entry is missing, the entry would hold more than 16 KiB, or the app runs on a computer, where shared entries do not exist.
+- 99d5587: A new version of an app can use its new tables and fields in a browser while another tab still runs the older version. A tab now sends its declared tables with its greeting, and the tab that holds the offline copy adds what it lacks. Both versions have to contain this release. With an older release in the first tab, the second tab gets an error for a new field until the first tab closes or loads the page again.
+
+### Patch Changes
+
+- 5312365: The cloud answers a push with the version that won. A device that changed a row itself and missed a newer edit of the row offers its older version in every sync. The cloud now returns the newer record, label or app row with the answer, in the scope of the caller, and the device stores it and fetches its file. Before, the older version stayed on the device until a `verify()`. The cloud adds versions until the rows of the answer take 4,000,000 bytes, and `hasMore` asks for another round.
+
+  `SyncExchangeRequest` has the new optional field `takesWinningVersions`. The sync engine sets it, and the cloud adds versions only to the answer of such a request. An older device or phone gets the same answers as before, and receives a missed edit after its update.
+
+  A missed edit also arrives beside newer rows. When a version finds no place in an answer, `responderWatermarks` stops below its row, and the engine sends the rows from there on once more. The engine starts no push below the reported watermark, so own new rows go out and each sync ends, also when answers have no room or get lost. A `verify()` brings an edit when two answers in a row had no room for the first missing version, when an answer got lost beside a newer row, or when the cloud stored the older version before the edit. A sync that throws no longer affects a later `exchange()`.
+
+  Rows that the cloud does not keep no longer stop a device's new rows. After three syncs in vain, only those rows wait, and they go out again together with a newer row of their writer. Before, every row of the writer stayed on the device until a `verify()` or a restart. `SyncResult.refusedAuthors` names the writers of the waiting rows, now also beside a file that does not download.
+
+  `DatabaseAdapter` has the new method `getLabels`, which reads many labels by key. `ScanCapableApplier` has the new method `readRows`, optional for an applier, which returns each stored row of a push together with the pushed one. Its argument `room` answers how many bytes the caller still takes, and the store reads no more rows at once than fit there. Without `readRows`, the answer holds no app row beyond the scan. `buildStoredRowsRead` takes the table with the types of its columns instead of the names of its key columns, runs on Postgres only, and takes the columns to read as an optional argument. Another one asks for the size of each row as JSON, under `ROW_BYTES`. `ExchangeResult` no longer has the field `shippedHighWater`, which nothing reads.
+
+- Updated dependencies [2b9d78a]
+- Updated dependencies [c3344db]
+- Updated dependencies [e3d88ac]
+- Updated dependencies [5312365]
+- Updated dependencies [3512d9e]
+- Updated dependencies [736935f]
+- Updated dependencies [a0b258e]
+  - @starkeep/protocol-primitives@0.19.0
+  - @starkeep/common-data-api@0.14.0
+  - @starkeep/storage-adapter@0.15.0
+  - @starkeep/storage-sqlite@0.14.0
+  - @starkeep/sync-engine@0.18.0
+
 ## 0.19.0
 
 ### Minor Changes
