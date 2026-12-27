@@ -10,7 +10,7 @@ The cloud answers a push with the version that won. A device that missed an edit
 
 `SyncExchangeRequest` has the new optional field `takesWinningVersions`. The sync engine sets it, and the cloud adds versions only to the answer of such a request. An older device or phone gets the same answers as before, and receives a missed edit after its update.
 
-A missed edit also arrives beside newer rows. When a version finds no place in an answer, `responderWatermarks` stops below its row, and the engine sends the rows from there on again. After a push without an answer, the engine starts the next push once more at the first row of the lost one. A sync that throws no longer affects a later `exchange()`.
+A missed edit also arrives beside newer rows. When a version finds no place in an answer, `responderWatermarks` stops below its row, and the engine sends the rows from there on once more. The engine starts no push below the reported watermark, so own new rows go out and each sync ends, whatever the answers hold. A `verify()` brings an edit that two answers in a row had no room for, or whose answer got lost beside a newer row. A sync that throws no longer affects a later `exchange()`.
 
 Rows that the cloud does not keep no longer stop a device's new rows. After three syncs in vain, only those rows wait, and they go out again together with a newer row of their writer. Before, every row of the writer stayed on the device until a `verify()` or a restart. `SyncResult.refusedAuthors` names the writers of the waiting rows, now also beside a file that does not download.
 

@@ -162,7 +162,8 @@ describe("missed edits", () => {
     expect(looks).toHaveBeenCalledTimes(1);
   });
 
-  it("wait for a check when two answers in a row have no room for them", async () => {
+  /** Missed edits, beside rows of the cloud that fill six answers. */
+  const filled = async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { w, add, rows } = await agreed("app", 3);
     await missEdits(w, rows);
@@ -171,13 +172,44 @@ describe("missed edits", () => {
       const text = "x".repeat(MAX_ANSWER_BYTES / 4);
       await w.cloud.applier.apply(appEntry(generateId(), byP(w), { payload: text }));
     }
+    return { w, add, rows };
+  };
+
+  it("arrive with a check when two answers in a row have no room for them", async () => {
+    const { w, rows } = await filled();
     const engine = w.start();
     for (let i = 0; i < 3; i += 1) await sync(engine);
     expect(await w.missingInCloud()).toEqual([]);
-    for (const row of rows) expect(await shown(w, row)).toBe("own");
 
     await engine.checkNow();
     await sync(engine);
+    for (const row of rows) expect(await shown(w, row)).toBe("edited");
+  });
+
+  it("stop no new row of this device that cannot store the new rows", async () => {
+    const { w, add, rows } = await filled();
+    // More rows than one push takes, from the first missed edit on.
+    for (let i = 0; i < PAGE; i += 1) await add();
+    const apply = w.local.applier.apply.bind(w.local.applier);
+    let blocked = true;
+    vi.spyOn(w.local.applier, "apply").mockImplementation(async (entry, ...rest) => {
+      const text = String(entry.row?.["payload"]);
+      if (blocked && text.startsWith("x")) throw new Error("no such column");
+      return apply(entry, ...rest);
+    });
+    const engine = w.start();
+    for (let i = 0; i < 4; i += 1) {
+      await add();
+      await sync(engine);
+    }
+    expect(await w.missingInCloud()).toEqual([]);
+    w.wire.sent.length = 0;
+    for (let i = 0; i < 6; i += 1) await sync(engine);
+    expect(w.wire.sent).toEqual([]);
+
+    blocked = false;
+    await engine.checkNow();
+    for (let i = 0; i < 3; i += 1) await sync(engine);
     for (const row of rows) expect(await shown(w, row)).toBe("edited");
   });
 
@@ -323,7 +355,7 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
   };
   const timeout = () => new Error("the answer got lost");
 
-  it("waits for a check after a lost answer to a push that also held a newer row", async () => {
+  it("arrives with a check after a lost answer to a push that also held a newer row", async () => {
     const { w, add, rows } = await agreed(channel, 2);
     await missEdits(w, rows);
     await add();
@@ -333,7 +365,6 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     await expect(sync(engine)).rejects.toThrow("got lost");
     await expect(sync(engine)).resolves.toMatchObject({ complete: true });
     expect(await w.missingInCloud()).toEqual([]);
-    for (const row of rows) expect(await shown(w, row)).toBe("own");
 
     await engine.checkNow();
     await sync(engine);
@@ -354,6 +385,17 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     for (const row of rows) expect(await shown(w, row)).toBe("edited");
     expect(await w.missingInCloud()).toEqual([]);
     expect(await w.syncState.getRepairFloors()).toEqual({});
+  });
+
+  it("does not hide the error of a device whose first pushes never reach the cloud", async () => {
+    const w = await world(channel);
+    await (channel === "app" ? w.appRow() : w.record());
+    const engine = w.start();
+    w.wire.busy = (push) => !!(push.records ?? push.appSyncableRows);
+    for (let i = 0; i < 3; i += 1) await expect(sync(engine)).rejects.toThrow("503");
+    w.wire.busy = () => false;
+    await sync(engine);
+    expect(await w.missingInCloud()).toEqual([]);
   });
 
   it("does not make rows go out again when the cloud can report a part of its positions only", async () => {
