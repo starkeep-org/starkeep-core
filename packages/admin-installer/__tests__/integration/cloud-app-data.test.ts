@@ -282,7 +282,8 @@ describe("an app's data after its uninstall", () => {
 
   it("comes back with the app", async () => {
     await uninstall("planner");
-    expect((await countRetainedAppDataDsql(opts, "planner"))?.totalRows).toBe(1);
+    // The row of the dropped table counts too, because a deletion takes it.
+    expect((await countRetainedAppDataDsql(opts, "planner"))?.totalRows).toBe(2);
     await install("planner");
     await as("planner", async () => {
       expect((await state.pg.query(`SELECT id FROM app_data.planner__notes`)).rows).toEqual([
@@ -297,11 +298,11 @@ describe("an app's data after its uninstall", () => {
     await uninstall("planner");
     // The reinstall stopped before its database setup, then after it.
     await uninstall("planner");
-    expect(await kept()).toBe(1);
+    expect(await kept()).toBe(2);
     await install("planner");
     expect(await kept()).toBeUndefined();
     await uninstall("planner");
-    expect(await kept()).toBe(1);
+    expect(await kept()).toBe(2);
   });
 
   it("goes with its deletion, down to a table that the manifest dropped, and takes no other app's", async () => {
@@ -406,6 +407,21 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
     ]);
     await runAppDataDeleteDdl(opts, "league");
     expect((await tables()).filter((t) => t.startsWith("league__"))).toEqual([]);
+  });
+
+  it("count before a deletion also when a version in between declared them no longer (APP-LIFE-642)", async () => {
+    await install("league", [table("drafts")], false, [shared("todos", "everyone")]);
+    await insert("league__drafts");
+    await add("1", "anna");
+    await add("2", "ben");
+    await install("league", [], false);
+    await uninstall("league");
+    const counts = await countRetainedAppDataDsql(opts, "league");
+    expect(counts?.tables).toEqual([
+      { name: "todos", rowCount: 2, shared: true },
+      { name: "drafts", rowCount: 1 },
+    ]);
+    expect(counts?.totalRows).toBe(3);
   });
 
   it("never take over a personal table, whatever the versions in between declared (APP-LIFE-640)", async () => {

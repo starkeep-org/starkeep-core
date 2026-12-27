@@ -4075,6 +4075,8 @@ Scenario: [APP-LIFE-165] A member finds none of their old rows in a cloud app re
 Scenario: [APP-LIFE-642] A cloud operator uninstalls an app and gets its shared entries back, or deletes them after seeing their number
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > come back after an uninstall, and go after a count of their entries (APP-LIFE-642)"
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > count before a deletion also when a version in between declared them no longer (APP-LIFE-642)"
+  # Note: The confirmation also lists a table that only an earlier version of the app declared, because the deletion takes its rows too.
   Given the users of an app added shared entries, and the cloud operator uninstalled the app and kept its data
   When the cloud operator installs the app again
   Then every user of the app finds the shared entries with their authors
