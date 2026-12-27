@@ -9,22 +9,26 @@
 import { describe, expect, it } from "vitest";
 import {
   compareHLC,
-  createDataRecord,
   generateId,
   serializeHLC,
   type DataRecord,
-  type StarkeepId,
 } from "@starkeep/protocol-primitives";
 import { DEFAULT_BUCKET_PREFIX_LENGTH } from "@starkeep/storage-adapter";
 import { SyncRefusedError } from "../src/errors.js";
 import { createInProcessSyncTransport } from "../src/transports/in-process-transport.js";
 import type { CheckNowResult, SyncEngineOptions, SyncExchangeRequest } from "../src/types.js";
-import type { FailingObjectStorageAdapter } from "./sync-test-harness/failure-injection.js";
 import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
 import { toOlderCloud } from "./sync-test-harness/older-cloud.js";
 import {
   APP_ID,
+  cannotStore,
+  fileThatNeverDownloads,
+  lose,
+  lost,
+  recordsOf,
+  versions,
   world,
+  write,
   type Channel,
   type Fault,
   type Side,
@@ -136,123 +140,6 @@ async function agreed(channel: Channel, spacing: { stepMs: number } = SPACED) {
   expect(await lost(w, channel)).toEqual({ inCloud: [], here: [] });
   requests.length = 0;
   return { w, engine, restart, hooks, requests, wire, rows, of, later };
-}
-
-/** Writes a row on one side, or edits the row that `id` names. */
-async function write(
-  channel: Channel,
-  side: Side,
-  id: string = generateId(),
-  author?: string,
-): Promise<string> {
-  const by = author ? { nodeId: author } : {};
-  if (channel === "app") {
-    const timestamp = { ...side.clock.now(), ...by };
-    const row = { id, value: "v", updated_at: serializeHLC(timestamp), deleted_at: null };
-    await side.applier.apply({
-      appId: APP_ID,
-      table: "test_rows",
-      op: "insert",
-      where: { id },
-      row,
-      timestamp,
-    });
-    return id;
-  }
-  const existing = await side.db.get(id as StarkeepId);
-  const fresh = createDataRecord(
-    {
-      type: "image/jpeg",
-      originAppId: APP_ID,
-      contentHash: `sha256:${id}`,
-      objectStorageKey: "",
-      mimeType: "image/jpeg",
-      sizeBytes: 0,
-    },
-    side.clock,
-  );
-  await side.db.put({
-    ...(existing ?? { ...fresh, id: id as StarkeepId }),
-    updatedAt: { ...fresh.updatedAt, ...by },
-  });
-  return id;
-}
-
-const recordsOf = (side: Side) =>
-  (side.db as unknown as { store: Map<string, DataRecord> }).store as Map<string, DataRecord>;
-
-/** Takes a row away from one side, as a defect or a restore would. */
-function lose(channel: Channel, side: Side, id: string): void {
-  if (channel === "app") side.appRows.delete(`${APP_ID}::test_rows::${id}`);
-  else recordsOf(side).delete(id);
-}
-
-/** Each row of a side with its version. */
-function versions(channel: Channel, side: Side): string[] {
-  return channel === "app"
-    ? [...side.appRows.values()].map((row) => `${String(row["id"])}@${String(row["updated_at"])}`)
-    : [...recordsOf(side).values()].map((r) => `${r.id}@${serializeHLC(r.updatedAt)}`);
-}
-
-/** The versions of rows that only one side holds. */
-async function lost(w: World, channel: Channel) {
-  const here = versions(channel, w.local);
-  const there = versions(channel, w.cloud);
-  return {
-    inCloud: here.filter((v) => !there.includes(v)),
-    here: there.filter((v) => !here.includes(v)),
-  };
-}
-
-/** Makes a side fail to store one row, until the returned function runs. */
-function cannotStore(channel: Channel, side: Side, id: string): () => void {
-  if (channel === "app") {
-    const apply = side.applier.apply;
-    side.applier.apply = async function (entry, ...rest) {
-      if (entry.row?.["id"] === id) throw new Error("the row does not store");
-      return apply.call(side.applier, entry, ...rest);
-    };
-    return () => void (side.applier.apply = apply);
-  }
-  const put = side.db.putSnapshot;
-  side.db.putSnapshot = async function (record, ...rest) {
-    if (record.id === id) throw new Error("the row does not store");
-    return put.call(side.db, record, ...rest);
-  };
-  const batch = side.db.batch;
-  side.db.batch = async function (operations, ...rest) {
-    if (operations.some((o) => o.type === "putSnapshot" && o.record.id === id)) {
-      throw new Error("the row does not store");
-    }
-    return batch.call(side.db, operations, ...rest);
-  };
-  return () => {
-    side.db.putSnapshot = put;
-    side.db.batch = batch;
-  };
-}
-
-/** A photo by another device that the cloud holds, and whose file this device cannot save. */
-async function fileThatNeverDownloads(w: World): Promise<void> {
-  const key = "common-data/image/stuck";
-  const base = createDataRecord(
-    {
-      type: "image/jpeg",
-      originAppId: APP_ID,
-      contentHash: "sha256:stuck",
-      objectStorageKey: key,
-      mimeType: "image/jpeg",
-      sizeBytes: 8,
-    },
-    w.cloud.clock,
-  );
-  await w.cloud.storage.put(key, new Uint8Array(8));
-  await w.cloud.db.put({ ...base, updatedAt: { ...base.updatedAt, nodeId: "P" } });
-  (w.local.storage as FailingObjectStorageAdapter).installRule({
-    matches: (name) => name === key,
-    recov: "persistent",
-    label: "a full disk",
-  });
 }
 
 const carries = (request: SyncExchangeRequest, id: string) =>
