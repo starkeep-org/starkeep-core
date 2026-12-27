@@ -81,7 +81,9 @@ export async function withOccRetry<T>(
         if (!isRetryableDsqlConflict(err) || attempt === maxAttempts) {
           throw err;
         }
-        await sleep(delay);
+        // Half to one and a half times the wait. With equal waits, ten writers of
+        // one row meet again at every try, and some of them use up the budget.
+        await sleep(delay * (0.5 + Math.random()));
         delay = Math.min(delay * 2, maxDelayMs);
       }
     }

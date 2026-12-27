@@ -73,6 +73,25 @@ describe("withOccRetry", () => {
     expect(calls).toBe(4);
   });
 
+  it("spreads the waits, so that ten writers of one row do not meet again at each try", async () => {
+    const waits = async () => {
+      const taken: number[] = [];
+      const sleep = async (ms: number) => void taken.push(ms);
+      const fail = async () => {
+        throw occError({ code: "OC000" });
+      };
+      await withOccRetry("t", fail, { sleep }).catch(() => {});
+      return taken;
+    };
+    const ten = await Promise.all(Array.from({ length: 10 }, waits));
+    [25, 50, 100, 200, 400].forEach((middle, attempt) => {
+      const same = ten.map((taken) => taken[attempt]!);
+      expect(new Set(same).size).toBeGreaterThan(5);
+      expect(Math.min(...same)).toBeGreaterThanOrEqual(middle / 2);
+      expect(Math.max(...same)).toBeLessThan(middle * 1.5);
+    });
+  });
+
   it("is re-entrant: a nested call defers retrying to the outer loop, which re-reads", async () => {
     // Simulate a read-modify-write unit: the outer wraps read+write; the write
     // is a self-retrying (nested) withOccRetry. The write conflicts once; the
