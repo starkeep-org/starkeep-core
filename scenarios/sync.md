@@ -2343,8 +2343,9 @@ Scenario: [SYNC-730] An edit that a member's computer missed arrives with the ne
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "missed edits > [SYNC-730] arrive with the next sync, and each older version goes out once"
   # Coverage: partial. The test calls the sync engine directly, makes the computer miss the edit, and reads the computer's store, not a screen.
-  Given a member edited a photo on a phone, and an earlier version of Starkeep on the member's computer skipped the edit
-  And the member updated Starkeep on the computer
+  Given a member edited a photo on a computer without a connection, and later edited the photo on a phone
+  And an earlier version of Starkeep on the computer skipped the phone's edit
+  And the member updated Starkeep on the computer, whose own edit never reached the cloud
   When the computer syncs
   Then the computer shows the edited photo without a check
 ```
@@ -2355,7 +2356,8 @@ Scenario: [SYNC-731] A restored photo opens on a computer that missed the restor
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "a missed edit and its file > [SYNC-731] a restored photo opens after a sync, also when the first download fails"
   # Coverage: partial. The test calls the sync engine directly, and reads the computer's storage instead of opening the photo.
-  Given a member restored a deleted photo on a phone, and an earlier version of Starkeep on the member's computer skipped the restore
+  Given a member deleted a photo on a computer without a connection, and later deleted and restored the photo on a phone
+  And an earlier version of Starkeep on the computer skipped the restore
   And the member updated Starkeep on the computer, which no longer holds the photo's file
   When the computer syncs
   Then the photo opens on the computer
@@ -2367,7 +2369,8 @@ Scenario: [SYNC-733] Many missed edits with long texts all arrive
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "missed edits > [SYNC-733] with long texts all arrive in one sync, and no answer passes the limit"
   # Coverage: partial. The test calls the sync engine directly and measures each answer. No test sends one through the cloud's function.
-  Given an earlier version of Starkeep on a member's computer skipped edits of many entries with long texts
+  Given a member changed many entries with long texts on a computer without a connection, and later on a phone
+  And an earlier version of Starkeep on the computer skipped the phone's edits
   And the member updated Starkeep on the computer
   When the computer syncs until it reports that it is finished
   Then the computer shows every edit
