@@ -111,8 +111,9 @@ const shared = (name: string, changeBy: AppSharedTable["changeBy"]): AppSharedTa
 type HandlerModule = typeof import("../../src/api-handler.js");
 let mod: HandlerModule;
 const callers = {} as Record<PersonName, SharedDataCaller & { userToken: string }>;
-/** Refuses a statement of the broker, as a database that is not there. */
+/** Refuses a statement of the broker. Without a `failure`, the database is not there. */
 let failing: RegExp | null = null;
+let failure: Error | null = null;
 const sent: string[] = [];
 
 const install = (appId: string, own: SyncableTable[], ours: AppSharedTable[], files = false) =>
@@ -176,6 +177,7 @@ const credsOf = (appId: string) => ({
 
 beforeEach(async () => {
   failing = null;
+  failure = null;
   sent.length = 0;
   await dropAllUserSchemas(state.pg);
   const { rows } = await state.pg.query<{ r: string }>(
@@ -204,7 +206,7 @@ beforeEach(async () => {
     createClient: async () => ({
       async query(sql, values) {
         sent.push(sql);
-        if (failing?.test(sql)) throw new Error("Connection terminated unexpectedly");
+        if (failing?.test(sql)) throw failure ?? new Error("Connection terminated unexpectedly");
         const result = await state.pg.query(sql, values as unknown[] | undefined);
         return { rows: result.rows as Record<string, unknown>[] };
       },
@@ -620,6 +622,32 @@ describe("a write that the cloud cannot store", () => {
     expect(await ask("sam", "POST", `${SET}/db/todos`, { row: { id: "1", title: "x" } })).toEqual({
       status: 500,
       body: { error: "Internal server error" },
+    });
+    failing = null;
+    expect(await seen("sam", "todos")).toEqual([]);
+  });
+
+  it("says so when a text is too long for the database, as for a person's own row", async () => {
+    // Aurora DSQL holds 1 MiB in a text and 1 KiB in a key. PGlite has no such limit.
+    failure = Object.assign(new Error("maximum column size exceeded"), { code: "54000" });
+    failing = /^insert into "app_data"/;
+    for (const path of [`${SET}/db/todos`, "/app-data/db/drafts"]) {
+      expect(await ask("sam", "POST", path, { row: { id: "1", title: "long" } }), path).toEqual({
+        status: 400,
+        body: { error: "maximum column size exceeded" },
+      });
+    }
+  });
+
+  it("answers 503 and stores nothing when the change meets others at every try", async () => {
+    failure = Object.assign(new Error("change conflicts with another transaction (OC000)"), {
+      code: "40001",
+    });
+    failing = /^COMMIT$/;
+    expect(await add("sam", "todos", { id: "1", title: "Buy milk" })).toMatchObject({
+      ok: false,
+      status: 503,
+      error: "Too many changes met at the same moment. Try again.",
     });
     failing = null;
     expect(await seen("sam", "todos")).toEqual([]);
