@@ -28,6 +28,8 @@ const value = (atHlc: string, rest: string, fields: Record<string, string> = {})
   JSON.stringify({ at: atHlc, rest, fields });
 const NEVER = "";
 
+type Row = Record<string, unknown>;
+
 const NAME = "todo.tasks";
 const column = (name: string, primaryKey = false) =>
   ({ name, type: "text", notNull: false, primaryKey }) as const;
@@ -98,10 +100,143 @@ describe("the merge of a later field", () => {
     expect(JSON.parse(merged.fieldHlcs!).fields).toMatchObject({ due: at(6) });
   });
 
+  it("keeps a value against an empty field with the same time, whose place dropped the value", () => {
+    // One time names one write, so the two rows cannot both hold what it wrote.
+    const holds = version({ due: "Friday" }, at(5), value(at(5), at(1), { due: at(5) }));
+    const dropped = version(
+      { due: null },
+      at(9),
+      value(at(9), at(1), { title: at(9), due: at(5) }),
+    );
+    const arrives = merge(holds, dropped);
+    expect(arrives.outcome).toBe("merged");
+    expect(arrives.outcome === "merged" && "due" in arrives.changes).toBe(false);
+    expect(merge(dropped, holds)).toMatchObject({ outcome: "merged", changes: { due: "Friday" } });
+  });
+
+  it("knows that a row lacks a field with the name of an inherited property", () => {
+    const table: AppRowTable = {
+      ...BEFORE,
+      columns: [...BEFORE.columns, column("constructor")],
+      added: ["constructor"],
+    };
+    const older = version({ title: "Buy oat milk" }, at(9));
+    expect(JSON.parse(arrivedFieldHlcs(older, table, NAME)!).fields).toEqual({
+      constructor: NEVER,
+    });
+    const held = version(
+      { constructor: "Kim" },
+      at(5),
+      value(at(5), at(5), { constructor: at(5) }),
+    );
+    const merged = merge(held, older, table);
+    expect(merged.outcome === "merged" && Object.keys(merged.changes)).not.toContain("constructor");
+    expect(merged.outcome).toBe("merged");
+  });
+
   it("reads a table without later fields as before: an empty field has the row's time", () => {
     const held = version({ due: null }, at(9));
     const incoming = version({ due: "Friday" }, at(5));
     expect(merge(held, incoming, NEW)).toEqual({ outcome: "keep" });
+  });
+});
+
+describe("places that exchange a row until nothing changes", () => {
+  const FIELDS = ["title", "done", "due", "deleted_at"];
+  /** The row after an app's own write that names `fields`. */
+  const write = (held: AppRowVersion, s: number, fields: Row, table: AppRowTable) => ({
+    row: { ...held.row, ...fields, updated_at: at(s) },
+    updatedAt: at(s),
+    fieldHlcs: recordFieldHlcs({
+      fields: FIELDS,
+      named: Object.keys(fields),
+      held,
+      added: table.added,
+      updatedAt: at(s),
+      table: NAME,
+    }),
+  });
+  const receive = (held: AppRowVersion, incoming: AppRowVersion, table: AppRowTable, i: number) => {
+    const clock = createHLCClock({ nodeId: `place${i}`, wallClockFunction: () => 100_000 });
+    const result = mergeAppRows(held, incoming, { info: table, table: NAME, clock });
+    if (result.outcome === "keep") return held;
+    if (result.outcome === "take") return incoming;
+    return {
+      row: { ...held.row, ...result.changes },
+      updatedAt: serializeHLC(result.timestamp),
+      fieldHlcs: result.fieldHlcs,
+    };
+  };
+  /**
+   * The rows of a cloud, the first place, and its devices at the end. A device
+   * and the cloud send each other what both held before, so their answers cross.
+   */
+  const settle = (start: readonly AppRowVersion[], table: AppRowTable) => {
+    const places = [...start];
+    for (let round = 0; round < 6; round += 1) {
+      const before = [...places];
+      for (let device = 1; device < places.length; device += 1) {
+        const [cloud, own] = [places[0]!, places[device]!];
+        places[0] = receive(cloud, own, table, 0);
+        places[device] = receive(own, cloud, table, device);
+      }
+      if (places.every((place, i) => place === before[i])) return places;
+    }
+    throw new Error("the places still send the row to each other");
+  };
+  const orders = <T>(of: readonly T[]): T[][] =>
+    of.length < 2
+      ? [[...of]]
+      : of.flatMap((one, i) => orders(of.filter((_, j) => j !== i)).map((rest) => [one, ...rest]));
+  /** Every order of the places ends with one row, which has `content`. */
+  const expectAll = (start: readonly AppRowVersion[], table: AppRowTable, content: object) => {
+    for (const places of [start.slice(0, 2), start].flatMap(orders)) {
+      const [first, ...others] = settle(places, table);
+      expect(first!.row).toMatchObject(content);
+      for (const other of others) expect(other).toEqual(first);
+    }
+  };
+
+  describe.each([
+    ["a later field", AFTER],
+    ["a field that the table always had", NEW],
+  ])("in %s", (_, table) => {
+    const task = version({ due: null }, at(1));
+    const friday = write(task, 5, { due: "Friday" }, table);
+
+    it("ends with the value that some places dropped, and no place sends the row again", () => {
+      const dropped = { ...friday, row: { ...friday.row, due: null } };
+      const changed = write(dropped, 9, { title: "Buy oat milk" }, table);
+      // The write of the title does not count as one of the due date.
+      const keepsTime = {
+        ...changed,
+        fieldHlcs: value(at(9), at(1), { title: at(9), due: at(5) }),
+      };
+      const content = { title: "Buy oat milk", due: "Friday" };
+      expectAll([keepsTime, friday, friday], table, content);
+      expectAll([keepsTime, friday, keepsTime], table, content);
+      expectAll([dropped, friday, dropped], table, { due: "Friday" });
+    });
+
+    it.each([
+      ["alone", { due: null }],
+      ["with other fields", { title: "Buy oat milk", due: null }],
+      ["with every field, under one time", { title: "x", done: null, due: null, deleted_at: null }],
+      ["with a deletion", { due: null, deleted_at: at(9) }],
+    ])("keeps a field empty that a write emptied %s", (_name, fields) => {
+      const emptied = write(friday, 9, fields, table);
+      expectAll([emptied, friday, friday], table, fields);
+      // Also when a place with the old value changed another field later.
+      const done = write(friday, 12, { done: "yes" }, table);
+      expectAll([emptied, done, friday], table, { ...fields, done: "yes" });
+    });
+
+    it("keeps a deletion, and the later write that brings the row back", () => {
+      const deleted = write(friday, 9, { deleted_at: at(9) }, table);
+      const back = write(deleted, 12, { deleted_at: null }, table);
+      expectAll([deleted, friday, friday], table, { deleted_at: at(9), due: "Friday" });
+      expectAll([back, deleted, friday], table, { deleted_at: null, due: "Friday" });
+    });
   });
 });
 

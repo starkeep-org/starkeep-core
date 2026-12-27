@@ -125,6 +125,15 @@ function hlcOf(hlcs: FieldHlcs | null, field: string, updatedAt: string): string
   return hlcs === null ? updatedAt : (hlcs.fields.get(field) ?? hlcs.rest);
 }
 
+/** The value of a field, or undefined where the row lacks it. A field may be named `constructor`. */
+function valueOf(row: Readonly<Record<string, unknown>>, field: string): unknown {
+  return Object.hasOwn(row, field) ? row[field] : undefined;
+}
+
+/** Whether a row holds a value in the field, and not null. */
+const holds = (row: Readonly<Record<string, unknown>>, field: string): boolean =>
+  (valueOf(row, field) ?? null) !== null;
+
 /** Whether no write has set a field that the table gained later. */
 function neverSet(
   added: readonly string[] | undefined,
@@ -132,7 +141,7 @@ function neverSet(
   row: Readonly<Record<string, unknown>>,
   hlcs: FieldHlcs | null,
 ): boolean {
-  if (!added?.includes(field) || (row[field] ?? null) !== null) return false;
+  if (!added?.includes(field) || holds(row, field)) return false;
   return (hlcs?.fields.get(field) ?? NEVER) === NEVER;
 }
 
@@ -231,7 +240,7 @@ export function arrivedFieldHlcs(
   const added = table.added ?? [];
   for (const field of appRowFields(table, [...added, ...stored])) {
     if (fields.has(field) || field === "deleted_at") continue;
-    if (row[field] === undefined) fields.set(field, NEVER);
+    if (valueOf(row, field) === undefined) fields.set(field, NEVER);
     else if (added.includes(field)) fields.set(field, rest);
   }
   if (fields.size === (sent?.fields.size ?? 0)) return sent && (fieldHlcs as string);
@@ -249,7 +258,9 @@ export function travellingVersion(
 ): { readonly row: Readonly<Record<string, unknown>>; readonly fieldHlcs: string | null } {
   const hlcs = read(fieldHlcs, updatedAt, name);
   const unset = table?.fieldHlcs
-    ? (table.added ?? []).filter((f) => f in row && neverSet(table.added, f, row, hlcs))
+    ? (table.added ?? []).filter(
+        (f) => Object.hasOwn(row, f) && neverSet(table.added, f, row, hlcs),
+      )
     : [];
   if (unset.length === 0) return { row, fieldHlcs: hlcs && (fieldHlcs as string) };
   const fields = new Map([
@@ -285,9 +296,15 @@ export type AppRowMerge =
     };
 
 /**
- * Merge two versions of one row: the higher HLC wins each field. The function
- * compares HLCs only, never values, because the stores return booleans and
- * timestamps in different forms.
+ * Merge two versions of one row: the higher HLC wins each field, and a value
+ * wins over an empty field with the same HLC. The function never compares two
+ * values, because the stores return booleans and timestamps in different forms.
+ *
+ * One HLC names one write, so a side that is empty under the HLC of a value lost
+ * it: a platform from before later fields merged a row into a table without the
+ * field, dropped the value and kept its HLC. A field that somebody emptied has
+ * the HLC of that write. A held field with the value `undefined` is one that the
+ * store did not read, and there the HLCs decide alone.
  *
  * A row's `updated_at` never falls, and one `updated_at` names one content. A
  * merged row therefore gets a new one, above both, and the normal scan carries
@@ -306,7 +323,7 @@ export function mergeAppRows(
   // An app can declare a field before its table has the column. Such a field
   // has no value here, and a time for it would make each row win over the other.
   const fields = appRowFields(info, Object.keys(held.row)).filter(
-    (field) => field in held.row || field in incoming.row,
+    (field) => Object.hasOwn(held.row, field) || Object.hasOwn(incoming.row, field),
   );
   const ours = read(held.fieldHlcs, held.updatedAt, table);
   const theirs = read(incoming.fieldHlcs, incoming.updatedAt, table);
@@ -319,11 +336,12 @@ export function mergeAppRows(
       ? NEVER
       : hlcOf(ours, field, held.updatedAt);
     const their =
-      incoming.row[field] === undefined ? NEVER : hlcOf(theirs, field, incoming.updatedAt);
-    if (their > our) {
+      valueOf(incoming.row, field) === undefined ? NEVER : hlcOf(theirs, field, incoming.updatedAt);
+    const tie = our === their && valueOf(held.row, field) !== undefined;
+    if (their > our || (tie && holds(incoming.row, field) && !holds(held.row, field))) {
       heldHasAll = false;
       newer[field] = incoming.row[field];
-    } else if (our > their) {
+    } else if (our > their || (tie && holds(held.row, field) && !holds(incoming.row, field))) {
       incomingHasAll = false;
     }
     byField.set(field, their > our ? their : our);

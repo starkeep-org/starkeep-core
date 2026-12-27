@@ -240,5 +240,9 @@ describe("a table without later fields", () => {
       "a row that is older in full": 2,
       "three new rows": 14,
     });
+    // The read before a merge brings no field of the app.
+    const applier = await request();
+    await applier.readStored([row(5, {})]);
+    expect(statements[0]).toMatch(/^select "id", "updated_at", "_starkeep_field_hlcs" from /);
   });
 });

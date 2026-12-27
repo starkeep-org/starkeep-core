@@ -289,13 +289,13 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
         const one = await this.run(buildStoredRowRead(this.qb, schemaTable, keys[0]!));
         const names = storedRowOf(one.rows[0]).columns;
         this.columns.set(schemaTable, names);
-        const empty = Object.fromEntries(names.map((c) => [c, null]));
+        const unread = Object.fromEntries(names.map((c) => [c, undefined]));
         for (const key of keys) stored.set(keyOf(key), null);
         const converters = pgConvertersFor(columns.filter((c) => pkColumns.includes(c.name)));
         const sent = fromPgRows(rows, converters);
         for (const [i, row] of rows.entries()) {
           const held = Object.fromEntries(added.map((f) => [f, row[f] ? null : true]));
-          stored.set(keyOf(sent[i]!), { ...empty, ...row, ...held });
+          stored.set(keyOf(sent[i]!), { ...unread, ...row, ...held });
         }
       } catch (err) {
         console.warn(
