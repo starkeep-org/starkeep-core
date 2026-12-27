@@ -257,6 +257,17 @@ describe("a single round", () => {
     expect(await engine.exchange()).toMatchObject({ shipped: 2, progressed: true });
     expect(await w.missingInCloud()).toEqual([]);
   });
+
+  it("is no part of an earlier sync that failed", async () => {
+    const { w, engine } = await stuck("drive");
+    await sync(engine);
+    w.wire.busy = () => true;
+    await expect(sync(engine)).rejects.toThrow("503");
+    w.wire.busy = () => false;
+    for (let i = 0; i < 4; i += 1) {
+      expect(await engine.exchange()).toMatchObject({ shipped: 1, progressed: true });
+    }
+  });
 });
 
 describe("with more stuck rows than one page", () => {
