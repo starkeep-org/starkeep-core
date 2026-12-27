@@ -541,7 +541,10 @@ The entries live in the cloud alone, so on a computer each call answers
 person with functions from `@starkeep/app-client`: `listSharedEntries`,
 `addSharedEntry`, `putSharedEntry`, `changeSharedEntry` and
 `deleteSharedEntry`. A refusal carries a `reason`: `not-author`, `changed`,
-`missing`, `too-large` or `other`. Each entry carries the ID of its author in `created_by`.
+`missing`, `too-large` or `other`. For `other`, `status` says more: 401 means that
+the person must sign in again, and 503 means that the same request may succeed
+in a moment. A call throws when no answer arrives. Each entry carries the ID of
+its author in `created_by`.
 
 `listPeople` answers the names that an admin saved. Without `ids`, it lists the
 people who may use the app and have a name. With the `created_by` values of the
@@ -562,7 +565,11 @@ Build the page with these rules:
   the same entry with the same ID again, and nothing appears twice.
 - Change with `changeSharedEntry`, which sends a `PATCH` with the changed columns
   alone. Changes of two people to two columns then both stay. Pass `ifUpdatedAt`
-  when a change must not replace a newer value.
+  when a change must not replace a newer value. A change answers no new
+  `updated_at`, so load the entry again before the next change that passes it.
+- Expect `missing` when another person deleted the entry, and load the entries
+  again. To bring a deleted entry back, call `putSharedEntry` with every column,
+  because a column that you leave out keeps the value from before the deletion.
 - Load the entries again when the window gets the focus, because no notice tells
   the page about another person's change.
 - Treat each name and each text of an entry as another person's input. Insert

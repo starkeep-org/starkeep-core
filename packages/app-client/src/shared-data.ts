@@ -9,7 +9,7 @@
  *
  * Call these functions on your app's server, with the token of the signed-in
  * person. The entries live in the cloud only. On a computer, every call reports
- * `cloudRequired`.
+ * `cloudRequired`. A call throws when no answer arrives, as `fetch` does.
  */
 
 import { ENTRY_TOO_LARGE, EVERYONE_SET_ID, NOT_AUTHOR } from "@starkeep/protocol-primitives";
@@ -181,9 +181,11 @@ export async function addSharedEntry(
 }
 
 /**
- * Store a whole entry, in place of the one that holds its ID, or of a deleted
- * one. The author stays the person who added the ID first. To change some
- * columns, use {@link changeSharedEntry}, which leaves the others alone.
+ * Store an entry, over the one that holds its ID, or over a deleted one. Name
+ * every column: one that `row` leaves out keeps its stored value, also the value
+ * of a deleted entry. The author stays the person who added the ID first. To
+ * change some columns, use {@link changeSharedEntry}, which never brings back a
+ * deleted entry.
  */
 export async function putSharedEntry(
   appId: string,
@@ -226,7 +228,7 @@ export async function deleteSharedEntry(
 /**
  * The people with a name who may use the app. With `ids`, exactly these people,
  * also ones who no longer use the app: pass the `created_by` of the entries on
- * the page.
+ * the page. The answer names each of them once.
  */
 export async function listPeople(
   appId: string,
@@ -234,7 +236,10 @@ export async function listPeople(
   options: { ids?: readonly string[] } = {},
 ): Promise<SharedDataResult<Person[]>> {
   if (options.ids?.length === 0) return { ok: true, value: [] };
-  const search = options.ids ? `?ids=${options.ids.map(encodeURIComponent).join(",")}` : "";
+  // Each ID once, because a page names an author at every entry, and the
+  // gateway of the cloud refuses an address of more than 10 KB.
+  const ids = options.ids && [...new Set(options.ids)];
+  const search = ids ? `?ids=${ids.map(encodeURIComponent).join(",")}` : "";
   return call(appId, `${SET}/people${search}`, caller, (body) =>
     (body as { id: string; name?: string }[]).map(({ id, name }) => ({ id, name: name ?? null })),
   );

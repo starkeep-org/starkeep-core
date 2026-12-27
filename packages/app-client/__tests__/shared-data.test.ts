@@ -242,6 +242,20 @@ describe("the people of the app", () => {
     });
     expect(await listPeople(APP, as(SAM), { ids: [] })).toEqual({ ok: true, value: [] });
   });
+
+  it("asks once for each author of a full page of entries", async () => {
+    const asked = vi.spyOn(globalThis, "fetch");
+    const authors = Array.from({ length: 500 }, (_, i) => (i % 2 ? SAM : KIM));
+    expect(await listPeople(APP, as(SAM), { ids: authors })).toEqual({
+      ok: true,
+      value: [
+        { id: KIM, name: "Kim" },
+        { id: SAM, name: "Sam" },
+      ],
+    });
+    // API Gateway refuses a request line and headers of more than 10,240 bytes.
+    expect(String(asked.mock.calls[0]![0]).length).toBeLessThan(500);
+  });
 });
 
 describe("an app on a computer", () => {
