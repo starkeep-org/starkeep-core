@@ -77,12 +77,21 @@ describe("when a check is due", () => {
     expect(seen.dueAt).toBe(NOW + DAY + 7 * DAY + 10 * HOUR);
   });
 
-  it("is at the next sync up to five times while changes move, and then after an hour", () => {
+  it("is at the next sync up to five times while changes move, and then after a pause that doubles up to a day", () => {
     let record = first();
-    for (let check = 1; check <= 10; check += 1) {
-      record = afterMoving(startCheck(record, NOW), NOW);
-      expect(record.dueAt).toBe(check % 5 === 0 ? NOW + HOUR : NOW);
+    const hours = [];
+    for (let check = 1; check <= 35; check += 1) {
+      // A new process reads the record before each check.
+      record = afterMoving(startCheck(currentRecord(text(record), NOW, half), NOW), NOW);
+      if (check % 5 === 0) hours.push((record.dueAt - NOW) / HOUR);
+      else expect(record.dueAt).toBe(NOW);
     }
+    expect(hours).toEqual([1, 2, 4, 8, 16, 24, 24]);
+
+    // A check that judged starts the pauses anew.
+    record = afterJudged(record, NOW, found(), half);
+    for (let check = 1; check <= 5; check += 1) record = afterMoving(record, NOW);
+    expect(record.dueAt).toBe(NOW + HOUR);
   });
 
   it("is an hour after a check without an answer, then twice as long, up to a day", () => {

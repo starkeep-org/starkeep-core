@@ -682,6 +682,43 @@ describe("how often a check repairs one span", () => {
   });
 });
 
+describe("the cost of 30 days in which somebody writes once a second", () => {
+  it.each(["this computer", "another device"] as const)(
+    "is five checks an hour later, then two, up to a day, also after restarts (%s writes)",
+    { timeout: 120_000 },
+    async (writer) => {
+      const c = await computer("app");
+      const side = writer === "this computer" ? c.w.local : c.w.cloud;
+      const row = await write("app", side);
+      // Each request takes a second, so it meets the next edit.
+      c.seen.onRequest = async () => {
+        c.pass(1000);
+        await write("app", side, row);
+      };
+      const start = c.time.wall;
+      let engine = c.start();
+      for (let day = 0; day < 30; day += 1) {
+        const end = start + (day + 1) * DAY;
+        while (c.time.wall < end) {
+          c.pass(MINUTE);
+          await write("app", side, row);
+          await engine.sync();
+        }
+        engine = c.start();
+      }
+      const pauses = c.seen.checks
+        .map((at, i) => Math.round((at - (c.seen.checks[i - 1] ?? at)) / HOUR))
+        .filter((hours) => hours > 0);
+      expect(pauses.slice(0, 7)).toEqual([1, 2, 4, 8, 16, 24, 24]);
+      expect(new Set(pauses.slice(5))).toEqual(new Set([24]));
+      expect(await c.repairs()).toEqual([]);
+      expect((await c.record()).last).toBeUndefined();
+      // Six bursts of five checks in the first 55 hours, and then one a day.
+      expect(c.seen.checks).toHaveLength(170);
+    },
+  );
+});
+
 describe("the cost of 60 days with one more refused change a day", () => {
   /** All in one span, the most expensive case. */
   const ROWS = 1000;

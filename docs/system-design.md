@@ -187,6 +187,7 @@ Only a check brings a missed edit once the cloud's watermark covers the older ve
 - A check repairs only after it judged, and it judges only while no change is on its way. A row that three tries did not bring across counts as missing.
 - A check repairs one span at most once in 30 days, because it cannot tell which row is missing, and a row that the cloud refuses for good would otherwise cost the whole span each time. "Check now" repairs every span at once.
 - A check that fails changes nothing about the sync before it. The next one waits an hour, then twice as long each time, up to a day.
+- A check that meets changes on their way runs again after the next sync, up to five times. Then it pauses as after a failed check, because each try asks the cloud for all its counts. The pauses start anew after a check that judged.
 - Each channel keeps its schedule, its last results and its repaired spans in `sync_state` under the key `<app>:check`. A record that does not read counts as none. Of two processes on one database, only the one that replaced the record starts the check.
 - Browsers and phones do not check by themselves. An app there that lost the right to read a type would count the rows of that type as lost.
 
