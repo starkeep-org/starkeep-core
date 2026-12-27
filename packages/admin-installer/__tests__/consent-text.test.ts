@@ -355,3 +355,49 @@ describe("consentDiffers on views of a library", () => {
     expect(consentDiffers(photos, reordered)).toBe(false);
   });
 });
+
+describe("the consent to app shared data", () => {
+  type Table = { name: string; changeBy: "author" | "everyone" };
+  const RESULTS: Table = { name: "results", changeBy: "author" };
+  const TODOS: Table = { name: "todos", changeBy: "everyone" };
+  const league = (...tables: Table[]): ConsentManifest => ({
+    id: "league",
+    name: "League",
+    infraRequirements: { appSharedData: { tables } },
+  });
+  const skip = { kind: "skip" } as const;
+
+  it("names each table, who changes it, and who counts as a user (APP-LIFE-638)", () => {
+    const printed = consentLines(league(RESULTS, TODOS), skip, { target: "cloud" });
+    expect(printed.slice(1)).toEqual([
+      "",
+      "Shared by all users:",
+      "  - All users of League read together: results, todos.",
+      "  - results: only the person who added an entry can change it. An admin can delete it.",
+      "  - todos: every user can change and delete every entry.",
+      '  - Accounts with "All apps" are users of League too.',
+    ]);
+  });
+
+  it("says nothing on this computer, and nothing for an app without shared tables", () => {
+    const local = consentLines(league(RESULTS), skip, { target: "local" });
+    expect(local).toHaveLength(1);
+    const none = consentLines(league(), skip, { target: "cloud" });
+    expect(none).toHaveLength(1);
+  });
+
+  it("counts as a permission that only a cloud install creates (APP-LIFE-311)", () => {
+    expect(cloudOnlyPermissions(league(TODOS))).toEqual(["app-shared-data"]);
+    expect(cloudOnlyPermissions(league())).toEqual([]);
+  });
+
+  it("asks again for another table or another rule, and not for another order (APP-LIFE-641)", () => {
+    const now = league(RESULTS, TODOS);
+    const strict = league(RESULTS, { ...TODOS, changeBy: "author" });
+    for (const next of [league(), league(RESULTS), strict]) {
+      expect(consentDiffers(now, next)).toBe(true);
+      expect(consentDiffers(next, now)).toBe(true);
+    }
+    expect(consentDiffers(now, league(TODOS, RESULTS))).toBe(false);
+  });
+});

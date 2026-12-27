@@ -1,8 +1,8 @@
 /**
  * The words an install shows before it acts: what the app may read and write,
  * whether it can create public links, and, for a cloud install, its public
- * website, its background jobs, its offline copy and what a view of a member's
- * library opens.
+ * website, its background jobs, its offline copy, what a view of a member's
+ * library opens, and which data all users of the app keep together.
  *
  * Admin's consent dialog and the terminal install both print these words, so
  * the person approves the same sentence either way. Free of `node:*` imports,
@@ -22,7 +22,14 @@ export interface ConsentManifest {
     publicSite?: { bundleDir: string; sandbox?: boolean };
     offline?: { replica: boolean };
     libraryViews?: ConsentLibraryViews;
+    appSharedData?: { tables: ReadonlyArray<ConsentSharedTable> };
   };
+}
+
+/** A table that all users of the app keep together, with its rule. */
+export interface ConsentSharedTable {
+  name: string;
+  changeBy: "author" | "everyone";
 }
 
 /** What a member may show another member in the app, as the manifest lists it. */
@@ -73,7 +80,8 @@ export type CloudOnlyPermission =
   | "public-website"
   | "background-jobs"
   | "offline-copy"
-  | "library-views";
+  | "library-views"
+  | "app-shared-data";
 
 /** One scheduled job, as the manifest declares it. */
 export interface ConsentJob {
@@ -260,6 +268,27 @@ export function libraryViewsConsent(
   return lines;
 }
 
+/**
+ * What the cloud install's consent says about the data that all users of the
+ * app keep together (APP-LIFE-638): the tables, who changes an entry in each,
+ * and who counts as a user. Empty for an app without such tables, which exist
+ * only in the cloud.
+ */
+export function sharedDataConsent(manifest: ConsentManifest): string[] {
+  const tables = manifest.infraRequirements?.appSharedData?.tables ?? [];
+  if (tables.length === 0) return [];
+  const app = manifest.name ?? manifest.id ?? "this app";
+  return [
+    `All users of ${app} read together: ${tables.map((t) => t.name).join(", ")}.`,
+    ...tables.map(({ name, changeBy }) =>
+      changeBy === "author"
+        ? `${name}: only the person who added an entry can change it. An admin can delete it.`
+        : `${name}: every user can change and delete every entry.`,
+    ),
+    `Accounts with "All apps" are users of ${app} too.`,
+  ];
+}
+
 /** Whether a view that exists already opens anything under `next` that it does not open now. */
 function existingViewsOpenMore(
   { manifest, hasViews }: Exclude<DeployedApp, null | "unknown">,
@@ -322,6 +351,7 @@ export function cloudOnlyPermissions(manifest: ConsentManifest): CloudOnlyPermis
     ...((ir?.jobs ?? []).length > 0 ? (["background-jobs"] as const) : []),
     ...(ir?.offline?.replica === true ? (["offline-copy"] as const) : []),
     ...(ir?.libraryViews ? (["library-views"] as const) : []),
+    ...((ir?.appSharedData?.tables ?? []).length > 0 ? (["app-shared-data"] as const) : []),
   ];
 }
 
@@ -382,8 +412,9 @@ function categoryNamesOf(types: readonly string[]): string[] {
 /**
  * Whether `next` asks for anything the consent dialog shows that `current`
  * does not — different file access, public links, a public website, a public
- * website without its sandbox, an offline copy, or another list for views — so
- * updating an installed app to it needs the user's approval again.
+ * website without its sandbox, an offline copy, another list for views, or
+ * other shared tables or rules — so updating an installed app to it needs the
+ * user's approval again.
  */
 export function consentDiffers(current: ConsentManifest, next: ConsentManifest): boolean {
   const grants = (m: ConsentManifest) => ({
@@ -393,6 +424,9 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
     publicSiteSandbox: m.infraRequirements?.publicSite?.sandbox !== false,
     offlineCopy: m.infraRequirements?.offline?.replica === true,
     libraryViews: comparableViews(m.infraRequirements?.libraryViews),
+    sharedTables: (m.infraRequirements?.appSharedData?.tables ?? [])
+      .map((t) => `${t.name} by ${t.changeBy}`)
+      .sort(),
     fileAccess: (m.infraRequirements?.fileAccess ?? [])
       .map((f) => ({
         types: [...f.types].sort(),
@@ -407,8 +441,9 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
 /**
  * The consent words as lines of text, in the order Admin's dialog shows them:
  * the file access, public links, the public website, background jobs, the
- * offline copy, views of a library, then the dependency install. The terminal
- * installs print these lines before they ask. A local install leaves out every cloud-only line.
+ * offline copy, views of a library, the data that all users keep together, then
+ * the dependency install. The terminal installs print these lines before they
+ * ask. A local install leaves out every cloud-only line.
  */
 export function consentLines(
   manifest: ConsentManifest & { infraRequirements?: { fileAccess?: ReadonlyArray<ConsentGrant> } },
@@ -434,6 +469,10 @@ export function consentLines(
     if (offline.length > 0) lines.push("", "Offline copy:", ...offline.map((l) => `  - ${l}`));
     const views = libraryViewsConsent(manifest, where.deployed);
     if (views.length > 0) lines.push("", "Library views:", ...views.map((l) => `  - ${l}`));
+    const together = sharedDataConsent(manifest);
+    if (together.length > 0) {
+      lines.push("", "Shared by all users:", ...together.map((l) => `  - ${l}`));
+    }
   }
   const dependencies = dependencyConsent(install);
   if (dependencies) lines.push("", dependencies);

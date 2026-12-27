@@ -1104,9 +1104,17 @@ const ROUTES: readonly Route[] = [
   route("GET", SETS, "app", "not found", "sets", "answerSetRequest({ subPath })", {
     platform: { "the app's server": 200 },
   }),
-  route("GET", `${SETS}/set-everyone/people`, "app", "not found", "people", "answerSetRequest({ subPath })", {
-    platform: { "the app's server": 200 },
-  }),
+  route(
+    "GET",
+    `${SETS}/set-everyone/people`,
+    "app",
+    "not found",
+    "people",
+    "answerSetRequest({ subPath })",
+    {
+      platform: { "the app's server": 200 },
+    },
+  ),
   route("GET", SET_TASKS, "app", "not found", "rows", "answerSetRequest({ subPath })", {
     platform: { "the app's server": 200 },
   }),

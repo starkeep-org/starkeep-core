@@ -1,5 +1,6 @@
-// The page of League. Every text from another member goes through textContent,
-// so no name and no todo can add markup to the page.
+// The page of League. Every text from another member goes through a text node,
+// so no name and no todo can add markup to the page. A <bdi> around each one
+// keeps a text that runs from right to left from moving the words beside it.
 (() => {
   const base = document.body.dataset.base;
   const status = document.getElementById("status");
@@ -19,12 +20,21 @@
     return res.json();
   }
 
+  function isolated(text) {
+    const el = document.createElement("bdi");
+    el.textContent = text;
+    return el;
+  }
+  const nameOf = (id) => isolated(names[id] ?? "No name");
+
   // What the page says about a refusal. `entry` is the one that the member
   // tried to change, and null for a list or a new entry.
   function sayRefusal(result, entry) {
-    const author = entry ? names[entry.created_by] : "";
+    if (result.reason === "not-author" && entry) {
+      status.replaceChildren("Only ", nameOf(entry.created_by), " can change this result.");
+      return;
+    }
     const texts = {
-      "not-author": `Only ${author} can change this result.`,
       changed: "Somebody changed this entry. This is the new version.",
       missing: "Somebody deleted this entry.",
     };
@@ -38,8 +48,12 @@
     if (!loaded.ok) return sayRefusal(loaded, null);
     const { me, people, results, todos } = loaded.value;
     names = loaded.value.names;
-    const shown = people.map((id) => (id === me ? `${names[id]} (you)` : names[id]));
-    document.getElementById("people").textContent = `People: ${shown.join(", ")}`;
+    const shown = people.flatMap((id, i) => [
+      i === 0 ? "People: " : ", ",
+      nameOf(id),
+      ...(id === me ? [" (you)"] : []),
+    ]);
+    document.getElementById("people").replaceChildren(...shown);
     document.getElementById("results").replaceChildren(...results.map(resultItem));
     document.getElementById("todos").replaceChildren(...todos.map(todoItem));
   }
@@ -79,7 +93,7 @@
   function item(text, entry, ...controls) {
     const li = document.createElement("li");
     const label = document.createElement("span");
-    label.textContent = `${text} (${names[entry.created_by] ?? "No name"}) `;
+    label.append(isolated(text), " (", nameOf(entry.created_by), ") ");
     li.append(label, ...controls);
     return li;
   }
