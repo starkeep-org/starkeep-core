@@ -12,6 +12,20 @@ export const APP_SIG_HEADER = "X-Starkeep-App-Sig";
 export const APP_TS_HEADER = "X-Starkeep-App-Ts";
 
 /**
+ * Marks a request that the app's own server code makes, and that no page asked
+ * the data proxy to forward. The cloud keeps some requests, such as those about
+ * shared files, for the app's server, because the app decides there what each
+ * person may do.
+ *
+ * The header alone proves nothing. The mark counts only when the signed text
+ * starts with {@link APP_SERVER_PREFIX}, which no unmarked signature holds: the
+ * text of an unmarked one starts with the app's ID, and an app's ID holds no
+ * colon.
+ */
+export const APP_SERVER_HEADER = "X-Starkeep-App-Server";
+const APP_SERVER_PREFIX = "app-server:";
+
+/**
  * The end user's Cognito ID token, carried alongside the HMAC on every cloud
  * data-plane call.
  *
@@ -53,15 +67,17 @@ export function canonicalSignedPath(path: string): string {
 // replayed against a different endpoint; binding the timestamp (enforced
 // against a freshness window on the verifier) stops indefinite replay. Operating
 // on bytes (not a fully-stringified message) keeps binary payloads lossless.
+// A request of the app's own server code puts APP_SERVER_PREFIX in front.
 function hmacInput(
   appId: string,
   method: string,
   path: string,
   ts: number,
   body: SignableBody,
+  appServer: boolean,
 ): Buffer {
   const prefix = Buffer.from(
-    `${appId}:${method.toUpperCase()}:${canonicalSignedPath(path)}:${ts}:`,
+    `${appServer ? APP_SERVER_PREFIX : ""}${appId}:${method.toUpperCase()}:${canonicalSignedPath(path)}:${ts}:`,
     "utf8",
   );
   if (body === undefined) return prefix;
@@ -82,15 +98,28 @@ export function signRequest(args: {
   body?: SignableBody;
   /** ms epoch; defaults to Date.now(). Exposed for deterministic tests. */
   timestamp?: number;
+  /** See {@link SignedFetchInit.appServer}. */
+  appServer?: boolean;
 }): Record<string, string> {
+  const appServer = args.appServer === true;
   const ts = args.timestamp ?? Date.now();
   const sig = createHmac("sha256", args.hmacSecret)
-    .update(hmacInput(args.appId, args.method, args.path, ts, args.body) as unknown as Uint8Array)
+    .update(
+      hmacInput(
+        args.appId,
+        args.method,
+        args.path,
+        ts,
+        args.body,
+        appServer,
+      ) as unknown as Uint8Array,
+    )
     .digest("hex");
   return {
     [APP_ID_HEADER]: args.appId,
     [APP_SIG_HEADER]: sig,
     [APP_TS_HEADER]: String(ts),
+    ...(appServer ? { [APP_SERVER_HEADER]: "1" } : {}),
   };
 }
 
@@ -109,6 +138,13 @@ export interface SignedFetchInit {
    * omitted on the local surface and for the app's own calls.
    */
   delegation?: string | null;
+  /**
+   * Marks the call as one that your server's own code decided to make
+   * ({@link APP_SERVER_HEADER}). Never set it for a request that only forwards
+   * what a page asked for. A data server from before protocol version 1.6.0
+   * refuses a marked call.
+   */
+  appServer?: boolean;
 }
 
 export async function signedFetch(
@@ -127,6 +163,7 @@ export async function signedFetch(
       method,
       path,
       body,
+      appServer: init?.appServer,
     }),
   };
   return fetch(`${creds.dataServerUrl}${path}`, {

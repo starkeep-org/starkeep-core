@@ -141,6 +141,43 @@ describe("signRequest matches the server's validateAppHmac formula", () => {
   });
 });
 
+describe("the mark of the app's own server code", () => {
+  const request = {
+    appId: "league",
+    hmacSecret: "recorded-secret",
+    method: "POST",
+    path: "/app-data/sets/set-everyone/files",
+    body: '{"type":"image/png"}',
+    timestamp: TS,
+  };
+  const sig = (extra: { appServer?: boolean }) =>
+    signRequest({ ...request, ...extra })["X-Starkeep-App-Sig"];
+
+  it("stands in a header and in front of the signed text", () => {
+    const headers = signRequest({ ...request, appServer: true });
+    expect(headers["X-Starkeep-App-Server"]).toBe("1");
+    expect(headers["X-Starkeep-App-Sig"]).toBe(
+      serverExpectedSig(
+        request.hmacSecret,
+        "app-server:league",
+        "POST",
+        request.path,
+        TS,
+        Buffer.from(request.body),
+      ),
+    );
+  });
+
+  it("leaves every other request as the app client before the mark signed it", () => {
+    // Recorded with the app client of 30d7e3d03.
+    const before = "48ee30221b23ce6ea37a6a0d5348dd85a30b2141c2169e4f72aaeb5a2e89dffb";
+    expect(sig({})).toBe(before);
+    expect(sig({ appServer: false })).toBe(before);
+    expect(signRequest(request)).not.toHaveProperty("X-Starkeep-App-Server");
+    expect(sig({ appServer: true })).not.toBe(before);
+  });
+});
+
 describe("canonicalSignedPath", () => {
   it("strips the query string", () => {
     expect(canonicalSignedPath("/data/records?type=jpg&limit=5")).toBe("/data/records");
@@ -205,6 +242,16 @@ describe("signedFetch", () => {
       serverExpectedSig("super-secret", "photos", "GET", "/data/records", ts, Buffer.alloc(0)),
     );
     expect(calls[0].init.body).toBeUndefined();
+  });
+
+  it("marks a call that the server's own code makes, whatever headers the call passes on", async () => {
+    const calls = captureFetch();
+    const forged = { "X-Starkeep-App-Server": "from a page" };
+    await signedFetch(creds, "/x", { headers: forged, appServer: true });
+    await signedFetch(creds, "/x");
+    const [marked, plain] = calls.map(({ init }) => init.headers as Record<string, string>);
+    expect(marked!["X-Starkeep-App-Server"]).toBe("1");
+    expect(plain).not.toHaveProperty("X-Starkeep-App-Server");
   });
 
   it("preserves caller headers", async () => {

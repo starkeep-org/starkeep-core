@@ -12,8 +12,8 @@
  * the verifier says ok, so a future signing/canonicalization drift in the proxy
  * is caught against the authoritative verifier.
  */
-import { describe, expect, it, vi } from "vitest";
-import { proxyToDataServer } from "@starkeep/app-client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { proxyToDataServer, signRequest } from "@starkeep/app-client";
 import { validateAppHmac } from "../src/api-handler.js";
 
 const APP_ID = "photos";
@@ -32,6 +32,7 @@ async function signViaProxy(
   method: string,
   path: string,
   body?: Buffer | string,
+  headers: Record<string, string> = {},
 ): Promise<CapturedRequest> {
   let captured: CapturedRequest | null = null;
   const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -47,7 +48,7 @@ async function signViaProxy(
   try {
     await proxyToDataServer(
       { appId: APP_ID, hmacSecret: SECRET, dataServerUrl: DATA_SERVER_URL },
-      { method, path, headers: {}, body },
+      { method, path, headers, body },
     );
   } finally {
     vi.unstubAllGlobals();
@@ -79,7 +80,7 @@ describe("proxy → cloud-data-server HMAC verifier round-trip", () => {
       Buffer.alloc(0),
       SECRET,
     );
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, appServer: false });
   });
 
   it("accepts a POST /data/records with a JSON body", async () => {
@@ -94,7 +95,7 @@ describe("proxy → cloud-data-server HMAC verifier round-trip", () => {
       Buffer.from(body, "utf8"),
       SECRET,
     );
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, appServer: false });
   });
 
   it("rejects when the body is tampered after signing", async () => {
@@ -123,5 +124,84 @@ describe("proxy → cloud-data-server HMAC verifier round-trip", () => {
       SECRET,
     );
     expect(result.ok).toBe(false);
+  });
+});
+
+describe("the mark of the app's own server code (STA-463)", () => {
+  const FILES = "/app-data/sets/set-everyone/files";
+  const BODY = '{"type":"image/png"}';
+  const TS = 1_700_000_000_000;
+  const MARK = "X-Starkeep-App-Server";
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const verify = (headers: Record<string, string>, body = BODY, appId = "league") => {
+    vi.useFakeTimers({ toFake: ["Date"], now: TS });
+    return validateAppHmac(
+      appId,
+      "POST",
+      FILES,
+      normalizeHeaders(headers),
+      Buffer.from(body),
+      "recorded-secret",
+    );
+  };
+  const sign = (appServer: boolean, body = BODY) =>
+    signRequest({
+      appId: "league",
+      hmacSecret: "recorded-secret",
+      method: "POST",
+      path: FILES,
+      body,
+      timestamp: TS,
+      appServer,
+    });
+  const refused = { ok: false, status: 401, message: "Invalid signature" };
+
+  it("counts with the header and the marked signature", () => {
+    expect(verify(sign(true))).toEqual({ ok: true, appServer: true });
+  });
+
+  it("is absent from a request of an app client before the mark, which stays valid", () => {
+    // Recorded with the app client of 30d7e3d03.
+    const before = {
+      "X-Starkeep-App-Id": "league",
+      "X-Starkeep-App-Sig": "48ee30221b23ce6ea37a6a0d5348dd85a30b2141c2169e4f72aaeb5a2e89dffb",
+      "X-Starkeep-App-Ts": String(TS),
+    };
+    expect(verify(before)).toEqual({ ok: true, appServer: false });
+    // An app that forwards every header of a page keeps its calls, without the mark.
+    expect(verify({ ...before, [MARK]: "1" })).toEqual({ ok: true, appServer: false });
+  });
+
+  it("counts for nothing without its header, and never comes from the body", () => {
+    const { [MARK]: _mark, ...unmarked } = sign(true);
+    expect(verify(unmarked)).toEqual(refused);
+    const body = `app-server:league:POST:${FILES}:${TS}:${BODY}`;
+    expect(verify({ ...sign(false, body), [MARK]: "1" }, body)).toEqual({
+      ok: true,
+      appServer: false,
+    });
+    // Another app's ID in the path takes no signature of this one.
+    expect(verify(sign(true), BODY, "app-server")).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it("is absent from what the proxy sends, also when the page adds the header (APP-DATA-765)", async () => {
+    const sent = await signViaProxy("POST", FILES, BODY, { [MARK]: "1", "content-type": "a/b" });
+    expect(Object.keys(normalizeHeaders(sent.headers)).sort()).toEqual([
+      "content-type",
+      "x-starkeep-app-id",
+      "x-starkeep-app-sig",
+      "x-starkeep-app-ts",
+    ]);
+    const result = validateAppHmac(
+      APP_ID,
+      "POST",
+      FILES,
+      { ...normalizeHeaders(sent.headers), "x-starkeep-app-server": "1" },
+      Buffer.from(BODY),
+      SECRET,
+    );
+    expect(result).toEqual({ ok: true, appServer: false });
   });
 });

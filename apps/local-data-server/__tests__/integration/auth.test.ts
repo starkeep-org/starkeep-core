@@ -65,6 +65,28 @@ describe("HMAC on the data plane", () => {
     expect(res.status).toBe(401);
   });
 
+  it("takes a call that the app's server marked, and refuses the mark without its header", async () => {
+    const marked = signRequest({
+      appId: app.appId,
+      hmacSecret: app.hmacSecret,
+      method: "GET",
+      path: "/data/types",
+      appServer: true,
+    });
+    expect((await fetch(`${server.url}/data/types`, { headers: marked })).status).toBe(200);
+    const { "X-Starkeep-App-Server": _mark, ...unmarked } = marked;
+    expect((await fetch(`${server.url}/data/types`, { headers: unmarked })).status).toBe(401);
+    // An app from before the mark may forward the header of a page.
+    const plain = signRequest({
+      appId: app.appId,
+      hmacSecret: app.hmacSecret,
+      method: "GET",
+      path: "/data/types",
+    });
+    const forged = { ...plain, "X-Starkeep-App-Server": "1" };
+    expect((await fetch(`${server.url}/data/types`, { headers: forged })).status).toBe(200);
+  });
+
   it("rejects a signature replayed against a different path (path binding)", async () => {
     // Sign for /data/types, present at /data/records — must be rejected.
     const headers = signRequest({
