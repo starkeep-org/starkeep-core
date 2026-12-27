@@ -596,6 +596,7 @@ describe("a repair that the cloud refuses", () => {
 
   it("is named in each sync beside a missed edit, whose row waits during a download", async () => {
     const w = await world("drive");
+    w.wire.olderCloud = true;
     const ids: StarkeepId[] = [];
     for (let i = 0; i < 2 * PAGE; i += 1) ids.push(await w.record());
     const missed = await w.record();

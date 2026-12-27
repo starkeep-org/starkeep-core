@@ -85,6 +85,7 @@ import {
   paginateLabelScan,
   rowToLabel,
   type LabelDialect,
+  type LabelKey,
   type LabelRow,
 } from "@starkeep/storage-adapter";
 import { sql as kSql } from "kysely";
@@ -804,6 +805,15 @@ export class SqliteDatabaseAdapter implements DatabaseAdapter {
     const query = buildGetLabel(qb, LABELS, recordId, appId, key, value);
     const row = this.getRow<LabelRow>(query.sql, ...query.parameters);
     return row ? rowToLabel(row) : null;
+  }
+
+  async getLabels(keys: readonly LabelKey[]): Promise<RecordLabel[]> {
+    const found: RecordLabel[] = [];
+    for (const l of keys) {
+      const label = await this.getLabel(l.recordId, l.appId, l.key, l.value);
+      if (label) found.push(label);
+    }
+    return found;
   }
 
   async queryLabels(query: { limit?: number; cursor?: string }): Promise<{

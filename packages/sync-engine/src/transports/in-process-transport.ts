@@ -61,6 +61,7 @@ import {
   MAX_CHANGE_ROWS,
   storeChange,
 } from "../store-change.js";
+import { addWinningVersions, claimedBy, labelsNotStored } from "./winning-versions.js";
 import { DEFAULT_RESPONDER_MAX_ITEMS, DEFAULT_RESPONDER_MAX_BYTES } from "../exchange-request.js";
 
 /** One row eligible to ship back, tagged with which stream it came from. */
@@ -275,6 +276,7 @@ function metadataWrites(operations: BatchOperation[]) {
  * Exchange semantics:
  *   - Settle each incoming record against this side's copy with `mergeRecord`.
  *   - Scan local records the caller hasn't seen (per-nodeId watermark filter).
+ *   - Add the versions that won over a pushed row (`winning-versions.ts`).
  *   - Return `responderWatermarks`: this side's coverage per nodeId.
  *
  * Labels resolve by plain HLC last-writer-wins, and app rows as
@@ -505,6 +507,9 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       );
       const stored = await appSyncableSource?.applier.readStored?.(appRows);
       const appliedLabels: RecordLabel[] = [];
+      // What the push did not change here, for `addWinningVersions`.
+      const heldRecords = new Map<StarkeepId, DataRecord>();
+      const lostAppRows: AppSyncableRowEntry[] = [];
       let refusal: unknown;
 
       // Whether the row applied; false halts its author.
@@ -517,10 +522,11 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         }
         clock.receive(entry.timestamp);
         try {
-          await appSyncableSource.applier.apply(entry, undefined, {
+          const outcome = await appSyncableSource.applier.apply(entry, undefined, {
             clock,
             ...(stored ? { stored } : {}),
           });
+          if (outcome?.changes === 0) lostAppRows.push(entry);
         } catch (err) {
           console.warn(
             `[sync] exchange apply appSyncableRow failed (app=${entry.appId} table=${entry.table}): ${(err as Error).message}; halting node ${entry.timestamp.nodeId} this round`,
@@ -661,7 +667,10 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             });
             appliedLabels.push(...result.labels);
             if (result.stored) {
-              for (const { held } of settled) {
+              for (const [i, { held, wrote }] of settled.entries()) {
+                const beaten = !wrote && compareHLC(held.updatedAt, records[i]!.updatedAt) > 0;
+                if (beaten) heldRecords.set(held.id, held);
+                else heldRecords.delete(held.id);
                 const own = written.get(held.id);
                 if (own && compareHLC(own.updatedAt, held.updatedAt) === 0) {
                   appliedRecords.push(held);
@@ -888,13 +897,12 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             maxBytes,
             maxItems: limit,
           });
-      const hasMore = cut.hasMore;
 
-      let records: SyncRecordItem[] = [];
+      const scanned: DataRecord[] = [];
       const labels: RecordLabel[] = [];
       const appSyncableRows: AppSyncableRowEntry[] = [];
       for (const item of cut.taken) {
-        if (item.value.kind === "record") records.push(item.value.record);
+        if (item.value.kind === "record") scanned.push(item.value.record);
         else if (item.value.kind === "label") labels.push(item.value.label);
         else appSyncableRows.push(item.value.entry);
       }
@@ -903,21 +911,32 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       // whole page rather than per record. A read failure is not allowed to
       // fail the exchange: the record rows are what must move, and metadata
       // that missed this round rides the next one.
-      if (records.length > 0) {
+      const withMetadata = async (rows: readonly DataRecord[]): Promise<SyncRecordItem[]> => {
+        if (rows.length === 0) return [];
         try {
-          const metadataById = await loadMetadataForRecords(databaseAdapter, records);
-          if (metadataById.size > 0) {
-            records = records.map((record) => {
-              const metadata = metadataById.get(record.id);
-              return metadata ? { ...record, metadata } : record;
-            });
-          }
+          const metadataById = await loadMetadataForRecords(databaseAdapter, rows);
+          return rows.map((record) => {
+            const metadata = metadataById.get(record.id);
+            return metadata ? { ...record, metadata } : record;
+          });
         } catch (err) {
           console.warn(
             `[sync] in-process transport metadata read failed: ${(err as Error).message}`,
           );
+          return [...rows];
         }
-      }
+      };
+      const records = await withMetadata(scanned);
+      const versionsLeftOut = await addWinningVersions(
+        { records, labels, appSyncableRows },
+        {
+          records: [...heldRecords.values()],
+          labels: labelsNotStored(syncCommonRecords ? (request.labels ?? []) : [], appliedLabels),
+          appRows: lostAppRows,
+        },
+        claimedBy(request.watermarks),
+        { databaseAdapter, applier: scanCapableApplier, withMetadata },
+      );
 
       // 4. Coverage watermarks over this channel's full post-apply state
       //    (see SyncExchangeResponse.responderWatermarks). Scoped to the
@@ -1079,7 +1098,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         // Omitted when this side cannot say which files it holds, which tells
         // the requester to stop pushing. See `walkByteCoverage`.
         ...(responderByteWatermarks ? { responderByteWatermarks } : {}),
-        hasMore,
+        hasMore: cut.hasMore || versionsLeftOut,
         // Omitted when the report is whole, so the common response has no
         // field that an older requester does not know. A single boolean is
         // the honest granularity: the watermarks are a per-node union *across*

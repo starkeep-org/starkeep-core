@@ -157,6 +157,8 @@ export {
   buildRestoreLabelsForRecord,
   buildLabelsByRecordIds,
   buildGetLabel,
+  buildLabelsByKeys,
+  type LabelKey,
   buildQueryLabels,
   paginateLabelScan,
   groupLabelsByRecordId,

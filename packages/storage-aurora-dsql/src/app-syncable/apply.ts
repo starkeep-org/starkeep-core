@@ -81,6 +81,12 @@ interface Landing {
   readonly timestamp?: HLCTimestamp;
 }
 
+/**
+ * The rows that {@link DsqlAppSyncableApplier.readRows} holds at once. A row
+ * takes at most 2 MB, and the function has 256 MB.
+ */
+const ROWS_PER_READ = 25;
+
 /** Selected by every counted write, so the count is the number of rows written. */
 const WRITTEN = sql<number>`1`.as("written");
 
@@ -588,6 +594,53 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
       const truncated: Record<string, HLCTimestamp | null> = {};
       for (const scan of scans) truncated[scan.nodeId] = null;
       return { rows: [], hasMore: true, truncated };
+    }
+  }
+
+  /**
+   * See `ScanCapableApplier.readRows`. One read for each table finds the wanted
+   * rows, and the rows follow {@link ROWS_PER_READ} at a time.
+   */
+  async *readRows(
+    entries: readonly AppSyncableRowEntry[],
+    wanted: (pushed: AppSyncableRowEntry, stored: HLCTimestamp) => boolean,
+  ): AsyncGenerator<AppSyncableRowEntry> {
+    interface Pushed {
+      readonly entry: AppSyncableRowEntry;
+      readonly key: Record<string, unknown>;
+    }
+    const byTable = new Map<AppSyncableTableInfo, { appId: string; pushed: Map<string, Pushed> }>();
+    for (const entry of entries) {
+      const { appId, table } = entry;
+      const info = this.namespace.get(appId)?.tables.find((t) => t.name === table);
+      const key = info && keyedWhereFor({ ...entry.where, ...entry.row }, info.pkColumns);
+      if (!info || !key) continue;
+      const read = byTable.get(info) ?? { appId, pushed: new Map<string, Pushed>() };
+      read.pushed.set(storedRowKey(appId, table, info.pkColumns, key), { entry, key });
+      byTable.set(info, read);
+    }
+    for (const [{ name, pkColumns }, { appId, pushed }] of byTable) {
+      const converters = this.convertersFor(appId, name);
+      // Judged again after the second read, because a row can change between the two.
+      const read = async (keys: Record<string, unknown>[], columns: readonly string[] | "all") => {
+        const table = cloudAppTable(appId, name);
+        const query = buildStoredRowsRead(this.qb, table, pkColumns, keys, columns);
+        return fromPgRows((await this.run(query)).rows, converters).filter((row) => {
+          const sent = pushed.get(storedRowKey(appId, name, pkColumns, row));
+          return sent && wanted(sent.entry, deserializeHLC(row["updated_at"] as string));
+        });
+      };
+      const found = await read(
+        [...pushed.values()].map(({ key }) => key),
+        ["updated_at"],
+      );
+      const keys = found.map((row) => pushed.get(storedRowKey(appId, name, pkColumns, row))!.key);
+      for (let i = 0; i < keys.length; i += ROWS_PER_READ) {
+        for (const row of await read(keys.slice(i, i + ROWS_PER_READ), "all")) {
+          const entry = rowToWireEntry(appId, name, row, pkColumns, deserializeHLC);
+          if (entry) yield entry;
+        }
+      }
     }
   }
 

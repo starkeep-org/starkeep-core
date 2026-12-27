@@ -57,6 +57,7 @@ import {
   type WhereClause,
   type SoftDeletedScope,
   buildGetLabel,
+  buildLabelsByKeys,
   buildLabelRetraction,
   buildLabelValueReplacementTombstone,
   buildLabelSnapshotUpsert,
@@ -89,6 +90,7 @@ import {
   paginateLabelScan,
   rowToLabel,
   type LabelDialect,
+  type LabelKey,
   type LabelRow,
 } from "@starkeep/storage-adapter";
 import type {
@@ -1058,6 +1060,14 @@ export class AuroraDsqlDatabaseAdapter implements DatabaseAdapter {
       const result = await this.run(buildGetLabel(this.qb, LABELS, recordId, appId, key, value));
       const row = result.rows[0] as unknown as LabelRow | undefined;
       return row ? rowToLabel(row) : null;
+    });
+  }
+
+  async getLabels(keys: readonly LabelKey[]): Promise<RecordLabel[]> {
+    if (keys.length === 0) return [];
+    return withOccRetry("getLabels", async () => {
+      const { rows } = await this.run(buildLabelsByKeys(this.qb, LABELS, keys));
+      return (rows as unknown as LabelRow[]).map(rowToLabel);
     });
   }
 

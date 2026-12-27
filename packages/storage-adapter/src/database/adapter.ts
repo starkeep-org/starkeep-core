@@ -22,6 +22,7 @@ import type {
 } from "./types.js";
 import type { DigestBucket } from "./digest-queries.js";
 import type { ChangeMarks, ChangeScope, ChangesPage } from "./change-queries.js";
+import type { LabelKey } from "./label-queries.js";
 import type { SincePage } from "./since-queries.js";
 import type {
   ParsedQuery,
@@ -384,6 +385,9 @@ export interface DatabaseAdapter {
     key: string,
     value: string,
   ): Promise<RecordLabel | null>;
+
+  /** {@link getLabel} for many labels at once, without an entry for a missing one. */
+  getLabels(keys: readonly LabelKey[]): Promise<RecordLabel[]>;
 
   /**
    * Paginated scan over every label row, tombstones included, for the sync

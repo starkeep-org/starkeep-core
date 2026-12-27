@@ -26,7 +26,7 @@
  * and the sync-side scan, none of which the grammar expresses.
  */
 
-import { sql, type CompiledQuery, type Kysely } from "kysely";
+import { sql, type CompiledQuery, type Kysely, type SqlBool } from "kysely";
 import type { HLCTimestamp, RecordLabel, StarkeepId } from "@starkeep/protocol-primitives";
 import { compareHLC, serializeHLC } from "@starkeep/protocol-primitives";
 import type { LabelRetraction, LabelUpsert, LabelValueReplacement } from "./types.js";
@@ -35,6 +35,9 @@ import { labelToRow, rowToLabel, type LabelRow } from "./label-row.js";
 
 /** The dynamic (schema-less) row type both adapters' compilers are built on. */
 export type LabelDb = Record<string, Record<string, unknown>>;
+
+/** The primary key of a label. */
+export type LabelKey = Pick<RecordLabel, "recordId" | "appId" | "key" | "value">;
 
 /** What actually differs between the two backends. */
 export interface LabelDialect {
@@ -370,6 +373,26 @@ export function buildGetLabel(
     .where("app_id", "=", appId)
     .where("key", "=", key)
     .where("value", "=", value)
+    .compile();
+}
+
+/**
+ * The labels with one of `keys`, **tombstones included**, in one read. The
+ * condition on `record_id` alone lets the database seek the primary key. SQLite
+ * does not read a list of tuples, so only the cloud uses this.
+ */
+export function buildLabelsByKeys(
+  k: Kysely<LabelDb>,
+  dialect: LabelDialect,
+  keys: readonly LabelKey[],
+): CompiledQuery {
+  const columns = sql.join(PK_COLUMNS.map((column) => sql.ref(column)));
+  const tuples = keys.map((l) => sql`(${sql.join([l.recordId, l.appId, l.key, l.value])})`);
+  return k
+    .selectFrom(dialect.table)
+    .selectAll()
+    .where("record_id", "in", [...new Set(keys.map((l) => l.recordId))])
+    .where(sql<SqlBool>`(${columns}) in (${sql.join(tuples)})`)
     .compile();
 }
 

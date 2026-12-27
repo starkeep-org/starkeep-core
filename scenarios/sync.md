@@ -2333,6 +2333,41 @@ Scenario: [SYNC-742] A member's new photo reaches the cloud although the compute
   Then the photo appears on the member's other devices after the next sync
 ```
 
+### A computer that missed an edit
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-730] An edit that a member's computer missed arrives with the next sync
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "missed edits > [SYNC-730] arrive with the next sync, and each older version goes out once"
+  # Coverage: partial. The test calls the sync engine directly, makes the computer miss the edit, and reads the computer's store, not a screen.
+  Given a member edited a photo on a phone, and an earlier version of Starkeep on the member's computer skipped the edit
+  When the computer syncs
+  Then the computer shows the edited photo without a check
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-733] Many missed edits with long texts all arrive
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "missed edits > [SYNC-733] with long texts all arrive in one sync, and no answer passes the limit"
+  # Coverage: partial. The test calls the sync engine directly and measures each answer. No test sends one through the cloud's function.
+  Given an earlier version of Starkeep on a member's computer skipped edits of many entries with long texts
+  When the computer syncs until it reports that it is finished
+  Then the computer shows every edit
+```
+
+```gherkin
+@cloud @mobile
+Scenario: [SYNC-732] A phone app that sends an entry learns nothing about entries that it may not read
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > [SYNC-732] answers a pushed entry with nothing that the app may not read"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/winning-answer.test.ts › "the answer holds only what the caller may read > [SYNC-732] no record, metadata or label of a type that the app may not read"
+  Given a member allowed a phone app to read photos only, and the library also holds a text note
+  When the app sends a label for the note
+  Then the app gets neither the note nor a label of the note
+```
+
 ## What the logs show
 
 ```gherkin
