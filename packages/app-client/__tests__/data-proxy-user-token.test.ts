@@ -114,3 +114,22 @@ describe("the proxy carries the end user upstream", () => {
     expect(proxyMock.proxyToDataServer.mock.calls[0]![1].userToken).toBeUndefined();
   });
 });
+
+describe("the proxy and the mark of the app's own server code", () => {
+  it("drops the mark that a page adds, and marks no request itself (APP-DATA-765)", async () => {
+    sessionMock.mintIdToken.mockResolvedValue({ token: "id-token", claims: { sub: "u1", exp: 0 } });
+    const fromPage: Record<string, string> = {
+      "content-type": "application/json",
+      "x-starkeep-app-server": "1",
+    };
+    const sent = {
+      ...request(),
+      method: "POST",
+      headers: { get: (name: string) => fromPage[name.toLowerCase()] ?? null },
+    };
+    await handlerWithSession()(sent, ctx);
+    const forwarded = proxyMock.proxyToDataServer.mock.calls[0]![1] as Record<string, unknown>;
+    expect(forwarded["headers"]).toEqual({ "content-type": "application/json" });
+    expect(forwarded).not.toHaveProperty("appServer");
+  });
+});

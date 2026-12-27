@@ -929,6 +929,11 @@ function canonicalSignedPath(path: string): string {
   }
 }
 
+// The mark of a request that the app's own server code makes. Mirrors
+// APP_SERVER_HEADER and APP_SERVER_PREFIX in @starkeep/app-client/src/sign.ts.
+const APP_SERVER_HEADER = "x-starkeep-app-server";
+const APP_SERVER_PREFIX = "app-server:";
+
 /**
  * Verify the X-Starkeep-App-{Id,Sig,Ts} headers against the appId + subPath
  * from the URL. Returns ok on success; an error object otherwise. Mirrors
@@ -940,6 +945,11 @@ function canonicalSignedPath(path: string): string {
  * Body is the raw request bytes the client signed. GET/HEAD sign over the
  * empty string. For base64-encoded API Gateway events we must decode first
  * so the bytes match what the client transmitted.
+ *
+ * `appServer` says whether the request carries the mark of the app's own server
+ * code: the header, and a signature over the marked text. A header beside an
+ * unmarked signature leaves the request as an unmarked one, because an app may
+ * forward every header that a page sent.
  */
 export function validateAppHmac(
   pathAppId: string,
@@ -948,7 +958,7 @@ export function validateAppHmac(
   headers: Record<string, string | undefined>,
   bodyBytes: Buffer,
   hmacSecret: string,
-): { ok: true } | { ok: false; status: number; message: string } {
+): { ok: true; appServer: boolean } | { ok: false; status: number; message: string } {
   const headerAppId =
     headers["x-starkeep-app-id"] ?? headers["X-Starkeep-App-Id"] ?? headers["X-STARKEEP-APP-ID"];
   const headerSig =
@@ -967,28 +977,30 @@ export function validateAppHmac(
   }
   const isEmptyBody = method === "GET" || method === "HEAD";
   const signedBody = isEmptyBody ? Buffer.alloc(0) : bodyBytes;
-  const prefix = Buffer.from(
-    `${pathAppId}:${method.toUpperCase()}:${canonicalSignedPath(subPath)}:${tsMs}:`,
-    "utf8",
+  const signs = (prefix: string): boolean => {
+    const text = `${prefix}${pathAppId}:${method.toUpperCase()}:${canonicalSignedPath(subPath)}:${tsMs}:`;
+    const expected = createHmac("sha256", hmacSecret)
+      .update(
+        Buffer.concat([
+          Buffer.from(text, "utf8") as unknown as Uint8Array,
+          signedBody as unknown as Uint8Array,
+        ]) as unknown as Uint8Array,
+      )
+      .digest("hex");
+    return (
+      expected.length === headerSig.length &&
+      timingSafeEqual(
+        Buffer.from(expected, "utf8") as unknown as Uint8Array,
+        Buffer.from(headerSig, "utf8") as unknown as Uint8Array,
+      )
+    );
+  };
+  const claimsMark = Object.keys(headers).some(
+    (name) => name.toLowerCase() === APP_SERVER_HEADER && headers[name] !== undefined,
   );
-  const expected = createHmac("sha256", hmacSecret)
-    .update(
-      Buffer.concat([
-        prefix as unknown as Uint8Array,
-        signedBody as unknown as Uint8Array,
-      ]) as unknown as Uint8Array,
-    )
-    .digest("hex");
-  if (
-    expected.length !== headerSig.length ||
-    !timingSafeEqual(
-      Buffer.from(expected, "utf8") as unknown as Uint8Array,
-      Buffer.from(headerSig, "utf8") as unknown as Uint8Array,
-    )
-  ) {
-    return { ok: false, status: 401, message: "Invalid signature" };
-  }
-  return { ok: true };
+  if (claimsMark && signs(APP_SERVER_PREFIX)) return { ok: true, appServer: true };
+  if (signs("")) return { ok: true, appServer: false };
+  return { ok: false, status: 401, message: "Invalid signature" };
 }
 
 /**

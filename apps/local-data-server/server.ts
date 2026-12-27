@@ -360,6 +360,7 @@ function validateAppHmac(
   body: Buffer,
   sig: string | undefined,
   ts: string | undefined,
+  appServerMark: string | string[] | undefined,
 ): boolean {
   if (!sig || !ts) return false;
   // Reject stale or future-dated signatures (replay-window bound, with skew
@@ -374,19 +375,26 @@ function validateAppHmac(
   // bytes. Binding method/path/ts stops cross-endpoint and indefinite replay;
   // operating on bytes (not a fully-stringified message) keeps binary payloads
   // lossless. Mirrors `signRequest` in @starkeep/app-client/src/sign.ts.
-  const prefix = Buffer.from(
-    `${appId}:${method.toUpperCase()}:${canonicalSignedPath(path)}:${tsMs}:`,
-    "utf8",
-  );
-  const input = Buffer.concat([prefix as unknown as Uint8Array, body as unknown as Uint8Array]);
-  const expected = createHmac("sha256", secret)
-    .update(input as unknown as Uint8Array)
-    .digest("hex");
-  // timingSafeEqual requires equal-length buffers
-  const sigBuf = Buffer.from(sig, "hex");
-  const expBuf = Buffer.from(expected, "hex");
-  if (sigBuf.length !== expBuf.length) return false;
-  return timingSafeEqual(sigBuf as unknown as Uint8Array, expBuf as unknown as Uint8Array);
+  //
+  // A request with the mark of the app's own server code signs over
+  // `app-server:` in front. No route here depends on the mark, so a marked call
+  // counts as any other, and it learns what a computer cannot do.
+  const signs = (prefix: string): boolean => {
+    const text = `${prefix}${appId}:${method.toUpperCase()}:${canonicalSignedPath(path)}:${tsMs}:`;
+    const input = Buffer.concat([
+      Buffer.from(text, "utf8") as unknown as Uint8Array,
+      body as unknown as Uint8Array,
+    ]);
+    const expected = createHmac("sha256", secret)
+      .update(input as unknown as Uint8Array)
+      .digest("hex");
+    // timingSafeEqual requires equal-length buffers
+    const sigBuf = Buffer.from(sig, "hex");
+    const expBuf = Buffer.from(expected, "hex");
+    if (sigBuf.length !== expBuf.length) return false;
+    return timingSafeEqual(sigBuf as unknown as Uint8Array, expBuf as unknown as Uint8Array);
+  };
+  return (appServerMark !== undefined && signs("app-server:")) || signs("");
 }
 
 const STARKEEP_CONFIG_PATH = join(STARKEEP_DIR, "config.json");
@@ -1478,7 +1486,17 @@ async function main() {
       }
       const rawBody =
         req.method === "GET" || req.method === "HEAD" ? Buffer.alloc(0) : await readBodyBuffer(req);
-      if (!validateAppHmac(localDb, appId, req.method ?? "GET", path, rawBody, appSig, appTs)) {
+      const signed = validateAppHmac(
+        localDb,
+        appId,
+        req.method ?? "GET",
+        path,
+        rawBody,
+        appSig,
+        appTs,
+        req.headers["x-starkeep-app-server"],
+      );
+      if (!signed) {
         res.writeHead(401);
         json(res, {
           error: "Invalid X-Starkeep-App-Sig (app not installed or signature mismatch)",

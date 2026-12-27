@@ -13,6 +13,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   APP_ID_HEADER,
+  APP_SERVER_HEADER,
   APP_SIG_HEADER,
   APP_SIG_MAX_SKEW_MS,
   APP_TS_HEADER,
@@ -214,7 +215,8 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
     }
     const path = url.pathname.slice(mount.length);
     const body = await request.text();
-    if (!signedByApp(request, `${path}${url.search}`, body)) {
+    const signed = signedBy(request, `${path}${url.search}`, body);
+    if (!signed) {
       return refusal(401, "Invalid app signature");
     }
     const person = tokens.get(request.headers.get(USER_TOKEN_HEADER) ?? "");
@@ -237,15 +239,23 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
     }
   }
 
-  function signedByApp(request: Request, signedPath: string, body: string): boolean {
+  /** Whether the app signed the request, and whether its own server code marked it. */
+  function signedBy(
+    request: Request,
+    signedPath: string,
+    body: string,
+  ): "app-server" | "app" | null {
     const ts = Number(request.headers.get(APP_TS_HEADER));
-    if (request.headers.get(APP_ID_HEADER) !== appId) return false;
-    if (!(Math.abs(Date.now() - ts) <= APP_SIG_MAX_SKEW_MS)) return false;
-    const expected = createHmac("sha256", hmacSecret)
-      .update(`${appId}:${request.method}:${canonicalSignedPath(signedPath)}:${ts}:${body}`)
-      .digest();
+    if (request.headers.get(APP_ID_HEADER) !== appId) return null;
+    if (!(Math.abs(Date.now() - ts) <= APP_SIG_MAX_SKEW_MS)) return null;
     const sent = Buffer.from(request.headers.get(APP_SIG_HEADER) ?? "", "hex");
-    return sent.length === expected.length && timingSafeEqual(sent, expected);
+    const signs = (prefix: string): boolean => {
+      const text = `${prefix}${appId}:${request.method}:${canonicalSignedPath(signedPath)}:${ts}:`;
+      const expected = createHmac("sha256", hmacSecret).update(`${text}${body}`).digest();
+      return sent.length === expected.length && timingSafeEqual(sent, expected);
+    };
+    if (request.headers.has(APP_SERVER_HEADER) && signs("app-server:")) return "app-server";
+    return signs("") ? "app" : null;
   }
 
   let last: Promise<unknown> = Promise.resolve();
