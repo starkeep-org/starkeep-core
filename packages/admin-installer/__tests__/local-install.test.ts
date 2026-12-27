@@ -17,6 +17,7 @@ import {
   SqliteAppSyncableNamespaceStore,
   appSyncableTableName,
   getAppSyncableNamespace,
+  registerAppSyncableNamespace,
 } from "@starkeep/storage-sqlite";
 import { installLocal, uninstallLocal } from "../src/local/installer.js";
 import {
@@ -403,6 +404,49 @@ describe("reapplying an install upgrades it", () => {
       expect(db.prepare(`SELECT id, minutes FROM "${table}"`).all()).toEqual([
         { id: "1", minutes: 5 },
       ]);
+    });
+
+    it("stores a wrong value in a left-out field that comes back with another type, without the check", async () => {
+      const db = reapply(install(), withColumns(ID));
+      const { tables } = withColumns(ID, { name: "minutes", type: "text" }).infraRequirements
+        .appSpecificSyncable;
+      // The part of an install behind the check. It goes through.
+      registerAppSyncableNamespace(db as never, "notes", { tables, files: false } as never);
+      const namespace = new SqliteAppSyncableNamespaceStore(db as never);
+      const app = createAppSpecificFactory({
+        namespace,
+        applier: new SqliteAppSyncableApplier(db as never, namespace),
+        clock: createHLCClock({ nodeId: "node-1" }),
+        fileStorage: {} as never,
+        userId: () => "local",
+      })({ subjectType: "app", subjectId: "notes" } as never)!;
+      await app.insertRow("tasks", { id: "1", minutes: "007" });
+      const { rows } = (await app.query("tasks", {} as never)) as unknown as { rows: object[] };
+      expect(rows).toMatchObject([{ id: "1", minutes: 7 }]);
+    });
+
+    it("takes an unchanged manifest over a table whose stored types have other names", () => {
+      const db = install() as unknown as DatabaseSync;
+      const table = appSyncableTableName("notes", "tasks");
+      db.exec(`ALTER TABLE "${table}" RENAME COLUMN minutes TO old_minutes`);
+      db.exec(`ALTER TABLE "${table}" ADD COLUMN minutes NUMERIC(10)`);
+      reapply(db, MANIFEST);
+      // Also when a version in between left the field out.
+      reapply(db, withColumns(ID, TITLE));
+      reapply(db, withColumns(ID, TITLE, { name: "minutes", type: "integer" }));
+    });
+
+    it("takes a reinstall over a registry entry from before column types, which needs one", () => {
+      for (const kept of [false, true]) {
+        const db = install() as unknown as DatabaseSync;
+        if (kept) uninstallLocal(db as never, "notes");
+        const from = kept ? "platform_retained_app_data" : "platform_app_syncable_namespaces";
+        db.prepare(`UPDATE ${from} SET tables_json = ?`).run(
+          JSON.stringify([{ name: "tasks", pkColumns: ["id"] }]),
+        );
+        reapply(db, MANIFEST);
+        expect(getAppSyncableNamespace(db as never, "notes")!.tables[0]!.columns).not.toEqual([]);
+      }
     });
 
     it("holds a field that an earlier version left out to its stored type", () => {

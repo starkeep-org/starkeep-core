@@ -35,7 +35,11 @@ export interface StoredTable {
   /** Whether all users of the app keep its entries together. */
   readonly shared: boolean;
   readonly columns: readonly TableField[];
-  /** The fields that the app no longer declares, with each type that their columns can hold. */
+  /**
+   * The fields that the app no longer declares, with each type that their
+   * columns can hold. Empty for a column from an older platform, whose type has
+   * no name in a manifest, so nobody knows of a harm.
+   */
   readonly kept?: ReadonlyArray<{ readonly name: string; readonly types: readonly string[] }>;
 }
 
@@ -86,7 +90,7 @@ export function tableChangeProblems(
       const before = old.columns.find((f) => f.name === name);
       if (!before) {
         const kept = old.kept?.find((f) => f.name === name);
-        if (kept && !kept.types.includes(type)) retype(name, kept.types[0] ?? "another type", type);
+        if (kept?.types[0] && !kept.types.includes(type)) retype(name, kept.types[0], type);
         else if (isRequired(field)) {
           problems.push(
             `${app} cannot add the required field "${name}" to ${at}, because the entries that exist have no value. Make the field optional.`,

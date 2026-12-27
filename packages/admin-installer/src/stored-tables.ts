@@ -20,30 +20,38 @@ import {
 const ADDED_BY_INSTALL = [FIELD_HLCS_COLUMN, OWNER_COLUMN];
 
 /**
- * @param info the registry's description of the table.
- * @param stored the type of each column that the table has, by its name.
+ * @param registered the texts of the registry, or of the record of kept data,
+ *   that describe the app's tables. An entry from before column types says
+ *   nothing to compare with, and only the install that asks can repair it.
+ * @param typesOf the type of each column that a table has, by its name.
  * @param typeOf the database's type for a type of the manifest.
  */
-export function storedTable(
-  info: AppSyncableTableInfo,
-  stored: ReadonlyMap<string, string>,
+export function storedTables(
+  registered: readonly unknown[],
+  typesOf: (table: AppSyncableTableInfo) => ReadonlyMap<string, string>,
   typeOf: (type: AppSyncableColumnInfo["type"]) => string,
-): StoredTable {
-  const shared = info.changeBy !== undefined;
-  const isOwn = (name: string) =>
-    !SYSTEM_COLUMN_NAMES.has(name) &&
-    !ADDED_BY_INSTALL.includes(name) &&
-    !(shared && name === AUTHOR_COLUMN);
-  const declared = new Set(info.columns.map((c) => c.name));
-  return {
-    name: info.name,
-    shared,
-    columns: info.columns.filter((c) => isOwn(c.name)),
-    kept: [...stored]
-      .filter(([name]) => isOwn(name) && !declared.has(name))
-      .map(([name, type]) => ({
-        name,
-        types: LOGICAL_COLUMN_TYPES.filter((t) => typeOf(t) === type),
-      })),
-  };
+): StoredTable[] {
+  return registered
+    .filter((json) => typeof json === "string")
+    .flatMap((json) => JSON.parse(json) as AppSyncableTableInfo[])
+    .filter((info) => info.columns?.length > 0)
+    .map((info) => {
+      const shared = info.changeBy !== undefined;
+      const isOwn = (name: string) =>
+        !SYSTEM_COLUMN_NAMES.has(name) &&
+        !ADDED_BY_INSTALL.includes(name) &&
+        !(shared && name === AUTHOR_COLUMN);
+      const declared = new Set(info.columns.map((c) => c.name));
+      return {
+        name: info.name,
+        shared,
+        columns: info.columns.filter((c) => isOwn(c.name)),
+        kept: [...typesOf(info)]
+          .filter(([name]) => isOwn(name) && !declared.has(name))
+          .map(([name, type]) => ({
+            name,
+            types: LOGICAL_COLUMN_TYPES.filter((t) => typeOf(t) === type),
+          })),
+      };
+    });
 }

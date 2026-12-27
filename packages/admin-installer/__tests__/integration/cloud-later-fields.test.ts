@@ -59,6 +59,10 @@ vi.mock("pg", () => {
 import { tableChangeProblems } from "@starkeep/admin-manifest/table-changes";
 import { runAppInstallDdl, runAppUninstallDdl } from "../../src/dsql-ddl";
 import { createDsqlRegistry } from "../../src/registry";
+import {
+  DsqlAppSyncableApplier,
+  DsqlAppSyncableNamespaceStore,
+} from "../../../storage-aurora-dsql/src/index";
 import { initializeCloudSchema } from "../../src/dsql-schema-init";
 
 const opts = {
@@ -250,6 +254,56 @@ describe("the tables that an install compares with the new version", () => {
     expect(await problems(retyped("due", "text"))).toEqual([
       'Todo cannot change the type of "due" in "chores" from timestamp to text. Add a new field instead.',
     ]);
+  });
+
+  it("keep a left-out field from a return with another type, whose saves the database refuses", async () => {
+    await install(V2);
+    await install(V1);
+    // `runAppInstallDdl` is the part of an install behind the check. It goes through.
+    await install(retyped("due", "text"));
+    const client = {
+      query: async (text: string, values?: unknown[]) =>
+        (await state.pg.query(text, values)) as { rows: Record<string, unknown>[] },
+      async end() {},
+    };
+    const namespaces = new DsqlAppSyncableNamespaceStore(client);
+    await namespaces.load();
+    const save = (due: string) =>
+      new DsqlAppSyncableApplier(client, namespaces, "u").apply(
+        {
+          timestamp: { wallTime: 5, counter: 0, nodeId: "n" },
+          appId: "todo",
+          table: "tasks",
+          op: "insert",
+          row: { id: "2", due, updated_at: "u", node_id: "n", deleted_at: null },
+        },
+        {},
+      );
+    await expect(save("after lunch")).rejects.toThrow(/invalid input syntax for type timestamp/);
+  });
+
+  it("let an unchanged manifest pass over a table whose stored types have other names", async () => {
+    await state.pg.exec(`
+      ALTER TABLE app_data.${TABLES[1]} DROP COLUMN done;
+      ALTER TABLE app_data.${TABLES[1]} ADD COLUMN done CHAR(1);
+    `);
+    expect(await problems(V1)).toEqual([]);
+    // Also when a version in between left the field out.
+    await install({ ...V1, columns: [ID] });
+    expect(await problems(V1)).toEqual([]);
+  });
+
+  it("are none for an entry from before column types, which a reinstall repairs", async () => {
+    const old = JSON.stringify([{ name: "tasks", pkColumns: ["id"] }]);
+    await state.pg.query(
+      `UPDATE platform.app_syncable_namespaces SET tables_json = $1, shared_tables_json = NULL`,
+      [old],
+    );
+    const registry = createDsqlRegistry(opts);
+    expect(await registry.storedTables("todo")).toEqual([]);
+    await registry.close();
+    await install(V1);
+    expect((await entries())[0]!.columns).not.toEqual([]);
   });
 
   it("are none for an app that the cloud never had", async () => {

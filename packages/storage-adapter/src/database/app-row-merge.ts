@@ -138,8 +138,9 @@ function neverSet(
 
 /**
  * The value to store. The HLC that most fields share becomes `rest`, the higher
- * one of a tie, and a field of `added` stands by name in every case. `before` holds the values that this one replaces: their entries
- * for names that are not among the fields stay, the higher one of two.
+ * one of a tie, and a field of `added` stands by name in every case. `before`
+ * holds the values that this one replaces: their entries for names that are not
+ * among the fields stay, the higher one of two.
  */
 function write(
   byField: ReadonlyMap<string, string>,
