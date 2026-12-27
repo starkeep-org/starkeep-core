@@ -465,6 +465,7 @@ Scenario: [APP-LIFE-638] A cloud operator reads before a cloud install which dat
 @cloud
 Scenario: [APP-LIFE-780] A cloud operator reads before a cloud install that all users of an app keep files together
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > names the files that all users keep together, and who decides about them (APP-LIFE-780)"
   # Note: The terminal install prints the same line. An app without shared files shows no such line.
   Given an app's manifest declares shared files
   When the cloud operator starts the app's cloud install
@@ -1876,6 +1877,7 @@ Scenario: [APP-LIFE-641] A cloud operator approves an update that changes a shar
 @cloud
 Scenario: [APP-LIFE-781] A cloud operator approves an update that adds shared files to an app
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > asks again for an update that adds or drops shared files (APP-LIFE-781)"
   Given a cloud operator installed an app that keeps shared entries and no shared files
   When the cloud operator installs an update whose manifest declares shared files
   Then the cloud operator sees the consent with the line of APP-LIFE-780 before anything changes
@@ -1886,6 +1888,7 @@ Scenario: [APP-LIFE-781] A cloud operator approves an update that adds shared fi
 @cloud
 Scenario: [APP-LIFE-784] A cloud operator who goes back to a version without shared files gets the files back with the next version that has them
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > with files > stay out of reach without the entry, and come back with it (APP-LIFE-784)"
   Given the users of an app added shared files
   When the cloud operator installs a version whose manifest declares no shared files
   Then no user of the app opens a shared file
@@ -4239,6 +4242,8 @@ Scenario: [APP-LIFE-642] A cloud operator uninstalls an app and gets its shared 
 @cloud
 Scenario: [APP-LIFE-783] A cloud operator uninstalls an app and gets its shared files back, or deletes them after seeing their number and size
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > with files > come back after an uninstall, and go with the app's data (APP-LIFE-783)"
+  # Test: packages/admin-installer/__tests__/operations/delete-app-data.test.ts › "deletionSummary > counts the files that all users keep together apart from the members' own ones (APP-LIFE-783)"
   # Note: The number counts the files that the app confirmed. The deletion also takes uploads that nobody confirmed. A real deployment's storage keeps earlier versions (APP-DATA-775).
   Given the users of an app added shared files, and the cloud operator uninstalled the app and kept its data
   When the cloud operator installs the app again
@@ -4671,7 +4676,7 @@ Scenario Outline: [APP-LIFE-207] A cloud operator cannot install in the cloud an
 Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose shared tables break a rule
   # Intent: confirmed
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses shared tables that break a rule, naming the field or the table (APP-LIFE-639)"
-  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > says in plain words that the rule "app" and shared files do not exist yet (APP-LIFE-639)"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > says in plain words that the rule "app" does not exist yet (APP-LIFE-639)"
   # Note: APP-LIFE-176 states the rules that hold for every table. The error says when a rule or an entry is planned and not available yet, as for the rule "app". APP-LIFE-782 states the rules for shared files.
   Given an app developer's manifest declares a shared table where <problem>
   When the app developer installs the app
@@ -4693,6 +4698,7 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
 @local @cloud
 Scenario Outline: [APP-LIFE-782] An app developer cannot install an app whose shared files break a rule
   # Intent: confirmed
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses shared files that break a rule, naming the field (APP-LIFE-782)"
   Given an app developer's manifest declares shared files where <problem>
   When the app developer installs the app
   Then the install is refused with an error that names the field

@@ -1128,6 +1128,9 @@ An app that sets `files: "everyone"` under `infraRequirements.appSharedData` kee
 @cloud
 Scenario: [APP-DATA-760] A member opens a picture and a Markdown file that another member attached to a todo
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > opens for another member with the bytes that the first one chose (APP-DATA-760)"
+  # Test: packages/app-client/__tests__/shell/shared-file.spec.ts › "a page shows a picture and reads a text (APP-DATA-760)"
+  # Test: test-apps/league/__tests__/app.test.ts › "League > lets every member attach, open and remove the file of a todo (APP-DATA-760, APP-DATA-768)"
   # Note: Which members may open a file is the app's own decision. This todo app shows each todo to all its users.
   Given another member attached "plan.md" and "sketch.png" to a todo
   When the member opens the todo and then "plan.md"
@@ -1139,6 +1142,7 @@ Scenario: [APP-DATA-760] A member opens a picture and a Markdown file that anoth
 @cloud
 Scenario: [APP-DATA-761] A member whose upload stops halfway sees no broken file, and attaches the file with a second try
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > shows nothing of an upload that stops halfway, and a second try works (APP-DATA-761)"
   Given a member attaches a picture of 20 MB to a todo
   And the member's connection breaks halfway through the upload
   When the member and another member load the todo again
@@ -1151,6 +1155,8 @@ Scenario: [APP-DATA-761] A member whose upload stops halfway sees no broken file
 @cloud
 Scenario: [APP-DATA-762] An app developer's app gets back the room of an upload that it never confirmed
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > gives back the room of an upload that nobody confirmed, and keeps every confirmed file (APP-DATA-762)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "the cleanup of leftovers > never takes a confirmed file, and leaves no bytes without a row, in 2,000 random orders"
   # Note: Starkeep removes such an upload two hours after its start, when a user of the app next starts an upload or removes a file. A confirmed file never goes this way, whatever its age.
   Given the shared files of an app have room for one more file of 20 MB
   And a member closed the page after the bytes of such a file had arrived and before the app confirmed the file
@@ -1163,6 +1169,7 @@ Scenario: [APP-DATA-762] An app developer's app gets back the room of an upload 
 @cloud
 Scenario Outline: [APP-DATA-763] An app developer's app cannot confirm a file whose bytes are not there
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > cannot be confirmed without its bytes (APP-DATA-763)"
   # Note: The app stores its entry only after the confirmation, so no entry names a file that nobody can open.
   Given an app received a link for a file and told the member's page to upload
   And <what happened>
@@ -1181,7 +1188,8 @@ Scenario Outline: [APP-DATA-763] An app developer's app cannot confirm a file wh
 ```gherkin
 @cloud
 Scenario: [APP-DATA-764] An app developer's app cannot confirm a file for a member who did not upload it
-  # Intent: unclear
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > is confirmed for its uploader alone, before and after the first time (APP-DATA-764)"
   # Note: Without this rule, a member who once saw the id of a file could attach the file to an entry of the member's own and open it again after losing the access.
   Given another member uploaded a file, and the app attached the file to a todo that the member may not see
   And the member knows the id of the file
@@ -1195,6 +1203,9 @@ Scenario: [APP-DATA-764] An app developer's app cannot confirm a file for a memb
 @cloud
 Scenario Outline: [APP-DATA-765] An app developer's page cannot reach shared files past the app's own server
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "the way to an app's shared files > needs the mark of the app's server (APP-DATA-765)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > opens no shared file without the mark of the app's server (APP-DATA-765)"
+  # Test: packages/app-client/__tests__/shared-files.test.ts › "a shared file > stays closed to a page that asks through the data proxy (APP-DATA-765)"
   # Note: The app's server decides who may open a file. The data proxy of the app client forwards what a page asks for, so it must not reach shared files, also when the app was built with an older app client.
   Given an app developer's app keeps shared files and offers its page the data proxy
   And a member who is signed in to the app changes the page's program
@@ -1214,6 +1225,7 @@ Scenario Outline: [APP-DATA-765] An app developer's page cannot reach shared fil
 @cloud
 Scenario: [APP-DATA-766] A member who keeps the link of a shared file cannot open the file with it after five minutes
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > closes its link after five minutes, and a new one opens (APP-DATA-766)"
   # Note: The link opens the file for whoever holds it. The app gives a new link to each member who may open the file, so a page that stays open asks again.
   Given a member opened a file of a todo and copied the file's link
   And the member lost the access to the todo
@@ -1226,6 +1238,8 @@ Scenario: [APP-DATA-766] A member who keeps the link of a shared file cannot ope
 @cloud
 Scenario Outline: [APP-DATA-767] A member who opens the link of a shared file in a tab saves the file, and no script in it runs
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > comes with headers that neither the uploader nor the holder of the link picks (APP-DATA-767)"
+  # Test: packages/app-client/__tests__/shell/shared-file.spec.ts › "saves ${name} from a tab, and runs nothing (APP-DATA-767)"
   # Note: The type of the answer comes from Starkeep and never from the person who uploaded the file. A page still shows a picture and reads the text of a Markdown file, because the browser saves a file only when a person opens its link.
   Given another member uploaded <file> to a shared entry
   When the member opens the file's link in a browser tab
@@ -1246,6 +1260,7 @@ Scenario Outline: [APP-DATA-767] A member who opens the link of a shared file in
 @cloud
 Scenario: [APP-DATA-768] A member removes a file that another member attached, and the file is gone for everybody
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > goes for everybody when a member removes it, also for a link in use (APP-DATA-768)"
   # Note: Which member may remove a file is the app's own decision. This todo app allows everybody.
   Given another member attached a picture to a todo, and a third member has just received a link to the picture
   When the member removes the picture
@@ -1257,6 +1272,7 @@ Scenario: [APP-DATA-768] A member removes a file that another member attached, a
 @cloud
 Scenario: [APP-DATA-769] An app developer's app cannot start an upload of more than 25 MB
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > holds 25 MB at most (APP-DATA-769)"
   Given an app developer's app keeps shared files
   When the app asks for a link for a file of more than 25 MB
   Then the app receives a bad-request answer with the code "file-too-large" and a sentence that names 25 MB
@@ -1267,6 +1283,7 @@ Scenario: [APP-DATA-769] An app developer's app cannot start an upload of more t
 @cloud
 Scenario: [APP-DATA-770] An app developer's app cannot start an upload when its shared files would hold more than 1 GB
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > starts only while the files of the app stay within 1 GB (APP-DATA-770)"
   # Note: Uploads that start at the same moment can pass the limit by their own size. Each app has a limit of its own.
   Given the shared files of an app hold almost 1 GB
   When the app asks for a link for a file that would exceed 1 GB
@@ -1279,6 +1296,7 @@ Scenario: [APP-DATA-770] An app developer's app cannot start an upload when its 
 @cloud
 Scenario Outline: [APP-DATA-771] An app developer's app repeats a request about a shared file after a lost answer and gets the same result
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > answers a repeated request as the first one (APP-DATA-771)"
   Given an app <request>, and the answer got lost
   When the app sends the same request for the same member again
   Then the app receives a success
@@ -1294,6 +1312,7 @@ Scenario Outline: [APP-DATA-771] An app developer's app repeats a request about 
 @cloud
 Scenario: [APP-DATA-772] An app developer's app gets the links of all files of a page with one request
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "a file that all users of an app keep together > comes with the links of a whole page, without the removed ones (APP-DATA-772)"
   # Note: One request for each picture would take two of the cloud's ten functions for each of them.
   Given a page shows entries that name 30 shared files, and another member has just removed one of them
   When the app asks for the links of the 30 files at once
@@ -1305,6 +1324,7 @@ Scenario: [APP-DATA-772] An app developer's app gets the links of all files of a
 @cloud
 Scenario Outline: [APP-DATA-773] An app developer's app never finds personal files among shared files, or shared files among personal files
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-files-routes.test.ts › "personal and shared files of one app > never mix, also under one name (APP-DATA-773)"
   Given an app developer's app keeps personal files and shared files
   And two members each hold personal files and uploaded shared files
   When the app, acting for the first member, <request>
@@ -1327,6 +1347,8 @@ Scenario Outline: [APP-DATA-773] An app developer's app never finds personal fil
 @local
 Scenario: [APP-DATA-774] An app developer's app on a computer learns that shared files need the cloud
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-data-cloud-required.test.ts › "shared files on a computer > need the cloud (APP-DATA-774)"
+  # Test: packages/app-client/__tests__/shared-files.test.ts › "shared files on a computer (APP-DATA-774) > need the cloud, for a data server that answers %i"
   Given an app developer's app keeps shared files and runs on a member's computer
   When the app starts an upload, or confirms, opens or removes a shared file through the app client
   Then the app receives an error that says shared files need the app in the cloud
@@ -1336,6 +1358,8 @@ Scenario: [APP-DATA-774] An app developer's app on a computer learns that shared
 @cloud
 Scenario: [APP-DATA-775] A cloud operator can bring back a shared file that a member removed
   # Intent: unclear
+  # Test: packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts › "real installs (ephemeral=false) are hardened > keeps every earlier version of a file that all users of an app keep together (APP-DATA-775)"
+  # Coverage: partial. The test reads the definition of the bucket. Test clouds keep no versions.
   # Note: The storage of a real deployment keeps each removed file as an earlier version, for personal files too. The operator pays for the kept bytes.
   Given a member removed a shared file of 20 MB more than 30 days ago
   When the cloud operator looks at the earlier versions of the file in the AWS console

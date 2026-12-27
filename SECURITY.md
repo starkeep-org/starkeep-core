@@ -218,7 +218,16 @@ The current model assumes one operator who installs apps from trusted sources. T
 - **The sign-in names the author.** The broker takes the author from the token and the rule from the registry, so a changed page cannot write in another name or around the rule.
 - **One transaction decides and writes.** The statement repeats the condition of the decision, and the database refuses the later of two changes that meet.
 - **Two names keep the data apart.** A shared table and a personal table have different stored names, owners and registry entries, so no address of one reaches the other.
-- **A closed list names the requests.** The broker answers the entries and the names of people, and the AWS session opens the database alone.
+- **A closed list names the requests.** The broker answers the entries, the names of people and four requests about files. The AWS session of the entries opens the database alone.
+
+**Stance: files that all users of an app keep together.** An app with shared tables can also keep shared files (STA-463). `docs/data-roles-and-permissions.md`, section "Files that all users of an app keep together", names each rule. These layers keep a personal file and a file of another app out of every such request:
+
+- **One function makes each key**, from the app, the set and a UUID that Starkeep picked.
+- **The AWS session reaches the shared files of one app alone**, and opens no database.
+- **The app's server signs with a mark.** The data proxy never does, so a page cannot open a file past its own app.
+- **The link fixes what a browser does.** The signature covers the type and the file name, so an HTML or SVG file never opens as a page.
+
+The app decides which of its users opens a file, and Starkeep cannot check that decision.
 
 One risk remains on the shared address: another app's script can act as the person who is signed in there (T13). An app with shared tables should have an address of its own.
 
@@ -243,7 +252,7 @@ The cloud end-to-end suite provisions disposable infrastructure that skips this 
 
 Reserved Lambda concurrency on the broker is **disabled**. A new AWS account allows ten concurrent Lambda executions in total, and AWS refuses any reservation that leaves fewer than ten unreserved, so a reservation breaks the install on a default account. The account-wide limit of ten caps parallel spend for now, and also throttles legitimate use: one cloud app page load can exceed it.
 
-Storage grows without bound. Tombstoned common records keep their S3 files, and no job collects them or repairs `parent_id` links (todo 6).
+Storage grows without bound. Tombstoned common records keep their S3 files, and no job collects them or repairs `parent_id` links (todo 6). The files that all users of an app keep together have a limit of 1 GB for each app, and the bucket keeps each removed one as an earlier version beyond that limit.
 
 **Assessment: Partial.** The throttle caps the request rate, which keeps an unbounded bill from internet traffic unlikely. Four gaps remain:
 
@@ -331,7 +340,7 @@ None of these contradict the project's stated stance, and several are explicit d
 
 - `docs/data-roles-and-permissions.md` and `docs/system-design.md`, for the design and the trust stance.
 - Live code:
-  - the broker: `packages/admin-installer/builtin-apps/cloud-data-server/src/api-handler.ts`, `access-enforcer.ts`, `session-authorizer.ts`, `sign-in-routes.ts`, `verify-user-token.ts`, `request-scope.ts`, `library-views.ts`, `library-view-routes.ts`, `view-session.ts`, `app-shared-data.ts`, `mobile-keys.ts`, `mobile-attestation.ts` and `byte-presence.ts`;
+  - the broker: `packages/admin-installer/builtin-apps/cloud-data-server/src/api-handler.ts`, `access-enforcer.ts`, `session-authorizer.ts`, `sign-in-routes.ts`, `verify-user-token.ts`, `request-scope.ts`, `library-views.ts`, `library-view-routes.ts`, `view-session.ts`, `app-shared-data.ts`, `app-shared-files.ts`, `mobile-keys.ts`, `mobile-attestation.ts` and `byte-presence.ts`;
   - the install: `packages/admin-installer/src/orchestrator.ts`, `iam.ts`, `temp-policies.ts` and `builtin-programs/cloud-data-server-program.ts`;
   - the bootstrap: `packages/aws-bootstrap/src/bootstrap/bootstrap-template.ts`;
   - the cut between people: `packages/storage-aurora-dsql/src/owner-scope.ts`, and `app-syncable/apply-shared.ts` for shared entries;
