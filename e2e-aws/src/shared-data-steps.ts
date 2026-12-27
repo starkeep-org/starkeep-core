@@ -600,7 +600,10 @@ async function fileSteps(
       });
       assert.equal(res.status, 403);
       assert.equal(((await res.json()) as { code?: string }).code, "app-server-only");
-      assert.equal((await fetch((await linkOf(id, "x"))!)).status, 200);
+      // The second name is as long as a link carries one.
+      for (const name of ["x", "図".repeat(255)]) {
+        assert.equal((await fetch((await linkOf(id, name))!)).status, 200, name);
+      }
     });
 
     await step("the session for shared files reaches these files alone", async () => {
