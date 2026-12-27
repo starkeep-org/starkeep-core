@@ -141,7 +141,10 @@ describe("the merge of a later field", () => {
   });
 });
 
-describe("places that exchange a row until nothing changes", () => {
+describe.each([
+  ["with a cloud that reads whole rows", false],
+  ["with a cloud that reads what decides a merge", true],
+])("places that exchange a row until nothing changes, %s", (_reads, cloudReadsTimes) => {
   const FIELDS = ["title", "done", "due", "deleted_at"];
   /** The row after an app's own write that names `fields`. */
   const write = (held: AppRowVersion, s: number, fields: Row, table: AppRowTable) => ({
@@ -156,9 +159,20 @@ describe("places that exchange a row until nothing changes", () => {
       table: NAME,
     }),
   });
+  /** The stored row as the cloud reads it before an exchange: no value, and of a later field whether it has one. */
+  const asTheCloudReads = (held: AppRowVersion, table: AppRowTable): AppRowVersion => ({
+    ...held,
+    row: Object.fromEntries(
+      Object.entries(held.row).map(([name, stored]) => {
+        if (name === "id" || name === "updated_at") return [name, stored];
+        return [name, table.added?.includes(name) ? (stored === null ? null : true) : undefined];
+      }),
+    ),
+  });
   const receive = (held: AppRowVersion, incoming: AppRowVersion, table: AppRowTable, i: number) => {
     const clock = createHLCClock({ nodeId: `place${i}`, wallClockFunction: () => 100_000 });
-    const result = mergeAppRows(held, incoming, { info: table, table: NAME, clock });
+    const read = i === 0 && cloudReadsTimes ? asTheCloudReads(held, table) : held;
+    const result = mergeAppRows(read, incoming, { info: table, table: NAME, clock });
     if (result.outcome === "keep") return held;
     if (result.outcome === "take") return incoming;
     return {
@@ -215,6 +229,8 @@ describe("places that exchange a row until nothing changes", () => {
       const content = { title: "Buy oat milk", due: "Friday" };
       expectAll([keepsTime, friday, friday], table, content);
       expectAll([keepsTime, friday, keepsTime], table, content);
+      // A cloud that always had the field never drops a value, and does not see an empty one.
+      if (cloudReadsTimes && table === NEW) return;
       expectAll([dropped, friday, dropped], table, { due: "Friday" });
     });
 
