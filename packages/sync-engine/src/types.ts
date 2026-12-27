@@ -78,6 +78,12 @@ export interface AppSyncableTableInfo {
    * the mark, the store records no HLC per field for the table.
    */
   readonly fieldHlcs?: true;
+  /**
+   * Who may change an entry of a table that all users of the app keep together,
+   * as the manifest's `changeBy` says. A person's own table has none. A string,
+   * because a later installer may have stored a rule that this code does not know.
+   */
+  readonly changeBy?: string;
 }
 
 /**

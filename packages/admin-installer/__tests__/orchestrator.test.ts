@@ -59,6 +59,7 @@ const fakeRegistry = {
     tableCount: 40,
     appTables: [] as Array<{ name: string; writers: string[] }>,
     appIds: [] as string[],
+    upgrades: [] as string[],
   })),
   recordAddressChoice: vi.fn(async () => {}),
   recordOwnAddress: vi.fn(async () => {}),
@@ -349,6 +350,7 @@ describe("install", () => {
       tableCount: 999,
       appTables: [],
       appIds: ["photos"],
+      upgrades: [],
     });
     await expect(
       installApp({
@@ -363,6 +365,42 @@ describe("install", () => {
     expect(history).toEqual([]);
     expect(fakeRegistry.clearSteps).not.toHaveBeenCalled();
     expect(runAppInstallDdl).not.toHaveBeenCalled();
+  });
+
+  it("hands an app's shared tables to the database step, and changes nothing before the upgrades that they need (STA-463)", async () => {
+    const results = {
+      name: "results",
+      columns: [{ name: "id", type: "text" as const, notNull: true, primaryKey: true }],
+      indexes: [],
+      changeBy: "author" as const,
+    };
+    const manifest: AppManifest = {
+      ...photosManifest,
+      infraRequirements: {
+        ...photosManifest.infraRequirements,
+        appSharedData: { tables: [results], files: false },
+      },
+    };
+    const install = () =>
+      installApp({
+        appId: "photos",
+        manifest,
+        zipBuffer: Buffer.from("zip"),
+        version: "0.1.0",
+        config,
+        registryCredentials,
+      });
+    await expect(install()).rejects.toThrow("Run `starkeep update --platform`");
+    expect(history).toEqual([]);
+    expect(fakeRegistry.clearSteps).not.toHaveBeenCalled();
+
+    const ready = await fakeRegistry.cloudTables();
+    fakeRegistry.cloudTables.mockResolvedValueOnce({
+      ...ready,
+      upgrades: ["0006_field_hlcs", "0009_account_names", "0010_app_shared_data"],
+    });
+    await install();
+    expect(vi.mocked(runAppInstallDdl).mock.calls.at(-1)?.at(-1)).toEqual([results]);
   });
 
   it("drives every step pending→done in order and returns the role + receipt", async () => {
@@ -1756,6 +1794,7 @@ describe("an app that ships a mobile build", () => {
       mobileManifest.infraRequirements.appSpecificSyncable.files,
       mobileManifest.infraRequirements.labelKeys,
       mobileManifest.infraRequirements.publicSharing,
+      undefined,
     );
     expect(createAppExecRole).not.toHaveBeenCalled();
     expect(installComputeStack).not.toHaveBeenCalled();

@@ -13,6 +13,7 @@
  * `updated_at` counts as empty.
  */
 import {
+  AUTHOR_COLUMN,
   FIELD_HLCS_COLUMN,
   OWNER_COLUMN,
   deserializeHLC,
@@ -41,6 +42,8 @@ interface FieldHlcs {
 export interface AppRowTable {
   readonly pkColumns: readonly string[];
   readonly columns: readonly AppColumnInfo[];
+  /** Set for a table that all users of the app keep together. */
+  readonly changeBy?: string;
 }
 
 /**
@@ -48,12 +51,18 @@ export interface AppRowTable {
  * ones, `deleted_at`, and every other field among `stored`, the columns that
  * the table has. A table keeps the column of a field that its app declares no
  * longer, and another device's app can still edit that field.
+ *
+ * The author of a shared entry is none of them, because no change alters it. A
+ * person's own table may have a field of that name.
  */
 export function appRowFields(table: AppRowTable, stored: readonly string[] = []): string[] {
   const declared = table.columns.map((c) => c.name);
   const others = stored.filter((name) => name !== FIELD_HLCS_COLUMN && name !== OWNER_COLUMN);
   return [...new Set([...declared, "deleted_at", ...others])].filter(
-    (name) => !NO_FIELDS.has(name) && !table.pkColumns.includes(name),
+    (name) =>
+      !NO_FIELDS.has(name) &&
+      !table.pkColumns.includes(name) &&
+      !(table.changeBy !== undefined && name === AUTHOR_COLUMN),
   );
 }
 

@@ -39,7 +39,7 @@ export interface DeleteAppDataResult {
   appId: string;
   outcome: "deleted" | "previewed" | "cancelled";
   counts?: {
-    tables: Array<{ name: string; rowCount: number }>;
+    tables: Array<{ name: string; rowCount: number; shared?: true }>;
     totalRows: number;
     files?: { count: number; totalBytes: number };
   };
@@ -49,7 +49,10 @@ export interface DeleteAppDataResult {
 export function deletionSummary(counts: AppDataCountsDsql): string {
   const rows = `${counts.totalRows.toLocaleString()} row${counts.totalRows === 1 ? "" : "s"}`;
   const lines = [`The cloud keeps ${counts.retained.name}'s data from an uninstall:`];
-  for (const t of counts.tables) lines.push(`  ${t.name}: ${t.rowCount.toLocaleString()} rows`);
+  for (const t of counts.tables) {
+    const whose = t.shared ? " (shared by all users of the app)" : "";
+    lines.push(`  ${t.name}${whose}: ${t.rowCount.toLocaleString()} rows`);
+  }
   if (counts.files) {
     lines.push(
       `  files: ${counts.files.count.toLocaleString()} (${counts.files.totalBytes.toLocaleString()} bytes)`,
@@ -135,7 +138,7 @@ export const deleteAppDataOp: Operation<DeleteAppDataInput, DeleteAppDataResult>
 
   const counts = seen
     ? {
-        tables: seen.tables.map((t) => ({ name: t.name, rowCount: t.rowCount })),
+        tables: seen.tables,
         totalRows: seen.totalRows,
         ...(seen.files
           ? { files: { count: seen.files.count, totalBytes: seen.files.totalBytes } }

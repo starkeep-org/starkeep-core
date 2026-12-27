@@ -72,6 +72,11 @@ export {
   syncableIndexName,
   type DeclaredColumn,
 } from "./app-syncable/columns.js";
+export {
+  sharedTableInfo,
+  sharedTableToCreate,
+  type DeclaredSharedTable,
+} from "./app-syncable/shared-tables.js";
 export * from "./query/index.js";
 export {
   planStandInWrite,

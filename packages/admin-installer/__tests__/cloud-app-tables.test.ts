@@ -11,10 +11,11 @@ const state = (over: Partial<CloudTableState> = {}): CloudTableState => ({
   tableCount: 40,
   appTables: [],
   appIds: [],
+  upgrades: ["0006_field_hlcs", "0009_account_names", "0010_app_shared_data"],
   ...over,
 });
-const refusal = (tables: string[], over?: Partial<CloudTableState>, appId = "planner") =>
-  appTablesRefusal({ appId, stackPrefix: "sktest", tables }, state(over));
+const refusal = (personal: string[], over?: Partial<CloudTableState>, appId = "planner") =>
+  appTablesRefusal({ appId, stackPrefix: "sktest", personal, shared: [] }, state(over));
 const many = (n: number) => Array.from({ length: n }, (_, i) => `t${i}`);
 
 describe("an install that the cloud database cannot hold (R54)", () => {
@@ -68,6 +69,56 @@ describe("an install that the cloud database cannot hold (R54)", () => {
 
   it("goes on with a table that an install left without its rights", () => {
     expect(refusal(["notes"], { appTables: [{ name: "planner__notes", writers: [] }] })).toBeNull();
+  });
+});
+
+describe("an install with tables that all users of the app keep together (STA-463)", () => {
+  const app = (personal: string[], shared: string[]) => ({
+    appId: "planner",
+    stackPrefix: "sktest",
+    personal,
+    shared,
+  });
+  const own = (name: string, writers = ["sktest_app_planner"]) => ({ name, writers });
+
+  it("refuses to turn a stored table from personal to shared, or back (APP-LIFE-640)", () => {
+    const personal = state({ appTables: [own("planner__notes")] });
+    expect(appTablesRefusal(app(["notes"], []), personal)).toBeNull();
+    expect(appTablesRefusal(app([], ["notes"]), personal)).toBe(
+      "The cloud already holds planner's table notes, where each row belongs to one person, " +
+        "so it cannot become a shared table. Give the new table another name.",
+    );
+    const shared = state({ appTables: [own("planner___starkeep_set_notes")] });
+    expect(appTablesRefusal(app([], ["notes"]), shared)).toBeNull();
+    expect(appTablesRefusal(app(["notes"], []), shared)).toBe(
+      "The cloud already holds planner's table notes, where all users of the app keep its rows " +
+        "together, so it cannot become a personal table. Give the new table another name.",
+    );
+  });
+
+  it("counts a table that an install left without its rights, and no table of another app", () => {
+    const refusal = (writers: string[]) =>
+      appTablesRefusal(app([], ["notes"]), state({ appTables: [own("planner__notes", writers)] }));
+    expect(refusal([])).toContain("table notes");
+    expect(refusal(["sktest_app_other"])).toBeNull();
+  });
+
+  it("names the upgrades that the cloud waits for, and lets every other app in", () => {
+    const behind = state({ upgrades: ["0009_account_names"] });
+    expect(appTablesRefusal(app(["drafts"], ["todos"]), behind)).toBe(
+      "planner has data that all its users keep together, and the cloud database needs an upgrade " +
+        "for it (0006_field_hlcs, 0010_app_shared_data). Run `starkeep update --platform`, then " +
+        "install planner again.",
+    );
+    expect(appTablesRefusal(app(["drafts"], []), behind)).toBeNull();
+  });
+
+  it("counts the shared tables in the room and in the length of a name", () => {
+    expect(appTablesRefusal(app(["a"], ["b", "c"]), state({ tableCount: 998 }))).toContain(
+      "planner needs 3.",
+    );
+    expect(appTablesRefusal(app([], ["n".repeat(40)]), state())).toBeNull();
+    expect(appTablesRefusal(app([], ["n".repeat(41)]), state())).toContain("a name too long");
   });
 });
 
