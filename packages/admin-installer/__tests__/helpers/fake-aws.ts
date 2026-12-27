@@ -10,7 +10,7 @@
  * fails with `FakeUnmodeled`, so a script that starts calling something new
  * fails its tests until the fake learns the call.
  *
- * One teardown makes about 190 calls, so a call must not start a Node process.
+ * One teardown makes a large number of calls, so a call must not start a Node process.
  * The fake runs in a worker thread for the length of one `run()`, and the
  * sandbox's `aws` is a bash script that passes its arguments to the thread
  * over loopback and prints the answer. A call without an answer fails, and so
