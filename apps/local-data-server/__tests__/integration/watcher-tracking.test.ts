@@ -1740,6 +1740,47 @@ describe("files that the computer did not report", () => {
     }
   });
 
+  it("reports an unreadable file once, and brings it in once it is readable", async () => {
+    const n = await node();
+    try {
+      const path = (name: string) => join(n.dir, name);
+      const names = ["known.txt", "left-out.txt", "new.txt"];
+      for (const name of ["known.txt", "left-out.txt"]) await writeFile(path(name), name);
+      const mgr = await n.restart();
+      const leftOut = recordIdFor(mgr, path("left-out.txt"));
+      await deleteRecord(n, leftOut);
+      await mgr.recheckRecords([leftOut]);
+      const known = recordIdFor(mgr, path("known.txt"));
+
+      const later = new Date(Date.now() + MINUTE);
+      for (const name of names) {
+        await writeFile(path(name), `an edit of ${name}`);
+        await utimes(path(name), later, later);
+        await chmod(path(name), 0o000);
+      }
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      await awake(60 * MINUTE);
+
+      const lines = logged.mock.calls.map((call) => String(call[0])).sort();
+      logged.mockRestore();
+      expect(lines).toEqual(names.map((name) => `Failed to ingest ${path(name)}:`));
+      expect(recordIdFor(mgr, path("known.txt"))).toBe(known);
+      expect(mgr.getStatus(WATCH_ID)).toMatchObject({
+        syncedFiles: 0,
+        totalFiles: 3,
+        possiblyLost: [],
+        evicted: [],
+        excluded: [path("left-out.txt")],
+      });
+
+      for (const name of names) await chmod(path(name), 0o644);
+      await awake(11 * MINUTE);
+      expect(counts(mgr)).toEqual({ synced: 3, total: 3 });
+    } finally {
+      await n.cleanup();
+    }
+  });
+
   it("compares three folders one after another after a wake", async () => {
     const n = await node();
     const others = [

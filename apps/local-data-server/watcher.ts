@@ -695,7 +695,11 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
             // Keep the new mtime, or every comparison would hash the file again.
             // An add-back during the hash replaced the entry, and its verdict wins.
             if (active.files.get(filePath) === existing) {
-              active.files.set(filePath, { ...existing, mtime: fileStat.mtimeMs });
+              active.files.set(filePath, {
+                ...existing,
+                mtime: fileStat.mtimeMs,
+                status: "synced",
+              });
               upsertTrackingRecord(
                 active,
                 filePath,
@@ -878,13 +882,16 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       });
     } catch (err) {
       if (addOnly) {
-        // Put the earlier entry back, but only over this call's own placeholder:
-        // an add-back runs beside the queue and may have settled the path.
-        if (placeholder && active.files.get(filePath) === placeholder) {
-          if (existing) active.files.set(filePath, existing);
+        // Put the earlier entry back, but only over what this call left there: an
+        // add-back runs beside the queue and may have settled the path. A file that
+        // exists and cannot be read counts as not synced until a comparison reads it.
+        const gone = (err as { code?: string }).code === "ENOENT";
+        if (active.files.get(filePath) === (placeholder ?? existing)) {
+          if (existing)
+            active.files.set(filePath, gone ? existing : { ...existing, status: "error" });
           else active.files.delete(filePath);
         }
-        if ((err as { code?: string }).code === "ENOENT") return;
+        if (gone) return;
       }
       // Every comparison tries a failed file again, and one log line is enough.
       if (!addOnly || existing?.status !== "error") {
