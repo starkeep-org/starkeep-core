@@ -33,12 +33,11 @@ const LARGE_CHANNEL_ROWS = 50_000;
 const SPREAD_MS = 20 * HOUR_MS;
 /** A check that started a repair is followed by one that sees the result. */
 const AFTER_REPAIR_MS = DAY_MS;
-/** Checks in a row that may meet changes on their way before a pause. */
+/** Checks in a row that may meet changes on their way before each pause. */
 const MOVING_CHECKS = 5;
-const MOVING_PAUSE_MS = HOUR_MS;
-/** The wait after a check without an answer. It doubles each time, up to a day. */
-const UNANSWERED_PAUSE_MS = HOUR_MS;
-const UNANSWERED_PAUSE_MAX_MS = DAY_MS;
+/** The first wait after checks that brought no result. It doubles each time, up to a day. */
+const PAUSE_MS = HOUR_MS;
+const PAUSE_MAX_MS = DAY_MS;
 
 const DIFFERENCES_KEPT = 10;
 /** Above this many repaired spans, one mark covers the whole channel. */
@@ -78,7 +77,7 @@ export interface CheckRecord {
   readonly dueAt: number;
   /** The highest {@link CHECK_REQUEST} that the schedule covers. */
   readonly request: number;
-  /** Checks in a row that met changes on their way. */
+  /** Checks since the last one that judged which met changes on their way. */
   readonly moving: number;
   /** Checks in a row without an answer, with the one that runs. */
   readonly unanswered: number;
@@ -147,25 +146,30 @@ export const isDue = (record: CheckRecord, now: number): boolean => now >= recor
  * no further write.
  */
 export function startCheck(record: CheckRecord, now: number): CheckRecord {
-  const pause = UNANSWERED_PAUSE_MS * 2 ** record.unanswered;
   return {
     ...record,
     unanswered: record.unanswered + 1,
-    dueAt: now + Math.min(pause, UNANSWERED_PAUSE_MAX_MS),
+    dueAt: now + pauseAfter(record.unanswered),
   };
 }
 
-/** The record after a check that met changes on their way. */
+/**
+ * The record after a check that met changes on their way. Each such check asks the
+ * peer for all its counts, so the pauses grow for a device that never stops writing.
+ */
 export function afterMoving(record: CheckRecord, now: number): CheckRecord {
   const moving = record.moving + 1;
-  const pauses = moving >= MOVING_CHECKS;
+  const pauses = moving % MOVING_CHECKS === 0;
   return {
     ...record,
     unanswered: 0,
-    moving: pauses ? 0 : moving,
-    dueAt: pauses ? now + MOVING_PAUSE_MS : now,
+    moving,
+    dueAt: pauses ? now + pauseAfter(moving / MOVING_CHECKS - 1) : now,
   };
 }
+
+/** The wait after `before` earlier waits in a row. */
+const pauseAfter = (before: number): number => Math.min(PAUSE_MS * 2 ** before, PAUSE_MAX_MS);
 
 /** The record after a check that judged. */
 export function afterJudged(
