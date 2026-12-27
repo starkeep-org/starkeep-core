@@ -13,7 +13,11 @@ import {
   type HLCTimestamp,
   type LogicalColumnType,
 } from "@starkeep/protocol-primitives";
-import { buildStoredRowsRead, storedRowKey } from "@starkeep/storage-adapter";
+import {
+  KEYS_WITH_EVERY_CONDITION,
+  buildStoredRowsRead,
+  storedRowKey,
+} from "@starkeep/storage-adapter";
 import type {
   AppSyncableNamespace,
   AppSyncableRowEntry,
@@ -149,6 +153,14 @@ describe("a key with a column of type", () => {
     expect(await read(table, [], others)).toEqual(others.map(() => null));
   });
 
+  it("bigint tells whole numbers apart that JavaScript does not", async () => {
+    const table = TYPED.find((t) => t.name === "by_bigint")!;
+    const keyOf = (k: string) => ({ album: "x", k });
+    expect(await read(table, [keyOf("9007199254740993")], [keyOf("9007199254740992")])).toEqual([
+      null,
+    ]);
+  });
+
   it("blob finds its own row and no other", async () => {
     const table = TYPED.find((t) => t.name === "by_blob")!;
     const bytes = [[], [0], [0, 0], [255, 92, 34, 44, 123]].map((b) => Buffer.from(b));
@@ -203,8 +215,16 @@ describe("a key of many columns with different types", () => {
   });
 
   it("finds nothing with a missing value, and still finds the keys beside it", async () => {
-    const asked = [{ ...key, name: null }, { ...key, done: null }, { ...key, name: "null" }, key];
-    const held = [{ ...key, name: "null" }, key];
+    const text = { ...key, name: "null" };
+    // The missing value stands on both sides of the text "null".
+    const asked = [
+      { ...key, name: null },
+      { ...key, done: null },
+      text,
+      { ...key, name: null },
+      key,
+    ];
+    const held = [text, key];
     const applier = applierOf("ana");
     for (const [i, k] of held.entries()) await applier.apply(entry(MIXED, k, i + 1));
     statements = [];
@@ -245,16 +265,50 @@ describe("the statement", () => {
     return statements[0]!;
   };
 
-  it("limits the first key column alone, and has as many values for 1,000 keys as for one", async () => {
-    const keys = Array.from({ length: 1_000 }, (_, i) => ({ album: `a${i % 20}`, k: `${i}` }));
-    const { text, values } = await readOf(keys);
-    // Without this condition Aurora DSQL reads every row of the member.
-    expect(text.match(/= any\(/g)).toHaveLength(1);
-    expect(text).toMatch(/where .*"app__by_text"\."album" = any\(\$\d+::text\[\]\)/);
-    expect(text).toMatch(/"app__by_text"\."user_id" = \$\d+/);
-    const sizes = values.map((v) => (Array.isArray(v) ? v.length : v));
-    expect(sizes).toEqual([1000, 1000, 20, "ana"]);
-    expect((await readOf(keys.slice(0, 1))).text).toBe(text);
+  const keysOf = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ album: `a${i % 20}`, k: `${i}` }));
+  const conditions = (text: string) =>
+    [...text.matchAll(/"app__by_text"\."(\w+)" = any\(\$\d+::text\[\]\)/g)].map((m) => m[1]);
+
+  it("limits every key column up to 100 keys, and the first one alone above", async () => {
+    const few = await readOf(keysOf(KEYS_WITH_EVERY_CONDITION));
+    const many = await readOf(keysOf(KEYS_WITH_EVERY_CONDITION + 1));
+    // One photo must not cost a read of its whole album.
+    expect(conditions(few.text)).toEqual(["album", "k"]);
+    expect(conditions(many.text)).toEqual(["album"]);
+    for (const { text } of [few, many]) {
+      expect(text).toMatch(/ where "app_data"\."app__by_text"\."album" = any\(/);
+      expect(text).toMatch(/ and "app_data"\."app__by_text"\."user_id" = \$\d+$/);
+      expect(text).not.toMatch(/ or /);
+    }
+    const sizes = (values: unknown[]) => values.map((v) => (Array.isArray(v) ? v.length : v));
+    expect(sizes(few.values)).toEqual([100, 100, 20, 100, "ana"]);
+    expect(sizes(many.values)).toEqual([101, 101, 20, "ana"]);
+    // The text does not grow with the keys.
+    expect((await readOf(keysOf(1))).text).toBe(few.text);
+    expect((await readOf(keysOf(1_000))).text).toBe(many.text);
+  });
+
+  it("brings the same rows on both sides of 100 keys", async () => {
+    const [ana, ben] = [applierOf("ana"), applierOf("ben")];
+    const held = keysOf(140).filter((_, i) => i % 3 !== 0);
+    for (const [i, key] of held.entries()) {
+      await ana.apply(entry(PAIRS, key, i + 1));
+      await ben.apply(entry(PAIRS, key, 1_000 + i));
+      // The same photo in another album, which no key names.
+      await ana.apply(entry(PAIRS, { ...key, album: `${key.album}0` }, 2_000 + i));
+    }
+    for (const count of [99, 100, 101, 140]) {
+      const asked = keysOf(count);
+      const wanted = held.filter((key) => Number(key.k) < count);
+      expect((await readOf(asked)).rows).toBe(wanted.length);
+      const stored = await ana.readStored(asked.map((key) => entry(PAIRS, key)));
+      for (const key of asked) {
+        const place = held.findIndex((h) => h.k === key.k);
+        const time = stored.get(nameOf(PAIRS, key))?.["updated_at"];
+        expect(time).toBe(place === -1 ? undefined : serializeHLC(at(place + 1)));
+      }
+    }
   });
 
   it("names a repeated key once", async () => {
