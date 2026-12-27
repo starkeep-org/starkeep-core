@@ -440,7 +440,11 @@ export interface SyncExchangeRequest {
 }
 
 export interface SyncExchangeResponse {
-  /** Records the caller hasn't seen (`updated_at > callerWatermarks[nodeId]`). */
+  /**
+   * Records the caller hasn't seen (`updated_at > callerWatermarks[nodeId]`).
+   * With {@link SyncExchangeRequest.takesWinningVersions}, the three lists also
+   * hold the newer versions of pushed rows, at or below that position.
+   */
   readonly records: SyncRecordItem[];
   /** Labels the caller hasn't seen, by the same per-nodeId delta rule. */
   readonly labels: RecordLabel[];
@@ -476,6 +480,10 @@ export interface SyncExchangeResponse {
    * genuinely holds less (wipe, redeploy, failed apply), forcing a re-ship.
    * Valid as a summary only because holdings stay a contiguous per-node
    * prefix — both sides apply per node in HLC order and stop on failure.
+   *
+   * The value can lie below the coverage: when the newer version of a pushed
+   * row found no place in this answer, it stops just below that row, so the
+   * caller pushes the row again.
    *
    * On the Drive channel this is a **union over both tables**: records and
    * labels. The contiguous-prefix claim therefore has to hold across two
@@ -513,7 +521,8 @@ export interface SyncExchangeResponse {
    * request: every file the responder wants, from rows by that author up to
    * here, is in the responder's storage. A file the responder declines
    * (`starkeep/no-cloud` on the cloud) counts as held, and so does a row with
-   * no file. Never above {@link responderWatermarks}.
+   * no file. Never above the responder's coverage of rows, so it is above
+   * {@link responderWatermarks} only where that stops below a pushed row.
    *
    * The requester uses it twice. Pushing, it uploads the files of its own rows
    * above this point, because the responder says it lacks them. Pulling, it
@@ -921,15 +930,6 @@ export interface ExchangeResult {
    * able to read off the node's status, not a line in a log nobody reads.
    */
   readonly peerCoverageDegraded?: string;
-  /**
-   * Highest position actually **shipped** per author this round.
-   *
-   * Read from what left this node rather than from what the scan selected, so
-   * the part of a scan the round's budget cut off, or an author this node has
-   * stopped pushing, is not credited as shipped. Rows ship without waiting for
-   * their files, so a failed upload does not cut a shipment short.
-   */
-  readonly shippedHighWater?: Readonly<Record<string, HLCTimestamp>>;
   /**
    * Authors whose rows stay here after this round, because the peer's position
    * for them did not move: over several syncs, or over two shipments of
