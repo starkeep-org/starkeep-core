@@ -40,6 +40,12 @@ import { SYNC_HEADERS } from "../sync-headers.js";
 
 const state = vi.hoisted(() => ({
   pg: null as unknown as import("@electric-sql/pglite").PGlite,
+  /** The role of the connection that sent the last statement, or null between requests. */
+  role: null as string | null,
+  /** What a connection of the broker does with a statement. */
+  answer: async (_text: string, _values?: unknown[]): Promise<{ rows: unknown[] }> => ({
+    rows: [],
+  }),
 }));
 vi.mock("@aws-sdk/dsql-signer", () => ({
   DsqlSigner: class {
@@ -61,8 +67,25 @@ vi.mock("pg", async (original) => {
     end = async () => {};
     on = () => this;
   }
+  // The broker opens its own connections, so its real client factory runs here,
+  // and each statement runs with the rights of the connection's role.
+  class Client {
+    constructor(private readonly options: { user: string }) {}
+    on = () => this;
+    connect = async () => {};
+    end = async () => {};
+    async query(statement: string | { text: string; values?: unknown[] }, values?: unknown[]) {
+      if (state.role !== this.options.user) {
+        await state.pg.exec(`SET ROLE "${this.options.user}"`);
+        state.role = this.options.user;
+      }
+      return typeof statement === "string"
+        ? state.answer(statement, values)
+        : state.answer(statement.text, statement.values);
+    }
+  }
   const real = await original<{ default: object }>();
-  return { ...real, default: { ...real.default, Pool }, Pool };
+  return { ...real, default: { ...real.default, Pool, Client }, Pool, Client };
 });
 
 import { runAppInstallDdl } from "../../../../src/dsql-ddl";
@@ -130,7 +153,7 @@ const install = (appId: string, own: SyncableTable[], ours: AppSharedTable[], fi
 /** The gateway: a request of the app client becomes the event of the function. */
 async function gateway(url: URL, init: RequestInit = {}): Promise<Response> {
   const headers = Object.fromEntries(new Headers(init.headers));
-  const res = await mod.handler(
+  const answered = mod.handler(
     {
       rawPath: url.pathname,
       requestContext: { http: { method: init.method ?? "GET" }, domainName: "cloud.test" },
@@ -140,6 +163,10 @@ async function gateway(url: URL, init: RequestInit = {}): Promise<Response> {
     } as unknown as APIGatewayEvent,
     context,
   );
+  const res = await answered.finally(async () => {
+    await state.pg.exec("RESET ROLE");
+    state.role = null;
+  });
   return new Response(res.body, { status: res.statusCode, headers: res.headers });
 }
 
@@ -170,9 +197,16 @@ beforeAll(async () => {
   }
   state.pg = new PGlite();
   await state.pg.waitReady;
+  state.answer = async (sql, values) => {
+    sent.push(sql);
+    if (failing?.test(sql)) throw failure ?? new Error("Connection terminated unexpectedly");
+    const result = await state.pg.query(sql, values);
+    const rows = result.rows as Record<string, unknown>[];
+    for (const row of rows) loaded += sharedEntryBytes(Object.values(row));
+    return { rows };
+  };
 });
 afterAll(async () => {
-  mod.__setDatabaseClientFactoryForTests(null);
   delete process.env.STARKEEP_APP_CLIENT_MODE;
   await state.pg.close();
 });
@@ -193,6 +227,8 @@ beforeEach(async () => {
   );
   for (const { r } of rows) await state.pg.exec(`DROP OWNED BY "${r}"; DROP ROLE "${r}"`);
   await initializeCloudSchema({ ...cluster, migrate: { allowBreaking: true } });
+  // Starkeep Drive reads the accounts and the names.
+  await runAppInstallDdl(cluster, "starkeep-drive", [], true, [], false, [], false);
   await install(
     APP,
     [personal("drafts")],
@@ -210,19 +246,6 @@ beforeEach(async () => {
   await allow("leo", [APP]);
   await allow("zoe", ["planner"]);
 
-  mod.__setDatabaseClientFactoryForTests({
-    createClient: async () => ({
-      async query(sql, values) {
-        sent.push(sql);
-        if (failing?.test(sql)) throw failure ?? new Error("Connection terminated unexpectedly");
-        const result = await state.pg.query(sql, values as unknown[] | undefined);
-        const rows = result.rows as Record<string, unknown>[];
-        for (const row of rows) loaded += sharedEntryBytes(Object.values(row));
-        return { rows };
-      },
-      async end() {},
-    }),
-  });
   for (const mock of [ssmMock, stsMock, s3Mock]) mock.reset();
   ssmMock.on(GetParameterCommand).callsFake(async ({ Name }: { Name: string }) => ({
     Parameter: { Value: JSON.stringify({ hmacSecret: `secret-${Name.split("/").pop()!}` }) },
@@ -238,7 +261,9 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  expect(mod.__takeOverlapRefusalsForTests()).toEqual([]);
+  // The deployed broker warns of two statements at once on one connection.
+  const warned = vi.mocked(console.warn).mock.calls.map(([line]) => String(line));
+  expect(warned.filter((line) => line.startsWith("[pg-overlap]"))).toEqual([]);
   // No request of this suite reaches a file.
   expect(s3Mock.calls()).toHaveLength(0);
 });
