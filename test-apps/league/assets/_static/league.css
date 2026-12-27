@@ -8,4 +8,5 @@ body {
 }
 li {
   margin: 0.25rem 0;
+  overflow-wrap: anywhere;
 }
