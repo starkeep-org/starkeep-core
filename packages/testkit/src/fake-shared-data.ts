@@ -7,10 +7,17 @@
  * platform's own code over SQLite in memory. The rule about who may change an
  * entry is the stand-in's own.
  *
+ * It keeps shared files in memory, under the platform's limits, and serves each
+ * link with the platform's headers. A link ends after five minutes, and the
+ * stand-in never cleans up. {@link FakeSharedData.serveFiles} puts the links at
+ * an address that a browser reaches.
+ *
  * It answers one request at a time, so it shows nothing about two requests at
  * the same moment.
  */
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import {
   APP_ID_HEADER,
   APP_SERVER_HEADER,
@@ -19,6 +26,7 @@ import {
   APP_TS_HEADER,
   USER_TOKEN_HEADER,
   canonicalSignedPath,
+  sharedFileHeaders,
   type AppCredentials,
 } from "@starkeep/app-client";
 import {
@@ -29,11 +37,20 @@ import {
 } from "@starkeep/common-data-api";
 import {
   APP_NOT_ALLOWED,
+  APP_SERVER_ONLY,
   AUTHOR_COLUMN,
   ENTRY_TOO_LARGE,
   EVERYONE_SET_ID,
+  FILES_FULL,
+  FILE_NOT_ARRIVED,
+  FILE_TOO_LARGE,
   NOT_AUTHOR,
+  NO_SUCH_FILE,
   SHARED_ENTRY_MAX_BYTES,
+  SHARED_FILES_MAX_BYTES,
+  SHARED_FILE_CONFIRM_MINUTES,
+  SHARED_FILE_LINK_SECONDS,
+  SHARED_FILE_MAX_BYTES,
   createHLCClock,
   sharedEntryBytes,
 } from "@starkeep/protocol-primitives";
@@ -73,6 +90,8 @@ export interface FakeSharedData {
   tokenOf(personId: string): string;
   /** Answers a request as the cloud would. A test puts it in the place of `fetch`. */
   fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
+  /** Serves the links of shared files at a port of this computer, for a page in a browser. */
+  serveFiles(): Promise<void>;
   close(): void;
 }
 
@@ -80,11 +99,32 @@ export interface FakeSharedDataOptions {
   readonly appId: string;
   readonly tables: readonly FakeSharedTable[];
   readonly people: readonly FakePerson[];
+  /** Whether the manifest declares `files: "everyone"`. */
+  readonly files?: boolean;
+}
+
+interface FakeFile {
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly contentHash: string;
+  readonly uploader: string;
+  readonly startedAt: number;
+  bytes: Buffer | null;
+  kept: boolean;
+}
+
+/** What a link does: it takes the bytes of a file, or serves them under a name. */
+interface FakeLink {
+  readonly id: string;
+  readonly endsAt: number;
+  readonly name: string | null;
 }
 
 type Row = Record<string, unknown>;
 
 const HOST = "https://cloud.invalid";
+/** Where the links of files point until {@link FakeSharedData.serveFiles} gives them a port. */
+const FILE_HOST = "https://files.invalid";
 
 export function createFakeSharedData(options: FakeSharedDataOptions): FakeSharedData {
   const { appId, people } = options;
@@ -198,6 +238,94 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
     return Response.json(answer.body, { status: answer.status });
   }
 
+  const files = new Map<string, FakeFile>();
+  const links = new Map<string, FakeLink>();
+  let fileHost = FILE_HOST;
+
+  function linkTo(id: string, name: string | null): string {
+    const secret = randomUUID();
+    links.set(secret, { id, name, endsAt: Date.now() + SHARED_FILE_LINK_SECONDS * 1000 });
+    return `${fileHost}/${secret}`;
+  }
+
+  /** What S3 answers behind a link. */
+  function followLink(method: string, url: URL, body: Buffer, checksum: string | null): Response {
+    const link = links.get(url.pathname.slice(1));
+    if (!link || link.endsAt < Date.now()) return new Response("AccessDenied", { status: 403 });
+    const file = files.get(link.id);
+    if (link.name === null) {
+      const hash = createHash("sha256").update(body);
+      const fits =
+        file && body.length === file.sizeBytes && hash.digest("hex") === file.contentHash;
+      const announced = file && Buffer.from(file.contentHash, "hex").toString("base64");
+      if (method !== "PUT" || !fits || checksum !== announced) {
+        return new Response("AccessDenied", { status: 403 });
+      }
+      file.bytes = body;
+      return new Response(null, { status: 200 });
+    }
+    if (method !== "GET") return new Response("AccessDenied", { status: 403 });
+    if (!file?.bytes) return new Response("NoSuchKey", { status: 404 });
+    const { contentType, disposition } = sharedFileHeaders(file.mimeType, link.name);
+    return new Response(new Uint8Array(file.bytes), {
+      headers: { "Content-Type": contentType, "Content-Disposition": disposition },
+    });
+  }
+
+  /** The four requests about shared files, at `path` below their address. */
+  function answerFiles(method: string, path: string, body: string, person: FakePerson): Response {
+    const sent = JSON.parse(body || "{}") as Row;
+    if (method === "POST" && path === "") {
+      const { mimeType, sizeBytes, contentHash } = sent as Partial<FakeFile>;
+      if (typeof mimeType !== "string" || typeof sizeBytes !== "number" || !contentHash) {
+        return refusal(400, "mimeType, sizeBytes and contentHash are required");
+      }
+      if (sizeBytes > SHARED_FILE_MAX_BYTES) {
+        const limit = SHARED_FILE_MAX_BYTES / 1024 ** 2;
+        return refusal(400, `A shared file may hold at most ${limit} MB`, FILE_TOO_LARGE);
+      }
+      const held = [...files.values()].reduce((sum, file) => sum + file.sizeBytes, 0);
+      if (held + sizeBytes > SHARED_FILES_MAX_BYTES) {
+        const limit = SHARED_FILES_MAX_BYTES / 1024 ** 3;
+        return refusal(409, `The shared files of an app may hold at most ${limit} GB`, FILES_FULL);
+      }
+      const id = randomUUID();
+      const started = { uploader: person.id, startedAt: Date.now(), bytes: null, kept: false };
+      files.set(id, { mimeType, sizeBytes, contentHash, ...started });
+      const checksum = Buffer.from(contentHash, "hex").toString("base64");
+      const headers = { "x-amz-checksum-sha256": checksum };
+      return Response.json({ id, url: linkTo(id, null), headers });
+    }
+    if (method === "POST" && path === "/links") {
+      const asked = sent["files"] as { id: string; name: string }[];
+      const kept = asked.filter(({ id }) => files.get(id)?.kept);
+      return Response.json({ links: kept.map(({ id, name }) => ({ id, url: linkTo(id, name) })) });
+    }
+    const [, id = "", rest = ""] = /^\/([^/]+)(\/keep)?$/.exec(path) ?? [];
+    const file = files.get(id);
+    if (method === "POST" && rest === "/keep") {
+      const minutes = file ? (Date.now() - file.startedAt) / 60_000 : 0;
+      const late = !file?.kept && minutes > SHARED_FILE_CONFIRM_MINUTES;
+      if (!file || file.uploader !== person.id || late) {
+        return refusal(404, "No such file", NO_SUCH_FILE);
+      }
+      if (!file.bytes) {
+        return refusal(409, "The bytes of the file have not arrived", FILE_NOT_ARRIVED);
+      }
+      file.kept = true;
+      return Response.json({ id, mimeType: file.mimeType, sizeBytes: file.sizeBytes });
+    }
+    if (method === "DELETE" && rest === "") {
+      // The cloud forgets a removed file after two hours. The stand-in remembers the ID.
+      if (!file && !removed.has(id)) return refusal(404, "No such file", NO_SUCH_FILE);
+      files.delete(id);
+      removed.add(id);
+      return Response.json({ id });
+    }
+    return refusal(404, "Not found");
+  }
+  const removed = new Set<string>();
+
   function answerPeople(url: URL): Response {
     const ids = url.searchParams.get("ids");
     const shown =
@@ -209,6 +337,11 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
 
   async function answer(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (url.origin === new URL(fileHost).origin) {
+      const bytes = Buffer.from(await request.arrayBuffer());
+      const checksum = request.headers.get("x-amz-checksum-sha256");
+      return followLink(request.method, url, bytes, checksum);
+    }
     const mount = `/apps/${appId}`;
     if (url.origin !== HOST || !url.pathname.startsWith(`${mount}/`)) {
       throw new TypeError(`The stand-in does not know ${request.url}`);
@@ -230,6 +363,13 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
     }
     const set = `/app-data/sets/${EVERYONE_SET_ID}`;
     if (path === `${set}/people` && request.method === "GET") return answerPeople(url);
+    if (path === `${set}/files` || path.startsWith(`${set}/files/`)) {
+      if (!options.files) return refusal(404, "This app keeps no shared files");
+      if (signed !== "app-server") {
+        return refusal(403, "Only the app's own server reaches shared files", APP_SERVER_ONLY);
+      }
+      return answerFiles(request.method, path.slice(`${set}/files`.length), body, person);
+    }
     const table = path.startsWith(`${set}/db/`) ? path.slice(`${set}/db/`.length) : "";
     if (table === "" || table.includes("/")) return refusal(404, "Not found");
     try {
@@ -258,6 +398,33 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
     return signs("") ? "app" : null;
   }
 
+  /** S3 answers a page of any address, and lets its script send the checksum. */
+  const server = createServer((req, res) => {
+    const cors = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, PUT",
+      "Access-Control-Allow-Headers": "*",
+    };
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const checksum = req.headers["x-amz-checksum-sha256"];
+      const url = new URL(req.url ?? "/", fileHost);
+      const answer =
+        req.method === "OPTIONS"
+          ? new Response(null, { status: 204 })
+          : followLink(
+              req.method ?? "GET",
+              url,
+              Buffer.concat(chunks),
+              typeof checksum === "string" ? checksum : null,
+            );
+      answer.headers.forEach((value, name) => res.setHeader(name, value));
+      res.writeHead(answer.status, cors);
+      void answer.arrayBuffer().then((bytes) => res.end(Buffer.from(bytes)));
+    });
+  });
+
   let last: Promise<unknown> = Promise.resolve();
   return {
     creds: { appId, hmacSecret, dataServerUrl: `${HOST}/apps/${appId}` },
@@ -271,7 +438,15 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
       last = next.catch(() => undefined);
       return next;
     },
-    close: () => nodeSqliteDriver.close(db),
+    async serveFiles() {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      server.unref();
+      fileHost = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    },
+    close() {
+      server.close();
+      nodeSqliteDriver.close(db);
+    },
   };
 }
 

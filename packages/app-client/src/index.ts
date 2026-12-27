@@ -69,6 +69,17 @@ export {
   listSharedEntries,
   putSharedEntry,
 } from "./shared-data";
+export {
+  keepSharedFile,
+  removeSharedFile,
+  sharedFileLinks,
+  startSharedFile,
+  type NewSharedFile,
+  type SharedFile,
+  type SharedFileRefusal,
+  type SharedFileResult,
+  type StartedSharedFile,
+} from "./shared-files";
 export { type BrowserKeyResult, registerBrowserKey } from "./browser-keys";
 export {
   createDataProxyHandler,

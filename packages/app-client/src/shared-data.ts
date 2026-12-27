@@ -79,28 +79,47 @@ export interface Person {
 /** The columns of a table's key, with their values. */
 type Key = Readonly<Record<string, unknown>>;
 
-const SET = `/app-data/sets/${EVERYONE_SET_ID}`;
+/** The address of what all users of the app keep together. */
+export const SET = `/app-data/sets/${EVERYONE_SET_ID}`;
 const tablePath = (table: string) => `${SET}/db/${encodeURIComponent(table)}`;
+
+/** A request that changes something, or one that needs a body. */
+interface Write {
+  method: "POST" | "PATCH" | "DELETE";
+  body?: unknown;
+}
+
+/** One signed request for a person. `appServer` marks it as one of the app's own server code. */
+export async function ask(
+  appId: string,
+  path: string,
+  caller: SharedDataCaller,
+  write?: Write,
+  { appServer = false }: { appServer?: boolean } = {},
+): Promise<{ status: number; body: unknown }> {
+  const creds = caller.creds ?? (await loadAppCredentials(appId));
+  if (!creds) throw new Error(`${appId} is not installed on this surface`);
+  const res = await signedFetch(creds, path, {
+    method: write?.method ?? "GET",
+    appServer,
+    headers: {
+      ...(caller.userToken ? { [USER_TOKEN_HEADER]: caller.userToken } : {}),
+      ...(write?.body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(write?.body === undefined ? {} : { body: JSON.stringify(write.body) }),
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+}
 
 async function call<T>(
   appId: string,
   path: string,
   caller: SharedDataCaller,
   read: (body: unknown) => T,
-  write?: { method: "POST" | "PATCH" | "DELETE"; body: unknown },
+  write?: Write,
 ): Promise<SharedDataResult<T>> {
-  const creds = caller.creds ?? (await loadAppCredentials(appId));
-  if (!creds) throw new Error(`${appId} is not installed on this surface`);
-  const res = await signedFetch(creds, path, {
-    method: write?.method ?? "GET",
-    headers: {
-      ...(caller.userToken ? { [USER_TOKEN_HEADER]: caller.userToken } : {}),
-      ...(write ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(write ? { body: JSON.stringify(write.body) } : {}),
-  });
-  const body: unknown = await res.json().catch(() => null);
-  return res.ok ? { ok: true, value: read(body) } : refusalOf(res.status, body);
+  const { status, body } = await ask(appId, path, caller, write);
+  return status < 300 ? { ok: true, value: read(body) } : refusalOf(status, body);
 }
 
 function refusalOf(status: number, body: unknown): SharedDataResult<never> {
