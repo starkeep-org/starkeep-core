@@ -993,6 +993,41 @@ describe("rows that stand still", () => {
     expect(await lost(w, "app")).toEqual({ inCloud: [], here: [] });
   });
 
+  it("are not skipped by a repair after another device replaced the cloud's only row of the writer", async () => {
+    const w = await world("app");
+    let now = 0;
+    const start = () => w.start(100, { monotonicNow: () => (now += 60_000) });
+    const put = async (side: Side, id: string, wallTime: number, nodeId = "L") => {
+      const timestamp = { wallTime, counter: 0, nodeId };
+      const row = { id, updated_at: serializeHLC(timestamp), deleted_at: null };
+      await side.applier.apply({
+        appId: APP_ID,
+        table: "test_rows",
+        op: "insert",
+        where: { id },
+        row,
+        timestamp,
+      });
+    };
+    const engine = start();
+    await put(w.local, "edited", 1_000);
+    await engine.sync();
+    const clear = cannotStore("app", w.cloud, "refused");
+    await put(w.local, "refused", 2_000);
+    await put(w.local, "later", SPACED.stepMs);
+    await put(w.local, "edited", 2 * SPACED.stepMs);
+    for (let i = 0; i < 4; i += 1) await engine.sync().catch(() => undefined);
+    // The old version in the cloud makes up for the refused row in the counts.
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 2 });
+
+    await put(w.cloud, "edited", 3 * SPACED.stepMs, "P");
+    const restarted = start();
+    for (let i = 0; i < 2; i += 1) await restarted.sync().catch(() => undefined);
+    clear();
+    for (let i = 0; i < 3; i += 1) await restarted.sync();
+    expect((await lost(w, "app")).inCloud).toEqual([]);
+  });
+
   it("do not use up the refusals of a repair beside them", async () => {
     const { w, engine, hooks, rows, later } = await agreed("app");
     cannotStore("app", w.cloud, await write("app", w.local));
