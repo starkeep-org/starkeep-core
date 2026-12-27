@@ -1,0 +1,401 @@
+/**
+ * Random histories of an app's rows while the app gains the field `due`, on
+ * computers with real SQLite stores and the cloud's store on Postgres. Each
+ * place updates at a moment of its own, the cloud also between two statements
+ * of an exchange. Places step back to the older version and forward again, a
+ * new computer joins, and members set, empty, delete and restore meanwhile.
+ *
+ * Once every place has the new version, every place ends with the latest write
+ * of each field, and one more sync sends nothing. A history's number is its
+ * seed, and a failure names it. Three told stories come first.
+ */
+import { afterAll, describe, expect, it } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { DatabaseSync } from "node:sqlite";
+import { createHLCClock, type HLCClock } from "@starkeep/protocol-primitives";
+import { MockDatabaseAdapter, MockObjectStorageAdapter } from "@starkeep/storage-adapter";
+import { createInProcessSyncTransport, createSyncEngine } from "@starkeep/sync-engine";
+import { createAppSpecificFactory } from "../../../common-data-api/src/index.js";
+import {
+  SqliteAppSyncableApplier,
+  SqliteAppSyncableNamespaceStore,
+  appSyncableTableName,
+  initializeLocalSchema,
+  registerAppSyncableNamespace,
+} from "../../../storage-sqlite/src/index.js";
+import { createMemorySyncStateStore } from "../../../sync-engine/__tests__/sync-test-harness/memory-sync-state.js";
+import { DsqlAppSyncableApplier } from "../../src/app-syncable/apply.js";
+import { DsqlAppSyncableNamespaceStore } from "../../src/app-syncable/namespace.js";
+import { guardNodeWatermarks } from "../../src/node-watermarks.js";
+import { PG_RAW_PARSERS } from "../../src/pg-timestamps.js";
+import { APP, TABLE, TASKS, V1, V2, createTodoCloud } from "../later-fields-cloud.js";
+
+const STEPS = 45;
+type Row = Record<string, unknown>;
+type Version = 1 | 2;
+const COLUMNS = { 1: V1, 2: V2 };
+
+const pg = new PGlite();
+afterAll(() => pg.close());
+
+/** A small generator with a seed (mulberry32), so that a history can run again. */
+function randomFrom(seed: number) {
+  let state = seed;
+  const next = (): number => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const below = (n: number) => Math.floor(next() * n);
+  return {
+    below,
+    chance: (p: number) => next() < p,
+    pick: <T>(of: readonly T[]) => of[below(of.length)]!,
+  };
+}
+
+const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+const viewOver = (namespace: unknown, applier: unknown, clock: HLCClock) =>
+  createAppSpecificFactory({
+    namespace: namespace as never,
+    applier: applier as never,
+    fileStorage: {} as never,
+    clock,
+    userId: () => "u",
+  })({ subjectType: "app", subjectId: APP } as never)!;
+type View = ReturnType<typeof viewOver>;
+
+/** The two sides' rows in one form. A place without the column has no due date. */
+const inOneForm = (row: Row): Row => ({
+  id: row["id"],
+  title: row["title"],
+  done: row["done"] == null ? null : Boolean(row["done"]),
+  due:
+    row["due"] == null
+      ? null
+      : new Date(String(row["due"]).replace(" ", "T").replace(/Z?$/, "Z")).toISOString(),
+  deleted_at: row["deleted_at"],
+  updated_at: row["updated_at"],
+});
+
+interface Options {
+  /** Whether the cloud, the computers or anybody updates first. */
+  order: "cloud first" | "computers first" | "any order";
+  stepsBack: boolean;
+  newComputer: boolean;
+}
+
+/** A cloud whose todo app has version 1, and computers beside it. `random` decides what goes wrong. */
+async function createWorld({ below, chance }: ReturnType<typeof randomFrom>) {
+  let now = 1_700_000_000_000;
+  await pg.exec("DROP SCHEMA IF EXISTS app_data CASCADE; DROP SCHEMA IF EXISTS platform CASCADE;");
+  const cloud = await createTodoCloud(pg);
+  const cloudClock = createHLCClock({ nodeId: "cloud", wallClockFunction: () => now });
+  const files = new MockObjectStorageAdapter();
+  const records = new MockDatabaseAdapter();
+  let cloudVersion: Version = 1;
+  /** The statements of the cloud's update that have not run. */
+  let pending: (() => Promise<unknown>)[] = [];
+  const log: string[] = [];
+
+  const updateCloud = (to: Version) => {
+    cloudVersion = to;
+    pending = cloud.update(COLUMNS[to]);
+    log.push(`the cloud goes to v${to}`);
+  };
+  const finishCloud = async () => {
+    for (const step of pending.splice(0)) await step();
+  };
+
+  /** One request of the cloud data server, with the registry as it is now. */
+  const request = async (
+    atStatement: (inTransaction: boolean) => Promise<void> = async () => {},
+  ) => {
+    let inTransaction = false;
+    const client = guardNodeWatermarks({
+      async query(text: string, values?: unknown[]) {
+        await atStatement(inTransaction);
+        const { rows } = await pg.query<Row>(text, values, { parsers: PG_RAW_PARSERS });
+        if (text === "BEGIN") inTransaction = true;
+        if (text === "COMMIT" || text === "ROLLBACK") inTransaction = false;
+        return { rows };
+      },
+      async end() {},
+    });
+    const namespaces = new DsqlAppSyncableNamespaceStore(client);
+    await namespaces.load();
+    const applier = new DsqlAppSyncableApplier(client, namespaces, "u");
+    return { namespaces, applier, view: viewOver(namespaces, applier, cloudClock) };
+  };
+  const cloudRows = async (): Promise<Row[]> =>
+    (await pg.query<Row>(`SELECT * FROM ${TASKS} ORDER BY id`, [], { parsers: PG_RAW_PARSERS }))
+      .rows;
+
+  const createComputer = (name: string, version: Version, page = 1 + below(5)) => {
+    const db = new DatabaseSync(":memory:");
+    initializeLocalSchema(db);
+    const namespaces = new SqliteAppSyncableNamespaceStore(db);
+    const applier = new SqliteAppSyncableApplier(db, namespaces);
+    const skew = chance(0.3) ? below(100_000) - 50_000 : 0;
+    const clock = createHLCClock({ nodeId: name, wallClockFunction: () => now + skew });
+    const computer = {
+      name,
+      version,
+      moved: 0,
+      view: undefined as unknown as View,
+      rows: async (): Promise<Row[]> =>
+        db
+          .prepare(`SELECT * FROM ${appSyncableTableName(APP, TABLE)} ORDER BY id`)
+          .all()
+          .map((row) => ({ ...row })),
+      update: (to: Version) => {
+        computer.version = to;
+        registerAppSyncableNamespace(db, APP, {
+          tables: [{ name: TABLE, columns: COLUMNS[to] }],
+        } as never);
+        computer.view = viewOver(namespaces, applier, clock);
+        log.push(`${name} goes to v${to}`);
+      },
+      /** `midway` runs the next statement of the cloud's update between two of the exchange. */
+      sync: async (midway = false) => engineOf(midway).sync(),
+    };
+    const syncState = createMemorySyncStateStore();
+    const engineOf = (midway: boolean) =>
+      createSyncEngine({
+        localDatabaseAdapter: new MockDatabaseAdapter(),
+        localObjectStorage: new MockObjectStorageAdapter(),
+        remoteObjectStorage: files,
+        clock,
+        syncState,
+        syncCommonRecords: false,
+        appSyncableSource: { namespaces, applier },
+        maxItems: page,
+        transport: {
+          async exchange(sent) {
+            const container = await request(async (inTransaction) => {
+              if (midway && !inTransaction && chance(0.4)) await pending.shift()?.();
+            });
+            const responder = createInProcessSyncTransport({
+              databaseAdapter: records,
+              clock: cloudClock,
+              objectStorage: files,
+              syncCommonRecords: false,
+              appSyncableSource: container,
+            });
+            const response = json(await responder.exchange(json(sent)));
+            computer.moved += (sent.appSyncableRows ?? []).length + response.appSyncableRows.length;
+            if (midway && chance(0.2)) throw new Error("the answer got lost");
+            return response;
+          },
+        },
+      });
+    computer.update(version);
+    return computer;
+  };
+  return {
+    log,
+    cloudRows,
+    createComputer,
+    request,
+    updateCloud,
+    finishCloud,
+    cloudVersion: () => cloudVersion,
+    cloudUpdates: () => pending.length > 0,
+    now: () => now,
+    pass: (ms: number) => void (now += ms),
+  };
+}
+
+async function runHistory(seed: number, { order, stepsBack, newComputer }: Options) {
+  const random = randomFrom(seed);
+  const { below, chance, pick } = random;
+  const world = await createWorld(random);
+  const { log, cloudRows, createComputer, request, updateCloud, finishCloud } = world;
+  const computers = ["ada", "ben", "cem"].map((name) => createComputer(name, 1));
+
+  /** The latest write of each field, by row. */
+  const latest = new Map<string, Record<string, { at: string; value: unknown }>>();
+  const write = async (
+    who: string,
+    version: Version,
+    view: View,
+    rows: () => Promise<Row[]>,
+  ): Promise<void> => {
+    const id = pick(["1", "2", "3"]);
+    const stored = async () => (await rows()).find((row) => row["id"] === id);
+    const before = await stored();
+    const kind = pick(["post", "patch", "patch", "patch", "remove"] as const);
+    const all: Row = {
+      title: chance(0.2) ? null : `title ${below(1000)}`,
+      done: chance(0.5),
+      due: chance(0.3) ? null : new Date(world.now() + below(1000) * 86_400_000).toISOString(),
+    };
+    const fields = version === 2 ? ["title", "done", "due"] : ["title", "done"];
+    const some = fields.filter(() => chance(0.5));
+    const names = some.length > 0 ? some : [pick(fields)];
+    const row = Object.fromEntries(names.map((name) => [name, all[name]]));
+    if (kind === "post") await view.insertRow(TABLE, { id, ...row });
+    else if (kind === "patch") await view.updateRow(TABLE, { id }, row);
+    else await view.deleteRow(TABLE, { id });
+    const after = await stored();
+    if (!after || after["updated_at"] === before?.["updated_at"]) return;
+    log.push(`${who} ${kind} ${id} ${kind === "remove" ? "" : JSON.stringify(row)}`);
+    const starts = !before || before["deleted_at"] !== null;
+    const written = kind === "remove" ? [] : names;
+    if (kind === "remove" || starts) written.push("deleted_at");
+    const at = String(after["updated_at"]);
+    const known = latest.get(id) ?? {};
+    for (const name of written) {
+      if (!known[name] || known[name].at < at) known[name] = { at, value: inOneForm(after)[name] };
+    }
+    latest.set(id, known);
+  };
+
+  const updateOne = () => {
+    const old = computers.filter((c) => c.version === 1);
+    const cloudMay =
+      world.cloudVersion() === 1 &&
+      !world.cloudUpdates() &&
+      (order !== "computers first" || old.length === 0);
+    const computerMay = old.length > 0 && (order !== "cloud first" || world.cloudVersion() === 2);
+    if (cloudMay && (!computerMay || chance(0.4))) updateCloud(2);
+    else if (computerMay) pick(old).update(2);
+  };
+  for (let step = 0; step < STEPS; step += 1) {
+    world.pass(below(4000));
+    const what = below(100);
+    if (what < 8 && step > 4) updateOne();
+    else if (what < 11 && stepsBack) {
+      if (world.cloudVersion() === 2 && !world.cloudUpdates() && chance(0.4)) updateCloud(1);
+      else pick(computers).update(1);
+    } else if (what < 14 && newComputer && computers.length < 4 && step > 10) {
+      computers.push(createComputer("new", 2));
+    } else if (what < 20 && !world.cloudUpdates()) {
+      await write("the cloud", world.cloudVersion(), (await request()).view, cloudRows);
+    } else if (what < 58) {
+      const { name, version, view, rows } = pick(computers);
+      await write(name, version, view, rows);
+    } else {
+      const computer = pick(computers);
+      log.push(`${computer.name} syncs${world.cloudUpdates() ? " during the cloud's update" : ""}`);
+      await computer.sync(true).catch(() => {});
+    }
+    if (chance(0.3)) await finishCloud();
+  }
+
+  await finishCloud();
+  if (world.cloudVersion() === 1) updateCloud(2);
+  await finishCloud();
+  for (const computer of computers) if (computer.version === 1) computer.update(2);
+  for (let round = 0; round < 6; round += 1) {
+    for (const computer of computers) {
+      world.pass(10);
+      await computer.sync();
+    }
+  }
+  const where = (name: string) => `seed ${seed}, ${name}: ${log.join("; ")}`;
+  for (const computer of computers) computer.moved = 0;
+  for (const computer of computers) await computer.sync();
+  const kept = (await cloudRows()).map(inOneForm);
+  for (const { name, moved, rows } of computers) {
+    expect(moved, where(`one more sync of ${name}`)).toBe(0);
+    expect((await rows()).map(inOneForm), where(name)).toEqual(kept);
+  }
+  for (const [id, fields] of latest) {
+    const row = kept.find((r) => r["id"] === id);
+    for (const [field, { value }] of Object.entries(fields)) {
+      expect(row?.[field], where(`${field} of ${id}`)).toEqual(value);
+    }
+  }
+}
+
+describe("two computers and the cloud", () => {
+  const DUE = "2026-12-31T00:00:00.000Z";
+  type Computer = ReturnType<Awaited<ReturnType<typeof createWorld>>["createComputer"]>;
+  const tasks = async ({ rows }: Computer) =>
+    (await rows()).map(inOneForm).map(({ title, due }) => [title, due]);
+  const start = async (sam: Version, kim: Version) => {
+    const calm = { ...randomFrom(1), chance: () => false };
+    const world = await createWorld(calm);
+    return {
+      ...world,
+      sam: world.createComputer("sam", sam, 500),
+      kim: world.createComputer("kim", kim, 500),
+      update: async () => {
+        world.updateCloud(2);
+        await world.finishCloud();
+      },
+    };
+  };
+
+  it("[SYNC-745] shows a task with a due date on the older computer after its update, and every other task at once", async () => {
+    const { sam, kim, update } = await start(1, 1);
+    await update();
+    sam.update(2);
+    await sam.view.insertRow(TABLE, { id: "2", title: "Call Alex", due: DUE });
+    await sam.view.insertRow(TABLE, { id: "1", title: "Buy milk" });
+    await sam.sync();
+    expect((await kim.sync()).complete).toBe(false);
+    expect(await tasks(kim)).toEqual([["Buy milk", null]]);
+    kim.update(2);
+    await kim.sync();
+    expect(await tasks(kim)).toEqual([
+      ["Buy milk", null],
+      ["Call Alex", DUE],
+    ]);
+  });
+
+  it("[SYNC-746] keeps a due date when an older computer changes the same task later", async () => {
+    const { sam, kim, update, pass, cloudRows } = await start(1, 1);
+    await sam.view.insertRow(TABLE, { id: "1", title: "Buy milk" });
+    await sam.sync();
+    await update();
+    kim.update(2);
+    await kim.sync();
+    await kim.view.updateRow(TABLE, { id: "1" }, { due: DUE });
+    pass(60_000);
+    await sam.view.updateRow(TABLE, { id: "1" }, { title: "Buy oat milk" });
+    sam.update(2);
+    for (const computer of [sam, kim, sam]) await computer.sync();
+    for (const computer of [sam, kim]) {
+      expect(await tasks(computer)).toEqual([["Buy oat milk", DUE]]);
+    }
+    expect((await cloudRows()).map(inOneForm)).toMatchObject([{ title: "Buy oat milk", due: DUE }]);
+  });
+
+  it("[SYNC-747] brings a newer computer's task to the cloud after the cloud's update", async () => {
+    const { sam, update, cloudRows } = await start(2, 1);
+    await sam.view.insertRow(TABLE, { id: "1", title: "Buy milk" });
+    await sam.view.insertRow(TABLE, { id: "2", title: "Call Alex", due: DUE });
+    await sam.sync();
+    expect((await cloudRows()).map((row) => row["title"])).toEqual(["Buy milk"]);
+    await update();
+    await sam.sync();
+    expect((await cloudRows()).map(inOneForm)).toMatchObject([
+      { title: "Buy milk", due: null },
+      { title: "Call Alex", due: DUE },
+    ]);
+  });
+});
+
+const orders = ["cloud first", "computers first", "any order"] as const;
+const seedsOf = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+
+it.each(
+  orders.flatMap((order) => [
+    { order, stepsBack: false, newComputer: false },
+    { order, stepsBack: true, newComputer: true },
+  ]),
+)(
+  "[SYNC-746] every place ends with the latest write of each field: $order, steps back: $stepsBack, a new computer: $newComputer",
+  async (options) => {
+    const failed: string[] = [];
+    for (const seed of seedsOf(Number(process.env["LATER_FIELD_HISTORIES"] ?? 40))) {
+      await runHistory(seed, options).catch((error: Error) => failed.push(error.message));
+    }
+    expect(failed.length, failed[0]).toBe(0);
+  },
+  240_000,
+);
