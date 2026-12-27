@@ -10,6 +10,8 @@
  */
 import { viewedCategories } from "./viewed-categories";
 
+export { updateProblems, type TablesManifest } from "@starkeep/admin-manifest/table-changes";
+
 /** The parts of a manifest the consent words read. */
 export interface ConsentManifest {
   id?: string;

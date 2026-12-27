@@ -61,6 +61,7 @@ export function ConsentDialog({
   address,
   approvedLocally = false,
   deployed = null,
+  refusal = [],
   children,
   onApprove,
   onCancel,
@@ -90,6 +91,8 @@ export function ConsentDialog({
   approvedLocally?: boolean;
   /** The app that a cloud install replaces, or null for a first install. */
   deployed?: DeployedApp;
+  /** Why no install can follow. Shown in place of the approve button. */
+  refusal?: readonly string[];
   /** Shown below the title, ahead of the file access. */
   children?: ReactNode;
   onApprove: () => void;
@@ -277,23 +280,31 @@ export function ConsentDialog({
           </div>
         )}
 
+        {refusal.map((problem) => (
+          <p key={problem} className="text-sm text-destructive">
+            {problem}
+          </p>
+        ))}
+
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button
-            onClick={() => void approve()}
-            disabled={
-              saving ||
-              approveDisabled ||
-              (quality !== null && draftProblems(quality.draft, quality.state.ranges).length > 0)
-            }
-          >
-            {saving
-              ? "Saving…"
-              : (approveLabel ??
-                (surface === "mobile" ? "Approve & Register" : "Approve & Install"))}
-          </Button>
+          {refusal.length === 0 && (
+            <Button
+              onClick={() => void approve()}
+              disabled={
+                saving ||
+                approveDisabled ||
+                (quality !== null && draftProblems(quality.draft, quality.state.ranges).length > 0)
+              }
+            >
+              {saving
+                ? "Saving…"
+                : (approveLabel ??
+                  (surface === "mobile" ? "Approve & Register" : "Approve & Install"))}
+            </Button>
+          )}
         </div>
       </div>
     </div>

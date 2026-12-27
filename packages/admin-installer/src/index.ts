@@ -40,6 +40,7 @@ export {
   LocalInstallError,
   ManifestValidationError,
   ProtocolVersionError,
+  TableChangeError,
 } from "./local/installer";
 export { protocolRefusal } from "./protocol-check";
 export type { InstallLocalResult, DeleteAppDataLocalOptions } from "./local/installer";

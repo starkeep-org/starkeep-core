@@ -1,8 +1,10 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { randomBytes } from "node:crypto";
 import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
-import { PROTOCOL_VERSION } from "@starkeep/protocol-primitives";
+import { tableChangeProblems, type StoredTable } from "@starkeep/admin-manifest/table-changes";
+import { PROTOCOL_VERSION, sqliteColumnType } from "@starkeep/protocol-primitives";
 import { protocolRefusal, rawAppId } from "../protocol-check.js";
+import { storedTable } from "../stored-tables.js";
 import {
   appRegistryRow,
   clearStepLedger,
@@ -25,6 +27,7 @@ import {
 } from "./registry.js";
 import {
   appSyncableNamespaceTables,
+  appSyncableTableName,
   createAppSyncableTables,
   createReservedFileRecordsTable,
   deleteAppSyncableNamespace,
@@ -60,6 +63,26 @@ export class ProtocolVersionError extends LocalInstallError {
     super(message);
     this.name = "ProtocolVersionError";
   }
+}
+
+/** The app's tables cannot follow its new manifest. Nothing changed. */
+export class TableChangeError extends LocalInstallError {
+  constructor(readonly problems: string[]) {
+    super(problems.join("\n"));
+    this.name = "TableChangeError";
+  }
+}
+
+/** The tables that this computer has of an app, also of data that an uninstall kept. */
+function storedTables(db: RawDatabase, appId: string): StoredTable[] {
+  const { tables } = getAppSyncableNamespace(db, appId) ??
+    getRetainedAppData(db, appId) ?? { tables: [] };
+  return tables.map((info) => {
+    const columns = db
+      .prepare("SELECT name, type FROM pragma_table_info(?)")
+      .all(appSyncableTableName(appId, info.name)) as { name: string; type: string }[];
+    return storedTable(info, new Map(columns.map((c) => [c.name, c.type])), sqliteColumnType);
+  });
 }
 
 /**
@@ -105,12 +128,11 @@ export function installLocal(
   // carries `alwaysRun` and every one is idempotent, so the reapply is an
   // upgrade: it adds what the manifest now declares and leaves every row alone.
   //
-  // What it is not is a migration. Both `createSyncableTable` and its DSQL twin
-  // create `IF NOT EXISTS`, so a column whose *declared* type changed keeps its
-  // physical type. On SQLite that is usually invisible — `boolean` and
-  // `integer` are both INTEGER, `timestamp` and `text` are both TEXT — but a
-  // change that crosses storage classes still needs a drop, and callers must
-  // not report one as applied.
+  // What it is not is a migration. A table gains the optional fields that the
+  // manifest adds and changes in no other way, so a manifest that its tables
+  // cannot follow stops here, before the first change.
+  const problems = tableChangeProblems(storedTables(db, appId), manifest);
+  if (problems.length > 0) throw new TableChangeError(problems);
   const done = getCompletedSteps(db, appId, "install");
   const hmacSecret = existing?.hmacSecret ?? mintHmacSecret();
 

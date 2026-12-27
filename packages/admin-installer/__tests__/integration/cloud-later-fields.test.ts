@@ -56,7 +56,9 @@ vi.mock("pg", () => {
   return { default: { Pool: FakePool, Client: class {} }, Pool: FakePool };
 });
 
+import { tableChangeProblems } from "@starkeep/admin-manifest/table-changes";
 import { runAppInstallDdl, runAppUninstallDdl } from "../../src/dsql-ddl";
+import { createDsqlRegistry } from "../../src/registry";
 import { initializeCloudSchema } from "../../src/dsql-schema-init";
 
 const opts = {
@@ -211,6 +213,49 @@ describe("an update with a new optional field", () => {
       ["due", "note"],
       ["due", "note"],
     ]);
+  });
+});
+
+describe("the tables that an install compares with the new version", () => {
+  const retyped = (name: string, type: "text" | "timestamp") => ({
+    ...V2,
+    columns: V2.columns.map((c) => (c.name === name ? { ...c, type } : c)),
+  });
+  const problems = async (table: SyncableTable) => {
+    const registry = createDsqlRegistry(opts);
+    try {
+      return tableChangeProblems(await registry.storedTables("todo"), {
+        name: "Todo",
+        infraRequirements: { appSharedData: { tables: [shared(table)] } },
+      });
+    } finally {
+      await registry.close();
+    }
+  };
+
+  it("[APP-LIFE-751] come from the registry, or from the record of kept data", async () => {
+    const refusal =
+      'Todo cannot change the type of "done" in "chores" from boolean to timestamp. Add a new field instead.';
+    expect(await problems(V2)).toEqual([]);
+    expect(await problems(retyped("done", "timestamp"))).toEqual([refusal]);
+    await runAppUninstallDdl(opts, "todo", "Todo", [], false);
+    expect(await problems(V2)).toEqual([]);
+    expect(await problems(retyped("done", "timestamp"))).toEqual([refusal]);
+  });
+
+  it("know the type of a field that an earlier version left out", async () => {
+    await install(V2);
+    await install(V1);
+    expect(await problems(V2)).toEqual([]);
+    expect(await problems(retyped("due", "text"))).toEqual([
+      'Todo cannot change the type of "due" in "chores" from timestamp to text. Add a new field instead.',
+    ]);
+  });
+
+  it("are none for an app that the cloud never had", async () => {
+    const registry = createDsqlRegistry(opts);
+    expect(await registry.storedTables("other")).toEqual([]);
+    await registry.close();
   });
 });
 

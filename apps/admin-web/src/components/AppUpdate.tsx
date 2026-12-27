@@ -39,6 +39,7 @@ import { readCloudConfig } from "@/lib/cloud-config";
 import { readAdminSession, throwIfNotSignedIn, NotSignedInError } from "@/lib/admin-session-client";
 import {
   consentDiffers,
+  updateProblems,
   MANIFEST_NOT_APPROVED,
   surfacesOf,
   targetsOf,
@@ -539,6 +540,11 @@ function UpdateDialog({
   const surface: "local" | AppSurface =
     local && behind.local ? "local" : cloudSurfaces.includes("web") ? "web" : "mobile";
   const nothingChecked = !(behind.local && local) && !cloudChecked;
+  // The tables of a checked install that cannot become those of the folder.
+  const refusal = [
+    behind.local && local ? entry.manifest : null,
+    behind.cloud.kind === "behind" && cloudChecked ? behind.cloud.deployed.manifest : null,
+  ].flatMap((installed) => (installed ? updateProblems(installed, behind.folder) : []));
 
   return (
     <ConsentDialog
@@ -554,6 +560,7 @@ function UpdateDialog({
         origin === "start" ? (nothingChecked ? `Start ${name}` : "Update & Start") : "Update"
       }
       approveDisabled={origin !== "start" && nothingChecked}
+      refusal={[...new Set(refusal)]}
       onApprove={() => onApprove({ local: behind.local && local, cloud: cloudChecked })}
       onCancel={onCancel}
     >

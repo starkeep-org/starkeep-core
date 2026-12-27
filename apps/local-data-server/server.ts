@@ -22,6 +22,7 @@ import {
   LocalInstallError,
   ManifestValidationError,
   ProtocolVersionError,
+  TableChangeError,
 } from "../../packages/admin-installer/src/local/installer.js";
 import {
   appRegistryRow,
@@ -3907,7 +3908,7 @@ async function main() {
             json(res, { error: "ManifestValidationError", details: err.errors });
             return;
           }
-          if (err instanceof ProtocolVersionError) {
+          if (err instanceof ProtocolVersionError || err instanceof TableChangeError) {
             res.writeHead(400);
             json(res, { error: err.name, message: err.message });
             return;
