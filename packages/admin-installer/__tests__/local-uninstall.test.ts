@@ -107,6 +107,30 @@ describe("installLocal over kept data", () => {
     expect(getRetainedAppData(db, "keeper")).toBeNull();
     expect(getAppSyncableNamespace(db, "keeper")?.tableNames).toContain("notes");
   });
+
+  it("[APP-LIFE-754] adds a new optional field to the kept table, and keeps its rows", () => {
+    const db = freshDb();
+    installLocal(db, MANIFEST);
+    insertNote(db, "a");
+    uninstallLocal(db, "keeper");
+    const newer = structuredClone(MANIFEST);
+    newer.infraRequirements.appSpecificSyncable.tables[0]!.columns.push({
+      name: "due",
+      type: "text",
+    });
+
+    installLocal(db, newer);
+
+    db.exec("UPDATE keeper_syncable_notes SET due = 'Friday' WHERE id = 'a' AND due IS NULL");
+    expect(db.prepare("SELECT id, body, due FROM keeper_syncable_notes").all()).toEqual([
+      { id: "a", body: "x", due: "Friday" },
+    ]);
+    const [notes] = getAppSyncableNamespace(db, "keeper")!.tables;
+    expect(notes).toMatchObject({ name: "notes", added: ["due"] });
+    // The list comes from the table, so a second uninstall keeps it too.
+    uninstallLocal(db, "keeper");
+    expect(getRetainedAppData(db, "keeper")!.tables[0]).toMatchObject({ added: ["due"] });
+  });
 });
 
 describe("deleteAppDataLocal", () => {

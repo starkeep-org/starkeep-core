@@ -1763,14 +1763,18 @@ async function expectMerged(
 
 export const appSyncableMergeConformance: readonly FieldHlcsCase[] = [
   {
-    name: "a merge stores a row or a deletion that no stored row meets as it is",
+    name: "a merge stores a row or a deletion that no stored row meets, and says which field it lacks",
     async run(h) {
       for (const entry of [edited(h, 20, { title: "t2" }), deletedBy(h, 20)]) {
         const peer = { ...entry, table: entry.op === "delete" ? h.changingTable : h.table };
         expectOutcome(await applyMerging(h, peer), { changes: 1 }, `a new ${entry.op}`);
         const row = await h.storedRow(peer.table, "r1");
         expectEqual(row?.["updated_at"], serialized(hlc(20)), "its change");
-        expectEqual(row?.["_starkeep_field_hlcs"], entry.fieldHlcs, "its HLCs");
+        // The row says nothing about `note`, which only the second table has.
+        const { fields, ...hlcs } = JSON.parse(entry.fieldHlcs!) as { fields: object };
+        const unset = entry.op === "delete" ? { note: "" } : {};
+        const expected = JSON.stringify({ ...hlcs, fields: { ...fields, ...unset } });
+        expectEqual(row?.["_starkeep_field_hlcs"], expected, "its HLCs");
         expectEqual(row?.["deleted_at"], entry.row!["deleted_at"], "its deletion");
       }
     },

@@ -10,7 +10,11 @@
  */
 
 import type { AppSyncableColumnInfo, AppSyncableTableInfo } from "@starkeep/sync-engine";
-import type { LogicalColumnType } from "@starkeep/protocol-primitives";
+import {
+  FIELD_HLCS_COLUMN,
+  OWNER_COLUMN,
+  type LogicalColumnType,
+} from "@starkeep/protocol-primitives";
 
 /**
  * Columns the sync runtime owns on every app-syncable table.
@@ -80,6 +84,23 @@ export function appSyncableTableInfo(
       ...SYSTEM_COLUMNS,
     ],
   };
+}
+
+/**
+ * The fields that a table gained after it was made, from its columns in their
+ * order. Both installers create a table with `deleted_at` last, so each column
+ * behind it came later. The table itself keeps the list, also over an uninstall
+ * that keeps the data and in a copy of the database file.
+ */
+export function laterFields(columns: readonly string[]): string[] {
+  const last = columns.indexOf(SOFT_DELETE_COLUMN);
+  if (last === -1) return [];
+  return columns
+    .slice(last + 1)
+    .filter(
+      (name) =>
+        !SYSTEM_COLUMN_NAMES.has(name) && name !== FIELD_HLCS_COLUMN && name !== OWNER_COLUMN,
+    );
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   FILE_RECORDS_TABLE,
   FILE_RECORDS_TABLE_INFO,
   appSyncableTableInfo,
+  laterFields,
   syncableIndexName,
   type AppSyncableTableInfo,
   type DeclaredColumn,
@@ -12,7 +13,11 @@ import {
 import { FIELD_HLCS_COLUMN, sqliteColumnType } from "@starkeep/protocol-primitives";
 import { compiler as k } from "../query-builder.js";
 import { tableColumns } from "../schema/bootstrap.js";
-import { appSyncableTableName, upsertAppSyncableNamespace } from "./namespace.js";
+import {
+  appSyncableTableName,
+  registerLaterFields,
+  upsertAppSyncableNamespace,
+} from "./namespace.js";
 
 /**
  * One syncable table as an app's manifest declares it: the structural shape of
@@ -49,18 +54,17 @@ interface SyncableColumnDef {
 }
 
 /**
- * Emits the CREATE TABLE / CREATE INDEX statements shared by manifest-declared
- * syncable tables and the reserved file-records table. updated_at, node_id
+ * Emits the CREATE TABLE statement shared by manifest-declared syncable tables
+ * and the reserved file-records table. updated_at, node_id
  * (denormalized from updated_at by the applier) and deleted_at are reserved by
  * the sync runtime for inline-HLC change tracking; they are appended
- * automatically and must not be declared in the manifest. (node_id, updated_at)
- * backs the responder's per-node coverage watermark query.
+ * automatically and must not be declared in the manifest. `deleted_at` stays
+ * the last one, because `laterFields` reads the order of the columns.
  */
 function createSyncableTable(
   db: RawDatabase,
   fullName: string,
   columns: SyncableColumnDef[],
-  indexes: readonly { readonly columns: readonly string[] }[] = [],
 ): void {
   let tb = k.schema.createTable(fullName).ifNotExists();
   for (const c of columns) {
@@ -92,6 +96,17 @@ function createSyncableTable(
     tb = tb.addPrimaryKeyConstraint(`pk_${fullName}`, pks as never[]);
   }
   db.exec(tb.compile().sql);
+}
+
+/**
+ * The indexes of a syncable table. (node_id, updated_at) backs the responder's
+ * per-node coverage watermark query.
+ */
+function createSyncableIndexes(
+  db: RawDatabase,
+  fullName: string,
+  indexes: readonly { readonly columns: readonly string[] }[] = [],
+): void {
   db.exec(
     k.schema
       .createIndex(`idx_${fullName}_updated_at`)
@@ -137,6 +152,71 @@ function addFieldHlcsColumn(db: RawDatabase, fullName: string): void {
   db.exec(k.schema.alterTable(fullName).addColumn(FIELD_HLCS_COLUMN, "text").compile().sql);
 }
 
+/**
+ * Give an app's table each declared field that it lacks. No row changes: a new
+ * column is empty, and the registry says that nobody has set it.
+ *
+ * All of it lands or none. A column without its place in the registry would
+ * read as a field that somebody emptied.
+ *
+ * SQLite takes no required column without a default, so a required field comes
+ * as an optional one. An install refuses it before, and a browser's copy or a
+ * phone opens with what it can add.
+ */
+function addMissingFields(
+  db: RawDatabase,
+  appId: string,
+  table: string,
+  columns: readonly SyncableColumnDef[],
+): void {
+  const fullName = appSyncableTableName(appId, table);
+  // SQLite takes `Due` and `due` for one column.
+  const have = new Set(tableColumns(db, fullName).map((name) => name.toLowerCase()));
+  const missing = columns.filter((c) => !have.has(c.name.toLowerCase()));
+  if (missing.length === 0) return;
+  db.exec("SAVEPOINT add_fields");
+  try {
+    for (const c of missing) {
+      db.exec(
+        k.schema
+          .alterTable(fullName)
+          .addColumn(c.name, sql.raw(c.type), (col) =>
+            c.boolean ? col.check(sql`${sql.ref(c.name)} in (0, 1)`) : col,
+          )
+          .compile().sql,
+      );
+      forgetTimesOf(db, fullName, c.name);
+    }
+    registerLaterFields(db, appId, table, laterFields(tableColumns(db, fullName)));
+    db.exec("RELEASE add_fields");
+  } catch (err) {
+    db.exec("ROLLBACK TO add_fields");
+    db.exec("RELEASE add_fields");
+    throw err;
+  }
+}
+
+/**
+ * Remove the HLC that rows hold for a field which the table did not have. An
+ * older platform dropped the value of such a field and kept its time, and the
+ * empty column would then win over the value.
+ */
+function forgetTimesOf(db: RawDatabase, fullName: string, field: string): void {
+  const hlcs = sql.ref(FIELD_HLCS_COLUMN);
+  const path = sql.lit(`$.fields."${field}"`);
+  db.exec(
+    k
+      .updateTable(fullName)
+      .set({ [FIELD_HLCS_COLUMN]: sql`json_remove(${hlcs}, ${path})` })
+      .where(
+        sql<boolean>`case when json_valid(${hlcs}) then json_type(${hlcs}, ${path}) end`,
+        "is not",
+        null,
+      )
+      .compile().sql,
+  );
+}
+
 export function createAppSyncableTables(
   db: RawDatabase,
   appId: string,
@@ -144,19 +224,17 @@ export function createAppSyncableTables(
 ): void {
   for (const table of tables) {
     const fullName = appSyncableTableName(appId, table.name);
-    createSyncableTable(
-      db,
-      fullName,
-      table.columns.map((c) => ({
-        name: c.name,
-        type: sqliteColumnType(c.type),
-        notNull: Boolean(c.notNull),
-        primaryKey: Boolean(c.primaryKey),
-        boolean: c.type === "boolean",
-      })),
-      table.indexes,
-    );
+    const columns = table.columns.map((c) => ({
+      name: c.name,
+      type: sqliteColumnType(c.type),
+      notNull: Boolean(c.notNull),
+      primaryKey: Boolean(c.primaryKey),
+      boolean: c.type === "boolean",
+    }));
+    createSyncableTable(db, fullName, columns);
     addFieldHlcsColumn(db, fullName);
+    addMissingFields(db, appId, table.name, columns);
+    createSyncableIndexes(db, fullName, table.indexes);
   }
 }
 
@@ -167,9 +245,10 @@ export function createAppSyncableTables(
  * the LWW applier can treat it uniformly.
  */
 export function createReservedFileRecordsTable(db: RawDatabase, appId: string): void {
+  const fullName = appSyncableTableName(appId, FILE_RECORDS_TABLE);
   createSyncableTable(
     db,
-    appSyncableTableName(appId, FILE_RECORDS_TABLE),
+    fullName,
     // Through the one mapping, like `createAppSyncableTables` above. This was a
     // hand-written ternary whose Postgres twin in `dsql-ddl.ts` answered
     // `bigint` where this one answered `integer`, for one declared type.
@@ -180,6 +259,7 @@ export function createReservedFileRecordsTable(db: RawDatabase, appId: string): 
       primaryKey: Boolean(c.primaryKey),
     })),
   );
+  createSyncableIndexes(db, fullName);
 }
 
 /**
@@ -189,8 +269,9 @@ export function createReservedFileRecordsTable(db: RawDatabase, appId: string): 
  * is not recoverable from a physical column, and it runs in the data server,
  * which never sees a manifest.
  *
- * The mark `fieldHlcs` alone comes from the database: the applier writes the
- * column of a marked table, so a table without the column must have no mark.
+ * The mark `fieldHlcs` and the later fields come from the database. The applier
+ * writes the column of a marked table, so a table without the column must have
+ * no mark, and only the table knows which fields it gained.
  */
 export function appSyncableNamespaceTables(
   db: RawDatabase,
@@ -199,10 +280,15 @@ export function appSyncableNamespaceTables(
 ): AppSyncableTableInfo[] {
   const declared = syncable.tables.map((t): AppSyncableTableInfo => {
     const info = appSyncableTableInfo(t.name, t.columns);
+    const stored = tableColumns(db, appSyncableTableName(appId, t.name));
     const recordsHlcs =
-      !t.columns.some((c) => c.name === FIELD_HLCS_COLUMN) &&
-      tableColumns(db, appSyncableTableName(appId, t.name)).includes(FIELD_HLCS_COLUMN);
-    return recordsHlcs ? { ...info, fieldHlcs: true } : info;
+      !t.columns.some((c) => c.name === FIELD_HLCS_COLUMN) && stored.includes(FIELD_HLCS_COLUMN);
+    const added = laterFields(stored);
+    return {
+      ...info,
+      ...(recordsHlcs ? { fieldHlcs: true } : {}),
+      ...(added.length > 0 ? { added } : {}),
+    };
   });
   return syncable.files ? [...declared, FILE_RECORDS_TABLE_INFO] : declared;
 }

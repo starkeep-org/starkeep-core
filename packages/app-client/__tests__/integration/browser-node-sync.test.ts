@@ -57,13 +57,14 @@ afterEach(async () => {
 async function browser(
   path = ":memory:",
   fetch: typeof globalThis.fetch = globalThis.fetch,
+  tables: unknown = declaration,
 ): Promise<BrowserNode> {
   const signed: string[] = [];
   const n = await createBrowserNode({
     driver: nodeSqliteDriver,
     path,
     appId: "dice",
-    declaration: declaration as never,
+    declaration: tables as never,
     userId: "user-1",
     cloudOrigin: cloud.url,
     fetch,
@@ -173,6 +174,39 @@ describe("two browser nodes of one member", () => {
         { id: "s1", player: "Joan", points: 7 },
         { id: "s2", player: "Lin", points: 3 },
       ]);
+    } finally {
+      for (const n of nodes.splice(0)) await n.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("[SYNC-748] keep their rows and a waiting change when the app's new version adds a field offline", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "browser-copy-"));
+    const newer = structuredClone(declaration);
+    newer.tables[0]!.columns.push({ name: "played_on", type: "text" });
+    let online = true;
+    const network: typeof globalThis.fetch = (...request) =>
+      online ? globalThis.fetch(...request) : Promise.reject(new TypeError("no connection"));
+    try {
+      const older = await browser(join(dir, "copy.db"), network);
+      await write(older, { id: "s1", player: "Ada", points: 1 });
+      await round(older);
+      await patch(older, "s1", { points: 2 });
+      await nodes.splice(nodes.indexOf(older), 1)[0]!.close();
+
+      online = false;
+      const page = await browser(join(dir, "copy.db"), network, newer);
+      const all = "id,points,played_on";
+      expect(await rows(page, all)).toEqual([{ id: "s1", points: 2, played_on: null }]);
+      expect((await patch(page, "s1", { played_on: "Friday" }))?.status).toBe(200);
+      const played = [{ id: "s1", points: 2, played_on: "Friday" }];
+      expect(await rows(page, all)).toEqual(played);
+      expect(cloud.appRows("dice", "scores")).toMatchObject([{ id: "s1", points: 1 }]);
+
+      cloud.installApp({ ...manifest, infraRequirements: { appSpecificSyncable: newer } });
+      online = true;
+      await round(page);
+      expect(cloud.appRows("dice", "scores")).toMatchObject(played);
     } finally {
       for (const n of nodes.splice(0)) await n.close();
       await rm(dir, { recursive: true, force: true });

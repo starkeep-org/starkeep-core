@@ -12,10 +12,19 @@
 import { describe, it, expect } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { initializeLocalSchema } from "@starkeep/storage-sqlite";
-import { appSyncableTableName, getAppSyncableNamespace } from "@starkeep/storage-sqlite";
+import {
+  SqliteAppSyncableApplier,
+  SqliteAppSyncableNamespaceStore,
+  appSyncableTableName,
+  getAppSyncableNamespace,
+} from "@starkeep/storage-sqlite";
 import { installLocal } from "../src/local/installer.js";
-import { FILE_RECORDS_COLUMNS, FILE_RECORDS_TABLE } from "@starkeep/common-data-api";
-import { sqliteColumnType } from "@starkeep/protocol-primitives";
+import {
+  FILE_RECORDS_COLUMNS,
+  FILE_RECORDS_TABLE,
+  createAppSpecificFactory,
+} from "@starkeep/common-data-api";
+import { createHLCClock, sqliteColumnType } from "@starkeep/protocol-primitives";
 
 const MANIFEST = {
   id: "notes",
@@ -282,6 +291,58 @@ describe("reapplying an install upgrades it", () => {
       minutes: number;
     }>;
     expect(rows).toEqual([{ id: "task-1", project_id: "project-1", minutes: 3 }]);
+  });
+
+  it("[APP-LIFE-750] adds a new optional field and an index over it, and keeps every row", async () => {
+    const db = install() as unknown as DatabaseSync;
+    const table = appSyncableTableName("notes", "tasks");
+    db.prepare(`INSERT INTO ${table} (id, minutes, updated_at, node_id) VALUES (?, ?, ?, ?)`).run(
+      "task-1",
+      3,
+      "000000000001:0000:node-1",
+      "node-1",
+    );
+    const [tasks] = MANIFEST.infraRequirements.appSpecificSyncable.tables;
+
+    reapply(db, {
+      ...MANIFEST,
+      infraRequirements: {
+        appSpecificSyncable: {
+          files: false,
+          tables: [
+            {
+              ...tasks,
+              columns: [...tasks!.columns, { name: "priority", type: "text" }],
+              indexes: [...tasks!.indexes, { columns: ["minutes", "priority"] }],
+            },
+          ],
+        },
+      },
+    });
+
+    const namespace = new SqliteAppSyncableNamespaceStore(db);
+    const app = createAppSpecificFactory({
+      namespace,
+      applier: new SqliteAppSyncableApplier(db, namespace),
+      clock: createHLCClock({ nodeId: "node-1" }),
+      fileStorage: {} as never,
+      userId: () => "local",
+    })({ subjectType: "app", subjectId: "notes" } as never)!;
+    await app.insertRow("tasks", { id: "task-2", minutes: 3, priority: "high" });
+    const { rows } = (await app.query("tasks", {
+      order: "priority.desc,id.asc",
+    } as never)) as unknown as { rows: Record<string, unknown>[] };
+    expect(rows.map(({ id, priority }) => ({ id, priority }))).toEqual(
+      expect.arrayContaining([
+        { id: "task-1", priority: null },
+        { id: "task-2", priority: "high" },
+      ]),
+    );
+    expect(rows).toHaveLength(2);
+    const plan = db
+      .prepare(`EXPLAIN QUERY PLAN SELECT id FROM ${table} WHERE minutes = 3 ORDER BY priority`)
+      .all();
+    expect(JSON.stringify(plan)).toContain("_minutes_priority");
   });
 
   it("is not a migration: a changed column type does not move", () => {
