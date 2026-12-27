@@ -78,6 +78,14 @@ export function invocationDurations(messages: readonly string[]): InvocationDura
   });
 }
 
+/** The memory in MB of each invocation: the most that its container has used so far. */
+export function memoryUsed(messages: readonly string[]): number[] {
+  return messages.flatMap((message) => {
+    const used = REPORT_RE.test(message) && /Max Memory Used: (\d+) MB/.exec(message);
+    return used ? [Number(used[1])] : [];
+  });
+}
+
 function stats(values: number[]): DurationStats | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);

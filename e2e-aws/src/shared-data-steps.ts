@@ -19,6 +19,8 @@
  *   requests meet there, and no change gets lost.
  * - The rule "author", the admin's names and the people of the app work through
  *   the deployed app (APP-DATA-626, APP-DATA-633).
+ * - A list of 500 entries at the size limit loads, and the log of the data server
+ *   names the memory of these reads (APP-DATA-745).
  *
  * The accounts stay for a try by hand, with their passwords in
  * `shared-data-accounts.json` in the run state of the prefix. The entries go.
@@ -28,7 +30,22 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EVERYONE_SET_ID, createHLCClock } from "@starkeep/protocol-primitives";
+import { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
+import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
+import {
+  addSharedEntry,
+  signedFetch,
+  USER_TOKEN_HEADER,
+  type AppCredentials,
+} from "@starkeep/app-client";
+import {
+  EVERYONE_SET_ID,
+  SHARED_ENTRY_MAX_BYTES,
+  cloudAppTable,
+  createHLCClock,
+  serializeHLC,
+  sharedTableStoredAs,
+} from "@starkeep/protocol-primitives";
 import {
   DsqlSharedEntryApplier,
   isRetryableDsqlConflict,
@@ -41,6 +58,7 @@ import { asAppRole, type RoleAccess } from "./cloud-database.js";
 import { REGION } from "./env.js";
 import type { AdminSession } from "./installers.js";
 import { Session, addAccount, onTestCloud, type Account } from "./library-view-steps.js";
+import { memoryUsed, readLogMessages } from "./lambda-durations.js";
 import type { RunPaths, TestStackConfig } from "./run-state.js";
 
 const E2E_AWS = resolve(fileURLToPath(import.meta.url), "../..");
@@ -48,6 +66,11 @@ const APP = "league";
 const PAIRS = 20;
 /** How long a writer waits for the other one before the step fails. */
 const MEETS_WITHIN_MS = 60_000;
+/** The most entries that one read loads, and how often the step reads them. */
+const LARGEST_PAGE = 500;
+const LARGE_READS = 5;
+/** The function has 256 MB. Above this figure, the size limit of an entry must go down. */
+const MOST_MEMORY_MB = 230;
 
 type Member = Account & { readonly sub: string };
 type Members = Record<"sam" | "kim", Member>;
@@ -78,6 +101,35 @@ const nameAccount = (paths: RunPaths, email: string, name: string) =>
       STARKEEP_LOCAL_DATA_SERVER_URL: "http://127.0.0.1:9",
     },
   });
+
+/** The credentials that League's own functions sign with. */
+async function leagueCreds(config: TestStackConfig): Promise<AppCredentials> {
+  const { Parameter } = await new SSMClient({ region: REGION }).send(
+    new GetParameterCommand({
+      Name: `/${config.stackPrefix}/app-creds/${APP}`,
+      WithDecryption: true,
+    }),
+  );
+  const { hmacSecret } = JSON.parse(Parameter!.Value!) as { hmacSecret: string };
+  return { appId: APP, hmacSecret, dataServerUrl: `${config.apiGatewayUrl}/apps/${APP}` };
+}
+
+/** The memory of the data server's requests since `fromMs`, once the log holds `count` of them. */
+async function memoryOfRequests(
+  config: TestStackConfig,
+  fromMs: number,
+  count: number,
+): Promise<number[]> {
+  const logs = new CloudWatchLogsClient({ region: REGION });
+  const group = `/aws/lambda/${config.stackPrefix}-app-cloud-data-server-api`;
+  // CloudWatch takes a while to ingest the lines.
+  for (const deadline = Date.now() + 180_000; ; ) {
+    const used = memoryUsed(await readLogMessages(logs, group, fromMs, Date.now(), "REPORT"));
+    if (used.length >= count) return used;
+    assert.ok(Date.now() < deadline, `the log names ${used.length} of ${count} requests`);
+    await new Promise((done) => setTimeout(done, 5_000));
+  }
+}
 
 /** A door that opens once `count` have come, and fails for one that waits alone. */
 function meeting(count: number, withinMs = MEETS_WITHIN_MS): () => Promise<void> {
@@ -295,6 +347,67 @@ async function steps(
       );
       const now = (await todo(id))!;
       assert.deepEqual([now.title, now.done], [`Pair ${i}`, done]);
+    }
+  });
+
+  await step(`a list of ${LARGEST_PAGE} entries at the size limit loads`, async () => {
+    const creds = await leagueCreds(config);
+    const { idToken } = await cloudAppTokens(config, members.kim.email, members.kim.password);
+    const id = randomUUID();
+    const tooLarge = { id, title: "x".repeat(SHARED_ENTRY_MAX_BYTES), done: false };
+    const refusal = await addSharedEntry(APP, "todos", tooLarge, { creds, userToken: idToken });
+    assert.equal(refusal.ok === false && !refusal.cloudRequired && refusal.reason, "too-large");
+
+    // The entries go straight into the table, 100 for each transaction of at most 10 MB.
+    const todos = cloudAppTable(APP, sharedTableStoredAs("todos"));
+    const batches = Array.from({ length: LARGEST_PAGE / 100 }, (_, i) => i * 100);
+    const clear = () =>
+      asAppRole(access, APP, async (sql) => {
+        for (const from of batches) {
+          await sql(`DELETE FROM ${todos} WHERE user_id = $1 AND id >= $2 AND id < $3`, [
+            EVERYONE_SET_ID,
+            `size-${1000 + from}`,
+            `size-${1100 + from}`,
+          ]);
+        }
+      });
+    const time = createHLCClock({ nodeId: "e2e-size" }).now();
+    await clear();
+    try {
+      await asAppRole(access, APP, async (sql) => {
+        for (const from of batches) {
+          await sql(
+            `INSERT INTO ${todos} (user_id, id, title, done, created_by, updated_at, node_id)
+             SELECT $1, 'size-' || n, repeat('x', $2::int), false, $3, $4, $5
+             FROM generate_series($6::int, $7::int) AS n`,
+            [
+              EVERYONE_SET_ID,
+              SHARED_ENTRY_MAX_BYTES - "size-1000".length - "false".length,
+              members.sam.sub,
+              serializeHLC(time),
+              time.nodeId,
+              1000 + from,
+              1099 + from,
+            ],
+          );
+        }
+      });
+      const fromMs = Date.now();
+      for (let i = 0; i < LARGE_READS; i++) {
+        const res = await signedFetch(
+          creds,
+          `/app-data/sets/${EVERYONE_SET_ID}/db/todos?limit=${LARGEST_PAGE}`,
+          { headers: { [USER_TOKEN_HEADER]: idToken } },
+        );
+        const page = (await res.json()) as { rows?: unknown[]; truncated?: boolean };
+        assert.equal(res.status, 200, JSON.stringify(page).slice(0, 300));
+        assert.ok(page.rows!.length > 0 && page.truncated, "the page is not cut by its size");
+      }
+      const used = await memoryOfRequests(config, fromMs, LARGE_READS);
+      assert.ok(Math.max(...used) <= MOST_MEMORY_MB, `Max Memory Used: ${used.join(", ")} MB`);
+      return `Max Memory Used: ${used.join(", ")} MB`;
+    } finally {
+      await clear();
     }
   });
 

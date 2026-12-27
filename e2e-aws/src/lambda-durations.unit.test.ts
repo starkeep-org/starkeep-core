@@ -3,6 +3,7 @@ import {
   deviceExchangeDurations,
   durationLine,
   invocationDurations,
+  memoryUsed,
   s3InvocationsByQualifier,
   summarizeDurations,
   uploadsReachedBroker,
@@ -23,6 +24,15 @@ const report = (id: string, ms: number, initMs?: number) =>
   `Memory Size: 1024 MB\tMax Memory Used: 180 MB\t` +
   (initMs === undefined ? "" : `Init Duration: ${initMs} ms\t`) +
   "\n";
+
+describe("the cloud data server's memory (STA-463)", () => {
+  it("is the figure of each REPORT line, and of no other line", () => {
+    expect(memoryUsed([line(A, "sync-exchange"), report(A, 12), report(B, 9, 700)])).toEqual([
+      180, 180,
+    ]);
+    expect(memoryUsed(["Max Memory Used: 9 MB", ""])).toEqual([]);
+  });
+});
 
 describe("the cloud data server's invocation durations (A171)", () => {
   it("pairs each REPORT line with the kind its invocation logged, cold or warm", () => {
