@@ -41,13 +41,17 @@ export function storedTables(
         !SYSTEM_COLUMN_NAMES.has(name) &&
         !ADDED_BY_INSTALL.includes(name) &&
         !(shared && name === AUTHOR_COLUMN);
-      const declared = new Set(info.columns.map((c) => c.name));
+      const names = info.columns.map((c) => c.name);
       return {
         name: info.name,
         shared,
-        columns: info.columns.filter((c) => isOwn(c.name)),
+        // The entry ends with the platform's columns. Before them, an older app
+        // may have declared a name that the platform uses too.
+        columns: info.columns.filter(
+          ({ name }, i) => isOwn(name) || name === OWNER_COLUMN || names.indexOf(name, i + 1) > i,
+        ),
         kept: [...typesOf(info)]
-          .filter(([name]) => isOwn(name) && !declared.has(name))
+          .filter(([name]) => isOwn(name) && !names.includes(name))
           .map(([name, type]) => ({
             name,
             types: LOGICAL_COLUMN_TYPES.filter((t) => typeOf(t) === type),

@@ -404,20 +404,23 @@ function cloudConsentDiffers(cloud: CloudApp, next: AppManifest): boolean {
 }
 
 /**
- * Refuse the update when an install's tables cannot become those of the next
- * manifest. Each install checks this too, but only after the pull.
+ * Why an install's tables cannot become those of the next manifest, by app id.
+ * Each install checks this too, but only after the pull.
  */
-function refuseImpossible(targets: Target[], revOf: (t: Target) => string | null): void {
-  const problems = new Set<string>();
+function refusedApps(
+  targets: Target[],
+  revOf: (t: Target) => string | null,
+): Map<string, string[]> {
+  const refused = new Map<string, string[]>();
   for (const target of targets) {
     const next = manifestAt(target, revOf(target));
     if (next.kind !== "valid" || next.manifest.id !== target.appId) continue;
-    for (const installed of [target.cloud?.manifest, target.local?.manifest]) {
-      if (!installed) continue;
-      for (const problem of updateProblems(installed, next.manifest)) problems.add(problem);
-    }
+    const problems = [target.cloud?.manifest, target.local?.manifest].flatMap((installed) =>
+      installed ? updateProblems(installed, next.manifest) : [],
+    );
+    if (problems.length > 0) refused.set(target.appId, [...new Set(problems)]);
   }
-  if (problems.size > 0) throw new CliError([...problems, "Nothing changed."].join("\n"));
+  return refused;
 }
 
 /** The apps whose manifest at `revOf(target)` asks for access an install never approved. */
@@ -700,33 +703,35 @@ async function applyAll(
 }
 
 /**
- * The repositories in `roots` that hold no declined app, and an outcome for
- * every app that stays put because it shares a repository with one.
+ * Leave the apps in `ids` as they are. Returns the repositories in `roots` that
+ * hold none of them, the apps that go on, and an outcome for every other app: a
+ * repository moves as a whole, so an app that shares one stays put too.
  */
-function withoutDeclined(
+function holdBack(
   io: Io,
-  roots: string[],
-  targets: Target[],
-  declined: Set<string>,
-): { roots: string[]; held: Record<string, Outcome> } {
+  from: { roots: string[]; targets: Target[] },
+  ids: { has(appId: string): boolean },
+  why: { outcome: "declined" | "refused"; sharedWith: string },
+): { roots: string[]; targets: Target[]; held: Record<string, Outcome> } {
   const held: Record<string, Outcome> = {};
-  const blocked = new Set(
-    targets.filter((t) => t.repo !== null && declined.has(t.appId)).map((t) => t.repo!),
-  );
-  const both = (t: Target): Outcome => ({
-    ...(t.cloud ? { cloud: "declined" } : {}),
-    ...(t.local ? { local: "declined" } : {}),
-  });
-  for (const t of targets) {
-    if (declined.has(t.appId)) {
-      io.print(`Not updated: ${t.appId}.`);
-      held[t.appId] = both(t);
-    } else if (t.repo !== null && blocked.has(t.repo)) {
-      io.print(`Not updated: ${t.appId}, which shares a repository with an app you declined.`);
-      held[t.appId] = both(t);
-    }
+  const blocked = new Set(from.targets.filter((t) => ids.has(t.appId)).map((t) => t.repo));
+  blocked.delete(null);
+  for (const t of from.targets) {
+    const itself = ids.has(t.appId);
+    if (!itself && !blocked.has(t.repo)) continue;
+    io.print(
+      `Not updated: ${t.appId}${itself ? "" : `, which shares a repository with ${why.sharedWith}`}.`,
+    );
+    held[t.appId] = {
+      ...(t.cloud ? { cloud: why.outcome } : {}),
+      ...(t.local ? { local: why.outcome } : {}),
+    };
   }
-  return { roots: roots.filter((r) => !blocked.has(r)), held };
+  return {
+    roots: from.roots.filter((r) => !blocked.has(r)),
+    targets: from.targets.filter((t) => !(t.appId in held)),
+    held,
+  };
 }
 
 /** Whether the folder holds something a target's installs do not run yet. */
@@ -933,6 +938,8 @@ async function updateApps(
   moved: RepoUpdate | null;
   apps: Record<string, Outcome>;
   toMove: Moves;
+  /** Why each app that cannot follow its new version stayed as it was. */
+  refused: Map<string, string[]>;
 }> {
   const yes = flag(args, "yes");
   const redeploy = flag(args, "redeploy-apps");
@@ -940,7 +947,8 @@ async function updateApps(
   const targets = await installedTargets(io, what.names, scope);
   if (targets.length === 0) {
     io.print("No apps installed from a folder, here or in the cloud.");
-    return { pulled: [], moved: null, apps: {}, toMove: { approved: [], declined: [] } };
+    const toMove = { approved: [], declined: [] };
+    return { pulled: [], moved: null, apps: {}, toMove, refused: new Map() };
   }
   let plan: MovePlan | null = null;
   let behind = new Set<string>();
@@ -964,12 +972,23 @@ async function updateApps(
   // folder, the grant and the running app as they were.
   const revOf = (t: Target) =>
     plan !== null ? plan.commit : t.repo !== null && behind.has(t.repo) ? "@{u}" : null;
-  refuseImpossible(targets, revOf);
-  const { approved, declined } = await askConsents(io, consentQuestions(targets, revOf), yes);
-  const kept = withoutDeclined(io, plan ? [plan.root] : [...behind], targets, declined);
+  const refused = refusedApps(targets, revOf);
+  for (const problem of [...refused.values()].flat()) io.warn(problem);
+  const possible = holdBack(io, { roots: plan ? [plan.root] : [...behind], targets }, refused, {
+    outcome: "refused",
+    sharedWith: "an app whose tables cannot follow its new version",
+  });
+  const questions = consentQuestions(possible.targets, revOf);
+  const { approved, declined } = await askConsents(io, questions, yes);
+  const kept = holdBack(io, possible, declined, {
+    outcome: "declined",
+    sharedWith: "an app you declined",
+  });
+  const held = { ...possible.held, ...kept.held };
+  const names = what.names.filter((appId) => !refused.has(appId));
   const toMove = address
-    ? await askMoves(io, targets, what.names, address, yes, (t) =>
-        t.appId in kept.held ? null : manifestAt(t, revOf(t)),
+    ? await askMoves(io, targets, names, address, yes, (t) =>
+        t.appId in held ? null : manifestAt(t, revOf(t)),
       )
     : { approved: [], declined: [] };
   let pulled: RepoUpdate[] = [];
@@ -982,17 +1001,16 @@ async function updateApps(
   const movedFrom = new Map(
     [...pulled, ...(moved ? [moved] : [])].map((m) => [m.root, m.before] as const),
   );
-  const toApply = targets.filter(
+  const toApply = kept.targets.filter(
     (t) =>
-      !(t.appId in kept.held) &&
-      (redeploy ||
-        t.repo === null ||
-        movedFrom.has(t.repo) ||
-        upstreamOf(t.repo) === null ||
-        needsApply(t)),
+      redeploy ||
+      t.repo === null ||
+      movedFrom.has(t.repo) ||
+      upstreamOf(t.repo) === null ||
+      needsApply(t),
   );
-  for (const t of targets) {
-    if (toApply.includes(t) || t.appId in kept.held) continue;
+  for (const t of kept.targets) {
+    if (toApply.includes(t)) continue;
     io.event({
       type: "progress",
       message: t.local
@@ -1001,7 +1019,7 @@ async function updateApps(
     });
   }
   const outcome = {
-    ...kept.held,
+    ...held,
     ...(await applyAll(io, toApply, {
       yes,
       force: flag(args, "force"),
@@ -1013,7 +1031,7 @@ async function updateApps(
     })),
   };
   if (scope.local && !scope.cloud) await warnCloudBehind(io, outcome, plan?.commit ?? null);
-  return { pulled, moved, apps: outcome, toMove };
+  return { pulled, moved, apps: outcome, toMove, refused };
 }
 
 export const updateCommand: Command = {
@@ -1090,6 +1108,8 @@ export const updateCommand: Command = {
     "flag also restarts each running app here. A repository with uncommitted changes to tracked\n" +
     "files, or a branch that has diverged from its upstream, refuses the update.\n" +
     "Every question about an app's new access comes before any app's repository changes.\n" +
+    "An app whose tables cannot follow its new version stays as it is, with every app in its\n" +
+    "repository. The update names the reason, goes on with the other apps and exits 1.\n" +
     "\n" +
     "--to <commit> moves one repository, the platform's or the named apps', to a commit on its\n" +
     "branch or its upstream, such as the commit before a pull, and applies it as an update does.\n" +
@@ -1145,19 +1165,30 @@ export const updateCommand: Command = {
       io.event({ type: "result", ok: true, data: { platform, bootstrap } });
       return;
     }
-    const { toMove, ...apps } = await updateApps(io, args, what, scope, to, address);
+    const { toMove, refused, ...apps } = await updateApps(io, args, what, scope, to, address);
     const moved = address ? await moveApps(io, toMove.approved, address) : undefined;
-    io.event({
-      type: "result",
-      ok: true,
-      data: {
-        platform,
-        bootstrap,
-        ...apps,
-        ...(moved ? { moved } : {}),
-        ...(toMove.declined.length > 0 ? { notMoved: toMove.declined } : {}),
-      },
-    });
+    const data = {
+      platform,
+      bootstrap,
+      ...apps,
+      ...(moved ? { moved } : {}),
+      ...(toMove.declined.length > 0 ? { notMoved: toMove.declined } : {}),
+    };
+    if (refused.size > 0) {
+      const changed =
+        apps.pulled.length > 0 ||
+        apps.moved !== null ||
+        (moved ?? []).length > 0 ||
+        Object.values(apps.apps).some((o) => o.cloud === "updated" || o.local === "updated");
+      throw new CliError(
+        changed ? `The update left out ${[...refused.keys()].join(", ")}.` : "No app changed.",
+        EXIT_FAILED,
+        "UPDATE_REFUSED",
+        undefined,
+        { ...data, refused: Object.fromEntries(refused) },
+      );
+    }
+    io.event({ type: "result", ok: true, data });
   },
 };
 

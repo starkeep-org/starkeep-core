@@ -23,6 +23,7 @@ interface DeclaredTable {
 export interface TablesManifest {
   readonly id?: string;
   readonly name?: string;
+  readonly version?: string;
   readonly infraRequirements?: {
     readonly appSpecificSyncable?: { readonly tables?: readonly DeclaredTable[] };
     readonly appSharedData?: { readonly tables: readonly DeclaredTable[] };
@@ -51,6 +52,9 @@ function tablesOf(manifest: TablesManifest): StoredTable[] {
   ].map((t) => ({ name: t.name, shared: t.shared, columns: t.columns ?? [] }));
 }
 
+/** The platform overwrites a value under these names in every row, and nobody hears of it. */
+const PLATFORM_COLUMNS = ["user_id", "node_id"];
+
 const isRequired = (field: TableField) => Boolean(field.notNull || field.primaryKey);
 const keyOf = (fields: readonly TableField[]) =>
   fields
@@ -59,14 +63,28 @@ const keyOf = (fields: readonly TableField[]) =>
     .sort()
     .join(" ");
 
-/** Why the tables that exist cannot follow the manifest, one sentence each. Empty when they can. */
+/** Whether `next` is a later version than `installed`. An app may write a version in any form. */
+const isLater = (next: string, installed: string) =>
+  next.localeCompare(installed, "en", { numeric: true }) > 0;
+
+/**
+ * Why the tables that exist cannot follow the manifest, one sentence each. Empty
+ * when they can.
+ *
+ * A later version than `installed` keeps every field, because a device that
+ * installs it for the first time could not store the entries with a value in the
+ * missing one. A step back may leave a field out. Without `installed`, as over
+ * data that an uninstall kept, nobody knows which of the two it is.
+ */
 export function tableChangeProblems(
   stored: readonly StoredTable[],
   next: TablesManifest,
+  installed?: string,
 ): string[] {
   const app = next.name ?? next.id ?? "The app";
-  const declared = tablesOf(next);
-  return declared.flatMap((table) => {
+  const keepsFields =
+    next.version !== undefined && installed !== undefined && isLater(next.version, installed);
+  return tablesOf(next).flatMap((table) => {
     const at = `"${table.name}"`;
     const old = stored.find((t) => t.name === table.name && t.shared === table.shared);
     if (!old) {
@@ -85,33 +103,34 @@ export function tableChangeProblems(
       problems.push(
         `${app} cannot change the type of "${field}" in ${at} from ${from} to ${to}. Add a new field instead.`,
       );
-    for (const field of table.columns) {
-      const { name, type } = field;
-      const before = old.columns.find((f) => f.name === name);
-      if (!before) {
-        const kept = old.kept?.find((f) => f.name === name);
-        if (kept?.types[0] && !kept.types.includes(type)) retype(name, kept.types[0], type);
-        else if (isRequired(field)) {
-          problems.push(
-            `${app} cannot add the required field "${name}" to ${at}, because the entries that exist have no value. Make the field optional.`,
-          );
-        }
-      } else if (before.type !== type) retype(name, before.type, type);
-      else if (isRequired(field) && !isRequired(before)) {
+    for (const before of old.columns) {
+      const { name, type } = before;
+      const field = table.columns.find((f) => f.name === name);
+      if (field && field.type !== type) retype(name, type, field.type);
+      else if ((field !== undefined && isRequired(field)) !== isRequired(before)) {
         problems.push(
-          `${app} cannot make "${name}" in ${at} required, because an entry that exists may have no value. Keep the field optional.`,
+          `${app} must declare "${name}" in ${at} as before, because the table cannot change whether an entry needs a value.`,
         );
-      } else if (!isRequired(field) && isRequired(before)) {
+      } else if (!field && keepsFields) {
         problems.push(
-          `${app} cannot make "${name}" in ${at} optional, because the table still refuses an entry without a value. Keep the field required.`,
+          `${app} cannot leave out the field "${name}" of ${at}, because a new device could not store the entries that have a value in it. Keep the field in the manifest.`,
         );
       }
     }
-    for (const { name } of old.columns.filter(isRequired)) {
-      if (table.columns.some((f) => f.name === name)) continue;
-      problems.push(
-        `${app} cannot leave out the required field "${name}" of ${at}, because the table still refuses an entry without a value. Keep the field.`,
-      );
+    for (const field of table.columns) {
+      const { name, type } = field;
+      if (old.columns.some((f) => f.name === name)) continue;
+      const kept = old.kept?.find((f) => f.name === name);
+      if (PLATFORM_COLUMNS.includes(name)) {
+        problems.push(
+          `${app} cannot add the field "${name}" to ${at}, because Starkeep keeps a value of its own under this name. Choose another name.`,
+        );
+      } else if (kept?.types[0] && !kept.types.includes(type)) retype(name, kept.types[0], type);
+      else if (isRequired(field)) {
+        problems.push(
+          `${app} cannot add the required field "${name}" to ${at}, because the entries that exist have no value. Make the field optional.`,
+        );
+      }
     }
     return problems;
   });
@@ -119,5 +138,5 @@ export function tableChangeProblems(
 
 /** {@link tableChangeProblems} for an install that runs `installed`, before anybody asks its database. */
 export function updateProblems(installed: TablesManifest, next: TablesManifest): string[] {
-  return tableChangeProblems(tablesOf(installed), next);
+  return tableChangeProblems(tablesOf(installed), next, installed.version);
 }

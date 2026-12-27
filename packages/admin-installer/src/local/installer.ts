@@ -130,7 +130,7 @@ export function installLocal(
     },
     sqliteColumnType,
   );
-  const problems = tableChangeProblems(stored, manifest);
+  const problems = tableChangeProblems(stored, manifest, existing?.version);
   if (problems.length > 0) throw new TableChangeError(problems);
   const done = getCompletedSteps(db, appId, "install");
   const hmacSecret = existing?.hmacSecret ?? mintHmacSecret();

@@ -407,6 +407,44 @@ describe("install", () => {
     expect(runAppInstallDdl).not.toHaveBeenCalled();
   });
 
+  it("[APP-LIFE-755] refuses a later version without a field, and takes a step back without it", async () => {
+    const column = (name: string, key = false) => ({
+      name,
+      type: "text" as const,
+      notNull: key,
+      primaryKey: key,
+    });
+    const at = (version: string, ...columns: object[]) =>
+      ({
+        ...photosManifest,
+        version,
+        infraRequirements: {
+          ...photosManifest.infraRequirements,
+          appSpecificSyncable: { tables: [{ name: "albums", columns, indexes: [] }], files: false },
+        },
+      }) as AppManifest;
+    const columns = [column("id", true), column("title")];
+    const install = (version: string) => {
+      fakeRegistry.storedTables.mockResolvedValueOnce([{ name: "albums", shared: false, columns }]);
+      fakeRegistry.storedManifest.mockResolvedValueOnce(at("0.2.0", ...columns));
+      return installApp({
+        appId: "photos",
+        manifest: at(version, column("id", true)),
+        zipBuffer: Buffer.from(zipSync({ "index.mjs": new Uint8Array([1]) })),
+        version,
+        config,
+        registryCredentials,
+      });
+    };
+    await expect(install("0.10.0")).rejects.toThrow(
+      'cannot leave out the field "title" of "albums"',
+    );
+    expect(history).toEqual([]);
+    expect(runAppInstallDdl).not.toHaveBeenCalled();
+    await install("0.1.0");
+    expect(runAppInstallDdl).toHaveBeenCalled();
+  });
+
   it("hands an app's shared tables to the database step, and changes nothing before the upgrades that they need (STA-463)", async () => {
     const results = {
       name: "results",

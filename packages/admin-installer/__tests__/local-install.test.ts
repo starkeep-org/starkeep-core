@@ -333,13 +333,10 @@ describe("reapplying an install upgrades it", () => {
     const { rows } = (await app.query("tasks", {
       order: "priority.desc,id.asc",
     } as never)) as unknown as { rows: Record<string, unknown>[] };
-    expect(rows.map(({ id, priority }) => ({ id, priority }))).toEqual(
-      expect.arrayContaining([
-        { id: "task-1", priority: null },
-        { id: "task-2", priority: "high" },
-      ]),
-    );
-    expect(rows).toHaveLength(2);
+    expect(rows.map(({ id, priority }) => ({ id, priority }))).toEqual([
+      { id: "task-2", priority: "high" },
+      { id: "task-1", priority: null },
+    ]);
     const plan = db
       .prepare(`EXPLAIN QUERY PLAN SELECT id FROM ${table} WHERE minutes = 3 ORDER BY priority`)
       .all();
@@ -348,7 +345,7 @@ describe("reapplying an install upgrades it", () => {
 
   describe("an update that a table cannot follow", () => {
     const withColumns = (...columns: object[]) => ({
-      ...UPGRADED,
+      ...MANIFEST,
       infraRequirements: {
         appSpecificSyncable: { files: false, tables: [{ name: "tasks", columns }] },
       },
@@ -378,6 +375,11 @@ describe("reapplying an install upgrades it", () => {
         withColumns(ID, TITLE, { name: "priority", type: "integer", notNull: true }),
         'cannot add the required field "priority" to "tasks", because the entries that exist have no value. Make the field optional.',
       ],
+      [
+        "with a new field that has a name of the platform",
+        withColumns(ID, TITLE, { name: "node_id", type: "text" }),
+        'cannot add the field "node_id" to "tasks", because Starkeep keeps a value of its own under this name. Choose another name.',
+      ],
     ])("stops before it changes anything: %s", (_, manifest, message) => {
       for (const kept of [false, true]) {
         const db = install() as unknown as DatabaseSync;
@@ -389,6 +391,26 @@ describe("reapplying an install upgrades it", () => {
         expect(() => reapply(db, manifest)).toThrow(message);
         expect(contentOf(db)).toEqual(before);
       }
+    });
+
+    it("[APP-LIFE-755] stops before a later version without a field, and changes nothing", () => {
+      const db = install() as unknown as DatabaseSync;
+      const before = contentOf(db);
+      const later = { ...withColumns(ID, TITLE), version: "1.0.1" };
+      expect(() => reapply(db, later)).toThrow(
+        'cannot leave out the field "minutes" of "tasks", because a new device could not store the entries that have a value in it. Keep the field in the manifest.',
+      );
+      expect(contentOf(db)).toEqual(before);
+    });
+
+    it("takes an app again whose installed version already has a field with a name of the platform", () => {
+      const db = install() as unknown as DatabaseSync;
+      const manifest = withColumns(ID, TITLE, { name: "user_id", type: "text" });
+      const { tables } = manifest.infraRequirements.appSpecificSyncable;
+      // The part of an install behind the check, as an older platform ran it.
+      registerAppSyncableNamespace(db as never, "notes", { tables, files: false } as never);
+      const more = { name: "color", type: "text" };
+      reapply(db, withColumns(ID, TITLE, { name: "user_id", type: "text" }, more));
     });
 
     it("[APP-LIFE-752] keeps a field that a step back leaves out, and its values", () => {

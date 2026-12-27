@@ -383,7 +383,11 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     await registry.cloudTables(),
   );
   if (refusal) throw new Error(refusal);
-  const problems = tableChangeProblems(await registry.storedTables(appId), manifest);
+  const problems = tableChangeProblems(
+    await registry.storedTables(appId),
+    manifest,
+    (await registry.storedManifest(appId))?.version,
+  );
   if (problems.length > 0) throw new Error(problems.join("\n"));
   // The install brings the app back, so an earlier uninstall's recorded
   // progress describes resources this install may make again. Left in place,
