@@ -182,9 +182,9 @@ describe("what an app must tell apart", () => {
       cloudRequired: false,
       reason: "too-large",
       status: 400,
-      error: "An entry may hold at most 32 KiB",
+      error: "An entry may hold at most 16 KiB",
     };
-    const title = "x".repeat(32_767);
+    const title = "x".repeat(16_383);
     expect(await addSharedEntry(APP, "todos", { id: "22", title }, as(SAM))).toEqual(refused);
     expect(await addSharedEntry(APP, "todos", { id: "1", title }, as(SAM))).toMatchObject({
       ok: true,

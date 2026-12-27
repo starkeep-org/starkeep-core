@@ -23,7 +23,8 @@
  *   names the memory of these reads (APP-DATA-745).
  *
  * The accounts stay for a try by hand, with their passwords in
- * `shared-data-accounts.json` in the run state of the prefix. The entries go.
+ * `shared-data-accounts.json` in the run state of the prefix. The entries go, also
+ * when a step fails.
  */
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -68,8 +69,8 @@ const PAIRS = 20;
 const MEETS_WITHIN_MS = 60_000;
 /** The most entries that one read loads, and how often the step reads them. */
 const LARGEST_PAGE = 500;
-const LARGE_READS = 5;
-/** The function has 256 MB. */
+const LARGE_READS = 15;
+/** The function has 256 MB, and its memory still grows over the first reads. */
 const MOST_MEMORY_MB = 230;
 
 type Member = Account & { readonly sub: string };
@@ -226,13 +227,8 @@ interface League {
   readonly todos: Entry[];
 }
 
-async function steps(
-  paths: RunPaths,
-  config: TestStackConfig,
-  members: Members,
-  session: AdminSession,
-): Promise<void> {
-  const access: RoleAccess = { config, region: REGION, session };
+/** League as both members use it, each with a session of their own. */
+async function leagueFor(config: TestStackConfig, members: Members) {
   const origin = config.publicBaseUrl!.replace(/\/+$/, "");
   const signIn = async ({ email, password }: Member) =>
     new Session(origin, sessionCookieHeader(await cloudAppTokens(config, email, password)));
@@ -240,6 +236,24 @@ async function steps(
   const send = (who: Session, method: string, path: string, body?: unknown) =>
     who.app(method, `/api/${path}`, body, APP);
   const lists = async (who: Session) => (await who.ok(send(who, "GET", "entries"))).value as League;
+  return { sam, kim, send, lists };
+}
+type Doors = Awaited<ReturnType<typeof leagueFor>>;
+
+async function step(name: string, work: () => Promise<string | void>): Promise<void> {
+  const started = Date.now();
+  const said = await work();
+  console.log(`ok   ${name} (${Date.now() - started} ms)${said ? `: ${said}` : ""}`);
+}
+
+async function steps(
+  paths: RunPaths,
+  config: TestStackConfig,
+  members: Members,
+  session: AdminSession,
+  { sam, kim, send, lists }: Doors,
+): Promise<void> {
+  const access: RoleAccess = { config, region: REGION, session };
   const todo = async (id: string) => (await lists(kim)).todos.find((t) => t.id === id);
   /** Add a todo as Sam, and answer its ID and its time. */
   const newTodo = async (title: string) => {
@@ -247,11 +261,6 @@ async function steps(
     const { value } = await sam.ok(send(sam, "POST", "todos", { id, title, done: false }));
     assert.deepEqual(value, { added: true });
     return (await todo(id))!;
-  };
-  const step = async (name: string, work: () => Promise<string | void>) => {
-    const started = Date.now();
-    const said = await work();
-    console.log(`ok   ${name} (${Date.now() - started} ms)${said ? `: ${said}` : ""}`);
   };
   const landed = ({ outcomes }: Ending) =>
     outcomes.map((o) => (o.status === "fulfilled" ? o.value : (o.reason as Error).name));
@@ -411,8 +420,11 @@ async function steps(
       await clear();
     }
   });
+}
 
-  await step("the entries of the run go", async () => {
+/** Delete every entry of League, each as its author. */
+const clearEntries = (members: Members, { sam, kim, send, lists }: Doors) =>
+  step("the entries of the run go", async () => {
     const all = await lists(sam);
     for (const { id } of all.todos) await sam.ok(send(sam, "DELETE", `todos/${id}`));
     for (const { id, created_by } of all.results) {
@@ -421,12 +433,20 @@ async function steps(
     }
     assert.deepEqual((await lists(kim)).todos, []);
   });
-}
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  onTestCloud(async (paths, config, admin) =>
-    steps(paths, config, await membersOf(paths, config), admin),
-  ).catch((err: unknown) => {
+  onTestCloud(async (paths, config, admin) => {
+    const members = await membersOf(paths, config);
+    const doors = await leagueFor(config, members);
+    try {
+      await steps(paths, config, members, admin, doors);
+    } catch (err) {
+      // Said before the deletion, which can fail as well.
+      console.error(err);
+      process.exitCode = 1;
+    }
+    await clearEntries(members, doors);
+  }).catch((err: unknown) => {
     console.error(err);
     process.exitCode = 1;
   });

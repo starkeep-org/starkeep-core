@@ -708,7 +708,7 @@ describe("a write that the cloud cannot store", () => {
     const refused = { ok: false, cloudRequired: false, reason: "too-large", status: 400 };
     const title = "x".repeat(SHARED_ENTRY_MAX_BYTES);
     const answer = await add("sam", "todos", { id: "1", title });
-    expect(answer).toEqual({ ...refused, error: "An entry may hold at most 32 KiB" });
+    expect(answer).toEqual({ ...refused, error: "An entry may hold at most 16 KiB" });
     expect(await seen("sam", "todos")).toEqual([]);
 
     // The largest list that members can store: 500 entries at the limit.
@@ -721,10 +721,10 @@ describe("a write that the cloud cannot store", () => {
     loaded = 0;
     const page = await ask("sam", "GET", `${SET}/db/todos?limit=500`);
     expect(page).toMatchObject({ status: 200, body: { truncated: true } });
-    // The function has 256 MB, and the database sends all 500 entries for a page of about 60.
+    // The function has 256 MB, and the database sends all 500 entries for a page of about 270.
     // A text with one letter beyond Latin-1 takes twice this figure in memory.
-    expect(loaded).toBeGreaterThan(15 * 1024 * 1024);
-    expect(loaded).toBeLessThan(20 * 1024 * 1024);
+    expect(loaded).toBeGreaterThan(7 * 1024 * 1024);
+    expect(loaded).toBeLessThan(10 * 1024 * 1024);
   });
 
   it("answers 503 and stores nothing when the change meets others at every try", async () => {
