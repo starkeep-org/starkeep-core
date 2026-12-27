@@ -44,6 +44,15 @@ export interface AppRowTable {
   readonly columns: readonly AppColumnInfo[];
   /** Set for a table that all users of the app keep together. */
   readonly changeBy?: string;
+  /** Set once the table records the HLC of each field. */
+  readonly fieldHlcs?: true;
+  /**
+   * The fields that the table gained after it was made, also one that the app
+   * declares no longer. A new column is empty in every row, so the common HLC
+   * of a row says nothing about it: an empty later field without an HLC by name
+   * counts as never set. Each write therefore records a later field by name.
+   */
+  readonly added?: readonly string[];
 }
 
 /**
@@ -116,15 +125,27 @@ function hlcOf(hlcs: FieldHlcs | null, field: string, updatedAt: string): string
   return hlcs === null ? updatedAt : (hlcs.fields.get(field) ?? hlcs.rest);
 }
 
+/** Whether no write has set a field that the table gained later. */
+function neverSet(
+  added: readonly string[] | undefined,
+  field: string,
+  row: Readonly<Record<string, unknown>>,
+  hlcs: FieldHlcs | null,
+): boolean {
+  if (!added?.includes(field) || (row[field] ?? null) !== null) return false;
+  return (hlcs?.fields.get(field) ?? NEVER) === NEVER;
+}
+
 /**
  * The value to store. The HLC that most fields share becomes `rest`, the higher
- * one of a tie. `before` holds the values that this one replaces: their entries
+ * one of a tie, and a field of `added` stands by name in every case. `before` holds the values that this one replaces: their entries
  * for names that are not among the fields stay, the higher one of two.
  */
 function write(
   byField: ReadonlyMap<string, string>,
   updatedAt: string,
   before: readonly (FieldHlcs | null)[],
+  added: readonly string[] = [],
 ): string | null {
   const unknown = new Map<string, string>();
   for (const [name, hlc] of before.flatMap((hlcs) => [...(hlcs?.fields ?? [])])) {
@@ -137,8 +158,8 @@ function write(
     const most = count.get(rest) ?? 0;
     if (n > most || (n === most && hlc > rest)) rest = hlc;
   }
-  if (rest === updatedAt && count.size <= 1 && unknown.size === 0) return null;
-  const listed = [...byField].filter(([, hlc]) => hlc !== rest);
+  const listed = [...byField].filter(([name, hlc]) => hlc !== rest || added.includes(name));
+  if (rest === updatedAt && listed.length === 0 && unknown.size === 0) return null;
   const fields = Object.fromEntries([...listed, ...unknown]);
   return JSON.stringify({ at: updatedAt, rest, fields });
 }
@@ -154,11 +175,18 @@ export function recordFieldHlcs(change: {
   readonly fields: readonly string[];
   readonly named: readonly string[];
   /** The stored row before the write, or null for a new row. */
-  readonly held: { readonly updatedAt: string; readonly fieldHlcs: unknown } | null;
+  readonly held: {
+    readonly updatedAt: string;
+    readonly fieldHlcs: unknown;
+    /** Needed beside `added`. */
+    readonly row?: Readonly<Record<string, unknown>>;
+  } | null;
   readonly updatedAt: string;
   readonly table: string;
+  /** See {@link AppRowTable.added}. */
+  readonly added?: readonly string[] | undefined;
 }): string | null {
-  const { fields, named, held, updatedAt, table } = change;
+  const { fields, named, held, updatedAt, table, added } = change;
   const before = held && read(held.fieldHlcs, held.updatedAt, table);
   return write(
     new Map(
@@ -166,13 +194,14 @@ export function recordFieldHlcs(change: {
         field,
         named.includes(field)
           ? updatedAt
-          : held === null
+          : held === null || neverSet(added, field, held.row ?? {}, before)
             ? NEVER
             : hlcOf(before, field, held.updatedAt),
       ]),
     ),
     updatedAt,
     [before],
+    added,
   );
 }
 
@@ -182,6 +211,58 @@ export interface AppRowVersion {
   /** The row's `updated_at`. */
   readonly updatedAt: string;
   readonly fieldHlcs: unknown;
+}
+
+/**
+ * The value to store beside a row that a peer sent. The sender's version of the
+ * app has none of the fields that the row leaves out, so nobody has set them
+ * here. `stored` holds the table's columns, as far as the caller knows them.
+ */
+export function arrivedFieldHlcs(
+  { row, updatedAt, fieldHlcs }: AppRowVersion,
+  table: AppRowTable,
+  name: string,
+  stored: readonly string[] = [],
+): string | null {
+  const sent = read(fieldHlcs, updatedAt, name);
+  const rest = sent?.rest ?? updatedAt;
+  const fields = new Map(sent?.fields);
+  const added = table.added ?? [];
+  for (const field of appRowFields(table, [...added, ...stored])) {
+    if (fields.has(field) || field === "deleted_at") continue;
+    if (row[field] === undefined) fields.set(field, NEVER);
+    else if (added.includes(field)) fields.set(field, rest);
+  }
+  if (fields.size === (sent?.fields.size ?? 0)) return sent && (fieldHlcs as string);
+  return JSON.stringify({ at: updatedAt, rest, fields: Object.fromEntries(fields) });
+}
+
+/**
+ * A stored row as it travels. A later field that nobody has set stays out, and
+ * the HLCs say so: a peer without the field then takes the row.
+ */
+export function travellingVersion(
+  { row, updatedAt, fieldHlcs }: AppRowVersion,
+  table: AppRowTable | undefined,
+  name: string,
+): { readonly row: Readonly<Record<string, unknown>>; readonly fieldHlcs: string | null } {
+  const hlcs = read(fieldHlcs, updatedAt, name);
+  const unset = table?.fieldHlcs
+    ? (table.added ?? []).filter((f) => f in row && neverSet(table.added, f, row, hlcs))
+    : [];
+  if (unset.length === 0) return { row, fieldHlcs: hlcs && (fieldHlcs as string) };
+  const fields = new Map([
+    ...(hlcs?.fields ?? []),
+    ...unset.map((field) => [field, NEVER] as const),
+  ]);
+  return {
+    row: Object.fromEntries(Object.entries(row).filter(([field]) => !unset.includes(field))),
+    fieldHlcs: JSON.stringify({
+      at: updatedAt,
+      rest: hlcs?.rest ?? updatedAt,
+      fields: Object.fromEntries(fields),
+    }),
+  };
 }
 
 export type AppRowMerge =
@@ -233,7 +314,9 @@ export function mergeAppRows(
   let heldHasAll = true;
   let incomingHasAll = true;
   for (const field of fields) {
-    const our = hlcOf(ours, field, held.updatedAt);
+    const our = neverSet(info.added, field, held.row, ours)
+      ? NEVER
+      : hlcOf(ours, field, held.updatedAt);
     const their =
       incoming.row[field] === undefined ? NEVER : hlcOf(theirs, field, incoming.updatedAt);
     if (their > our) {
@@ -255,6 +338,6 @@ export function mergeAppRows(
     outcome: "merged",
     timestamp,
     changes: { ...newer, updated_at: updatedAt, node_id: timestamp.nodeId },
-    fieldHlcs: write(byField, updatedAt, [ours, theirs]),
+    fieldHlcs: write(byField, updatedAt, [ours, theirs], info.added),
   };
 }

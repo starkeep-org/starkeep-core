@@ -79,6 +79,11 @@ export interface AppSyncableTableInfo {
    */
   readonly fieldHlcs?: true;
   /**
+   * The fields that this store's table gained after it was made, by an update
+   * of the app. See `AppRowTable.added` in `storage-adapter`.
+   */
+  readonly added?: readonly string[];
+  /**
    * Who may change an entry of a table that all users of the app keep together,
    * as the manifest's `changeBy` says. A person's own table has none. A string,
    * because a later installer may have stored a rule that this code does not know.

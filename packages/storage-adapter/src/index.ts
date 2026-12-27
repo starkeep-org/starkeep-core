@@ -207,6 +207,8 @@ export {
 } from "./database/change-queries.js";
 
 export {
+  MissingFieldError,
+  withoutUnknownFields,
   arrivingRowOf,
   buildRowProbe,
   buildStoredRowRead,
@@ -234,6 +236,7 @@ export {
 
 export {
   appRowFields,
+  arrivedFieldHlcs,
   mergeAppRows,
   recordFieldHlcs,
   validFieldHlcs,
