@@ -606,11 +606,15 @@ when the new version opens.
   gone and one that is new and empty. Add the new field, read the old one while
   the new one is empty, and keep the old one in the manifest.
 
-An update that leaves out an optional field goes through. The platform keeps the
-values, and a later version that declares the field again finds them. A surface
-that installs your app for the first time with the shorter version has no column
-for the field, so rows with a value in the field wait there. Keep a field in the
-manifest while rows hold values in it.
+A deletion waits in the same way: a surface with the older version keeps showing
+a deleted row that has a value in the new field, until that surface updates.
+
+Keep a field in the manifest when your app no longer uses it. An update with a
+higher `version` that leaves out a field stops before anything changes, because a
+surface that installs your app for the first time could not store the rows with a
+value in that field. A step back to the same or a lower `version` may leave out an
+optional field. The platform keeps the values, and the next version that declares
+the field again finds them.
 
 A table can change in no other way. These updates stop before anything changes,
 and the message names the table and the field:
@@ -620,8 +624,10 @@ and the message names the table and the field:
 | Another type of a field                                              | Add a new field with the new type.                             |
 | Another primary key                                                  | Add a new table.                                               |
 | A new required field (`"notNull": true`)                             | Make the field optional, and treat an empty value in your app. |
+| A new field with the name `user_id` or `node_id`                     | Choose another name, because the platform uses these two.      |
 | Another `notNull` on a field that exists                             | Keep the declaration.                                          |
-| A required field that is left out                                    | Keep the field.                                                |
+| A field that is left out under a higher `version`                    | Keep the field.                                                |
+| A required field that is left out, also in a step back               | Keep the field, because the table refuses rows without it.     |
 | A table that moves between `appSpecificSyncable` and `appSharedData` | Add a new table.                                               |
 
 The rules hold for the tables of `appSharedData` too.
