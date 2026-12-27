@@ -441,6 +441,16 @@ export function getRetainedAppData(db: RawDatabase, appId: string): RetainedAppD
   return row ? toRetained(row) : null;
 }
 
+/** The text that describes an app's tables, of the installed app or of data that an uninstall kept. */
+export function registeredTables(db: RawDatabase, appId: string): string | undefined {
+  const textIn = (table: string) =>
+    all<{ tables_json: string }>(
+      db,
+      k.selectFrom(table).select("tables_json").where("app_id", "=", appId).compile(),
+    )[0]?.tables_json;
+  return textIn(LOCAL_TABLES.appSyncableNamespaces) ?? textIn(LOCAL_TABLES.retainedAppData);
+}
+
 export function listRetainedAppData(db: RawDatabase): RetainedAppData[] {
   return all<RetainedAppDataRow>(
     db,

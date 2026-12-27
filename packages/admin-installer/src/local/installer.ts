@@ -1,10 +1,10 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { randomBytes } from "node:crypto";
 import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
-import { tableChangeProblems, type StoredTable } from "@starkeep/admin-manifest/table-changes";
+import { tableChangeProblems } from "@starkeep/admin-manifest/table-changes";
 import { PROTOCOL_VERSION, sqliteColumnType } from "@starkeep/protocol-primitives";
 import { protocolRefusal, rawAppId } from "../protocol-check.js";
-import { storedTable } from "../stored-tables.js";
+import { storedTables } from "../stored-tables.js";
 import {
   appRegistryRow,
   clearStepLedger,
@@ -21,6 +21,7 @@ import {
   insertAppRegistry,
   updateAppRegistryManifest,
   recordStep,
+  registeredTables,
   setAppStatus,
   upsertRetainedAppData,
   type Operation,
@@ -73,18 +74,6 @@ export class TableChangeError extends LocalInstallError {
   }
 }
 
-/** The tables that this computer has of an app, also of data that an uninstall kept. */
-function storedTables(db: RawDatabase, appId: string): StoredTable[] {
-  const { tables } = getAppSyncableNamespace(db, appId) ??
-    getRetainedAppData(db, appId) ?? { tables: [] };
-  return tables.map((info) => {
-    const columns = db
-      .prepare("SELECT name, type FROM pragma_table_info(?)")
-      .all(appSyncableTableName(appId, info.name)) as { name: string; type: string }[];
-    return storedTable(info, new Map(columns.map((c) => [c.name, c.type])), sqliteColumnType);
-  });
-}
-
 /**
  * Install an app locally: registers it in platform_app_registry, mints an HMAC
  * secret, and writes per-type rows into platform_access_grants. Idempotent and
@@ -131,7 +120,17 @@ export function installLocal(
   // What it is not is a migration. A table gains the optional fields that the
   // manifest adds and changes in no other way, so a manifest that its tables
   // cannot follow stops here, before the first change.
-  const problems = tableChangeProblems(storedTables(db, appId), manifest);
+  const stored = storedTables(
+    [registeredTables(db, appId)],
+    ({ name }) => {
+      const columns = db
+        .prepare("SELECT name, type FROM pragma_table_info(?)")
+        .all(appSyncableTableName(appId, name)) as { name: string; type: string }[];
+      return new Map(columns.map((c) => [c.name, c.type]));
+    },
+    sqliteColumnType,
+  );
+  const problems = tableChangeProblems(stored, manifest);
   if (problems.length > 0) throw new TableChangeError(problems);
   const done = getCompletedSteps(db, appId, "install");
   const hmacSecret = existing?.hmacSecret ?? mintHmacSecret();
