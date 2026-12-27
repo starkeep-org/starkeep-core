@@ -1265,9 +1265,12 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
             }),
           );
           out.push({ appId: entry.appId, result, error: null });
-          // Fetch what the check found missing here at once. A channel with
-          // change notices has no timer that would do it.
-          if (result.missingLocally > 0) scheduleNudge(entry.appId);
+          // Fetch what is missing here at once, also when the tables differ and
+          // the check gave no answer. A channel with change notices has no timer
+          // that would do it.
+          if (result.missingLocally > 0 || entry.engine.unstoredChanges().length > 0) {
+            scheduleNudge(entry.appId);
+          }
           if (lastSync) {
             try {
               failOnWorkWithoutNotice(lastSync);
