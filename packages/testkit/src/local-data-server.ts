@@ -300,8 +300,8 @@ export async function startLocalDataServer(
   const output = boot.output;
 
   if (signIn) {
-    // Limited, because a request that nobody answers waits for five minutes,
-    // and a hook's own limit then names neither the request nor the log.
+    // Limited, because a request that nobody answers can outlast the caller's
+    // hook, whose own message names neither the request nor the log.
     let request = "GET /auth/status";
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<never>((_, reject) => {
