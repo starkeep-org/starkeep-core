@@ -218,6 +218,42 @@ describe("an exchange that runs while the update adds the field", () => {
   });
 });
 
+describe("a version that the cloud returns for a push that lost", () => {
+  const EMPTIED = { due: at(4) };
+  const stories: [string, AppSyncableRowEntry, object][] = [
+    ["nobody has set the later field", row(2, {}), { due: "" }],
+    ["the later field has a value", row(4, { due: DUE }, { hlcs: EMPTIED }), EMPTIED],
+    ["somebody emptied the later field", row(4, { due: null }, { hlcs: EMPTIED }), EMPTIED],
+  ];
+  /** What the cloud returns for a push of a row that is older than the stored one. */
+  const returned = async (applier: DsqlAppSyncableApplier) => {
+    const versions = [];
+    for await (const version of applier.readRows(
+      [row(1, {})],
+      () => true,
+      () => 1_000_000,
+    ))
+      versions.push(version.stored);
+    return versions;
+  };
+
+  it.each(stories)("is the row that a scan sends when %s", async (_, entry, fields) => {
+    await update();
+    await exchange(await request(), entry);
+    const versions = await returned(await request());
+    expect(versions).toEqual((await (await request()).scanSince(APP, TABLE, {}, 10)).rows);
+    expect(versions.map((v) => v.row)).toEqual([entry.row]);
+    expect(JSON.parse(versions[0]!.fieldHlcs!)).toMatchObject({ fields });
+  });
+
+  it.each([0, 1, 2, 3])("claims no empty field after %i steps of an update", async (count) => {
+    await exchange(await request(), row(2, {}));
+    const applier = await request();
+    for (const step of cloud.update().slice(0, count)) await step();
+    expect((await returned(applier)).map((v) => v.row)).toEqual([row(2, {}).row]);
+  });
+});
+
 describe("a table without later fields", () => {
   it("costs the statements that it cost before", async () => {
     const counts: Record<string, number> = {};
