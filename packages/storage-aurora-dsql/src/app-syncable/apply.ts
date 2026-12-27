@@ -618,9 +618,8 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
       return {
         // Converted before the row becomes a wire entry, exactly as the SQLite
         // side converts its booleans: what goes on the wire is what the app
-        // sees. Without this a declared `timestamp` shipped from the cloud
-        // carried Postgres' own rendering — `2026-01-01 00:00:00`, no `T` and
-        // no `Z` — and the peer stored that verbatim.
+        // sees. The driver returns a `bigint` as text, and a declared one
+        // travels as a number.
         rows: fromPgRows(rows, this.convertersFor(appId, table))
           .map((row) => rowToWireEntry(appId, table, row, pkColumns, deserializeHLC, info))
           .filter((entry): entry is AppSyncableRowEntry => entry !== null),
