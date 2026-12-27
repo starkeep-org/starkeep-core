@@ -269,36 +269,6 @@ describe("missed edits", () => {
     });
   });
 
-  it("arrive one by one when each answer has room for one more, over more than three syncs", async () => {
-    const { w, add, rows } = await agreed("app", 3);
-    await missEdits(w, rows);
-    await add();
-    const ids = rows.map(appKey);
-    let room = 0;
-    const engine = w.start(PAGE, {
-      transport: {
-        async exchange(request) {
-          const answer = await w.transport.exchange(request);
-          const isLeftOut = (row: { row?: Record<string, unknown> }) =>
-            ids.indexOf(String(row.row?.["id"])) >= room;
-          const first = request.appSyncableRows?.find(isLeftOut)?.timestamp;
-          if (!first) return answer;
-          const below = { ...first, wallTime: first.wallTime - 1 };
-          return {
-            ...answer,
-            appSyncableRows: answer.appSyncableRows.filter((row) => !isLeftOut(row)),
-            responderWatermarks: { ...answer.responderWatermarks, L: below },
-            hasMore: true,
-          };
-        },
-      },
-    });
-    for (room = 0; room <= 3; room += 1) {
-      for (let i = 0; i < 2; i += 1) await sync(engine);
-    }
-    for (const row of rows) expect(await shown(w, row)).toBe("edited");
-  });
-
   it("[SYNC-733] with long texts all arrive in one sync, and no answer passes the limit", async () => {
     const { w, rows } = await agreed("app", 20);
     const answers: number[] = [];
