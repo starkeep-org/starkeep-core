@@ -9,8 +9,14 @@
  * fails with that service's not-found error. A call the fake does not model
  * fails with `FakeUnmodeled`, so a script that starts calling something new
  * fails its tests until the fake learns the call.
+ *
+ * One teardown makes about 190 calls, so a call must not start a Node process.
+ * The fake runs in a worker thread for the length of one `run()`, and the
+ * sandbox's `aws` is a bash script that passes its arguments to the thread
+ * over loopback and prints the answer. A call without an answer fails.
  */
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -24,6 +30,7 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 
 const REPO_SCRIPTS = join(__dirname, "..", "..", "..", "..", "scripts");
 const JMESPATH = createRequire(__filename).resolve("jmespath");
@@ -33,11 +40,12 @@ export const REGION = "us-east-2";
 
 /**
  * The per-test timeout for a test that runs a script against the fake `aws`.
- * The fake starts a new `node` process for every call, so one full teardown
- * chain takes about 8s on an idle laptop. `pnpm release:publish` runs every
- * package's suites at once, and under that load a chain overran vitest's 30s.
+ * `pnpm release:publish` runs every package's suites at once, and a full
+ * teardown chain starts several hundred short programs, which that load slows.
  */
 export const SCRIPT_TEST_TIMEOUT = 120_000;
+
+const FAKE_START_TIMEOUT = 60_000;
 
 export interface Role {
   RoleName: string;
@@ -311,39 +319,97 @@ export function isReadCall(call: string): boolean {
   return service === "sts" || op === "wait" || /^(list|describe|get|head)-/.test(op);
 }
 
-const FAKE_AWS = String.raw`#!/usr/bin/env node
+/**
+ * The sandbox's `aws`. It starts no other program. Its own errors must not
+ * read as "no such resource" to `is_not_found` in scripts/teardown-common.sh.
+ */
+const AWS_COMMAND = String.raw`#!/bin/bash
+unanswered() { echo "The fake aws gave no answer to $1 $2." >&2; exit 253; }
+exec 3<>"/dev/tcp/127.0.0.1/$FAKE_AWS_PORT" || unanswered "$@"
+printf '%s\0' "$FAKE_AWS_TOKEN" "$PWD" "$#" "$@" >&3
+{ IFS= read -r -d '' token && IFS= read -r -d '' code &&
+  IFS= read -r -d '' out && IFS= read -r -d '' err; } <&3 || unanswered "$@"
+[[ -n "$token" && "$token" == "$FAKE_AWS_TOKEN" ]] || unanswered "$@"
+printf '%s' "$out"
+printf '%s' "$err" >&2
+exit "$code"
+`;
+
+/** The worker thread that answers the calls of one run, each as the CLI process it stands for. */
+const FAKE_AWS = String.raw`
 const fs = require("node:fs");
-const jmespath = require(process.env.FAKE_AWS_JMESPATH);
-const args = process.argv.slice(2);
-fs.appendFileSync(process.env.FAKE_AWS_LOG, args.join(" ") + "\n");
-const statePath = process.env.FAKE_AWS_STATE;
-const st = JSON.parse(fs.readFileSync(statePath, "utf8"));
+const net = require("node:net");
+const { resolve } = require("node:path");
+const { workerData } = require("node:worker_threads");
+const jmespath = require(workerData.jmespath);
+const statePath = workerData.state;
+
+// A request is the token, the caller's folder, the number of arguments and the
+// arguments. An answer is the token, the exit code, stdout and stderr. A NUL
+// ends each field.
+const server = net.createServer((socket) => {
+  let request = Buffer.alloc(0);
+  socket.on("error", () => {});
+  socket.on("data", (chunk) => {
+    request = Buffer.concat([request, chunk]);
+    const [token, cwd, count, ...args] = request.toString("utf8").split("\0");
+    // The text after the last NUL is an unfinished field.
+    if (count === undefined || args.length <= Number(count)) return;
+    if (token !== workerData.token) return socket.destroy();
+    const { code, stdout, stderr } = answer(args.slice(0, Number(count)), cwd);
+    socket.end([token, code, stdout, stderr, ""].join("\0"));
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  Atomics.store(workerData.port, 0, server.address().port);
+  Atomics.notify(workerData.port, 0);
+});
+
+function answer(args, cwd) {
+const reply = { code: 0, stdout: "", stderr: "" };
+const EXIT = Symbol("exit");
+const exit = (code) => { reply.code = code; throw EXIT; };
+const dueChanges = [];
+let st;
+try {
+  call();
+} catch (err) {
+  if (err !== EXIT) {
+    reply.code = 1;
+    reply.stderr += err.stack + "\n";
+  }
+}
+// Every exit of the call applies the due changes, so the account the call left
+// behind gets the change.
+if (dueChanges.length) {
+  try {
+    for (const c of dueChanges) new Function("return (" + c.apply + ")")()(st, c.data);
+  } catch (err) {
+    reply.stderr += "\nAn error occurred (FakeStateChange): " + err.message + "\n";
+    reply.code = 254;
+  }
+  fs.writeFileSync(statePath, JSON.stringify(st));
+}
+return reply;
+
+function call() {
+fs.appendFileSync(workerData.log, args.join(" ") + "\n");
+st = JSON.parse(fs.readFileSync(statePath, "utf8"));
 const [service, op] = args;
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const opName = op.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
 // Account.changes: count this call against each change, and run a change once
-// its after-th matching call has finished. Every exit of the call runs the
-// handler, so the account the call left behind gets the change.
-const dueChanges = [];
+// its after-th matching call has finished.
 for (const c of st.changes || []) {
   if ((c.seen || 0) >= c.after || !args.join(" ").includes(c.match)) continue;
   c.seen = (c.seen || 0) + 1;
   if (c.seen === c.after) dueChanges.push(c);
   fs.writeFileSync(statePath, JSON.stringify(st));
 }
-if (dueChanges.length) process.on("exit", () => {
-  try {
-    for (const c of dueChanges) new Function("return (" + c.apply + ")")()(st, c.data);
-  } catch (err) {
-    process.stderr.write("\nAn error occurred (FakeStateChange): " + err.message + "\n");
-    process.exitCode = 254;
-  }
-  fs.writeFileSync(statePath, JSON.stringify(st));
-});
 
 function fail(code, message) {
-  process.stderr.write("\nAn error occurred (" + code + ") when calling the " + opName + " operation: " + message + "\n");
-  process.exit(254);
+  reply.stderr += "\nAn error occurred (" + code + ") when calling the " + opName + " operation: " + message + "\n";
+  exit(254);
 }
 function notFound(what) {
   const code = { iam: "NoSuchEntity", ssm: "ParameterNotFound", apigatewayv2: "NotFoundException" }[service]
@@ -357,8 +423,8 @@ for (const e of st.errors) {
     e.times -= 1;
     fs.writeFileSync(statePath, JSON.stringify(st));
   }
-  process.stderr.write(e.error + "\n");
-  process.exit(254);
+  reply.stderr += e.error + "\n";
+  exit(254);
 }
 function out(result) {
   const q = opt("--query");
@@ -370,11 +436,11 @@ function out(result) {
     const text = !Array.isArray(v) ? t(v)
       : v.some(Array.isArray) ? v.map((row) => Array.isArray(row) ? row.map(t).join("\t") : t(row)).join("\n")
       : v.map(t).join("\t");
-    process.stdout.write(text + "\n");
+    reply.stdout += text + "\n";
   } else {
-    process.stdout.write(JSON.stringify(v) + "\n");
+    reply.stdout += JSON.stringify(v) + "\n";
   }
-  process.exit(0);
+  exit(0);
 }
 function find(list, pred, what) {
   const item = list.find(pred);
@@ -566,7 +632,7 @@ switch (service + " " + op) {
     out(held.length ? { Contents: held.map((o) => ({ Key: o.key })) } : {});
   }
   case "s3api delete-objects": {
-    const payload = JSON.parse(fs.readFileSync(opt("--delete").replace("file://", ""), "utf8"));
+    const payload = JSON.parse(fs.readFileSync(resolve(cwd, opt("--delete").replace("file://", "")), "utf8"));
     const keys = new Set(payload.Objects.map((o) => o.Key));
     st.objects = st.objects.filter((o) => o.bucket !== opt("--bucket") || !keys.has(o.key));
     fs.writeFileSync(statePath, JSON.stringify(st));
@@ -576,7 +642,7 @@ switch (service + " " + op) {
     if (!st.buckets.includes(opt("--bucket"))) fail("NoSuchBucket", "The specified bucket does not exist");
     const o = st.objects.find((x) => x.bucket === opt("--bucket") && x.key === opt("--key"));
     if (!o) fail("NoSuchKey", "The specified key does not exist.");
-    fs.writeFileSync(args[args.length - 1], o.body || "");
+    fs.writeFileSync(resolve(cwd, args[args.length - 1]), o.body || "");
     out({});
   }
   case "s3api delete-bucket-policy": out({});
@@ -645,6 +711,8 @@ switch (service + " " + op) {
   default:
     fail("FakeUnmodeled", args.join(" "));
 }
+}
+}
 `;
 
 export interface RunResult {
@@ -663,6 +731,29 @@ export interface Sandbox {
   stub(script: string, body: string): void;
   run(script: string, args: string[], account: Account): RunResult;
   cleanup(): void;
+}
+
+/** Starts the fake for one run. The thread ends with `stop()`, or with this process. */
+function startFakeAws(files: { state: string; log: string }): {
+  env: { FAKE_AWS_PORT: string; FAKE_AWS_TOKEN: string };
+  stop(): void;
+} {
+  const port = new Int32Array(new SharedArrayBuffer(4));
+  // The token keeps a call away from another program that reuses the port.
+  const token = randomUUID();
+  const worker = new Worker(FAKE_AWS, {
+    eval: true,
+    execArgv: [],
+    workerData: { ...files, port, token, jmespath: JMESPATH },
+  });
+  worker.unref();
+  const stop = () => void worker.terminate();
+  // `run()` blocks this thread until the script ends, so it waits for the port the same way.
+  if (Atomics.wait(port, 0, 0, FAKE_START_TIMEOUT) === "timed-out") {
+    stop();
+    throw new Error("The fake aws did not start.");
+  }
+  return { env: { FAKE_AWS_PORT: String(port[0]), FAKE_AWS_TOKEN: token }, stop };
 }
 
 /**
@@ -686,7 +777,7 @@ export function createSandbox(
     copyFileSync(join(REPO_SCRIPTS, f), join(dir, "scripts", f));
     chmodSync(join(dir, "scripts", f), 0o755);
   }
-  writeFileSync(join(dir, "bin", "aws"), FAKE_AWS);
+  writeFileSync(join(dir, "bin", "aws"), AWS_COMMAND);
   chmodSync(join(dir, "bin", "aws"), 0o755);
   // The scripts wait between retries of a throttled call. The tests skip the wait.
   writeFileSync(join(dir, "bin", "sleep"), "#!/bin/sh\nexit 0\n");
@@ -714,18 +805,22 @@ export function createSandbox(
         JSON.stringify(account, (_key, v: unknown) => (typeof v === "function" ? String(v) : v)),
       );
       writeFileSync(log, "");
-      const result = spawnSync("bash", [join(dir, "scripts", script), ...args], {
-        encoding: "utf8",
-        env: {
-          PATH: `${join(dir, "bin")}:${process.env.PATH}`,
-          HOME: dir,
-          STARKEEP_DIR: join(dir, "starkeep"),
-          STARKEEP_ENV_DIR: join(dir, "env"),
-          FAKE_AWS_LOG: log,
-          FAKE_AWS_STATE: state,
-          FAKE_AWS_JMESPATH: JMESPATH,
-        },
-      });
+      const fake = startFakeAws({ state, log });
+      let result;
+      try {
+        result = spawnSync("bash", [join(dir, "scripts", script), ...args], {
+          encoding: "utf8",
+          env: {
+            PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+            HOME: dir,
+            STARKEEP_DIR: join(dir, "starkeep"),
+            STARKEEP_ENV_DIR: join(dir, "env"),
+            ...fake.env,
+          },
+        });
+      } finally {
+        fake.stop();
+      }
       const after = JSON.parse(readFileSync(state, "utf8")) as Account;
       // A change that never applied leaves the race untested, so the run fails.
       for (const c of (after.changes ?? []) as (StateChange & { seen?: number })[]) {
