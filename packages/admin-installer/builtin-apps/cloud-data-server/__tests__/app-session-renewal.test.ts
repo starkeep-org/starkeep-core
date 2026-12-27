@@ -192,6 +192,23 @@ function registerEvent(appId: string): APIGatewayEvent {
   };
 }
 
+/** A marked request of `appId`'s server for the link of one shared file. */
+function linksEvent(appId: string, file: string): APIGatewayEvent {
+  const hmacSecret = `secret-${appId}`;
+  ssmMock
+    .on(GetParameterCommand, { Name: `/teststack/app-creds/${appId}`, WithDecryption: true })
+    .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret }) } });
+  const path = "/app-data/sets/set-everyone/files/links";
+  const body = JSON.stringify({ files: [{ id: file, name: "x.png" }] });
+  const headers = signRequest({ appId, hmacSecret, method: "POST", path, body, appServer: true });
+  return {
+    rawPath: `/apps/${appId}${path}`,
+    requestContext: { http: { method: "POST" } },
+    headers: { "X-Starkeep-User-Token": userToken, ...headers },
+    body,
+  };
+}
+
 /** Run `request` to its end, with the connect retry's waits on fake timers. */
 async function withoutWaits<T>(request: () => Promise<T>): Promise<T> {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -254,6 +271,30 @@ describe("a cached app session that the database refuses (STA-305)", () => {
 
     expect(db.connects).toContain("new-data-session");
     expect(db.s3Sessions).toEqual(["old-data-session", "new-data-session"]);
+  });
+
+  it("signs the links of shared files with a new session, too (STA-463)", async () => {
+    // The entries and the files of a set have one session each, and only the
+    // database refuses a session of the old role.
+    scriptAppSessions("app-recreated-set", "old-set", "old-files", "new-set", "new-files");
+    const file = "5b7a4d1e-0000-4000-8000-000000000001";
+    const sql = await fakeDsqlWithGrants([])
+      .on(/^select "shared_files_enabled"/, [{ shared_files_enabled: true }])
+      .on(/_starkeep_shared_files"/, [{ id: file, mime_type: "image/png" }])
+      .createClient({ hostname: "dsql.test.localdomain", region: "us-east-1" });
+    db.query = (text, values) => sql.query(text, values);
+    const sessionOfLink = async () => {
+      const res = await handler(linksEvent("app-recreated-set", file), context);
+      expect(res.statusCode, res.body).toBe(200);
+      const { links } = JSON.parse(res.body) as { links: { url: string }[] };
+      return new URL(links[0]!.url).searchParams.get("X-Amz-Security-Token");
+    };
+    expect(await sessionOfLink()).toBe("old-files");
+
+    db.refusedSessions.add("old-set");
+    expect(await sessionOfLink()).toBe("new-files");
+    // Both new sessions stay in the cache.
+    expect(await sessionOfLink()).toBe("new-files");
   });
 
   it("assumes the role again at most once per connection, when the new session is refused too", async () => {
