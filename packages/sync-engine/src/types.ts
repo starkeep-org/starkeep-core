@@ -129,6 +129,11 @@ export interface AppSyncableNamespace {
 export interface AppSyncableNamespaceStore {
   get(appId: string): AppSyncableNamespace | null;
   list(): AppSyncableNamespace[];
+  /**
+   * Read the registry again. A store whose entries can grow old while a request
+   * runs implements it, because an update of an app can come in between.
+   */
+  load?(): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
