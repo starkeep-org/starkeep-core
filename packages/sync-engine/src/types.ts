@@ -932,7 +932,7 @@ export interface ExchangeResult {
   readonly shippedHighWater?: Readonly<Record<string, HLCTimestamp>>;
   /**
    * Authors whose rows stay here after this round, because the peer's position
-   * for them did not move: over several drained syncs, or over two shipments of
+   * for them did not move: over several syncs, or over two shipments of
    * this sync. The rows are not lost, and the round moved everything else.
    *
    * It says which author, so the condition is diagnosable rather than merely

@@ -581,8 +581,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /**
    * Per author: the last shipment that started at the peer's position, until
-   * the position reaches its first row. `rejectedRows` holds the opposite, rows
-   * that one side refuses.
+   * the position reaches its first row.
    */
   const shippedInVain = new Map<string, Attempt>();
   /** Whether the round is part of a sync. A single round ships whatever is not stuck. */
