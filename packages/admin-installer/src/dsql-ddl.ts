@@ -1010,28 +1010,13 @@ export async function countRetainedAppDataDsql(
           .executeTakeFirst();
         return Number(c?.n ?? 0);
       };
-      let files: { count: number; totalBytes: number } | null = retained.filesEnabled
-        ? { count: 0, totalBytes: 0 }
-        : null;
       for (const t of retained.tables) {
-        if (t.name === FILE_RECORDS_TABLE) {
-          if (!present.has(cloudAppTableName(appId, t.name))) continue;
-          const f = await db
-            .selectFrom(cloudAppTable(appId, FILE_RECORDS_TABLE))
-            .select([
-              (eb) => eb.fn.countAll<string>().as("n"),
-              sql<string>`coalesce(sum(size_bytes), 0)`.as("bytes"),
-            ])
-            .where("deleted_at", "is", null)
-            .executeTakeFirst();
-          files = { count: Number(f?.n ?? 0), totalBytes: Number(f?.bytes ?? 0) };
-          continue;
-        }
+        if (t.name === FILE_RECORDS_TABLE) continue;
         tables.push({ name: t.name, rowCount: await rowsOf(t.name) });
       }
       // The record holds the last manifest's personal tables. The deletion also
       // drops the shared ones and each table that only an earlier version
-      // declared, so their rows count, too.
+      // declared, and takes every file of the app, so all of these count, too.
       const pgRole = appPgRole(opts.stackPrefix, appId);
       const ofApp = cloudAppTableName(appId, "").length;
       const setPrefix = sharedTableStoredAs("");
@@ -1045,6 +1030,19 @@ export async function countRetainedAppDataDsql(
         } else if (!stored.startsWith("_starkeep_")) {
           tables.push({ name: stored, rowCount: await rowsOf(stored) });
         }
+      }
+      let files = retained.filesEnabled ? { count: 0, totalBytes: 0 } : null;
+      if (present.has(cloudAppTableName(appId, FILE_RECORDS_TABLE))) {
+        const f = await db
+          .selectFrom(cloudAppTable(appId, FILE_RECORDS_TABLE))
+          .select([
+            (eb) => eb.fn.countAll<string>().as("n"),
+            sql<string>`coalesce(sum(size_bytes), 0)`.as("bytes"),
+          ])
+          .where("deleted_at", "is", null)
+          .executeTakeFirst();
+        const count = Number(f?.n ?? 0);
+        if (files || count > 0) files = { count, totalBytes: Number(f?.bytes ?? 0) };
       }
       return {
         retained,
