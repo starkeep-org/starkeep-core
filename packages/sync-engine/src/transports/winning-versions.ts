@@ -44,20 +44,13 @@ export interface AnswerRows {
 
 const labelKey = (l: RecordLabel) => JSON.stringify([l.recordId, l.appId, l.key, l.value]);
 
-/** The labels of `pushed` without those in `stored`, each key with its newest time. */
+/** The labels of `pushed` without those in `stored`. */
 export function labelsNotStored(
   pushed: readonly RecordLabel[],
   stored: readonly RecordLabel[],
 ): RecordLabel[] {
   const taken = new Set(stored.map(labelKey));
-  const lost = new Map<string, RecordLabel>();
-  for (const label of pushed) {
-    const key = labelKey(label);
-    const other = lost.get(key);
-    if (taken.has(key) || (other && compareHLC(other.updatedAt, label.updatedAt) > 0)) continue;
-    lost.set(key, label);
-  }
-  return [...lost.values()];
+  return pushed.filter((label) => !taken.has(labelKey(label)));
 }
 
 /**

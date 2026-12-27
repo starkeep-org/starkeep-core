@@ -508,7 +508,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       const stored = await appSyncableSource?.applier.readStored?.(appRows);
       const appliedLabels: RecordLabel[] = [];
       // What the push did not change here, for `addWinningVersions`.
-      const heldRecords = new Map<StarkeepId, DataRecord>();
+      const lostRecords: DataRecord[] = [];
       const lostAppRows: AppSyncableRowEntry[] = [];
       let refusal: unknown;
 
@@ -668,9 +668,9 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             appliedLabels.push(...result.labels);
             if (result.stored) {
               for (const [i, { held, wrote }] of settled.entries()) {
-                const beaten = !wrote && compareHLC(held.updatedAt, records[i]!.updatedAt) > 0;
-                if (beaten) heldRecords.set(held.id, held);
-                else heldRecords.delete(held.id);
+                if (!wrote && compareHLC(held.updatedAt, records[i]!.updatedAt) > 0) {
+                  lostRecords.push(held);
+                }
                 const own = written.get(held.id);
                 if (own && compareHLC(own.updatedAt, held.updatedAt) === 0) {
                   appliedRecords.push(held);
@@ -930,7 +930,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       const versionsLeftOut = await addWinningVersions(
         { records, labels, appSyncableRows },
         {
-          records: [...heldRecords.values()],
+          records: lostRecords,
           labels: labelsNotStored(syncCommonRecords ? (request.labels ?? []) : [], appliedLabels),
           appRows: lostAppRows,
         },
