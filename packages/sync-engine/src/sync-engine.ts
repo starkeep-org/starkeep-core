@@ -1397,8 +1397,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const outboundLabels: RecordLabel[] = [];
     const outboundAppRows: AppSyncableRowEntry[] = [];
 
-    // Highest position actually shipped per author this round — what the
-    // repeat-shipment backstop compares against the peer's coverage.
+    // Highest position actually shipped per author this round, from which the
+    // repair floors climb.
     const shippedHighWater: Record<string, HLCTimestamp> = {};
     for (const [nodeId, items] of outboundByNode) {
       // Every row ships. A row never waits for its file: the file is
@@ -2126,7 +2126,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         inboundBrokeFor.size > 0 ||
         haltedByPeer.size > 0 ||
         suppressedThisRound.size > 0,
-      shippedHighWater,
       ...(suppressedThisRound.size > 0 ? { refusedAuthors: [...suppressedThisRound] } : {}),
       ...(response.coverageComplete === false
         ? {
