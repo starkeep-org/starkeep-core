@@ -363,8 +363,10 @@ export const ROW_BYTES = "_starkeep_row_bytes";
  * index. With a key of several columns, those conditions also match other
  * combinations of the same values, which the last condition leaves out.
  *
- * With `measured`, each row also has the bytes of those text and blob columns,
- * under {@link ROW_BYTES}. The values themselves stay in the store.
+ * With `measured`, each row also has the bytes of its JSON under
+ * {@link ROW_BYTES}, and the values stay in the store. Only Postgres has the
+ * function. It takes the row whole, because a table can lack a column that the
+ * app declares: an update of the app adds none to a table that exists.
  */
 export function buildStoredRowsRead(
   k: Kysely<Record<string, Record<string, unknown>>>,
@@ -372,16 +374,16 @@ export function buildStoredRowsRead(
   pkColumns: readonly string[],
   keys: readonly Record<string, unknown>[],
   columns: readonly string[] | "all" = ["updated_at", FIELD_HLCS_COLUMN],
-  measured: readonly string[] = [],
+  measured = false,
 ): CompiledQuery {
   const from = k.selectFrom(table);
   let query = columns === "all" ? from.selectAll() : from.select([...pkColumns, ...columns]);
   for (const column of pkColumns) {
     query = query.where(column, "in", [...new Set(keys.map((key) => key[column]))]);
   }
-  if (measured.length > 0) {
-    const sizes = measured.map((column) => sql`coalesce(octet_length(${sql.ref(column)}), 0)`);
-    query = query.select(sql<number>`${sql.join(sizes, sql` + `)}`.as(ROW_BYTES));
+  if (measured) {
+    const json = sql`row_to_json(${sql.table(table)}.*)::text`;
+    query = query.select(sql<number>`octet_length(${json})`.as(ROW_BYTES));
   }
   if (pkColumns.length > 1) {
     const columns = sql.join(pkColumns.map((column) => sql.ref(column)));
