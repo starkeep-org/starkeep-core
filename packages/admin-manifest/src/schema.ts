@@ -542,10 +542,14 @@ export const appSharedDataSchema = z.strictObject({
     .refine((tables) => new Set(tables.map((t) => t.name)).size === tables.length, {
       message: `Two shared tables must not share one name.`,
     }),
+  /**
+   * Whether the app keeps files that all its users reach through the app's
+   * server. The app decides who opens, adds and removes a file.
+   */
   files: z
-    .literal(false, {
+    .union([z.literal(false), z.literal("everyone")], {
       errorMap: () => ({
-        message: 'Shared files are not available yet. Set "files" to false or leave it out.',
+        message: 'Set "files" to "everyone" to keep files together, or leave it out.',
       }),
     })
     .default(false),

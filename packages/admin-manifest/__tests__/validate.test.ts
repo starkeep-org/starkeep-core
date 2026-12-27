@@ -1765,16 +1765,52 @@ describe("app shared data", () => {
     }
   });
 
-  it('says in plain words that the rule "app" and shared files do not exist yet (APP-LIFE-639)', () => {
+  it('says in plain words that the rule "app" does not exist yet (APP-LIFE-639)', () => {
     expect(errorsOf(withShared({ tables: [{ ...results, changeBy: "app" }] }))).toEqual([
       'infraRequirements.appSharedData.tables.0.changeBy: The rule "app" is not available yet. ' +
         'Choose "author" or "everyone".',
     ]);
-    for (const files of ["everyone", true]) {
-      expect(errorsOf(withShared({ tables: [results], files })), String(files)).toEqual([
-        "infraRequirements.appSharedData.files: Shared files are not available yet. " +
-          'Set "files" to false or leave it out.',
-      ]);
+  });
+
+  it("accepts shared files beside a shared table", () => {
+    const raw = withShared(
+      { tables: [results], files: "everyone" },
+      { protocolMinVersion: "1.6.0" },
+    );
+    expect(errorsOf(raw)).toEqual([]);
+    expect(validateManifest(raw).manifest!.infraRequirements.appSharedData!.files).toBe("everyone");
+  });
+
+  it("refuses shared files that break a rule, naming the field (APP-LIFE-782)", () => {
+    const at = "infraRequirements.appSharedData";
+    const now = { protocolMinVersion: "1.6.0" };
+    const everyone = { tables: [results], files: "everyone" };
+    const rows: Array<[string, unknown, string]> = [
+      ...["author", "app", "", true].map((files): [string, unknown, string] => [
+        `the rule ${JSON.stringify(files)}`,
+        withShared({ tables: [results], files }, now),
+        `${at}.files: Set "files" to "everyone" to keep files together, or leave it out.`,
+      ]),
+      [
+        "no shared table that could name a file",
+        withShared({ files: "everyone" }, now),
+        `${at}.files needs a table under ${at}.tables.`,
+      ],
+      [
+        "no cloud target",
+        withShared(everyone, { ...now, targets: ["local"] }),
+        `${at} is declared but targets omits "cloud".`,
+      ],
+      [
+        "a protocol version from before shared files",
+        withShared(everyone, { protocolMinVersion: "1.5.0" }),
+        `${at}.files needs protocolMinVersion "1.6.0" or later (got "1.5.0")`,
+      ],
+    ];
+    for (const [what, raw, message] of rows) {
+      const errors = errorsOf(raw);
+      expect(errors, what).toHaveLength(1);
+      expect(errors[0], what).toContain(message);
     }
   });
 
