@@ -4521,6 +4521,7 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
     | the app also asks to keep files together                        |
     | a personal table has the same name                              |
     | a column is named "created_by"                                  |
+    | a column is named "user_id" or "node_id"                        |
     | the app has no cloud target                                     |
     | the app names a protocol version from before app shared data    |
 ```
