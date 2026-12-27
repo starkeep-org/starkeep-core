@@ -18,7 +18,7 @@ import {
   appSyncableTableName,
   getAppSyncableNamespace,
 } from "@starkeep/storage-sqlite";
-import { installLocal } from "../src/local/installer.js";
+import { installLocal, uninstallLocal } from "../src/local/installer.js";
 import {
   FILE_RECORDS_COLUMNS,
   FILE_RECORDS_TABLE,
@@ -345,33 +345,57 @@ describe("reapplying an install upgrades it", () => {
     expect(JSON.stringify(plan)).toContain("_minutes_priority");
   });
 
-  it("is not a migration: a changed column type does not move", () => {
-    const db = install() as unknown as DatabaseSync;
-    // `minutes` goes integer → text. Both installers create `IF NOT EXISTS`, so
-    // the physical column keeps the type it was made with. An upgrade that
-    // reported this as applied would be the failure the feature introduces.
-    reapply(db, {
+  describe("an update that a table cannot follow", () => {
+    const withColumns = (...columns: object[]) => ({
       ...UPGRADED,
       infraRequirements: {
-        appSpecificSyncable: {
-          files: false,
-          tables: [
-            {
-              name: "tasks",
-              columns: [
-                { name: "id", type: "text", primaryKey: true, notNull: true },
-                { name: "minutes", type: "text" },
-              ],
-            },
-          ],
-        },
+        appSpecificSyncable: { files: false, tables: [{ name: "tasks", columns }] },
       },
     });
+    const ID = { name: "id", type: "text", primaryKey: true, notNull: true };
+    const TITLE = { name: "project_id", type: "text" };
+    /** Everything that the database holds, so that a refusal shows any trace that it left. */
+    const contentOf = (db: DatabaseSync) =>
+      db
+        .prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name`)
+        .all()
+        .map((t) => [t["sql"], db.prepare(`SELECT * FROM "${String(t["name"])}"`).all()]);
 
-    const columns = db
-      .prepare(`SELECT name, type FROM pragma_table_info(?)`)
-      .all(appSyncableTableName("notes", "tasks")) as Array<{ name: string; type: string }>;
-    expect(columns.find((c) => c.name === "minutes")?.type.toUpperCase()).toBe("INTEGER");
+    it.each([
+      [
+        "[APP-LIFE-751] with another type",
+        withColumns(ID, TITLE, { name: "minutes", type: "text" }),
+        'cannot change the type of "minutes" in "tasks" from integer to text',
+      ],
+      [
+        "[APP-LIFE-751] with another key",
+        withColumns(ID, { ...TITLE, primaryKey: true, notNull: true }),
+        'cannot change the key of "tasks"',
+      ],
+      [
+        "[APP-LIFE-753] with a new required field",
+        withColumns(ID, TITLE, { name: "priority", type: "integer", notNull: true }),
+        'cannot add the required field "priority" to "tasks", because the entries that exist have no value. Make the field optional.',
+      ],
+    ])("stops before it changes anything: %s", (_, manifest, message) => {
+      for (const kept of [false, true]) {
+        const db = install() as unknown as DatabaseSync;
+        db.exec(
+          `INSERT INTO "${appSyncableTableName("notes", "tasks")}" (id, updated_at, node_id) VALUES ('1', 't', 'n')`,
+        );
+        if (kept) uninstallLocal(db as never, "notes");
+        const before = contentOf(db);
+        expect(() => reapply(db, manifest)).toThrow(message);
+        expect(contentOf(db)).toEqual(before);
+      }
+    });
+
+    it("holds a field that an earlier version left out to its stored type", () => {
+      const db = reapply(install(), withColumns(ID));
+      const back = (type: string) => withColumns(ID, { name: "minutes", type });
+      expect(() => reapply(db, back("text"))).toThrow('"minutes" in "tasks" from integer to text');
+      reapply(db, back("integer"));
+    });
   });
 });
 

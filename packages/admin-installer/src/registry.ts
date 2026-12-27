@@ -16,7 +16,15 @@
  * to createDsqlRegistry; no manager role-chain is involved here.
  */
 
-import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
+import {
+  APP_DATA_SCHEMA,
+  CLOUD_TABLES,
+  cloudAppTableName,
+  pgColumnType,
+  sharedTableStoredAs,
+} from "@starkeep/protocol-primitives";
+import { parseAppSyncableTables } from "@starkeep/common-data-api";
+import type { StoredTable } from "@starkeep/admin-manifest/table-changes";
 import type pg from "pg";
 import { Kysely, PostgresDialect, sql } from "kysely";
 
@@ -34,6 +42,7 @@ import {
   type CloudTableState,
 } from "./cloud-app-tables";
 import { createDsqlPool } from "./dsql-pool";
+import { storedTable } from "./stored-tables";
 import { kyselyRunner } from "./dsql-migrations/runner";
 import {
   CloudDatabaseBehindError,
@@ -210,10 +219,29 @@ export interface Registry {
   listRetainedAppData(): Promise<RetainedAppDataEntry[]>;
   /** What an install checks before its first change (`appTablesRefusal`). */
   cloudTables(): Promise<CloudTableState>;
+  /**
+   * The tables that the cloud has of an app, also of kept data, which the app's
+   * new version must be able to follow. Empty for an app that it never had.
+   */
+  storedTables(appId: string): Promise<StoredTable[]>;
   close(): Promise<void>;
 }
 
 export { CloudDatabaseBehindError };
+
+/** The app's rows of `tables`, in their order. */
+async function firstRowsOf(
+  k: Kysely<RegistryDb>,
+  appId: string,
+  tables: readonly string[],
+): Promise<Record<string, unknown>[]> {
+  const rows = [];
+  for (const table of tables) {
+    // Every column, because a cloud before 0010_app_shared_data has no column for shared tables.
+    rows.push(await k.selectFrom(table).selectAll().where("app_id", "=", appId).executeTakeFirst());
+  }
+  return rows.filter((row) => row !== undefined);
+}
 
 /** One app's data that a cloud uninstall kept. */
 export interface RetainedAppDataEntry {
@@ -678,6 +706,35 @@ export function createDsqlRegistry(opts: RegistryOptions): Registry {
           appTables: cloudAppTablesFrom(tables.rows),
           appIds: ids.map((r) => String(r.app_id)),
         };
+      });
+    },
+
+    async storedTables(appId) {
+      return await withRetry(async (k) => {
+        const [row] = await firstRowsOf(k, appId, [
+          CLOUD_TABLES.appSyncableNamespaces,
+          CLOUD_TABLES.retainedAppData,
+        ]);
+        if (!row) return [];
+        const infos = [row["tables_json"], row["shared_tables_json"]].flatMap((json) =>
+          typeof json === "string" ? parseAppSyncableTables(appId, json) : [],
+        );
+        const columns = await k
+          .selectFrom("information_schema.columns")
+          .select(["table_name", "column_name", "data_type"])
+          .where("table_schema", "=", APP_DATA_SCHEMA)
+          .where("table_name", "like", `${cloudAppTableName(appId, "")}%`)
+          .execute();
+        return infos.map((info) => {
+          const name = info.changeBy === undefined ? info.name : sharedTableStoredAs(info.name);
+          const stored = columns.filter((c) => c["table_name"] === cloudAppTableName(appId, name));
+          return storedTable(
+            info,
+            new Map(stored.map((c) => [String(c["column_name"]), String(c["data_type"])])),
+            // information_schema writes the type out in full.
+            (type) => (type === "timestamp" ? "timestamp without time zone" : pgColumnType(type)),
+          );
+        });
       });
     },
 

@@ -16,12 +16,14 @@ export {
   offlineConsent,
   sharedDataConsent,
   SHARED_ADDRESS_MOVE_CONSENT,
+  updateProblems,
   type ConsentAddress,
   type DeployedApp,
 } from "@starkeep/admin-installer/consent-text";
 import type {
   ConsentLibraryViews,
   ConsentSharedTable,
+  TablesManifest,
 } from "@starkeep/admin-installer/consent-text";
 
 /** Starkeep Drive, whose public links follow their own rules. */
@@ -121,6 +123,8 @@ export interface ManifestSummary {
     offline?: { replica: boolean };
     /** What a member may let another member view in the app. */
     libraryViews?: ConsentLibraryViews;
+    /** Each person's own tables. */
+    appSpecificSyncable?: NonNullable<TablesManifest["infraRequirements"]>["appSpecificSyncable"];
     /** The tables that all users of the app keep together. */
     appSharedData?: { tables: ConsentSharedTable[]; files?: false };
   };

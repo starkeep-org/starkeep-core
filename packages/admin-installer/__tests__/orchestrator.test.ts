@@ -61,6 +61,7 @@ const fakeRegistry = {
     appIds: [] as string[],
     upgrades: [] as string[],
   })),
+  storedTables: vi.fn(async (): Promise<StoredTable[]> => []),
   recordAddressChoice: vi.fn(async () => {}),
   recordOwnAddress: vi.fn(async () => {}),
   ownAddressRows: vi.fn(async (): Promise<OwnAddressRow[]> => []),
@@ -192,6 +193,7 @@ import type { OwnAddressRow } from "../src/registry";
 import { installComputeStack, uninstallComputeStack } from "../src/compute-stack";
 import { setMobileAppCallback } from "../src/app-sign-in-clients";
 import { validateManifest, type AppManifest } from "@starkeep/admin-manifest";
+import type { StoredTable } from "@starkeep/admin-manifest/table-changes";
 import { readFileSync as rf } from "node:fs";
 import { zipSync } from "fflate";
 import {
@@ -362,6 +364,44 @@ describe("install", () => {
         registryCredentials,
       }),
     ).rejects.toThrow(/^The cloud database has room for 1 more table, and photos needs \d+\. /);
+    expect(history).toEqual([]);
+    expect(fakeRegistry.clearSteps).not.toHaveBeenCalled();
+    expect(runAppInstallDdl).not.toHaveBeenCalled();
+  });
+
+  it("[APP-LIFE-751] changes nothing when a stored table cannot follow the app's new version", async () => {
+    fakeRegistry.storedTables.mockResolvedValueOnce([
+      {
+        name: "albums",
+        shared: false,
+        columns: [
+          { name: "id", type: "text", notNull: true, primaryKey: true },
+          { name: "title", type: "text" },
+        ],
+      },
+    ]);
+    const columns = [
+      { name: "id", type: "text" as const, notNull: true, primaryKey: true },
+      { name: "title", type: "integer" as const, notNull: false, primaryKey: false },
+    ];
+    const manifest: AppManifest = {
+      ...photosManifest,
+      infraRequirements: {
+        ...photosManifest.infraRequirements,
+        appSpecificSyncable: { tables: [{ name: "albums", columns, indexes: [] }], files: false },
+      },
+    };
+    await expect(
+      installApp({
+        appId: "photos",
+        manifest,
+        zipBuffer: Buffer.from("zip"),
+        version: "0.2.0",
+        config,
+        registryCredentials,
+      }),
+    ).rejects.toThrow('cannot change the type of "title" in "albums" from text to integer');
+    expect(fakeRegistry.storedTables).toHaveBeenLastCalledWith("photos");
     expect(history).toEqual([]);
     expect(fakeRegistry.clearSteps).not.toHaveBeenCalled();
     expect(runAppInstallDdl).not.toHaveBeenCalled();

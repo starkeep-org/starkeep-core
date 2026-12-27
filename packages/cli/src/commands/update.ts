@@ -30,6 +30,7 @@ import {
   consentDiffers,
   consentLines,
   SHARED_ADDRESS_MOVE_CONSENT,
+  updateProblems,
 } from "@starkeep/admin-installer/consent-text";
 import {
   MANIFEST_FILE,
@@ -400,6 +401,23 @@ interface ConsentQuestion {
 /** Whether `next` asks the cloud install for access it never approved. */
 function cloudConsentDiffers(cloud: CloudApp, next: AppManifest): boolean {
   return cloud.manifest === null || consentDiffers(cloud.manifest, next);
+}
+
+/**
+ * Refuse the update when an install's tables cannot become those of the next
+ * manifest. Each install checks this too, but only after the pull.
+ */
+function refuseImpossible(targets: Target[], revOf: (t: Target) => string | null): void {
+  const problems = new Set<string>();
+  for (const target of targets) {
+    const next = manifestAt(target, revOf(target));
+    if (next.kind !== "valid" || next.manifest.id !== target.appId) continue;
+    for (const installed of [target.cloud?.manifest, target.local?.manifest]) {
+      if (!installed) continue;
+      for (const problem of updateProblems(installed, next.manifest)) problems.add(problem);
+    }
+  }
+  if (problems.size > 0) throw new CliError([...problems, "Nothing changed."].join("\n"));
 }
 
 /** The apps whose manifest at `revOf(target)` asks for access an install never approved. */
@@ -946,6 +964,7 @@ async function updateApps(
   // folder, the grant and the running app as they were.
   const revOf = (t: Target) =>
     plan !== null ? plan.commit : t.repo !== null && behind.has(t.repo) ? "@{u}" : null;
+  refuseImpossible(targets, revOf);
   const { approved, declined } = await askConsents(io, consentQuestions(targets, revOf), yes);
   const kept = withoutDeclined(io, plan ? [plan.root] : [...behind], targets, declined);
   const toMove = address

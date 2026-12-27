@@ -259,6 +259,34 @@ describe("Start when both installs are behind", () => {
     },
   );
 
+  it("[APP-LIFE-751] names a field whose type the update changes, in place of the update button", async () => {
+    const withPoints = (type: string): ManifestSummary => ({
+      ...folder,
+      infraRequirements: {
+        ...folder.infraRequirements,
+        appSpecificSyncable: { tables: [{ name: "rolls", columns: [{ name: "points", type }] }] },
+      },
+    });
+    cloudManifest = withPoints("text");
+    // The install on this computer already has the new type.
+    await show({
+      ...CHANGED,
+      manifest: withPoints("integer"),
+      folderManifest: withPoints("integer"),
+    });
+    const { user, dialog } = await start();
+    const problem =
+      'Dice cannot change the type of "points" in "rolls" from text to integer. Add a new field instead.';
+    expect(within(dialog).getByText(problem)).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Update & Start" })).toBeNull();
+    // Without the cloud, the update can follow.
+    await user.click(checkbox(dialog, "in the cloud"));
+    expect(within(dialog).queryByText(problem)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Update & Start" })).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(state.calls).toEqual([]);
+  });
+
   it("warns, and skips the cloud, when the operator unchecks it", async () => {
     await show();
     const { user, dialog } = await start();

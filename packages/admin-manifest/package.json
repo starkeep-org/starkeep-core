@@ -11,6 +11,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
+    },
+    "./table-changes": {
+      "types": "./dist/table-changes.d.ts",
+      "import": "./dist/table-changes.js",
+      "require": "./dist/table-changes.cjs"
     }
   },
   "files": [
