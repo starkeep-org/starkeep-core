@@ -3150,6 +3150,8 @@ Scenario: [ACCESS-113] An app developer cannot presign a storage key under anoth
 @cloud
 Scenario Outline: [ACCESS-634] An app developer's app gets a not-found answer for shared entries that do not exist for it
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > is not found for an app without them, another set and another address (ACCESS-634)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > knows no other set, and takes no person's ID for one (ACCESS-634)"
   Given an app developer's app acts for a member
   When the app asks for <what>
   Then the app receives a not-found answer
@@ -3169,6 +3171,8 @@ Scenario Outline: [ACCESS-634] An app developer's app gets a not-found answer fo
 Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything except the app's own signed-in page in the cloud
   # Intent: confirmed
   # Suboptimal: Computers, phones, offline copies, jobs and outside clients gain access in later versions.
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door (ACCESS-635)"
   Given an app developer's app keeps shared entries that a member may read
   When <caller> asks for the shared entries or tries to change one
   Then the answer refuses the caller or says that no such address exists
@@ -3189,6 +3193,7 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
 @cloud
 Scenario Outline: [ACCESS-636] A member reaches an app's shared entries exactly when the member may use the app
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > opens exactly for a member who may use the app (ACCESS-636)"
   # Note: A lost app closes within two minutes, as ACCESS-263 states for the app as a whole.
   Given an app keeps shared entries
   And a member's account <account>
@@ -3207,6 +3212,8 @@ Scenario Outline: [ACCESS-636] A member reaches an app's shared entries exactly 
 @cloud
 Scenario: [ACCESS-643] A cloud operator who deletes a member's account leaves the member's shared entries to the others
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > keeps the entries of a deleted account, without its name (ACCESS-643)"
+  # Test: packages/admin-installer/__tests__/clear-user-cloud-data-script.test.ts › "takes no set of an app's users for a member, so shared entries stay (ACCESS-643)"
   # Note: Under the rule "author", only a cloud operator can delete such an entry afterwards (APP-DATA-628).
   Given a disabled member added results and todos to an app's shared entries, and kept personal rows in the app
   When the cloud operator deletes the member's account and cloud library

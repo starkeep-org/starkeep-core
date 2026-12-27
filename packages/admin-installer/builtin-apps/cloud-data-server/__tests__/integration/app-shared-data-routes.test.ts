@@ -548,6 +548,25 @@ describe("the way to an app's shared entries", () => {
     expect(await everything()).toEqual(before);
   });
 
+  it("leads another app to its own entries alone (ACCESS-635)", async () => {
+    await install("planner", [personal("todos")], [shared("results", "everyone")]);
+    await add("sam", "results", { id: "1", title: "42 points" });
+    const before = await everything();
+    // A page of another app cannot name League: the signature belongs to its own app.
+    const forged = await signedFetch(
+      { ...credsOf("planner"), dataServerUrl: `${CLOUD}/apps/${APP}` },
+      `${SET}/db/results`,
+      { headers: { "X-Starkeep-User-Token": callers.sam.userToken } },
+    );
+    expect([401, 403]).toContain(forged.status);
+    expect((await ask("sam", "GET", `${SET}/db/results`, undefined, "planner")).body).toMatchObject(
+      { rows: [] },
+    );
+    const add42 = { row: { id: "1", title: "planner's" } };
+    expect((await ask("sam", "POST", `${SET}/db/results`, add42, "planner")).status).toBe(200);
+    expect(await everything()).toEqual(before);
+  });
+
   it("opens exactly for a member who may use the app (ACCESS-636)", async () => {
     // Sam may use all apps. Max has no common data and gets the app by name.
     await add("sam", "todos", { id: "1", title: "Sam's" });
