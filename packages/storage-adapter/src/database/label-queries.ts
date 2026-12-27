@@ -377,23 +377,47 @@ export function buildGetLabel(
 }
 
 /**
- * The labels with one of `keys`, **tombstones included**, in one read. The
- * condition on `record_id` alone lets the database seek the primary key. SQLite
- * does not read a list of tuples, so only the cloud uses this.
+ * The labels with one of `keys`, **tombstones included**, in one read. Only the
+ * cloud uses this, because SQLite has no arrays.
+ *
+ * The keys come as one array for each column. Aurora DSQL takes about 3 s to
+ * plan a list of 1,000 tuples, and 0.1 s for the arrays. The label table stands
+ * in the statement as a table and never in raw text, because the owner and type
+ * scopes only see tables there.
  */
 export function buildLabelsByKeys(
   k: Kysely<LabelDb>,
   dialect: LabelDialect,
   keys: readonly LabelKey[],
 ): CompiledQuery {
-  const columns = sql.join(PK_COLUMNS.map((column) => sql.ref(column)));
-  const tuples = keys.map((l) => sql`(${sql.join([l.recordId, l.appId, l.key, l.value])})`);
-  return k
-    .selectFrom(dialect.table)
-    .selectAll()
-    .where("record_id", "in", [...new Set(keys.map((l) => l.recordId))])
-    .where(sql<SqlBool>`(${columns}) in (${sql.join(tuples)})`)
-    .compile();
+  // A key that stands twice in the join would bring its label twice.
+  const wanted = [
+    ...new Map(
+      keys.map((l) => [JSON.stringify([l.recordId, l.appId, l.key, l.value]), l]),
+    ).values(),
+  ];
+  const array = (values: string[]) => sql`${values}::text[]`;
+  const arrays = sql.join([
+    array(wanted.map((l) => l.recordId)),
+    array(wanted.map((l) => l.appId)),
+    array(wanted.map((l) => l.key)),
+    array(wanted.map((l) => l.value)),
+  ]);
+  const column = (name: string) => sql.ref(`${dialect.table}.${name}`);
+  const names = sql.join(PK_COLUMNS.map((name) => sql.ref(name)));
+  const matches = PK_COLUMNS.map((name) => sql`${sql.ref(`wanted.${name}`)} = ${column(name)}`);
+  const recordIds = array([...new Set(wanted.map((l) => l.recordId))]);
+  return (
+    k
+      .selectFrom(dialect.table)
+      .innerJoin(sql`unnest(${arrays})`.as<"wanted">(sql`"wanted"(${names})`), (join) =>
+        join.on(sql<SqlBool>`${sql.join(matches, sql` and `)}`),
+      )
+      .selectAll(dialect.table)
+      // The join alone would read every label of the member.
+      .where(sql<SqlBool>`${column("record_id")} = any(${recordIds})`)
+      .compile()
+  );
 }
 
 /**
