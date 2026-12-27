@@ -41,6 +41,12 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
     for (const { name } of table.columns.filter((column) => CLOUD_COLUMNS.includes(column.name))) {
       problems.push(`${where}: rename the column "${name}". The cloud has one of its own`);
     }
+    // The database driver sets each value on a plain object, which ignores this name.
+    if (table.columns.some((column) => column.name === "__proto__")) {
+      problems.push(
+        `${where}: rename the column "__proto__". No answer of the cloud can carry its values`,
+      );
+    }
   }
   return problems;
 }
