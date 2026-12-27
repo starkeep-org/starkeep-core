@@ -66,15 +66,17 @@ const keyOf = (fields: readonly TableField[]) =>
 /**
  * Whether `next` is a later version than `installed`. An app may write a version
  * in any form. The text behind the first "-" names a pre-release, so 1.0.0 is
- * later than 1.0.0-beta.
+ * later than 1.0.0-beta. A "v" in front says nothing, so 1.0.1 is later than
+ * v1.0.0.
  */
 function isLater(next: string, installed: string): boolean {
+  const [to, from] = [next, installed].map((version) => version.replace(/^v/i, ""));
   const release = (version: string) => version.split("-", 1)[0];
-  const isPreRelease = next.includes("-");
-  if (release(next) === release(installed) && isPreRelease !== installed.includes("-")) {
+  const isPreRelease = to.includes("-");
+  if (release(to) === release(from) && isPreRelease !== from.includes("-")) {
     return !isPreRelease;
   }
-  return next.localeCompare(installed, "en", { numeric: true }) > 0;
+  return to.localeCompare(from, "en", { numeric: true }) > 0;
 }
 
 /**
