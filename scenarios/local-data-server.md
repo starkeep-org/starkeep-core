@@ -1064,6 +1064,64 @@ Scenario: [LDS-814] A local operator who adds the earlier version of an edited w
   And opening the item of the earlier photo shows the earlier photo
 ```
 
+### Files that the computer did not report
+
+```gherkin
+@local
+Scenario: [LDS-759] A local operator who adds a folder also finds a file that arrived while Starkeep first read the folder
+  # Intent: confirmed
+  Given the data server runs
+  And a folder on the computer holds many files
+  When the local operator adds the folder
+  And the local operator copies one more file into it before the Local folders dialog lists the folder as "watching"
+  Then the late file appears in the library without a restart
+  And the folder's counts in the Local folders dialog include the late file
+```
+
+```gherkin
+@local
+Scenario: [LDS-790] A local operator finds a file in the library although the computer never reported its arrival
+  # Intent: confirmed
+  # Note: macOS drops file notifications under load and does not repeat them.
+  Given the local operator watches a folder
+  When the local operator saves a new file into the folder, and the computer drops the notification about it
+  Then the file appears in the library within 15 minutes while the computer stays awake, without a restart
+```
+
+```gherkin
+@local
+Scenario: [LDS-791] A local operator finds a file that arrived around the computer's sleep in the library soon after the wake
+  # Intent: confirmed
+  # Note: The minutes count from the wake. A wake shorter than one minute, which macOS makes by itself, starts no work.
+  Given the local operator watches a folder
+  And a file arrived in the folder around the computer's sleep, and the computer dropped the notification about it
+  When the local operator wakes the computer and keeps it awake
+  Then the file appears in the library within a few minutes, without a restart
+```
+
+```gherkin
+@local
+Scenario: [LDS-792] A local operator who unplugs the disk of a watched folder sees none of its files reported as lost
+  # Intent: confirmed
+  Given the local operator watches a folder on an external disk whose files are all in the library
+  When the local operator unplugs the disk and leaves the data server running for an hour
+  Then the folder's items stay in the library
+  And the Local folders dialog reports none of the folder's files as possibly lost or kept in the cloud
+  And the items open from the disk again after the local operator plugs it back in
+```
+
+```gherkin
+@local
+Scenario: [LDS-793] A local operator who plugs in a watched folder's disk after the data server started finds the folder's files without a restart
+  # Intent: confirmed
+  Given the local operator watches a folder on an external disk
+  And the data server started while the disk was unplugged
+  When the local operator plugs the disk in with one new file on it
+  Then within 15 minutes the folder's row in the Local folders dialog shows the state "watching"
+  And the new file appears in the library
+  And the dialog reports none of the files on the disk as possibly lost
+```
+
 ### Files leaving the folder
 
 ```gherkin
