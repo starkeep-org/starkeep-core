@@ -46,7 +46,11 @@ const ADMIN: SharedEntryWriter = { personId: "carla", mayDeleteAny: true };
 const text = (name: string, primaryKey = false) =>
   ({ name, type: "text", notNull: primaryKey, primaryKey }) as const;
 const table = (name: string, changeBy: string) =>
-  sharedTableInfo({ name, changeBy, columns: [text("id", true), text("title"), text("note"), text("constructor")] });
+  sharedTableInfo({
+    name,
+    changeBy,
+    columns: [text("id", true), text("title"), text("note"), text("constructor")],
+  });
 const APP: AppSyncableNamespace = {
   appId: "app",
   tables: [table("results", "author"), table("todos", "everyone"), table("scores", "app")],
