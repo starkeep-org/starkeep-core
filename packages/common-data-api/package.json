@@ -1,6 +1,6 @@
 {
   "name": "@starkeep/common-data-api",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.cjs",

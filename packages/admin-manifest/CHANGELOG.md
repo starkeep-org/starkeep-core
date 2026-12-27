@@ -1,5 +1,30 @@
 # @starkeep/admin-manifest
 
+## 0.15.0
+
+### Minor Changes
+
+- 967976e: An app's manifest can offer views of a member's library with the new entry `infraRequirements.libraryViews`. The entry names the tables, columns and label keys that another member may read, beside the records of the app's file types, and two short texts for the consent dialog. The app must target the cloud and set `protocolMinVersion` to 1.3.0 or later. `PROTOCOL_VERSION` is now 1.3.0.
+
+### Patch Changes
+
+- 9091512: The stores record when each field of an app's row changed, in the platform's new column `_starkeep_field_hlcs`. Sync does not use the times yet: the later change to a row still replaces the whole row.
+
+  Migration `0003_field_hlcs` adds the column to every table that an app declared in a SQLite store, and an app's install creates it. `AppSyncableTableInfo.fieldHlcs` says that a table has the column, and `AppSyncableRowEntry.fieldHlcs` carries the value beside the row. No read returns the column, no query or write can name it, and an app's manifest cannot declare it.
+
+  An upgrade that reaches a store behind a later one now prints "added upgrade <id>" instead of the same upgrade twice.
+
+  In the cloud, an app's read runs again when an upgrade changed a table in between, instead of failing.
+
+- Updated dependencies [35d5bc5]
+- Updated dependencies [e462e1e]
+- Updated dependencies [5e2c8db]
+- Updated dependencies [967976e]
+- Updated dependencies [9091512]
+- Updated dependencies [17f0317]
+- Updated dependencies [ed3d8e2]
+  - @starkeep/protocol-primitives@0.18.0
+
 ## 0.14.2
 
 ### Patch Changes

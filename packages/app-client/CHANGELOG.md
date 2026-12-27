@@ -1,5 +1,62 @@
 # @starkeep/app-client
 
+## 0.19.0
+
+### Minor Changes
+
+- 35d5bc5: A job's `attention` can be `no-app-access`: the job stopped because a cloud operator took the app away from the user's account. An app that lists every value of `JobAttention` must handle the new one. The cloud answers an app's data request for such an account with 403 and the code `APP_NOT_ALLOWED`.
+- 4ff32a3: An app can ask a data server for every change since a value that the server gave it: `POST /data/records/changes` answers changed records, the ids of deleted ones and the next value. The answer includes changes that a slow device sends late, which `updated_after` skips. The cloud, a computer and a browser's offline copy answer the same question. A class that implements `DatabaseAdapter` must add `queryChanges`.
+
+### Patch Changes
+
+- a8afc80: End a sync that sends the same rows again and again. When the cloud answers without an error and never reports those rows as held, a sync sends them twice and goes on with everything else. It sends them again after 30 seconds if it still runs then, and otherwise in the next sync. A sync with nothing else to move ends with `complete: false` and `stalled: true`, and `ExchangeResult.refusedAuthors` of its last round names the writers of the rows. Before, one sync could send the same rows 10,000 times beside a file that never downloads.
+
+  The local data server names the state as the channel's `lastError` in `/sync/status` and keeps its usual sync interval.
+
+  `SyncResult.repairError` now also names a refused repair when rows wait or a file does not move, and a browser copy then counts its changes as unsent.
+
+- 30919ab: A repair that `verify()` arms stays small. It moves the rows of the damaged spans and at most one more page, in both directions. Before, one lost row made the device send or fetch almost every later row again. `SyncStateStore` keeps its methods, and a stored repair may now hold three more fields, `end`, `offered` and `refusals`. An older version ignores them.
+
+  A repair that the cloud does not take no longer stops the later uploads. When a push that holds a repair fails, the same round runs again without the repair, and the new rows go out. The next sync tries the repair again. A repair that the cloud refuses in three syncs in a row ends. A busy cloud (429, 503) and a push without an answer from the cloud itself never count. Before, one row that the cloud never takes, such as a label with a zero byte, stopped every later upload after a check.
+
+  The HTTP transport throws the new `SyncRefusedError` when the cloud itself answers with an error. The new field `SyncResult.repairError` says why a sync left a repair behind. A host that waits for changes has to schedule another sync then.
+
+  The new engine option `repairAuthor` names the one author whose rows a repair sends back to the cloud. The browser copy of `@starkeep/app-client` sets the option, because the cloud refuses a browser's push that holds another device's rows.
+
+  A restart no longer asks the cloud about the files of a repair again. A repair by single calls of `exchange()` brings the files back too.
+
+- 2b89dfb: A browser's offline copy no longer keeps changes from the cloud after a page reload. When the copy had stored a row with a time ahead of the browser's clock, such as a change from a computer whose clock runs ahead, the changes after the next page load carried earlier times than changes that the cloud already had, and never reached the cloud.
+- 17f0317: The code comments and the app-client README use Photos and a table of tasks as their examples. No behaviour changes.
+- Updated dependencies [35d5bc5]
+- Updated dependencies [35d5bc5]
+- Updated dependencies [e462e1e]
+- Updated dependencies [5e2c8db]
+- Updated dependencies [e0b2e65]
+- Updated dependencies [4ff32a3]
+- Updated dependencies [12da6be]
+- Updated dependencies [a8afc80]
+- Updated dependencies [967976e]
+- Updated dependencies [30919ab]
+- Updated dependencies [25d604d]
+- Updated dependencies [f06598e]
+- Updated dependencies [9091512]
+- Updated dependencies [e1ee939]
+- Updated dependencies [392d787]
+- Updated dependencies [f7ef29a]
+- Updated dependencies [974d6ca]
+- Updated dependencies [17f0317]
+- Updated dependencies [ed3d8e2]
+- Updated dependencies [c6fb85c]
+- Updated dependencies [9ff4a1b]
+- Updated dependencies [2a8a1dc]
+- Updated dependencies [95fe1f0]
+- Updated dependencies [d2703ca]
+  - @starkeep/protocol-primitives@0.18.0
+  - @starkeep/storage-adapter@0.14.0
+  - @starkeep/common-data-api@0.13.0
+  - @starkeep/storage-sqlite@0.13.0
+  - @starkeep/sync-engine@0.17.0
+
 ## 0.18.0
 
 ### Minor Changes
