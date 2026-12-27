@@ -1737,6 +1737,11 @@ describe("app shared data", () => {
         withShared({ tables: [withColumn("created_by")] }),
         `${at}.tables["results"]: rename the column "created_by". Starkeep keeps the author`,
       ],
+      ...["user_id", "node_id"].map((column): [string, unknown, string] => [
+        `a column ${column}, which the cloud adds itself`,
+        withShared({ tables: [withColumn(column)] }),
+        `${at}.tables["results"]: rename the column "${column}". The cloud has one of its own`,
+      ]),
       [
         "no cloud target",
         withShared({ tables: [results] }, { targets: ["local"] }),
