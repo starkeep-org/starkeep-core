@@ -590,9 +590,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /**
    * Per author: where the next push starts once more, below the peer's position.
-   * The peer took these rows without an answer that arrived, so an older version
-   * among them, whose newer one the answer held, would never go out again. In
-   * memory only, so a restart in between leaves such an edit to the check.
+   * The peer got these rows, and no newer version of the first one arrived here.
+   * Its position can cover that row all the same. In memory only, so a restart
+   * in between leaves such an edit to the check.
    */
   let unanswered: Watermarks = {};
 
@@ -1175,10 +1175,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // return the rows that it took, so this node's own position says so as well,
     // also after the peer lost its newest row.
     const lastTaken = mergeWatermarks(priorPeerWatermarks, ownWatermarks);
-    // Once: a peer that takes each push and never answers would otherwise get the
-    // same rows in every sync.
-    const again = push ? unanswered : {};
-    if (push) unanswered = {};
+    const again = push ? { ...unanswered } : {};
     const peerWatermarks = lowerToFloors(lowerToFloors(priorPeerWatermarks, repairs), again);
 
     // ---------------------------------------------------------------------
@@ -1458,6 +1455,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
     }
 
+    // Once: a peer that takes each push and never answers would otherwise get the
+    // same rows in every sync. An author without a place in this push keeps it.
+    for (const author of Object.keys(shippedHighWater)) delete unanswered[author];
+
     const exchangeStartedAt = uploaderClock();
     let response: SyncExchangeResponse;
     try {
@@ -1519,8 +1520,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         `[sync] peer halted ${haltedByPeer.size} author(s) this round: ${[...haltedByPeer].join(", ")}`,
       );
     }
-    // The position that the peer reported beside a version without a place in its
-    // answer. A round in which the rows wait gets the true one, which covers them.
+    // The peer reported a position below a version without a place in its answer.
+    // A round in which the rows wait gets the true one, which covers them.
     for (const author of suppressedThisRound) {
       const { first } = owed[author]!;
       if (!isAbove(first, response.responderWatermarks[author])) {
