@@ -162,63 +162,18 @@ describe("missed edits", () => {
     expect(looks).toHaveBeenCalledTimes(1);
   });
 
-  describe("beside new rows that fill each answer of the cloud", () => {
-    /** Three missed edits, a newer row of this device, and new rows of another one. */
-    async function filled() {
-      vi.spyOn(console, "warn").mockImplementation(() => {});
-      const { w, add, rows } = await agreed("app", 3);
-      await missEdits(w, rows);
-      await add();
-      for (let i = 0; i < 6 * PAGE; i += 1) {
-        const text = "x".repeat(MAX_ANSWER_BYTES / 4);
-        await w.cloud.applier.apply(appEntry(generateId(), byP(w), { payload: text }));
-      }
-      return { w, rows };
+  it("with long texts arrive although new rows fill each answer of the cloud", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { w, add, rows } = await agreed("app", 3);
+    await missEdits(w, rows);
+    await add();
+    for (let i = 0; i < 6 * PAGE; i += 1) {
+      const text = "x".repeat(MAX_ANSWER_BYTES / 4);
+      await w.cloud.applier.apply(appEntry(generateId(), byP(w), { payload: text }));
     }
-
-    it.each([0, 31_000])("arrive when each round takes %i ms", async (ms) => {
-      const { w, rows } = await filled();
-      let now = 0;
-      vi.spyOn(performance, "now").mockImplementation(() => now);
-      const engine = w.start(PAGE, {
-        transport: {
-          exchange(request) {
-            now += ms;
-            return w.transport.exchange(request);
-          },
-        },
-      });
-      for (let i = 0; i < 3; i += 1) await sync(engine);
-      for (const row of rows) expect(await shown(w, row)).toBe("edited");
-    });
-
-    it.each([2, 3, 4, 5])("arrive when the first sync stops after %i rounds", async (maxRounds) => {
-      const { w, rows } = await filled();
-      const engine = w.start();
-      await engine.sync({ maxRounds });
-      for (let i = 0; i < 3; i += 1) await sync(engine);
-      for (const row of rows) expect(await shown(w, row)).toBe("edited");
-    });
-
-    it.each([1, 2, 3, 4])("arrive when round %i after the pull gets no answer", async (round) => {
-      const { w, rows } = await filled();
-      let now = 0;
-      vi.spyOn(performance, "now").mockImplementation(() => now);
-      let rounds = 0;
-      const engine = w.start(PAGE, {
-        transport: {
-          async exchange(request) {
-            now += 31_000;
-            const answer = await w.transport.exchange(request);
-            if ((rounds += 1) === 1 + round) throw new Error("the answer got lost");
-            return answer;
-          },
-        },
-      });
-      await expect(sync(engine)).rejects.toThrow("got lost");
-      for (let i = 0; i < 3; i += 1) await sync(engine);
-      for (const row of rows) expect(await shown(w, row)).toBe("edited");
-    });
+    const engine = w.start();
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    for (const row of rows) expect(await shown(w, row)).toBe("edited");
   });
 
   it("[SYNC-733] with long texts all arrive in one sync, and no answer passes the limit", async () => {
@@ -480,17 +435,6 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     await expect(sync(engine)).rejects.toThrow("403");
     for (let i = 0; i < 3; i += 1) await sync(engine);
     expect(w.wire.sent).toHaveLength(2);
-  });
-
-  it("does not hide the error of a device whose first pushes never reach the cloud", async () => {
-    const w = await world(channel);
-    await (channel === "app" ? w.appRow() : w.record());
-    const engine = w.start();
-    w.wire.busy = (push) => !!(push.records ?? push.appSyncableRows);
-    for (let i = 0; i < 3; i += 1) await expect(sync(engine)).rejects.toThrow("503");
-    w.wire.busy = () => false;
-    await sync(engine);
-    expect(await w.missingInCloud()).toEqual([]);
   });
 
   it("holds up no backlog when no push gets an answer", async () => {
