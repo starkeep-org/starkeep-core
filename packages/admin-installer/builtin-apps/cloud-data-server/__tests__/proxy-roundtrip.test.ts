@@ -186,6 +186,21 @@ describe("the mark of the app's own server code (STA-463)", () => {
     expect(verify(sign(true), BODY, "app-server")).toMatchObject({ ok: false, status: 401 });
   });
 
+  it("counts for no request of a page in an app whose ID is the word of the mark", () => {
+    const appId = "app-server";
+    const at = { appId, hmacSecret: "recorded-secret", body: BODY, timestamp: TS };
+    // The page picks the method, the address and the body, and the proxy signs them.
+    for (const method of ["POST", "app-server", "APP-SERVER", "app-server:POST"]) {
+      for (const path of [FILES, `POST:${FILES}`, `app-server:POST:${FILES}`]) {
+        const page = { ...signRequest({ ...at, method, path }), [MARK]: "1" };
+        const answer = verify(page, BODY, appId);
+        expect(answer.ok && answer.appServer, `${method} ${path}`).toBe(false);
+      }
+    }
+    const own = signRequest({ ...at, method: "POST", path: FILES, appServer: true });
+    expect(verify(own, BODY, appId)).toEqual({ ok: true, appServer: true });
+  });
+
   it("is absent from what the proxy sends, also when the page adds the header (APP-DATA-765)", async () => {
     const sent = await signViaProxy("POST", FILES, BODY, { [MARK]: "1", "content-type": "a/b" });
     expect(Object.keys(normalizeHeaders(sent.headers)).sort()).toEqual([
