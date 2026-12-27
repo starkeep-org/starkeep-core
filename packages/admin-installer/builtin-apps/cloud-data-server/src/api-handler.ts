@@ -57,6 +57,7 @@ import {
   noteStatement,
   notingWrites,
   oneAfterTheOther,
+  onlyReads,
   queryReadOnly,
   withNewAttempt,
 } from "./database-connection.js";
@@ -396,7 +397,7 @@ interface AppSessionKey {
   readonly reached: ReachedLibrary | null;
 }
 
-/** The library that a session reaches, and whether as its owner or through a view. */
+/** The library that a session reaches, and whether as its owner, through a view or as a set. */
 type ReachedLibrary = Pick<RequestScope, "libraryId" | "reaches">;
 
 /**
@@ -1295,7 +1296,7 @@ class AppDsqlClientFactory implements DatabaseClientFactory {
 
     const client = await createPgClient();
     // A view sends each statement in a read-only transaction of its own.
-    const reading = creds.session.reached !== null && creds.session.reached.reaches !== "own";
+    const reading = onlyReads(creds.session.reached?.reaches ?? null);
     const inTurn = oneAfterTheOther();
     return {
       async query(text, values) {
