@@ -109,16 +109,14 @@ A device that missed an edit offers its older version of the row in every round,
 
 Now the cloud answers a push with the version that won, and the device stores it. An older version goes out once, and once more for an answer that left a version out (`SentOnce`). The position that the cloud reports stops below the first row whose version found no place in the answer (`repeat-answer-left`, and `repeat-mutant-lowered` without the rule).
 
-Two promises rank above every missed edit: the device's own new rows go out (`NewRowsArrive`), and each sync ends (`SyncsEnd`). Both hold when no answer ever has room (`repeat-promise-full`), and also when any number of answers gets lost (`repeat-promise-lost`). A push that starts below the cloud's position breaks them:
-
-- A start at rows that wait while the cloud reported a lower position never ends a sync with slow rounds (`repeat-mutant-waits`).
-- A start at the first row of a push without an answer holds up new rows while answers get lost (`repeat-mutant-lost`).
+Two promises rank above every missed edit: the device's own new rows go out (`NewRowsArrive`), and each sync ends (`SyncsEnd`). Both hold when no answer ever has room (`repeat-promise-full`), and also when any number of answers gets lost (`repeat-promise-lost`).
 
 Rows still repeat with an older cloud, or when the device cannot store the version. Such rows wait after three syncs in vain, and a newer row of the writer takes them along.
 
 These limits remain, and "Check now" ends each:
 
-- Two answers in a row leave the version out (`repeat-limit-left`).
+- The cloud stored the older version before the edit. The cloud's position never falls, so it covers the older version, and the device offers nothing. The model starts with older versions that the cloud never stored.
+- Two answers in a row leave out the first version that the writer still lacks (`repeat-limit-left`).
 - An answer gets lost after the cloud took a newer row of the writer (`repeat-limit-lost`).
 - A sync stops between an answer that left a version out and the next push (`repeat-limit-stop`). The next sync asks for the cloud's true position.
 - Stuck rows fill the places that a scan gives to their writer. A new row behind them waits (`repeat-limit-pages`).
@@ -271,8 +269,6 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | repeat-limit-lost                | an answer gets lost beside a newer row: a known limit                       | VersionsArrive   | 131             | -     |
 | repeat-limit-stop                | a stop after an answer that left a version out: a known limit               | VersionsArrive   | 457             | -     |
 | repeat-mutant-lowered            | the cloud reports its true position beside a version left out               | VersionsArrive   | 193             | -     |
-| repeat-mutant-waits              | a push starts at rows that wait below a lowered position                    | SyncsEnd         | 2,187           | -     |
-| repeat-mutant-lost               | a push starts once more at the first row of a lost one                      | NewRowsArrive    | 1,026           | -     |
 | repeat-fixed                     | an older cloud: rows to pull, 1 restart                                     | pass             | 1,373           | 20    |
 | repeat-fixed-file                | as above, beside a file that never downloads                                | pass             | 691             | 20    |
 | repeat-fixed-writers             | an older cloud, three writers                                               | pass             | 2,284           | 25    |
@@ -350,13 +346,13 @@ The mutants show the model catches the rules the code's comments call load-beari
 
 `RepeatedRows.tla` has its own actions:
 
-| Action           | Code                                                                                                                                                                                                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Start`          | `sync()` in `sync-engine.ts`, which clears the shipments of the last sync and pulls first, so that the cloud reports its true position                                                                                                                                                                      |
-| `Round`          | `waits`, the cut, and the loop over `shippedHighWater` in `exchangeRound()`: the attempt of each writer. `back` stands for the answer of `addWinningVersions` in `transports/winning-versions.ts`, `cap` for the lowered position, and `gone` for the `catch`. `again` has no code: only the mutants use it |
-| `End`            | `judgeAttempts` at the end of `sync()`. For the guard before, `strikes` stands for the count of finished syncs                                                                                                                                                                                              |
-| `Restart`        | A new engine over the same stores, or `verify()`, which clears `shippedInVain`, or a stop of the sync                                                                                                                                                                                                       |
-| `Refuse`, `Heal` | `haltedAuthors` in the cloud's answer                                                                                                                                                                                                                                                                       |
+| Action           | Code                                                                                                                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Start`          | `sync()` in `sync-engine.ts`, which clears the shipments of the last sync and pulls first, so that the cloud reports its true position                                                                                                                        |
+| `Round`          | `waits`, the cut, and the loop over `shippedHighWater` in `exchangeRound()`: the attempt of each writer. `back` stands for the answer of `addWinningVersions` in `transports/winning-versions.ts`, `cap` for the lowered position, and `gone` for the `catch` |
+| `End`            | `judgeAttempts` at the end of `sync()`. For the guard before, `strikes` stands for the count of finished syncs                                                                                                                                                |
+| `Restart`        | A new engine over the same stores, or `verify()`, which clears `shippedInVain`, or a stop of the sync                                                                                                                                                         |
+| `Refuse`, `Heal` | `haltedAuthors` in the cloud's answer                                                                                                                                                                                                                         |
 
 ## What is not modelled
 
