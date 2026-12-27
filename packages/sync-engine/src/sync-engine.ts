@@ -1001,7 +1001,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         : undefined;
     const table = tables?.find(({ name }) => item.kind === "appRow" && name === item.entry.table);
     let cause: UnstoredCause = tables && !table ? "app-too-old" : "other";
-    if (/\bdisk is full\b|\bENOSPC\b/.test(error.message)) cause = "disk-full";
+    if (/\bdisk is full\b/.test(error.message)) cause = "disk-full";
     return { change: describeChange(item, table?.pkColumns), cause, error: error.message };
   }
 
