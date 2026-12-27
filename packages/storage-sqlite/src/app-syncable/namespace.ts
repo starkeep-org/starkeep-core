@@ -58,6 +58,37 @@ export function upsertAppSyncableNamespace(
   db.prepare(query.sql).run(...(query.parameters as (string | number)[]));
 }
 
+/**
+ * Set the later fields of one table in the app's registry row. A database
+ * without the row, as in a first install, has nothing to set. The row stays as
+ * it is otherwise, also one that is too old for {@link getAppSyncableNamespace}.
+ */
+export function registerLaterFields(
+  db: RawDatabase,
+  appId: string,
+  table: string,
+  added: readonly string[],
+): void {
+  const read = qb
+    .selectFrom(LOCAL_TABLES.appSyncableNamespaces)
+    .select("tables_json")
+    .where("app_id", "=", appId)
+    .compile();
+  const row = db.prepare(read.sql).get(...(read.parameters as string[])) as
+    | { tables_json: string }
+    | undefined;
+  if (!row) return;
+  const tables = JSON.parse(row.tables_json) as AppSyncableTableInfo[];
+  const write = qb
+    .updateTable(LOCAL_TABLES.appSyncableNamespaces)
+    .set({
+      tables_json: JSON.stringify(tables.map((t) => (t.name === table ? { ...t, added } : t))),
+    })
+    .where("app_id", "=", appId)
+    .compile();
+  db.prepare(write.sql).run(...(write.parameters as string[]));
+}
+
 export function deleteAppSyncableNamespace(db: RawDatabase, appId: string): void {
   const query = qb
     .deleteFrom(LOCAL_TABLES.appSyncableNamespaces)

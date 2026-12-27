@@ -69,6 +69,7 @@ export {
   SYSTEM_COLUMN_NAMES,
   SOFT_DELETE_COLUMN,
   appSyncableTableInfo,
+  laterFields,
   syncableIndexName,
   type DeclaredColumn,
 } from "./app-syncable/columns.js";

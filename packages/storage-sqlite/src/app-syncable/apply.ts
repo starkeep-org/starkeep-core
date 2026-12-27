@@ -44,12 +44,14 @@ import {
   storedVersionOf,
   toDigestBuckets,
   withoutHiddenColumn,
+  withoutUnknownFields,
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type ArrivingRow,
   type DigestBucket,
   type StoredRow,
 } from "@starkeep/storage-adapter";
 import { compiler as qb } from "../query-builder.js";
+import { tableColumns } from "../schema/bootstrap.js";
 import { appSyncableTableName } from "./namespace.js";
 import { booleanColumnNames, fromSqliteRows, toSqliteParam } from "../row-values.js";
 
@@ -100,7 +102,7 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     conditions?: AppSyncableWriteConditions,
     merge?: AppSyncableMerge,
   ): AppSyncableApplyOutcome {
-    const entry = withoutHiddenColumn(received);
+    let entry = withoutHiddenColumn(received);
     const ns = this.namespace.get(entry.appId);
     if (!ns) {
       throw new Error(`SqliteAppSyncableApplier: app "${entry.appId}" not installed`);
@@ -119,6 +121,9 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     // The read, the decision and the write are one synchronous step here, so
     // no other write lands in between.
     const own = conditions !== undefined;
+    const columns = own ? [] : tableColumns(this.db, fullName);
+    // A table that is missing altogether has no columns, and its write says so.
+    if (columns.length > 0) entry = withoutUnknownFields(entry, columns);
     const arriving = merge && !own && tableInfo.fieldHlcs ? arrivingRowOf(entry, pkColumns) : null;
     if (merge && arriving) {
       const merged = this.mergeStored(fullName, tableInfo, arriving, merge);
@@ -126,7 +131,7 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     }
     const stored = own ? this.readBeforeWrite(fullName, tableInfo, entry) : undefined;
     const recorded: RecordedHlcs = tableInfo.fieldHlcs
-      ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, stored }) }
+      ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, stored, columns }) }
       : {};
 
     let changes: number;
@@ -456,8 +461,6 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     // by getNodeWatermarks returning {} so no author is planned — which is why
     // nothing below needs a catch for it.
     const scans = planNodeScans(await this.getNodeWatermarks(appId, table), peerWatermarks);
-    const pkColumns =
-      this.namespace.get(appId)?.tables.find((t) => t.name === table)?.pkColumns ?? [];
     try {
       const { rows, hasMore, truncated } = await collectSince<Record<string, unknown>>(
         scans,
@@ -468,11 +471,14 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
         },
         (row) => deserializeHLC(row["updated_at"] as string),
       );
+      // After the rows, so that an update of the app in between is no surprise.
+      const info = this.namespace.get(appId)?.tables.find((t) => t.name === table);
+      const pkColumns = info?.pkColumns ?? [];
       return {
         // Converted before the row becomes a wire entry: what goes on the wire
         // is what the app sees, and a peer's applier binds a boolean it can.
         rows: fromSqliteRows(rows, this.booleanColumnsOf(appId, table))
-          .map((row) => rowToWireEntry(appId, table, row, pkColumns, deserializeHLC))
+          .map((row) => rowToWireEntry(appId, table, row, pkColumns, deserializeHLC, info))
           .filter((entry): entry is AppSyncableRowEntry => entry !== null),
         hasMore,
         truncated,
