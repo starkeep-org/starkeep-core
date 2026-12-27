@@ -274,7 +274,8 @@ export interface ScanCapableApplier extends AppSyncableApplier {
    * them, where `wanted` takes the pushed row and the time of the stored one. Each
    * table's rows come in the order of `entries`, so that the row that a device
    * offers first gets a place first. A caller that has enough stops reading,
-   * because stored rows can be large.
+   * because stored rows can be large. `wanted` judges the rows of every table
+   * before the first one comes, so such a caller knows which ones are missing.
    *
    * Every row comes through the same scope as a scan. A key that finds no row
    * there reads as a row that does not exist.
@@ -282,7 +283,7 @@ export interface ScanCapableApplier extends AppSyncableApplier {
   readRows?(
     entries: readonly AppSyncableRowEntry[],
     wanted: (pushed: AppSyncableRowEntry, stored: HLCTimestamp) => boolean,
-  ): AsyncIterable<AppSyncableRowEntry>;
+  ): AsyncIterable<{ readonly pushed: AppSyncableRowEntry; readonly stored: AppSyncableRowEntry }>;
 
   /**
    * Per-nodeId coverage of one table (tombstones included) — the

@@ -32,6 +32,11 @@ export function advanceWatermark(watermarks: Watermarks, hlc: HLCTimestamp): voi
   }
 }
 
+/** The position just below `at`, from which a scan returns the row at `at` again. */
+export function justBelow(at: HLCTimestamp): HLCTimestamp {
+  return at.counter > 0 ? { ...at, counter: at.counter - 1 } : { ...at, wallTime: at.wallTime - 1 };
+}
+
 /** Merge `incoming` into `into`, taking the max per nodeId. */
 export function mergeWatermarks(into: Watermarks, incoming: Watermarks): Watermarks {
   const out: Watermarks = { ...into };

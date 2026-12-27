@@ -27,8 +27,8 @@ export const MAX_ANSWER_BYTES = 4_000_000;
 
 /** What this side did not take of a push. */
 export interface LostRows {
-  /** This side's own version of each record that lost, and never an equal one. */
-  readonly records: readonly DataRecord[];
+  /** This side's own version of each record that lost, with the time of the pushed one. */
+  readonly records: readonly { readonly won: DataRecord; readonly pushed: HLCTimestamp }[];
   /** The pushed labels that this side did not store. An equal one is among them. */
   readonly labels: readonly RecordLabel[];
   /** The pushed app rows that this side did not store. An equal one is among them. */
@@ -67,9 +67,9 @@ export function claimedBy(positions: Watermarks): (at: HLCTimestamp) => boolean 
 
 /**
  * Adds the versions that won over `lost` to `page`, as far as the answer has
- * room. Answers whether a version found no place. The version comes when the
- * caller pushes its row again, which it does while no newer row of the same
- * writer has landed here.
+ * room. Answers, per writer of the pushed rows, the time of the first one whose
+ * version found no place. The version comes when the caller pushes that row
+ * again.
  *
  * Every version comes from the scoped reads of the scan, so the caller gets
  * nothing here that an empty request would not return. A read that fails leaves
@@ -84,44 +84,57 @@ export async function addWinningVersions(
     readonly applier: Pick<ScanCapableApplier, "readRows"> | undefined;
     readonly withMetadata: (records: readonly DataRecord[]) => Promise<SyncRecordItem[]>;
   },
-): Promise<boolean> {
-  let leftOut = false;
+): Promise<Watermarks> {
+  const leftOut: Watermarks = {};
   let room: number | undefined;
   // Measured on the text as the function sends it: JSON as a string inside JSON.
   const bytesOf = (rows: unknown) =>
     new TextEncoder().encode(JSON.stringify(JSON.stringify(rows))).length;
-  const fits = (row: unknown): boolean => {
+  const fits = (row: unknown, pushed: HLCTimestamp): boolean => {
     room ??= MAX_ANSWER_BYTES - bytesOf([page.records, page.labels, page.appSyncableRows]);
     const bytes = bytesOf(row);
     if (bytes > room) {
       // A version above the whole limit never fits. Only the check brings it.
-      leftOut ||= bytes <= MAX_ANSWER_BYTES;
+      if (bytes <= MAX_ANSWER_BYTES) leaveOut(pushed);
       return false;
     }
     room -= bytes;
     return true;
   };
+  const leaveOut = (pushed: HLCTimestamp) => {
+    const first = leftOut[pushed.nodeId];
+    if (!first || compareHLC(pushed, first) < 0) leftOut[pushed.nodeId] = pushed;
+  };
   try {
-    const records = lost.records.filter((r) => claimed(r.updatedAt));
-    if (records.length > 0) {
-      page.records.push(...(await from.withMetadata(records)).filter(fits));
-    }
+    const records = lost.records.filter(({ won }) => claimed(won.updatedAt));
+    const items = await from.withMetadata(records.map(({ won }) => won));
+    page.records.push(...items.filter((item, i) => fits(item, records[i]!.pushed)));
 
     if (lost.labels.length > 0) {
       const pushed = new Map(lost.labels.map((l) => [labelKey(l), l.updatedAt]));
       for (const label of await from.databaseAdapter.getLabels(lost.labels)) {
-        const beaten = compareHLC(label.updatedAt, pushed.get(labelKey(label))!) > 0;
-        if (beaten && claimed(label.updatedAt) && fits(label)) page.labels.push(label);
+        const at = pushed.get(labelKey(label))!;
+        const beaten = compareHLC(label.updatedAt, at) > 0;
+        if (beaten && claimed(label.updatedAt) && fits(label, at)) page.labels.push(label);
       }
     }
 
     if (lost.appRows.length > 0 && from.applier?.readRows) {
-      const wanted = (pushed: AppSyncableRowEntry, at: HLCTimestamp) =>
-        compareHLC(at, pushed.timestamp) > 0 && claimed(at);
-      for await (const entry of from.applier.readRows(lost.appRows, wanted)) {
-        if (fits(entry)) page.appSyncableRows.push(entry);
-        // The rows after this one can be as large, and each costs memory.
-        else if (leftOut) break;
+      // The pushed rows whose version did not come yet.
+      const waiting = new Set<AppSyncableRowEntry>();
+      const wanted = (pushed: AppSyncableRowEntry, at: HLCTimestamp) => {
+        const won = compareHLC(at, pushed.timestamp) > 0 && claimed(at);
+        if (won) waiting.add(pushed);
+        return won;
+      };
+      for await (const { pushed, stored } of from.applier.readRows(lost.appRows, wanted)) {
+        if (fits(stored, pushed.timestamp)) page.appSyncableRows.push(stored);
+        else if (leftOut[pushed.timestamp.nodeId]) {
+          // The rows after this one can be as large, and each costs memory.
+          for (const { timestamp } of waiting) leaveOut(timestamp);
+          break;
+        }
+        waiting.delete(pushed);
       }
     }
   } catch (err) {

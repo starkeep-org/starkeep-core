@@ -161,7 +161,7 @@ import {
 } from "@starkeep/storage-adapter";
 import { SyncRefusedError } from "./errors.js";
 import { mergeRecord } from "./merge-record.js";
-import { advanceWatermark, mergeWatermarks } from "./watermarks.js";
+import { advanceWatermark, justBelow, mergeWatermarks } from "./watermarks.js";
 import {
   computeCeilings,
   cutRound,
@@ -668,8 +668,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     if (!file || (await localHas(file.objectStorageKey))) return;
     const bytes = (await loadByteWatermarks()) ?? initial;
     if (isAbove(at, bytes[at.nodeId])) return;
-    const below = at.counter > 0 ? { counter: at.counter - 1 } : { wallTime: at.wallTime - 1 };
-    await saveByteWatermarks({ ...bytes, [at.nodeId]: { ...at, ...below } });
+    await saveByteWatermarks({ ...bytes, [at.nodeId]: justBelow(at) });
   }
 
   /**

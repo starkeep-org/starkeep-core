@@ -36,7 +36,7 @@ import type {
   Watermarks,
 } from "../types.js";
 import { COMMON_DATA_DIGEST_SCOPE, appTableScope } from "../types.js";
-import { advanceWatermark } from "../watermarks.js";
+import { advanceWatermark, justBelow } from "../watermarks.js";
 import {
   advanceBytesWatermark,
   carriesFiles,
@@ -509,7 +509,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       const stored = await appSyncableSource?.applier.readStored?.(appRows);
       const appliedLabels: RecordLabel[] = [];
       // What the push did not change here, for `addWinningVersions`.
-      const lostRecords: DataRecord[] = [];
+      const lostRecords: { won: DataRecord; pushed: HLCTimestamp }[] = [];
       const lostAppRows: AppSyncableRowEntry[] = [];
       let refusal: unknown;
 
@@ -669,8 +669,9 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
             appliedLabels.push(...result.labels);
             if (result.stored) {
               for (const [i, { held, wrote }] of settled.entries()) {
-                if (!wrote && compareHLC(held.updatedAt, records[i]!.updatedAt) > 0) {
-                  lostRecords.push(held);
+                const pushed = records[i]!.updatedAt;
+                if (!wrote && compareHLC(held.updatedAt, pushed) > 0) {
+                  lostRecords.push({ won: held, pushed });
                 }
                 const own = written.get(held.id);
                 if (own && compareHLC(own.updatedAt, held.updatedAt) === 0) {
@@ -928,18 +929,21 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         }
       };
       const records = await withMetadata(scanned);
-      const versionsLeftOut =
-        request.takesWinningVersions === true &&
-        (await addWinningVersions(
-          { records, labels, appSyncableRows },
-          {
-            records: lostRecords,
-            labels: labelsNotStored(syncCommonRecords ? (request.labels ?? []) : [], appliedLabels),
-            appRows: lostAppRows,
-          },
-          claimedBy(request.watermarks),
-          { databaseAdapter, applier: scanCapableApplier, withMetadata },
-        ));
+      const leftOut = !request.takesWinningVersions
+        ? {}
+        : await addWinningVersions(
+            { records, labels, appSyncableRows },
+            {
+              records: lostRecords,
+              labels: labelsNotStored(
+                syncCommonRecords ? (request.labels ?? []) : [],
+                appliedLabels,
+              ),
+              appRows: lostAppRows,
+            },
+            claimedBy(request.watermarks),
+            { databaseAdapter, applier: scanCapableApplier, withMetadata },
+          );
 
       // 4. Coverage watermarks over this channel's full post-apply state
       //    (see SyncExchangeResponse.responderWatermarks). Scoped to the
@@ -1026,6 +1030,16 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       //     never a lost one.
       const responderByteWatermarks = await walkByteCoverage(responderWatermarks);
 
+      // The caller pushes the rows above the reported position again. Without
+      // this, a newer row of the same push would hide the ones whose version
+      // found no place. After the walk, which stores a position for files.
+      for (const [writer, first] of Object.entries(leftOut)) {
+        const reported = responderWatermarks[writer];
+        if (reported && compareHLC(reported, first) >= 0) {
+          responderWatermarks[writer] = justBelow(first);
+        }
+      }
+
       // The integrity check, only when asked: a GROUP BY over the whole index
       // is cheap but not per-round cheap, and it answers a question that only
       // changes when something has gone wrong.
@@ -1101,7 +1115,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         // Omitted when this side cannot say which files it holds, which tells
         // the requester to stop pushing. See `walkByteCoverage`.
         ...(responderByteWatermarks ? { responderByteWatermarks } : {}),
-        hasMore: cut.hasMore || versionsLeftOut,
+        hasMore: cut.hasMore || Object.keys(leftOut).length > 0,
         // Omitted when the report is whole, so the common response has no
         // field that an older requester does not know. A single boolean is
         // the honest granularity: the watermarks are a per-node union *across*
