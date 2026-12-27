@@ -101,7 +101,8 @@ export async function addWinningVersions(
     room ??= MAX_ANSWER_BYTES - bytesOf([page.records, page.labels, page.appSyncableRows]);
     const bytes = bytesOf(row);
     if (bytes > room) {
-      leftOut = true;
+      // A version above the whole limit never fits. Only the check brings it.
+      leftOut ||= bytes <= MAX_ANSWER_BYTES;
       return false;
     }
     room -= bytes;
@@ -125,9 +126,9 @@ export async function addWinningVersions(
       const wanted = (pushed: AppSyncableRowEntry, at: HLCTimestamp) =>
         compareHLC(at, pushed.timestamp) > 0 && claimed(at);
       for await (const entry of from.applier.readRows(lost.appRows, wanted)) {
+        if (fits(entry)) page.appSyncableRows.push(entry);
         // The rows after this one can be as large, and each costs memory.
-        if (!fits(entry)) break;
-        page.appSyncableRows.push(entry);
+        else if (leftOut) break;
       }
     }
   } catch (err) {
