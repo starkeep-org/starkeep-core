@@ -172,7 +172,7 @@ describe("the statements of an exchange's rows", () => {
     expect(await exchange(later)).toEqual(reads);
     const todos = await rowsOf("todos");
     expect(todos.map((r) => [r["id"], r["title"], r["done"], r["size"], r["due"]])).toEqual(
-      ids.map((id) => [id, "Oat milk", true, 9_007_199_254, "2026-05-01 00:00:00"]),
+      ids.map((id) => [id, "Oat milk", true, 9_007_199_254, "2026-05-01T00:00:00.000Z"]),
     );
   });
 
