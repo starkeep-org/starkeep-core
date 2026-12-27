@@ -173,7 +173,7 @@ describe("missed edits", () => {
         const text = "x".repeat(MAX_ANSWER_BYTES / 4);
         await w.cloud.applier.apply(appEntry(generateId(), byP(w), { payload: text }));
       }
-      return { w, rows };
+      return { w, add, rows };
     }
 
     it.each([0, 31_000])("arrive when each round takes %i ms", async (ms) => {
@@ -217,6 +217,52 @@ describe("missed edits", () => {
       });
       await expect(sync(engine)).rejects.toThrow("got lost");
       for (let i = 0; i < 3; i += 1) await sync(engine);
+      for (const row of rows) expect(await shown(w, row)).toBe("edited");
+    });
+
+    it.each(["is refused", "gets a part of the positions"])(
+      "arrive when the second push %s",
+      async (what) => {
+        const { w, rows } = await filled();
+        let pushes = 0;
+        const engine = w.start(PAGE, {
+          transport: {
+            async exchange(request) {
+              const second = !!request.appSyncableRows && (pushes += 1) === 2;
+              if (second && what === "is refused") throw new SyncRefusedError("500");
+              const answer = await w.transport.exchange(request);
+              return second ? { ...answer, coverageComplete: false } : answer;
+            },
+          },
+        });
+        await sync(engine).catch(() => {});
+        for (let i = 0; i < 3; i += 1) await sync(engine);
+        for (const row of rows) expect(await shown(w, row)).toBe("edited");
+      },
+    );
+
+    it("cost no push after three syncs while this device cannot store the new rows", async () => {
+      const { w, add, rows } = await filled();
+      const apply = w.local.applier.apply.bind(w.local.applier);
+      const blocked = vi
+        .spyOn(w.local.applier, "apply")
+        .mockImplementation(async (entry, ...rest) => {
+          if (String(entry.row?.["payload"]).startsWith("x")) throw new Error("no such column");
+          return apply(entry, ...rest);
+        });
+      const engine = w.start();
+      for (let i = 0; i < 3; i += 1) await sync(engine);
+      w.wire.sent.length = 0;
+      for (let i = 0; i < 6; i += 1) {
+        expect(await sync(engine)).toMatchObject({ complete: false, refusedAuthors: ["L"] });
+      }
+      expect(w.wire.sent).toEqual([]);
+
+      // The next new row takes the waiting ones along.
+      blocked.mockRestore();
+      w.local.applier.apply = apply;
+      await add();
+      for (let i = 0; i < 2; i += 1) await sync(engine);
       for (const row of rows) expect(await shown(w, row)).toBe("edited");
     });
   });
