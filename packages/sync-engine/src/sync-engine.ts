@@ -2252,10 +2252,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const settled = !outbound.owed && !inboundOwed;
 
     if (syncState && settled) {
+      // No repair can bring rows into a table that the app does not have.
+      const fetchable = missingHere.filter(({ scope }) => !scope || !onlyAtPeer.has(scope));
       // A change that the check does not miss, and that no sync asks for again,
-      // has been replaced.
-      for (const [key, { at }] of unstored) {
-        const missed = missingHere.some(
+      // has been replaced. Missing rows of a table that the app lacks say nothing
+      // about a change of another table.
+      for (const [key, { at, cause }] of unstored) {
+        const missed = (cause === "app-too-old" ? missingHere : fetchable).some(
           ({ nodeId, bucket }) => nodeId === at.nodeId && key.startsWith(bucket),
         );
         if (!missed && !isAbove(at, down[at.nodeId])) unstored.delete(key);
@@ -2266,8 +2269,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // The syncs between two tries of the check can have stopped an author again.
       // A stopped author ships nothing: neither its repair, nor its new rows after
       // a repair here brought the edit that this node had missed.
-      // No repair can bring rows into a table that the app does not have.
-      const fetchable = missingHere.filter(({ scope }) => !scope || !onlyAtPeer.has(scope));
       if (repairable.length > 0 || fetchable.length > 0) retryRefusedAuthors();
       if (repairable.length > 0) {
         // Arm the repair rather than performing it. The floors lower the bound
