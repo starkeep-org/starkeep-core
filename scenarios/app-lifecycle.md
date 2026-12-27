@@ -1520,7 +1520,7 @@ Scenario Outline: [APP-LIFE-750] An app developer whose update adds an optional 
 ```gherkin
 @local @cloud
 Scenario Outline: [APP-LIFE-751] An app developer whose update changes a field that exists is told so before anything changes
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/local-install.test.ts › "reapplying an install upgrades it > an update that a table cannot follow > stops before it changes anything: %s"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > [APP-LIFE-751] changes nothing when a stored table cannot follow the app's new version"
   # Test: packages/admin-installer/__tests__/integration/cloud-later-fields.test.ts › "the tables that an install compares with the new version > [APP-LIFE-751] come from the registry, or from the record of kept data"
@@ -1542,7 +1542,7 @@ Scenario Outline: [APP-LIFE-751] An app developer whose update changes a field t
 ```gherkin
 @local @cloud
 Scenario: [APP-LIFE-752] An app developer who goes back to the version without a field finds the field's values again after the next update
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-later-fields.test.ts › "an update with a new optional field > [APP-LIFE-752] keeps the column and its values over a step back"
   # Test: packages/admin-installer/__tests__/local-install.test.ts › "reapplying an install upgrades it > an update that a table cannot follow > [APP-LIFE-752] keeps a field that a step back leaves out, and its values"
   Given the todo app has due dates, and the task "Call Alex" is due on Friday
@@ -1555,7 +1555,8 @@ Scenario: [APP-LIFE-752] An app developer who goes back to the version without a
 ```gherkin
 @local @cloud
 Scenario: [APP-LIFE-755] An app developer whose update leaves out a field is told to keep it before anything changes
-  # Intent: unclear
+  # Intent: confirmed
+  # Suboptimal: The developer must keep a line for a field that the app no longer uses. An update that goes through and still brings every task to a new computer would be better.
   # Test: packages/admin-manifest/__tests__/table-changes.test.ts › "what a table can follow > [APP-LIFE-755] refuses a later version without a field, and takes a step back"
   # Test: packages/admin-installer/__tests__/local-install.test.ts › "reapplying an install upgrades it > an update that a table cannot follow > [APP-LIFE-755] stops before a later version without a field, and changes nothing"
   # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > [APP-LIFE-755] refuses a later version without a field, and takes a step back without it"
@@ -1602,7 +1603,7 @@ Scenario Outline: [APP-LIFE-756] A local operator who updates every app gets the
 ```gherkin
 @local @cloud
 Scenario: [APP-LIFE-753] An app developer whose update adds a required field is told to make it optional before anything changes
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/local-install.test.ts › "reapplying an install upgrades it > an update that a table cannot follow > stops before it changes anything: %s"
   # Test: packages/admin-manifest/__tests__/table-changes.test.ts › "what a table can follow > [APP-LIFE-753] refuses a new required field, and says to make it optional"
   Given the todo app is installed and holds tasks
