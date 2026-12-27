@@ -424,6 +424,21 @@ describe("the tables that all users of an app keep together (STA-463)", () => {
     expect(counts?.totalRows).toBe(3);
   });
 
+  it("count the files too when a version in between kept none any more", async () => {
+    await install("league", [], true);
+    await state.pg.query(
+      `INSERT INTO app_data.league___starkeep_sync_records
+         (user_id, id, object_storage_key, content_hash, mime_type, size_bytes, origin_app_id,
+          created_at, updated_at, node_id)
+       VALUES ('anna', 'k', 'k', 'h', 'text/plain', 7, 'league', 'x', 'x', 'c')`,
+    );
+    await install("league", [], false);
+    await uninstall("league");
+    const counts = await countRetainedAppDataDsql(opts, "league");
+    // The deletion takes every file of the app, whatever the last version declared.
+    expect(counts?.files).toEqual({ count: 1, totalBytes: 7 });
+  });
+
   it("never take over a personal table, whatever the versions in between declared (APP-LIFE-640)", async () => {
     const registry = createDsqlRegistry(opts);
     const refusal = async (personal: string[], shared: string[]) =>
