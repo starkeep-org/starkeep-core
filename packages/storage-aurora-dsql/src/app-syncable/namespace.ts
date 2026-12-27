@@ -55,3 +55,27 @@ export class DsqlAppSyncableNamespaceStore implements AppSyncableNamespaceStore 
     }
   }
 }
+
+/**
+ * The tables that all users of one app keep together, or null for an app that
+ * declares none. They come from a column of their own, so a request for a
+ * person's own rows never learns them, and the reverse.
+ */
+export async function loadSharedNamespace(
+  client: DatabaseClient,
+  appId: string,
+): Promise<AppSyncableNamespace | null> {
+  const query = qb
+    .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
+    .select("shared_tables_json")
+    .where("app_id", "=", appId)
+    .compile();
+  const { rows } = await withOccRetry("namespaces.shared", () =>
+    client.query(query.sql, [...query.parameters]),
+  );
+  const json = rows[0]?.["shared_tables_json"];
+  if (typeof json !== "string") return null;
+  const tables = parseAppSyncableTables(appId, json);
+  if (tables.length === 0) return null;
+  return { appId, tables, filesEnabled: false, tableNames: tables.map((t) => t.name) };
+}
