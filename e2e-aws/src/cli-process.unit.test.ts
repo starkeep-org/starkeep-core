@@ -60,6 +60,43 @@ async function pidFrom(pidFile: string): Promise<number> {
   return Number(readFileSync(pidFile, "utf-8").trim());
 }
 
+/**
+ * A dead process keeps its pid until its parent collects it. This parent
+ * starts a run that leads its own process group, and collects the dead run
+ * only when `collect` is called.
+ */
+async function runWithSlowParent(
+  dir: string,
+): Promise<{ runDir: string; pid: number; collect: () => void; stop: () => void }> {
+  const runDir = join(dir, "slow-parent");
+  mkdirSync(runDir);
+  const parent = spawn(
+    "perl",
+    [
+      "-e",
+      `my $pid = fork(); if (!$pid) { setpgrp(0, 0); exec "sleep", "30"; }
+       setpgrp($pid, $pid); open(my $f, ">", $ARGV[0]); print $f $pid; close($f);
+       <STDIN>; waitpid($pid, 0);`,
+      join(runDir, "pid"),
+    ],
+    { stdio: ["pipe", "ignore", "inherit"] },
+  );
+  const pid = await pidFrom(join(runDir, "pid"));
+  return {
+    runDir,
+    pid,
+    collect: () => parent.stdin.end(),
+    stop: () => {
+      parent.kill("SIGKILL");
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // The run is gone.
+      }
+    },
+  };
+}
+
 /** What a stop's message says when `ps` gave no listing and the kill may have missed processes. */
 const MAY_STILL_RUN = /Processes that left the group, such as Pulumi's plugins, may still run/;
 
@@ -406,6 +443,43 @@ describe("runCliProcess", () => {
       expect(await goneWithin(grandchild, 3_000)).toBe(true);
       expect(runStatus("slot")).toMatchObject({ state: "ended", code: null });
       expect(await killDetachedRun(runDir)).toBe(false);
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
+  it(
+    "waits for the parent of a detached run to collect the dead run",
+    async () => {
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      const run = await runWithSlowParent(dir);
+      try {
+        let resolved = false;
+        const killed = killDetachedRun(run.runDir).finally(() => (resolved = true));
+        await new Promise((r) => setTimeout(r, 500));
+        expect(alive(run.pid), "the parent collected the run too early").toBe(true);
+        expect(resolved, "the kill resolved while the run's pid still answered").toBe(false);
+        run.collect();
+        expect(await killed).toBe(true);
+        expect(alive(run.pid)).toBe(false);
+      } finally {
+        run.stop();
+      }
+    },
+    GROUP_TEST_LIMIT_MS,
+  );
+
+  it(
+    "says so when nothing collects a dead detached run",
+    async () => {
+      dir = mkdtempSync(join(tmpdir(), "cli-process-"));
+      const run = await runWithSlowParent(dir);
+      try {
+        await expect(killDetachedRun(run.runDir, 300)).rejects.toThrow(
+          /still exists 0\.3 s after SIGKILL.*until the process that started it collects it/,
+        );
+      } finally {
+        run.stop();
+      }
     },
     GROUP_TEST_LIMIT_MS,
   );

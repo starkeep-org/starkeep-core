@@ -159,6 +159,7 @@ function describeCluster(endpoint: string) {
       const heldBefore = await cloudHold(sql);
       let seen = "";
       let killed = false;
+      let killError: unknown;
       const failure = await lookingOn(
         updatePlatform(paths, config, { onOutput: (text) => (seen += text) }).then(
           () => null,
@@ -167,13 +168,19 @@ function describeCluster(endpoint: string) {
         50,
         async (connection) => {
           // The tables move in the install, minutes after the update starts.
-          if (killed || !seen.includes("Installing the cloud data server")) return;
+          if (killed || killError || !seen.includes("Installing the cloud data server")) return;
           const progress = await moveProgress(connection);
           if (!progress.started || !progress.unfinished) return;
-          killed = await killDetachedRun(install);
+          try {
+            killed = await killDetachedRun(install);
+          } catch (err) {
+            // `lookingOn` drops a look's error, so the suite throws this one after the update.
+            killError = err;
+          }
           sawInPlatform(progress.inPlatform);
         },
       );
+      if (killError) throw killError;
       expect(killed, "the update ended before the suite could stop it").toBe(true);
       if (!(failure instanceof CliFailure)) throw failure ?? new Error("The update passed.");
       expect(failure.exitCode, failure.output).toBe(1);
