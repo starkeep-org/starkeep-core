@@ -38,7 +38,7 @@ class FakeClient implements DatabaseClient {
 
 const ns: AppSyncableNamespace = {
   appId: "notes",
-  tables: [{ name: "note", pkColumns: ["id"] }],
+  tables: [{ name: "note", pkColumns: ["id"], columns: [] }],
   filesEnabled: false,
   tableNames: ["note"],
 };

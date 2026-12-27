@@ -39,6 +39,7 @@ import {
   FILE_RECORDS_TABLE_INFO,
   BYTE_COVERAGE_TABLE,
   appSyncableTableInfo,
+  laterFields,
   parseAppSyncableTables,
   sharedTableInfo,
   sharedTableToCreate,
@@ -558,12 +559,24 @@ export async function runAppInstallDdl(
       // filters the column; see storage-aurora-dsql's `owner-scope.ts`. In a
       // table that all users keep together, the column holds the ID of the set.
       const syncedTables = [
-        ...appSyncableTables,
-        ...sharedTables.map((table) => sharedTableToCreate(table)),
+        ...appSyncableTables.map((table) => ({
+          ...table,
+          entry: { registry: "tables_json" as const, name: table.name },
+        })),
+        ...sharedTables.map((table) => ({
+          ...sharedTableToCreate(table),
+          entry: { registry: "shared_tables_json" as const, name: table.name },
+        })),
         ...(appSyncableFilesEnabled
-          ? [{ name: FILE_RECORDS_TABLE, columns: FILE_RECORDS_COLUMNS, indexes: [] }]
+          ? [{ name: FILE_RECORDS_TABLE, columns: FILE_RECORDS_COLUMNS, indexes: [], entry: null }]
           : []),
       ];
+      /** The later fields of each table, by its name in `app_data`. */
+      const later = new Map<string, string[]>();
+      const withLaterFields = (info: AppSyncableTableInfo, stored: string) => {
+        const added = later.get(stored) ?? [];
+        return added.length > 0 ? { ...info, added } : info;
+      };
       const grantOwnTable = (table: string) =>
         sql
           .raw(
@@ -601,16 +614,24 @@ export async function runAppInstallDdl(
           ] as never[]);
         }
         await tb.execute();
-        if (
-          recordsFieldHlcs &&
-          table.name !== FILE_RECORDS_TABLE &&
-          !(await columnsOf(run, cloudAppTable(appId, table.name))).includes(FIELD_HLCS_COLUMN)
-        ) {
-          await sql
-            .raw(
-              `ALTER TABLE ${quotedAppTable(appId, table.name)} ADD COLUMN IF NOT EXISTS ${FIELD_HLCS_COLUMN} text`,
-            )
-            .execute(db);
+        if (table.entry) {
+          // One statement for each column, with its name and type alone: DSQL
+          // adds no column with NOT NULL, a default or a check.
+          const addColumn = (name: string, type: string) =>
+            sql
+              .raw(
+                `ALTER TABLE ${quotedAppTable(appId, table.name)} ADD COLUMN IF NOT EXISTS "${name}" ${type}`,
+              )
+              .execute(db);
+          const stored = await columnsOf(run, cloudAppTable(appId, table.name));
+          if (recordsFieldHlcs && !stored.includes(FIELD_HLCS_COLUMN)) {
+            await addColumn(FIELD_HLCS_COLUMN, "text");
+          }
+          const missing = table.columns.filter((c) => !stored.includes(c.name));
+          const added = laterFields([...stored, ...missing.map((c) => c.name)]);
+          if (missing.length > 0) await registerLaterFields(db, appId, table.entry, added);
+          for (const c of missing) await addColumn(c.name, pgColumnType(c.type));
+          later.set(table.name, added);
         }
         // The app-declared indexes come last. The query grammar makes an
         // expensive question cheap to ask; these are what make it cheap to
@@ -713,7 +734,7 @@ export async function runAppInstallDdl(
         // sees it, and the parser has nowhere else to read them from — it runs
         // in the data servers, which never see a manifest.
         const tablesInfo: AppSyncableTableInfo[] = appSyncableTables.map((t) => ({
-          ...appSyncableTableInfo(t.name, t.columns),
+          ...withLaterFields(appSyncableTableInfo(t.name, t.columns), t.name),
           ...(recordsFieldHlcs ? { fieldHlcs: true as const } : {}),
         }));
         if (appSyncableFilesEnabled) {
@@ -725,7 +746,11 @@ export async function runAppInstallDdl(
             ? {
                 shared_tables_json:
                   sharedTables.length > 0
-                    ? JSON.stringify(sharedTables.map((table) => sharedTableInfo(table)))
+                    ? JSON.stringify(
+                        sharedTables.map((table) =>
+                          withLaterFields(sharedTableInfo(table), sharedTableStoredAs(table.name)),
+                        ),
+                      )
                     : null,
                 shared_files_enabled: false,
               }
@@ -946,6 +971,48 @@ export async function runAppDataDeleteDdl(opts: DsqlDdlOptions, appId: string): 
       await db.destroy().catch(() => {});
     }
   });
+}
+
+/**
+ * Say in the app's registry entry which fields a table gains, before it gains
+ * them. An exchange that runs meanwhile read an entry without the field. It
+ * reads the entry again once it meets the new column, and must then find the
+ * field there: an empty column that the entry does not name reads as a field
+ * that somebody emptied.
+ *
+ * Only this mark comes first. The new field itself joins the entry with every
+ * other change at the end, because no query may name a column that is not there.
+ * An app without an entry has no exchange.
+ */
+async function registerLaterFields(
+  db: Kysely<DdlDb>,
+  appId: string,
+  { registry, name }: { registry: "tables_json" | "shared_tables_json"; name: string },
+  added: readonly string[],
+): Promise<void> {
+  for (;;) {
+    const row = await db
+      .selectFrom(CLOUD_TABLES.appSyncableNamespaces)
+      .select(registry)
+      .where("app_id", "=", appId)
+      .executeTakeFirst();
+    const before = row?.[registry];
+    if (typeof before !== "string") return;
+    const after = JSON.stringify(
+      (JSON.parse(before) as AppSyncableTableInfo[]).map((t) =>
+        t.name === name ? { ...t, added } : t,
+      ),
+    );
+    if (after === before) return;
+    // An upgrade of the database may change the same entry.
+    const { numUpdatedRows } = await db
+      .updateTable(CLOUD_TABLES.appSyncableNamespaces)
+      .set({ [registry]: after })
+      .where("app_id", "=", appId)
+      .where(registry, "=", before)
+      .executeTakeFirst();
+    if (numUpdatedRows > 0n) return;
+  }
 }
 
 /** What a registry row holds about shared tables, on a cloud with upgrade 0010_app_shared_data. */

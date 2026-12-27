@@ -1,6 +1,7 @@
 import type { HLCTimestamp } from "@starkeep/protocol-primitives";
 import {
   FIELD_HLCS_COLUMN,
+  OWNER_COLUMN,
   cloudAppTable,
   serializeHLC,
   deserializeHLC,
@@ -44,8 +45,8 @@ import {
   storedVersionOf,
   toDigestBuckets,
   withoutHiddenColumn,
+  withoutUnknownFields,
   DEFAULT_BUCKET_PREFIX_LENGTH,
-  type ArrivingRow,
   type DigestBucket,
   type StoredAppRows,
   type StoredRow,
@@ -109,6 +110,10 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
    * means the app is not installed.
    */
   private readonly watermarks = new Map<string, Map<string, Record<string, HLCTimestamp>> | null>();
+  /** The columns of each table, by its name in the database, as last read. */
+  private readonly columns = new Map<string, readonly string[]>();
+  /** The columns of {@link knowing} that no entry names. */
+  private readonly unlisted = new Set<string>();
 
   constructor(
     private readonly client: DatabaseClient,
@@ -137,6 +142,34 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
    */
   private async count(compiled: CompiledQuery): Promise<number> {
     return (await this.run(compiled)).rows.length;
+  }
+
+  /**
+   * The registry's entry of a table that has `columns`. An update of the app can
+   * add a field after this request read the registry, and it changes the entry
+   * before the table. So a column that the entry does not name calls for one
+   * more read. A field that the app dropped stays unnamed, and is read for once.
+   */
+  private async knowing(
+    appId: string,
+    table: AppSyncableTableInfo,
+    columns: Iterable<string>,
+  ): Promise<AppSyncableTableInfo> {
+    if (!table.fieldHlcs) return table;
+    const unnamed = (info: AppSyncableTableInfo) =>
+      [...columns].filter(
+        (name) =>
+          name !== FIELD_HLCS_COLUMN &&
+          name !== OWNER_COLUMN &&
+          !info.columns.some((c) => c.name === name) &&
+          !info.added?.includes(name) &&
+          !this.unlisted.has(`${appId}.${table.name}.${name}`),
+      );
+    if (unnamed(table).length === 0) return table;
+    await this.namespace.load?.();
+    const now = this.namespace.get(appId)?.tables.find((t) => t.name === table.name) ?? table;
+    for (const name of unnamed(now)) this.unlisted.add(`${appId}.${table.name}.${name}`);
+    return now;
   }
 
   // Each branch is a single LWW-guarded statement (upsert / conditional
@@ -168,7 +201,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     const { pkColumns } = tableInfo;
     if (merge && conditions === undefined && tableInfo.fieldHlcs) {
       const arriving = arrivingRowOf(entry, pkColumns);
-      if (arriving) return this.merge(tableInfo, entry, arriving, merge);
+      if (arriving) return this.merge(tableInfo, entry, arriving.key, merge);
     }
 
     // A write that loses LWW lands no row with this stamp, so its raise
@@ -186,8 +219,11 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           const stored = own
             ? await this.readBeforeWrite(schemaTable, tableInfo, entry)
             : undefined;
-          const recorded: RecordedHlcs = tableInfo.fieldHlcs
-            ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, tableInfo, { own, stored }) }
+          const info = stored
+            ? await this.knowing(entry.appId, tableInfo, stored.columns)
+            : tableInfo;
+          const recorded: RecordedHlcs = info.fieldHlcs
+            ? { [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, info, { own, stored }) }
             : {};
           let changes: number;
           if (entry.op === "insert") {
@@ -245,17 +281,21 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     }
     const stored = new Map<string, Record<string, unknown> | null>();
     for (const [table, { appId, keys }] of byTable) {
-      const { name, pkColumns, columns } = table;
+      const { name, pkColumns, columns, added = [] } = table;
       const keyOf = (row: Record<string, unknown>) => storedRowKey(appId, name, pkColumns, row);
       const schemaTable = cloudAppTable(appId, name);
       try {
         const { rows } = await this.run(buildStoredRowsRead(this.qb, schemaTable, table, keys));
         const one = await this.run(buildStoredRowRead(this.qb, schemaTable, keys[0]!));
-        const empty = Object.fromEntries(storedRowOf(one.rows[0]).columns.map((c) => [c, null]));
+        const names = storedRowOf(one.rows[0]).columns;
+        this.columns.set(schemaTable, names);
+        const empty = Object.fromEntries(names.map((c) => [c, null]));
         for (const key of keys) stored.set(keyOf(key), null);
-        const sent = fromPgRows(rows, pgConvertersFor(columns));
+        const converters = pgConvertersFor(columns.filter((c) => pkColumns.includes(c.name)));
+        const sent = fromPgRows(rows, converters);
         for (const [i, row] of rows.entries()) {
-          stored.set(keyOf(sent[i]!), { ...empty, ...row });
+          const held = Object.fromEntries(added.map((f) => [f, row[f] ? null : true]));
+          stored.set(keyOf(sent[i]!), { ...empty, ...row, ...held });
         }
       } catch (err) {
         console.warn(
@@ -278,21 +318,26 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
    */
   private async merge(
     table: AppSyncableTableInfo,
-    entry: AppSyncableRowEntry,
-    arriving: ArrivingRow,
+    received: AppSyncableRowEntry,
+    key: Record<string, unknown>,
     { clock, stored }: AppSyncableMerge,
   ): Promise<AppSyncableApplyOutcome> {
-    const { appId } = entry;
+    const { appId } = received;
     const { pkColumns } = table;
     const schemaTable = cloudAppTable(appId, table.name);
-    const { key, version } = arriving;
-    let known = stored?.get(storedRowKey(appId, table.name, pkColumns, key));
+    let known = this.columns.has(schemaTable)
+      ? stored?.get(storedRowKey(appId, table.name, pkColumns, key))
+      : undefined;
 
     /** How the peer's row lands beside `held`, or null when the stored row has everything. */
-    const landingOf = (held: Record<string, unknown> | null): Landing | null => {
+    const landingOf = async (held: Record<string, unknown> | null): Promise<Landing | null> => {
+      const columns = held ? Object.keys(held) : this.columns.get(schemaTable)!;
+      const info = await this.knowing(appId, table, columns);
+      const entry = withoutUnknownFields(received, columns);
+      const { version } = arrivingRowOf(entry, pkColumns)!;
       const asSent = {
         ...withNodeId({ ...version.row, updated_at: version.updatedAt }, entry),
-        [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, table, { own: false }),
+        [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, info, { own: false, columns }),
       };
       const stamp = { nodeId: nodeIdOf(version.updatedAt, entry), stamp: version.updatedAt };
       if (held === null) {
@@ -302,7 +347,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           .onConflict((oc) => oc.columns(pkColumns as never[]).doNothing());
         return { write: insert.returning(WRITTEN).compile(), stamp };
       }
-      const context = { info: table, clock, table: `${appId}.${table.name}` };
+      const context = { info, clock, table: `${appId}.${table.name}` };
       const result = mergeAppRows(storedVersionOf(held), version, context);
       if (result.outcome === "keep") return null;
       const changes: Record<string, unknown> =
@@ -320,7 +365,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     };
 
     return withOccRetry("applier.merge", async () => {
-      let landing = known === undefined ? undefined : landingOf(known);
+      let landing = known === undefined ? undefined : await landingOf(known);
       known = undefined;
       if (landing === null) return { changes: 0 };
       try {
@@ -329,7 +374,9 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           for (let attempt = 1; attempt <= GUARDED_WRITE_ATTEMPTS; attempt += 1) {
             if (landing === undefined) {
               const read = await this.run(buildStoredRowRead(this.qb, schemaTable, key));
-              landing = landingOf(storedRowOf(read.rows[0]).row ?? null);
+              const { columns, row } = storedRowOf(read.rows[0]);
+              this.columns.set(schemaTable, columns);
+              landing = await landingOf(row ?? null);
             }
             if (landing === null) {
               await this.client.query("ROLLBACK");
@@ -552,8 +599,6 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     // getNodeWatermarks returning {} so no author is planned — which is why
     // nothing below needs a catch for it.
     const scans = planNodeScans(await this.getNodeWatermarks(appId, table), peerWatermarks);
-    const pkColumns =
-      this.namespace.get(appId)?.tables.find((t) => t.name === table)?.pkColumns ?? [];
     try {
       const { rows, hasMore, truncated } = await collectSince<Record<string, unknown>>(
         scans,
@@ -566,6 +611,10 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
         },
         (row) => deserializeHLC(row["updated_at"] as string),
       );
+      const declared = this.namespace.get(appId)?.tables.find((t) => t.name === table);
+      const names = new Set(rows.flatMap((row) => Object.keys(row)));
+      const info = declared && (await this.knowing(appId, declared, names));
+      const pkColumns = info?.pkColumns ?? [];
       return {
         // Converted before the row becomes a wire entry, exactly as the SQLite
         // side converts its booleans: what goes on the wire is what the app
@@ -573,7 +622,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
         // carried Postgres' own rendering — `2026-01-01 00:00:00`, no `T` and
         // no `Z` — and the peer stored that verbatim.
         rows: fromPgRows(rows, this.convertersFor(appId, table))
-          .map((row) => rowToWireEntry(appId, table, row, pkColumns, deserializeHLC))
+          .map((row) => rowToWireEntry(appId, table, row, pkColumns, deserializeHLC, info))
           .filter((entry): entry is AppSyncableRowEntry => entry !== null),
         hasMore,
         truncated,

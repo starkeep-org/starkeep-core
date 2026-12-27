@@ -462,6 +462,77 @@ describe("two changes at the same moment", () => {
   });
 });
 
+describe("a field that an update of the app added", () => {
+  /** The update puts the new column after the author's. */
+  const update = async () => {
+    await pg.exec(`ALTER TABLE ${stored("results")} ADD COLUMN due TEXT`);
+    const results = APP.tables[0]!;
+    const due = { name: "due", type: "text", notNull: false } as const;
+    return { ...APP, tables: [{ ...results, columns: [...results.columns, due], added: ["due"] }] };
+  };
+  const applierAfter = (app: AppSyncableNamespace, writer: SharedEntryWriter) =>
+    new DsqlSharedEntryApplier(
+      client,
+      app,
+      SET,
+      writer,
+      createHLCClock({ nodeId: "cloud", wallClockFunction: () => now }),
+    );
+  const hlcsOf = async (id: string) =>
+    JSON.parse((await entryOf("results", id))!["_starkeep_field_hlcs"]!) as {
+      rest: string;
+      fields: Record<string, string>;
+    };
+
+  it("stays apart from the fields that nobody has set, and an older page keeps its value", async () => {
+    await add(ANNA, "results", { id: "1", title: "3:1" });
+    const app = await update();
+    const anna = applierAfter(app, ANNA);
+    const put = (row: Record<string, unknown>) =>
+      anna.apply(entry({ table: "results", op: "insert", row: { ...row, deleted_at: null } }), {});
+    await put({ id: "1", title: "3:2" });
+    expect((await hlcsOf("1")).fields["due"]).toBe("");
+    await put({ id: "1", due: "Friday" });
+    const { updated_at } = (await entryOf("results", "1"))!;
+    expect((await hlcsOf("1")).fields["due"]).toBe(updated_at);
+    await put({ id: "1", title: "4:2" });
+    expect(await entryOf("results", "1")).toMatchObject({ title: "4:2", due: "Friday" });
+    expect((await hlcsOf("1")).fields["due"]).toBe(updated_at);
+  });
+
+  it("gives nobody a way to the author, the owner or another member's entry", async () => {
+    await add(ANNA, "results", { id: "1", title: "3:1" });
+    const app = await update();
+    const ben = applierAfter(app, BEN);
+    const before = await entryOf("results", "1");
+    for (const op of ["insert", "update"] as const) {
+      const named =
+        op === "insert"
+          ? { row: { id: "1", due: "x" } }
+          : { where: { id: "1" }, row: { due: "x" } };
+      await expect(ben.apply(entry({ table: "results", op, ...named }), {})).rejects.toThrow(
+        NotTheAuthor,
+      );
+    }
+    expect(await entryOf("results", "1")).toEqual(before);
+    const forged = { id: "2", due: "x", created_by: "anna", deleted_at: null };
+    await ben.apply(entry({ table: "results", op: "insert", row: forged }), {});
+    expect(await entryOf("results", "2")).toMatchObject({ due: "x", created_by: "ben" });
+    const { fields } = await hlcsOf("2");
+    expect(Object.keys(fields)).not.toEqual(expect.arrayContaining(["created_by"]));
+    expect(Object.keys(fields)).not.toEqual(expect.arrayContaining(["user_id"]));
+  });
+
+  it("counts for the size of the entry", async () => {
+    await add(ANNA, "results", { id: "1", title: "3:1" });
+    const anna = applierAfter(await update(), ANNA);
+    const row = { due: "x".repeat(SHARED_ENTRY_MAX_BYTES) };
+    await expect(
+      anna.apply(entry({ table: "results", op: "update", where: { id: "1" }, row }), {}),
+    ).rejects.toThrow(EntryTooLarge);
+  });
+});
+
 describe("the walls around the set", () => {
   it("keeps apart one ID of two people and of the set, in one app", async () => {
     const { changeBy: _rule, ...todos } = APP.tables[1]!;

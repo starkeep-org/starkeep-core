@@ -397,7 +397,8 @@ export function storedRowOf(answer: Record<string, unknown> | undefined): Stored
  * Stored rows by {@link storedRowKey}, read before a peer's rows land. `null`
  * says that no row had the key; a key that is missing here was not read. A row
  * has every column of its table, with the values that {@link buildStoredRowsRead}
- * reads and null in the others: a merge needs only the names of those.
+ * reads, `true` for a later field that has a value, and null in the others: a
+ * merge needs only the names of those.
  */
 export type StoredAppRows = ReadonlyMap<string, Record<string, unknown> | null>;
 
@@ -422,11 +423,12 @@ export const KEYS_WITH_EVERY_CONDITION = 100;
 
 /**
  * The read of every stored row with one of `keys`, each a whole primary key:
- * the key and `read`, by default `updated_at` and the HLCs, which decide a
- * merge. The app's values stay in the store unless `read` is `"all"`, because
- * a stored row can be far larger than the arriving one, and the function holds
- * all rows of an exchange at once. Only the cloud uses this, because SQLite has
- * no arrays.
+ * the key and `read`. Without `read`, it brings what decides a merge: the
+ * `updated_at`, the HLCs, and of each field in `added` whether it is empty (see
+ * {@link AppRowTable.added}). The app's values stay in the store unless `read`
+ * is `"all"`, because a stored row can be far larger than the arriving one, and
+ * the function holds all rows of an exchange at once. Only the cloud uses this,
+ * because SQLite has no arrays.
  *
  * Keys of several columns come as one array for each column. For a list of
  * 1,000 tuples, Aurora DSQL reads the member's whole table. The table stands in
@@ -435,15 +437,15 @@ export const KEYS_WITH_EVERY_CONDITION = 100;
  *
  * With `measured`, each row also has the bytes of its JSON under
  * {@link ROW_BYTES}, and the values stay in the store. The size takes the row
- * whole, because a table can lack a column that the app declares: an update of
- * the app adds none to a table that exists.
+ * whole, because a table and its registry entry can name different columns
+ * while an update of the app adds a field.
  */
 export function buildStoredRowsRead(
   k: Kysely<Record<string, Record<string, unknown>>>,
   table: string,
-  { pkColumns, columns }: AppRowTable,
+  { pkColumns, columns, added = [] }: AppRowTable,
   keys: readonly Record<string, unknown>[],
-  read: readonly string[] | "all" = ["updated_at", FIELD_HLCS_COLUMN],
+  read?: readonly string[] | "all",
   measured = false,
 ): CompiledQuery {
   const from = k.selectFrom(table);
@@ -452,10 +454,15 @@ export function buildStoredRowsRead(
   const named = (name: string) => (several ? `${table}.${name}` : name);
   let query =
     read !== "all"
-      ? from.select([...pkColumns, ...read].map(named))
+      ? from.select([...pkColumns, ...(read ?? ["updated_at", FIELD_HLCS_COLUMN])].map(named))
       : several
         ? from.selectAll(table)
         : from.selectAll();
+  if (!read) {
+    query = query.select(
+      added.map((name) => sql<boolean>`${sql.ref(named(name))} is null`.as(name)),
+    );
+  }
   if (measured) {
     const json = sql`row_to_json(${sql.table(table)}.*)::text`;
     query = query.select(sql<number>`octet_length(${json})`.as(ROW_BYTES));
