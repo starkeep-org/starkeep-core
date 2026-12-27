@@ -729,6 +729,36 @@ describe("the stand-in section", () => {
         expect(within(entry).queryByRole("link")).toBeNull();
       });
 
+      it("[SYNC-737] leads from a field that the app lacks to the update, and goes once the change arrived", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        photosApp = {
+          appId: "todo",
+          status: "active",
+          sourceDir: "~/apps/todo",
+          sourceState: "changed",
+          manifest: { id: "todo", name: "Todo", version: "1.0.0" },
+        };
+        const task = {
+          ...story,
+          change: { ...story.change, appId: "todo", table: "tasks", rowId: "task-1" },
+          error: 'the table "tasks" of todo has no field "due" here',
+        };
+        const todo = { appId: "todo", app: { name: "Todo", version: "1.0.0" } };
+        const { verify } = await check(todo, [task]);
+        const entry = verify.getByRole("group", { name: "tasks" });
+        expect(entry.textContent).toContain("Todo on this computer is too old for this change.");
+        expect(entry.textContent).not.toContain("no field");
+        const link = within(entry).getByRole("link", { name: "Update Todo" });
+        expect(link.getAttribute("href")).toBe("/?update=todo");
+        expect(within(entry).queryByRole("button", { name: "Try again" })).toBeNull();
+
+        missing = 0;
+        notStored = () => ({ body: { protocolVersion: "1.5.0", channels: [] } });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await waitFor(() => expect(verify.queryByRole("group")).toBeNull());
+        await waitFor(() => expect(verify.getByRole("status").textContent).toMatch(/agreed$/));
+      });
+
       it("[SYNC-738] leads to the section that frees space on a full disk", async () => {
         const full = { ...photo, cause: "disk-full", error: "database or disk is full" };
         const { verify, list } = await check(DRIVE, [full], {

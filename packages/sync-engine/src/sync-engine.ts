@@ -151,6 +151,7 @@ import {
   foldDigestScopes,
   loadMetadataForRecords,
   mergeDigestBuckets,
+  MissingFieldError,
   repairFloorsFor,
   scopeDigestBuckets,
   totalRows,
@@ -1005,19 +1006,31 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       .filter(({ tries }) => tries.length === TRIES_BEFORE_STILL)
       .map(({ tries: _, ...change }) => change);
 
+  /** Whether the installed version of the app declares no table for `change`. */
+  function lacksTable(change: UnstoredChange["change"]): boolean {
+    if (change.kind !== "appRow") return false;
+    const tables = appSyncableSource?.namespaces.get(change.appId)?.tables;
+    return tables !== undefined && !tables.some(({ name }) => name === change.table);
+  }
+
   /** The change of `item`, and why it did not store, as far as this node can tell. */
   function explain(
     item: InboundItem,
     error: Error,
   ): Pick<UnstoredChange, "change" | "cause" | "error"> {
     // The app's manifest decides whether the app is too old, and not the error:
-    // a declared table that the database lacks says nothing about the version.
+    // a declared table or field that the database lacks says nothing about the
+    // version.
     const tables =
       item.kind === "appRow"
         ? appSyncableSource?.namespaces.get(item.entry.appId)?.tables
         : undefined;
     const table = tables?.find(({ name }) => item.kind === "appRow" && name === item.entry.table);
-    let cause: UnstoredCause = tables && !table ? "app-too-old" : "other";
+    const tooOld =
+      table && error instanceof MissingFieldError
+        ? !table.columns.some(({ name }) => name === error.field)
+        : tables && !table;
+    let cause: UnstoredCause = tooOld ? "app-too-old" : "other";
     if (/\bdisk is full\b/.test(error.message)) cause = "disk-full";
     return { change: describeChange(item, table?.pkColumns), cause, error: error.message };
   }
@@ -2309,8 +2322,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // A change that the check does not miss, and that no sync asks for again,
       // has been replaced. Missing rows of a table that the app lacks say nothing
       // about a change of another table.
-      for (const [key, { at, cause }] of unstored) {
-        const missed = (cause === "app-too-old" ? missingHere : fetchable).some(
+      for (const [key, { at, change }] of unstored) {
+        const missed = (lacksTable(change) ? missingHere : fetchable).some(
           ({ nodeId, bucket }) => nodeId === at.nodeId && key.startsWith(bucket),
         );
         if (!missed && !isAbove(at, down[at.nodeId])) unstored.delete(key);

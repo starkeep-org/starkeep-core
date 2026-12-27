@@ -2121,16 +2121,19 @@ Scenario: [SYNC-741] A local operator whose computer holds no newer version of t
 
 ```gherkin
 @local @cloud
-Scenario: [SYNC-737] A local operator reads what to do about a change with a field that the app's table lacks
-  # Intent: unclear
-  # Test: apps/local-data-server/__tests__/integration/not-stored.test.ts › "the changes that this computer could not store > gives the error message for a column that the app's table lacks"
-  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-739] shows any other error, and checks again on request"
+Scenario: [SYNC-737] A local operator updates an app that lacks a field of a change, and the change arrives
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "the changes that this node could not store > [SYNC-737] names a row with a field that the installed app does not declare"
+  # Test: apps/local-data-server/__tests__/integration/not-stored.test.ts › "the changes that this computer could not store > [SYNC-737] calls the app too old for a field that its table lacks, until an update of the app brings the field"
+  # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-737] leads from a field that the app lacks to the update, and goes once the change arrived"
   # Coverage: partial. The tests assert the changes that the computer names and the words of Admin apart.
-  Given a member's other computer runs a newer Photos whose albums have a new field
-  And a local operator's computer failed to store an album with that field for an hour
-  When the local operator clicks "Check now" in "Check sync integrity"
-  Then an entry reads "albums" and the error message of the computer
-  And the entry offers "Try again" and "Copy details"
+  Given Kim's computer runs the todo app without due dates, and the cloud holds a task with a due date
+  And Kim's computer failed to store the task for an hour
+  And the folder of the todo app on the computer holds the version with due dates
+  When Kim clicks "Check now" in "Check sync integrity"
+  Then an entry reads "Todo on this computer is too old for this change." and offers "Update Todo"
+  When Kim updates the todo app from the entry
+  Then the task arrives with its due date, and the entry is gone
 ```
 
 ```gherkin

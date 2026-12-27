@@ -164,14 +164,36 @@ describe("the changes that this computer could not store", () => {
     expect((await answer()).channels).toEqual([]);
   });
 
-  it("gives the error message for a column that the app's table lacks", async () => {
+  it("[SYNC-737] calls the app too old for a field that its table lacks, until an update of the app brings the field", async () => {
     const mood = { name: "mood", type: "text" };
-    cloud.installApp(photos("2.0.0", [{ ...albums, columns: [id, title, mood] }]));
+    const newer = photos("2.0.0", [{ ...albums, columns: [id, title, mood] }]);
+    cloud.installApp(newer);
     inCloud("albums", { id: "album-1", title: "Summer", mood: "sunny" });
     await syncs(3);
-    expect((await answer()).channels).toMatchObject([
-      { changes: [{ cause: "other", error: expect.stringContaining("mood") }] },
+    const { channels } = await answer();
+    expect(channels).toMatchObject([
+      {
+        app: { name: "Photos", version: "1.0.0" },
+        changes: [
+          {
+            change: { kind: "appRow", table: "albums", rowId: "album-1" },
+            cause: "app-too-old",
+            error: expect.stringContaining('no field "mood"'),
+          },
+        ],
+      },
     ]);
+    // The error names the field, and the values of the row stay out.
+    expect(JSON.stringify(channels)).not.toMatch(/Summer|sunny/);
+
+    installLocal(db.getRawDatabase(), newer);
+    await syncs(1);
+    expect((await answer()).channels).toEqual([]);
+    const stored = db
+      .getRawDatabase()
+      .prepare(`SELECT id, mood FROM "${appSyncableTableName("photos", "albums")}"`)
+      .all();
+    expect(stored).toEqual([{ id: "album-1", mood: "sunny" }]);
   });
 
   it("names nothing of an app that is no longer installed", async () => {
@@ -192,7 +214,7 @@ describe("the changes that this computer could not store", () => {
     cloud.installApp(photos("2.0.0", [{ ...albums, columns: [id, title, mood] }, stories]));
     inCloud("albums", { id: "album-1", title: "Summer", mood: "sunny" });
     await syncs(3);
-    expect((await answer()).channels).toMatchObject([{ changes: [{ cause: "other" }] }]);
+    expect((await answer()).channels).toMatchObject([{ changes: [{ cause: "app-too-old" }] }]);
 
     db.getRawDatabase().exec(
       `ALTER TABLE "${appSyncableTableName("photos", "albums")}" ADD COLUMN "mood" text`,
