@@ -1,8 +1,8 @@
 /**
  * Managing the deployment's accounts: listing them, creating one, moving one
  * in and out of the two groups, choosing its apps, naming its person, resetting
- * a password, signing one out of every device, and disabling one. admin-web's Users routes
- * and `starkeep user` both call these functions.
+ * a password, signing one out of every device, and disabling one. admin-web's
+ * Users routes and `starkeep user` both call these functions.
  *
  * ## The two groups
  *
