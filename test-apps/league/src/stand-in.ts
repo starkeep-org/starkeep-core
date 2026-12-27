@@ -16,7 +16,7 @@ export function startStandIn(): { cloud: FakeSharedData; leagueOf: (person: stri
     { id: ALEX, name: "Alex", mayUseApp: true, admin: true },
   ];
   const { tables } = appManifestSchema.parse(rawManifest).infraRequirements.appSharedData!;
-  const cloud = createFakeSharedData({ appId: APP_ID, tables, people });
+  const cloud = createFakeSharedData({ appId: APP_ID, tables, people, files: true });
   return {
     cloud,
     leagueOf: (id) =>

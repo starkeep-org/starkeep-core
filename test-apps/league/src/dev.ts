@@ -3,6 +3,7 @@ import { serveLocal } from "@starkeep/app-client/local";
 import { ALEX, KIM, SAM, startStandIn } from "./stand-in.js";
 
 const { cloud, leagueOf } = startStandIn();
+await cloud.serveFiles();
 globalThis.fetch = cloud.fetch as typeof fetch;
 
 for (const [name, id, port] of [

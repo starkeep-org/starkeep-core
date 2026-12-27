@@ -5,6 +5,7 @@
   const base = document.body.dataset.base;
   const status = document.getElementById("status");
   let names = {};
+  let links = {};
 
   async function call(method, path, body) {
     const res = await fetch(`${base}/api/${path}`, {
@@ -48,6 +49,7 @@
     if (!loaded.ok) return sayRefusal(loaded, null);
     const { me, people, results, todos } = loaded.value;
     names = loaded.value.names;
+    links = loaded.value.links;
     const shown = people.flatMap((id, i) => [
       i === 0 ? "People: " : ", ",
       nameOf(id),
@@ -114,6 +116,52 @@
     );
   }
 
+  // The link of a todo's file with "Remove file", or "Attach file".
+  function fileControls(entry, path) {
+    if (entry.file_id) {
+      const link = document.createElement("a");
+      link.append(isolated(entry.file_name));
+      const url = links[entry.file_id];
+      if (url) link.href = url;
+      return [link, button("Remove file", () => change("DELETE", `${path}/file`))];
+    }
+    const input = document.createElement("input");
+    input.type = "file";
+    input.hidden = true;
+    input.setAttribute("aria-label", `File for ${entry.title}`);
+    input.addEventListener("change", () => {
+      const [file] = input.files;
+      if (file) act(() => attach(path, file));
+    });
+    return [input, button("Attach file", () => input.click())];
+  }
+
+  // The bytes go to the storage and never through League's server.
+  async function attach(path, file) {
+    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    const contentHash = [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+    let result = await call("POST", "files", {
+      mimeType: file.type,
+      sizeBytes: file.size,
+      contentHash,
+    });
+    if (result.ok) {
+      const { id, upload } = result.value;
+      const stored = await fetch(upload.url, {
+        method: "PUT",
+        headers: upload.headers,
+        body: file,
+      });
+      result = stored.ok
+        ? await call("PUT", `${path}/file`, { fileId: id, name: file.name })
+        : { ok: false, error: "The upload failed. Try again." };
+    }
+    await load();
+    if (!result.ok) sayRefusal(result, null);
+  }
+
   function todoItem(entry) {
     const path = `todos/${encodeURIComponent(entry.id)}`;
     const done = document.createElement("input");
@@ -129,6 +177,7 @@
         if (title === null || title.trim() === "") return;
         change("PATCH", path, { title, ifUpdatedAt: entry.updated_at }, entry);
       }),
+      ...fileControls(entry, path),
       button("Delete", () => change("DELETE", path, undefined, entry)),
     );
     li.prepend(done);
