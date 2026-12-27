@@ -695,11 +695,17 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           bytes: Number(row[ROW_BYTES]),
         })),
         read,
-        toEntry: (row: Record<string, unknown>) =>
-          rowToWireEntry(appId, name, row, pkColumns, deserializeHLC),
+        /** The rows as {@link scanSince} sends them, also while an update adds a field. */
+        toEntries: async (rows: Record<string, unknown>[]) => {
+          const names = new Set(rows.flatMap((row) => Object.keys(row)));
+          const known = await this.knowing(appId, info, names);
+          return rows.map((row) =>
+            rowToWireEntry(appId, name, row, pkColumns, deserializeHLC, known),
+          );
+        },
       });
     }
-    for (const { found, read, toEntry } of tables) {
+    for (const { found, read, toEntries } of tables) {
       for (let start = 0, end = 0; start < found.length; start = end) {
         let left = room();
         do {
@@ -707,9 +713,10 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           end += 1;
         } while (end < found.length && end - start < ROWS_PER_READ && found[end]!.bytes <= left);
         const group = found.slice(start, end).map(({ asked }) => asked);
-        for (const { asked, row } of await read(group, "all")) {
-          const stored = toEntry(row);
-          if (stored) yield { pushed: asked[1].entry, stored };
+        const won = await read(group, "all");
+        const versions = await toEntries(won.map(({ row }) => row));
+        for (const [i, stored] of versions.entries()) {
+          if (stored) yield { pushed: won[i]!.asked[1].entry, stored };
         }
       }
     }

@@ -9,7 +9,7 @@
  * of each field, and one more sync sends nothing. A history's number is its
  * seed, and a failure names it. Told stories come first.
  */
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { DatabaseSync } from "node:sqlite";
 import { createHLCClock, type HLCClock } from "@starkeep/protocol-primitives";
@@ -181,9 +181,11 @@ async function createWorld(
     let applier = new SqliteAppSyncableApplier(db, namespaces);
     const skew = chance(0.3) ? below(100_000) - 50_000 : 0;
     const clock = createHLCClock({ nodeId: name, wallClockFunction: () => now + skew });
+    const syncState = createMemorySyncStateStore();
     const computer = {
       name,
       version,
+      syncState,
       moved: 0,
       view: undefined as unknown as View,
       rows: async (): Promise<Row[]> =>
@@ -207,7 +209,6 @@ async function createWorld(
       sync: async (midway = false, between: () => Promise<unknown> = async () => {}) =>
         engineOf(midway, between).sync(),
     };
-    const syncState = createMemorySyncStateStore();
     const engineOf = (midway: boolean, between: () => Promise<unknown>) =>
       createSyncEngine({
         localDatabaseAdapter: new MockDatabaseAdapter(),
@@ -425,6 +426,29 @@ describe("two computers and the cloud", () => {
       expect(await tasks(computer)).toEqual([["Buy oat milk", DUE]]);
     }
     expect((await cloudRows()).map(inOneForm)).toMatchObject([{ title: "Buy oat milk", due: DUE }]);
+  });
+
+  it("brings the version that won over an older computer's push after its update", async () => {
+    const { sam, kim, update, pass, now } = await start(1, 1);
+    await update();
+    sam.update(2);
+    await sam.view.insertRow(TABLE, { id: "1", title: "Call Alex" });
+    for (const computer of [sam, kim]) await computer.sync();
+    pass(1000);
+    await kim.view.updateRow(TABLE, { id: "1" }, { title: "Call Alexa" });
+    pass(1000);
+    await sam.view.updateRow(TABLE, { id: "1" }, { title: "Call Alex today", due: DUE });
+    await sam.sync();
+    // Kim's position lies above Sam's change, so only the answer to a push brings it.
+    await kim.syncState.setWatermarks({ sam: { wallTime: now(), counter: 9, nodeId: "sam" } });
+    const answers = vi.spyOn(DsqlAppSyncableApplier.prototype, "readRows");
+    await kim.sync();
+    expect(answers).toHaveBeenCalled();
+    expect(await tasks(kim)).toEqual([["Call Alexa", null]]);
+    kim.update(2);
+    await kim.sync();
+    expect(await tasks(kim)).toEqual([["Call Alex today", DUE]]);
+    answers.mockRestore();
   });
 
   it("[SYNC-758] keeps a deleted task with a due date on the older computer until its update", async () => {

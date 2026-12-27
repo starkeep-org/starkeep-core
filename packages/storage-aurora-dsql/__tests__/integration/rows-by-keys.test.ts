@@ -79,7 +79,7 @@ beforeEach(async () => {
   statements = [];
 });
 
-function applierOf(member: string) {
+function applierOf(member: string, app = APP) {
   const query = async (text: string, values: unknown[] = []) => {
     assertOwnerScoped(text);
     const { rows } = await pg.query(text, values, { parsers: PG_RAW_PARSERS });
@@ -88,7 +88,7 @@ function applierOf(member: string) {
   };
   return new DsqlAppSyncableApplier(
     { query, async end() {} },
-    { get: () => APP, list: () => [APP] },
+    { get: () => app, list: () => [app] },
     member,
   );
 }
@@ -180,6 +180,19 @@ describe("a key with a column of type", () => {
     );
     const { rows } = await pg.query<{ updated_at: string }>(sql, [...parameters]);
     expect(rows.map((row) => row.updated_at).sort()).toEqual(["1", "3"]);
+  });
+});
+
+describe("a key of two columns in a table with a later field", () => {
+  it("tells the rows whose later field is empty from the others", async () => {
+    const table = { ...TYPED.find((t) => t.name === "by_text")!, added: ["note"] };
+    const keys = ["a", "b"].map((k) => ({ album: "x", k }));
+    for (const key of keys) await applierOf("ana").apply(entry(table, key));
+    await pg.query(`UPDATE app_data.app__by_text SET note = NULL WHERE k = 'b'`);
+    const namespace = { ...APP, tables: [table] };
+    const applier = applierOf("ana", namespace);
+    const stored = await applier.readStored(keys.map((key) => entry(table, key)));
+    expect(keys.map((key) => stored.get(nameOf(table, key))?.["note"])).toEqual([true, null]);
   });
 });
 
