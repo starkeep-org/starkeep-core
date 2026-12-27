@@ -689,7 +689,8 @@ function ReapLine({ report }: { report: ReapReport }) {
 /**
  * The integrity check, per sync channel.
  *
- * On request only. It is a grouped scan over each side's whole index plus a round
+ * On request, and once more when the last entry of a channel goes. It is a
+ * grouped scan over each side's whole index plus a round
  * trip, and it answers a question whose answer only changes when something has
  * already gone wrong — but it is also the only thing that can see a row lost from
  * the middle of an author's range, which the coverage watermark cannot. So a loss
@@ -814,7 +815,7 @@ async function readApps(): Promise<LocalAppEntry[]> {
 
 /**
  * `fetching` says that the computer fetches the changes that are missing here
- * again, because it has failed to store none of them.
+ * again, because no entry names one that it failed to store.
  */
 function VerifyLine({ channel, fetching }: { channel: VerifyChannel; fetching: boolean }) {
   if (channel.error) return <span className="text-destructive">{channel.error}</span>;

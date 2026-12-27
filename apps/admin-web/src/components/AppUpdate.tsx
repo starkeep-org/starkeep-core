@@ -9,8 +9,8 @@
  * when its web app deployed other code than the folder holds, as
  * `/api/apps/cloud/list` reports per row.
  *
- * Start on a local card and Redeploy on a cloud card open one update dialog
- * when either install is behind. The dialog offers a checkbox per behind
+ * Start on a local card, Update on the Storage page and Redeploy on a cloud
+ * card open one update dialog when either install is behind. The dialog offers a checkbox per behind
  * install. Redeploy also offers its own cloud install while only the local
  * install is behind, so a Redeploy always reaches the cloud. After approval, the cloud deploys first, the local install updates
  * second, and the app starts last. The cloud goes first so the local app

@@ -994,7 +994,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     error: Error,
   ): Pick<UnstoredChange, "change" | "cause" | "error"> {
     // The app's manifest decides whether the app is too old, and not the error:
-    // a declared table that the database lacks is a fault that no update repairs.
+    // a declared table that the database lacks says nothing about the version.
     const tables =
       item.kind === "appRow"
         ? appSyncableSource?.namespaces.get(item.entry.appId)?.tables
@@ -1736,8 +1736,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
     }
 
-    // Before anything is saved: on a full disk, saving a position fails and ends
-    // the round.
+    // Before a position is saved: on a full disk, that fails and ends the round.
     noteUnstored(failed, {
       asked: advertisedWatermarks,
       own: ownWatermarks,
