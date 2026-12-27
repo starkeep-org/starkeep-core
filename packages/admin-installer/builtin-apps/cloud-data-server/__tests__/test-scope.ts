@@ -9,7 +9,7 @@ import {
   type NewDelegationToken,
 } from "../src/delegation-tokens.js";
 import type { ViewOffer } from "../src/library-views.js";
-import type { OwnScope, ViewScope } from "../src/request-scope.js";
+import type { OwnScope, SetScope, ViewScope } from "../src/request-scope.js";
 
 export function testScope(appId: string, personId: string, commonData = true): OwnScope {
   const scope = { appId, personId, libraryId: personId, commonData, reaches: "own" };
@@ -31,6 +31,18 @@ export function testViewScope(
     reaches: "view",
     opens: { categories: [], labelKeys: [], tables: [], ...opens },
   } as unknown as ViewScope;
+}
+
+/** The scope of the set of all users of an app. */
+export function testSetScope(appId: string, personId: string, mayDeleteAny = false): SetScope {
+  return {
+    appId,
+    personId,
+    libraryId: "set-everyone",
+    commonData: false,
+    reaches: "set",
+    mayDeleteAny,
+  } as unknown as SetScope;
 }
 
 export interface TestToken extends NewDelegationToken {

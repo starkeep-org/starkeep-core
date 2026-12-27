@@ -36,6 +36,7 @@ import {
   guardNodeWatermarks,
   guardSingleFlight,
   LABEL_WATERMARKS_TABLE,
+  NODE_WATERMARKS_TABLE,
   RECORD_WATERMARKS_TABLE,
   type SingleFlightOptions,
 } from "@starkeep/storage-aurora-dsql";
@@ -67,6 +68,7 @@ import {
   deserializeHLC,
   type HLCTimestamp,
   appSyncableObjectKey,
+  cloudAppTable,
   categoryFromCommonDataObjectKey,
   contentHashFromDataRecordObjectKey,
   shardlessUrlPathFromDataRecordObjectKey,
@@ -168,7 +170,6 @@ import {
   planChanges,
   planRecordQuery,
   readChanges,
-  queryParamsFrom,
   flatOrderDeprecation,
   ApiError,
   liveStandIn,
@@ -199,8 +200,6 @@ import {
   pageBacklog,
   BACKLOG_KINDS,
   FILE_RECORDS_TABLE,
-  refuseMisplacedConditions,
-  rowWriteResponse,
   type ArchiveTrigger,
   type BacklogKind,
   type ChangesPlan,
@@ -358,7 +357,9 @@ import {
   type PlainRequest,
 } from "./library-views.js";
 import { answerLibraryViewRoute, libraryViewRouteOf } from "./library-view-routes.js";
-import { viewSessionPolicy } from "./view-session.js";
+import { setSessionPolicy, viewSessionPolicy } from "./view-session.js";
+import { answerRowRequest } from "./app-row-requests.js";
+import { answerSetRequest, setOf } from "./app-shared-data.js";
 import {
   admit,
   asksFor,
@@ -372,6 +373,8 @@ import {
   type LibraryId,
   type OwnScope,
   type RequestScope,
+  type SetScope,
+  type ViewScope,
 } from "./request-scope.js";
 
 // `pg` keeps its type parsers in module state, so this runs once, at import,
@@ -1029,7 +1032,16 @@ async function getAppCreds(
       RoleSessionName: `lambda-app-${appId}-${Date.now()}`,
       DurationSeconds: 900,
       ...(reached !== null ? { Tags: [{ Key: SESSION_USER_TAG, Value: reached.libraryId }] } : {}),
-      ...(reached !== null && reached.reaches !== "own"
+      ...(reached?.reaches === "set"
+        ? {
+            Policy: setSessionPolicy({
+              region,
+              accountId,
+              databaseHost: requiredEnv("AURORA_ENDPOINT"),
+            }),
+          }
+        : {}),
+      ...(reached?.reaches === "view"
         ? {
             Policy: viewSessionPolicy({
               region,
@@ -1683,9 +1695,31 @@ const cloudLibrarySettings = createLibrarySettings({
  */
 let cloudClockPromise: Promise<HLCClock> | null = null;
 
+/**
+ * The clock of each app's shared entries, one per container, too. It is not the
+ * container's clock, which follows the rows that every user's computers send,
+ * and which one computer with a wrong clock could push ahead for everybody. The
+ * seed is the marks of the set alone. The two clocks share a node ID and never
+ * stamp rows of one owner.
+ */
+const setClocks = new Map<string, Promise<HLCClock>>();
+
+function makeSetClock(client: DatabaseClient, { appId, libraryId }: SetScope): Promise<HLCClock> {
+  const known = setClocks.get(appId);
+  if (known) return known;
+  const marks = [cloudAppTable(appId, NODE_WATERMARKS_TABLE)];
+  const seeded = seedCloudClock(client, libraryId, marks).catch((err: unknown) => {
+    setClocks.delete(appId);
+    throw err;
+  });
+  setClocks.set(appId, seeded);
+  return seeded;
+}
+
 function makeCloudClock(client: DatabaseClient, libraryId: LibraryId): Promise<HLCClock> {
   if (!cloudClockPromise) {
-    cloudClockPromise = seedCloudClock(client, libraryId).catch((err: unknown) => {
+    const marks = [RECORD_WATERMARKS_TABLE, LABEL_WATERMARKS_TABLE];
+    cloudClockPromise = seedCloudClock(client, libraryId, marks).catch((err: unknown) => {
       cloudClockPromise = null;
       throw err;
     });
@@ -1725,9 +1759,13 @@ function makeCloudClock(client: DatabaseClient, libraryId: LibraryId): Promise<H
 //
 // The seed reads the first caller's user's records only, the same bound again:
 // the clock is one per container, and every user's rows are stamped by it.
-async function seedCloudClock(client: DatabaseClient, libraryId: LibraryId): Promise<HLCClock> {
+async function seedCloudClock(
+  client: DatabaseClient,
+  libraryId: LibraryId,
+  watermarkTables: readonly string[],
+): Promise<HLCClock> {
   let highest: string | undefined;
-  for (const table of [RECORD_WATERMARKS_TABLE, LABEL_WATERMARKS_TABLE]) {
+  for (const table of watermarkTables) {
     const seedQuery = ownerScopedCompiler(libraryId)
       .selectFrom(table)
       .select("updated_at")
@@ -1801,8 +1839,11 @@ export interface BrokerSubject {
   readonly appId: string;
   readonly libraryId: LibraryId;
   readonly commonData: boolean;
-  /** Through a view of another person's library, a request reads common data alone. */
-  readonly reaches: RequestScope["reaches"];
+  /**
+   * Through a view of another person's library, a request reads common data
+   * alone. A request of a set reaches no file.
+   */
+  readonly reaches: (OwnScope | ViewScope)["reaches"];
 }
 
 /** Why a request may not use a file key, as the answer of the request. */
@@ -4492,15 +4533,20 @@ async function handleEvent(
         if (!claims) {
           return clientErr("Invalid or expired end-user token", 401);
         }
-        // Only this door opens a view of another person's library (STA-461).
+        // Only this door opens a view of another person's library (STA-461) and
+        // the entries that all users of the app keep together (STA-463).
         const view = viewAddress(subPath);
+        const set = setOf(subPath);
         proven = {
           caller: {
             personId: claims.sub,
             commonData: holdsCommonData(claims.groups),
             asks: asksFor(appId, subPath),
             app: appId,
+            // Only this door knows the groups of the person who acts now.
+            admin: claims.groups.includes(ADMINS_GROUP),
             ...(view ? { reaches: { kind: "view", id: view.viewId } } : {}),
+            ...(set === null ? {} : { reaches: { kind: "set", id: set } }),
           },
         };
         serverForUser = true;
@@ -4559,6 +4605,42 @@ async function handleEvent(
         subPath = plain.subPath;
         event = withPlainRequest(event, plain);
       }
+    }
+
+    // The flat `order` spelling still parses on every route that reads
+    // `order`, and is answered with a `Deprecation` header (STA-101).
+    Object.assign(
+      extraHeaders,
+      flatOrderDeprecation(event.queryStringParameters?.["order"], appId) ?? {},
+    );
+
+    // /apps/{appId}/app-data/sets/... — the entries that all users of the app
+    // keep together (STA-463). Every request of a set ends here, before the code
+    // for a person's own data opens a connection, a file session or a notice.
+    if (scope?.reaches === "set") {
+      const set = scope;
+      return await answerSetRequest(
+        set,
+        {
+          method,
+          subPath,
+          query: event.queryStringParameters ?? {},
+          body: bodyBytes.toString("utf8"),
+        },
+        {
+          openApp: async () => {
+            const conn = makeConnection(appId, await getAppCreds(appId, accountId, set));
+            const client = await conn.clientFactory.createClient({
+              hostname: conn.auroraEndpoint,
+              region: conn.region,
+            });
+            toClose.push(() => client.end());
+            return client;
+          },
+          openPlatform: () => platformClient(accountId, toClose),
+          clock: (client) => makeSetClock(client, set),
+        },
+      );
     }
 
     // GET /apps/starkeep-drive/deployment/settings — the deployment's
@@ -4770,6 +4852,7 @@ async function handleEvent(
       };
     }
 
+    const library: OwnScope | ViewScope = scope;
     const subject: BrokerSubject = {
       appId,
       libraryId: scope.libraryId,
@@ -4867,10 +4950,6 @@ async function handleEvent(
       }));
 
     const query = event.queryStringParameters ?? {};
-    // The flat `order` spelling still parses on every route that reads
-    // `order`, and is answered with a `Deprecation` header (STA-101).
-    Object.assign(extraHeaders, flatOrderDeprecation(query["order"], appId) ?? {});
-
     // Lazy per-request app-syncable source: needed by both /sync/exchange (the
     // per-app channel, not Drive) and /app-data/*. Build at most once; both
     // call sites share the same DSQL connection. The source's pg client gets
@@ -4882,7 +4961,7 @@ async function handleEvent(
           clientFactory,
           auroraEndpoint,
           region,
-          subject.libraryId,
+          library,
           toClose,
         );
       }
@@ -7028,69 +7107,12 @@ async function handleEvent(
       if (dbMatch) {
         const table = decodeURIComponent(dbMatch[1]!);
         try {
-          if (method === "POST") {
-            const raw =
-              event.isBase64Encoded && event.body
-                ? Buffer.from(event.body, "base64").toString("utf8")
-                : (event.body ?? "{}");
-            const body = JSON.parse(raw) as { row?: Record<string, unknown>; ifAbsent?: boolean };
-            refuseMisplacedConditions("POST", body);
-            if (!body.row) return clientErr("row is required", 400);
-            const result = await view.insertRow(table, body.row, { ifAbsent: body.ifAbsent });
-            const answer = rowWriteResponse("POST", result);
-            return ok(answer.body, answer.status);
-          }
-          if (method === "PATCH") {
-            const raw =
-              event.isBase64Encoded && event.body
-                ? Buffer.from(event.body, "base64").toString("utf8")
-                : (event.body ?? "{}");
-            const body = JSON.parse(raw) as {
-              where?: Record<string, unknown>;
-              patch?: Record<string, unknown>;
-              ifUpdatedAt?: string;
-            };
-            refuseMisplacedConditions("PATCH", body);
-            if (!body.where || !body.patch) {
-              return clientErr("where and patch are required", 400);
-            }
-            const result = await view.updateRow(table, body.where, body.patch, {
-              ifUpdatedAt: body.ifUpdatedAt,
-            });
-            const answer = rowWriteResponse("PATCH", result);
-            return ok(answer.body, answer.status);
-          }
-          if (method === "DELETE") {
-            const raw =
-              event.isBase64Encoded && event.body
-                ? Buffer.from(event.body, "base64").toString("utf8")
-                : (event.body ?? "{}");
-            const body = JSON.parse(raw) as {
-              where?: Record<string, unknown>;
-              ifUpdatedAt?: string;
-            };
-            refuseMisplacedConditions("DELETE", body);
-            if (!body.where) return clientErr("where is required", 400);
-            const result = await view.deleteRow(table, body.where, {
-              ifUpdatedAt: body.ifUpdatedAt,
-            });
-            const answer = rowWriteResponse("DELETE", result);
-            return ok(answer.body, answer.status);
-          }
-          // GET /app-data/db/<table> — the query grammar.
-          //
-          // Every top-level parameter name is reserved, which is what lets the
-          // filters live under `where` with no sigil. The parser is shared with
-          // the local handler, so the two cannot drift, for example on the
-          // default and the cap of `limit`.
-          if (method === "GET") {
-            const result = await view.query(table, queryParamsFrom(query));
-            return ok(
-              result.mode === "rows"
-                ? { rows: result.rows, truncated: result.truncated, page_token: result.pageToken }
-                : { groups: result.groups, truncated: result.truncated },
-            );
-          }
+          const body =
+            event.isBase64Encoded && event.body
+              ? Buffer.from(event.body, "base64").toString("utf8")
+              : (event.body ?? "{}");
+          const answer = await answerRowRequest(view, table, { method, query, body });
+          if (answer) return ok(answer.body, answer.status);
         } catch (err) {
           return clientErr(err instanceof Error ? err.message : String(err), 400);
         }
@@ -7866,11 +7888,12 @@ async function handlePublicShareFile(
   return publicRedirect(signed.url);
 }
 
+/** An app's personal tables, for the library of the scope. A set has its own applier. */
 async function buildAppSyncableSource(
   clientFactory: DatabaseClientFactory,
   hostname: string,
   region: string,
-  libraryId: LibraryId,
+  { libraryId }: OwnScope | ViewScope,
   toClose: Array<() => Promise<void>>,
 ): Promise<{
   namespaces: DsqlAppSyncableNamespaceStore;

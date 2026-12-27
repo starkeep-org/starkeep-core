@@ -516,3 +516,59 @@ describe("a request through a view of another person's library", () => {
     expect(await decide(viewing(), open)).toEqual({ ok: false, reason: "no-view" });
   });
 });
+
+describe("a request for the entries that all users of an app keep together (STA-463)", () => {
+  const setCaller = (over: Partial<Caller> = {}) =>
+    caller({ asks: "app", reaches: { kind: "set", id: "set-everyone" }, ...over });
+  const NO_SET = { ok: false, reason: "no-set", status: 404, message: "Not found" };
+
+  it("gets the set, with the person beside it and no common data", async () => {
+    for (const commonData of [true, false]) {
+      expect(await admit(setCaller({ commonData }), open)).toEqual({
+        ok: true,
+        scope: {
+          appId: "planner",
+          personId: "u1",
+          libraryId: "set-everyone",
+          commonData: false,
+          reaches: "set",
+          mayDeleteAny: false,
+        },
+      });
+    }
+  });
+
+  it("carries the admin's right only from a door that names an admin", async () => {
+    for (const [admin, mayDeleteAny] of [
+      [true, true],
+      [false, false],
+      [undefined, false],
+      ["yes" as unknown as boolean, false],
+    ] as const) {
+      expect(await admit(setCaller({ admin }), open)).toMatchObject({ scope: { mayDeleteAny } });
+    }
+  });
+
+  it.each(["", "u1", "u2", "set-everyone2", "SET-EVERYONE", "set-1234"])(
+    "gets a 404 for the set %j",
+    async (id) => {
+      expect(await admit(setCaller({ reaches: { kind: "set", id } }), open)).toEqual(NO_SET);
+    },
+  );
+
+  it("gets a 404 when it asks for common data", async () => {
+    expect(await admit(setCaller({ asks: "common-data" }), open)).toEqual(NO_SET);
+  });
+
+  it("asks about the account's apps first", async () => {
+    limited();
+    expect(await admit(setCaller(), open)).toMatchObject(NOT_ALLOWED);
+    const unknown = setCaller({ reaches: { kind: "set", id: "set-1234" } });
+    expect(await admit(unknown, open)).toMatchObject(NOT_ALLOWED);
+  });
+
+  it("answers 503 while nobody can read the account's apps", async () => {
+    unreadable();
+    expect(await admit(setCaller(), open)).toMatchObject(UNAVAILABLE);
+  });
+});

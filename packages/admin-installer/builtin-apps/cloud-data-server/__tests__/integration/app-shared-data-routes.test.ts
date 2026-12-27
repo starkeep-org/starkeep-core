@@ -1,0 +1,618 @@
+/**
+ * App shared data through the broker's routes (STA-463): the entries that all
+ * users of an app keep together, and the names of these people. The app client
+ * sends each request as an app's server does. The installer's own statements
+ * make the tables, and PGlite runs every statement of the broker.
+ *
+ * What two requests at the same moment do is in `app-shared-entries.test.ts` of
+ * `storage-aurora-dsql`, because PGlite has one connection.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockClient } from "aws-sdk-client-mock";
+import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
+import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
+import { S3Client } from "@aws-sdk/client-s3";
+import { PGlite } from "@electric-sql/pglite";
+import {
+  addSharedEntry,
+  changeSharedEntry,
+  deleteSharedEntry,
+  listPeople,
+  listSharedEntries,
+  putSharedEntry,
+  signedFetch,
+  type SharedDataCaller,
+} from "@starkeep/app-client";
+import type { AppSharedTable, SyncableTable } from "@starkeep/admin-manifest";
+import { EVERYONE_SET_ID } from "@starkeep/protocol-primitives";
+import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
+import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
+import { __resetAccountAppsForTests } from "../../src/account-apps.js";
+import { installUserTokenFixture, mintTestUserToken } from "../user-token.js";
+import { PUSH_ENV } from "../notice-harness.js";
+import { SYNC_HEADERS } from "../sync-headers.js";
+
+const state = vi.hoisted(() => ({
+  pg: null as unknown as import("@electric-sql/pglite").PGlite,
+}));
+vi.mock("@aws-sdk/dsql-signer", () => ({
+  DsqlSigner: class {
+    getDbConnectAuthToken = async () => "fake-token";
+    getDbConnectAdminAuthToken = async () => "fake-token";
+  },
+}));
+// The installer's pool, on the same PGlite that the broker reads.
+vi.mock("pg", async (original) => {
+  async function query(config: string | { text: string }, values?: unknown[]) {
+    const text = typeof config === "string" ? config : config.text;
+    if (/AWS IAM|sys\.iam_pg_role_mappings/.test(text)) return { rows: [], rowCount: 0 };
+    const result = await state.pg.query(text.replace(/\bINDEX ASYNC\b/g, "INDEX"), values);
+    return { rows: result.rows, rowCount: result.affectedRows ?? result.rows.length };
+  }
+  class Pool {
+    query = query;
+    connect = async () => ({ query, release() {} });
+    end = async () => {};
+    on = () => this;
+  }
+  const real = await original<{ default: object }>();
+  return { ...real, default: { ...real.default, Pool }, Pool };
+});
+
+import { runAppInstallDdl } from "../../../../src/dsql-ddl";
+import { initializeCloudSchema } from "../../../../src/dsql-schema-init";
+
+const ssmMock = mockClient(SSMClient);
+const stsMock = mockClient(STSClient);
+const s3Mock = mockClient(S3Client);
+const context: LambdaContext = {
+  invokedFunctionArn: "arn:aws:lambda:us-east-1:123456789012:function:teststack-cds",
+};
+const cluster = {
+  hostname: "fake.dsql.us-east-1.on.aws",
+  region: "us-east-1",
+  stackPrefix: "teststack",
+  accountId: "123456789012",
+  credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
+};
+
+const APP = "league";
+const CLOUD = "https://cloud.test";
+/** Sam and Kim use the app, and Ada administers the cloud and uses the app, too. */
+const PEOPLE = {
+  sam: { groups: ["starkeep-users"], name: "Sam" },
+  kim: { groups: ["starkeep-users"], name: "Kim" },
+  ada: { groups: ["starkeep-users", "starkeep-admins"], name: "Ada" },
+  leo: { groups: ["starkeep-users"], name: "Leo" },
+  // Neither uses the app: one has a name, and one has none.
+  zoe: { groups: ["starkeep-users"], name: "Zoe" },
+  max: { groups: [] as string[], name: null },
+};
+type PersonName = keyof typeof PEOPLE;
+
+const text = (name: string, primaryKey = false) =>
+  ({ name, type: "text", notNull: primaryKey, primaryKey }) as const;
+const personal = (name: string): SyncableTable => ({
+  name,
+  columns: [text("id", true), text("title")],
+  indexes: [],
+});
+const shared = (name: string, changeBy: AppSharedTable["changeBy"]): AppSharedTable => ({
+  name,
+  columns: [
+    text("id", true),
+    { name: "title", type: "text", notNull: true, primaryKey: false },
+    text("place"),
+  ],
+  indexes: [],
+  changeBy,
+});
+
+type HandlerModule = typeof import("../../src/api-handler.js");
+let mod: HandlerModule;
+const callers = {} as Record<PersonName, SharedDataCaller & { userToken: string }>;
+/** Refuses a statement of the broker, as a database that is not there. */
+let failing: RegExp | null = null;
+const sent: string[] = [];
+
+const install = (appId: string, own: SyncableTable[], ours: AppSharedTable[], files = false) =>
+  runAppInstallDdl(cluster, appId, [], false, own, files, [], false, ours);
+
+/** The gateway: a request of the app client becomes the event of the function. */
+async function gateway(url: URL, init: RequestInit = {}): Promise<Response> {
+  const headers = Object.fromEntries(new Headers(init.headers));
+  const res = await mod.handler(
+    {
+      rawPath: url.pathname,
+      requestContext: { http: { method: init.method ?? "GET" }, domainName: "cloud.test" },
+      headers: { ...SYNC_HEADERS, ...headers },
+      queryStringParameters: Object.fromEntries(url.searchParams),
+      ...(init.body ? { body: String(init.body) } : {}),
+    } as unknown as APIGatewayEvent,
+    context,
+  );
+  return new Response(res.body, { status: res.statusCode, headers: res.headers });
+}
+
+beforeAll(async () => {
+  Object.assign(process.env, {
+    STACK_PREFIX: "teststack",
+    AURORA_ENDPOINT: "pglite.test",
+    S3_BUCKET: "fake-bucket",
+    AWS_REGION: "us-east-1",
+    STARKEEP_APP_CLIENT_MODE: "cloud",
+    ...PUSH_ENV,
+  });
+  for (const method of ["error", "warn", "log"] as const) {
+    vi.spyOn(console, method).mockImplementation(() => {});
+  }
+  mod = await import("../../src/api-handler.js");
+  await installUserTokenFixture();
+  const withKeys = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    return url.origin === CLOUD ? gateway(url, init) : withKeys(input, init);
+  });
+  for (const [id, { groups }] of Object.entries(PEOPLE)) {
+    callers[id as PersonName] = {
+      userToken: await mintTestUserToken({ sub: id, "cognito:groups": groups }),
+      creds: credsOf(APP),
+    };
+  }
+  state.pg = new PGlite();
+  await state.pg.waitReady;
+});
+afterAll(async () => {
+  mod.__setDatabaseClientFactoryForTests(null);
+  delete process.env.STARKEEP_APP_CLIENT_MODE;
+  await state.pg.close();
+});
+
+const credsOf = (appId: string) => ({
+  appId,
+  hmacSecret: `secret-${appId}`,
+  dataServerUrl: `${CLOUD}/apps/${appId}`,
+});
+
+beforeEach(async () => {
+  failing = null;
+  sent.length = 0;
+  await dropAllUserSchemas(state.pg);
+  const { rows } = await state.pg.query<{ r: string }>(
+    `SELECT rolname AS r FROM pg_roles WHERE rolname LIKE 'teststack%'`,
+  );
+  for (const { r } of rows) await state.pg.exec(`DROP OWNED BY "${r}"; DROP ROLE "${r}"`);
+  await initializeCloudSchema({ ...cluster, migrate: { allowBreaking: true } });
+  await install(
+    APP,
+    [personal("drafts")],
+    [shared("results", "author"), shared("todos", "everyone")],
+  );
+  await install("planner", [personal("todos")], []);
+  for (const [id, { name }] of Object.entries(PEOPLE)) {
+    const all = id !== "zoe" && id !== "max";
+    await state.pg.query(
+      `INSERT INTO platform.accounts (user_id, all_apps, display_name)
+      VALUES ($1, $2, $3)`,
+      [id, all, name],
+    );
+  }
+  await allow("leo", [APP]);
+  await allow("zoe", ["planner"]);
+
+  mod.__setDatabaseClientFactoryForTests({
+    createClient: async () => ({
+      async query(sql, values) {
+        sent.push(sql);
+        if (failing?.test(sql)) throw new Error("Connection terminated unexpectedly");
+        const result = await state.pg.query(sql, values as unknown[] | undefined);
+        return { rows: result.rows as Record<string, unknown>[] };
+      },
+      async end() {},
+    }),
+  });
+  for (const mock of [ssmMock, stsMock, s3Mock]) mock.reset();
+  ssmMock.on(GetParameterCommand).callsFake(async ({ Name }: { Name: string }) => ({
+    Parameter: { Value: JSON.stringify({ hmacSecret: `secret-${Name.split("/").pop()!}` }) },
+  }));
+  stsMock.on(AssumeRoleCommand).resolves({
+    Credentials: {
+      AccessKeyId: "AKIAFAKE",
+      SecretAccessKey: "fake-secret",
+      SessionToken: "fake-token",
+      Expiration: new Date(Date.now() + 900_000),
+    },
+  });
+});
+
+afterEach(() => {
+  expect(mod.__takeOverlapRefusalsForTests()).toEqual([]);
+  // No request of this suite reaches a file.
+  expect(s3Mock.calls()).toHaveLength(0);
+});
+
+/** Give an account these apps and no other, as Starkeep Admin stores them. */
+async function allow(id: PersonName, apps: string[]): Promise<void> {
+  await state.pg.query(`UPDATE platform.accounts SET all_apps = false WHERE user_id = $1`, [id]);
+  await state.pg.query(`DELETE FROM platform.app_entitlements WHERE user_id = $1`, [id]);
+  for (const app of apps) {
+    await state.pg.query(`INSERT INTO platform.app_entitlements VALUES ($1, $2)`, [id, app]);
+  }
+  // Two minutes later, no container remembers the old choice.
+  __resetAccountAppsForTests();
+}
+
+/** One request of the app's server for a person, past the functions of the client. */
+async function ask(
+  id: PersonName,
+  method: string,
+  path: string,
+  body?: unknown,
+  appId = APP,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await signedFetch(credsOf(appId), path, {
+    method,
+    headers: { "X-Starkeep-User-Token": callers[id].userToken },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+const SET = `/app-data/sets/${EVERYONE_SET_ID}`;
+const add = (id: PersonName, table: string, row: Record<string, unknown>) =>
+  addSharedEntry(APP, table, row, callers[id]);
+const seen = async (id: PersonName, table: string) => {
+  const page = await listSharedEntries(APP, table, callers[id], { order: [{ col: "id" }] });
+  if (!page.ok) throw new Error(JSON.stringify(page));
+  return page.value.entries.map(
+    (e) => `${String(e["id"])} ${String(e["title"])} (${e.created_by})`,
+  );
+};
+const NOT_AUTHOR = { ok: false, reason: "not-author", status: 403 };
+/** Every row of the app and of the other app, personal and shared. */
+const everything = async () => {
+  const rows: Record<string, unknown> = {};
+  for (const table of [
+    "league__drafts",
+    "league___starkeep_set_todos",
+    "league___starkeep_set_results",
+    "planner__todos",
+  ]) {
+    rows[table] = (
+      await state.pg.query(`SELECT * FROM app_data.${table} ORDER BY user_id, id`)
+    ).rows;
+  }
+  return rows;
+};
+
+describe("entries that all users of an app read and change together", () => {
+  it("show what another member added at the next load (APP-DATA-624)", async () => {
+    expect(await add("sam", "todos", { id: "1", title: "Buy milk" })).toMatchObject({
+      ok: true,
+      value: { added: true },
+    });
+    await add("kim", "todos", { id: "2", title: "Buy stamps" });
+    expect(await seen("sam", "todos")).toEqual(["1 Buy milk (sam)", "2 Buy stamps (kim)"]);
+    expect(await seen("kim", "todos")).toEqual(await seen("sam", "todos"));
+  });
+
+  it("list the one set that the person belongs to", async () => {
+    expect(await ask("sam", "GET", "/app-data/sets")).toEqual({
+      status: 200,
+      body: { sets: [{ id: EVERYONE_SET_ID, kind: "everyone" }] },
+    });
+  });
+
+  it("never mix with personal rows, in either direction or through a join (APP-DATA-625)", async () => {
+    for (const id of ["sam", "kim"] as const) {
+      const row = { id: "1", title: `${id}'s` };
+      expect((await ask(id, "POST", "/app-data/db/drafts", { row })).status).toBe(200);
+      await add(id, "todos", { ...row, id: `t-${id}` });
+    }
+    const before = await everything();
+    const row = { id: "1", title: "wrong place" };
+    const where = { id: "1" };
+    const joined = (table: string) =>
+      new URLSearchParams({
+        join: JSON.stringify([{ kind: "left", table, on: { id: "id" }, as: "other" }]),
+      }).toString();
+    for (const [method, path, body] of [
+      ["GET", "/app-data/db/todos"],
+      ["POST", "/app-data/db/todos", { row }],
+      ["PATCH", "/app-data/db/todos", { where, patch: { title: "x" } }],
+      ["DELETE", "/app-data/db/todos", { where }],
+      ["GET", "/app-data/db/_starkeep_set_todos"],
+      ["GET", `${SET}/db/drafts`],
+      ["POST", `${SET}/db/drafts`, { row }],
+      ["PATCH", `${SET}/db/drafts`, { where, patch: { title: "x" } }],
+      ["DELETE", `${SET}/db/drafts`, { where }],
+      ["GET", `${SET}/db/_starkeep_set_todos`],
+    ] as const) {
+      const answer = await ask("sam", method, path, body);
+      expect(answer.status, `${method} ${path}: ${JSON.stringify(answer.body)}`).toBe(400);
+      expect(answer.body["error"], path).toMatch(/did not declare/);
+    }
+    for (const path of [
+      `/app-data/db/drafts?${joined("todos")}`,
+      `${SET}/db/todos?${joined("drafts")}`,
+    ]) {
+      const answer = await ask("sam", "GET", path);
+      expect(answer.status, `${path}: ${JSON.stringify(answer.body)}`).toBe(400);
+      expect(answer.body["error"], path).toMatch(/did not declare/);
+    }
+    expect(await everything()).toEqual(before);
+    // The same person reads each kind at its own address.
+    const own = await ask("sam", "GET", "/app-data/db/drafts");
+    expect(own.body["rows"]).toMatchObject([{ id: "1", title: "sam's" }]);
+    expect(await seen("sam", "todos")).toEqual(["t-kim kim's (kim)", "t-sam sam's (sam)"]);
+  });
+
+  it("send no notice, and open a session of the set that reaches no file", async () => {
+    await install("unopened", [], [shared("todos", "everyone")]);
+    await addSharedEntry(
+      "unopened",
+      "todos",
+      { id: "1", title: "x" },
+      {
+        ...callers.sam,
+        creds: credsOf("unopened"),
+      },
+    );
+    const sessions = stsMock
+      .commandCalls(AssumeRoleCommand)
+      .map((c) => c.args[0].input)
+      .filter((input) => input.RoleArn!.endsWith("-app-unopened-role"));
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]!.Tags).toEqual([{ Key: "starkeep:userId", Value: EVERYONE_SET_ID }]);
+    const { Statement } = JSON.parse(sessions[0]!.Policy!) as { Statement: { Action: string }[] };
+    expect(Statement.map((s) => s.Action)).toEqual(["dsql:DbConnect"]);
+  });
+});
+
+describe('a table with the rule "author"', () => {
+  it("refuses every change of another member, also with a changed page (APP-DATA-626)", async () => {
+    await add("kim", "results", { id: "1", title: "42 points" });
+    await add("kim", "results", { id: "2", title: "deleted" });
+    await deleteSharedEntry(APP, "results", { id: "2" }, callers.kim);
+    const before = await everything();
+    for (const attempt of [
+      () => changeSharedEntry(APP, "results", { id: "1" }, { title: "7 points" }, callers.sam),
+      () => deleteSharedEntry(APP, "results", { id: "1" }, callers.sam),
+      () => putSharedEntry(APP, "results", { id: "1", title: "7", created_by: "sam" }, callers.sam),
+      () => putSharedEntry(APP, "results", { id: "2", title: "7 points" }, callers.sam),
+      () => add("sam", "results", { id: "1", title: "7 points" }),
+    ]) {
+      expect(await attempt()).toMatchObject(NOT_AUTHOR);
+    }
+    expect(await everything()).toEqual(before);
+    expect(await seen("sam", "results")).toEqual(["1 42 points (kim)"]);
+  });
+
+  it("lets the author change, delete and add again (APP-DATA-627)", async () => {
+    await add("sam", "results", { id: "1", title: "first" });
+    for (const step of [
+      () => changeSharedEntry(APP, "results", { id: "1" }, { title: "second" }, callers.sam),
+      () => deleteSharedEntry(APP, "results", { id: "1" }, callers.sam),
+      () => putSharedEntry(APP, "results", { id: "1", title: "third" }, callers.sam),
+    ]) {
+      expect(await step()).toMatchObject({ ok: true });
+    }
+    expect(await seen("kim", "results")).toEqual(["1 third (sam)"]);
+  });
+
+  it("lets an admin delete an entry and change none (APP-DATA-628)", async () => {
+    await add("sam", "results", { id: "1", title: "one" });
+    await add("sam", "results", { id: "2", title: "two" });
+    expect(
+      await changeSharedEntry(APP, "results", { id: "1" }, { title: "x" }, callers.ada),
+    ).toMatchObject(NOT_AUTHOR);
+    expect(await deleteSharedEntry(APP, "results", { id: "2" }, callers.ada)).toMatchObject({
+      ok: true,
+    });
+    expect(await seen("kim", "results")).toEqual(["1 one (sam)"]);
+  });
+
+  it("follows a changed rule, and keeps entries and authors (APP-LIFE-641)", async () => {
+    await add("sam", "todos", { id: "1", title: "Sam's" });
+    await add("kim", "todos", { id: "2", title: "Kim's" });
+    await install(
+      APP,
+      [personal("drafts")],
+      [shared("results", "author"), shared("todos", "author")],
+    );
+    expect(await seen("sam", "todos")).toEqual(["1 Sam's (sam)", "2 Kim's (kim)"]);
+    const change = (id: string) =>
+      changeSharedEntry(APP, "todos", { id }, { title: "new" }, callers.sam);
+    expect(await change("1")).toMatchObject({ ok: true });
+    expect(await change("2")).toMatchObject(NOT_AUTHOR);
+  });
+});
+
+describe('a table with the rule "everyone"', () => {
+  it("lets each member change and delete another one's entries (APP-DATA-629)", async () => {
+    await add("kim", "todos", { id: "1", title: "Buy milk" });
+    await add("kim", "todos", { id: "2", title: "Buy stamps" });
+    await changeSharedEntry(APP, "todos", { id: "1" }, { title: "Buy bread" }, callers.sam);
+    await deleteSharedEntry(APP, "todos", { id: "2" }, callers.sam);
+    for (const id of ["sam", "kim"] as const) {
+      expect(await seen(id, "todos")).toEqual(["1 Buy bread (kim)"]);
+    }
+  });
+
+  it("names the signed-in person as the author, whatever the request says (APP-DATA-630)", async () => {
+    for (const forged of ["kim", 7, null]) {
+      const id = `by ${String(forged)}`;
+      await add("sam", "results", { id, title: "x", created_by: forged });
+      await add("sam", "todos", { id, title: "x", created_by: forged });
+      await changeSharedEntry(
+        APP,
+        "todos",
+        { id },
+        { title: "y", created_by: forged },
+        callers.kim,
+      );
+      await putSharedEntry(APP, "todos", { id, title: "z", created_by: forged }, callers.kim);
+    }
+    const authors = async (table: string) =>
+      (await seen("kim", table)).map((e) => /\((.*)\)$/.exec(e)![1]);
+    expect(await authors("results")).toEqual(["sam", "sam", "sam"]);
+    expect(await authors("todos")).toEqual(["sam", "sam", "sam"]);
+    const { value } = (await listSharedEntries(APP, "todos", callers.kim, {
+      where: { created_by: "sam" },
+    })) as { value: { entries: Record<string, unknown>[] } };
+    expect(value.entries).toHaveLength(3);
+    // The platform's own column stays out of every answer.
+    expect(Object.keys(value.entries[0]!)).not.toContain("_starkeep_field_hlcs");
+  });
+
+  it("answers a change against an older read with a conflict", async () => {
+    await add("kim", "todos", { id: "1", title: "Buy milk" });
+    const page = await listSharedEntries(APP, "todos", callers.sam);
+    if (!page.ok) throw new Error("no page");
+    const ifUpdatedAt = page.value.entries[0]!.updated_at;
+    const rename = (id: PersonName, title: string) =>
+      changeSharedEntry(APP, "todos", { id: "1" }, { title }, callers[id], { ifUpdatedAt });
+    expect(await rename("sam", "Sam's")).toMatchObject({ ok: true });
+    expect(await rename("kim", "Kim's")).toMatchObject({ ok: false, reason: "changed" });
+    expect(await seen("kim", "todos")).toEqual(["1 Sam's (kim)"]);
+  });
+});
+
+describe("the people of an app", () => {
+  it("are those with a name who may use it, and the authors of its entries (APP-DATA-633)", async () => {
+    await add("leo", "todos", { id: "1", title: "Leo's" });
+    await allow("leo", ["planner"]);
+    const ofPerson = (id: PersonName) => ({ id, name: PEOPLE[id].name });
+    expect(await listPeople(APP, callers.sam)).toEqual({
+      ok: true,
+      value: [ofPerson("ada"), ofPerson("kim"), ofPerson("sam")],
+    });
+    expect(
+      await listPeople(APP, callers.sam, { ids: ["leo", "kim", "zoe", "max", "nobody", "leo"] }),
+    ).toEqual({
+      ok: true,
+      value: [
+        ofPerson("leo"),
+        ofPerson("kim"),
+        // Zoe never used the app, so the app does not learn that she exists.
+        { id: "zoe", name: null },
+        { id: "max", name: null },
+        { id: "nobody", name: null },
+      ],
+    });
+    const { body } = await ask("sam", "GET", `${SET}/people?ids=leo`);
+    expect(body).toEqual([{ id: "leo", name: "Leo" }]);
+  });
+
+  it("answer 503 while nobody can read the names, and the entries still open", async () => {
+    await add("sam", "todos", { id: "1", title: "Buy milk" });
+    failing = /"display_name"/;
+    expect(await ask("sam", "GET", `${SET}/people`)).toEqual({
+      status: 503,
+      body: { error: "The cloud could not read the names. Try again." },
+    });
+    expect(await seen("sam", "todos")).toHaveLength(1);
+  });
+
+  it("refuse IDs that no person can have", async () => {
+    expect((await ask("sam", "GET", `${SET}/people?ids=a%2Fb`)).status).toBe(400);
+  });
+});
+
+describe("the way to an app's shared entries", () => {
+  it("is not found for an app without them, another set and another address (ACCESS-634)", async () => {
+    await add("kim", "todos", { id: "1", title: "Buy milk" });
+    const before = await everything();
+    for (const [path, appId] of [
+      [`${SET}/db/todos`, "planner"],
+      [`${SET}/people`, "planner"],
+      ["/app-data/sets", "planner"],
+      ["/app-data/sets/set-other/db/todos", APP],
+      ["/app-data/sets/sam/db/todos", APP],
+      ["/app-data/sets/kim/db/drafts", APP],
+      ["/app-data/sets/kim/people", APP],
+      [`${SET}/files`, APP],
+      [`${SET}/files/a`, APP],
+      [`${SET}/file-urls`, APP],
+      [SET, APP],
+      [`${SET}/db`, APP],
+      [`${SET}/db/todos/1`, APP],
+    ] as const) {
+      for (const method of ["GET", "POST", "DELETE"]) {
+        const body =
+          method === "GET" ? undefined : { row: { id: "9", title: "x" }, where: { id: "1" } };
+        const { status } = await ask("sam", method, path, body, appId);
+        expect(status, `${method} ${path} of ${appId}`).toBe(404);
+      }
+    }
+    expect(await everything()).toEqual(before);
+  });
+
+  it("opens exactly for a member who may use the app (ACCESS-636)", async () => {
+    // Sam may use all apps. Max has no common data and gets the app by name.
+    await add("sam", "todos", { id: "1", title: "Sam's" });
+    await allow("max", [APP]);
+    expect(await add("max", "todos", { id: "2", title: "Max's" })).toMatchObject({ ok: true });
+    expect(await seen("max", "todos")).toHaveLength(2);
+
+    await allow("max", ["planner"]);
+    for (const id of ["max", "zoe"] as const) {
+      const refused = { ok: false, status: 403 };
+      expect(await listSharedEntries(APP, "todos", callers[id])).toMatchObject(refused);
+      expect(await add(id, "todos", { id: "3", title: "x" })).toMatchObject(refused);
+      expect(await listPeople(APP, callers[id])).toMatchObject(refused);
+    }
+    expect(await seen("sam", "todos")).toEqual(["1 Sam's (sam)", "2 Max's (max)"]);
+  });
+
+  it("keeps the entries of a deleted account, without its name (ACCESS-643)", async () => {
+    await add("leo", "results", { id: "1", title: "Leo's" });
+    await add("leo", "todos", { id: "1", title: "Leo's" });
+    await ask("leo", "POST", "/app-data/db/drafts", { row: { id: "1", title: "Leo's" } });
+    // What the script for a deleted account runs, for this person's ID.
+    const { rows } = await state.pg.query<{ t: string }>(
+      `SELECT table_name AS t FROM information_schema.columns
+       WHERE table_schema = 'app_data' AND column_name = 'user_id'`,
+    );
+    for (const { t } of rows) {
+      await state.pg.query(`DELETE FROM app_data."${t}" WHERE user_id = 'leo'`);
+    }
+    await state.pg.query(`DELETE FROM platform.accounts WHERE user_id = 'leo'`);
+    expect(await seen("sam", "results")).toEqual(["1 Leo's (leo)"]);
+    expect(await seen("sam", "todos")).toEqual(["1 Leo's (leo)"]);
+    expect(await listPeople(APP, callers.sam, { ids: ["leo"] })).toEqual({
+      ok: true,
+      value: [{ id: "leo", name: null }],
+    });
+    expect((await everything())["league__drafts"]).toEqual([]);
+  });
+});
+
+describe("a write that the cloud cannot store", () => {
+  it("says what is wrong with the request, and hides a failure of the server", async () => {
+    const missing = await ask("sam", "POST", `${SET}/db/todos`, { row: { id: "1" } });
+    expect(missing.status).toBe(400);
+    const unknown = await ask("sam", "POST", `${SET}/db/todos`, {
+      row: { id: "1", title: "x", colour: "red" },
+    });
+    expect(unknown.status).toBe(400);
+    expect((await ask("sam", "POST", `${SET}/db/todos`, {})).body["error"]).toBe("row is required");
+    failing = /^insert into "app_data"\."league___starkeep_set_todos"/;
+    expect(await ask("sam", "POST", `${SET}/db/todos`, { row: { id: "1", title: "x" } })).toEqual({
+      status: 500,
+      body: { error: "Internal server error" },
+    });
+    failing = null;
+    expect(await seen("sam", "todos")).toEqual([]);
+  });
+
+  it("answers 503 under a rule of a later installer, and reads go on", async () => {
+    await add("sam", "todos", { id: "1", title: "Buy milk" });
+    await state.pg.exec(`UPDATE platform.app_syncable_namespaces
+      SET shared_tables_json = replace(shared_tables_json, '"everyone"', '"app"')`);
+    expect(
+      await changeSharedEntry(APP, "todos", { id: "1" }, { title: "x" }, callers.sam),
+    ).toMatchObject({ ok: false, status: 503 });
+    expect(await seen("sam", "todos")).toEqual(["1 Buy milk (sam)"]);
+  });
+});

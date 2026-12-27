@@ -35,7 +35,8 @@ import {
 export interface AppSpecificFactoryOptions {
   namespace: AppSyncableNamespaceStore;
   applier: AppSyncableApplier;
-  fileStorage: ObjectStorageAdapter;
+  /** Missing for tables that keep no files beside them. */
+  fileStorage?: ObjectStorageAdapter;
   /**
    * Builds a URL the caller can hand back to a browser to fetch the file.
    * Optional — when omitted, `fileUrl()` returns null.
@@ -330,10 +331,11 @@ export function createAppSpecificFactory(
       return outcome;
     }
 
-    function ensureFilesEnabled(): void {
-      if (!ns!.filesEnabled) {
+    function ensureFilesEnabled(): ObjectStorageAdapter {
+      if (!ns!.filesEnabled || !fileStorage) {
         throw new Error(`App "${appId}" did not opt in to syncable files`);
       }
+      return fileStorage;
     }
 
     return {
@@ -417,9 +419,9 @@ export function createAppSpecificFactory(
       },
 
       async getFile(subKey) {
-        ensureFilesEnabled();
+        const files = ensureFilesEnabled();
         const key = appSyncableObjectKey(appId, userId(), subKey);
-        const result = await fileStorage.get(key);
+        const result = await files.get(key);
         if (!result) return null;
         const data =
           result.data instanceof Uint8Array
@@ -443,9 +445,9 @@ export function createAppSpecificFactory(
       },
 
       async deleteFile(subKey) {
-        ensureFilesEnabled();
+        const files = ensureFilesEnabled();
         const key = appSyncableObjectKey(appId, userId(), subKey);
-        await fileStorage.delete(key);
+        await files.delete(key);
         await tombstoneFileRecord(key);
         emitLocalChange();
       },

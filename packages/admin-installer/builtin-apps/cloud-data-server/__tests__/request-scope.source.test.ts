@@ -37,7 +37,7 @@ function matchesIn(
 /** A cast, or a type guard, to a type that only the decision makes or that fits in its place. */
 const isCast = (node: ts.Node, source: ts.SourceFile): boolean =>
   (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) || ts.isTypePredicateNode(node)) &&
-  /\b(?:LibraryId|RequestScope|OwnScope|ViewScope|BrokerSubject|Admission|Decision|any|never)\b/.test(
+  /\b(?:LibraryId|RequestScope|OwnScope|ViewScope|SetScope|BrokerSubject|Admission|Decision|any|never)\b/.test(
     node.type?.getText(source) ?? "",
   );
 
