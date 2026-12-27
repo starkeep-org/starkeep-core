@@ -243,9 +243,10 @@ function refusalOf(err: unknown, client: DatabaseClient): APIGatewayResponse | n
   }
   if (!(err instanceof Error)) return null;
   if (failures.get(client)?.has(err)) {
-    // A value that the table cannot hold, or a column that it does not have.
+    // A value that the table cannot hold, a column that it does not have, or a
+    // text above a limit of the database (54000).
     const { code } = err as { code?: unknown };
-    const isValue = typeof code === "string" && (/^2[23]/.test(code) || code === "42703");
+    const isValue = typeof code === "string" && /^(2[23]...|42703|54000)$/.test(code);
     return isValue ? clientErr(err.message, 400) : null;
   }
   // The parser and the checks of a row throw plain errors about the request.
