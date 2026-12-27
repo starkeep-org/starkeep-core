@@ -562,6 +562,16 @@ describe("the memory of an answer", () => {
     expect(answer.hasMore).toBe(true);
   });
 
+  it("leaves out a row that gets a version beyond the caller's position after that read", async () => {
+    before = async (text) => {
+      if (!isFullRead(text)) return;
+      const beyond = serializeHLC(at(900, "other"));
+      await pg.query(`UPDATE app_data.app__members SET updated_at = $1 WHERE photo = 0`, [beyond]);
+    };
+    const { back } = await lose(["first", "second"]);
+    expect(back).toEqual([1]);
+  });
+
   it.each([
     ["in the store", "x".repeat(MAX_ANSWER_BYTES + 1)],
     ["only in the reply, where a quotation mark takes four bytes", '"'.repeat(1_100_000)],
