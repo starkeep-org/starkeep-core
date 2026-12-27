@@ -63,9 +63,19 @@ const keyOf = (fields: readonly TableField[]) =>
     .sort()
     .join(" ");
 
-/** Whether `next` is a later version than `installed`. An app may write a version in any form. */
-const isLater = (next: string, installed: string) =>
-  next.localeCompare(installed, "en", { numeric: true }) > 0;
+/**
+ * Whether `next` is a later version than `installed`. An app may write a version
+ * in any form. The text behind the first "-" names a pre-release, so 1.0.0 is
+ * later than 1.0.0-beta.
+ */
+function isLater(next: string, installed: string): boolean {
+  const release = (version: string) => version.split("-", 1)[0];
+  const isPreRelease = next.includes("-");
+  if (release(next) === release(installed) && isPreRelease !== installed.includes("-")) {
+    return !isPreRelease;
+  }
+  return next.localeCompare(installed, "en", { numeric: true }) > 0;
+}
 
 /**
  * Why the tables that exist cannot follow the manifest, one sentence each. Empty
