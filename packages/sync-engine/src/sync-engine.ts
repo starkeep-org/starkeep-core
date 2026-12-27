@@ -587,14 +587,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /** Whether the round is part of a sync. A single round ships whatever is not stuck. */
   let insideSync = false;
 
-  /**
-   * Per author: where the next push starts once more, below the peer's position.
-   * The peer got these rows, and no newer version of the first one arrived here.
-   * Its position can cover that row all the same. In memory only, so a restart
-   * in between leaves such an edit to the check.
-   */
-  let unanswered: Watermarks = {};
-
   /** Per author with stuck rows: its newest row, up to which everything waits. */
   function stuckRows(): Watermarks {
     const out: Watermarks = {};
@@ -1178,8 +1170,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // return the rows that it took, so this node's own position says so as well,
     // also after the peer lost its newest row.
     const lastTaken = mergeWatermarks(priorPeerWatermarks, ownWatermarks);
-    const again = push ? { ...unanswered } : {};
-    const peerWatermarks = lowerToFloors(lowerToFloors(priorPeerWatermarks, repairs), again);
+    const peerWatermarks = lowerToFloors(priorPeerWatermarks, repairs);
 
     // ---------------------------------------------------------------------
     // Outbound: gather SR records and AR/AW rows the peer hasn't seen, then
@@ -1458,10 +1449,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
     }
 
-    // Once: a peer that takes each push and never answers would otherwise get the
-    // same rows in every sync. An author without a place in this push keeps it.
-    for (const author of Object.keys(shippedHighWater)) delete unanswered[author];
-
     const exchangeStartedAt = uploaderClock();
     let response: SyncExchangeResponse;
     try {
@@ -1480,12 +1467,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // again without the repair. When that round fails too, as in an outage
       // or with a new row at fault, it throws, and every repair stays.
       const inPush = Object.keys(repairs).filter((author) => shippedHighWater[author]);
-      if (inPush.length > 0 && !options?.signal?.aborted) unanswered = again;
-      else if (!(err instanceof SyncRefusedError)) {
-        for (const author of Object.keys(shippedHighWater)) {
-          if (!again[author]) unanswered[author] = justBelow(owed[author]!.first);
-        }
-      }
       if (options?.signal?.aborted) throw err;
       if (inPush.length === 0) {
         // The peer's own answer to the rows, unlike an outage.
@@ -1522,14 +1503,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       console.warn(
         `[sync] peer halted ${haltedByPeer.size} author(s) this round: ${[...haltedByPeer].join(", ")}`,
       );
-    }
-    // The peer reported a position below a version without a place in its answer.
-    // A round in which the rows wait gets the true one, which covers them.
-    for (const author of suppressedThisRound) {
-      const { first } = owed[author]!;
-      if (!isAbove(first, response.responderWatermarks[author])) {
-        unanswered[author] = justBelow(first);
-      }
     }
     const taken = Object.entries(shippedHighWater).filter(([author]) => !haltedByPeer.has(author));
     const nowTaken = mergeWatermarks(takenByPeer, Object.fromEntries(taken));
