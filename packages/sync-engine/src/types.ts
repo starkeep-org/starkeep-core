@@ -270,6 +270,19 @@ export interface ScanCapableApplier extends AppSyncableApplier {
   ): Promise<ScanSincePage>;
 
   /**
+   * The stored rows with the keys of `entries`, as {@link scanSince} would ship
+   * them, where `wanted` takes the pushed row and the time of the stored one. A
+   * caller that has enough stops reading, because stored rows can be large.
+   *
+   * Every row comes through the same scope as a scan. A key that finds no row
+   * there reads as a row that does not exist.
+   */
+  readRows?(
+    entries: readonly AppSyncableRowEntry[],
+    wanted: (pushed: AppSyncableRowEntry, stored: HLCTimestamp) => boolean,
+  ): AsyncIterable<AppSyncableRowEntry>;
+
+  /**
    * Per-nodeId coverage of one table (tombstones included) — the
    * responder-side summary that feeds `responderWatermarks`. SQLite answers
    * with MAX(updated_at) off the `(node_id, updated_at)` index. DSQL answers

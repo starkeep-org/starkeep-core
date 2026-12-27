@@ -580,6 +580,102 @@ describe("a mobile app through the broker", () => {
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
   });
 
+  it("[SYNC-732] answers a pushed entry with nothing that the app may not read", async () => {
+    await registerPhotosMobile();
+    const photo = await aWritesAPhoto();
+    const note = await aWritesANote();
+    const at = (wallTime: number, nodeId: string) => ({ wallTime, counter: 0, nodeId });
+    const labelOf = (recordId: string, recordType: string, time: HLCTimestamp, more = {}) => ({
+      recordId,
+      appId: PHOTOS,
+      key: "album",
+      value: "x",
+      recordType,
+      createdAt: time,
+      updatedAt: time,
+      deletedAt: null,
+      ...more,
+    });
+    // Another device's labels, which this phone's position says that it holds.
+    const newer = at(Date.now(), "desk-a");
+    const stored = await callAsDevice(A, "POST", "/sync/exchange", {
+      watermarks: {},
+      labels: [
+        labelOf(photo, "image/jpeg", newer, { deletedAt: newer }),
+        labelOf(note, "document/markdown", newer, { deletedAt: newer }),
+      ],
+    });
+    expect(stored.status, JSON.stringify(stored.body)).toBe(200);
+
+    const phone = await phoneOf(A);
+    const older = at(1, "phone-a");
+    const scan = (await phone.call("POST", "/sync/exchange", { watermarks: {} })).body;
+    const records = scan["records"] as Array<{ updatedAt: HLCTimestamp }>;
+    const watermarks = {
+      "desk-a": newer,
+      ...Object.fromEntries(
+        records.map((r) => [r.updatedAt.nodeId, at(Date.now() + 60_000, r.updatedAt.nodeId)]),
+      ),
+    };
+    const push = (body: Record<string, unknown>) =>
+      phone.call("POST", "/sync/exchange", { watermarks, ...body });
+
+    // What the app may read comes back as a scan would return it.
+    const own = await push({
+      records: [{ ...records[0], updatedAt: older }],
+      labels: [labelOf(photo, "image/jpeg", older)],
+    });
+    expect(own.status, JSON.stringify(own.body)).toBe(200);
+    expect(own.body["records"]).toEqual(scan["records"]);
+    expect(own.body["labels"]).toEqual(scan["labels"]);
+    expect(own.body["labels"]).toMatchObject([{ recordId: photo, deletedAt: newer }]);
+
+    for (const refused of [
+      { labels: [labelOf(note, "document/markdown", older)] },
+      { labels: [labelOf(note, "image/jpeg", older)] },
+      { labels: [labelOf(photo, "image/jpeg", older, { appId: DRIVE })] },
+      { records: [{ ...records[0], id: note, updatedAt: older }] },
+    ]) {
+      const answer = await push(refused);
+      expect(answer.status).toBe(403);
+      expect(Object.keys(answer.body)).toEqual(["error"]);
+      expect(JSON.stringify(answer.body)).not.toMatch(/note\.md|desk-a/);
+    }
+  });
+
+  it("answers a push on an app's channel with the app's rows alone", async () => {
+    await registerPhotosMobile();
+    await createPhotosPrivateTables();
+    const photo = await aWritesAPhoto();
+    const exchange = (body: Record<string, unknown>) =>
+      call(A, "POST", "/sync/exchange", { watermarks: {}, ...body }, PHOTOS);
+    const older = captionRow("r1", "older", "desk-a");
+    await new Promise((done) => setTimeout(done, 2));
+    const newer = captionRow("r1", "newer", "phone-a");
+    expect((await exchange({ appSyncableRows: [newer] })).status).toBe(200);
+    const time = older.timestamp;
+    const answer = await exchange({
+      watermarks: { "phone-a": newer.timestamp },
+      appSyncableRows: [older],
+      labels: [
+        {
+          recordId: photo,
+          appId: PHOTOS,
+          key: "album",
+          value: "x",
+          recordType: "image/jpeg",
+          createdAt: time,
+          updatedAt: time,
+          deletedAt: null,
+        },
+      ],
+    });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(answer.body["appSyncableRows"]).toMatchObject([{ row: { caption: "newer" } }]);
+    expect(answer.body["records"]).toEqual([]);
+    expect(answer.body["labels"]).toEqual([]);
+  });
+
   it("reports a digest over exactly the rows the phone holds, so the two agree", async () => {
     await registerPhotosMobile();
     await aWritesAPhoto();
@@ -1240,11 +1336,19 @@ describe("a mobile app through the broker", () => {
       // A file row that names a blob of common data would ask whether the cloud holds it.
       const row = fileRow(A, "cover.jpg", "phone-a");
       const planted = { ...row, row: { ...row.row, object_storage_key: KEY } };
-      const asked = await asPhotos("POST", "/sync/exchange", {
+      const ask = () =>
+        asPhotos("POST", "/sync/exchange", {
+          watermarks: { "phone-a": row.timestamp, "desk-a": row.timestamp },
+          appSyncableRows: [planted],
+        });
+      expect(await ask()).toEqual({ status: 403, body: NO_COMMON_DATA });
+      // Also when the cloud holds a newer version of the row.
+      const held = await asPhotos("POST", "/sync/exchange", {
         watermarks: {},
-        appSyncableRows: [planted],
+        appSyncableRows: [fileRow(A, "cover.jpg", "desk-a")],
       });
-      expect(asked).toEqual({ status: 403, body: NO_COMMON_DATA });
+      expect(held.status, JSON.stringify(held.body)).toBe(200);
+      expect(await ask()).toEqual({ status: 403, body: NO_COMMON_DATA });
     });
 
     it("finds everything again once the member has common data again (ACCESS-528)", async () => {

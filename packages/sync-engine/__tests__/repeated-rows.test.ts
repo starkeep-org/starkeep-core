@@ -23,6 +23,7 @@ import type {
 } from "../src/types.js";
 import type { FailingObjectStorageAdapter } from "./sync-test-harness/failure-injection.js";
 import { createMemorySyncStateStore } from "./sync-test-harness/memory-sync-state.js";
+import { answerOfOlderCloud } from "./sync-test-harness/older-cloud.js";
 import { buildSide } from "./sync-test-harness/side.js";
 import { uploaderClockFor } from "./sync-test-harness/uploader-clock.js";
 
@@ -37,7 +38,7 @@ const ROUND_LIMIT = 200;
 /** The rows that a mock database holds, to undo a write as a lost edit does. */
 const rowsOf = (side: Side) => (side.db as unknown as { store: Map<StarkeepId, DataRecord> }).store;
 
-/** A device and the cloud on Drive's channel, with the rows that each push carried. */
+/** A device and an earlier version of the cloud on Drive's channel, with the rows that each push carried. */
 async function world() {
   let t = 0;
   const wallClock = () => t++;
@@ -46,12 +47,16 @@ async function world() {
   const syncState = createMemorySyncStateStore();
   /** The IDs of the rows in each push, one entry for each request that held rows. */
   const pushes: string[][] = [];
-  const inner = createInProcessSyncTransport({
+  const cloudNow = createInProcessSyncTransport({
     databaseAdapter: cloud.db,
     clock: cloud.clock,
     objectStorage: cloud.storage,
     syncCommonRecords: true,
   });
+  // A newer cloud sends the edit that the device missed, and nothing repeats.
+  const inner: SyncTransport = {
+    exchange: async (request) => answerOfOlderCloud(request, await cloudNow.exchange(request)),
+  };
   /** What the network and the cloud make of one exchange. */
   const wire = {
     requests: 0,

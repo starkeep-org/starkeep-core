@@ -351,9 +351,10 @@ export function storedRowKey(
 
 /**
  * The read of every stored row with one of `keys`, each a whole primary key:
- * the key, `updated_at` and the HLCs, which decide a merge. The app's values
- * stay in the store, because a stored row can be far larger than the arriving
- * one, and the function holds all rows of an exchange at once.
+ * the key and `columns`, by default `updated_at` and the HLCs, which decide a
+ * merge. The app's values stay in the store unless `columns` is `"all"`, because
+ * a stored row can be far larger than the arriving one, and the function holds
+ * all rows of an exchange at once.
  *
  * A condition on each column alone lets the database seek the primary key's
  * index. With a key of several columns, those conditions also match other
@@ -364,8 +365,10 @@ export function buildStoredRowsRead(
   table: string,
   pkColumns: readonly string[],
   keys: readonly Record<string, unknown>[],
+  columns: readonly string[] | "all" = ["updated_at", FIELD_HLCS_COLUMN],
 ): CompiledQuery {
-  let query = k.selectFrom(table).select([...pkColumns, "updated_at", FIELD_HLCS_COLUMN]);
+  const from = k.selectFrom(table);
+  let query = columns === "all" ? from.selectAll() : from.select([...pkColumns, ...columns]);
   for (const column of pkColumns) {
     query = query.where(column, "in", [...new Set(keys.map((key) => key[column]))]);
   }

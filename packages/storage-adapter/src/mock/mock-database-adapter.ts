@@ -16,6 +16,7 @@ import {
   LOCAL_TABLES,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseAdapter } from "../database/adapter.js";
+import type { LabelKey } from "../database/label-queries.js";
 import {
   mergeDigestBuckets,
   DEFAULT_BUCKET_PREFIX_LENGTH,
@@ -809,6 +810,15 @@ export class MockDatabaseAdapter implements DatabaseAdapter {
     // Tombstones included: a tombstone is what a later arrival is compared to.
     const found = this.labels.get(this.labelKey(recordId, appId, key, value));
     return found ? structuredClone(found) : null;
+  }
+
+  async getLabels(keys: readonly LabelKey[]): Promise<RecordLabel[]> {
+    const found: RecordLabel[] = [];
+    for (const l of keys) {
+      const label = await this.getLabel(l.recordId, l.appId, l.key, l.value);
+      if (label) found.push(label);
+    }
+    return found;
   }
 
   async queryLabels(query: { limit?: number; cursor?: string }): Promise<{

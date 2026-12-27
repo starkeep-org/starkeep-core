@@ -1,0 +1,243 @@
+/**
+ * The cloud answers a pushed row that lost with the version that won. A device
+ * that skipped an edit offers its older version in every sync, because its
+ * position says that it holds the edit, so no scan brings the edit.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  generateId,
+  serializeHLC,
+  type HLCTimestamp,
+  type RecordLabel,
+  type StarkeepId,
+} from "@starkeep/protocol-primitives";
+import { MAX_ANSWER_BYTES } from "../src/transports/winning-versions.js";
+import type { SyncTransport } from "../src/types.js";
+import {
+  APP_ID,
+  PAGE,
+  ROUND_LIMIT,
+  settle,
+  world,
+  type Channel,
+  type World,
+} from "./sync-test-harness/repair-world.js";
+
+const channels: Channel[] = ["drive", "app"];
+const sync = (engine: ReturnType<World["start"]>) => engine.sync({ maxRounds: ROUND_LIMIT });
+/** The time of a change on another device, `P`. */
+const byP = (w: World): HLCTimestamp => ({ ...w.cloud.clock.now(), nodeId: "P" });
+const appKey = (row: string) => row.split("::").at(-1)!;
+
+/** This device's position passes `at`, as after a round of an older version that skipped rows. */
+async function skipTo(w: World, at: HLCTimestamp): Promise<void> {
+  await w.syncState.setWatermarks({ ...(await w.syncState.getWatermarks()), P: at });
+}
+
+const appEntry = (id: string, at: HLCTimestamp, row: Record<string, unknown>) => ({
+  appId: APP_ID,
+  table: "test_rows",
+  op: "insert" as const,
+  where: { id },
+  row: { id, ...row, updated_at: serializeHLC(at), deleted_at: null },
+  timestamp: at,
+});
+
+/** This device edits each row, another device edits the row later, and this device skips that. */
+async function missEdits(w: World, rows: readonly string[], value = "edited"): Promise<void> {
+  for (const row of rows) {
+    const own = w.local.clock.now();
+    const at = byP(w);
+    const record = await w.local.db.get(row as StarkeepId);
+    if (record) {
+      await w.local.db.put({ ...record, originalFilename: "own", updatedAt: own });
+      await w.cloud.db.put({ ...record, originalFilename: value, updatedAt: at });
+    } else {
+      await w.local.applier.apply(appEntry(appKey(row), own, { payload: "own" }));
+      await w.cloud.applier.apply(appEntry(appKey(row), at, { payload: value }));
+    }
+    await skipTo(w, at);
+  }
+  w.wire.sent.length = 0;
+}
+
+/** What the device shows for a row: a record's name, or the app's text. */
+const shown = async (w: World, row: string) =>
+  w.local.appRows.get(row)?.["payload"] ??
+  (await w.local.db.get(row as StarkeepId))?.originalFilename;
+
+/** A device and the cloud that agree on `count` rows and an older one. */
+async function agreed(channel: Channel, count: number) {
+  const w = await world(channel);
+  const add = (): Promise<string> => (channel === "app" ? w.appRow() : w.record());
+  await add();
+  const rows: string[] = [];
+  for (let i = 0; i < count; i += 1) rows.push(await add());
+  await settle(w);
+  return { w, add, rows };
+}
+
+describe("missed edits", () => {
+  it("[SYNC-730] arrive with the next sync, and each older version goes out once", async () => {
+    for (const channel of channels) {
+      for (const count of [1, 2 * PAGE + 5]) {
+        const { w, add, rows } = await agreed(channel, count);
+        const engine = w.start();
+        await missEdits(w, rows);
+        for (let i = 0; i < 4; i += 1) {
+          const done = await sync(engine);
+          expect(done).toMatchObject({ complete: true });
+          expect(done.refusedAuthors).toBeUndefined();
+          for (const row of rows) expect(await shown(w, row)).toBe("edited");
+        }
+        expect(w.wire.sent).toHaveLength(count);
+        await add();
+        await sync(engine);
+        expect(await w.missingInCloud()).toEqual([]);
+        expect(w.wire.sent).toHaveLength(count + 1);
+      }
+    }
+  });
+
+  it("[SYNC-733] with long texts all arrive in one sync, and no answer passes the limit", async () => {
+    const { w, rows } = await agreed("app", 20);
+    const answers: number[] = [];
+    // The text that the cloud's function returns: JSON inside JSON.
+    const transport: SyncTransport = {
+      async exchange(request) {
+        const answer = await w.transport.exchange(request);
+        answers.push(new TextEncoder().encode(JSON.stringify(JSON.stringify(answer))).length);
+        return answer;
+      },
+    };
+    // Quotation marks need four times their bytes in that text.
+    const text = `${"x".repeat(500_000)}${'"'.repeat(25_000)}`;
+    await missEdits(w, rows, text);
+    expect((await sync(w.start(PAGE, { transport }))).complete).toBe(true);
+    for (const row of rows) expect(await shown(w, row)).toBe(text);
+    expect(Math.max(...answers)).toBeGreaterThan(MAX_ANSWER_BYTES / 2);
+    expect(Math.max(...answers)).toBeLessThan(MAX_ANSWER_BYTES + 10_000);
+  });
+});
+
+describe.each(channels)("a missed edit on the %s channel", (channel) => {
+  it("costs one more shipment for a lost answer", async () => {
+    const { w, rows } = await agreed(channel, 1);
+    await missEdits(w, rows);
+    const engine = w.start(PAGE, {
+      transport: {
+        async exchange(request) {
+          const pushes = w.wire.sent.length;
+          const answer = await w.transport.exchange(request);
+          if (pushes === 0 && w.wire.sent.length > 0) throw new Error("the answer got lost");
+          return answer;
+        },
+      },
+    });
+    for (let i = 0; i < 4; i += 1) await sync(engine).catch(() => {});
+    expect(await shown(w, rows[0]!)).toBe("edited");
+    expect(w.wire.sent).toHaveLength(2);
+  });
+
+  it("comes with the scan during a repair of this device, and nothing repeats", async () => {
+    const { w, rows } = await agreed(channel, 3);
+    const engine = w.start();
+    await missEdits(w, rows);
+    expect((await engine.checkNow({ maxRounds: ROUND_LIMIT })).settled).toBe(true);
+    await sync(engine);
+    for (const row of rows) expect(await shown(w, row)).toBe("edited");
+    expect(await engine.checkNow({ maxRounds: ROUND_LIMIT })).toMatchObject({
+      settled: true,
+      missingAtPeer: 0,
+      missingLocally: 0,
+    });
+    expect(new Set(w.wire.sent).size).toBe(w.wire.sent.length);
+  });
+
+  it("comes with an older device's push after a repair towards the cloud began", async () => {
+    const { w, rows } = await agreed(channel, 3);
+    const engine = w.start();
+    await missEdits(w, rows);
+    // The cloud's rows go up again from the first one of this device.
+    const position = (await w.syncState.getPeerWatermarks())["L"]!;
+    await w.syncState.setRepairFloors({ L: { ...position, wallTime: 1, end: position } });
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    for (const row of rows) expect(await shown(w, row)).toBe("edited");
+    expect(await w.syncState.getRepairFloors()).toEqual({});
+  });
+});
+
+describe("what a record brings along", () => {
+  it("brings its metadata, and both sides then agree", async () => {
+    const { w, rows } = await agreed("drive", 1);
+    const id = rows[0] as StarkeepId;
+    const engine = w.start();
+    await missEdits(w, rows);
+    await w.local.db.putMetadata("image/jpeg", { recordId: id, width: 100 });
+    await w.cloud.db.putMetadata("image/jpeg", { recordId: id, width: 200, height: 50 });
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    const here = await w.local.db.getMetadata("image", id);
+    expect(here).toMatchObject({ height: 50 });
+    expect(here).toEqual(await w.cloud.db.getMetadata("image", id));
+  });
+
+  it("brings the missed removal of a label", async () => {
+    const { w, rows } = await agreed("drive", 1);
+    const id = rows[0] as StarkeepId;
+    const label = (at: HLCTimestamp, gone = false): RecordLabel => ({
+      recordId: id,
+      appId: APP_ID,
+      key: "k",
+      value: "v",
+      recordType: "image/jpeg",
+      createdAt: at,
+      updatedAt: at,
+      nodeId: at.nodeId,
+      deletedAt: gone ? at : null,
+    });
+    await w.local.db.putLabel(label(w.local.clock.now()));
+    const engine = w.start();
+    await sync(engine);
+    const at = byP(w);
+    await w.cloud.db.putLabel(label(at, true));
+    await skipTo(w, at);
+    w.wire.sent.length = 0;
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    expect((await w.local.db.getLabel(id, APP_ID, "k", "v"))!.deletedAt).toEqual(at);
+    expect(w.wire.sent).toHaveLength(1);
+  });
+});
+
+describe("a table that merges field by field", () => {
+  it.each([
+    ["loses its only change", "payload", ["theirs", "a"]],
+    ["keeps its change beside a change of another field", "created_at", ["mine", "theirs"]],
+  ])("a pushed row %s, and goes out once", async (_name, field, expected) => {
+    const w = await world("app");
+    const id = generateId();
+    const first = w.local.clock.now();
+    await w.local.applier.apply(appEntry(id, first, { payload: "a", created_at: "a" }), {});
+    await settle(w);
+    const edit = (at: HLCTimestamp, row: Record<string, unknown>) => ({
+      ...appEntry(id, at, {}),
+      op: "update" as const,
+      row: { ...row, updated_at: serializeHLC(at) },
+    });
+    // This device edits offline, and the other device edits later.
+    await w.local.applier.apply(edit(w.local.clock.now(), { payload: "mine" }), {});
+    const at = byP(w);
+    await w.cloud.applier.apply(edit(at, { [field]: "theirs" }), {});
+    await skipTo(w, at);
+    const engine = w.start();
+    for (let i = 0; i < 4; i += 1) {
+      expect(await sync(engine)).toMatchObject({ complete: true });
+    }
+    const key = `${APP_ID}::test_rows::${id}`;
+    for (const side of [w.local, w.cloud]) {
+      const row = side.appRows.get(key)!;
+      expect([row["payload"], row["created_at"]]).toEqual(expected);
+    }
+    expect(w.local.appRows.get(key)!["updated_at"]).toBe(w.cloud.appRows.get(key)!["updated_at"]);
+    expect(w.wire.sent).toHaveLength(1);
+  });
+});

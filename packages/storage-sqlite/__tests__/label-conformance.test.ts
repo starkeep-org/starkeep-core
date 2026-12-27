@@ -622,6 +622,32 @@ describe.each(backends)("label contract — $name", (backend) => {
     expect(await adapter.getLabel(rid(1), "alpha", "face", "Carol")).toBeNull();
   });
 
+  it("getLabels reads the named labels alone, retracted ones included", async () => {
+    await setLabel(rid(1), "alpha", "face", "Alice");
+    await setLabel(rid(1), "alpha", "face", "Bob");
+    await setLabel(rid(2), "alpha", "face", "Bob");
+    await adapter.retractLabels([
+      { recordId: rid(2), appId: "alpha", key: "face", value: "Bob", hlc: clock.now() },
+    ]);
+    const key = (n: number, value: string) => ({
+      recordId: rid(n),
+      appId: "alpha",
+      key: "face",
+      value,
+    });
+
+    // The record of one key and the value of another name a label that nobody asked for.
+    const found = await adapter.getLabels([key(1, "Alice"), key(2, "Bob"), key(3, "Alice")]);
+    expect(found).toHaveLength(2);
+    for (const [n, value] of [
+      [1, "Alice"],
+      [2, "Bob"],
+    ] as const) {
+      expect(found).toContainEqual(await adapter.getLabel(rid(n), "alpha", "face", value));
+    }
+    expect(await adapter.getLabels([])).toEqual([]);
+  });
+
   it("queryLabels scans every row including tombstones, in primary-key order", async () => {
     await setLabel(rid(2), "alpha", "k");
     await setLabel(rid(1), "gamma", "k");

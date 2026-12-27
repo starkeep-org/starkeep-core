@@ -21,6 +21,7 @@ import { createInProcessSyncTransport } from "../src/transports/in-process-trans
 import type { CheckNowResult, SyncEngineOptions, SyncExchangeRequest } from "../src/types.js";
 import type { FailingObjectStorageAdapter } from "./sync-test-harness/failure-injection.js";
 import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
+import { answerOfOlderCloud } from "./sync-test-harness/older-cloud.js";
 import {
   APP_ID,
   world,
@@ -63,6 +64,8 @@ async function agreed(channel: Channel, spacing: { stepMs: number } = SPACED) {
     onWait: async (): Promise<void> => {},
     onExchange: async (_request: SyncExchangeRequest): Promise<void> => {},
     refuse: (_request: SyncExchangeRequest): boolean => false,
+    /** Whether the cloud runs a version that keeps newer versions to itself. */
+    olderCloud: false,
     /** What the network does to a request. */
     fault: (_request: SyncExchangeRequest): Fault => "none",
   };
@@ -101,9 +104,10 @@ async function agreed(channel: Channel, spacing: { stepMs: number } = SPACED) {
         if (hooks.refuse(request)) throw new SyncRefusedError("/sync/exchange failed: 403");
         const fault = hooks.fault(request);
         if (fault === "refused") throw new Error("/sync/exchange failed: 503");
-        const response = await inner.exchange(request).catch((err: Error) => {
+        const answer = await inner.exchange(request).catch((err: Error) => {
           throw new SyncRefusedError(`/sync/exchange failed: 500 ${err.message}`);
         });
+        const response = hooks.olderCloud ? answerOfOlderCloud(request, answer) : answer;
         if (fault === "answer-lost") throw new Error("/sync/exchange failed: 504");
         wire.down += rowsOf(response);
         await hooks.onExchange(request);
@@ -414,12 +418,13 @@ describe("a real loss beside a change", () => {
   }
 
   /**
-   * The device misses an edit of its newest row, so it offers the old version in
-   * every sync. Three syncs in vain stop a writer, and the first three tries of
+   * The device misses an edit of its newest row, and an earlier version of the
+   * cloud says nothing, so the device offers the old version in every sync. Three syncs in vain stop a writer, and the first three tries of
    * the next check settle nothing, so the check itself stops this one.
    */
   async function stoppedByCheck(channel: Channel, base: Awaited<ReturnType<typeof agreed>>) {
     const { w, engine, hooks, rows, requests } = base;
+    hooks.olderCloud = true;
     const newest = rows["the device"].at(-1)!;
     const store: Map<string, unknown> = channel === "app" ? w.local.appRows : recordsOf(w.local);
     const key = channel === "app" ? `${APP_ID}::test_rows::${newest}` : newest;
@@ -616,7 +621,8 @@ describe("rows that a sync could not bring across", () => {
   it.each(channels)(
     "do not hide an edit that the device missed, also after a restart (%s)",
     async (channel) => {
-      const { w, engine, restart, rows } = await agreed(channel);
+      const { w, engine, restart, rows, hooks } = await agreed(channel);
+      hooks.olderCloud = true;
       // The newest row of its author: the cloud's position for that author falls
       // below the old version, which the device then seems to owe for good.
       const id = rows["the cloud"][3]!;
@@ -650,8 +656,30 @@ describe("rows that a sync could not bring across", () => {
     },
   );
 
+  it.each(channels)("leave no missed edit for the check to find (%s)", async (channel) => {
+    const { w, engine, rows } = await agreed(channel);
+    const id = rows["the cloud"][3]!;
+    const store: Map<string, unknown> = channel === "app" ? w.local.appRows : recordsOf(w.local);
+    const key = channel === "app" ? `${APP_ID}::test_rows::${id}` : id;
+    const old = structuredClone(store.get(key));
+    await write(channel, w.local, id);
+    await engine.sync();
+    const edited = structuredClone(store.get(key));
+    store.set(key, old);
+
+    // The cloud answers the older version with the edit.
+    expect((await engine.sync()).complete).toBe(true);
+    expect(store.get(key)).toEqual(edited);
+    expect(await engine.verify()).toMatchObject({
+      settled: true,
+      missingAtPeer: 0,
+      missingLocally: 0,
+    });
+  });
+
   it("do not hide a missed edit while a file does not download", async () => {
-    const { w, engine, rows } = await agreed("drive");
+    const { w, engine, rows, hooks } = await agreed("drive");
+    hooks.olderCloud = true;
     const id = rows["the cloud"][3]!;
     const old = structuredClone(recordsOf(w.local).get(id))!;
     await write("drive", w.local, id);
