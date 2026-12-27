@@ -556,6 +556,20 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
     }
   }, 30_000);
 
+  it("starts no sync after a check that found nothing missing", async () => {
+    expect(await syncNow(only.app)).toBe(true);
+    await sleep(1_000);
+    const res = await only.app.fetch("/sync/verify", { method: "POST" });
+    const { channels } = (await res.json()) as {
+      channels: { result: { missingLocally: number } }[];
+    };
+    expect(channels.map(({ result }) => result.missingLocally)).toEqual(channels.map(() => 0));
+    cloud.clearExchangeLog();
+    // Longer than a requested sync waits.
+    await sleep(1_500);
+    expect(cloud.exchangeLog).toEqual([]);
+  }, 30_000);
+
   it("asks the cloud for an app's rows right after an update of the app", async () => {
     await sleep(500);
     cloud.clearExchangeLog();
