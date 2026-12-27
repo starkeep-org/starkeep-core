@@ -13,7 +13,11 @@
 import { describe, expect, test } from "vitest";
 import { buildContext } from "../src/contexts";
 import { simulateOne } from "../src/simulate";
-import { viewSessionPolicy } from "../../admin-installer/builtin-apps/cloud-data-server/src/view-session";
+import {
+  setFilesSessionPolicy,
+  setSessionPolicy,
+  viewSessionPolicy,
+} from "../../admin-installer/builtin-apps/cloud-data-server/src/view-session";
 
 const INPUT = {
   stackPrefix: "starkeep",
@@ -217,5 +221,76 @@ describe("a view of another person's library", () => {
   test("reads no file of a third person", async () => {
     const file = OWN.replace("user-a", "user-b");
     expect(await session("s3:GetObject", file, true)).toBe(false);
+  });
+});
+
+// The broker opens the bytes of an app's shared files with the ID of the set as
+// the tag and one more policy (STA-463).
+describe("the files that all users of an app keep together", () => {
+  const SET = "set-everyone";
+  const ID = "5b7a4d1e-0000-4000-8000-000000000001";
+  const FILE = `${BUCKET}/apps/photos/${SET}/syncable/${ID}`;
+  const CLUSTER = `arn:aws:dsql:${INPUT.region}:${INPUT.accountId}:cluster/abc123`;
+  const ACTIONS = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"] as const;
+  const policies = {
+    files: setFilesSessionPolicy({ bucket: BUCKET.replace("arn:aws:s3:::", ""), appId: "photos" }),
+    entries: setSessionPolicy({
+      region: INPUT.region,
+      accountId: INPUT.accountId,
+      databaseHost: `abc123.dsql.${INPUT.region}.on.aws`,
+    }),
+  };
+  const session = async (
+    action: string,
+    resource: string,
+    policy: keyof typeof policies | null,
+    tag = SET,
+  ) => {
+    const r = await simulateOne(
+      context("runtime-app", tag),
+      INPUT.accountId,
+      action,
+      resource,
+      undefined,
+      policy === null ? undefined : (JSON.parse(policies[policy]) as unknown),
+    );
+    expect(r.errorMessage).toBeUndefined();
+    return r.verdict === "Allowed";
+  };
+
+  test("open through the session of the files, by role, boundary and policy", async () => {
+    for (const action of ACTIONS) expect(await session(action, FILE, "files"), action).toBe(true);
+  });
+
+  test("are all that the session of the files reaches", async () => {
+    const others = [
+      `${BUCKET}/apps/photos/user-a/syncable/${ID}`,
+      `${BUCKET}/apps/notes/${SET}/syncable/${ID}`,
+      `${BUCKET}/apps/photos/${SET}/other/${ID}`,
+      `${BUCKET}/apps/photos/${SET}-2/syncable/${ID}`,
+      `${BUCKET}/common-data/${SET}/image/ab/abc`,
+      `${BUCKET}/common-data/user-a/image/ab/abc`,
+    ];
+    for (const action of ACTIONS) {
+      for (const resource of others) {
+        const label = `${action} ${resource}`;
+        expect(await session(action, resource, "files"), label).toBe(false);
+        // The policy holds alone, too: a session with the tag of a person, whose
+        // role and boundary allow the person's files, still reaches none.
+        expect(await session(action, resource, "files", "user-a"), label).toBe(false);
+      }
+    }
+    expect(await session("s3:PutObject", others[0]!, null, "user-a")).toBe(true);
+    expect(await session("dsql:DbConnect", CLUSTER, null)).toBe(true);
+    expect(await session("dsql:DbConnect", CLUSTER, "files")).toBe(false);
+    expect(await session("s3:ListBucket", BUCKET, "files")).toBe(false);
+  });
+
+  test("stay out of reach of a person's session and of the session of the entries", async () => {
+    for (const action of ACTIONS) {
+      expect(await session(action, FILE, null, "user-a"), action).toBe(false);
+      expect(await session(action, FILE, "entries"), action).toBe(false);
+    }
+    expect(await session("dsql:DbConnect", CLUSTER, "entries")).toBe(true);
   });
 });
