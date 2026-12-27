@@ -6,9 +6,11 @@
 (* The device missed an edit. It holds the older version of a row, and the *)
 (* cloud keeps the newer one, so the cloud's position never reaches the    *)
 (* row. The cloud answers the push with the newer version, and the device  *)
-(* stores it. An answer can get lost, an answer can have no room for a     *)
-(* version, a device can fail to store a version, and an older cloud       *)
-(* returns none. The rows then stay stuck, and three things can go wrong.  *)
+(* stores it. The cloud reports a position below the first version that     *)
+(* found no place in the answer, and after a lost answer the device starts *)
+(* once more at the first row of the push. A device can fail to store a    *)
+(* version, and an older cloud returns none. The rows then stay stuck, and *)
+(* three things can go wrong.                                              *)
 (* A sync that sends the rows in every round never ends. A device that     *)
 (* stops sending keeps its new rows to itself. And a device that sends a   *)
 (* newer row past a row that the cloud lacks hides the lacking row for     *)
@@ -31,7 +33,15 @@ CONSTANTS
   Limit,       \* rows per request (maxItems)
   Answers,     \* the cloud returns the newer version of a pushed row
   Unstorable,  \* the device never stores the version of rows 1..Unstorable
-  MaxShort,    \* answers that get lost, or leave versions out
+  MaxLeftOut,  \* answers that leave versions out
+  MaxLost,     \* pushes whose answer gets lost, which ends the sync
+  Lowered,     \* the cloud reports a position below a version left out
+  Again,       \* where a push starts once more below the cloud's position.
+               \* "today": at the first row of a push without an answer, and at
+               \* rows that wait while the cloud reports a lower position. An
+               \* author without a place in the push keeps the start.
+               \* "forget": the same, and each push clears it for every author.
+               \* "lost": only after a lost answer. "never"
   MaxPulls,    \* rounds in which the cloud has something for the device
   FileStuck,   \* a file never downloads, so no sync finishes
   Slow,        \* a round can last longer than the rows wait
@@ -58,7 +68,10 @@ VARIABLES
   tries,       \* per author: the last attempt (first = 0 is none)
   high, prior, strikes, \* the guard before: the highest shipped positions
   waiting, finished,    \* what the last round tells the end of a sync
-  pulls, pulled, refusing, refusals, drops, restarts, short,
+  pulls, pulled, refusing, refusals, drops, restarts, leftOut, lost,
+  cap,         \* per author: the last answer's first version left out (0 is
+               \* none). The reported position lies below it
+  again,       \* per author: the row where the next push starts (0 is none)
   sends,       \* per edited row: the pushes that the cloud answered for it
   vain,        \* rounds with rows since the last change of any kind. Above the
                \* limit it goes back and forth: a round that changed no
@@ -69,8 +82,9 @@ VARIABLES
 rows  == <<top, stale, crow, sends>>
 guard == <<high, prior, strikes>>
 told  == <<waiting, finished>>
-env   == <<pulls, pulled, refusing, refusals, drops, restarts, short>>
-vars  == <<rows, pc, tries, guard, told, env, vain, offers>>
+env   == <<pulls, pulled, refusing, refusals, drops, restarts, leftOut, lost>>
+start == <<cap, again>>
+vars  == <<rows, pc, tries, guard, told, env, start, vain, offers>>
 
 Syncs == 3 \* SYNCS_UNTIL_STUCK
 Twice == 2 \* SHIPMENTS_OF_ONE_ROW
@@ -86,6 +100,9 @@ Of(S, w) == {t \in S : Author(t) = w}
 Held == 1..Edited \* the cloud holds a newer version of these
 Here == ((1..top) \ Held) \cup stale \* the versions that the device holds
 Position(w) == Max(Of(crow, w))
+\* The position as the cloud reported it last, and where a push starts.
+Reported(w) == IF cap[w] = 0 THEN Position(w) ELSE Min2(Position(w), cap[w] - 1)
+From(w) == IF again[w] = 0 THEN Reported(w) ELSE Min2(Reported(w), again[w] - 1)
 None == [first |-> 0, newest |-> 0, times |-> 0, unchanged |-> 0, answered |-> FALSE]
 Zero == [w \in W |-> 0]
 
@@ -96,23 +113,24 @@ Init ==
   /\ high = Zero /\ prior = Zero /\ strikes = Zero
   /\ waiting = {} /\ finished = FALSE
   /\ pulls = 0 /\ pulled = 0 /\ refusing = FALSE /\ refusals = 0 /\ drops = 0 /\ restarts = 0
-  /\ short = 0 /\ vain = 0 /\ offers = Zero
+  /\ leftOut = 0 /\ lost = 0 /\ cap = Zero /\ again = Zero /\ vain = 0 /\ offers = Zero
 
 Write ==
   /\ top < MaxTime /\ top' = top + 1 /\ vain' = 0
   /\ offers' = [offers EXCEPT ![Author(top + 1)] = 0]
-  /\ UNCHANGED <<stale, crow, sends, pc, tries, guard, told, env>>
+  /\ UNCHANGED <<stale, crow, sends, pc, tries, guard, told, env, start>>
 
+\* A sync with rows to send asks first for the cloud's position, without a push.
 Start ==
-  /\ pc = "idle" /\ pc' = "round"
+  /\ pc = "idle" /\ pc' = "round" /\ cap' = Zero
   /\ tries' = [w \in W |-> [tries[w] EXCEPT !.times = 0]]
   /\ high' = Zero /\ waiting' = {} /\ finished' = FALSE
-  /\ UNCHANGED <<rows, prior, strikes, env, vain, offers>>
+  /\ UNCHANGED <<rows, prior, strikes, env, again, vain, offers>>
 
 \* What the device sends in a round. It knows the cloud's position from the
 \* answer before. `late` names the authors whose wait ended meanwhile. TLC
 \* evaluates a value once when \E binds it, and a definition at each use.
-Owed == [w \in W |-> {t \in Of(Here, w) : t > Position(w)}]
+Owed == [w \in W |-> {t \in Of(Here, w) : t > From(w)}]
 Newest == [w \in W |-> Max(Of(Here, w))]
 Resting(owed, newest, late) ==
   {w \in W : /\ owed[w] # {}
@@ -126,18 +144,19 @@ Resting(owed, newest, late) ==
 Attempt(sent, newest, halted) ==
   [w \in W |->
     LET mine  == Of(sent, w)
-        again == tries[w].first = Min(mine)
-        times == IF again THEN Min2(tries[w].times + 1, Twice + 1) ELSE 1
+        same  == tries[w].first = Min(mine)
+        times == IF same THEN Min2(tries[w].times + 1, Twice + 1) ELSE 1
     IN  IF mine = {} THEN [kind |-> "none", last |-> 0, try |-> tries[w]]
         ELSE [kind |-> IF times < Twice THEN "first" ELSE "waits",
               last |-> Max(mine),
               try |-> [first |-> Min(mine), newest |-> newest[w], times |-> times,
-                       answered |-> w \notin halted, unchanged |-> IF again /\ tries[w].newest = newest[w]
+                       answered |-> w \notin halted, unchanged |-> IF same /\ tries[w].newest = newest[w]
                                      THEN tries[w].unchanged ELSE 0]]]
 
 \* One round: the device's choice, the cloud's apply and answer, and the
-\* device's saves. `back` holds the edited rows whose version arrives. An answer
-\* that got lost, or that had no room, costs one of MaxShort.
+\* device's saves. `back` holds the edited rows whose version arrives, and
+\* `gone` says that the answer got lost. An answer without room holds other
+\* versions, or the rows that the cloud has for the device.
 Round ==
   /\ pc = "round"
   /\ \E late \in (IF Slow THEN SUBSET W ELSE {{}}), owed \in {Owed}, newest \in {Newest} :
@@ -148,30 +167,42 @@ Round ==
      \E halted \in {IF refusing THEN by \cap {1} ELSE {}} :
      \E took \in {IF dropped THEN {} ELSE {t \in sent \ Held : Author(t) \notin halted}} :
      \E beaten \in {IF Answers THEN {t \in sent \cap Held : Author(t) \notin halted} ELSE {}} :
-     \E back \in (IF short < MaxShort THEN SUBSET beaten ELSE {beaten}) :
+     \E gone \in (IF lost < MaxLost /\ sent # {} THEN BOOLEAN ELSE {FALSE}) :
+     \E back \in (IF gone THEN {{}} ELSE IF leftOut < MaxLeftOut THEN SUBSET beaten ELSE {beaten}) :
+     \E out \in {IF gone THEN {} ELSE beaten \ back} :
      \E got \in {Attempt(sent, newest, halted)} :
         LET landed == {t \in back : t > Unstorable}
+            lands  == (took \ crow) \cup landed
             holds  == IF Rule = "loop" THEN rest ELSE rest \cup {w \in by : got[w].kind = "waits"}
             new    == \E w \in by \ halted : got[w].kind = "first" \/ Rule = "loop"
             starts == Room = "any" \/ \E w \in by : got[w].try.times <= Twice
             room   == sent # {} /\ starts /\ \E w \in W \ (by \cup holds) : owed[w] # {}
             done   == /\ sent = may /\ holds = {} /\ halted = {} /\ ~FileStuck /\ pulls <= 1
+                      /\ out = {}
         IN /\ dropped => sent # {}
+           /\ out # {} => back # {} \/ pulls > 0
            /\ crow' = crow \cup took
            /\ stale' = stale \ landed
-           /\ sends' = [t \in Held |-> IF t \in beaten THEN Min2(sends[t] + 1, MaxShort + 2) ELSE sends[t]]
-           /\ short' = IF back = beaten THEN short ELSE short + 1
+           /\ sends' = [t \in Held |-> IF t \in beaten THEN Min2(sends[t] + 1, MaxLeftOut + MaxLost + 2) ELSE sends[t]]
+           /\ leftOut' = IF out = {} THEN leftOut ELSE leftOut + 1
+           /\ lost' = IF gone THEN lost + 1 ELSE lost
+           /\ cap' = [w \in W |-> IF Lowered /\ ~gone THEN Min(Of(out, w)) ELSE 0]
+           /\ again' = [w \in W |->
+                CASE w \in by -> IF gone /\ again[w] = 0 /\ Again # "never" THEN Min(Of(sent, w)) ELSE 0
+                  [] w \in rest /\ ~gone /\ Again \in {"today", "forget"}
+                     /\ Position(w) >= Min(owed[w]) -> Min(owed[w])
+                  [] OTHER -> IF Again = "forget" THEN 0 ELSE again[w]]
            /\ drops' = IF dropped THEN drops + 1 ELSE drops
            /\ pulls' = IF pulls > 0 THEN pulls - 1 ELSE 0
-           /\ tries' = [w \in W |-> got[w].try]
+           /\ tries' = IF gone THEN tries ELSE [w \in W |-> got[w].try]
            /\ high' = [w \in W |-> Max2(high[w], got[w].last)]
-           /\ waiting' = holds /\ finished' = done
-           /\ pc' = IF done \/ ~(new \/ room \/ pulls > 0) THEN "end" ELSE "round"
-           /\ vain' = IF took \cup landed # {} THEN 0
+           /\ waiting' = holds /\ finished' = (done /\ ~gone)
+           /\ pc' = IF gone THEN "idle" ELSE IF done \/ ~(new \/ room \/ pulls > 0 \/ landed # {}) THEN "end" ELSE "round"
+           /\ vain' = IF lands # {} THEN 0
                       ELSE IF sent # {} /\ halted = {}
                       THEN (IF vain > VainLimit + 1 THEN VainLimit + 1 ELSE vain + 1)
                       ELSE vain
-           /\ offers' = [w \in W |-> IF Of(took \cup landed, w) # {} THEN 0 ELSE offers[w]]
+           /\ offers' = [w \in W |-> IF Of(lands, w) # {} THEN 0 ELSE offers[w]]
            /\ UNCHANGED <<top, prior, strikes, pulled, refusing, refusals, restarts>>
 
 \* The end of sync(): each rule judges the rows of the sync once.
@@ -180,7 +211,7 @@ End ==
   /\ tries' = [w \in W |->
        LET last == tries[w]
            offered == Counts = "always" \/ high[w] >= last.newest
-       IN  IF last.first = 0 \/ Position(w) >= last.first \/ Owed[w] = {}
+       IN  IF last.first = 0 \/ Reported(w) >= last.first \/ Owed[w] = {}
            THEN None
            ELSE IF last.times > 0 /\ last.answered
            THEN [last EXCEPT !.unchanged = Min2(@ + 1, IF offered THEN Syncs ELSE Syncs - 1)]
@@ -195,24 +226,25 @@ End ==
                           ELSE IF w \notin judged THEN strikes[w]
                           ELSE IF prior[w] # 0 /\ high[w] <= prior[w] THEN Min2(strikes[w] + 1, Syncs)
                           ELSE 1]
-  /\ UNCHANGED <<rows, high, told, env, vain>>
+  /\ UNCHANGED <<rows, high, told, env, start, vain>>
 
 \* The process stops at any point, or a check clears what the device counted.
 Restart ==
   /\ restarts < MaxRestarts /\ restarts' = restarts + 1 /\ pc' = "idle"
   /\ tries' = [w \in W |-> None]
   /\ high' = Zero /\ prior' = Zero /\ strikes' = Zero /\ vain' = 0 /\ offers' = Zero
-  /\ UNCHANGED <<rows, told, pulls, pulled, refusing, refusals, drops, short>>
+  /\ cap' = Zero /\ again' = Zero
+  /\ UNCHANGED <<rows, told, pulls, pulled, refusing, refusals, drops, leftOut, lost>>
 
 Arrive ==
   /\ pulled < MaxPulls /\ pulled' = pulled + 1 /\ pulls' = pulls + 1 /\ vain' = 0
-  /\ UNCHANGED <<rows, pc, tries, guard, told, refusing, refusals, drops, restarts, short, offers>>
+  /\ UNCHANGED <<rows, pc, tries, guard, told, refusing, refusals, drops, restarts, leftOut, lost, start, offers>>
 Refuse ==
   /\ ~refusing /\ refusals < MaxRefusals /\ refusals' = refusals + 1 /\ refusing' = TRUE
-  /\ UNCHANGED <<rows, pc, tries, guard, told, pulls, pulled, drops, restarts, short, vain, offers>>
+  /\ UNCHANGED <<rows, pc, tries, guard, told, pulls, pulled, drops, restarts, leftOut, lost, start, vain, offers>>
 Heal ==
   /\ refusing /\ refusing' = FALSE /\ vain' = 0 /\ offers' = Zero
-  /\ UNCHANGED <<rows, pc, tries, guard, told, pulls, pulled, refusals, drops, restarts, short>>
+  /\ UNCHANGED <<rows, pc, tries, guard, told, pulls, pulled, refusals, drops, restarts, leftOut, lost, start>>
 
 Sync == Start \/ Round \/ End
 Next == Sync \/ Write \/ Restart \/ Arrive \/ Refuse \/ Heal
@@ -225,6 +257,7 @@ TypeOK ==
   /\ pc \in {"idle", "round", "end"} /\ waiting \subseteq W /\ strikes \in [W -> 0..Syncs]
   /\ \A w \in W : /\ tries[w].first \in 0..MaxTime /\ tries[w].newest \in 0..MaxTime
                   /\ tries[w].times \in 0..(Twice + 1) /\ tries[w].unchanged <= Syncs
+  /\ cap \in [W -> 0..Edited] /\ again \in [W -> 0..MaxTime]
   /\ vain \in 0..(VainLimit + 2) /\ offers \in [W -> 0..(OfferLimit + 1)]
 
 \* The cloud's position lies above no row that the cloud lacks.
@@ -232,7 +265,7 @@ NoRowHidden == \A t \in 1..top : t \in crow \/ t \in Held \/ t > Position(Author
 
 \* An older version goes out once, and once more for each answer that got lost
 \* or left a version out.
-SentOnce == \A t \in Held : t > Unstorable => sends[t] <= 1 + short
+SentOnce == \A t \in Held : t > Unstorable => sends[t] <= 1 + leftOut + lost
 
 \* Rounds that only repeat rows come to an end, until something changes.
 VainRoundsEnd == vain <= VainLimit
