@@ -1,9 +1,9 @@
 /**
- * The links that S3 signs, letter by letter, as the code of 30d7e3d03 signed
- * them, before links could bind a length and the headers of the answer
- * (STA-463). Every present caller signs its links with these options, such as
- * the routes for a person's own files, so their links must not change. An update
- * of the AWS SDK may change them, and then the new links need a new record.
+ * The links that S3 signs, letter by letter, without a bound length and without
+ * the headers of the answer, which only shared files use (STA-463). Every other
+ * caller, such as the routes for a person's own files, signs its links with
+ * these options, so their links must not change. An update of the AWS SDK may
+ * change them, and then the new links need a new record.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { S3ObjectStorageAdapter } from "../src/adapter.js";

@@ -163,7 +163,7 @@ describe("the mark of the app's own server code (STA-463)", () => {
   });
 
   it("is absent from a request of an app client before the mark, which stays valid", () => {
-    // Recorded with the app client of 30d7e3d03.
+    // The headers of an app client that knows no mark.
     const before = {
       "X-Starkeep-App-Id": "league",
       "X-Starkeep-App-Sig": "48ee30221b23ce6ea37a6a0d5348dd85a30b2141c2169e4f72aaeb5a2e89dffb",
