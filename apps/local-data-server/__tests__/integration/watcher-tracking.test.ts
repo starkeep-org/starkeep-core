@@ -20,7 +20,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
+import { appendFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import {
+  chmod,
   mkdtemp,
   readFile,
   mkdir,
@@ -29,6 +31,7 @@ import {
   rm,
   unlink,
   lstat,
+  readdir,
   readlink,
   rename,
 } from "node:fs/promises";
@@ -36,6 +39,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createDataRecord,
+  contentAddressedId,
   createHLCClock,
   DEFAULT_STAND_IN_STANDARDS,
   DEFAULT_SYNC_DOWN_CEILINGS,
@@ -360,6 +364,37 @@ describe("watch_files tracking table", () => {
       expect(record?.contentHash).toBe(createHash("sha256").update("complete copy").digest("hex"));
       expect(record?.sizeBytes).toBe(13);
     } finally {
+      await n.cleanup();
+    }
+  });
+
+  it.each([
+    ["a new copy", false],
+    ["a copy that puts the old modification time back", true],
+  ])("picks up %s that finishes during the first scan", async (_, known) => {
+    const n = await node();
+    try {
+      const path = join(n.dir, "copy.bin");
+      const old = new Date(Date.UTC(2026, 0, 1));
+      if (known) {
+        await writeFile(path, "old");
+        await utimes(path, old, old);
+        await n.restart();
+        await n.watcher().shutdown();
+      }
+      await writeFile(path, "partial");
+      disk.beforeHash = () => {
+        disk.beforeHash = undefined;
+        writeFileSync(path, "complete copy");
+        utimesSync(path, old, old);
+      };
+
+      const mgr = await n.restart();
+      expect(counts(mgr)).toEqual({ synced: 1, total: 1 });
+      const record = await n.db.get(recordIdFor(mgr, path) as StarkeepId);
+      expect(record?.contentHash).toBe(createHash("sha256").update("complete copy").digest("hex"));
+    } finally {
+      disk.beforeHash = undefined;
       await n.cleanup();
     }
   });
@@ -1100,8 +1135,7 @@ describe("files that the computer did not report", () => {
     return file?.dataRecordId ? n.db.get(file.dataRecordId as StarkeepId) : null;
   }
 
-  // STA-595
-  it.fails("brings in a file that arrived after the first scan's listing", async () => {
+  it("brings in a file that arrived after the first scan's listing", async () => {
     const n = await node();
     try {
       await writeFile(join(n.dir, "early.txt"), "early");
@@ -1124,8 +1158,7 @@ describe("files that the computer did not report", () => {
     }
   });
 
-  // STA-595
-  it.fails("brings in a new file without a notification after 10 minutes", async () => {
+  it("brings in a new file without a notification after 10 minutes", async () => {
     const n = await node();
     try {
       const mgr = await n.restart();
@@ -1141,8 +1174,7 @@ describe("files that the computer did not report", () => {
     }
   });
 
-  // STA-595
-  it.fails("brings in an edit without a notification after 10 minutes", async () => {
+  it("brings in an edit without a notification after 10 minutes", async () => {
     const n = await node();
     try {
       const path = join(n.dir, "edited.txt");
@@ -1162,8 +1194,7 @@ describe("files that the computer did not report", () => {
     }
   });
 
-  // STA-595
-  it.fails("brings in a file without a notification a minute after a wake", async () => {
+  it("brings in a file without a notification a minute after a wake", async () => {
     const n = await node();
     try {
       await n.restart();
@@ -1180,10 +1211,8 @@ describe("files that the computer did not report", () => {
     }
   });
 
-  // STA-595
-  it.fails.each(["missing", "empty"])(
-    "recovers a folder that was %s at the start once its files are back",
-    async (start) => {
+  it("recovers a folder that was missing or empty at the start once its files are back", async () => {
+    for (const start of ["missing", "empty"]) {
       const n = await node();
       try {
         const known = join(n.dir, "known.txt");
@@ -1214,6 +1243,486 @@ describe("files that the computer did not report", () => {
       } finally {
         await n.cleanup();
       }
-    },
-  );
+    }
+  });
+
+  describe("looking again only adds", () => {
+    /** Everything the watcher knows, stores and reports about the folder. */
+    async function everything(n: Node) {
+      const rows = n.rawDb.prepare("SELECT * FROM watch_files ORDER BY file_path").all() as {
+        data_record_id: string;
+      }[];
+      return {
+        status: n.watcher().getStatus(WATCH_ID),
+        files: n.watcher().getWatchFiles(WATCH_ID),
+        rows,
+        records: await Promise.all(rows.map((r) => n.db.get(r.data_record_id as StarkeepId))),
+        links: (await readdir(join(n.root, "objects"), { recursive: true })).sort(),
+      };
+    }
+
+    async function folderInTheLibrary(cloud: boolean): Promise<Node> {
+      const n = await node({ recursive: true });
+      await mkdir(join(n.dir, "sub"));
+      for (const name of ["a.txt", "b.txt", "sub/c.txt"]) {
+        await writeFile(join(n.dir, name), `bytes of ${name}`);
+      }
+      const mgr = await n.restart();
+      expect(counts(mgr)).toEqual({ synced: 3, total: 3 });
+      if (cloud) {
+        for (const file of mgr.getWatchFiles(WATCH_ID)) await uploadToCloud(n, file.dataRecordId);
+      }
+      return n;
+    }
+
+    const away = (n: Node) => join(n.root, "away");
+
+    /** One hour without the files and then their return, with and without a proved cloud copy. */
+    async function expectNoChange(
+      leave: (n: Node) => Promise<void>,
+      comeBack: (n: Node) => Promise<void>,
+    ): Promise<void> {
+      for (const cloud of [false, true]) {
+        const n = await folderInTheLibrary(cloud);
+        try {
+          const before = await everything(n);
+          disk.listings.length = 0;
+
+          await leave(n);
+          await awake(60 * MINUTE);
+          expect(disk.listings.length).toBeGreaterThanOrEqual(5);
+          expect(await everything(n)).toEqual(before);
+
+          await comeBack(n);
+          await awake(11 * MINUTE);
+          expect(await everything(n)).toEqual(before);
+          for (const record of before.records) {
+            const opened = (await n.objects.get(record!.objectStorageKey))!.data;
+            expect(
+              createHash("sha256")
+                .update(opened as Uint8Array)
+                .digest("hex"),
+            ).toBe(record!.contentHash);
+          }
+        } finally {
+          await n.cleanup();
+        }
+      }
+    }
+
+    it("changes nothing for an hour while the folder is gone", () =>
+      expectNoChange(
+        (n) => rename(n.dir, away(n)),
+        (n) => rename(away(n), n.dir),
+      ));
+
+    it("changes nothing for an hour while the folder is empty, as a mount point without its disk", () =>
+      expectNoChange(
+        async (n) => {
+          await rename(n.dir, away(n));
+          await mkdir(n.dir);
+        },
+        async (n) => {
+          await rm(n.dir, { recursive: true });
+          await rename(away(n), n.dir);
+        },
+      ));
+
+    it("changes nothing for an hour while the folder cannot be read", () =>
+      expectNoChange(
+        (n) => chmod(n.dir, 0o000),
+        (n) => chmod(n.dir, 0o755),
+      ));
+
+    it("changes nothing for an hour while one subfolder cannot be read", () =>
+      expectNoChange(
+        (n) => chmod(join(n.dir, "sub"), 0o000),
+        (n) => chmod(join(n.dir, "sub"), 0o755),
+      ));
+
+    /** The folder vanishes at one moment of a comparison, with and without a proved cloud copy. */
+    async function expectNoChangeWhenVanishing(arm: (vanish: () => void) => void): Promise<void> {
+      for (const cloud of [false, true]) {
+        const n = await folderInTheLibrary(cloud);
+        try {
+          // One edited and one new file, so the comparison has something to read.
+          const edited = join(n.dir, "a.txt");
+          const later = new Date(Date.now() + MINUTE);
+          await writeFile(edited, "an edit that nobody reported");
+          await utimes(edited, later, later);
+          await writeFile(join(n.dir, "new.txt"), "new");
+          const before = await everything(n);
+
+          let vanished = false;
+          arm(() => {
+            if (!vanished) renameSync(n.dir, away(n));
+            vanished = true;
+          });
+          await awake(11 * MINUTE);
+
+          expect(vanished).toBe(true);
+          expect(await everything(n)).toEqual(before);
+        } finally {
+          Object.assign(disk, {
+            afterListing: undefined,
+            beforeStat: undefined,
+            beforeHash: undefined,
+          });
+          await n.cleanup();
+        }
+      }
+    }
+
+    it("changes nothing when the folder vanishes after the listing", () =>
+      expectNoChangeWhenVanishing((vanish) => {
+        disk.afterListing = vanish;
+      }));
+
+    it("changes nothing when the folder vanishes after its files are checked", () =>
+      expectNoChangeWhenVanishing((vanish) => {
+        // The comparison checks four files, and the ingest checks each one again.
+        let checks = 0;
+        disk.beforeStat = () => {
+          if (++checks > 4) vanish();
+        };
+      }));
+
+    it("changes nothing when the folder vanishes while a file is hashed", () =>
+      expectNoChangeWhenVanishing((vanish) => {
+        disk.beforeHash = vanish;
+      }));
+  });
+
+  describe("while other things happen", () => {
+    const report = (n: Node, name: string) => disk.listeners.get(n.dir)!("change", name);
+
+    it.each([
+      ["the next comparison", false],
+      ["its last notification", true],
+    ])("brings in a file that grows during the hash with %s", async (_, reported) => {
+      const n = await node();
+      try {
+        const known = join(n.dir, "known.txt");
+        await writeFile(known, "known");
+        const mgr = await n.restart();
+        const id = recordIdFor(mgr, known);
+        const later = new Date(Date.now() + MINUTE);
+        await utimes(known, later, later);
+        const fresh = join(n.dir, "fresh.txt");
+        await writeFile(fresh, "first half");
+        const growing = new Set([known, fresh]);
+        disk.beforeHash = (path) => {
+          if (!growing.delete(path)) return;
+          appendFileSync(path, ", second half");
+          if (reported) report(n, path.slice(n.dir.length + 1));
+        };
+
+        await awake(11 * MINUTE);
+        if (!reported) {
+          // The half-read file has no record, and the known one keeps its entry.
+          expect(await recordAt(n, fresh)).toBeNull();
+          expect(recordIdFor(mgr, known)).toBe(id);
+          await awake(11 * MINUTE);
+        }
+
+        const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+        expect((await recordAt(n, fresh))?.contentHash).toBe(digest("first half, second half"));
+        expect((await recordAt(n, known))?.contentHash).toBe(digest("known, second half"));
+        expect(counts(mgr)).toEqual({ synced: 2, total: 2 });
+      } finally {
+        await n.cleanup();
+      }
+    });
+
+    it("keeps an add-back that settles the path while the comparison reads it", async () => {
+      const n = await node();
+      try {
+        const path = join(n.dir, "left-out.txt");
+        await writeFile(path, "deleted");
+        const mgr = await n.restart();
+        const id = recordIdFor(mgr, path);
+        await deleteRecord(n, id);
+        await mgr.recheckRecords([id]);
+        await writeFile(path, "new bytes");
+        const later = new Date(Date.now() + MINUTE);
+        await utimes(path, later, later);
+
+        // The add-back starts at the first hash, waits in its restore until the
+        // comparison has marked the path pending, and finishes before the
+        // comparison fails.
+        let openGate = () => {};
+        const gate = new Promise<void>((resolve) => (openGate = resolve));
+        const restore = n.sdk.data.restore.bind(n.sdk.data);
+        vi.spyOn(n.sdk.data, "restore").mockImplementationOnce(async (recordId) => {
+          await gate;
+          return restore(recordId);
+        });
+        let addBack: ReturnType<FileWatchManager["addBack"]> | undefined;
+        let hashes = 0;
+        disk.beforeHash = () => {
+          if (++hashes === 1) addBack = mgr.addBack(path);
+          if (hashes !== 2) return;
+          disk.beforeStat = async () => {
+            disk.beforeStat = undefined;
+            openGate();
+            await addBack;
+            appendFileSync(path, ", and more");
+          };
+        };
+        await awake(11 * MINUTE);
+
+        expect(await addBack).toMatchObject({ ok: true });
+        expect(mgr.getStatus(WATCH_ID)).toMatchObject({ syncedFiles: 1, excluded: [] });
+        expect((await recordAt(n, path))?.sizeBytes).toBe("new bytes".length);
+      } finally {
+        await n.cleanup();
+      }
+    });
+
+    it("reports no loss for a rename after the listing", async () => {
+      const n = await node();
+      try {
+        const old = join(n.dir, "old.txt");
+        const renamed = join(n.dir, "renamed.txt");
+        await writeFile(old, "one file");
+        const mgr = await n.restart();
+        disk.afterListing = () => {
+          disk.afterListing = undefined;
+          renameSync(old, renamed);
+        };
+
+        await awake(11 * MINUTE);
+        expect(mgr.getStatus(WATCH_ID)).toMatchObject({ totalFiles: 1, possiblyLost: [] });
+        await awake(11 * MINUTE);
+        expect(await recordAt(n, renamed)).toMatchObject({ originalFilename: "renamed.txt" });
+        expect(mgr.getStatus(WATCH_ID)).toMatchObject({ totalFiles: 2, possiblyLost: [] });
+
+        // The old path waits for its own notification.
+        report(n, "old.txt");
+        await settle();
+        expect(mgr.getStatus(WATCH_ID)).toMatchObject({ possiblyLost: [], evicted: [old] });
+      } finally {
+        await n.cleanup();
+      }
+    });
+
+    it("leaves a deleted item out, at its own path and as a copy", async () => {
+      const n = await node({ recursive: true });
+      try {
+        const path = join(n.dir, "deleted.txt");
+        await writeFile(path, "deleted by a member");
+        const mgr = await n.restart();
+        const id = recordIdFor(mgr, path);
+        await deleteRecord(n, id);
+        const tombstone = await n.db.get(id as StarkeepId);
+        const later = new Date(Date.now() + MINUTE);
+        await utimes(path, later, later);
+        const copy = join(n.dir, "copies", "deleted.txt");
+        await mkdir(join(n.dir, "copies"));
+        await writeFile(copy, "deleted by a member");
+
+        await awake(22 * MINUTE);
+
+        expect(mgr.getStatus(WATCH_ID)!.excluded).toEqual([copy, path]);
+        expect(await n.db.get(id as StarkeepId)).toEqual(tombstone);
+      } finally {
+        await n.cleanup();
+      }
+    });
+
+    it.each(["the listing", "a file's check", "a hash"])(
+      "leaves nothing behind of a folder that someone removes during %s",
+      async (moment) => {
+        const n = await node();
+        try {
+          const mgr = await n.restart();
+          await writeFile(join(n.dir, "new.txt"), "new");
+          const remove = () => void mgr.stopWatch(WATCH_ID);
+          if (moment === "the listing") disk.afterListing = remove;
+          if (moment === "a file's check") disk.beforeStat = remove;
+          if (moment === "a hash") disk.beforeHash = remove;
+
+          await awake(11 * MINUTE);
+          await awake(11 * MINUTE);
+
+          expect(mgr.getAllStatuses()).toEqual([]);
+          expect(disk.listeners.size).toBe(0);
+          expect(n.rawDb.prepare("SELECT * FROM watch_files").all()).toEqual([]);
+          const hash = createHash("sha256").update("new").digest("hex");
+          expect(await n.db.get(contentAddressedId(null, "new.txt", hash))).toBeNull();
+        } finally {
+          await n.cleanup();
+        }
+      },
+    );
+
+    it.each(["the first scan", "the return of its files"])(
+      "starts no listener for a folder that someone removes during %s",
+      async (moment) => {
+        const n = await node();
+        try {
+          await writeFile(join(n.dir, "new.txt"), "new");
+          const remove = () => void n.watcher().stopWatch(WATCH_ID);
+          if (moment === "the first scan") {
+            disk.afterListing = remove;
+            await n.restart();
+          } else {
+            await rename(n.dir, join(n.root, "away"));
+            await n.restart();
+            await rename(join(n.root, "away"), n.dir);
+            disk.afterListing = remove;
+          }
+          await awake(11 * MINUTE);
+
+          expect(n.watcher().getAllStatuses()).toEqual([]);
+          expect(disk.listeners.size).toBe(0);
+          expect(n.rawDb.prepare("SELECT * FROM watch_files").all()).toEqual([]);
+        } finally {
+          await n.cleanup();
+        }
+      },
+    );
+
+    it("starts no second listing while one hangs, and still hears notifications", async () => {
+      const n = await node();
+      let release = () => {};
+      try {
+        await n.restart();
+        disk.listings.length = 0;
+        const hang = new Promise<void>((resolve) => (release = resolve));
+        disk.beforeListing = () => hang;
+        await awake(60 * MINUTE);
+        expect(disk.listings).toEqual([n.dir]);
+
+        const path = join(n.dir, "reported.txt");
+        await writeFile(path, "reported");
+        report(n, "reported.txt");
+        await settle();
+        expect(await recordAt(n, path)).not.toBeNull();
+      } finally {
+        release();
+        await n.cleanup();
+      }
+    });
+
+    it("lets notifications in between many missed files, and ends soon after a removal", async () => {
+      const n = await node();
+      try {
+        const mgr = await n.restart();
+        await Promise.all(
+          Array.from({ length: 200 }, (_, i) =>
+            writeFile(join(n.dir, `m-${i}.txt`), `missed ${i}`),
+          ),
+        );
+        disk.beforeHash = () => {
+          if (disk.hashed.length === 10) {
+            writeFileSync(join(n.dir, "reported.txt"), "reported");
+            report(n, "reported.txt");
+          }
+          if (disk.hashed.length === 100) void mgr.stopWatch(WATCH_ID);
+        };
+        await awake(11 * MINUTE);
+
+        // The files that are already in hand come first, at most four at a time.
+        const turn = disk.hashed.indexOf(join(n.dir, "reported.txt"));
+        expect(turn).toBeGreaterThanOrEqual(10);
+        expect(turn).toBeLessThan(14);
+        expect(disk.hashed.length).toBeLessThan(104);
+      } finally {
+        await n.cleanup();
+      }
+    });
+  });
+
+  it("reads no file twice when nothing changes, also with a coarse mtime", async () => {
+    const n = await node();
+    try {
+      const path = (name: string) => join(n.dir, name);
+      const names = ["known.txt", "touched.txt", "left-out.txt", "returned.txt"];
+      // FAT and exFAT disks keep full or even seconds only.
+      const even = (minutes: number) => new Date(Date.UTC(2026, 0, 1, 0, minutes, 0));
+      for (const name of names) {
+        await writeFile(path(name), `bytes of ${name}`);
+        await utimes(path(name), even(0), even(0));
+      }
+      const first = await n.restart();
+      await deleteRecord(n, recordIdFor(first, path("left-out.txt")));
+      await unlink(path("returned.txt"));
+      const mgr = await n.restart();
+      expect(mgr.getStatus(WATCH_ID)).toMatchObject({
+        excluded: [path("left-out.txt")],
+        possiblyLost: [path("returned.txt")],
+      });
+
+      await writeFile(path("returned.txt"), "bytes of returned.txt");
+      await writeFile(path("new.txt"), "bytes of new.txt");
+      for (const name of ["touched.txt", "left-out.txt", "returned.txt", "new.txt"]) {
+        await utimes(path(name), even(2), even(2));
+      }
+      disk.hashed.length = 0;
+      await awake(11 * MINUTE);
+      const once = ["left-out.txt", "new.txt", "returned.txt", "touched.txt"].map(path);
+      expect([...disk.hashed].sort()).toEqual(once);
+
+      await awake(60 * MINUTE);
+      expect([...disk.hashed].sort()).toEqual(once);
+      expect(mgr.getStatus(WATCH_ID)).toMatchObject({
+        syncedFiles: 4,
+        excluded: [path("left-out.txt")],
+        possiblyLost: [],
+      });
+    } finally {
+      await n.cleanup();
+    }
+  });
+
+  it("compares three folders one after another after a wake", async () => {
+    const n = await node();
+    const others = [
+      await mkdtemp(join(tmpdir(), "wtrack-watch-")),
+      await mkdtemp(join(tmpdir(), "wtrack-watch-")),
+    ];
+    try {
+      const mgr = await n.restart();
+      for (const [i, dir] of others.entries()) {
+        await mgr.startWatch({ id: `other-${i}`, directoryPath: dir, recursive: false });
+      }
+      let open = 0;
+      let most = 0;
+      disk.beforeListing = async () => {
+        most = Math.max(most, ++open);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      };
+      disk.afterListing = () => open--;
+      disk.listings.length = 0;
+
+      asleep(8 * 60 * MINUTE);
+      await awake(1.5 * MINUTE);
+
+      expect([...disk.listings].sort()).toEqual([n.dir, ...others].sort());
+      expect(most).toBe(1);
+    } finally {
+      await n.cleanup();
+      for (const dir of others) await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("starts nothing while the computer wakes itself for up to 45 seconds", async () => {
+    const n = await node();
+    try {
+      await n.restart();
+      disk.listings.length = 0;
+      for (let i = 0; i < 20; i++) {
+        asleep(15 * MINUTE);
+        await vi.advanceTimersByTimeAsync(45_000);
+      }
+      await settle();
+      expect(disk.listings).toEqual([]);
+
+      await awake(MINUTE);
+      expect(disk.listings).toEqual([n.dir]);
+    } finally {
+      await n.cleanup();
+    }
+  });
 });

@@ -1070,6 +1070,8 @@ Scenario: [LDS-814] A local operator who adds the earlier version of an edited w
 @local
 Scenario: [LDS-759] A local operator who adds a folder also finds a file that arrived while Starkeep first read the folder
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > brings in a file that arrived after the first scan's listing"
+  # Coverage: partial. The test reads the watch status that the Local folders dialog shows, not the rendered dialog.
   Given the data server runs
   And a folder on the computer holds many files
   When the local operator adds the folder
@@ -1082,6 +1084,9 @@ Scenario: [LDS-759] A local operator who adds a folder also finds a file that ar
 @local
 Scenario: [LDS-790] A local operator finds a file in the library although the computer never reported its arrival
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > brings in a new file without a notification after 10 minutes"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > brings in an edit without a notification after 10 minutes"
+  # Coverage: partial. The tests replace the computer's notifications with a listener that hears nothing, and move the clock.
   # Note: macOS drops file notifications under load and does not repeat them.
   Given the local operator watches a folder
   When the local operator saves a new file into the folder, and the computer drops the notification about it
@@ -1092,6 +1097,9 @@ Scenario: [LDS-790] A local operator finds a file in the library although the co
 @local
 Scenario: [LDS-791] A local operator finds a file that arrived around the computer's sleep in the library soon after the wake
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > brings in a file without a notification a minute after a wake"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > starts nothing while the computer wakes itself for up to 45 seconds"
+  # Coverage: partial. The tests move the clock, and no computer sleeps.
   # Note: The minutes count from the wake. A wake shorter than one minute, which macOS makes by itself, starts no work.
   Given the local operator watches a folder
   And a file arrived in the folder around the computer's sleep, and the computer dropped the notification about it
@@ -1103,6 +1111,15 @@ Scenario: [LDS-791] A local operator finds a file that arrived around the comput
 @local
 Scenario: [LDS-792] A local operator who unplugs the disk of a watched folder sees none of its files reported as lost
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing for an hour while the folder is gone"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing for an hour while the folder is empty, as a mount point without its disk"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing for an hour while the folder cannot be read"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing for an hour while one subfolder cannot be read"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing when the folder vanishes after the listing"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing when the folder vanishes after its files are checked"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > looking again only adds > changes nothing when the folder vanishes while a file is hashed"
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > while other things happen > reports no loss for a rename after the listing"
+  # Coverage: partial. The tests move or lock a folder and unplug no disk. They read the watch status that the Local folders dialog shows, not the rendered dialog.
   Given the local operator watches a folder on an external disk whose files are all in the library
   When the local operator unplugs the disk and leaves the data server running for an hour
   Then the folder's items stay in the library
@@ -1114,6 +1131,8 @@ Scenario: [LDS-792] A local operator who unplugs the disk of a watched folder se
 @local
 Scenario: [LDS-793] A local operator who plugs in a watched folder's disk after the data server started finds the folder's files without a restart
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > recovers a folder that was missing or empty at the start once its files are back"
+  # Coverage: partial. The test moves a folder and plugs in no disk. It reads the watch status that the Local folders dialog shows, not the rendered dialog.
   Given the local operator watches a folder on an external disk
   And the data server started while the disk was unplugged
   When the local operator plugs the disk in with one new file on it

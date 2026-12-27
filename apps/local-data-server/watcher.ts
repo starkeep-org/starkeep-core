@@ -34,7 +34,7 @@ import type { RawDatabase } from "@starkeep/storage-adapter";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { watch, type FSWatcher } from "node:fs";
+import { watch, type FSWatcher, type Stats } from "node:fs";
 import { join, relative, extname, basename } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -224,7 +224,17 @@ interface ActiveWatch {
   fsWatcher: FSWatcher | null;
   files: Map<string, WatchFileInfo>; // filePath → info
   queue: Promise<void>; // serialization chain
-  changedDuringScan: string[];
+  /** When the last comparison by `lookAgain` started, in epoch milliseconds. 0 makes the folder due. */
+  comparedAt: number;
+  comparing: boolean;
+  /** The last listing failed, and the log already says so. */
+  unreadable: boolean;
+}
+
+// A function, because the state changes during an `await` and the compiler would
+// otherwise hold on to the answer of an earlier check.
+function isStopped(active: ActiveWatch): boolean {
+  return active.state === "stopped";
 }
 
 // ---------------------------------------------------------------------------
@@ -235,6 +245,15 @@ const MAX_CONCURRENCY = 4;
 const MAX_FILE_SIZE = 3 * 1024 ** 3; // 3 GiB
 /** Record ids per reverse-lookup query, so one sync round cannot build an unbounded statement. */
 const RECHECK_CHUNK = 200;
+const COMPARE_EVERY_MS = 10 * 60_000;
+const TICK_MS = 30_000;
+/** A longer gap between two ticks means that the computer slept. */
+const SLEPT_AFTER_MS = 60_000;
+/**
+ * Ticks on time before a comparison starts. macOS wakes a closed computer by
+ * itself for up to 45 s, and a disk needs a moment to return after a wake.
+ */
+const TICKS_AWAKE = 2;
 
 export interface FileWatchManagerOptions {
   sdk: StarkeepSdk;
@@ -399,7 +418,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
   }
 
   function upsertTrackingRecord(
-    watchId: string,
+    active: ActiveWatch,
     filePath: string,
     relativePath: string,
     contentHash: string,
@@ -408,11 +427,13 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
     sizeBytes: number,
     libraryState: WatchLibraryState,
   ): void {
+    // `stopWatch` already deleted the folder's rows.
+    if (isStopped(active)) return;
     const query = qb
       .insertInto("watch_files")
       .values({
         file_path: filePath,
-        watch_id: watchId,
+        watch_id: active.config.id,
         relative_path: relativePath,
         content_hash: contentHash,
         data_record_id: dataRecordId,
@@ -606,18 +627,29 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
     );
   }
 
-  async function ingestFile(active: ActiveWatch, filePath: string): Promise<void> {
+  /**
+   * Bring one path up to date with the file on disk.
+   *
+   * With `addOnly`, a file that is gone or unreadable changes nothing: an
+   * unplugged disk looks the same as a deletion, and only an event for the path
+   * or the comparison at a start may report a file as gone.
+   */
+  async function ingestFile(active: ActiveWatch, filePath: string, addOnly = false): Promise<void> {
+    if (isStopped(active)) return;
     const relativePath = relative(active.config.directoryPath, filePath);
     const filename = basename(filePath);
 
     if (isExcluded(filename, active.config.excludePatterns)) return;
     if (!matchesPatterns(filename, active.config.includePatterns)) return;
 
+    let existing: WatchFileInfo | undefined;
+    let placeholder: WatchFileInfo | undefined;
     try {
       let fileStat;
       try {
         fileStat = await stat(filePath);
       } catch (err) {
+        if (addOnly) return;
         if ((err as { code?: string }).code === "ENOENT") {
           const tracked = active.files.get(filePath);
           if (!tracked) return;
@@ -643,7 +675,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       if (fileStat.size === 0) return;
 
       // Check if already tracked
-      const existing = active.files.get(filePath);
+      existing = active.files.get(filePath);
 
       // The resurrection guard, before anything that could write. A record id is
       // a pure function of parent, filename and content hash, so re-ingesting
@@ -659,7 +691,24 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
           // An untouched file cannot have new bytes, so the mtime answers first
           // and the hash is only paid for when the file actually moved.
           if (existing.mtime === fileStat.mtimeMs) return;
-          if (existing.contentHash === (await hashFile(filePath))) return;
+          if (existing.contentHash === (await hashFile(filePath))) {
+            // Keep the new mtime, or every comparison would hash the file again.
+            // An add-back during the hash replaced the entry, and its verdict wins.
+            if (active.files.get(filePath) === existing) {
+              active.files.set(filePath, { ...existing, mtime: fileStat.mtimeMs });
+              upsertTrackingRecord(
+                active,
+                filePath,
+                existing.relativePath,
+                existing.contentHash,
+                existing.dataRecordId,
+                fileStat.mtimeMs,
+                fileStat.size,
+                "deleted-from-library",
+              );
+            }
+            return;
+          }
           // Different bytes, so a different record. Fall through and ingest.
         } else if (await wasDeletedFromLibrary(existing.dataRecordId)) {
           markExcluded(active, existing);
@@ -677,7 +726,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       }
 
       // Mark pending immediately so duplicate FS events skip this file while it's in-flight
-      active.files.set(filePath, {
+      placeholder = {
         filePath,
         relativePath,
         contentHash: "",
@@ -685,7 +734,8 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         mtime: 0,
         status: "pending",
         libraryState: "synced",
-      });
+      };
+      active.files.set(filePath, placeholder);
 
       // Hash the file (streaming, no full buffer)
       const contentHash = await hashFile(filePath);
@@ -698,15 +748,16 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         after.ino !== fileStat.ino
       ) {
         if (active.state === "scanning") {
-          // Restore the tracking state before retrying all guards, including
-          // the size limit, against the finished copy.
-          if (existing) active.files.set(filePath, existing);
+          // `lookAgain` retries the file after the scan, against the finished
+          // copy and with all guards. The status makes sure that it does, also
+          // on a disk whose mtime is too coarse to show the change.
+          if (existing) active.files.set(filePath, { ...existing, status: "error" });
           else active.files.delete(filePath);
-          active.changedDuringScan.push(filePath);
           return;
         }
         throw new Error("The file changed while the watcher was hashing it.");
       }
+      if (isStopped(active)) return;
 
       // Check if we already have a tracking record with this hash. The content
       // is unchanged (only the mtime moved — e.g. a re-save or a coalesced FS
@@ -717,8 +768,12 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       if (existing && existing.contentHash === contentHash) {
         const restored = await ensureLocalObject(existing.dataRecordId, filePath);
         if (!restored) {
-          deleteTrackingRecord(filePath);
-          active.files.delete(filePath);
+          // The code below replaces the row and the entry. An add-only pass keeps
+          // them until then, because it must not lose them when that code fails.
+          if (!addOnly) {
+            deleteTrackingRecord(filePath);
+            active.files.delete(filePath);
+          }
         } else {
           active.files.set(filePath, {
             ...existing,
@@ -727,7 +782,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
             libraryState: "synced",
           });
           upsertTrackingRecord(
-            active.config.id,
+            active,
             filePath,
             existing.relativePath,
             existing.contentHash,
@@ -746,7 +801,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         // not tracked does not change that. Left out, with the way back offered,
         // exactly as for a tracked path. See the resurrection guard above.
         upsertTrackingRecord(
-          active.config.id,
+          active,
           filePath,
           relativePath,
           contentHash,
@@ -802,7 +857,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
 
       // Persist tracking state in the private watch_files table
       upsertTrackingRecord(
-        active.config.id,
+        active,
         filePath,
         relativePath,
         contentHash,
@@ -822,7 +877,20 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         libraryState: "synced",
       });
     } catch (err) {
-      console.error(`Failed to ingest ${filePath}:`, (err as Error).message);
+      if (addOnly) {
+        // Put the earlier entry back, but only over this call's own placeholder:
+        // an add-back runs beside the queue and may have settled the path.
+        if (placeholder && active.files.get(filePath) === placeholder) {
+          if (existing) active.files.set(filePath, existing);
+          else active.files.delete(filePath);
+        }
+        if ((err as { code?: string }).code === "ENOENT") return;
+      }
+      // Every comparison tries a failed file again, and one log line is enough.
+      if (!addOnly || existing?.status !== "error") {
+        console.error(`Failed to ingest ${filePath}:`, (err as Error).message);
+      }
+      if (addOnly && active.files.has(filePath)) return;
       active.files.set(filePath, {
         filePath,
         relativePath,
@@ -835,37 +903,149 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
     }
   }
 
-  async function scanDirectory(active: ActiveWatch): Promise<string[]> {
+  async function listFolder(active: ActiveWatch): Promise<string[]> {
     const files: string[] = [];
-    try {
-      const entries = await readdir(active.config.directoryPath, {
-        recursive: active.config.recursive,
-        withFileTypes: true,
-      });
-      for (const entry of entries) {
-        if (entry.isFile()) {
-          const filePath = join(entry.parentPath, entry.name);
-          if (!isExcluded(entry.name, active.config.excludePatterns)) {
-            if (matchesPatterns(entry.name, active.config.includePatterns)) {
-              files.push(filePath);
-            }
+    const entries = await readdir(active.config.directoryPath, {
+      recursive: active.config.recursive,
+      withFileTypes: true,
+    });
+    for (const entry of entries) {
+      if (entry.isFile()) {
+        const filePath = join(entry.parentPath, entry.name);
+        if (!isExcluded(entry.name, active.config.excludePatterns)) {
+          if (matchesPatterns(entry.name, active.config.includePatterns)) {
+            files.push(filePath);
           }
         }
       }
-    } catch (err) {
-      console.error(`Scan failed for ${active.config.directoryPath}:`, (err as Error).message);
-      active.state = "error";
-      active.error = (err as Error).message;
     }
     return files;
   }
 
-  async function processInBatches(active: ActiveWatch, files: string[]): Promise<void> {
-    for (let i = 0; i < files.length; i += MAX_CONCURRENCY) {
-      const batch = files.slice(i, i + MAX_CONCURRENCY);
-      await Promise.allSettled(batch.map((f) => ingestFile(active, f)));
+  async function scanDirectory(active: ActiveWatch): Promise<string[]> {
+    try {
+      return await listFolder(active);
+    } catch (err) {
+      console.error(`Scan failed for ${active.config.directoryPath}:`, (err as Error).message);
+      active.unreadable = true;
+      if (!isStopped(active)) {
+        active.state = "error";
+        active.error = (err as Error).message;
+      }
+      return [];
     }
   }
+
+  async function processInBatches(
+    active: ActiveWatch,
+    files: string[],
+    addOnly = false,
+  ): Promise<void> {
+    for (let i = 0; i < files.length; i += MAX_CONCURRENCY) {
+      const batch = files.slice(i, i + MAX_CONCURRENCY);
+      await Promise.allSettled(batch.map((f) => ingestFile(active, f, addOnly)));
+    }
+  }
+
+  /** Whether the file on disk holds something that the entry does not account for. */
+  function isMissed(entry: WatchFileInfo | undefined, onDisk: Stats): boolean {
+    if (!onDisk.isFile() || onDisk.size === 0 || onDisk.size > MAX_FILE_SIZE) return false;
+    if (!entry) return true;
+    if (entry.status === "pending") return false;
+    if (entry.status === "error") return true;
+    if (entry.libraryState === "evicted" || entry.libraryState === "possibly-lost") return true;
+    return entry.mtime !== onDisk.mtimeMs;
+  }
+
+  /**
+   * Compare the folder with its records again, for the files that no event
+   * announced: macOS drops notifications under load, and a file that arrives
+   * during the first scan gets none.
+   *
+   * Looking again only adds. A missing file changes nothing here, because an
+   * unplugged disk, an empty mount point and a deletion look the same.
+   */
+  async function lookAgain(active: ActiveWatch): Promise<void> {
+    if (active.comparing || isStopped(active)) return;
+    active.comparing = true;
+    active.comparedAt = Date.now();
+    try {
+      let files: string[];
+      try {
+        files = await listFolder(active);
+      } catch (err) {
+        if (!active.unreadable) {
+          console.warn(
+            `[watch] ${active.config.directoryPath} cannot be read now; its files stay as they are: ` +
+              (err as Error).message,
+          );
+        }
+        active.unreadable = true;
+        return;
+      }
+      if (isStopped(active)) return;
+      active.unreadable = false;
+      if (active.state === "error") {
+        active.state = "watching";
+        active.error = undefined;
+      }
+      if (!active.fsWatcher) startFsWatcher(active);
+
+      // One at a time: Node has four threads for file work, so four reads on a
+      // network folder that hangs would stop the whole data server.
+      const missed: string[] = [];
+      for (const filePath of files) {
+        if (isStopped(active)) return;
+        const onDisk = await stat(filePath).catch(() => null);
+        if (onDisk && isMissed(active.files.get(filePath), onDisk)) missed.push(filePath);
+      }
+
+      // Each batch takes its own turn on the queue, so events run in between.
+      for (let i = 0; i < missed.length && !isStopped(active); i += MAX_CONCURRENCY) {
+        const batch = missed.slice(i, i + MAX_CONCURRENCY);
+        active.queue = active.queue.then(() => processInBatches(active, batch, true));
+        await active.queue;
+      }
+    } finally {
+      active.comparing = false;
+    }
+  }
+
+  let lastTickAt = Date.now();
+  let ticksOnTime = 0;
+  let lookingAgain = false;
+
+  /** Start the comparisons that are due. The timer calls this every `TICK_MS`. */
+  async function tick(): Promise<void> {
+    const now = Date.now();
+    const gap = now - lastTickAt;
+    lastTickAt = now;
+    // A clock that someone set back counts as a sleep too. Its folders would
+    // otherwise wait until the clock reaches the old time again.
+    if (gap > SLEPT_AFTER_MS || gap < 0) {
+      ticksOnTime = 0;
+      for (const active of watches.values()) active.comparedAt = 0;
+      return;
+    }
+    ticksOnTime++;
+    if (lookingAgain || ticksOnTime < TICKS_AWAKE) return;
+    lookingAgain = true;
+    try {
+      for (const active of [...watches.values()]) {
+        if (active.state === "scanning") continue;
+        if (Date.now() - active.comparedAt >= COMPARE_EVERY_MS) await lookAgain(active);
+      }
+    } finally {
+      lookingAgain = false;
+    }
+  }
+
+  const timer = setInterval(() => {
+    tick().catch((err: Error) =>
+      console.warn(`[watch] looking again for missed files failed: ${err.message}`),
+    );
+  }, TICK_MS);
+  timer.unref();
 
   function startFsWatcher(active: ActiveWatch): void {
     try {
@@ -1001,7 +1181,9 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         fsWatcher: null,
         files: new Map(),
         queue: Promise.resolve(),
-        changedDuringScan: [],
+        comparedAt: Date.now(),
+        comparing: false,
+        unreadable: false,
       };
       watches.set(config.id, active);
 
@@ -1018,9 +1200,11 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       // not. A file removed while this process was stopped was invisible until
       // now. The treatment is the same eviction an FS event gets, which is what
       // makes this safe to run unattended — nothing here can propagate a delete.
+      if (isStopped(active)) return;
       if (active.state !== "error") {
         const onDisk = new Set(files);
         for (const tracked of [...active.files.values()]) {
+          if (isStopped(active)) return;
           if (onDisk.has(tracked.filePath)) continue;
           if (tracked.libraryState !== "synced") continue;
           const state = tracked.dataRecordId
@@ -1031,19 +1215,16 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         }
       }
 
+      if (isStopped(active)) return;
       active.lastScanAt = new Date().toISOString();
       if (active.state !== "error") {
         active.state = "watching";
       }
 
-      // A copy can finish before the listener starts. Retry those paths once
-      // with the listener active, ahead of any further filesystem events.
+      // A file can arrive, or a copy can finish, after the listing and before the
+      // listener starts. No event announces it, so look again with the listener on.
       startFsWatcher(active);
-      if (active.changedDuringScan.length) {
-        const changed = active.changedDuringScan.splice(0);
-        active.queue = active.queue.then(() => processInBatches(active, changed));
-        await active.queue;
-      }
+      await lookAgain(active);
       const synced = Array.from(active.files.values()).filter((f) => f.status === "synced").length;
       console.log(`Watch ready: ${config.directoryPath} (${synced}/${active.files.size} files)`);
     },
@@ -1151,8 +1332,10 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
     },
 
     async shutdown() {
+      clearInterval(timer);
       for (const [, active] of watches) {
         active.fsWatcher?.close();
+        active.state = "stopped";
       }
       watches.clear();
     },

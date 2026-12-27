@@ -24,6 +24,8 @@ Registered record types and their record counts are available at `GET /data/type
 
 The data-server can watch local directories and automatically index new files as records. When a file is added to a watched directory, the data-server creates a record for it. The record keeps the file's own creation and modification dates in `original_created_at` and `original_updated_at`. The watcher does not extract metadata from the file's contents, though apps like Photos may do so later.
 
+The computer can drop a file notification, so the data-server also compares each watched folder with its records after the first scan, every 10 minutes, and about a minute after the computer wakes. This comparison only adds new and edited files. A file whose deletion the computer did not report shows as gone after the next start.
+
 Watches are managed via the API:
 
 - `GET /watches` — list active watches
