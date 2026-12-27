@@ -48,14 +48,14 @@ pending="$(find .changeset -maxdepth 1 -name '*.md' ! -name 'README.md' | wc -l 
 
 npm whoami >/dev/null 2>&1 || fail "not logged in to npm. Run 'npm login' first."
 
-# A Mac that nobody touches goes to sleep, and the clock of each running test
+# A Mac that nobody touches can go to sleep, and the clock of each running test
 # goes on meanwhile, so the test runs into its limit. `-w` ends caffeinate with
-# this script, whatever ends the script.
+# this script, whatever ends the script. `-i` stops only the sleep of an idle
+# Mac: a closed lid can still put the Mac to sleep (IOPMLib.h,
+# kIOPMAssertPreventUserIdleSystemSleep).
 if command -v caffeinate >/dev/null 2>&1; then
   caffeinate -i -w $$ </dev/null >/dev/null 2>&1 &
-  if [[ "$(pmset -g batt 2>/dev/null)" == *"'Battery Power'"* ]]; then
-    echo "==> On battery: keep the lid open. A closed lid puts the Mac to sleep, and tests time out."
-  fi
+  echo "==> Keep the lid open until the release ends. A closed lid can put the Mac to sleep, and then tests time out."
 fi
 
 echo "==> Removing every package's dist/"
