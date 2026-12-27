@@ -10,6 +10,7 @@ case "$(basename "$cfg")" in
   bytes-*) module=BytesWatermark;;
   repair-*) module=OutboundRepair;;
   cloudrows-*) module=CloudRows;;
+  repeat-*) module=RepeatedRows;;
 esac
 mode=${2:-check}
 seconds=${3:-600}
