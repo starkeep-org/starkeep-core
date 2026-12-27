@@ -141,7 +141,14 @@ export function NotStoredEntry({
           </Button>
         )}
         {entry.cause === "other" && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={onTryAgain}>
+          // Not `disabled`, which would take the keyboard focus away at each check.
+          <Button
+            size="sm"
+            variant="outline"
+            aria-disabled={busy}
+            className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+            onClick={busy ? undefined : onTryAgain}
+          >
             Try again
           </Button>
         )}
