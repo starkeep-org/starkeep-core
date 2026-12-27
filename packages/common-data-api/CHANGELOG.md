@@ -2,6 +2,33 @@
 
 Published as `@starkeep/shared-space-api` up to 0.11.0.
 
+## 0.14.0
+
+### Minor Changes
+
+- c3344db: The cloud keeps app shared data. A cloud install creates the tables of `infraRequirements.appSharedData`, and the dialog names each table and who may change its entries. All users of the app read and change the entries through the app's server, and the cloud data server checks the rule of the table at each change. One entry holds at most 16 KiB. An app that declares such tables learns the names of its users. An update to another table or another rule asks for approval again.
+- a0b258e: An app's table can gain fields after it was made. `AppSyncableTableInfo.added` lists such fields, and an empty one that nobody has set never wins over a value. Under one change time, a value wins over an empty field in every table. A row leaves such a field out when it travels. A value for a field that the table lacks is refused with `MissingFieldError`, which names the app, the table and the field, and sync offers the row again.
+
+  An update of an app adds each new optional field to the tables on a computer. A browser's offline copy and a phone add the fields when the new version opens. The rows, the changes that wait for sync and the credentials stay. An update in the cloud adds the fields too, also to the tables of shared entries. An exchange that runs meanwhile reads the app's registry entry again, through the optional `AppSyncableNamespaceStore.load`.
+
+  An update that a table cannot follow now stops before it changes anything: another type, another key, another required mark, a new required field, a new field with the name `user_id` or `node_id`, a table that turns from personal to shared or back, or a later version that leaves out a field. A step back to an older version may leave out an optional field. The new entry point `@starkeep/admin-manifest/table-changes` holds the check, `installLocal` throws `TableChangeError`, and `starkeep update` and Admin name the problem before they pull or install. `starkeep update` goes on with the other apps and ends with exit code 1. Before, an update with a changed type went through and the stored type stayed.
+
+  `PG_RAW_PARSERS` and `applyPgTypeParsers` return a stored timestamp in canonical form.
+
+  `PROTOCOL_VERSION` is 1.5.0. An app whose update adds a field declares `protocolMinVersion` 1.5.0.
+
+### Patch Changes
+
+- Updated dependencies [2b9d78a]
+- Updated dependencies [e3d88ac]
+- Updated dependencies [5312365]
+- Updated dependencies [3512d9e]
+- Updated dependencies [736935f]
+- Updated dependencies [a0b258e]
+  - @starkeep/protocol-primitives@0.19.0
+  - @starkeep/storage-adapter@0.15.0
+  - @starkeep/sync-engine@0.18.0
+
 ## 0.13.0
 
 ### Minor Changes

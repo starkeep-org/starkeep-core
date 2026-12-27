@@ -1,5 +1,45 @@
 # @starkeep/sync-engine
 
+## 0.18.0
+
+### Minor Changes
+
+- 5312365: The cloud answers a push with the version that won. A device that changed a row itself and missed a newer edit of the row offers its older version in every sync. The cloud now returns the newer record, label or app row with the answer, in the scope of the caller, and the device stores it and fetches its file. Before, the older version stayed on the device until a `verify()`. The cloud adds versions until the rows of the answer take 4,000,000 bytes, and `hasMore` asks for another round.
+
+  `SyncExchangeRequest` has the new optional field `takesWinningVersions`. The sync engine sets it, and the cloud adds versions only to the answer of such a request. An older device or phone gets the same answers as before, and receives a missed edit after its update.
+
+  A missed edit also arrives beside newer rows. When a version finds no place in an answer, `responderWatermarks` stops below its row, and the engine sends the rows from there on once more. The engine starts no push below the reported watermark, so own new rows go out and each sync ends, also when answers have no room or get lost. A `verify()` brings an edit when two answers in a row had no room for the first missing version, when an answer got lost beside a newer row, or when the cloud stored the older version before the edit. A sync that throws no longer affects a later `exchange()`.
+
+  Rows that the cloud does not keep no longer stop a device's new rows. After three syncs in vain, only those rows wait, and they go out again together with a newer row of their writer. Before, every row of the writer stayed on the device until a `verify()` or a restart. `SyncResult.refusedAuthors` names the writers of the waiting rows, now also beside a file that does not download.
+
+  `DatabaseAdapter` has the new method `getLabels`, which reads many labels by key. `ScanCapableApplier` has the new method `readRows`, optional for an applier, which returns each stored row of a push together with the pushed one. Its argument `room` answers how many bytes the caller still takes, and the store reads no more rows at once than fit there. Without `readRows`, the answer holds no app row beyond the scan. `buildStoredRowsRead` takes the table with the types of its columns instead of the names of its key columns, runs on Postgres only, and takes the columns to read as an optional argument. Another one asks for the size of each row as JSON, under `ROW_BYTES`. `ExchangeResult` no longer has the field `shippedHighWater`, which nothing reads.
+
+- 3512d9e: A label that this node cannot store holds back only the later changes of its own writer. Before, one such label ended every sync of the channel in both directions.
+
+  The new method `SyncEngine.unstoredChanges()` names the changes of the peer that this node failed to store in three tries at least a minute apart, with the cause and the error message. For each writer, it names the first change that fails, and says whether newer changes of the writer wait behind it. The list lives in memory only.
+
+  A check judges also when the peer has tables that this node's app does not declare, once a change of such a table failed three times. The rows of these tables count in `missingLocally`, and no repair starts for them. Before, the check gave no answer.
+
+- 736935f: `UnstoredChange.cause` is now `app-too-old` also for a change with a field that the installed app does not declare. Admin then says that the app on this computer is too old for the change and offers the update, as for a missing table. The cause stays `other` when the app declares the field and only the database lacks it.
+- a0b258e: An app's table can gain fields after it was made. `AppSyncableTableInfo.added` lists such fields, and an empty one that nobody has set never wins over a value. Under one change time, a value wins over an empty field in every table. A row leaves such a field out when it travels. A value for a field that the table lacks is refused with `MissingFieldError`, which names the app, the table and the field, and sync offers the row again.
+
+  An update of an app adds each new optional field to the tables on a computer. A browser's offline copy and a phone add the fields when the new version opens. The rows, the changes that wait for sync and the credentials stay. An update in the cloud adds the fields too, also to the tables of shared entries. An exchange that runs meanwhile reads the app's registry entry again, through the optional `AppSyncableNamespaceStore.load`.
+
+  An update that a table cannot follow now stops before it changes anything: another type, another key, another required mark, a new required field, a new field with the name `user_id` or `node_id`, a table that turns from personal to shared or back, or a later version that leaves out a field. A step back to an older version may leave out an optional field. The new entry point `@starkeep/admin-manifest/table-changes` holds the check, `installLocal` throws `TableChangeError`, and `starkeep update` and Admin name the problem before they pull or install. `starkeep update` goes on with the other apps and ends with exit code 1. Before, an update with a changed type went through and the stored type stayed.
+
+  `PG_RAW_PARSERS` and `applyPgTypeParsers` return a stored timestamp in canonical form.
+
+  `PROTOCOL_VERSION` is 1.5.0. An app whose update adds a field declares `protocolMinVersion` 1.5.0.
+
+### Patch Changes
+
+- Updated dependencies [2b9d78a]
+- Updated dependencies [e3d88ac]
+- Updated dependencies [5312365]
+- Updated dependencies [a0b258e]
+  - @starkeep/protocol-primitives@0.19.0
+  - @starkeep/storage-adapter@0.15.0
+
 ## 0.17.0
 
 ### Minor Changes
