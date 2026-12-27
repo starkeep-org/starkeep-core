@@ -18,6 +18,7 @@ import { appSyncableTableName } from "@starkeep/storage-sqlite";
 import { nodeSqliteDriver } from "@starkeep/storage-sqlite/node";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
 import { answerFromReplica } from "../../src/browser/handler.js";
+import { withTablesOf } from "../../src/browser/manifest.js";
 import { changesSent, createBrowserNode, type BrowserNode } from "../../src/browser/node.js";
 
 const declaration = {
@@ -237,6 +238,16 @@ describe("two browser nodes of one member", () => {
     ]);
     expect((await patch(older, "s0", { played_on: "Monday" }))?.status).toBe(200);
     expect(await rows(older, "id", "games")).toEqual([{ id: "g1" }]);
+  });
+
+  it("goes on saving in the older version beside a tab whose table has another key", async () => {
+    const newer = structuredClone(declaration);
+    newer.tables[0]!.columns.push({ name: "game", type: "text", primaryKey: true, notNull: true });
+    const older = await browser();
+    await older.addTables(withTablesOf(declaration as never, newer as never));
+    expect((await write(older, { id: "s1", points: 1 }))?.status).toBe(200);
+    expect((await patch(older, "s1", { points: 2 }))?.status).toBe(200);
+    expect(await rows(older)).toEqual([{ id: "s1", points: 2 }]);
   });
 
   it("lifts its clock above the rows of a table that an open copy gets back", async () => {
