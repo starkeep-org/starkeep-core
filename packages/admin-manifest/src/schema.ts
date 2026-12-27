@@ -471,8 +471,8 @@ function withTableRules<O extends DeclaredTable, I>(schema: z.ZodType<O, z.ZodTy
       // repair re-ships, and the re-ship duplicates again.
       //
       // Deletes cannot propagate either: a tombstone has to name the row it
-      // retracts, `rowToWireEntry` correctly refuses to emit a keyless one (the
-      // alternative wiped the peer's table), so the deletion stays on the node that
+      // retracts, `rowToWireEntry` correctly refuses to emit a keyless one (it would
+      // match every row of the peer's table), so the deletion stays on the node that
       // made it forever.
       //
       // Refused here rather than handled downstream because this is the only place

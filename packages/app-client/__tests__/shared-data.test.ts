@@ -253,7 +253,7 @@ describe("the people of the app", () => {
         { id: SAM, name: "Sam" },
       ],
     });
-    // API Gateway refuses a request line and headers of more than 10,240 bytes.
+    // The IDs stand in the address, which must stay short.
     expect(String(asked.mock.calls[0]![0]).length).toBeLessThan(500);
   });
 });
