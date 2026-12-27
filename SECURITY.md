@@ -42,7 +42,7 @@ Starkeep is pre-production software.
 
 A Starkeep deployment lives entirely in its operator's own AWS account. There is no Starkeep SaaS control plane, no cross-account role and no IAM user. The AWS account is the outer trust boundary. Anyone with root access, or with enough IAM console power in that account, stands outside the model's protection and can read everything. The threats below assume the account itself is intact. They reason about failures inside the account, such as a misbehaving app, a forged request, a stolen device or an exposed endpoint.
 
-One deployment serves several people. The operator creates an account for each person, and each account in the `starkeep-users` group holds a library of its own. The model treats the people on one deployment as mutually distrustful. No user can see or change another user's data, unless that user gives them access. A person can let someone else view their own data in an app, but never change it. What can be viewed is listed by the app and approved by an admin. T9 describes the walls of such a view.
+One deployment serves several people. The operator creates an account for each person, and each account in the `starkeep-users` group holds a library of its own. The model treats the people on one deployment as mutually distrustful. No user can see or change another user's data, unless that user gives them access. A person can let someone else view their own data in an app, but never change it. What can be viewed is listed by the app and approved by an admin. Some apps keep data that all their users read and change together, and the install says so. T9 describes the walls of a view and of such data.
 
 ## The managed-runtime stance
 
@@ -62,16 +62,16 @@ The stance does not outsource Starkeep's own platform code: the broker, the acce
 
 ## Actors
 
-| Actor                      | Trust                        | Holds                                                                                                                                        |
-| -------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Admin                      | trusted operator             | A Cognito sign-in in `starkeep-admins`, which yields the admin-app role. No standing data-plane power.                                       |
-| Member                     | trusted for own library only | A Cognito account in `starkeep-users`. Reaches the member's own library, and reads a library that another member opened. No AWS credentials. |
-| Signed-in computer         | trusted for one library      | A device-client refresh token and ID token for one account, kept by the local data server.                                                   |
-| Mobile app on a phone      | partially trusted tenant     | A mobile-apps token for one account, plus a hardware key attested to one app.                                                                |
-| Installed app              | **partially trusted tenant** | A data role, an execution role, a Postgres role and an HMAC secret, all capped to the app's manifest.                                        |
-| Internet caller            | untrusted                    | The public CloudFront and API Gateway addresses, and any signed URL the caller obtains.                                                      |
-| Starkeep Drive             | trusted built-in             | The data role that writes all common-record sync (the User-Data-Owner).                                                                      |
-| Broker (cloud data server) | trusted but bounded          | The power to assume any app's data role. No standing data permissions of its own.                                                            |
+| Actor                      | Trust                        | Holds                                                                                                                                                                                                        |
+| -------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Admin                      | trusted operator             | A Cognito sign-in in `starkeep-admins`, which yields the admin-app role. No standing data-plane power.                                                                                                       |
+| Member                     | trusted for own library only | A Cognito account in `starkeep-users`. Reaches the member's own library, reads a library that another member opened, and shares the entries of an app that keeps some for all its users. No AWS credentials. |
+| Signed-in computer         | trusted for one library      | A device-client refresh token and ID token for one account, kept by the local data server.                                                                                                                   |
+| Mobile app on a phone      | partially trusted tenant     | A mobile-apps token for one account, plus a hardware key attested to one app.                                                                                                                                |
+| Installed app              | **partially trusted tenant** | A data role, an execution role, a Postgres role and an HMAC secret, all capped to the app's manifest.                                                                                                        |
+| Internet caller            | untrusted                    | The public CloudFront and API Gateway addresses, and any signed URL the caller obtains.                                                                                                                      |
+| Starkeep Drive             | trusted built-in             | The data role that writes all common-record sync (the User-Data-Owner).                                                                                                                                      |
+| Broker (cloud data server) | trusted but bounded          | The power to assume any app's data role. No standing data permissions of its own.                                                                                                                            |
 
 The load-bearing property, as `docs/data-roles-and-permissions.md` states it, is **(1) user data stays confined to the identities authorized for it**. Two properties support it: **(2) powerful permissions are centralized, bounded and ephemeral**, and **(3) authorization is layered as nested ceilings**. The threats below ask what would have to break for property (1) to fail, and then cover the infrastructure and availability threats around it.
 
@@ -81,7 +81,7 @@ The load-bearing property, as `docs/data-roles-and-permissions.md` states it, is
 
 ## T1: a malicious or buggy installed app
 
-**Threat.** An installed app runs arbitrary code in its Lambda. The app tries to read or write data outside its declared grants: another app's app-specific data, common-data types it was not granted, another person's library, or the AWS infrastructure itself.
+**Threat.** An installed app runs arbitrary code in its Lambda. The app tries to read or write data outside its declared grants: another app's app-specific data, common-data types it was not granted, another person's library, or the AWS infrastructure itself. An app with shared tables tries to change an entry against the rule of its table.
 
 **Stance.** The architecture is built around this threat. Five independent layers defend against it, each set by a separate install step:
 
@@ -91,7 +91,7 @@ The load-bearing property, as `docs/data-roles-and-permissions.md` states it, is
 4. **S3 bucket policy.** A `DenyCrossAppPrefixAccess` statement refuses access under `apps/*` to any principal whose `starkeep:appId` tag names another app, independent of IAM.
 5. **Application-layer checks.** DSQL has no row-level security, and `common_data.records` is one table. The broker therefore reads the caller's grants on every request and gates each read and write through `canRead`, `canWrite`, `canReadCategory` and `canWriteCategory` (`access-enforcer.ts`). This layer makes the type-granular cut, per `<category>/<format>`, that the category-granular layers leave open. The same layer makes the cut between people in the database (see T9).
 
-The net property: an app in the cloud can do exactly what its manifest declared. The app cannot widen its grants at runtime, reach another app's prefix or schema, reach another person's library except to read what a view opens, or perform any infrastructure operation.
+The net property: an app in the cloud can do exactly what its manifest declared. The app cannot widen its grants at runtime, reach another app's prefix or schema, reach another person's library except to read what a view opens, change a shared entry against the rule that the admin approved, or perform any infrastructure operation.
 
 **Assessment: Strong.** The layers are not copies of one rule: IAM and Postgres are category-granular, and the application layer is type-granular. Three caveats remain:
 
@@ -213,6 +213,15 @@ The current model assumes one operator who installs apps from trusted sources. T
 - **Every layer refuses a write by itself.** The grants, the object keys, the check of each statement, the read-only transaction and the AWS session policy do so independently.
 - **Time limits the rest.** An ended view stops within two minutes, and a signed file URL of a view lives one hour at most.
 
+**Stance: data that all users of an app keep together.** Some apps keep data that all their users read and change together, and the install says so. (STA-463). Each shared table has a rule, `"author"` or `"everyone"`, and the admin approves the tables and the rules. `docs/data-roles-and-permissions.md`, section "Entries that all users of an app keep together", names each rule. These layers keep the entries in bounds:
+
+- **The sign-in names the author.** The broker takes the author from the token and the rule from the registry, so a changed page cannot write in another name or around the rule.
+- **One transaction decides and writes.** The statement repeats the condition of the decision, and the database refuses the later of two changes that meet.
+- **Two names keep the data apart.** A shared table and a personal table have different stored names, owners and registry entries, so no address of one reaches the other.
+- **A closed list names the requests.** The broker answers the entries and the names of people, and the AWS session opens the database alone.
+
+One risk remains on the shared address: another app's script can act as the person who is signed in there (T13). An app with shared tables should have an address of its own.
+
 One exception to per-user tables is deliberate. Every app role may read Drive's bytes watermark table, `_starkeep_byte_coverage`, so the broker can decide whether a common-data file has reached S3 before it signs a URL. The table holds one clock value per device per user and no content, and the owner-scope plugin confines the read to the request's user.
 
 **Stance: at rest and in transit.** All external traffic uses HTTPS, through CloudFront and API Gateway, and every signed URL uses TLS. The install program (`cloud-data-server-program.ts`) sets the files bucket's protection explicitly: SSE-S3 (AES-256) encryption, versioning and a full public-access block. The DSQL cluster carries deletion protection, and the bucket keeps the default destroy guard. CloudFront reaches the bucket through origin access control, and the bucket policy admits the distribution only to `common-data/*`.
@@ -322,10 +331,10 @@ None of these contradict the project's stated stance, and several are explicit d
 
 - `docs/data-roles-and-permissions.md` and `docs/system-design.md`, for the design and the trust stance.
 - Live code:
-  - the broker: `packages/admin-installer/builtin-apps/cloud-data-server/src/api-handler.ts`, `access-enforcer.ts`, `session-authorizer.ts`, `sign-in-routes.ts`, `verify-user-token.ts`, `request-scope.ts`, `library-views.ts`, `library-view-routes.ts`, `view-session.ts`, `mobile-keys.ts`, `mobile-attestation.ts` and `byte-presence.ts`;
+  - the broker: `packages/admin-installer/builtin-apps/cloud-data-server/src/api-handler.ts`, `access-enforcer.ts`, `session-authorizer.ts`, `sign-in-routes.ts`, `verify-user-token.ts`, `request-scope.ts`, `library-views.ts`, `library-view-routes.ts`, `view-session.ts`, `app-shared-data.ts`, `mobile-keys.ts`, `mobile-attestation.ts` and `byte-presence.ts`;
   - the install: `packages/admin-installer/src/orchestrator.ts`, `iam.ts`, `temp-policies.ts` and `builtin-programs/cloud-data-server-program.ts`;
   - the bootstrap: `packages/aws-bootstrap/src/bootstrap/bootstrap-template.ts`;
-  - the cut between people: `packages/storage-aurora-dsql/src/owner-scope.ts`;
+  - the cut between people: `packages/storage-aurora-dsql/src/owner-scope.ts`, and `app-syncable/apply-shared.ts` for shared entries;
   - object keys: `packages/protocol-primitives/src/storage/object-keys.ts`.
 - The ephemeral carve-out (T9): `isEphemeralInstall` in `packages/admin-installer/src/builtin-installs.ts`, the `ephemeral` input of the `install-cloud-data-server` operation (`packages/admin-installer/src/operations/install-cloud-data-server.ts`), which only the e2e harness's `--ephemeral` flag sets, and the tests in `packages/admin-installer/__tests__/cloud-data-server-hardening.test.ts`.
 - Related open todos: 6, 7, 13, 44, 45, 72 and 73.
