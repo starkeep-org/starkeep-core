@@ -3,19 +3,17 @@
  * object store on disk, and a real residency manager.
  *
  * `createFileWatchManager` is called here rather than through the server because
- * the live `fs.watch` path coalesces events unpredictably. Every case below drives
- * the *startup* path instead — shut the manager down, change the directory, start a
+ * the live `fs.watch` path coalesces events unpredictably. Most cases drive the
+ * *startup* path instead — shut the manager down, change the directory, start a
  * fresh manager over the same database — which is deterministic, is itself one of
- * the paths under test (a removal while the watcher was stopped used to be
- * invisible), and reaches the same `ingestFile` the FS events reach. The live-event
- * path is covered end to end in `watcher.test.ts`.
+ * the paths under test, and reaches the same `ingestFile` the FS events reach. The
+ * cases for files that the computer did not report replace the listener and move
+ * the clock. The live-event path is covered end to end in `watcher.test.ts`.
  *
- * The fakes are gone on purpose. The previous version of this file stubbed
- * `sdk.data.delete()` to a no-op, which is exactly why the watcher's delete path —
- * a local `unlink` tombstoning the record for the whole library, and a deleted
- * record resurrected by the next scan — was never caught by a test. The only thing
- * still faked is the cloud, which is a {@link ReplicaProbe} over a second object
- * store, because that is all the cloud is to this code.
+ * The SDK, the database and the object store stay real, because a stub of
+ * `sdk.data.delete()` would hide a local `unlink` that deletes the record for the
+ * whole library. The cloud is a {@link ReplicaProbe} over a second object store,
+ * because that is all the cloud is to this code.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
@@ -1878,7 +1876,7 @@ describe("files that the computer did not report", () => {
     try {
       const path = (name: string) => join(n.dir, name);
       const names = ["known.txt", "touched.txt", "left-out.txt", "returned.txt"];
-      // FAT and exFAT disks keep full or even seconds only.
+      // FAT32 disks keep even seconds only.
       const even = (minutes: number) => new Date(Date.UTC(2026, 0, 1, 0, minutes, 0));
       for (const name of names) {
         await writeFile(path(name), `bytes of ${name}`);

@@ -251,7 +251,8 @@ const TICK_MS = 30_000;
 const SLEPT_AFTER_MS = 60_000;
 /**
  * Ticks on time before a comparison starts. macOS wakes a closed computer by
- * itself for up to 45 s, and a disk needs a moment to return after a wake.
+ * itself for less than a minute (the dark wakes in `pmset -g log`), and a disk
+ * needs a moment to return after a wake.
  */
 const TICKS_AWAKE = 2;
 
@@ -625,9 +626,10 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
   /**
    * Bring one path up to date with the file on disk.
    *
-   * With `addOnly`, a file that is gone or unreadable changes nothing: an
-   * unplugged disk looks the same as a deletion, and only an event for the path
-   * or the comparison at a start may report a file as gone.
+   * With `addOnly`, a file that is gone changes nothing: an unplugged disk looks
+   * the same as a deletion, and only an event for the path or the comparison at a
+   * start may report a file as gone. A file that cannot be read keeps its record
+   * and counts as not synced.
    */
   async function ingestFile(active: ActiveWatch, filePath: string, addOnly = false): Promise<void> {
     if (isStopped(active)) return;
@@ -766,7 +768,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       // event), so there's nothing to re-ingest. Restore the synced entry with
       // the new mtime; returning here without doing so would strand the file in
       // the "pending" placeholder set above, permanently dropping syncedFiles
-      // below totalFiles (the "7/8, never synced" symptom).
+      // below totalFiles.
       //
       // Without a live record there is nothing to restore, and the code below
       // replaces the row and the entry.
@@ -878,8 +880,7 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
     } catch (err) {
       if (addOnly) {
         // Put the earlier entry back, but only over what this call left there: an
-        // add-back runs beside the queue and may have settled the path. A file that
-        // exists and cannot be read counts as not synced until a comparison reads it.
+        // add-back runs beside the queue and may have settled the path.
         const gone = (err as { code?: string }).code === "ENOENT";
         if (active.files.get(filePath) === (placeholder ?? existing)) {
           if (existing)
@@ -957,8 +958,9 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
 
   /**
    * Compare the folder with its records again, for the files that no event
-   * announced: macOS drops notifications under load, and a file that arrives
-   * during the first scan gets none.
+   * announced: macOS drops notifications under load (FSEvents.h,
+   * `kFSEventStreamEventFlagKernelDropped`), and a file that arrives during the
+   * first scan gets none.
    *
    * Looking again only adds. A missing file changes nothing here, because an
    * unplugged disk, an empty mount point and a deletion look the same.
@@ -989,8 +991,9 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       }
       if (!active.fsWatcher) startFsWatcher(active);
 
-      // One at a time: Node has four threads for file work, so four reads on a
-      // network folder that hangs would stop the whole data server.
+      // One at a time: Node does its file work on four threads by default
+      // (`UV_THREADPOOL_SIZE`), so four reads on a network folder that hangs would
+      // stop the whole data server.
       const missed: string[] = [];
       for (const filePath of files) {
         if (isStopped(active)) return;
@@ -1196,11 +1199,11 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       const files = await scanDirectory(active);
       await processInBatches(active, files);
 
-      // The opposite comparison, which the scan alone never made: it enumerates
-      // the files that exist and says nothing about the rows for files that do
-      // not. A file removed while this process was stopped was invisible until
-      // now. The treatment is the same eviction an FS event gets, which is what
-      // makes this safe to run unattended — nothing here can propagate a delete.
+      // The opposite comparison: the scan enumerates the files that exist and says
+      // nothing about the rows for files that do not, such as a file removed while
+      // this process was stopped. The treatment is the same eviction an FS event
+      // gets, which is what makes this safe to run unattended — nothing here can
+      // propagate a delete.
       if (isStopped(active)) return;
       if (active.state !== "error") {
         const onDisk = new Set(files);
