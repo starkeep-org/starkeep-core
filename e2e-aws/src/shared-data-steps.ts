@@ -1,6 +1,6 @@
 /**
- * Two members change the shared entries of an app at the same moment, end to end
- * on real AWS (STA-463):
+ * Two members change the shared entries of an app at the same moment and share
+ * files, end to end on real AWS (STA-463):
  *
  * ```bash
  * STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=sktest95 \
@@ -22,26 +22,46 @@
  * - A list of 500 entries at the size limit loads, and the log of the data server
  *   names the memory of these reads (APP-DATA-745).
  *
+ * The steps about files hold what the stand-ins for S3 cannot:
+ *
+ * - A file of 25 MB goes from the start to the removal, and S3 answers with the
+ *   type and the name that the link names (APP-DATA-760, APP-DATA-767 to
+ *   APP-DATA-769).
+ * - S3 stores nothing of an upload that stops halfway, and refuses a body with
+ *   another length or another hash (APP-DATA-761, APP-DATA-763).
+ * - A link ends after five minutes (APP-DATA-766).
+ * - The AWS session for shared files reaches no file of a person, of another app
+ *   or of common data, and no database (APP-DATA-773, ACCESS-776).
+ * - The sum over 5,000 files, which each start reads, is fast enough.
+ *
  * The accounts stay for a try by hand, with their passwords in
  * `shared-data-accounts.json` in the run state of the prefix. The entries go, also
  * when a step fails.
  */
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { request as httpsRequest } from "node:https";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import {
   addSharedEntry,
+  keepSharedFile,
+  removeSharedFile,
+  sharedFileLinks,
   signedFetch,
+  startSharedFile,
   USER_TOKEN_HEADER,
   type AppCredentials,
+  type SharedFileResult,
 } from "@starkeep/app-client";
 import {
   EVERYONE_SET_ID,
   SHARED_ENTRY_MAX_BYTES,
+  SHARED_FILE_LINK_SECONDS,
+  SHARED_FILE_MAX_BYTES,
   cloudAppTable,
   createHLCClock,
   serializeHLC,
@@ -53,6 +73,8 @@ import {
   loadSharedNamespace,
   type DatabaseClient,
 } from "../../packages/storage-aurora-dsql/src/index.js";
+import { appPgRole } from "../../packages/admin-installer/src/cloud-app-tables.js";
+import { SHARED_FILES_TABLE } from "../../packages/common-data-api/src/index.js";
 import { runCliProcess } from "./cli-process.js";
 import { cloudAppTokens, sessionCookieHeader } from "./cloud-app-session.js";
 import { asAppRole, type RoleAccess } from "./cloud-database.js";
@@ -61,6 +83,7 @@ import type { AdminSession } from "./installers.js";
 import { Session, addAccount, onTestCloud, type Account } from "./library-view-steps.js";
 import { memoryUsed, readLogMessages } from "./lambda-durations.js";
 import type { RunPaths, TestStackConfig } from "./run-state.js";
+import { trySession } from "./shared-files-session/run.js";
 
 const E2E_AWS = resolve(fileURLToPath(import.meta.url), "../..");
 const APP = "league";
@@ -422,6 +445,225 @@ async function steps(
   });
 }
 
+/** How many files the sum is measured over, and the longest median of a start. */
+const MANY_FILES = 5_000;
+const SLOWEST_START_MS = 1_500;
+
+const hexOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const base64Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("base64");
+function valueOf<T>(result: SharedFileResult<T>): T {
+  assert.ok(result.ok, JSON.stringify(result));
+  return result.value;
+}
+
+/** Send the head and half of the body, and break the connection. */
+const stopHalfway = (url: string, headers: Record<string, string>, body: Uint8Array) =>
+  new Promise<void>((done) => {
+    const sent = httpsRequest(url, {
+      method: "PUT",
+      headers: { ...headers, "Content-Length": String(body.length) },
+    });
+    sent.on("error", () => done()).on("close", () => done());
+    sent.write(body.subarray(0, body.length / 2), () => sent.destroy());
+  });
+
+async function fileSteps(
+  config: TestStackConfig,
+  members: Members,
+  session: AdminSession,
+  { sam, kim, send, lists }: Doors,
+): Promise<void> {
+  const creds = await leagueCreds(config);
+  const callerOf = async ({ email, password }: Member) => ({
+    creds,
+    userToken: (await cloudAppTokens(config, email, password)).idToken,
+  });
+  const [asSam, asKim] = [await callerOf(members.sam), await callerOf(members.kim)];
+  const announce = (bytes: Uint8Array, mimeType = "image/png") => ({
+    mimeType,
+    sizeBytes: bytes.length,
+    contentHash: hexOf(bytes),
+  });
+  /** The files of the run, which the end of the steps removes. */
+  const started: string[] = [];
+  const start = async (bytes: Uint8Array, mimeType?: string) => {
+    const file = valueOf(await startSharedFile(APP, announce(bytes, mimeType), asSam));
+    started.push(file.id);
+    return file;
+  };
+  const put = (url: string, headers: Record<string, string>, body: Uint8Array) =>
+    fetch(url, { method: "PUT", headers, body: Buffer.from(body) });
+  const attach = async (bytes: Uint8Array, mimeType?: string): Promise<string> => {
+    const { id, upload } = await start(bytes, mimeType);
+    const stored = await put(upload.url, upload.headers, bytes);
+    assert.equal(stored.status, 200, await stored.text());
+    valueOf(await keepSharedFile(APP, id, asSam));
+    return id;
+  };
+  const notArrived = async (id: string) => {
+    const kept = await keepSharedFile(APP, id, asSam);
+    assert.equal(!kept.ok && !kept.cloudRequired && kept.reason, "not-arrived");
+  };
+  const linkOf = async (id: string, name: string) =>
+    valueOf(await sharedFileLinks(APP, [{ id, name }], asKim))[id];
+
+  try {
+    await step("a file of 25 MB goes from League's start to its removal", async () => {
+      const bytes = randomBytes(SHARED_FILE_MAX_BYTES);
+      const todoId = randomUUID();
+      await sam.ok(send(sam, "POST", "todos", { id: todoId, title: "Draw it", done: false }));
+      const { value } = await sam.ok(send(sam, "POST", "files", announce(bytes)));
+      const { id, upload } = value as Awaited<ReturnType<typeof start>>;
+      started.push(id);
+      assert.equal((await put(upload.url, upload.headers, bytes)).status, 200);
+      const name = "Skizze für Kim.png";
+      await sam.ok(send(sam, "PUT", `todos/${todoId}/file`, { fileId: id, name }));
+      const seen = (await lists(kim)) as League & { links: Record<string, string> };
+      const opened = await fetch(seen.links[id]!);
+      assert.equal(hexOf(new Uint8Array(await opened.arrayBuffer())), hexOf(bytes));
+      assert.equal(opened.headers.get("content-type"), "image/png");
+      assert.match(
+        opened.headers.get("content-disposition")!,
+        /^attachment; .*filename\*=UTF-8''Skizze%20f%C3%BCr%20Kim\.png$/,
+      );
+      await kim.ok(send(kim, "DELETE", `todos/${todoId}/file`));
+      assert.ok(!(await fetch(seen.links[id]!)).ok, "a removed file still opens");
+      const large = await startSharedFile(
+        APP,
+        { ...announce(bytes), sizeBytes: bytes.length + 1 },
+        asSam,
+      );
+      assert.equal(!large.ok && !large.cloudRequired && large.reason, "too-large");
+    });
+
+    await step("a web page never opens as one, whatever the uploader announced", async () => {
+      const page = new TextEncoder().encode("<!doctype html><script>alert(1)</script>");
+      for (const [announced, served] of [
+        ["text/html", "application/octet-stream"],
+        ["image/svg+xml", "application/octet-stream"],
+        ["text/markdown", "text/plain; charset=utf-8"],
+      ] as const) {
+        const url = (await linkOf(await attach(page, announced), "page.html"))!;
+        const opened = await fetch(url);
+        assert.equal(opened.headers.get("content-type"), served);
+        assert.match(opened.headers.get("content-disposition")!, /^attachment;/);
+        const changed = new URL(url);
+        changed.searchParams.set("response-content-type", "text/html");
+        assert.equal((await fetch(changed)).status, 403);
+      }
+    });
+
+    await step("S3 keeps nothing of a stopped upload and refuses other bytes", async () => {
+      const bytes = randomBytes(4 * 1024 * 1024);
+      const { id, upload } = await start(bytes);
+      await stopHalfway(upload.url, upload.headers, bytes);
+      await notArrived(id);
+      const other = randomBytes(bytes.length);
+      const longer = Buffer.concat([bytes, Buffer.from("x")]);
+      for (const wrong of [other, longer]) {
+        const own = { "x-amz-checksum-sha256": base64Of(wrong) };
+        for (const headers of [upload.headers, own]) {
+          const refused = await put(upload.url, headers, wrong);
+          assert.ok([400, 403].includes(refused.status), `S3 answered ${refused.status}`);
+        }
+        await notArrived(id);
+      }
+      assert.equal((await put(upload.url, upload.headers, bytes)).status, 200);
+      const kims = await keepSharedFile(APP, id, asKim);
+      assert.equal(!kims.ok && !kims.cloudRequired && kims.reason, "missing");
+      valueOf(await keepSharedFile(APP, id, asSam));
+    });
+
+    await step("a request without the mark of League's server gets no link", async () => {
+      const id = await attach(randomBytes(64));
+      const res = await signedFetch(creds, `/app-data/sets/${EVERYONE_SET_ID}/files/links`, {
+        method: "POST",
+        headers: { [USER_TOKEN_HEADER]: asKim.userToken, "Content-Type": "application/json" },
+        body: JSON.stringify({ files: [{ id, name: "x" }] }),
+      });
+      assert.equal(res.status, 403);
+      assert.equal(((await res.json()) as { code?: string }).code, "app-server-only");
+      assert.equal((await fetch((await linkOf(id, "x"))!)).status, 200);
+    });
+
+    await step("the session for shared files reaches these files alone", async () => {
+      const reached = await trySession(config.stackPrefix, config.accountId!, {
+        region: REGION,
+        roleArn: `arn:aws:iam::${config.accountId}:role/${config.stackPrefix}-app-${APP}-role`,
+        databaseHost: config.auroraEndpoint!,
+        databaseUser: appPgRole(config.stackPrefix, APP),
+        bucket: config.s3Bucket!,
+        appId: APP,
+        setId: EVERYONE_SET_ID,
+        person: members.sam.sub,
+        file: randomUUID(),
+      });
+      assert.equal(reached["the set"]!.set, "allowed");
+      assert.equal(reached["the set"]!.person, "AccessDenied");
+      assert.equal(reached["the person"]!.person, "allowed");
+      assert.equal(reached["the database"]!.person, "allowed");
+      for (const [place, { set }] of Object.entries(reached)) {
+        if (place !== "the set") assert.notEqual(set, "allowed", place);
+      }
+      return JSON.stringify(reached);
+    });
+
+    await step(`a start beside ${MANY_FILES} files stays fast`, async () => {
+      const files = cloudAppTable(APP, SHARED_FILES_TABLE);
+      const access: RoleAccess = { config, region: REGION, session };
+      const median = async () => {
+        const times: number[] = [];
+        for (let i = 0; i < 9; i++) {
+          const from = performance.now();
+          await start(randomBytes(16));
+          times.push(performance.now() - from);
+        }
+        return Math.round(times.sort((a, b) => a - b)[4]!);
+      };
+      const clear = () =>
+        asAppRole(access, APP, (sql) =>
+          sql(`DELETE FROM ${files} WHERE user_id = $1 AND content_hash = 'e2e-size'`, [
+            EVERYONE_SET_ID,
+          ]),
+        );
+      const before = await median();
+      try {
+        await asAppRole(access, APP, async (sql) => {
+          // A transaction of DSQL changes at most 3,000 rows.
+          for (let from = 0; from < MANY_FILES; from += 1_000) {
+            await sql(
+              `INSERT INTO ${files}
+                 (user_id, id, mime_type, size_bytes, content_hash, created_by, created_at, kept_at)
+               SELECT $1, gen_random_uuid()::text, 'image/png', 1, 'e2e-size', $2, now(), now()
+               FROM generate_series(1, 1000)`,
+              [EVERYONE_SET_ID, members.sam.sub],
+            );
+          }
+        });
+        const after = await median();
+        assert.ok(after <= SLOWEST_START_MS, `a start takes ${after} ms`);
+        return `median ${before} ms before and ${after} ms after`;
+      } finally {
+        await clear();
+      }
+    });
+
+    await step("a link ends after five minutes, and a new one opens", async () => {
+      const id = await attach(randomBytes(64));
+      const url = (await linkOf(id, "x"))!;
+      assert.equal((await fetch(url)).status, 200);
+      await new Promise((done) => setTimeout(done, (SHARED_FILE_LINK_SECONDS + 10) * 1_000));
+      assert.equal((await fetch(url)).status, 403);
+      // The sign-in of the start of the steps may have ended in the meantime.
+      const fresh = await sharedFileLinks(APP, [{ id, name: "x" }], await callerOf(members.kim));
+      assert.equal((await fetch(valueOf(fresh)[id]!)).status, 200);
+    });
+  } finally {
+    const caller = await callerOf(members.sam);
+    for (const id of started) await removeSharedFile(APP, id, caller);
+  }
+}
+
 /** Delete every entry of League, each as its author. */
 const clearEntries = (members: Members, { sam, kim, send, lists }: Doors) =>
   step("the entries of the run go", async () => {
@@ -440,6 +682,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const doors = await leagueFor(config, members);
     try {
       await steps(paths, config, members, admin, doors);
+      await fileSteps(config, members, admin, doors);
     } catch (err) {
       // Said before the deletion, which can fail as well.
       console.error(err);
