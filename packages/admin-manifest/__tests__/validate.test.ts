@@ -1743,6 +1743,11 @@ describe("app shared data", () => {
         `${at}.tables["results"]: rename the column "${column}". The cloud has one of its own`,
       ]),
       [
+        "a column whose values no answer can carry",
+        withShared({ tables: [withColumn("__proto__")] }),
+        `${at}.tables["results"]: rename the column "__proto__". No answer of the cloud can carry`,
+      ],
+      [
         "no cloud target",
         withShared({ tables: [results] }, { targets: ["local"] }),
         `${at} is declared but targets omits "cloud".`,
