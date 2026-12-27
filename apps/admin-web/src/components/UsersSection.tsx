@@ -120,6 +120,7 @@ function NameField({
     >
       <Input
         className="w-44"
+        dir="auto"
         placeholder="Name"
         value={draft ?? stored}
         aria-label={`Name of ${nameOf(user)}`}
@@ -317,6 +318,7 @@ export function UsersSection() {
             />
             <Input
               className="w-44"
+              dir="auto"
               placeholder="Name"
               value={newName}
               aria-label="New user's name"

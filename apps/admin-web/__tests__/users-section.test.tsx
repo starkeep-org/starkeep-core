@@ -598,6 +598,12 @@ describe("a person's name", () => {
     expect(saved()).toHaveLength(2);
   });
 
+  it("reads in the direction of its own letters, in the row and in the add form", async () => {
+    await open();
+    expect((await field("sam@example.com")).dir).toBe("auto");
+    expect((screen.getByLabelText("New user's name") as HTMLInputElement).dir).toBe("auto");
+  });
+
   it("shows what another admin saved, also in a field that this admin changed and changed back", async () => {
     const user = await open();
     await user.type(await field("sam@example.com"), "x{Backspace}");
