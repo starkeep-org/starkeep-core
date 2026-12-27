@@ -100,7 +100,8 @@ describe("two versions of an app in one browser", () => {
     ]);
     // The first tab still holds the copy, so its rounds bring the due date to the cloud.
     expect(await second.sync()).toBe("not-leader");
-    expect(await first.sync()).toBe("complete");
+    // A sync during a round answers with that round, which can miss the last writes.
+    await until(async () => (await first.sync()) === "complete" && first.pendingChanges() === 0);
     expect(await cloudTasks()).toContainEqual(
       expect.objectContaining({ title: "Buy oat milk", due: "2027-01-08" }),
     );
@@ -113,7 +114,8 @@ describe("two versions of an app in one browser", () => {
       method: "POST",
       body: JSON.stringify({ id: `${run}-call`, title: "Call Alex", due: "2027-01-08" }),
     });
-    expect(await older.sync()).toBe("partial");
+    // The round at the open can end before the task is in the cloud.
+    await until(async () => (await older.sync()) === "partial");
     expect(await tasks(older, "title")).toEqual([]);
 
     const newer = await openIn(window, TODO_WITH_DUE_DATES);
