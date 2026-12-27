@@ -226,7 +226,9 @@ describe("start → status → stop lifecycle", () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { stopped: boolean }).stopped).toBe(true);
 
-    expect(isAlive(pid)).toBe(false);
+    expect(isAlive(-pid), "the process group").toBe(false);
+    // A dead process keeps its own pid until its parent, here the test's process, collects it.
+    await eventually(() => expect(isAlive(pid)).toBe(false));
     expect(await portIsFree(firstPort)).toBe(true);
     expect(existsSync(join(pidsDir, "daemon-app.pid"))).toBe(false);
     expect(existsSync(join(pidsDir, "daemon-app.meta.json"))).toBe(false);
@@ -266,7 +268,8 @@ describe("a daemon that ignores SIGTERM", () => {
     await eventually(async () => expect((await status("stubborn-app")).running).toBe(true));
 
     expect((await act({ action: "stop", id: "stubborn-app" })).status).toBe(200);
-    expect(isAlive(pid)).toBe(false);
+    expect(isAlive(-pid), "the process group").toBe(false);
+    await eventually(() => expect(isAlive(pid)).toBe(false));
     expect(await portIsFree(port)).toBe(true);
     expect((await status("stubborn-app")).running).toBe(false);
   }, 20_000);
