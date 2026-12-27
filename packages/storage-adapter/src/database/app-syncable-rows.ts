@@ -358,6 +358,12 @@ export function storedRowKey(
 export const ROW_BYTES = "_starkeep_row_bytes";
 
 /**
+ * The most keys whose read has a condition on every key column. With 1,000 keys
+ * those conditions cost Aurora DSQL 20 times as much as one on the first column.
+ */
+export const KEYS_WITH_EVERY_CONDITION = 100;
+
+/**
  * The read of every stored row with one of `keys`, each a whole primary key:
  * the key and `read`, by default `updated_at` and the HLCs, which decide a
  * merge. The app's values stay in the store unless `read` is `"all"`, because
@@ -420,20 +426,19 @@ export function buildStoredRowsRead(
     (name) => sql`${sql.ref(`wanted.${name}`)} = ${sql.ref(`${table}.${name}`)}`,
   );
   const alias = sql`"wanted"(${sql.join(pkColumns.map((name) => sql.ref(name)))})`;
-  return (
-    query
-      .innerJoin(sql`unnest(${sql.join(arrays)})`.as<"wanted">(alias), (join) =>
-        join.on(sql<SqlBool>`${sql.join(matches, sql` and `)}`),
-      )
-      // The join alone would read the member's whole table. The same condition
-      // on every key column costs 20 times as much for 1,000 keys.
-      .where(
-        sql<SqlBool>`${sql.ref(`${table}.${first}`)} = any(${array(first, [
-          ...new Set(wanted.map((key) => key[first])),
-        ])})`,
-      )
-      .compile()
-  );
+  // The join alone would read the member's whole table, and the first column
+  // alone every row that shares its value, such as a whole album for one photo.
+  const limited = wanted.length <= KEYS_WITH_EVERY_CONDITION ? pkColumns : [first];
+  const conditions = limited.map((name) => {
+    const values = array(name, [...new Set(wanted.map((key) => key[name]))]);
+    return sql`${sql.ref(`${table}.${name}`)} = any(${values})`;
+  });
+  return query
+    .innerJoin(sql`unnest(${sql.join(arrays)})`.as<"wanted">(alias), (join) =>
+      join.on(sql<SqlBool>`${sql.join(matches, sql` and `)}`),
+    )
+    .where(sql<SqlBool>`${sql.join(conditions, sql` and `)}`)
+    .compile();
 }
 
 /**
