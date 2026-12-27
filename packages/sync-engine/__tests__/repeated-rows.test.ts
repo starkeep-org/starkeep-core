@@ -23,7 +23,7 @@ import type {
 } from "../src/types.js";
 import type { FailingObjectStorageAdapter } from "./sync-test-harness/failure-injection.js";
 import { createMemorySyncStateStore } from "./sync-test-harness/memory-sync-state.js";
-import { answerOfOlderCloud } from "./sync-test-harness/older-cloud.js";
+import { toOlderCloud } from "./sync-test-harness/older-cloud.js";
 import { buildSide } from "./sync-test-harness/side.js";
 import { uploaderClockFor } from "./sync-test-harness/uploader-clock.js";
 
@@ -55,7 +55,7 @@ async function world() {
   });
   // A newer cloud sends the edit that the device missed, and nothing repeats.
   const inner: SyncTransport = {
-    exchange: async (request) => answerOfOlderCloud(request, await cloudNow.exchange(request)),
+    exchange: (request) => cloudNow.exchange(toOlderCloud(request)),
   };
   /** What the network and the cloud make of one exchange. */
   const wire = {

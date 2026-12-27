@@ -618,7 +618,15 @@ describe("a mobile app through the broker", () => {
       ),
     };
     const push = (body: Record<string, unknown>) =>
-      phone.call("POST", "/sync/exchange", { watermarks, ...body });
+      phone.call("POST", "/sync/exchange", { watermarks, takesWinningVersions: true, ...body });
+
+    // An older phone app does not ask for the versions that won, and gets none.
+    const unasked = await push({
+      labels: [labelOf(photo, "image/jpeg", older)],
+      takesWinningVersions: undefined,
+    });
+    expect(unasked.body).toMatchObject({ records: [], labels: [], hasMore: false });
+    expect((await push({ takesWinningVersions: "yes" })).status).toBe(400);
 
     // What the app may read comes back as a scan would return it.
     const own = await push({
@@ -656,6 +664,7 @@ describe("a mobile app through the broker", () => {
     const time = older.timestamp;
     const answer = await exchange({
       watermarks: { "phone-a": newer.timestamp },
+      takesWinningVersions: true,
       appSyncableRows: [older],
       labels: [
         {
@@ -1339,6 +1348,7 @@ describe("a mobile app through the broker", () => {
       const ask = () =>
         asPhotos("POST", "/sync/exchange", {
           watermarks: { "phone-a": row.timestamp, "desk-a": row.timestamp },
+          takesWinningVersions: true,
           appSyncableRows: [planted],
         });
       expect(await ask()).toEqual({ status: 403, body: NO_COMMON_DATA });

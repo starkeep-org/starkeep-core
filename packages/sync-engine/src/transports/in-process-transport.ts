@@ -276,7 +276,8 @@ function metadataWrites(operations: BatchOperation[]) {
  * Exchange semantics:
  *   - Settle each incoming record against this side's copy with `mergeRecord`.
  *   - Scan local records the caller hasn't seen (per-nodeId watermark filter).
- *   - Add the versions that won over a pushed row (`winning-versions.ts`).
+ *   - Add the versions that won over a pushed row (`winning-versions.ts`), when
+ *     the caller takes them.
  *   - Return `responderWatermarks`: this side's coverage per nodeId.
  *
  * Labels resolve by plain HLC last-writer-wins, and app rows as
@@ -927,16 +928,18 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         }
       };
       const records = await withMetadata(scanned);
-      const versionsLeftOut = await addWinningVersions(
-        { records, labels, appSyncableRows },
-        {
-          records: lostRecords,
-          labels: labelsNotStored(syncCommonRecords ? (request.labels ?? []) : [], appliedLabels),
-          appRows: lostAppRows,
-        },
-        claimedBy(request.watermarks),
-        { databaseAdapter, applier: scanCapableApplier, withMetadata },
-      );
+      const versionsLeftOut =
+        request.takesWinningVersions === true &&
+        (await addWinningVersions(
+          { records, labels, appSyncableRows },
+          {
+            records: lostRecords,
+            labels: labelsNotStored(syncCommonRecords ? (request.labels ?? []) : [], appliedLabels),
+            appRows: lostAppRows,
+          },
+          claimedBy(request.watermarks),
+          { databaseAdapter, applier: scanCapableApplier, withMetadata },
+        ));
 
       // 4. Coverage watermarks over this channel's full post-apply state
       //    (see SyncExchangeResponse.responderWatermarks). Scoped to the

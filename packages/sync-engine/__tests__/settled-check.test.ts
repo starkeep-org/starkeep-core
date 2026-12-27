@@ -21,7 +21,7 @@ import { createInProcessSyncTransport } from "../src/transports/in-process-trans
 import type { CheckNowResult, SyncEngineOptions, SyncExchangeRequest } from "../src/types.js";
 import type { FailingObjectStorageAdapter } from "./sync-test-harness/failure-injection.js";
 import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
-import { answerOfOlderCloud } from "./sync-test-harness/older-cloud.js";
+import { toOlderCloud } from "./sync-test-harness/older-cloud.js";
 import {
   APP_ID,
   world,
@@ -104,10 +104,10 @@ async function agreed(channel: Channel, spacing: { stepMs: number } = SPACED) {
         if (hooks.refuse(request)) throw new SyncRefusedError("/sync/exchange failed: 403");
         const fault = hooks.fault(request);
         if (fault === "refused") throw new Error("/sync/exchange failed: 503");
-        const answer = await inner.exchange(request).catch((err: Error) => {
+        const read = hooks.olderCloud ? toOlderCloud(request) : request;
+        const response = await inner.exchange(read).catch((err: Error) => {
           throw new SyncRefusedError(`/sync/exchange failed: 500 ${err.message}`);
         });
-        const response = hooks.olderCloud ? answerOfOlderCloud(request, answer) : answer;
         if (fault === "answer-lost") throw new Error("/sync/exchange failed: 504");
         wire.down += rowsOf(response);
         await hooks.onExchange(request);
