@@ -24,7 +24,13 @@ import {
   type SharedDataCaller,
 } from "@starkeep/app-client";
 import type { AppSharedTable, SyncableTable } from "@starkeep/admin-manifest";
-import { EVERYONE_SET_ID, deserializeHLC, serializeHLC } from "@starkeep/protocol-primitives";
+import {
+  EVERYONE_SET_ID,
+  SHARED_ENTRY_MAX_BYTES,
+  deserializeHLC,
+  serializeHLC,
+  sharedEntryBytes,
+} from "@starkeep/protocol-primitives";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
 import { __resetAccountAppsForTests } from "../../src/account-apps.js";
@@ -114,6 +120,8 @@ const callers = {} as Record<PersonName, SharedDataCaller & { userToken: string 
 /** Refuses a statement of the broker. Without a `failure`, the database is not there. */
 let failing: RegExp | null = null;
 let failure: Error | null = null;
+/** How many bytes the database sent to the broker. */
+let loaded = 0;
 const sent: string[] = [];
 
 const install = (appId: string, own: SyncableTable[], ours: AppSharedTable[], files = false) =>
@@ -208,7 +216,9 @@ beforeEach(async () => {
         sent.push(sql);
         if (failing?.test(sql)) throw failure ?? new Error("Connection terminated unexpectedly");
         const result = await state.pg.query(sql, values as unknown[] | undefined);
-        return { rows: result.rows as Record<string, unknown>[] };
+        const rows = result.rows as Record<string, unknown>[];
+        for (const row of rows) loaded += sharedEntryBytes(Object.values(row));
+        return { rows };
       },
       async end() {},
     }),
@@ -667,6 +677,28 @@ describe("a write that the cloud cannot store", () => {
         body: { error: "maximum column size exceeded" },
       });
     }
+  });
+
+  it("names the limit of one entry, and the limit keeps a list of 500 entries small (APP-DATA-745)", async () => {
+    const refused = { ok: false, cloudRequired: false, reason: "too-large", status: 400 };
+    const title = "x".repeat(SHARED_ENTRY_MAX_BYTES);
+    const answer = await add("sam", "todos", { id: "1", title });
+    expect(answer).toEqual({ ...refused, error: "An entry may hold at most 64 KiB" });
+    expect(await seen("sam", "todos")).toEqual([]);
+
+    // The largest list that members can store: 500 entries at the limit.
+    await state.pg.query(
+      `INSERT INTO app_data.league___starkeep_set_todos (user_id, id, title, created_by, updated_at, node_id)
+       SELECT $1, lpad(n::text, 4, '0'), repeat('x', $2::int - 4), 'kim', '000000000001:0000:c', 'c'
+       FROM generate_series(1, 500) n`,
+      [EVERYONE_SET_ID, SHARED_ENTRY_MAX_BYTES],
+    );
+    loaded = 0;
+    const page = await ask("sam", "GET", `${SET}/db/todos?limit=500`);
+    expect(page).toMatchObject({ status: 200, body: { truncated: true } });
+    // The function has 256 MB, and the database sends all 500 entries for a page of about 60.
+    expect(loaded).toBeGreaterThan(30 * 1024 * 1024);
+    expect(loaded).toBeLessThan(40 * 1024 * 1024);
   });
 
   it("answers 503 and stores nothing when the change meets others at every try", async () => {

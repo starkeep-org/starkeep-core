@@ -11,9 +11,11 @@
 import {
   AUTHOR_COLUMN,
   FIELD_HLCS_COLUMN,
+  SHARED_ENTRY_MAX_BYTES,
   cloudAppTable,
   deserializeHLC,
   serializeHLC,
+  sharedEntryBytes,
   sharedTableStoredAs,
   type HLCClock,
 } from "@starkeep/protocol-primitives";
@@ -26,6 +28,7 @@ import type {
   AppSyncableWriteConditions,
 } from "@starkeep/common-data-api";
 import {
+  appRowFields,
   buildStoredRowRead,
   classifySkippedWrite,
   fieldHlcsToStore,
@@ -47,6 +50,14 @@ export class NotTheAuthor extends Error {
   override readonly name = "NotTheAuthor";
   constructor() {
     super("Only the person who added the entry may change it");
+  }
+}
+
+/** The write would make the entry larger than one entry may be. */
+export class EntryTooLarge extends Error {
+  override readonly name = "EntryTooLarge";
+  constructor() {
+    super(`An entry may hold at most ${SHARED_ENTRY_MAX_BYTES / 1024} KiB`);
   }
 }
 
@@ -140,6 +151,13 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
     // time is always the later one.
     const goesOn = skipped === "superseded" || (op === "insert" && skipped === "missing");
     if (!goesOn) return { changes: 0, skipped };
+    if (op !== "delete") {
+      // The whole entry counts, because small changes can add up.
+      const after = { ...held, ...key, ...sentValues(entry, key) };
+      const columns = [...table.pkColumns, ...appRowFields(table, stored.columns)];
+      const size = sharedEntryBytes(columns.map((column) => after[column]));
+      if (size > SHARED_ENTRY_MAX_BYTES) throw new EntryTooLarge();
+    }
 
     const time = held
       ? this.clock.receive(deserializeHLC(held["updated_at"] as string))
@@ -179,15 +197,10 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
     updatedAt: string,
     stored: StoredRow,
   ): Record<string, unknown> {
-    const sent = Object.fromEntries(
-      Object.entries(entry.row ?? {}).filter(
-        ([column]) => column !== AUTHOR_COLUMN && !(column in key),
-      ),
-    );
     const row =
       entry.op === "delete"
         ? { deleted_at: updatedAt, updated_at: updatedAt }
-        : { ...sent, updated_at: updatedAt };
+        : { ...sentValues(entry, key), updated_at: updatedAt };
     const hlcs = fieldHlcsToStore({ ...entry, row }, table, { own: true, stored });
     return { ...row, [FIELD_HLCS_COLUMN]: hlcs };
   }
@@ -218,6 +231,15 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
       rows: Record<string, unknown>[];
     };
   }
+}
+
+/** The columns that a write names, without the key and the author. */
+function sentValues(entry: AppSyncableRowEntry, key: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(entry.row ?? {}).filter(
+      ([column]) => column !== AUTHOR_COLUMN && !(column in key),
+    ),
+  );
 }
 
 /** The table behind a shared table's name. No personal table can have it. */

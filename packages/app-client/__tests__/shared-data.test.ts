@@ -176,6 +176,33 @@ describe("what an app must tell apart", () => {
     expect(await entries("results")).toMatchObject([{ points: 5, created_by: SAM }]);
   });
 
+  it("an entry that is too large, at once or after a small change (APP-DATA-745)", async () => {
+    const refused = {
+      ok: false,
+      cloudRequired: false,
+      reason: "too-large",
+      status: 400,
+      error: "An entry may hold at most 64 KiB",
+    };
+    const title = "x".repeat(65_535);
+    expect(await addSharedEntry(APP, "todos", { id: "22", title }, as(SAM))).toEqual(refused);
+    expect(await addSharedEntry(APP, "todos", { id: "1", title }, as(SAM))).toMatchObject({
+      ok: true,
+    });
+    const grow = { done: true };
+    expect(await changeSharedEntry(APP, "todos", { id: "1" }, grow, as(KIM))).toEqual(refused);
+    expect(await putSharedEntry(APP, "todos", { id: "1", ...grow }, as(KIM))).toEqual(refused);
+    // The conditions of the request come first, as in the cloud.
+    expect(await addSharedEntry(APP, "todos", { id: "1", title }, as(KIM))).toEqual({
+      ok: true,
+      value: { added: false, found: "live" },
+    });
+    expect(await changeSharedEntry(APP, "todos", { id: "9" }, { title }, as(KIM))).toMatchObject({
+      reason: "missing",
+    });
+    expect(await deleteSharedEntry(APP, "todos", { id: "1" }, as(KIM))).toMatchObject({ ok: true });
+  });
+
   it("a cloud that keeps no shared entries for the app, and any other refusal", async () => {
     vi.stubGlobal("fetch", async () => Response.json({ error: "Not found" }, { status: 404 }));
     const listed = await listSharedEntries(APP, "results", as(SAM));

@@ -9,12 +9,18 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
-import { createHLCClock, deserializeHLC, serializeHLC } from "@starkeep/protocol-primitives";
+import {
+  SHARED_ENTRY_MAX_BYTES,
+  createHLCClock,
+  deserializeHLC,
+  serializeHLC,
+} from "@starkeep/protocol-primitives";
 import { sharedTableInfo } from "@starkeep/common-data-api";
 import type { AppSyncableNamespace, AppSyncableRowEntry } from "@starkeep/sync-engine";
 import { DsqlAppSyncableApplier } from "../../src/app-syncable/apply.js";
 import {
   DsqlSharedEntryApplier,
+  EntryTooLarge,
   NotTheAuthor,
   UnknownChangeRule,
   type SharedEntryWriter,
@@ -278,6 +284,42 @@ describe("the rule of a shared table", () => {
   });
 });
 
+describe("the size of one entry", () => {
+  /** What stays for the other columns beside an ID of one byte. */
+  const REST = SHARED_ENTRY_MAX_BYTES - 1;
+
+  it("ends at the limit, for a new entry and for one that several changes let grow", async () => {
+    const full = { id: "1", title: "t".repeat(REST - 3), note: "abc" };
+    await expect(add(ANNA, "todos", full)).resolves.toEqual({ changes: 1 });
+    await expect(add(ANNA, "todos", { ...full, id: "22" })).rejects.toBeInstanceOf(EntryTooLarge);
+    expect(await entryOf("todos", "22")).toBeNull();
+    // The change is small, and the entry after it is too large. A text counts in UTF-8.
+    for (const note of ["abcd", "\u00e9\u00e9"]) {
+      await expect(change(BEN, "todos", "1", { note })).rejects.toBeInstanceOf(EntryTooLarge);
+    }
+    await expect(add(BEN, "todos", { id: "1", note: "abcd" })).rejects.toBeInstanceOf(
+      EntryTooLarge,
+    );
+    expect(await entryOf("todos", "1")).toMatchObject({ note: "abc", created_by: "anna" });
+    // Another text may take the place.
+    await change(BEN, "todos", "1", { title: null, note: "n".repeat(REST) });
+  });
+
+  it("never stops a deletion, also of an entry from a time with a higher limit", async () => {
+    await add(ANNA, "todos", { id: "1" });
+    await pg.query(`UPDATE ${stored("todos")} SET note = repeat('n', $1::int)`, [
+      SHARED_ENTRY_MAX_BYTES,
+    ]);
+    await expect(remove(BEN, "todos", "1")).resolves.toEqual({ changes: 1 });
+  });
+
+  it("is no answer about an entry that the person may not change", async () => {
+    await add(ANNA, "results", { id: "1", title: "Anna's" });
+    const long = { title: "x".repeat(SHARED_ENTRY_MAX_BYTES) };
+    await expect(change(BEN, "results", "1", long)).rejects.toBeInstanceOf(NotTheAuthor);
+  });
+});
+
 describe("two changes at the same moment", () => {
   /** Refuse the next COMMITs as DSQL does when `theirs` committed first. */
   function losesTo(theirs: () => Promise<unknown>, times = 1) {
@@ -375,6 +417,15 @@ describe("two changes at the same moment", () => {
       await pg.query("BEGIN");
     };
   }
+
+  it("counts the other person's change for the size of the entry", async () => {
+    await add(ANNA, "todos", { id: "1" });
+    meetsBeforeTheWrite(() =>
+      theirs("todos", "1", { note: "n".repeat(SHARED_ENTRY_MAX_BYTES - 1) }),
+    );
+    await expect(change(ANNA, "todos", "1", { title: "x" })).rejects.toBeInstanceOf(EntryTooLarge);
+    expect(await entryOf("todos", "1")).toMatchObject({ title: null });
+  });
 
   it("starts again when the entry is no longer the one it read", async () => {
     await add(ANNA, "todos", { id: "1", title: "Milk" });

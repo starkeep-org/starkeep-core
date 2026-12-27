@@ -541,12 +541,18 @@ The entries live in the cloud alone, so on a computer each call answers
 person with functions from `@starkeep/app-client`: `listSharedEntries`,
 `addSharedEntry`, `putSharedEntry`, `changeSharedEntry` and
 `deleteSharedEntry`. A refusal carries a `reason`: `not-author`, `changed`,
-`missing` or `other`. Each entry carries the ID of its author in `created_by`.
+`missing`, `too-large` or `other`. Each entry carries the ID of its author in `created_by`.
 
 `listPeople` answers the names that an admin saved. Without `ids`, it lists the
 people who may use the app and have a name. With the `created_by` values of the
 entries on the page as `ids`, it answers each of these people, also one who no
 longer uses the app. Show a placeholder for a person without a name.
+
+One entry holds at most 64 KiB, counted over the values of all columns with text
+in UTF-8. A larger new entry, and a change that makes a stored entry larger, gets
+the `reason` `too-large`, and `error` names the limit. The limit keeps one
+person's long entries from breaking the list for everybody else. Rows of
+`appSpecificSyncable` have no such limit.
 
 Build the page with these rules:
 
