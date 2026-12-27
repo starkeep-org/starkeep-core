@@ -15,7 +15,10 @@
  * already-registered original writes metadata long after creation, and the
  * outbound sync scan is a delta scan over exactly that column.
  */
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { deserializeHLC, serializeHLC } from "@starkeep/protocol-primitives";
 import { startLocalDataServer, type LocalDataServer } from "@starkeep/testkit";
 import {
   createRecordWithBytes,
@@ -214,12 +217,38 @@ describe("inline metadata at record creation", () => {
   });
 });
 
+/**
+ * Move a record's change time an hour back, and answer the time it had.
+ *
+ * The API shows change times in whole milliseconds, and a write can follow the
+ * record's creation within one. The hour makes the write's move visible at any
+ * speed. The server's clock never runs backwards, so a later write is never
+ * below the answered time.
+ */
+function backdate(recordId: string): string {
+  const db = new DatabaseSync(join(server.starkeepDir, "data.db"), { timeout: 5_000 });
+  try {
+    const row = db
+      .prepare(`SELECT updated_at FROM common_data_records WHERE id = ?`)
+      .get(recordId) as { updated_at: string };
+    const at = deserializeHLC(row.updated_at);
+    db.prepare(`UPDATE common_data_records SET updated_at = ? WHERE id = ?`).run(
+      serializeHLC({ ...at, wallTime: at.wallTime - 3_600_000 }),
+      recordId,
+    );
+    return new Date(at.wallTime).toISOString();
+  } finally {
+    db.close();
+  }
+}
+
 describe("the clock bump on a later metadata write", () => {
   it("moves records.updated_at without touching version", async () => {
     const { record } = await createRecordWithBytes(app, {
       bytes: "clock-bump-subject",
       fileName: "bump.jpg",
     });
+    backdate(record.id);
 
     const before = (await (await app.fetch(`/data/records/${record.id}`)).json()) as {
       record: { updated_at: string; version: number };
@@ -253,7 +282,18 @@ describe("the clock bump on a later metadata write", () => {
       bytes: "clock-bump-incremental",
       fileName: "incremental.jpg",
     });
-    const cutoff = new Date(Date.now() + 1).toISOString();
+    const cutoff = backdate(record.id);
+    const changedSinceCutoff = async () => {
+      const res = await app.fetch(
+        `/data/records?updated_after=${encodeURIComponent(cutoff)}&include=metadata`,
+      );
+      expect(res.status).toBe(200);
+      const { records } = (await res.json()) as {
+        records: Array<{ id: string; metadata: Record<string, unknown> | null }>;
+      };
+      return records.find((r) => r.id === record.id);
+    };
+    expect(await changedSinceCutoff()).toBeUndefined();
 
     await app.fetch(`/data/records/${record.id}/metadata`, {
       method: "POST",
@@ -261,14 +301,7 @@ describe("the clock bump on a later metadata write", () => {
       body: JSON.stringify({ typeId: "image/jpeg", metadata: { width: 641 } }),
     });
 
-    const res = await app.fetch(
-      `/data/records?updated_after=${encodeURIComponent(cutoff)}&include=metadata`,
-    );
-    expect(res.status).toBe(200);
-    const { records } = (await res.json()) as {
-      records: Array<{ id: string; metadata: Record<string, unknown> | null }>;
-    };
-    const found = records.find((r) => r.id === record.id);
+    const found = await changedSinceCutoff();
     // `updated_at` now means "the record or its derived facts changed". Photos'
     // incremental library refresh reads exactly this and genuinely wants to see
     // it — a photo that just gained its dimensions is a photo the grid should
