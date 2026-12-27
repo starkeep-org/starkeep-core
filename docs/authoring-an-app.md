@@ -589,7 +589,9 @@ Declare the field in the table's `columns`, and set `protocolMinVersion` to
 `"1.5.0"`, because an older platform installs the version without the column.
 The rows, the changes that wait for sync and the app's credentials stay, and a
 new index can name the field. A browser's offline copy and a phone add the field
-when the new version opens.
+when the new version opens. This also works while another tab still runs the older
+version, if both versions contain a release of `@starkeep/app-client` that knows
+protocol 1.5.0.
 
 - **Expect an empty value.** Every row from before the update has `null` in the
   new field, and so has a row that an older version of your app writes later.

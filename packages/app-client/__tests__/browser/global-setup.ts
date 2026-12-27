@@ -10,13 +10,19 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import { createDataRecord, createHLCClock, type StarkeepId } from "@starkeep/protocol-primitives";
+import {
+  createDataRecord,
+  createHLCClock,
+  serializeHLC,
+  type StarkeepId,
+} from "@starkeep/protocol-primitives";
+import { appSyncableTableName } from "@starkeep/storage-sqlite";
 import { startFakeCloud, type FakeCloud } from "../../../testkit/src/index.js";
 import {
   startFakeNoticeBroker,
   type FakeNoticeBroker,
 } from "../../../testkit/src/fake-notice-broker.js";
-import { DICE_INSTALLED_ACCESS, DICE_MANIFEST } from "./fixture.js";
+import { DICE_INSTALLED_ACCESS, DICE_MANIFEST, TODO_WITH_DUE_DATES } from "./fixture.js";
 
 let cloud: FakeCloud;
 let broker: FakeNoticeBroker;
@@ -29,6 +35,7 @@ let server: Server;
 export default async function setup() {
   cloud = await startFakeCloud();
   cloud.installApp(DICE_MANIFEST);
+  cloud.installApp(TODO_WITH_DUE_DATES);
   broker = await startFakeNoticeBroker({ key: NOTICE_KEY, prefix: NOTICE_PREFIX });
   /**
    * What the ticket route answers in place of the fake cloud, as a cloud from
@@ -292,9 +299,35 @@ export default async function setup() {
         ids: cloud.appRows("dice", url.searchParams.get("table") ?? "scores").map((r) => r["id"]),
       });
     }
+    // The todo app's tasks: a POST leaves one there, as another device's sync does.
+    if (url.pathname === "/__stand-in-cloud/tasks" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const task = JSON.parse(body) as { id: string; title: string; due: string };
+        const at = seedClock.now();
+        cloud.db
+          .prepare(
+            `INSERT INTO "${appSyncableTableName("todo", "tasks")}"
+               (id, title, due, updated_at, node_id) VALUES (?, ?, ?, ?, ?)`,
+          )
+          .run(task.id, task.title, task.due, serializeHLC(at), at.nodeId);
+        json(200, task);
+      });
+      return;
+    }
+    if (url.pathname === "/__stand-in-cloud/tasks") {
+      return json(200, { tasks: cloud.appRows("todo", "tasks") });
+    }
+    // The page of a second browser tab, at the address where an app's page is.
+    if (url.pathname === "/apps/todo/tab") {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end('<!doctype html><script type="module" src="/__tests__/browser/tab.ts"></script>');
+      return;
+    }
     // The app's data proxy, which these tests reach only for a route the copy
     // leaves online.
-    if (url.pathname.startsWith("/apps/dice/api/local-data/")) {
+    if (/^\/apps\/(dice|todo)\/api\/local-data\//.test(url.pathname)) {
       proxied++;
       return json(503, { error: "the data proxy" });
     }
@@ -340,12 +373,15 @@ export default async function setup() {
     if (url.pathname === "/__stand-in-cloud/exchanges") {
       return json(200, { exchanges: cloud.exchangeLog, seen });
     }
-    if (url.pathname === "/apps/dice/api/session") {
+    if (/^\/apps\/(dice|todo)\/api\/session$/.test(url.pathname)) {
       if (!signedIn) return json(200, { signedIn: false });
       const asked = url.searchParams.get("include") === "access" && access;
       return json(200, { signedIn: true, userId: member, ...(asked ? access : {}) });
     }
-    if (url.pathname === "/apps/dice/api/session/browser-key" && req.method === "POST") {
+    if (
+      /^\/apps\/(dice|todo)\/api\/session\/browser-key$/.test(url.pathname) &&
+      req.method === "POST"
+    ) {
       return signedIn
         ? json(200, { keyId: `key-${++keys}` })
         : json(401, { error: "Not authenticated" });
