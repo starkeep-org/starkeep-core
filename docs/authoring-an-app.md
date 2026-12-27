@@ -614,7 +614,9 @@ higher `version` that leaves out a field stops before anything changes, because 
 surface that installs your app for the first time could not store the rows with a
 value in that field. A step back to the same or a lower `version` may leave out an
 optional field. The platform keeps the values, and the next version that declares
-the field again finds them.
+the field again finds them. A draft that leaves out a field under an unchanged
+`version` therefore installs on your computer, and the update to the released
+version stops for your users.
 
 A table can change in no other way. These updates stop before anything changes,
 and the message names the table and the field:
