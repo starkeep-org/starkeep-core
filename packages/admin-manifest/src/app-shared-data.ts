@@ -1,10 +1,13 @@
-import { AUTHOR_COLUMN, protocolSatisfies } from "@starkeep/protocol-primitives";
+import { AUTHOR_COLUMN, OWNER_COLUMN, protocolSatisfies } from "@starkeep/protocol-primitives";
 import type { AppManifest } from "./schema.js";
 
 const WHERE = "infraRequirements.appSharedData";
 
 /** The first protocol version with app shared data. */
 const FIRST_PROTOCOL = "1.4.0";
+
+/** Columns that a cloud install creates beside the declared ones, and that no other rule refuses. */
+const CLOUD_COLUMNS: readonly string[] = [OWNER_COLUMN, "node_id"];
 
 /** Why the manifest's shared tables are not sound, one line each. Empty without the entry. */
 export function appSharedDataProblems(manifest: AppManifest): string[] {
@@ -34,6 +37,9 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
         `${where}: rename the column "${AUTHOR_COLUMN}". Starkeep keeps the author of each ` +
           `entry under this name`,
       );
+    }
+    for (const { name } of table.columns.filter((column) => CLOUD_COLUMNS.includes(column.name))) {
+      problems.push(`${where}: rename the column "${name}". The cloud has one of its own`);
     }
   }
   return problems;
