@@ -89,6 +89,8 @@ let cloudMobileOnly = false;
 let cloudBoth = false;
 /** How `/api/apps/cloud/list` answers: the row, a failure, or never. */
 let cloudList: "ok" | "fail" | "hang" = "ok";
+/** `/api/exec/daemon/status` never answers. */
+let statusHangs = false;
 
 beforeEach(() => {
   state.calls = [];
@@ -103,6 +105,7 @@ beforeEach(() => {
   cloudMobileOnly = false;
   cloudBoth = false;
   cloudList = "ok";
+  statusHangs = false;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -138,7 +141,10 @@ beforeEach(() => {
         running = action === "start";
         return Response.json({ ok: true });
       }
-      if (url.startsWith("/api/exec/daemon/status")) return Response.json({ running });
+      if (url.startsWith("/api/exec/daemon/status")) {
+        if (statusHangs) return new Promise<Response>(() => {});
+        return Response.json({ running });
+      }
       if (url === "/api/apps/dice/dependencies") {
         return Response.json({ kind: "skip", reason: "The app's folder has no package.json." });
       }
@@ -569,6 +575,14 @@ describe("Update from the Storage page", () => {
 
   it("waits for the cloud's registry, which adds the cloud to the dialog", async () => {
     cloudList = "hang";
+    open();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("heading", { name: "Update Dice?" })).toBeNull();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("waits until it knows whether the app runs, so that the update can start it again", async () => {
+    statusHangs = true;
     open();
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("heading", { name: "Update Dice?" })).toBeNull();
