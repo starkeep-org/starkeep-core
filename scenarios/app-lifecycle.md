@@ -463,6 +463,17 @@ Scenario: [APP-LIFE-638] A cloud operator reads before a cloud install which dat
 
 ```gherkin
 @cloud
+Scenario: [APP-LIFE-780] A cloud operator reads before a cloud install that all users of an app keep files together
+  # Intent: confirmed
+  # Note: The terminal install prints the same line. An app without shared files shows no such line.
+  Given an app's manifest declares shared files
+  When the cloud operator starts the app's cloud install
+  Then the consent says that all users of the app keep files together
+  And the consent says that the app decides which user opens, adds and removes a file
+```
+
+```gherkin
+@cloud
 Scenario: [APP-LIFE-191] A cloud operator sees the dependency command a cloud web install runs, and its folder
   # Intent: confirmed
   Given an app's folder holds a package.json and a pnpm-lock.yaml
@@ -1859,6 +1870,27 @@ Scenario: [APP-LIFE-641] A cloud operator approves an update that changes a shar
   Then the consent shows the new rule and asks for approval
   And after the install, each member changes only the entries that the member added
   And no entry is lost, and each entry names the same author as before
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-781] A cloud operator approves an update that adds shared files to an app
+  # Intent: confirmed
+  Given a cloud operator installed an app that keeps shared entries and no shared files
+  When the cloud operator installs an update whose manifest declares shared files
+  Then the cloud operator sees the consent with the line of APP-LIFE-780 before anything changes
+  And after the approval every shared entry is still there
+```
+
+```gherkin
+@cloud
+Scenario: [APP-LIFE-784] A cloud operator who goes back to a version without shared files gets the files back with the next version that has them
+  # Intent: confirmed
+  Given the users of an app added shared files
+  When the cloud operator installs a version whose manifest declares no shared files
+  Then no user of the app opens a shared file
+  When the cloud operator installs the version with shared files again
+  Then every user of the app opens the same files as before
 ```
 
 ### The upgrade script
@@ -4203,6 +4235,19 @@ Scenario: [APP-LIFE-642] A cloud operator uninstalls an app and gets its shared 
   And after the confirmation the cloud holds no shared entry of the app
 ```
 
+```gherkin
+@cloud
+Scenario: [APP-LIFE-783] A cloud operator uninstalls an app and gets its shared files back, or deletes them after seeing their number and size
+  # Intent: confirmed
+  # Note: The number counts the files that the app confirmed. The deletion also takes uploads that nobody confirmed. A real deployment's storage keeps earlier versions (APP-DATA-775).
+  Given the users of an app added shared files, and the cloud operator uninstalled the app and kept its data
+  When the cloud operator installs the app again
+  Then every user of the app opens the shared files
+  When the cloud operator uninstalls the app again and chooses to delete its kept data
+  Then the confirmation shows the number and the size of the shared files, apart from the members' personal files
+  And after the confirmation no shared file of the app opens, also after another install
+```
+
 ### The account's apps after an uninstall
 
 ```gherkin
@@ -4627,7 +4672,7 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
   # Intent: confirmed
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > refuses shared tables that break a rule, naming the field or the table (APP-LIFE-639)"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "app shared data > says in plain words that the rule "app" and shared files do not exist yet (APP-LIFE-639)"
-  # Note: APP-LIFE-176 states the rules that hold for every table. The error says when a rule or an entry is planned and not available yet, as for the rule "app" and for shared files.
+  # Note: APP-LIFE-176 states the rules that hold for every table. The error says when a rule or an entry is planned and not available yet, as for the rule "app". APP-LIFE-782 states the rules for shared files.
   Given an app developer's manifest declares a shared table where <problem>
   When the app developer installs the app
   Then the install is refused with an error that names the field or the table
@@ -4636,13 +4681,28 @@ Scenario Outline: [APP-LIFE-639] An app developer cannot install an app whose sh
     | problem                                                         |
     | no rule says who changes an entry                               |
     | the rule is not one that this version of Starkeep knows         |
-    | the app also asks to keep files together                        |
     | a personal table has the same name                              |
     | a column is named "created_by"                                  |
     | a column is named "user_id" or "node_id"                        |
     | a column is named "__proto__"                                   |
     | the app has no cloud target                                     |
     | the app names a protocol version from before app shared data    |
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [APP-LIFE-782] An app developer cannot install an app whose shared files break a rule
+  # Intent: confirmed
+  Given an app developer's manifest declares shared files where <problem>
+  When the app developer installs the app
+  Then the install is refused with an error that names the field
+
+  Examples:
+    | problem                                                                     |
+    | the rule is any other word than "everyone"                                  |
+    | the app declares no shared table that could name a file                     |
+    | the app has no cloud target                                                 |
+    | the app names a protocol version from before shared files                   |
 ```
 
 ```gherkin

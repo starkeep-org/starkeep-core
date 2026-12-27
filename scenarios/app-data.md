@@ -940,7 +940,7 @@ Scenario: [APP-DATA-068] A join never pairs one member's rows with another membe
 
 ## App shared data
 
-Some apps keep data that all their users read and change together, and the install says so. An app declares such tables under `infraRequirements.appSharedData` in its manifest and gives each table one rule. Under "author", the member who added an entry changes and deletes it, and a cloud operator who uses the app may delete it. Under "everyone", every user of the app changes and deletes each entry. The entries live in the cloud alone, and a page shows other members' changes when it loads them. The examples use an app called "league" that declares a `results` table with the rule "author" and a `todos` table with the rule "everyone". The refusals around these tables live in [users-and-access.md](users-and-access.md) (ACCESS-634 to ACCESS-636, ACCESS-643), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-638 to APP-LIFE-642).
+Some apps keep data that all their users read and change together, and the install says so. An app declares such tables under `infraRequirements.appSharedData` in its manifest and gives each table one rule. Under "author", the member who added an entry changes and deletes it, and a cloud operator who uses the app may delete it. Under "everyone", every user of the app changes and deletes each entry. The entries live in the cloud alone, and a page shows other members' changes when it loads them. The examples use an app called "league" that declares a `results` table with the rule "author" and a `todos` table with the rule "everyone". The refusals around these tables live in [users-and-access.md](users-and-access.md) (ACCESS-634 to ACCESS-636, ACCESS-643), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-638 to APP-LIFE-642). Files are a separate part of app shared data (section "Files that all users of an app keep together").
 
 ### Reading and adding shared entries
 
@@ -1118,6 +1118,228 @@ Scenario: [APP-DATA-637] An app developer's app on a computer learns that shared
   When the app asks for a shared entry through the app client
   Then the app receives an error that says shared entries need the app in the cloud
   And the app still reads and writes the member's personal rows
+```
+
+### Files that all users of an app keep together
+
+An app that sets `files: "everyone"` under `infraRequirements.appSharedData` keeps shared files: files that every user of the app reaches through the app's own server. Starkeep keeps the bytes and gives each file an id, and the app stores the id in one of its shared entries. The app alone decides which of its users opens which file, because Starkeep does not know what an entry means. The app's server asks for a link that takes the bytes, confirms the file once the bytes have arrived, asks for links that open files, and removes files. The examples use a todo app that attaches files to todos. The refusals live in [users-and-access.md](users-and-access.md) (ACCESS-776 to ACCESS-779), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-780 to APP-LIFE-784).
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-760] A member opens a picture and a Markdown file that another member attached to a todo
+  # Intent: confirmed
+  # Note: Which members may open a file is the app's own decision. This todo app shows each todo to all its users.
+  Given another member attached "plan.md" and "sketch.png" to a todo
+  When the member opens the todo and then "plan.md"
+  Then the page shows the picture and the text of the Markdown file
+  And both files hold the bytes that the other member chose
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-761] A member whose upload stops halfway sees no broken file, and attaches the file with a second try
+  # Intent: confirmed
+  Given a member attaches a picture of 20 MB to a todo
+  And the member's connection breaks halfway through the upload
+  When the member and another member load the todo again
+  Then both see the todo without the picture
+  When the member attaches the picture again
+  Then both see the whole picture
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-762] An app developer's app gets back the room of an upload that it never confirmed
+  # Intent: confirmed
+  # Note: Starkeep removes such an upload two hours after its start, when a user of the app next starts an upload or removes a file. A confirmed file never goes this way, whatever its age.
+  Given the shared files of an app have room for one more file of 20 MB
+  And a member closed the page after the bytes of such a file had arrived and before the app confirmed the file
+  When another member attaches a file of 20 MB more than two hours later
+  Then the app receives a link for the upload
+  And every file that the app confirmed before still opens
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-763] An app developer's app cannot confirm a file whose bytes are not there
+  # Intent: confirmed
+  # Note: The app stores its entry only after the confirmation, so no entry names a file that nobody can open.
+  Given an app received a link for a file and told the member's page to upload
+  And <what happened>
+  When the app confirms the file
+  Then the app receives <answer>
+  And no link opens the file
+
+  Examples:
+    | what happened                                                         | answer                                              |
+    | no byte has arrived yet                                               | a conflict with the code "not-arrived"              |
+    | the page sent other bytes than the ones that the app had announced    | a conflict with the code "not-arrived"              |
+    | the page sent more bytes than the app had announced                   | a conflict with the code "not-arrived"              |
+    | the bytes arrived, and more than an hour has passed since the start   | a not-found answer, and a new upload works          |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-764] An app developer's app cannot confirm a file for a member who did not upload it
+  # Intent: confirmed
+  # Note: Without this rule, a member who once saw the id of a file could attach the file to an entry of the member's own and open it again after losing the access.
+  Given another member uploaded a file, and the app attached the file to a todo that the member may not see
+  And the member knows the id of the file
+  When the member's page asks the app to attach the file with this id to the member's own todo
+  And the app confirms the file for the member
+  Then the app receives a not-found answer
+  And the app receives the same answer for an id that no file has
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-765] An app developer's page cannot reach shared files past the app's own server
+  # Intent: confirmed
+  # Note: The app's server decides who may open a file. The data proxy of the app client forwards what a page asks for, so it must not reach shared files, also when the app was built with an older app client.
+  Given an app developer's app keeps shared files and offers its page the data proxy
+  And a member who is signed in to the app changes the page's program
+  When the page <attempt> to start an upload, to confirm, to open or to remove a shared file
+  Then the page receives a refusal
+  And no link arrives, and every shared file stays
+
+  Examples:
+    | attempt                                                                     |
+    | asks through the data proxy                                                 |
+    | asks through the data proxy and adds the mark of the app's server           |
+    | asks the cloud directly with the member's sign-in                           |
+    | asks the cloud directly and adds the mark of the app's server               |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-766] A member who keeps the link of a shared file cannot open the file with it after five minutes
+  # Intent: unclear
+  # Note: The link opens the file for whoever holds it. The app gives a new link to each member who may open the file, so a page that stays open asks again.
+  Given a member opened a file of a todo and copied the file's link
+  And the member lost the access to the todo
+  When the member opens the copied link more than five minutes after the app received it
+  Then the member sees an error instead of the file
+  And the app gives the member no new link
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-767] A member who opens the link of a shared file in a tab saves the file, and no script in it runs
+  # Intent: confirmed
+  # Note: The type of the answer comes from Starkeep and never from the person who uploaded the file. A page still shows a picture and reads the text of a Markdown file, because the browser saves a file only when a person opens its link.
+  Given another member uploaded <file> to a shared entry
+  When the member opens the file's link in a browser tab
+  Then the browser saves the file under the name that the app gave
+  And the browser shows no page of the file and runs no script
+
+  Examples:
+    | file                                                   |
+    | a Markdown file that holds HTML with a script          |
+    | a PNG picture                                          |
+    | a web page with a script, announced as a PNG picture   |
+    | a web page with a script                               |
+    | an SVG drawing with a script                           |
+    | a file of an unknown type                              |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-768] A member removes a file that another member attached, and the file is gone for everybody
+  # Intent: confirmed
+  # Note: Which member may remove a file is the app's own decision. This todo app allows everybody.
+  Given another member attached a picture to a todo, and a third member has just received a link to the picture
+  When the member removes the picture
+  Then no user of the app sees the picture in the todo
+  And the link of the third member opens nothing any more
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-769] An app developer's app cannot start an upload of more than 25 MB
+  # Intent: unclear
+  Given an app developer's app keeps shared files
+  When the app asks for a link for a file of more than 25 MB
+  Then the app receives a bad-request answer with the code "file-too-large" and a sentence that names 25 MB
+  And a file of exactly 25 MB uploads and opens
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-770] An app developer's app cannot start an upload when its shared files would hold more than 1 GB
+  # Intent: unclear
+  # Note: Uploads that start at the same moment can pass the limit by their own size. Each app has a limit of its own.
+  Given the shared files of an app hold almost 1 GB
+  When the app asks for a link for a file that would exceed 1 GB
+  Then the app receives a conflict with the code "files-full" and a sentence that names 1 GB
+  And every stored file still opens
+  And after the app removes enough files, the same request succeeds
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-771] An app developer's app repeats a request about a shared file after a lost answer and gets the same result
+  # Intent: confirmed
+  Given an app <request>, and the answer got lost
+  When the app sends the same request for the same member again
+  Then the app receives a success
+  And <state>
+
+  Examples:
+    | request                                      | state                            |
+    | confirmed a file whose bytes had arrived     | the file opens and exists once   |
+    | removed a file                               | the file is gone                 |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-772] An app developer's app gets the links of all files of a page with one request
+  # Intent: confirmed
+  # Note: One request for each picture would take two of the cloud's ten functions for each of them.
+  Given a page shows entries that name 30 shared files, and another member has just removed one of them
+  When the app asks for the links of the 30 files at once
+  Then the app receives 29 links
+  And the answer leaves out the removed file
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-773] An app developer's app never finds personal files among shared files, or shared files among personal files
+  # Intent: confirmed
+  Given an app developer's app keeps personal files and shared files
+  And two members each hold personal files and uploaded shared files
+  When the app, acting for the first member, <request>
+  Then the app receives no link and no fact about the file
+  And no personal file of either member and no shared file changes
+
+  Examples:
+    | request                                                                        |
+    | asks for a shared file by its id at the address of personal files              |
+    | asks for a shared file by its storage key at the address of personal files     |
+    | asks for a shared file by its storage key at the address of any file           |
+    | uploads to the storage key of a shared file at the address of personal files   |
+    | asks for a personal file by its name at the address of shared files            |
+    | asks for a personal file by its storage key at the address of shared files     |
+    | removes a personal file of the second member at the address of shared files    |
+    | lists its personal files                                                       |
+```
+
+```gherkin
+@local
+Scenario: [APP-DATA-774] An app developer's app on a computer learns that shared files need the cloud
+  # Intent: confirmed
+  Given an app developer's app keeps shared files and runs on a member's computer
+  When the app starts an upload, or confirms, opens or removes a shared file through the app client
+  Then the app receives an error that says shared files need the app in the cloud
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-775] A cloud operator can bring back a shared file that a member removed
+  # Intent: unclear
+  # Note: The storage of a real deployment keeps each removed file as an earlier version, for personal files too. The operator pays for the kept bytes.
+  Given a member removed a shared file of 20 MB more than 30 days ago
+  When the cloud operator looks at the earlier versions of the file in the AWS console
+  Then the cloud operator finds the file's bytes
 ```
 
 ## App-private files
