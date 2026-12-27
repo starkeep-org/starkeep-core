@@ -224,7 +224,7 @@ interface ActiveWatch {
   fsWatcher: FSWatcher | null;
   files: Map<string, WatchFileInfo>; // filePath → info
   queue: Promise<void>; // serialization chain
-  /** When the last comparison by `lookAgain` started, in epoch milliseconds. 0 makes the folder due. */
+  /** When the last comparison by `lookAgain` ended, in epoch milliseconds. 0 makes the folder due. */
   comparedAt: number;
   comparing: boolean;
   /** The last listing failed, and the log already says so. */
@@ -1008,6 +1008,9 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       }
     } finally {
       active.comparing = false;
+      // Count from the end, or a folder that takes longer than the interval would
+      // be compared without a pause. A wake during the comparison keeps it due.
+      if (active.comparedAt !== 0) active.comparedAt = Date.now();
     }
   }
 

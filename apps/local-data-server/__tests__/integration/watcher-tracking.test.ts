@@ -1605,6 +1605,51 @@ describe("files that the computer did not report", () => {
       }
     });
 
+    it("rests for ten minutes after a comparison that took longer than that", async () => {
+      const n = await node();
+      let release = () => {};
+      try {
+        await n.restart();
+        disk.listings.length = 0;
+        const slow = new Promise<void>((resolve) => (release = resolve));
+        disk.beforeListing = () => slow;
+        await awake(25 * MINUTE);
+        release();
+        await settle();
+
+        await awake(9 * MINUTE);
+        expect(disk.listings).toEqual([n.dir]);
+        await awake(2 * MINUTE);
+        expect(disk.listings).toEqual([n.dir, n.dir]);
+      } finally {
+        release();
+        await n.cleanup();
+      }
+    });
+
+    it("compares again after a wake that came during a comparison", async () => {
+      const n = await node();
+      let release = () => {};
+      try {
+        await n.restart();
+        disk.listings.length = 0;
+        const slow = new Promise<void>((resolve) => (release = resolve));
+        disk.beforeListing = () => slow;
+        await awake(11 * MINUTE);
+        asleep(60 * MINUTE);
+        await awake(MINUTE);
+        release();
+        await settle();
+        expect(disk.listings).toEqual([n.dir]);
+
+        await awake(1.5 * MINUTE);
+        expect(disk.listings).toEqual([n.dir, n.dir]);
+      } finally {
+        release();
+        await n.cleanup();
+      }
+    });
+
     it("lets notifications in between many missed files, and ends soon after a removal", async () => {
       const n = await node();
       try {
