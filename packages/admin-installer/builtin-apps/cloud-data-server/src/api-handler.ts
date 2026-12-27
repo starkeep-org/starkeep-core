@@ -1111,7 +1111,7 @@ function credentialCacheKey(appId: string, reached: ReachedLibrary | null): stri
 
 /**
  * Replace a session that a service refused as invalid or expired: drop the
- * cache entry that still holds it, assume the app's role again, and copy the
+ * app's cached sessions, assume the app's role again, and copy the
  * new session into `creds`, so the request's other adapters sign with it too.
  *
  * An uninstall deletes the app's role, and a reinstall creates it again under
@@ -1125,7 +1125,11 @@ async function renewAppCreds(creds: CachedCreds, refusedToken: string): Promise<
   const { appId, accountId, reached } = creds.session;
   const cacheKey = credentialCacheKey(appId, reached);
   if (credentialCache.get(cacheKey)?.sessionToken === refusedToken) {
-    credentialCache.delete(cacheKey);
+    // The old role issued every cached session of the app. The one for shared
+    // files opens no database, so nothing but this refusal shows its end.
+    for (const [key, { session }] of credentialCache) {
+      if (session.appId === appId) credentialCache.delete(key);
+    }
   }
   const fresh = await getAppCreds(appId, accountId, reached);
   if (creds.sessionToken !== refusedToken) return;
