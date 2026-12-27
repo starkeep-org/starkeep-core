@@ -2076,6 +2076,7 @@ Scenario: [SYNC-739] A local operator reads the error of a change that fails for
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/unstored-changes.test.ts › "the changes that this node could not store > [SYNC-739] keeps the error of any other cause, until the change is stored"
   # Test: apps/admin-web/__tests__/stand-ins-section.test.tsx › "the stand-in section > checking sync integrity > with a change that this computer could not store > [SYNC-739] shows any other error, and checks again on request"
+  # Test: apps/local-data-server/__tests__/integration/not-stored.test.ts › "the changes that this computer could not store > tries a change again after a check that gave no answer"
   # Coverage: partial. The tests assert the changes that the computer names and the words of Admin apart.
   Given an entry in "Check sync integrity" shows the error message of a change that the computer could not store
   And the cause of the error is gone

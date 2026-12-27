@@ -5,7 +5,7 @@
  * In-process, because a change counts after three tries at least a minute apart,
  * and only a supervisor in this process takes a clock from the test.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LOCAL_TABLES,
   createDataRecord,
@@ -28,7 +28,10 @@ import {
   startFakeCloud,
   type FakeCloud,
 } from "@starkeep/testkit";
-import { installLocal } from "../../../../packages/admin-installer/src/local/installer.js";
+import {
+  installLocal,
+  uninstallLocal,
+} from "../../../../packages/admin-installer/src/local/installer.js";
 import { listAppRegistry } from "../../../../packages/admin-installer/src/local/registry.js";
 import { createChangeNotifier } from "../../../../packages/sync-engine/src/change-notifier.js";
 import { createSqliteSyncStateStore } from "../../../../packages/sync-engine/src/index.js";
@@ -85,7 +88,7 @@ beforeEach(async () => {
     appApplier: new SqliteAppSyncableApplier(localDb, namespaceStore),
     underlyingSyncStateStore: createSqliteSyncStateStore({ db: localDb }),
     exchangeIntervalMs: 600_000,
-    nudgeDebounceMs: 600_000,
+    nudgeDebounceMs: 10,
     getTokenSource: () => ({ current: async () => signIn.AuthenticationResult.IdToken }),
     monotonicNow: () => now,
   });
@@ -169,6 +172,36 @@ describe("the changes that this computer could not store", () => {
     expect((await answer()).channels).toMatchObject([
       { changes: [{ cause: "other", error: expect.stringContaining("mood") }] },
     ]);
+  });
+
+  it("names nothing of an app that is no longer installed", async () => {
+    const stories = { name: "stories", columns: [id, title] };
+    cloud.installApp(photos("2.0.0", [albums, stories]));
+    inCloud("stories", { id: "story-1", title: "Summer" });
+    await syncs(3);
+    expect((await answer()).channels).toHaveLength(1);
+
+    uninstallLocal(db.getRawDatabase(), "photos");
+    supervisor.rescan();
+    expect((await answer()).channels).toEqual([]);
+  });
+
+  it("tries a change again after a check that gave no answer", async () => {
+    const mood = { name: "mood", type: "text" };
+    const stories = { name: "stories", columns: [id, title] };
+    cloud.installApp(photos("2.0.0", [{ ...albums, columns: [id, title, mood] }, stories]));
+    inCloud("albums", { id: "album-1", title: "Summer", mood: "sunny" });
+    await syncs(3);
+    expect((await answer()).channels).toMatchObject([{ changes: [{ cause: "other" }] }]);
+
+    db.getRawDatabase().exec(
+      `ALTER TABLE "${appSyncableTableName("photos", "albums")}" ADD COLUMN "mood" text`,
+    );
+    now += 60_000;
+    // The cloud has a table more, and no change of that table failed here.
+    const check = (await supervisor.verifyAll()).find(({ appId }) => appId === "photos");
+    expect(check?.result).toMatchObject({ supported: false });
+    await vi.waitFor(async () => expect((await answer()).channels).toEqual([]), 5_000);
   });
 
   it("names the file of a label, and no name for a file that is not here", async () => {
