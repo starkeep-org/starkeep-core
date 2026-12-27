@@ -7,7 +7,7 @@
  *
  * Once every place has the new version, every place ends with the latest write
  * of each field, and one more sync sends nothing. A history's number is its
- * seed, and a failure names it. Three told stories come first.
+ * seed, and a failure names it. Told stories come first.
  */
 import { afterAll, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";

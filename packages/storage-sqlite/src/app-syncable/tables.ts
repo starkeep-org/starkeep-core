@@ -76,7 +76,7 @@ function createSyncableTable(
       // applier, so a peer running different code can put anything in the
       // column. DSQL needs no equivalent — its native `boolean` *is* the domain
       // — and DSQL could not gain one later anyway, since it rejects
-      // `ALTER TABLE ADD CONSTRAINT` (probed 2026-09-10).
+      // `ALTER TABLE ADD CONSTRAINT`.
       return c.boolean ? withNull.check(sql`${sql.ref(c.name)} in (0, 1)`) : withNull;
     });
   }
@@ -85,7 +85,7 @@ function createSyncableTable(
     .addColumn("node_id", "text", (col) => col.notNull())
     .addColumn("deleted_at", "text");
   // `syncableTableSchema` refuses a table with no primary key
-  // (`admin-manifest/src/schema.ts`), so this branch is now unreachable through
+  // (`admin-manifest/src/schema.ts`), so this branch is unreachable through
   // any manifest-driven install. It stays because a table created without a
   // constraint is *silently* wrong rather than loudly wrong: the applier's
   // UPSERT would have nothing to conflict on, so every replay of a wire entry —

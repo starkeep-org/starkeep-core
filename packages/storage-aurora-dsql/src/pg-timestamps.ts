@@ -26,7 +26,8 @@
  * {@link toCanonicalTimestamp} puts the Postgres rendering back into canonical
  * form. The driver does so by the type of the column, because a row that travels
  * also holds fields that the app declares no longer. The conversion by declared
- * columns ({@link pgConvertersFor}) serves a client without the parser.
+ * columns ({@link pgConvertersFor}) leaves such a value as it is, and changes
+ * one only where a client returns Postgres' own text.
  *
  * This module is the Postgres counterpart of `applyConnectionPragmas` on the
  * SQLite side, and carries the same warning: a connection setting the

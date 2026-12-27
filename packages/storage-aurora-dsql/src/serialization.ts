@@ -130,9 +130,8 @@ export {
  * counterpart of the boolean conversion `columnsToMetadataRow` performs on
  * SQLite. A metadata row rides the sync wire in whatever shape its engine
  * returned, so a conversion this path skips is a conversion no later path
- * applies: without it `captured_at` leaves the cloud as Postgres'
- * `YYYY-MM-DD HH:MM:SS`, which every reader downstream parses as *local* time
- * and every node then holds four hours late.
+ * applies. A `captured_at` in Postgres' own `YYYY-MM-DD HH:MM:SS` would read as
+ * *local* time downstream, and every node would then hold another instant.
  *
  * The same {@link pgConvertersFor} every other read on this backend runs
  * through, driven by the category's declared metadata columns rather than by a

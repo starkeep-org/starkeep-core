@@ -853,7 +853,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
   // After the record, as `set-cloud-app-address` does: the map comes from
   // the registry, so a failure in between leaves the registry ahead of the
   // edge, and the next write or platform update publishes it. Waits until
-  // the nearest edge serves the map (requirement 5 of STA-409). alwaysRun:
+  // the nearest edge serves the map (STA-409). alwaysRun:
   // an address change rewrites it.
   const cloudFront = edge;
   const distributionId = config.distributionId;
