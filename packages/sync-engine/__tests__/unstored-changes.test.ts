@@ -479,6 +479,35 @@ describe("a check of an app that lacks a table", () => {
     expect(await w.syncState.getInboundFloors()).toEqual({});
   });
 
+  it("starts no repair for the story when the app holds no row here", async () => {
+    const w = await world("app");
+    const { engine, syncs, later } = device(w);
+    w.cloud.declareTable(STORIES);
+    await row(w.cloud, "stories", "story-1");
+    await syncs(3);
+    later();
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 1 });
+    expect(await w.syncState.getInboundFloors()).toEqual({});
+  });
+
+  it("brings the first story of a device after the update, although a check asked for later rows", async () => {
+    // Each row has a span of its own.
+    const w = await world("app", { stepMs: 4 * 86_400_000 });
+    const { engine, sync, syncs, later } = device(w, 2);
+    w.cloud.declareTable(STORIES);
+    await row(w.cloud, "stories", "story-1");
+    for (const id of ["a", "b", "c"]) await row(w.cloud, "test_rows", id);
+    await syncs(3);
+    later();
+    // The page holds the story and one row, so the other two count as missing.
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 3 });
+    await sync();
+
+    w.local.declareTable(STORIES);
+    await syncs(2);
+    expect(w.local.appRows.has(`${APP_ID}::stories::story-1`)).toBe(true);
+  });
+
   it("still finds and repairs a loss in a table that both sides have", async () => {
     const { w, engine, sync } = await withStories();
     w.local.appRows.delete(`${APP_ID}::test_rows::a`);

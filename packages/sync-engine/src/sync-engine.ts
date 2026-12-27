@@ -2209,12 +2209,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // same 3.1-day bucket. A peer running an older build sends unscoped
     // buckets; comparing those against scoped ones would make every bucket
     // disagree over a missing *field* and manufacture the whole-library repair
-    // the prefix-length and scope-set guards exist to prevent. So when either
-    // side cannot name its scopes, both fold — the compensating swap stays
+    // the prefix-length and scope-set guards exist to prevent. So when the
+    // peer cannot name its scopes, both fold — the compensating swap stays
     // undetectable against such a peer, which is a limit of talking to it.
-    const bothScoped = digestIsScoped(local.buckets) && digestIsScoped(peerDigest);
-    const localDigest = bothScoped ? local.buckets : foldDigestScopes(local.buckets);
-    const comparablePeerDigest = bothScoped ? peerDigest : foldDigestScopes(peerDigest);
+    const scoped = digestIsScoped(peerDigest);
+    const localDigest = scoped ? local.buckets : foldDigestScopes(local.buckets);
+    const comparablePeerDigest = scoped ? peerDigest : foldDigestScopes(peerDigest);
 
     // Two comparisons, because they are two different questions and only one
     // of them is a repair trigger.
