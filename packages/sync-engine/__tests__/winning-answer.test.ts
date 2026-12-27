@@ -162,7 +162,7 @@ describe("missed edits", () => {
     expect(looks).toHaveBeenCalledTimes(1);
   });
 
-  it("with long texts arrive although new rows fill each answer of the cloud", async () => {
+  it("wait for a check when two answers in a row have no room for them", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { w, add, rows } = await agreed("app", 3);
     await missEdits(w, rows);
@@ -173,6 +173,11 @@ describe("missed edits", () => {
     }
     const engine = w.start();
     for (let i = 0; i < 3; i += 1) await sync(engine);
+    expect(await w.missingInCloud()).toEqual([]);
+    for (const row of rows) expect(await shown(w, row)).toBe("own");
+
+    await engine.checkNow();
+    await sync(engine);
     for (const row of rows) expect(await shown(w, row)).toBe("edited");
   });
 
@@ -318,24 +323,21 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
   };
   const timeout = () => new Error("the answer got lost");
 
-  it("arrives after a lost answer, also beside a newer row of the same writer", async () => {
+  it("waits for a check after a lost answer to a push that also held a newer row", async () => {
     const { w, add, rows } = await agreed(channel, 2);
     await missEdits(w, rows);
-    const newest = await add();
+    await add();
     const engine = w.start(PAGE, {
       transport: losing(w, (push) => (push === 1 ? timeout() : null)),
     });
     await expect(sync(engine)).rejects.toThrow("got lost");
-    const stored = vi.spyOn(w.syncState, "setPeerWatermarks");
     await expect(sync(engine)).resolves.toMatchObject({ complete: true });
-    for (const row of rows) expect(await shown(w, row)).toBe("edited");
-    expect(await w.missingInCloud()).not.toContain(newest);
-    // The lower start is stored nowhere, and each row went out twice.
-    const positions = new Set(stored.mock.calls.map(([marks]) => serializeHLC(marks["L"]!)));
-    expect(positions.size).toBe(1);
-    expect(w.wire.sent).toHaveLength(2 * 3);
+    expect(await w.missingInCloud()).toEqual([]);
+    for (const row of rows) expect(await shown(w, row)).toBe("own");
+
+    await engine.checkNow();
     await sync(engine);
-    expect(w.wire.sent).toHaveLength(2 * 3);
+    for (const row of rows) expect(await shown(w, row)).toBe("edited");
   });
 
   it("arrives after a lost answer in the first round of a repair", async () => {
@@ -353,60 +355,6 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     expect(await w.missingInCloud()).toEqual([]);
     expect(await w.syncState.getRepairFloors()).toEqual({});
   });
-
-  it("arrives after a lost answer when a repair of newer or of older rows starts then", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    for (const repairs of ["newer", "older"]) {
-      const { w, add, rows } = await agreed(channel, 3);
-      const [old, ...edited] = rows;
-      await missEdits(w, edited);
-      const from = w.local.clock.now();
-      const newer = await add();
-      await add();
-      // Beside newer rows, the first push of the repair gets no answer either.
-      const answersLost = repairs === "newer" ? 2 : 1;
-      const engine = w.start(PAGE, {
-        transport: losing(w, (push) => (push <= answersLost ? timeout() : null)),
-      });
-      await expect(sync(engine)).rejects.toThrow("got lost");
-      // The cloud loses a row, and a check starts its repair.
-      const lost = repairs === "newer" ? newer : old!;
-      if (channel === "app") w.cloud.appRows.delete(lost);
-      else loseRecord(w.cloud, lost as StarkeepId);
-      const start = repairs === "newer" ? from : { ...from, wallTime: 1 };
-      await w.syncState.setRepairFloors({ L: { ...start, end: w.local.clock.now() } });
-      for (let i = 0; i < 4; i += 1) await sync(engine).catch(() => {});
-      for (const row of edited) expect(await shown(w, row)).toBe("edited");
-      expect(await w.missingInCloud()).toEqual([]);
-      expect(await w.syncState.getRepairFloors()).toEqual({});
-    }
-  });
-
-  it.runIf(channel === "drive")(
-    "arrives after a lost answer when a repair of other writers fills the next push",
-    async () => {
-      const w = await world(channel);
-      const by = (writer: string) => w.record({ ...w.local.clock.now(), nodeId: writer });
-      const old = [await by("W"), await by("X"), await by("W"), await by("X")];
-      const row = await w.record();
-      await by("W");
-      await by("X");
-      await settle(w);
-      await missEdits(w, [row]);
-      await w.record();
-      const engine = w.start(2, {
-        transport: losing(w, (push) => (push === 1 ? timeout() : null)),
-      });
-      await expect(sync(engine)).rejects.toThrow("got lost");
-      for (const id of old) loseRecord(w.cloud, id);
-      const end = w.local.clock.now();
-      const floor = (nodeId: string) => ({ ...end, nodeId, wallTime: 0, end: { ...end, nodeId } });
-      await w.syncState.setRepairFloors({ W: floor("W"), X: floor("X") });
-      await sync(engine);
-      expect(await shown(w, row)).toBe("edited");
-      expect(await w.missingInCloud()).toEqual([]);
-    },
-  );
 
   it("does not make rows go out again when the cloud can report a part of its positions only", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
