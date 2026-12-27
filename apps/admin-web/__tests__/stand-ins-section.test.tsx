@@ -759,6 +759,30 @@ describe("the stand-in section", () => {
         expect(checks()).toBe(2);
       });
 
+      it("leaves the keyboard focus on Try again while the check runs, and starts no second check", async () => {
+        const { user, verify } = await check(DRIVE, [photo]);
+        const answer = globalThis.fetch;
+        let finish = () => {};
+        const running = new Promise<void>((resolve) => (finish = resolve));
+        vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+          if (args[0] === "/api/sync/verify") await running;
+          return answer(...args);
+        });
+        const again = verify.getByRole<HTMLButtonElement>("button", { name: "Try again" });
+        again.focus();
+        await user.keyboard("{Enter}");
+        await verify.findByRole("button", { name: "Checking…" });
+        // A browser takes the focus from a disabled button, and jsdom does not.
+        expect(again.disabled).toBe(false);
+        expect(again.getAttribute("aria-disabled")).toBe("true");
+        await user.keyboard("{Enter}");
+        finish();
+        await verify.findByRole("button", { name: "Check now" });
+        expect(checks()).toBe(2);
+        expect(again.getAttribute("aria-disabled")).toBe("false");
+        expect(document.activeElement).toBe(again);
+      });
+
       it("[SYNC-740] names a photo and a label, without the label's value", async () => {
         const label = {
           ...photo,
