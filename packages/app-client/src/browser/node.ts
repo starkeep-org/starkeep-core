@@ -22,6 +22,7 @@ import {
   maxHLC,
   parseAppAccess,
   type AppAccess,
+  type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
 import {
   registerAppSyncableNamespace,
@@ -121,6 +122,13 @@ export interface BrowserNode {
   /** The row API over the replica, as the data servers serve it. */
   readonly view: AppSpecificOperations;
   /**
+   * Give the open replica the tables and fields of `declaration` that it lacks,
+   * as when a tab with a newer version of the app opens beside this copy's tab.
+   * The declaration holds the replica's own tables too, because it replaces
+   * their entry in the registry.
+   */
+  addTables(declaration: AppSyncableDeclaration): Promise<void>;
+  /**
    * The common-record routes over the replica, as the local data server
    * answers them, or null while the node knows no access for the app.
    */
@@ -175,18 +183,19 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   // it has. A stored row's time only rises, so the highest one is above them all.
   // The clock takes over that one alone: a clock that runs ahead has 65,536
   // steps in all, and `receive` uses one for each time it is given.
-  const byTable = await Promise.all([
-    adapter.getNodeWatermarks(),
-    adapter.getLabelNodeWatermarks(),
-    ...only
-      .list()
-      .flatMap((ns) => ns.tables.map((t) => applier.getNodeWatermarks(o.appId, t.name))),
-  ]);
-  const held = byTable.flatMap((byWriter) => Object.values(byWriter));
-  const clock = createHLCClock({
-    nodeId,
-    ...(held.length > 0 ? { initialState: held.reduce((a, b) => maxHLC(a, b)) } : {}),
-  });
+  const newestTime = async (): Promise<HLCTimestamp | undefined> => {
+    const byTable = await Promise.all([
+      adapter.getNodeWatermarks(),
+      adapter.getLabelNodeWatermarks(),
+      ...only
+        .list()
+        .flatMap((ns) => ns.tables.map((t) => applier.getNodeWatermarks(o.appId, t.name))),
+    ]);
+    const held = byTable.flatMap((byWriter) => Object.values(byWriter));
+    return held.length > 0 ? held.reduce((a, b) => maxHLC(a, b)) : undefined;
+  };
+  const initialState = await newestTime();
+  const clock = createHLCClock({ nodeId, ...(initialState ? { initialState } : {}) });
 
   const transport = (channel: string) =>
     createHttpSyncTransport({
@@ -229,14 +238,19 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
       })
     : null;
 
-  const view = createAppSpecificFactory({
+  const appSpecific = createAppSpecificFactory({
     namespace: only,
     applier,
     fileStorage: NO_FILES,
     clock,
     userId: () => o.userId,
-  })({ subjectType: "app", subjectId: o.appId });
-  if (!view) throw new Error(`${o.appId} declares no app-specific tables`);
+  });
+  const openView = () => {
+    const opened = appSpecific({ subjectType: "app", subjectId: o.appId });
+    if (!opened) throw new Error(`${o.appId} declares no app-specific tables`);
+    return opened;
+  };
+  let view = openView();
 
   let commonRecords: CommonRecordRouteContext | null = null;
   const setAccess = (access: AppAccess) => {
@@ -253,7 +267,18 @@ export async function createBrowserNode(o: BrowserNodeOptions): Promise<BrowserN
   return {
     nodeId,
     adapter,
-    view,
+    get view() {
+      return view;
+    },
+    async addTables(declaration) {
+      registerAppSyncableNamespace(raw, o.appId, declaration);
+      // A view knows the tables of the moment when it opened.
+      view = openView();
+      // The replica can hold rows of a table that the declaration at its open
+      // did not name, and the clock has not seen their times.
+      const newest = await newestTime();
+      if (newest) clock.receive(newest);
+    },
     get commonRecords() {
       return commonRecords;
     },

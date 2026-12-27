@@ -22,6 +22,15 @@
  * or that opened with no network and no member, signs out the copy of the
  * member the browser remembers the same way (ACCESS-243).
  *
+ * ## Two versions of the app
+ *
+ * The leader's worker holds the copy with the tables that the leader's version
+ * of the app declares. A tab with a newer version can open beside it, so each
+ * tab sends its declared tables with its greeting, and the leader's worker adds
+ * the tables and fields that it lacks. Every other tab takes note of them as
+ * well. Web Locks go to the tabs in the order in which they asked, so a tab
+ * that comes to lead has heard the greeting of every tab that is still open.
+ *
  * ## Rounds
  *
  * The leader runs a round on open, when the network comes back, two seconds
@@ -74,7 +83,7 @@
  * next person who has the network.
  */
 import type { AppSyncableDeclaration } from "@starkeep/storage-sqlite";
-import { offlineApp, offlineManifest, type OfflineManifest } from "./manifest.js";
+import { offlineApp, offlineManifest, withTablesOf, type OfflineManifest } from "./manifest.js";
 import { rememberMember, rememberedMember, wipeCount, type SyncUpstream } from "./store.js";
 import type { OfflineAnswer, OfflineRequest } from "./handler.js";
 import { writes } from "./writes.js";
@@ -182,8 +191,12 @@ type Relay =
   | { kind: "pending"; pending: number }
   | { kind: "status"; status: OfflineStatus }
   | { kind: "visible" }
-  /** A tab that just opened asks the leader for its pending count and status. */
-  | { kind: "hello" }
+  /**
+   * A tab that just opened asks the leader for its pending count and status,
+   * and names the tables that its version of the app declares. An app built
+   * with an earlier release of this package names none.
+   */
+  | { kind: "hello"; declaration?: AppSyncableDeclaration }
   | { kind: "sign-out"; id: string; discardPending: boolean }
   /** The leader heard the sign-out and answers within its worker's deadline. */
   | { kind: "sign-out-ack"; id: string }
@@ -499,6 +512,8 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     if (!remembered) return onlineOnly;
     ({ userId, upstream } = remembered);
   }
+  /** The tables of this tab's version of the app, and of each tab that opened after it. */
+  let tables: AppSyncableDeclaration = declaration;
   let accessAskedAt = Date.now();
   const wipesAtOpen = await wipeCount(appId, userId).catch(() => 0);
 
@@ -631,6 +646,18 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     worker.postMessage({ type: "notices", on } satisfies WorkerCommand);
   }
 
+  /** Take note of the tables that another tab's version of the app declares. */
+  function learnTables(theirs: AppSyncableDeclaration): void {
+    const all = withTablesOf(tables, theirs);
+    if (all === tables) return;
+    tables = all;
+    if (!leader || !worker) return;
+    worker.postMessage({ type: "tables", declaration: tables } satisfies WorkerCommand);
+    // Rows with a value for a new field waited in the cloud until now, also for
+    // a round that is under way.
+    void noticeRound();
+  }
+
   function soon(): void {
     if (roundTimer) clearTimeout(roundTimer);
     roundTimer = setTimeout(() => void round(), ROUND_AFTER_WRITE_MS);
@@ -647,6 +674,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
 
   async function lead(): Promise<void> {
     worker = new Worker(options.workerUrl, { type: "module" });
+    const openedWith = tables;
     const opened = new Promise<WorkerEvent>((resolve) => {
       // A close() during the open ends the wait, or the lock stays held.
       abandonOpen = () => resolve({ type: "failed", error: "closed" });
@@ -674,7 +702,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
       type: "open",
       appId,
       userId,
-      declaration,
+      declaration: openedWith,
       access,
       upstream,
       ...(options.memory ? { memory: true } : {}),
@@ -702,6 +730,10 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
         );
       }
       return;
+    }
+    if (tables !== openedWith) {
+      // A tab greeted while the worker opened.
+      worker.postMessage({ type: "tables", declaration: tables } satisfies WorkerCommand);
     }
     leader = true;
     setStatus("offline-ready");
@@ -764,7 +796,9 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     } else if (msg.kind === "visible") {
       lastVisible = Date.now();
       wantNotices(true);
-    } else if (msg.kind === "hello" && leader) {
+    } else if (msg.kind === "hello") {
+      if (msg.declaration) learnTables(msg.declaration);
+      if (!leader) return;
       channel.postMessage({ kind: "pending", pending } satisfies Relay);
       channel.postMessage({ kind: "status", status } satisfies Relay);
     } else if (msg.kind === "sign-out" && leader) {
@@ -864,7 +898,7 @@ export async function openOfflineData(options: OpenOfflineDataOptions): Promise<
     );
   // A follower learns the copy is open from the leader's answer; until then
   // its calls go online.
-  channel.postMessage({ kind: "hello" } satisfies Relay);
+  channel.postMessage({ kind: "hello", declaration } satisfies Relay);
 
   return {
     async fetch(path, init) {

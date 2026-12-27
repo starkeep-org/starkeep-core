@@ -1,3 +1,5 @@
+import type { SyncableTableDeclaration as OfflineTable } from "@starkeep/storage-sqlite";
+
 /** The app the browser tests' pages run as. */
 export const DICE_DECLARATION = {
   tables: [
@@ -42,3 +44,28 @@ export const DICE_MANIFEST = {
     offline: { replica: true },
   },
 };
+
+const TASKS = [
+  { name: "id", type: "text" as const, primaryKey: true, notNull: true },
+  { name: "title", type: "text" as const },
+  { name: "done", type: "boolean" as const },
+];
+
+const todo = (version: string, table: OfflineTable) => ({
+  ...DICE_MANIFEST,
+  id: "todo",
+  name: "Todo",
+  version,
+  infraRequirements: {
+    ...DICE_MANIFEST.infraRequirements,
+    appSpecificSyncable: { tables: [table] },
+  },
+});
+
+/** An app with two versions, whose newer one gives a task a due date. The cloud has the newer one. */
+export const TODO = todo("0.1.0", { name: "tasks", columns: TASKS });
+export const TODO_WITH_DUE_DATES = todo("0.2.0", {
+  name: "tasks",
+  columns: [...TASKS, { name: "due", type: "text" }],
+  indexes: [{ columns: ["done", "due"] }],
+});

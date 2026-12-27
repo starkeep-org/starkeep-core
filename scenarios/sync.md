@@ -1684,6 +1684,18 @@ Scenario Outline: [SYNC-748] A member keeps tasks and waiting changes on a devic
 ```
 
 ```gherkin
+@cloud
+Scenario: [SYNC-749] A member who opens the new version of an app beside a tab with the old version can use a new field
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/browser/versions.test.ts › "two versions of an app in one browser > [SYNC-749] saves a new field in the second tab while the first tab runs the older version"
+  Given Alex has the todo app open in a browser tab, in the version without due dates
+  When Alex opens the version with due dates in a second tab
+  And Alex sets a due date in the second tab
+  Then the due date is saved
+  And the first tab still shows and saves tasks
+```
+
+```gherkin
 @local @cloud
 Scenario: [SYNC-043] An app developer reads the platform's protocol version from either data server
   # Intent: confirmed

@@ -3,7 +3,7 @@
  * manifest that sets `infraRequirements.offline.replica` opens a copy.
  */
 import { describe, expect, it } from "vitest";
-import { offlineApp, offlineManifest } from "../src/browser/manifest.js";
+import { offlineApp, offlineManifest, withTablesOf } from "../src/browser/manifest.js";
 
 const tables = { tables: [{ name: "scores", columns: [] }] } as never;
 const refusal = "dice's manifest does not set infraRequirements.offline.replica.";
@@ -41,6 +41,36 @@ describe("offlineApp", () => {
         infraRequirements: { appSpecificSyncable: tables, offline: { replica: true } },
       }),
     ).toEqual({ appId: "dice", declaration: tables });
+  });
+});
+
+describe("withTablesOf", () => {
+  const id = { name: "id", type: "text", primaryKey: true, notNull: true } as const;
+  const title = { name: "title", type: "text" } as const;
+  const due = { name: "due", type: "text" } as const;
+  const older = { tables: [{ name: "tasks", columns: [id, title] }] };
+  const lists = { name: "lists", columns: [id, title] };
+  const byDue = { columns: ["due"] };
+  const newer = {
+    tables: [{ name: "tasks", columns: [id, title, due], indexes: [byDue] }, lists],
+    files: true,
+  };
+
+  it("adds the fields, indexes, tables and files of a newer version", () => {
+    expect(withTablesOf(older, newer)).toEqual(newer);
+  });
+
+  it("answers the same declaration when the other version adds nothing", () => {
+    expect(withTablesOf(newer, older)).toBe(newer);
+    expect(withTablesOf(newer, structuredClone(newer))).toBe(newer);
+  });
+
+  it("keeps the fields of both versions, and its own type of a field that both declare", () => {
+    const number = { name: "Title", type: "integer" } as const;
+    const color = { name: "color", type: "text" } as const;
+    const mine = { tables: [{ name: "tasks", columns: [id, title, color] }] };
+    const theirs = { tables: [{ name: "tasks", columns: [id, number, due] }] };
+    expect(withTablesOf(mine, theirs).tables[0]!.columns).toEqual([id, title, color, due]);
   });
 });
 

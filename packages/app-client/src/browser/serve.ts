@@ -78,6 +78,8 @@ export type WorkerCommand =
   | { type: "sync"; id: number }
   /** A newer probe answer: later writes are checked against its access. */
   | { type: "access"; access: unknown }
+  /** The tables of every version of the app that a tab has open. */
+  | { type: "tables"; declaration: AppSyncableDeclaration }
   | { type: "wipe"; id: number; discardPending: boolean }
   /** Hold the notice connection, or close it, as the copy's tabs show or hide. */
   | { type: "notices"; on: boolean }
@@ -523,6 +525,9 @@ async function onCommand(event: MessageEvent<WorkerCommand>): Promise<void> {
         if (open && access) open.node.setAccess(access);
         return;
       }
+      case "tables":
+        await open?.node.addTables(cmd.declaration);
+        return;
       case "notices":
         setNotices(cmd.on);
         return;

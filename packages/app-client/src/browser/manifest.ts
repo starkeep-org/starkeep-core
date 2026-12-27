@@ -35,6 +35,36 @@ export function offlineApp(manifest: OfflineManifest): {
   return { appId: manifest.id, declaration: infra.appSpecificSyncable };
 }
 
+/**
+ * `held` with the tables, fields and indexes that only `other` declares. A
+ * field that both declare stays as `held` has it. Returns `held` itself when
+ * `other` adds nothing.
+ */
+export function withTablesOf(
+  held: AppSyncableDeclaration,
+  other: AppSyncableDeclaration,
+): AppSyncableDeclaration {
+  let adds = other.files === true && held.files !== true;
+  const tables = held.tables.map((table) => {
+    const theirs = other.tables.find(({ name }) => name === table.name);
+    // SQLite takes `Due` and `due` for one column.
+    const names = new Set(table.columns.map(({ name }) => name.toLowerCase()));
+    const columns = theirs?.columns.filter(({ name }) => !names.has(name.toLowerCase())) ?? [];
+    const indexed = new Set(table.indexes?.map((index) => index.columns.join()));
+    const indexes = theirs?.indexes?.filter((index) => !indexed.has(index.columns.join())) ?? [];
+    if (columns.length === 0 && indexes.length === 0) return table;
+    adds = true;
+    return {
+      ...table,
+      columns: [...table.columns, ...columns],
+      indexes: [...(table.indexes ?? []), ...indexes],
+    };
+  });
+  const more = other.tables.filter(({ name }) => !held.tables.some((t) => t.name === name));
+  if (!adds && more.length === 0) return held;
+  return { tables: [...tables, ...more], files: held.files === true || other.files === true };
+}
+
 /** The manifest's subset that the browser remembers, with nothing the copy does not read. */
 export function offlineManifest(manifest: OfflineManifest): OfflineManifest {
   return {

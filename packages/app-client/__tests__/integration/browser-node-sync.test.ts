@@ -93,10 +93,10 @@ const write = (n: BrowserNode, row: Record<string, unknown>) =>
     body: JSON.stringify({ row }),
   });
 
-async function rows(n: BrowserNode, select = "id,points") {
+async function rows(n: BrowserNode, select = "id,points", table = "scores") {
   const answer = await answerFromReplica(n.view, {
     method: "GET",
-    path: "app-data/db/scores",
+    path: `app-data/db/${table}`,
     search: `select=${select}&order=id.asc`,
     body: "",
   });
@@ -207,6 +207,63 @@ describe("two browser nodes of one member", () => {
       online = true;
       await round(page);
       expect(cloud.appRows("dice", "scores")).toMatchObject(played);
+    } finally {
+      for (const n of nodes.splice(0)) await n.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("takes a waiting row once an open copy gets the field and the table of a newer version", async () => {
+    const newer = structuredClone(declaration);
+    newer.tables[0]!.columns.push({ name: "played_on", type: "text" });
+    newer.tables.push({
+      name: "games",
+      columns: [{ name: "id", type: "text", primaryKey: true, notNull: true }],
+    });
+    cloud.installApp({ ...manifest, infraRequirements: { appSpecificSyncable: newer } });
+    const [older, computer] = [await browser(), await browser(":memory:", globalThis.fetch, newer)];
+    await write(older, { id: "s0", points: 1 });
+    await write(computer, { id: "s1", points: 2, played_on: "Friday" });
+    await computer.view.insertRow("games", { id: "g1" });
+    await round(computer);
+    await round(older);
+    expect(await rows(older)).toEqual([{ id: "s0", points: 1 }]);
+
+    await older.addTables(newer as never);
+    await round(older);
+    expect(await rows(older, "id,played_on")).toEqual([
+      { id: "s0", played_on: null },
+      { id: "s1", played_on: "Friday" },
+    ]);
+    expect((await patch(older, "s0", { played_on: "Monday" }))?.status).toBe(200);
+    expect(await rows(older, "id", "games")).toEqual([{ id: "g1" }]);
+  });
+
+  it("lifts its clock above the rows of a table that an open copy gets back", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "browser-copy-"));
+    const newer = structuredClone(declaration);
+    newer.tables.push({
+      name: "games",
+      columns: [{ name: "id", type: "text", primaryKey: true, notNull: true }],
+    });
+    try {
+      const first = await browser(join(dir, "copy.db"), globalThis.fetch, newer);
+      await first.view.insertRow("games", { id: "g1" });
+      const ahead = { wallTime: Date.now() + 86_400_000, counter: 5, nodeId: first.nodeId };
+      first.adapter
+        .getRawDatabase()
+        .prepare(`UPDATE "${appSyncableTableName("dice", "games")}" SET updated_at = ?`)
+        .run(serializeHLC(ahead));
+      await nodes.pop()!.close();
+
+      const older = await browser(join(dir, "copy.db"));
+      await older.addTables(newer as never);
+      await write(older, { id: "s1" });
+      const row = older.adapter
+        .getRawDatabase()
+        .prepare(`SELECT updated_at FROM "${appSyncableTableName("dice", "scores")}"`)
+        .get() as { updated_at: string };
+      expect(deserializeHLC(row.updated_at).wallTime).toBe(ahead.wallTime);
     } finally {
       for (const n of nodes.splice(0)) await n.close();
       await rm(dir, { recursive: true, force: true });
