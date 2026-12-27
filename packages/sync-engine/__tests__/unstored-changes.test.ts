@@ -12,7 +12,9 @@ import {
   type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
+import { MissingFieldError } from "@starkeep/storage-adapter";
 import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
+import type { AppSyncableColumnInfo } from "../src/types.js";
 import { APP_ID, world, type Side, type World } from "./sync-test-harness/repair-world.js";
 
 const PHONE = "phone";
@@ -88,11 +90,11 @@ function refuseLabels(side: Side): () => void {
 function refuseRows(
   side: Side,
   refuses: (id: unknown) => boolean,
-  message = "no such column: mood",
+  error = new Error("no such column: mood"),
 ) {
   const apply = side.applier.apply;
   side.applier.apply = async (entry, ...rest) => {
-    if (refuses(entry.row?.["id"])) throw new Error(message);
+    if (refuses(entry.row?.["id"])) throw error;
     return apply.call(side.applier, entry, ...rest);
   };
   return () => void (side.applier.apply = apply);
@@ -239,6 +241,34 @@ describe("the changes that this node could not store", () => {
 
     expect(engine.unstoredChanges()).toEqual([]);
     expect(w.local.appRows.has(`${APP_ID}::stories::story-1`)).toBe(true);
+  });
+
+  /** What the device says of a row with the field "due", which its table lacks. */
+  async function withoutDue(declared: readonly string[]) {
+    const w = await world("app");
+    const { engine, syncs } = device(w);
+    const columns = ["id", ...declared].map((name): AppSyncableColumnInfo => {
+      return { name, type: "text", notNull: false, primaryKey: name === "id" };
+    });
+    const tasks = { name: "tasks", pkColumns: ["id"], columns };
+    w.cloud.declareTable(tasks);
+    w.local.declareTable(tasks);
+    await row(w.cloud, "tasks", "a");
+    refuseRows(w.local, () => true, new MissingFieldError(APP_ID, "tasks", "due"));
+    await syncs(3);
+    return engine.unstoredChanges();
+  }
+
+  it("[SYNC-737] names a row with a field that the installed app does not declare", async () => {
+    expect(await withoutDue([])).toMatchObject([
+      { change: { table: "tasks", rowId: "a" }, cause: "app-too-old", holdsBack: false },
+    ]);
+  });
+
+  it("keeps the error when the database lacks a field that the installed app declares", async () => {
+    expect(await withoutDue(["due"])).toMatchObject([
+      { cause: "other", error: expect.stringContaining('no field "due"') },
+    ]);
   });
 
   it("[SYNC-738] names the first photo on a full disk, where no position can be saved", async () => {
@@ -603,23 +633,29 @@ describe("a check of an app that lacks a table", () => {
     expect(w.local.appRows.has(`${APP_ID}::test_rows::a`)).toBe(true);
   });
 
-  it("forgets a lost row that a newer version replaced, also while the story waits", async () => {
-    const { w, engine, syncs } = await withStories();
-    w.local.appRows.delete(`${APP_ID}::test_rows::a`);
-    let refuses = true;
-    refuseRows(w.local, (id) => refuses && id === "a");
-    await engine.checkNow();
-    await syncs(3);
-    const tables = () =>
-      engine.unstoredChanges().map(({ change }) => change.kind === "appRow" && change.table);
-    expect(tables().sort()).toEqual(["stories", "test_rows"]);
+  it.each([
+    ["", undefined],
+    [", with a field that the app lacked", new MissingFieldError(APP_ID, "test_rows", "due")],
+  ])(
+    "forgets a lost row that a newer version replaced, also while the story waits%s",
+    async (_, error) => {
+      const { w, engine, syncs } = await withStories();
+      w.local.appRows.delete(`${APP_ID}::test_rows::a`);
+      let refuses = true;
+      refuseRows(w.local, (id) => refuses && id === "a", error);
+      await engine.checkNow();
+      await syncs(3);
+      const tables = () =>
+        engine.unstoredChanges().map(({ change }) => change.kind === "appRow" && change.table);
+      expect(tables().sort()).toEqual(["stories", "test_rows"]);
 
-    refuses = false;
-    await row(w.cloud, "test_rows", "a", "tablet");
-    await syncs(3);
-    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 1 });
-    expect(tables()).toEqual(["stories"]);
-  });
+      refuses = false;
+      await row(w.cloud, "test_rows", "a", "tablet");
+      await syncs(3);
+      expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 1 });
+      expect(tables()).toEqual(["stories"]);
+    },
+  );
 
   it("[SYNC-736] agrees once an update of the app brought the table", async () => {
     const { w, engine } = await withStories();
@@ -627,6 +663,17 @@ describe("a check of an app that lacks a table", () => {
     w.local.declareTable({ name: "chapters", pkColumns: ["id"] });
     expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 0 });
     expect(engine.unstoredChanges()).toEqual([]);
+  });
+
+  it("counts beside a table that only the cloud has when a change has a field that the app lacks", async () => {
+    const w = await world("app");
+    const { engine, syncs, later } = device(w);
+    w.cloud.declareTable(STORIES);
+    await row(w.cloud, "test_rows", "a");
+    refuseRows(w.local, () => true, new MissingFieldError(APP_ID, "test_rows", "due"));
+    await syncs(3);
+    later();
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 1 });
   });
 
   it("stays unanswered beside a table that only the cloud has when no change names it", async () => {

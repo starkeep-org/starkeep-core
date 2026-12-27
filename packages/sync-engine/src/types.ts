@@ -1138,8 +1138,8 @@ export interface AcquireResult {
 
 /**
  * Why a change did not store. `app-too-old` means that the installed version of
- * the app declares no such table. `other` covers every cause that this node
- * cannot tell apart, and only the error message says more.
+ * the app declares no such table or field. `other` covers every cause that this
+ * node cannot tell apart, and only the error message says more.
  */
 export type UnstoredCause = "app-too-old" | "disk-full" | "other";
 
