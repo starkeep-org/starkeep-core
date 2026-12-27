@@ -69,7 +69,7 @@ const MEETS_WITHIN_MS = 60_000;
 /** The most entries that one read loads, and how often the step reads them. */
 const LARGEST_PAGE = 500;
 const LARGE_READS = 5;
-/** The function has 256 MB. Above this figure, the size limit of an entry must go down. */
+/** The function has 256 MB. */
 const MOST_MEMORY_MB = 230;
 
 type Member = Account & { readonly sub: string };
@@ -358,7 +358,8 @@ async function steps(
     const refusal = await addSharedEntry(APP, "todos", tooLarge, { creds, userToken: idToken });
     assert.equal(refusal.ok === false && !refusal.cloudRequired && refusal.reason, "too-large");
 
-    // The entries go straight into the table, 100 for each transaction of at most 10 MB.
+    // The entries go straight into the table, 100 for each transaction of at most
+    // 10 MB. One letter beyond Latin-1 doubles the memory of a text in JavaScript.
     const todos = cloudAppTable(APP, sharedTableStoredAs("todos"));
     const batches = Array.from({ length: LARGEST_PAGE / 100 }, (_, i) => i * 100);
     const clear = () =>
@@ -378,11 +379,11 @@ async function steps(
         for (const from of batches) {
           await sql(
             `INSERT INTO ${todos} (user_id, id, title, done, created_by, updated_at, node_id)
-             SELECT $1, 'size-' || n, repeat('x', $2::int), false, $3, $4, $5
+             SELECT $1, 'size-' || n, '€' || repeat('x', $2::int), false, $3, $4, $5
              FROM generate_series($6::int, $7::int) AS n`,
             [
               EVERYONE_SET_ID,
-              SHARED_ENTRY_MAX_BYTES - "size-1000".length - "false".length,
+              SHARED_ENTRY_MAX_BYTES - Buffer.byteLength("size-1000€false"),
               members.sam.sub,
               serializeHLC(time),
               time.nodeId,
