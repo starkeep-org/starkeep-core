@@ -27,10 +27,8 @@ export interface AppQueryRunner {
  * Run a parsed query over an app's tables, personal or shared. The read half
  * of the app-data plane.
  *
- * Compiled by the shared builder rather than here, so the SQL this emits and
- * the SQL the SQLite applier emits are one piece of code — the two
- * hand-written read grammars this replaces had already drifted on their limit
- * defaults alone.
+ * The builder of `storage-adapter` compiles the query, so the SQL here and the SQL
+ * of the SQLite applier come from one piece of code and cannot drift.
  */
 export async function runAppQuery(
   runner: AppQueryRunner,

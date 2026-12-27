@@ -236,8 +236,8 @@ export async function listPeople(
   options: { ids?: readonly string[] } = {},
 ): Promise<SharedDataResult<Person[]>> {
   if (options.ids?.length === 0) return { ok: true, value: [] };
-  // Each ID once, because a page names an author at every entry, and the
-  // gateway of the cloud refuses an address of more than 10 KB.
+  // Each ID once, because a page names an author at every entry, and the IDs
+  // stand in the address, which must stay short.
   const ids = options.ids && [...new Set(options.ids)];
   const search = ids ? `?ids=${ids.map(encodeURIComponent).join(",")}` : "";
   return call(appId, `${SET}/people${search}`, caller, (body) =>
