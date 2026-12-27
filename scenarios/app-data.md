@@ -1316,11 +1316,11 @@ Scenario Outline: [APP-DATA-773] An app developer's app never finds personal fil
     | asks for a shared file by its id at the address of personal files              |
     | asks for a shared file by its storage key at the address of personal files     |
     | asks for a shared file by its storage key at the address of any file           |
-    | uploads to the storage key of a shared file at the address of personal files   |
+    | asks for an upload to a shared file's storage key at the address of any file   |
     | asks for a personal file by its name at the address of shared files            |
     | asks for a personal file by its storage key at the address of shared files     |
     | removes a personal file of the second member at the address of shared files    |
-    | lists its personal files                                                       |
+    | looks for a shared file in the list of its personal files                      |
 ```
 
 ```gherkin
