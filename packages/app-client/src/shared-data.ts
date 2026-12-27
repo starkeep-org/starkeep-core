@@ -28,7 +28,7 @@ export interface SharedDataCaller {
  * - `not-author`: another person added the entry, and the table's rule is "author".
  * - `changed`: the entry changed since the read that `ifUpdatedAt` names.
  * - `missing`: no entry has the key, or somebody deleted it.
- * - `too-large`: the entry would hold more than 64 KiB. `error` names the limit.
+ * - `too-large`: the entry would hold more than 32 KiB. `error` names the limit.
  * - `other`: everything else. `status` and `error` say what.
  */
 export type SharedDataRefusal = "not-author" | "changed" | "missing" | "too-large" | "other";

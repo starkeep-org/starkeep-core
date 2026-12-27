@@ -1092,17 +1092,17 @@ Scenario: [APP-DATA-632] An app developer's app keeps the first of two results t
 
 ```gherkin
 @cloud
-Scenario: [APP-DATA-745] An app developer's app cannot store a shared entry of more than 64 KiB
+Scenario: [APP-DATA-745] An app developer's app cannot store a shared entry of more than 32 KiB
   # Intent: unclear
   # Test: packages/storage-aurora-dsql/__tests__/integration/app-shared-entries.test.ts › "the size of one entry > ends at the limit, for a new entry and for one that several changes let grow"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "a write that the cloud cannot store > names the limit of one entry, and the limit keeps a list of 500 entries small (APP-DATA-745)"
   # Test: packages/app-client/__tests__/shared-data.test.ts › "what an app must tell apart > an entry that is too large, at once or after a small change (APP-DATA-745)"
   # Note: A list loads up to 500 entries at once. Without a limit, one member could store entries that make the list fail for every other member.
-  Given an app keeps todos under the rule "everyone", and one todo holds almost 64 KiB
-  When a member's app changes the todo so that it would hold more than 64 KiB
-  Then the app receives a bad-request answer with the code "entry-too-large" and the sentence "An entry may hold at most 64 KiB"
+  Given an app keeps todos under the rule "everyone", and one todo holds almost 32 KiB
+  When a member's app changes the todo so that it would hold more than 32 KiB
+  Then the app receives a bad-request answer with the code "entry-too-large" and the sentence "An entry may hold at most 32 KiB"
   And the todo stays as it was
-  And a new todo of more than 64 KiB gets the same answer
+  And a new todo of more than 32 KiB gets the same answer
   And each member can still load the list of the todos and delete the large todo
 ```
 
