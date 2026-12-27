@@ -76,6 +76,13 @@ export interface ListResult {
 
 export interface SignedUrlOptions {
   expiresIn?: number;
+  /**
+   * The `Content-Type` and `Content-Disposition` of the answer, bound into the
+   * signature. The holder of the link cannot change them, and the values that
+   * the uploader sent count for nothing.
+   */
+  responseContentType?: string;
+  responseContentDisposition?: string;
 }
 
 export interface SignedPutUrlOptions {
@@ -97,6 +104,12 @@ export interface SignedPutUrlOptions {
    * Starkeep; S3 wants base64 of the raw digest. Use `sha256HexToBase64`.
    */
   checksumSha256?: string;
+  /**
+   * The exact number of bytes that the holder of this URL may write, bound into
+   * the signature as `Content-Length`. The store refuses a longer body by its
+   * header, before a byte of the body counts.
+   */
+  contentLength?: number;
   /**
    * Backend storage class the object must land in, bound into the signature.
    *

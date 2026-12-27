@@ -391,6 +391,10 @@ export class S3ObjectStorageAdapter implements ObjectStorageAdapter {
     const command = new GetObjectCommand({
       Bucket: this.options.bucketName,
       Key: this.resolveKey(key),
+      ...(options?.responseContentType ? { ResponseContentType: options.responseContentType } : {}),
+      ...(options?.responseContentDisposition
+        ? { ResponseContentDisposition: options.responseContentDisposition }
+        : {}),
     });
 
     return awsGetSignedUrl(this.getClient(), command, {
@@ -409,6 +413,7 @@ export class S3ObjectStorageAdapter implements ObjectStorageAdapter {
       // mismatched body rather than storing it, so "200" becomes a statement
       // about the bytes and not just about the request.
       ...(options?.checksumSha256 ? { ChecksumSHA256: options.checksumSha256 } : {}),
+      ...(options?.contentLength !== undefined ? { ContentLength: options.contentLength } : {}),
       ...(options?.storageClass
         ? { StorageClass: options.storageClass as PutObjectCommandInput["StorageClass"] }
         : {}),
@@ -434,6 +439,7 @@ export class S3ObjectStorageAdapter implements ObjectStorageAdapter {
     if (options?.checksumSha256) signableHeaders.add("x-amz-checksum-sha256");
     if (options?.storageClass) signableHeaders.add("x-amz-storage-class");
     if (options?.tagging) signableHeaders.add("x-amz-tagging");
+    if (options?.contentLength !== undefined) signableHeaders.add("content-length");
 
     return awsGetSignedUrl(this.getClient(), command, {
       expiresIn: expiresInSeconds,
