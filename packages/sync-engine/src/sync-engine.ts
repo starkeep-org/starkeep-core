@@ -2241,6 +2241,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const settled = !outbound.owed && !inboundOwed;
 
     if (syncState && settled) {
+      // A change that the check does not miss, and that no sync asks for again,
+      // has been replaced.
+      for (const [key, { at }] of unstored) {
+        const missed = missingHere.some(
+          ({ nodeId, bucket }) => nodeId === at.nodeId && key.startsWith(bucket),
+        );
+        if (!missed && !isAbove(at, down[at.nodeId])) unstored.delete(key);
+      }
       const repairable = missing.filter(
         ({ nodeId }) => options.repairAuthor === undefined || nodeId === options.repairAuthor,
       );
