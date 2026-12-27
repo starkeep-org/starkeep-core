@@ -22,6 +22,9 @@ looks fine" is not the same artifact and does not compose.
 | Reads another person's records through a view        | `cloud-data-server/src/library-views.ts` (`viewRead`)                  | the signed-in member who accepted the owner's link, and any cloud app's script on the shared address in that member's browser |
 | Reads another person's app rows through a view       | `cloud-data-server/src/library-views.ts` (`readViewRows`)              | the same two callers, for the columns that the manifest lists                                                                 |
 | Signs links to another person's files through a view | `cloud-data-server/src/api-handler.ts` (`signCommonDataCloudFrontUrl`) | the same two callers, and anyone who holds the link, for one hour                                                             |
+| Reads entries that all users of an app keep together | `cloud-data-server/src/app-shared-data.ts` (`sharedEntries`)           | any signed-in account that may use the app, and any cloud app's script on the shared address in that account's browser        |
+| Changes such an entry, by the rule of its table      | `storage-aurora-dsql/src/app-syncable/apply-shared.ts`                 | the same two callers. Under the rule "author", the author, and an admin for a deletion, each also through such a script       |
+| Reads the names of an app's users and authors        | `cloud-data-server/src/app-shared-data.ts` (`peopleOfSet`)             | the same two callers, in an app that has a shared table                                                                       |
 | Copies and deletes every user's files during a move  | `admin-installer/src/temp-policies.ts` (`buildTempMoveObjectsPolicy`)  | the cloud operator's admin sign-in, through Manager                                                                           |
 
 ## Rules

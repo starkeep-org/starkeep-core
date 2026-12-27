@@ -80,6 +80,8 @@ The new cluster holds the database as it was when the backup was taken. Copy out
 
 Never copy a row of `platform.library_views` back. Each row lets one member view another member's library, and the owner may have ended the view after the backup.
 
+A table whose name contains `___starkeep_set_` holds the entries that all users of one app keep together. Copy such a row back into the same table alone, and keep `set-everyone` in `user_id` and the value of `created_by`. Never copy it into a person's rows, and never copy a person's row into such a table, because every user of the app would read the row.
+
 ## 4. Delete the new cluster
 
 Delete the new cluster when you finish, so it costs nothing more. Turn its deletion protection off first, because AWS refuses to delete a protected cluster:

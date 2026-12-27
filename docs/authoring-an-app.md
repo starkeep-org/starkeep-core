@@ -505,6 +505,70 @@ a database constraint. A flag has **no ordering**, so `lt`, `lte`, `gt`, `gte`,
 `min`, `max` and `order` all refuse a boolean column; use `is`, equality and
 `ne`, which is every question a flag answers.
 
+#### Entries that all users of your app keep together (cloud target only)
+
+A table of `appSpecificSyncable` holds rows of one person. For data that all
+users of your app read and change together, such as a list of results or todos,
+declare the table under `infraRequirements.appSharedData`:
+
+```json
+"protocolMinVersion": "1.4.0",
+"infraRequirements": {
+  "appSharedData": {
+    "tables": [
+      {
+        "name": "results",
+        "changeBy": "author",
+        "columns": [
+          { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
+          { "name": "points", "type": "integer", "notNull": true }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`changeBy` is the rule of the table. With `"everyone"`, each user of the app
+changes and deletes each entry. With `"author"`, only the person who added an
+entry changes it, and an admin may delete it. The cloud takes the author from
+the sign-in and checks the rule at each change. The install dialog names the
+tables and the rules, and an update that changes either one asks again. An
+update cannot move a table between `appSpecificSyncable` and `appSharedData`.
+
+The entries live in the cloud alone, so on a computer each call answers
+`cloudRequired`. Your app's server reads and changes them for the signed-in
+person with functions from `@starkeep/app-client`: `listSharedEntries`,
+`addSharedEntry`, `putSharedEntry`, `changeSharedEntry` and
+`deleteSharedEntry`. A refusal carries a `reason`: `not-author`, `changed`,
+`missing` or `other`. Each entry carries the ID of its author in `created_by`.
+
+`listPeople` answers the names that an admin saved. Without `ids`, it lists the
+people who may use the app and have a name. With the `created_by` values of the
+entries on the page as `ids`, it answers each of these people, also one who no
+longer uses the app. Show a placeholder for a person without a name.
+
+Build the page with these rules:
+
+- Give each new entry a random ID, such as `crypto.randomUUID()`. Two people who
+  add an entry at the same moment then never meet on one ID.
+- Add with `addSharedEntry`, which sends `ifAbsent`. After a lost answer, send
+  the same entry with the same ID again, and nothing appears twice.
+- Change with `changeSharedEntry`, which sends a `PATCH` with the changed columns
+  alone. Changes of two people to two columns then both stay. Pass `ifUpdatedAt`
+  when a change must not replace a newer value.
+- Load the entries again when the window gets the focus, because no notice tells
+  the page about another person's change.
+- Treat each name and each text of an entry as another person's input. Insert
+  them with `textContent` or a framework that escapes text, never as HTML.
+- Isolate the reading direction of each name and text with `<bdi>` or
+  `dir="auto"`. A name that runs from right to left otherwise moves the words
+  and signs beside it.
+- Recommend an address of its own for the app. On the shared address, another
+  app's script can act as the person who is signed in.
+
+`test-apps/league` in this repository is the worked example.
+
 ### 6a. Querying your app's tables
 
 `GET /app-data/db/<table>` takes a query grammar. Every top-level parameter
