@@ -169,7 +169,7 @@ describe("the mark of the app's own server code", () => {
   });
 
   it("leaves every other request as the app client before the mark signed it", () => {
-    // Recorded with the app client of 30d7e3d03.
+    // The signature of an app client that knows no mark.
     const before = "48ee30221b23ce6ea37a6a0d5348dd85a30b2141c2169e4f72aaeb5a2e89dffb";
     expect(sig({})).toBe(before);
     expect(sig({ appServer: false })).toBe(before);
