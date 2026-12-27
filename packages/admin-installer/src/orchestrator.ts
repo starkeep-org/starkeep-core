@@ -377,7 +377,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
     {
       appId,
       stackPrefix: config.stackPrefix,
-      personal: tablesOfApp(ir.appSpecificSyncable),
+      personal: tablesOfApp(ir.appSpecificSyncable, ir.appSharedData?.files === "everyone"),
       shared: (ir.appSharedData?.tables ?? []).map((table) => table.name),
     },
     await registry.cloudTables(),
@@ -540,6 +540,7 @@ async function installAppInner(input: InstallInput, registry: Registry): Promise
         ir.labelKeys,
         ir.publicSharing,
         ir.appSharedData?.tables,
+        ir.appSharedData?.files === "everyone",
       );
       // In this step, because binding the role again needs the DDL rights that
       // the next step takes away.

@@ -26,11 +26,20 @@ export const BYTE_COVERAGE_TABLE = "_starkeep_byte_coverage";
  */
 export const NODE_WATERMARKS_TABLE = "_starkeep_node_watermarks";
 
+/**
+ * Name of the framework-owned table that records the files which all users of
+ * an app keep together (STA-463), created on the cloud for an app that declares
+ * such files. It never syncs, and the registry's list of tables leaves it out,
+ * so no address for entries reads or writes it.
+ */
+export const SHARED_FILES_TABLE = "_starkeep_shared_files";
+
 /** Tables apps may not declare via the manifest or write to directly. */
 export const RESERVED_TABLE_NAMES = new Set<string>([
   FILE_RECORDS_TABLE,
   BYTE_COVERAGE_TABLE,
   NODE_WATERMARKS_TABLE,
+  SHARED_FILES_TABLE,
 ]);
 
 /**

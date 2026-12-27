@@ -37,6 +37,7 @@ import {
   FILE_RECORDS_TABLE,
   FILE_RECORDS_COLUMNS,
   FILE_RECORDS_TABLE_INFO,
+  SHARED_FILES_TABLE,
   BYTE_COVERAGE_TABLE,
   appSyncableTableInfo,
   laterFields,
@@ -404,6 +405,7 @@ export async function runAppInstallDdl(
   labelKeys: LabelKey[] = [],
   publicSharing: boolean = false,
   sharedTables: AppSharedTable[] = [],
+  sharedFiles: boolean = false,
 ): Promise<void> {
   const pgRole = appPgRole(opts.stackPrefix, appId);
   // Every statement below is idempotent (IF [NOT] EXISTS, probe-then-act,
@@ -723,6 +725,32 @@ export async function runAppInstallDdl(
         );
       }
 
+      // Framework-owned table for the files that all users of the app keep
+      // together. The cloud data server alone reads and writes it, and both
+      // times come from the database's clock. The registry's list of tables
+      // leaves it out, so it stays unreachable as a table of entries. A version
+      // that declares no files leaves the table, and a later one finds it.
+      if (sharedFiles) {
+        await db.schema
+          .createTable(cloudAppTable(appId, SHARED_FILES_TABLE))
+          .ifNotExists()
+          .addColumn(OWNER_COLUMN, "text", (col) => col.notNull())
+          .addColumn("id", "text", (col) => col.notNull())
+          .addColumn("mime_type", "text", (col) => col.notNull())
+          .addColumn("size_bytes", "bigint", (col) => col.notNull())
+          .addColumn("content_hash", "text", (col) => col.notNull())
+          .addColumn("created_by", "text", (col) => col.notNull())
+          .addColumn("created_at", "timestamptz", (col) => col.notNull())
+          // Null until the app confirms the file, and again once it removes it.
+          .addColumn("kept_at", "timestamptz")
+          .addPrimaryKeyConstraint(primaryKeyName(SHARED_FILES_TABLE), [
+            OWNER_COLUMN,
+            "id",
+          ] as never[])
+          .execute();
+        await grantOwnTable(SHARED_FILES_TABLE);
+      }
+
       // Upsert namespace registry row so the pull path knows which tables exist.
       // An update that declares no table any more empties the row. An app that
       // never declared one has none.
@@ -752,7 +780,7 @@ export async function runAppInstallDdl(
                         ),
                       )
                     : null,
-                shared_files_enabled: false,
+                shared_files_enabled: sharedFiles,
               }
             : {};
         const entry = {

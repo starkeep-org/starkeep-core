@@ -11,6 +11,7 @@ import {
   BYTE_COVERAGE_TABLE,
   FILE_RECORDS_TABLE,
   NODE_WATERMARKS_TABLE,
+  SHARED_FILES_TABLE,
 } from "@starkeep/common-data-api";
 import {
   APP_DATA_SCHEMA,
@@ -161,14 +162,19 @@ const UPGRADES_FOR_SHARED_TABLES = [
   APP_SHARED_DATA_MIGRATION_ID,
 ];
 
-/** Every table that the install creates for an app with these personal tables, beside its shared ones. */
-export function tablesOfApp(syncable: {
-  tables: ReadonlyArray<{ name: string }>;
-  files: boolean;
-}): string[] {
+/**
+ * Every table that the install creates for an app with these personal tables,
+ * beside the shared tables that the app declares. `sharedFiles` says whether all
+ * users of the app keep files together.
+ */
+export function tablesOfApp(
+  syncable: { tables: ReadonlyArray<{ name: string }>; files: boolean },
+  sharedFiles = false,
+): string[] {
   return [
     ...syncable.tables.map((t) => t.name),
     ...(syncable.files ? [FILE_RECORDS_TABLE] : []),
+    ...(sharedFiles ? [SHARED_FILES_TABLE] : []),
     BYTE_COVERAGE_TABLE,
     NODE_WATERMARKS_TABLE,
   ];
@@ -188,7 +194,7 @@ export function appTablesRefusal(
   app: {
     appId: string;
     stackPrefix: string;
-    /** {@link tablesOfApp} of the app's personal tables. */
+    /** {@link tablesOfApp} of the app. */
     personal: readonly string[];
     /** The names of the tables that all users of the app keep together. */
     shared: readonly string[];
