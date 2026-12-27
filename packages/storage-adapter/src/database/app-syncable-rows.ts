@@ -33,8 +33,9 @@ import {
 import { sql, type CompiledQuery, type Kysely, type SqlBool } from "kysely";
 import {
   appRowFields,
+  arrivedFieldHlcs,
   recordFieldHlcs,
-  validFieldHlcs,
+  travellingVersion,
   type AppRowTable,
   type AppRowVersion,
 } from "./app-row-merge.js";
@@ -132,7 +133,8 @@ export function keyedWhereFor(
  * one would wipe part of it.
  *
  * The HLCs of the fields go beside the row: a peer without the column would
- * refuse a row that names it.
+ * refuse a row that names it. `info` says which fields the table gained later:
+ * one that nobody has set stays out of the row (see {@link travellingVersion}).
  */
 export function rowToWireEntry(
   appId: string,
@@ -140,12 +142,17 @@ export function rowToWireEntry(
   storedRow: Record<string, unknown>,
   pkColumns: readonly string[],
   deserializeTimestamp: (serialized: string) => HLCTimestamp,
+  info?: AppRowTable,
 ): KeyedRowEntry | null {
-  const { [FIELD_HLCS_COLUMN]: storedHlcs, ...row } = storedRow;
-  const updatedAt = row["updated_at"] as string;
+  const { [FIELD_HLCS_COLUMN]: storedHlcs, ...whole } = storedRow;
+  const updatedAt = whole["updated_at"] as string;
+  const { row, fieldHlcs: hlcs } = travellingVersion(
+    { row: whole, updatedAt, fieldHlcs: storedHlcs },
+    info,
+    `${appId}.${table}`,
+  );
   const deletedAt = row["deleted_at"] as string | null | undefined;
   const timestamp = deserializeTimestamp(updatedAt);
-  const hlcs = validFieldHlcs(storedHlcs, updatedAt, `${appId}.${table}`);
   const beside = hlcs === null ? {} : { fieldHlcs: hlcs };
 
   if (!deletedAt) {
@@ -175,9 +182,47 @@ export function withoutHiddenColumn<E extends KeyedRowEntry>(entry: E): E {
 }
 
 /**
+ * A peer sent a value for a field that this store's table lacks, because the
+ * app here is older. The row waits: sync offers it again, and it lands once an
+ * update of the app has added the field.
+ */
+export class MissingFieldError extends Error {
+  override readonly name = "MissingFieldError";
+  constructor(
+    readonly appId: string,
+    readonly table: string,
+    readonly field: string,
+  ) {
+    super(
+      `the table "${table}" of ${appId} has no field "${field}" here, ` +
+        `so the row waits for an update of the app`,
+    );
+  }
+}
+
+/**
+ * A peer's entry without the empty values for fields that are not among
+ * `columns`, the columns of the table here. A value for such a field has no
+ * place, and dropping it would lose it, so the function throws.
+ */
+export function withoutUnknownFields<E extends KeyedRowEntry>(
+  entry: E,
+  columns: readonly string[],
+): E {
+  const { appId, table, row = {} } = entry;
+  const unknown = Object.keys(row).filter((field) => !columns.includes(field));
+  if (unknown.length === 0) return entry;
+  const field = unknown.find((name) => (row[name] ?? null) !== null);
+  if (field !== undefined) throw new MissingFieldError(appId, table, field);
+  const known = Object.entries(row).filter(([name]) => !unknown.includes(name));
+  return { ...entry, row: Object.fromEntries(known) };
+}
+
+/**
  * What a write stores in `FIELD_HLCS_COLUMN`, for a table that has the column.
  *
- * An arriving row brings its own value. An app's own write records its change
+ * An arriving row brings its own value, and `columns` names the table's columns
+ * where the caller knows them. An app's own write records its change
  * time for the fields that it names, and needs `stored`, which
  * {@link buildStoredRowRead} read before the write. `deleted_at` changes with a
  * delete and with an insert that starts or restores a row. A null in it over a
@@ -187,13 +232,20 @@ export function withoutHiddenColumn<E extends KeyedRowEntry>(entry: E): E {
 export function fieldHlcsToStore(
   entry: KeyedRowEntry,
   table: AppRowTable,
-  write: { readonly own: boolean; readonly stored?: StoredRow | undefined },
+  write: {
+    readonly own: boolean;
+    readonly stored?: StoredRow | undefined;
+    readonly columns?: readonly string[] | undefined;
+  },
 ): string | null {
   const updatedAt = (entry.row?.["updated_at"] as string) ?? serializeHLC(entry.timestamp);
   const name = `${entry.appId}.${entry.table}`;
-  if (!write.own) return validFieldHlcs(entry.fieldHlcs, updatedAt, name);
-  const held = write.stored?.row;
   const row = entry.row ?? {};
+  if (!write.own) {
+    const arrived = { row, updatedAt, fieldHlcs: entry.fieldHlcs };
+    return arrivedFieldHlcs(arrived, table, name, write.columns);
+  }
+  const held = write.stored?.row;
   const overLiveRow = held !== undefined && held["deleted_at"] === null;
   const staysLive = (field: string) =>
     overLiveRow && field.toLowerCase() === "deleted_at" && row[field] === null;
@@ -208,9 +260,14 @@ export function fieldHlcsToStore(
     held:
       held === undefined
         ? null
-        : { updatedAt: String(held["updated_at"] ?? ""), fieldHlcs: held[FIELD_HLCS_COLUMN] },
+        : {
+            updatedAt: String(held["updated_at"] ?? ""),
+            fieldHlcs: held[FIELD_HLCS_COLUMN],
+            row: held,
+          },
     updatedAt,
     table: name,
+    added: table.added,
   });
 }
 
