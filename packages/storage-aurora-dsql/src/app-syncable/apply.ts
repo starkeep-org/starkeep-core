@@ -621,22 +621,28 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     }
     for (const [{ name, pkColumns }, { appId, pushed }] of byTable) {
       const converters = this.convertersFor(appId, name);
-      // Judged again after the second read, because a row can change between the two.
-      const read = async (keys: Record<string, unknown>[], columns: readonly string[] | "all") => {
-        const table = cloudAppTable(appId, name);
+      const table = cloudAppTable(appId, name);
+      // In the order of the push. Judged again after the second read, because a
+      // row can change between the two.
+      const read = async (asked: [string, Pushed][], columns: readonly string[] | "all") => {
+        const keys = asked.map(([, { key }]) => key);
         const query = buildStoredRowsRead(this.qb, table, pkColumns, keys, columns);
-        return fromPgRows((await this.run(query)).rows, converters).filter((row) => {
-          const sent = pushed.get(storedRowKey(appId, name, pkColumns, row));
-          return sent && wanted(sent.entry, deserializeHLC(row["updated_at"] as string));
+        const stored = new Map(
+          fromPgRows((await this.run(query)).rows, converters).map((row) => [
+            storedRowKey(appId, name, pkColumns, row),
+            row,
+          ]),
+        );
+        return asked.flatMap(([id, sent]) => {
+          const row = stored.get(id);
+          const won = row && wanted(sent.entry, deserializeHLC(row["updated_at"] as string));
+          return won ? [{ asked: [id, sent] as [string, Pushed], row }] : [];
         });
       };
-      const found = await read(
-        [...pushed.values()].map(({ key }) => key),
-        ["updated_at"],
-      );
-      const keys = found.map((row) => pushed.get(storedRowKey(appId, name, pkColumns, row))!.key);
-      for (let i = 0; i < keys.length; i += ROWS_PER_READ) {
-        for (const row of await read(keys.slice(i, i + ROWS_PER_READ), "all")) {
+      const found = await read([...pushed], ["updated_at"]);
+      for (let i = 0; i < found.length; i += ROWS_PER_READ) {
+        const some = found.slice(i, i + ROWS_PER_READ).map(({ asked }) => asked);
+        for (const { row } of await read(some, "all")) {
           const entry = rowToWireEntry(appId, name, row, pkColumns, deserializeHLC);
           if (entry) yield entry;
         }

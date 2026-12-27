@@ -271,8 +271,10 @@ export interface ScanCapableApplier extends AppSyncableApplier {
 
   /**
    * The stored rows with the keys of `entries`, as {@link scanSince} would ship
-   * them, where `wanted` takes the pushed row and the time of the stored one. A
-   * caller that has enough stops reading, because stored rows can be large.
+   * them, where `wanted` takes the pushed row and the time of the stored one. Each
+   * table's rows come in the order of `entries`, so that the row that a device
+   * offers first gets a place first. A caller that has enough stops reading,
+   * because stored rows can be large.
    *
    * Every row comes through the same scope as a scan. A key that finds no row
    * there reads as a row that does not exist.

@@ -243,6 +243,18 @@ describe("the version that won comes back", () => {
     ]);
   });
 
+  it("for app rows in the order of the push, because the first ones get a place first", async () => {
+    const photos = Array.from({ length: 60 }, (_, i) => i);
+    const rows = (order: number[], second: number, node?: string) =>
+      order.map((photo, i) => row("members", at(second + i, node), { album: "z", photo }));
+    await send("app", { appSyncableRows: rows(photos, 200, "other") });
+    const { appSyncableRows } = await send("app", {
+      appSyncableRows: rows(photos.toReversed(), 2),
+      watermarks: PAST,
+    });
+    expect(appSyncableRows!.map((r) => Number(r.row!["photo"]))).toEqual(photos.toReversed());
+  });
+
   it("and never an equal version, an older one, or one that nobody pushed", async () => {
     const drive = await send("drive", {
       records: [
