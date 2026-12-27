@@ -598,6 +598,16 @@ describe("a person's name", () => {
     expect(saved()).toHaveLength(2);
   });
 
+  it("shows what another admin saved, also in a field that this admin changed and changed back", async () => {
+    const user = await open();
+    await user.type(await field("sam@example.com"), "x{Backspace}");
+    users = users.map((u) => ({ ...u, name: "Samuel" }));
+    await user.click(screen.getByLabelText("sam@example.com is an admin"));
+    expect(await screen.findByText("Updated sam@example.com.")).toBeTruthy();
+    expect((await field("sam@example.com")).value).toBe("Samuel");
+    expect(saveButton("sam@example.com")).toBeNull();
+  });
+
   it("is hidden while it is unknown, and the apps still show (ACCESS-622)", async () => {
     users = users.map((u) => ({ ...u, name: null }));
     await open();

@@ -107,7 +107,7 @@ function NameField({
   busy: boolean;
   onSave: (name: string, saved: () => void) => void;
 }) {
-  /** What the admin typed since the last save, or null. */
+  /** What the admin typed instead of the stored name, or null. */
   const [draft, setDraft] = useState<string | null>(null);
   const changed = draft !== null && draft.trim() !== stored;
   return (
@@ -123,7 +123,7 @@ function NameField({
         placeholder="Name"
         value={draft ?? stored}
         aria-label={`Name of ${nameOf(user)}`}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => setDraft(e.target.value === stored ? null : e.target.value)}
         disabled={busy}
       />
       {changed && (
