@@ -184,26 +184,39 @@ export async function stopLiveCliProcesses(): Promise<void> {
 /**
  * End the detached run that keeps its files in `runDir`, as a computer that
  * loses power does: no cleanup runs, and no exit code is written. The run leads
- * a process group of its own (`packages/operator/src/runs.ts`). Resolves once
- * the process is gone, with false when no run was alive.
+ * a process group of its own (`packages/operator/src/runs.ts`). Resolves with
+ * true once the group and the run's own process are gone, and with false when no
+ * run was alive.
  */
-export async function killDetachedRun(runDir: string): Promise<boolean> {
+export async function killDetachedRun(runDir: string, limitMs = 5_000): Promise<boolean> {
   if (!existsSync(join(runDir, "pid")) || existsSync(join(runDir, "exit"))) return false;
   const pid = Number(readFileSync(join(runDir, "pid"), "utf-8").trim());
   if (!Number.isInteger(pid) || pid <= 1) return false;
-  // macOS answers EPERM for a group whose last member is a zombie, so any error means gone.
-  const alive = () => {
+  try {
+    // macOS answers EPERM for a group whose last member is a zombie, so any error means no live run.
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    return false;
+  }
+  const exists = (target: number) => {
     try {
-      process.kill(-pid, 0);
+      process.kill(target, 0);
       return true;
     } catch {
       return false;
     }
   };
-  if (!alive()) return false;
-  process.kill(-pid, "SIGKILL");
-  for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
-  if (alive()) throw new Error(`The run in ${runDir} (pid ${pid}) outlived SIGKILL.`);
+  // The dead leader keeps its pid until its parent collects it, and `runStatus` asks for that pid.
+  const until = Date.now() + limitMs;
+  while (exists(-pid) || exists(pid)) {
+    if (Date.now() >= until) {
+      throw new Error(
+        `The run in ${runDir} (pid ${pid}) still exists ${limitMs / 1000} s after SIGKILL. ` +
+          "A dead run exists until the process that started it collects it.",
+      );
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
   return true;
 }
 
