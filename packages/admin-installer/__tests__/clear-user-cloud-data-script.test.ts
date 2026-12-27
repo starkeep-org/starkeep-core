@@ -294,3 +294,22 @@ it.each([["42P01"], ["42703"]])("deletes on a cloud from before the names (%s)",
   expect(cloud.deleted).toEqual(cloud.keys);
   expect(accountChanges()).toEqual([]);
 });
+
+it("takes no set of an app's users for a member, so shared entries stay (ACCESS-643)", async () => {
+  Object.assign(cloud, { finished: UPGRADED, running: [] });
+  cloud.keys = ["apps/league/set-everyone/syncable/a"];
+  const { argv } = process;
+  process.argv = ["node", "clear-user-cloud-data.ts", "--user", "set-everyone", "--yes"];
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation((code) => {
+    throw new Error(`exit ${String(code)}`);
+  });
+  try {
+    await expect(import("../scripts/clear-user-cloud-data")).rejects.toThrow("exit 2");
+  } finally {
+    process.argv = argv;
+    vi.restoreAllMocks();
+  }
+  expect(cloud.deleted).toEqual([]);
+  expect(cloud.statements).toEqual([]);
+});

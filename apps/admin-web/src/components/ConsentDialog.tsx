@@ -31,6 +31,7 @@ import {
   offlineConsent,
   publicSharingConsent,
   publicSiteConsent,
+  sharedDataConsent,
   type AppSurface,
   type ConsentAddress,
   type DeployedApp,
@@ -103,6 +104,7 @@ export function ConsentDialog({
   const offline = cloudLines && surface !== "mobile" ? offlineConsent(entry.manifest, address) : [];
 
   const views = cloudLines ? libraryViewsConsent(entry.manifest, deployed) : [];
+  const together = cloudLines ? sharedDataConsent(entry.manifest) : [];
 
   const approve = async () => {
     if (quality && !draftsEqual(quality.draft, draftOf(quality.state.current))) {
@@ -217,6 +219,17 @@ export function ConsentDialog({
           <div className="border rounded-md p-3 text-sm flex flex-col gap-1">
             <span className="font-medium">Library views</span>
             {views.map((line) => (
+              <span key={line} className="text-muted-foreground">
+                {line}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {showAccess && together.length > 0 && (
+          <div className="border rounded-md p-3 text-sm flex flex-col gap-1">
+            <span className="font-medium">Shared by all users</span>
+            {together.map((line) => (
               <span key={line} className="text-muted-foreground">
                 {line}
               </span>

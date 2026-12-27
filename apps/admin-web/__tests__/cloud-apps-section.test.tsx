@@ -674,6 +674,11 @@ describe("a locally approved app that asks for a cloud-only permission", () => {
       "Background jobs",
     ],
     ["an offline copy", { offline: { replica: true } }, "Offline copy"],
+    [
+      "app shared data",
+      { appSharedData: { tables: [{ name: "albums", changeBy: "everyone" }] } },
+      "Shared by all users",
+    ],
   ])(
     "opens the dialog for %s, with the file grants marked approved, and deploys only after approval",
     async (_case, extra, panel) => {

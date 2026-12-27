@@ -19,6 +19,7 @@ import {
   offlineConsent,
   publicSharingConsent,
   publicSiteConsent,
+  sharedDataConsent,
   type ConsentAddress,
   type DependencyPlan,
   type LocalAppEntry,
@@ -128,6 +129,18 @@ describe("the consent dialog and the terminal install say the same words", () =>
       },
       { kind: "skip", reason: "none" },
     ],
+    [
+      "app shared data",
+      {
+        appSharedData: {
+          tables: [
+            { name: "results", changeBy: "author" },
+            { name: "todos", changeBy: "everyone" },
+          ],
+        },
+      },
+      { kind: "skip", reason: "none" },
+    ],
     ["a public website", { publicSite: { bundleDir: "site" } }, { kind: "skip", reason: "none" }],
     [
       "a public website with its sandbox off",
@@ -152,6 +165,7 @@ describe("the consent dialog and the terminal install say the same words", () =>
     if (links) expect(text).toContain(links);
     for (const line of jobsConsent(app.manifest)) expect(text).toContain(line);
     for (const line of libraryViewsConsent(app.manifest)) expect(text).toContain(line);
+    for (const line of sharedDataConsent(app.manifest)) expect(text).toContain(line);
     const site = publicSiteConsent(app.manifest);
     if (site) expect(text).toContain(site);
     const dependencies = dependencyConsent(plan);

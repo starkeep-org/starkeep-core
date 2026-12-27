@@ -14,11 +14,15 @@ export {
   jobsConsent,
   libraryViewsConsent,
   offlineConsent,
+  sharedDataConsent,
   SHARED_ADDRESS_MOVE_CONSENT,
   type ConsentAddress,
   type DeployedApp,
 } from "@starkeep/admin-installer/consent-text";
-import type { ConsentLibraryViews } from "@starkeep/admin-installer/consent-text";
+import type {
+  ConsentLibraryViews,
+  ConsentSharedTable,
+} from "@starkeep/admin-installer/consent-text";
 
 /** Starkeep Drive, whose public links follow their own rules. */
 export const DRIVE_APP_ID = "starkeep-drive";
@@ -117,6 +121,8 @@ export interface ManifestSummary {
     offline?: { replica: boolean };
     /** What a member may let another member view in the app. */
     libraryViews?: ConsentLibraryViews;
+    /** The tables that all users of the app keep together. */
+    appSharedData?: { tables: ConsentSharedTable[]; files?: false };
   };
   /** The mobile builds the app ships; see the manifest's `mobile` field. */
   mobile?: {
