@@ -2342,6 +2342,7 @@ Scenario: [SYNC-730] An edit that a member's computer missed arrives with the ne
   # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "missed edits > [SYNC-730] arrive with the next sync, and each older version goes out once"
   # Coverage: partial. The test calls the sync engine directly, makes the computer miss the edit, and reads the computer's store, not a screen.
   Given a member edited a photo on a phone, and an earlier version of Starkeep on the member's computer skipped the edit
+  And the member updated Starkeep on the computer
   When the computer syncs
   Then the computer shows the edited photo without a check
 ```
@@ -2353,7 +2354,7 @@ Scenario: [SYNC-731] A restored photo opens on a computer that missed the restor
   # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "a missed edit and its file > [SYNC-731] a restored photo opens after a sync, also when the first download fails"
   # Coverage: partial. The test calls the sync engine directly, and reads the computer's storage instead of opening the photo.
   Given a member restored a deleted photo on a phone, and an earlier version of Starkeep on the member's computer skipped the restore
-  And the computer no longer holds the photo's file
+  And the member updated Starkeep on the computer, which no longer holds the photo's file
   When the computer syncs
   Then the photo opens on the computer
 ```
@@ -2365,6 +2366,7 @@ Scenario: [SYNC-733] Many missed edits with long texts all arrive
   # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "missed edits > [SYNC-733] with long texts all arrive in one sync, and no answer passes the limit"
   # Coverage: partial. The test calls the sync engine directly and measures each answer. No test sends one through the cloud's function.
   Given an earlier version of Starkeep on a member's computer skipped edits of many entries with long texts
+  And the member updated Starkeep on the computer
   When the computer syncs until it reports that it is finished
   Then the computer shows every edit
 ```
@@ -2375,6 +2377,7 @@ Scenario: [SYNC-732] A phone app that sends an entry learns nothing about entrie
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/two-users-routes.test.ts › "a mobile app through the broker > [SYNC-732] answers a pushed entry with nothing that the app may not read"
   # Test: packages/storage-aurora-dsql/__tests__/integration/winning-answer.test.ts › "the answer holds only what the caller may read > [SYNC-732] no record, metadata or label of a type that the app may not read"
+  # Note: Only an app with the current version of Starkeep gets newer versions with the answer. An older app gets a missed edit after its update.
   Given a member allowed a phone app to read photos only, and the library also holds a text note
   When the app sends a label for the note
   Then the app gets neither the note nor a label of the note
