@@ -8,11 +8,9 @@
  *
  *   - `bucketsPeerIsMissing` is one-directional on purpose. A bucket where the
  *     peer holds more is ordinary data we have not pulled yet, not a hole.
- *   - `applyRepairFloors` will *raise* an advertised watermark from "nothing at
- *     all from this author" to "everything up to the floor". That is only sound
- *     because `repairFloorsFor` returns the **lowest** disagreeing bucket per
- *     author. Nothing else states that dependency, so it is stated here, as a
- *     test that fails if either half stops holding up its end.
+ *   - `applyRepairFloors` gives an author without a watermark the floor itself.
+ *     That is the place of the repair and no claim about the rows below it, so
+ *     the sync engine neither scans from it nor advertises it.
  */
 
 import { describe, it, expect } from "vitest";
@@ -122,7 +120,7 @@ describe("repairFloorsFor", () => {
   it("takes the lowest disagreeing bucket per author", () => {
     // One monotonic re-ship per author rather than a repair per bucket, which
     // is what lets the ordinary delta scan carry the repair out with no second
-    // code path — and what `applyRepairFloors` depends on for its safety.
+    // code path.
     const early = bucketOf(1_500_000_000_000);
     const late = bucketOf(1_900_000_000_000);
     const floors = repairFloorsFor([
@@ -208,12 +206,8 @@ describe("applyRepairFloors", () => {
   });
 
   it("adopts the floor for an author with no watermark at all", () => {
-    // The branch worth naming: on the inbound side this *raises* what we
-    // advertise, from "nothing from this author" to "everything up to the
-    // floor". Sound only because the floor is the lowest disagreeing bucket,
-    // so nothing is owed below it. A floor taken from a mid-range bucket would
-    // make this line claim coverage over rows we never received — and the peer
-    // would never send them again.
+    // The place of the repair, for a reader that starts there, as the uploader
+    // does. A scan that starts there would skip a row that stands still below it.
     expect(applyRepairFloors({}, { L: low })).toEqual({ L: low });
   });
 

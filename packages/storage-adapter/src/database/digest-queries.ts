@@ -346,14 +346,11 @@ export function applyRepairFloors(
   const out = { ...watermarks };
   for (const [nodeId, floor] of Object.entries(floors)) {
     const current = out[nodeId];
-    // An author with no watermark takes the floor outright, which on the
-    // *inbound* side raises what we advertise: from "nothing at all from this
-    // author" to "everything up to `floor`". Sound only because the floors
-    // come from `repairFloorsFor`, which returns the **lowest** disagreeing
-    // bucket per author — so nothing is owed below it and the claim is one we
-    // can actually make. A floor derived any other way (a mid-range bucket, a
-    // per-bucket repair) would have this line assert coverage over rows we
-    // never received, and the peer would never send them again.
+    // An author with no watermark takes the floor outright. A caller that scans
+    // from the result, or advertises it, must not rely on this: rows can be owed
+    // below the floor, because equal counts in a lower bucket hide a row that
+    // stands still. `lowerToFloors` of the sync engine keeps such an author
+    // without a position.
     if (current === undefined || compareHLC(floor, current) < 0) {
       out[nodeId] = positionOf(floor);
     }
