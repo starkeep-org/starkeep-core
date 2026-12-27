@@ -1554,6 +1554,53 @@ Scenario: [APP-LIFE-752] An app developer who goes back to the version without a
 
 ```gherkin
 @local @cloud
+Scenario: [APP-LIFE-755] An app developer whose update leaves out a field is told to keep it before anything changes
+  # Intent: unclear
+  # Test: packages/admin-manifest/__tests__/table-changes.test.ts › "what a table can follow > [APP-LIFE-755] refuses a later version without a field, and takes a step back"
+  # Test: packages/admin-installer/__tests__/local-install.test.ts › "reapplying an install upgrades it > an update that a table cannot follow > [APP-LIFE-755] stops before a later version without a field, and changes nothing"
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > [APP-LIFE-755] refuses a later version without a field, and takes a step back without it"
+  # Test: packages/cli/__tests__/update-refusal.test.ts › "an update that the app's tables cannot follow > [APP-LIFE-755] stops before a later version without a field, and takes a step back without it"
+  # Test: apps/admin-web/__tests__/app-update.test.tsx › "Start when both installs are behind > [APP-LIFE-755] names a field that the update leaves out, in place of the update button"
+  # Note: APP-LIFE-752 states the way back to an older version, and APP-LIFE-757 the reason for the refusal.
+  Given the todo app is installed, and some of its tasks have a color
+  And the new version has a higher version number and does not declare the color
+  When the app developer updates the todo app
+  Then the update is refused with an error that names the color and says to keep the field in the manifest
+  And the todo app still runs its old version with all of its tasks
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-LIFE-757] An app developer who keeps an unused field in the manifest finds every task on a new computer
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields-histories.test.ts › "two computers and the cloud > [APP-LIFE-757] brings every task to a new computer while the app keeps its unused field"
+  Given the todo app no longer shows due dates, and its manifest still declares the field
+  And the cloud holds one task with a due date and one without
+  When the app developer installs the todo app on a new computer and syncs
+  Then the new computer shows both tasks
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [APP-LIFE-756] A local operator who updates every app gets the others when one app cannot follow its new version
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-refusal.test.ts › "an update that the app's tables cannot follow > [APP-LIFE-756] leaves out only the app that cannot follow, and ends with status 1"
+  Given the todo app's new version changes the type of a field that exists
+  And the notes app has a new version in <folder>
+  When the local operator runs "starkeep update --apps"
+  Then the output names the todo app and the field
+  And the notes app <notes>
+  And the todo app still runs its old version with all of its tasks
+  And the command ends with exit code 1
+
+  Examples:
+    | folder                    | notes                |
+    | a repository of its own   | runs its new version |
+    | the todo app's repository | runs its old version |
+```
+
+```gherkin
+@local @cloud
 Scenario: [APP-LIFE-753] An app developer whose update adds a required field is told to make it optional before anything changes
   # Intent: unclear
   # Test: packages/admin-installer/__tests__/local-install.test.ts › "reapplying an install upgrades it > an update that a table cannot follow > stops before it changes anything: %s"

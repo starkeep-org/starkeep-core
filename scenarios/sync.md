@@ -1625,7 +1625,7 @@ Scenario: [SYNC-745] A member whose computer has an older version of an app gets
 Scenario: [SYNC-746] A member's due date stays when another member's older app version changes the same task later
   # Intent: confirmed
   # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields-histories.test.ts › "two computers and the cloud > [SYNC-746] keeps a due date when an older computer changes the same task later"
-  # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields-histories.test.ts › "[SYNC-746] every place ends with the latest write of each field: $order, steps back: $stepsBack, a new computer: $newComputer"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields-histories.test.ts › "[SYNC-746] every place ends with the latest write of each field: $order, steps back: $stepsBack, a new computer: $newComputer, an older platform in: $older, a new cloud: $newCloud"
   # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields.test.ts › "a table with a later field > [SYNC-746] keeps a due date against a later row of an older version"
   Given Kim's computer and the cloud have the version of the todo app with due dates, and Sam's computer has the version without
   And both computers show the task "Buy milk"
@@ -1647,6 +1647,21 @@ Scenario: [SYNC-747] A member's changes from a newer app version reach the cloud
   When the cloud gets the version with due dates
   And Sam's computer syncs
   Then the cloud holds "Call Alex" with its due date
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-758] A member whose computer has an older version of an app sees a deleted task go after the update
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields-histories.test.ts › "two computers and the cloud > [SYNC-758] keeps a deleted task with a due date on the older computer until its update"
+  # Note: SYNC-745 states the same wait for a changed task. A deleted task without a due date goes at once.
+  Given the cloud and Sam's computer have the version of the todo app with due dates
+  And Kim's computer has the version without due dates and shows "Buy milk" and "Call Alex"
+  When Sam gives "Call Alex" a due date and then deletes both tasks
+  And both computers sync
+  Then Kim's computer shows "Call Alex" and does not show "Buy milk"
+  When Kim's computer gets the version with due dates and syncs
+  Then Kim's computer shows neither task
 ```
 
 ```gherkin
