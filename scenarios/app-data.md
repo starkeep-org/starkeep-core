@@ -1150,7 +1150,7 @@ Scenario: [APP-DATA-761] A member whose upload stops halfway sees no broken file
 ```gherkin
 @cloud
 Scenario: [APP-DATA-762] An app developer's app gets back the room of an upload that it never confirmed
-  # Intent: confirmed
+  # Intent: unclear
   # Note: Starkeep removes such an upload two hours after its start, when a user of the app next starts an upload or removes a file. A confirmed file never goes this way, whatever its age.
   Given the shared files of an app have room for one more file of 20 MB
   And a member closed the page after the bytes of such a file had arrived and before the app confirmed the file
@@ -1181,7 +1181,7 @@ Scenario Outline: [APP-DATA-763] An app developer's app cannot confirm a file wh
 ```gherkin
 @cloud
 Scenario: [APP-DATA-764] An app developer's app cannot confirm a file for a member who did not upload it
-  # Intent: confirmed
+  # Intent: unclear
   # Note: Without this rule, a member who once saw the id of a file could attach the file to an entry of the member's own and open it again after losing the access.
   Given another member uploaded a file, and the app attached the file to a todo that the member may not see
   And the member knows the id of the file
