@@ -153,9 +153,9 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
     if (!goesOn) return { changes: 0, skipped };
     if (op !== "delete") {
       // The whole entry counts, because small changes can add up.
-      const after = { ...held, ...key, ...sentValues(entry, key) };
+      const after = new Map(Object.entries({ ...held, ...key, ...sentValues(entry, key) }));
       const columns = [...table.pkColumns, ...appRowFields(table, stored.columns)];
-      const size = sharedEntryBytes(columns.map((column) => after[column]));
+      const size = sharedEntryBytes(columns.map((column) => after.get(column)));
       if (size > SHARED_ENTRY_MAX_BYTES) throw new EntryTooLarge();
     }
 
@@ -233,11 +233,11 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
   }
 }
 
-/** The columns that a write names, without the key and the author. */
+/** The columns that a write names, without the key and the author. An app may name one `constructor`. */
 function sentValues(entry: AppSyncableRowEntry, key: Record<string, unknown>) {
   return Object.fromEntries(
     Object.entries(entry.row ?? {}).filter(
-      ([column]) => column !== AUTHOR_COLUMN && !(column in key),
+      ([column]) => column !== AUTHOR_COLUMN && !Object.hasOwn(key, column),
     ),
   );
 }
