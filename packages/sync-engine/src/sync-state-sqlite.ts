@@ -7,6 +7,7 @@ import {
   SqliteQueryCompiler,
   sql,
 } from "kysely";
+import { createCheckRecordStore } from "./check-record-store.js";
 import type { SyncStateStore, Watermarks } from "./types.js";
 
 // Compile-only Kysely instance (DummyDriver never executes); statements run
@@ -27,6 +28,7 @@ const INBOUND_FLOORS = "inbound_floors";
 const PEER_WATERMARKS = "peer_watermarks";
 const BYTE_WATERMARKS = "byte_watermarks";
 const PEER_BYTE_WATERMARKS = "peer_byte_watermarks";
+const CHECK = "check";
 const HLC_CLOCK = "hlc_clock";
 
 export interface SqliteSyncStateStoreOptions {
@@ -116,6 +118,7 @@ export function createSqliteSyncStateStore(options: SqliteSyncStateStoreOptions)
     async setPeerByteWatermarks(watermarks: Watermarks): Promise<void> {
       setJson(PEER_BYTE_WATERMARKS, watermarks);
     },
+    ...createCheckRecordStore(db, CHECK),
     async getHlcClockState(): Promise<{ wallTime: number; counter: number } | null> {
       return getJson<{ wallTime: number; counter: number }>(HLC_CLOCK);
     },

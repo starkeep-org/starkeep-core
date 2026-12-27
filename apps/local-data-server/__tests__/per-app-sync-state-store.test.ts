@@ -20,7 +20,7 @@ import { nodeSqliteDriver } from "../../../packages/storage-sqlite/src/node-driv
 import { createSqliteSyncStateStore } from "../../../packages/sync-engine/src/sync-state-sqlite.js";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import type { SyncStateStore, Watermarks } from "@starkeep/sync-engine";
-import { createPerAppSyncStateStore } from "../per-app-sync-state-store.js";
+import { createPerAppSyncStateStore, deletePerAppSyncState } from "../per-app-sync-state-store.js";
 
 const hlc = (wallTime: number, nodeId: string) => ({ wallTime, counter: 0, nodeId });
 
@@ -125,5 +125,35 @@ describe("per-app sync state", () => {
     await drive.setHlcClockState({ wallTime: 42, counter: 7 });
     expect(await photos.getHlcClockState()).toEqual({ wallTime: 42, counter: 7 });
     expect(await underlying.getHlcClockState()).toEqual({ wallTime: 42, counter: 7 });
+  });
+
+  it("keeps the record of the checks per channel, and only the first of two writers replaces it", async () => {
+    for (const store of [drive, photos]) {
+      expect(await store.getCheckRecord!()).toBeNull();
+      // Two processes read "no record", and then the first one's record.
+      expect(await store.replaceCheckRecord!(null, "one")).toBe(true);
+      expect(await store.replaceCheckRecord!(null, "two")).toBe(false);
+      expect(await store.replaceCheckRecord!("one", "three")).toBe(true);
+      expect(await store.replaceCheckRecord!("one", "four")).toBe(false);
+      expect(await store.getCheckRecord!()).toBe("three");
+    }
+  });
+
+  it("deletes everything that one channel wrote, the record of its checks included", async () => {
+    for (const store of [drive, photos]) {
+      for (const { set } of pairs) await set(store, { L: hlc(5, "L") });
+      await store.setByteWatermarks({ L: hlc(5, "L") });
+      await store.setPeerByteWatermarks({ L: hlc(5, "L") });
+      await store.replaceCheckRecord!(null, "record");
+    }
+    const keys = () =>
+      (db.prepare("SELECT key FROM sync_state ORDER BY key").all() as { key: string }[]).map(
+        ({ key }) => key,
+      );
+    const before = keys();
+    deletePerAppSyncState(db, "photos");
+    expect(keys()).toEqual(before.filter((key) => key.startsWith("starkeep-drive:")));
+    expect(await photos.getCheckRecord!()).toBeNull();
+    expect(await drive.getCheckRecord!()).toBe("record");
   });
 });

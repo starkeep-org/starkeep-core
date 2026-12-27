@@ -853,6 +853,19 @@ export interface SyncStateStore {
   getPeerByteWatermarks(): Promise<Watermarks | null>;
   setPeerByteWatermarks(watermarks: Watermarks): Promise<void>;
 
+  /**
+   * What this channel remembers of its own checks, as text, or null. The engine
+   * writes and reads the text (`check-schedule.ts`), so a damaged one is the
+   * engine's to judge. A store without the two methods gets no check of its own.
+   */
+  getCheckRecord?(): Promise<string | null>;
+  /**
+   * Replaces the record `before` by `after` in one step. False, and no change,
+   * when the store holds another record than `before` by now. A second process on
+   * the same database can have started the same check.
+   */
+  replaceCheckRecord?(before: string | null, after: string): Promise<boolean>;
+
   getHlcClockState(): Promise<{ wallTime: number; counter: number } | null>;
   setHlcClockState(state: { wallTime: number; counter: number }): Promise<void>;
 }
@@ -1016,7 +1029,8 @@ export interface SyncEngine {
    * LWW makes everything the peer still holds a no-op.
    *
    * Occasional, not per-round — a `GROUP BY` over the whole index on both
-   * sides. Run it on a slow schedule, on demand, or after an unclean shutdown.
+   * sides. With {@link SyncEngineOptions.selfCheck}, {@link sync} runs the same
+   * comparison on a slow schedule.
    */
   verify(): Promise<VerifyResult>;
 
@@ -1378,6 +1392,13 @@ export interface SyncResult {
   repairError?: string;
 }
 
+export interface SelfCheckOptions {
+  /** The wall clock in milliseconds, injectable so tests can drive time. */
+  readonly now?: () => number;
+  /** From 0 up to 1, spreads the checks of many devices. */
+  readonly random?: () => number;
+}
+
 export interface SyncEngineOptions {
   readonly localDatabaseAdapter: DatabaseAdapter;
   readonly localObjectStorage: ObjectStorageAdapter;
@@ -1478,6 +1499,16 @@ export interface SyncEngineOptions {
    * time. Default `performance.now()`. The check separates its tries by it.
    */
   readonly monotonicNow?: () => number;
+  /**
+   * With this set, {@link SyncEngine.sync} compares the rows with the peer at its
+   * end when a check is due, about once a week, and the next sync repairs what is
+   * missing. `check-schedule.ts` holds the rules. Needs a `syncState` that keeps
+   * the check's record.
+   *
+   * Only a computer sets it. An app in a browser or on a phone that lost the right
+   * to read a type would take the rows it may no longer read for a loss.
+   */
+  readonly selfCheck?: SelfCheckOptions;
   /** The uploader's timers, injectable so tests can drive time. */
   readonly uploaderTimers?: import("./uploader.js").UploaderTimers;
 }

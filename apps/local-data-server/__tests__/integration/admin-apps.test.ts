@@ -251,9 +251,10 @@ describe("uninstall", () => {
       db.exec(
         "CREATE TABLE IF NOT EXISTS sync_state (key text primary key, value_json text not null, updated_at integer not null)",
       );
-      db.prepare(
+      const insert = db.prepare(
         "INSERT OR REPLACE INTO sync_state (key, value_json, updated_at) VALUES (?, ?, 0)",
-      ).run("doomed-app:peer_watermarks", "{}");
+      );
+      for (const name of ["peer_watermarks", "check"]) insert.run(`doomed-app:${name}`, "{}");
     } finally {
       db.close();
     }

@@ -22,6 +22,7 @@ import {
   SqliteQueryCompiler,
   sql,
 } from "kysely";
+import { createCheckRecordStore } from "./check-record-store.js";
 import type { SyncStateStore, Watermarks } from "./types.js";
 
 type DB = Record<string, Record<string, unknown>>;
@@ -84,6 +85,7 @@ export function createChannelSyncStateStore(
     setByteWatermarks: async (w) => set("byte_watermarks", w),
     getPeerByteWatermarks: async () => get<Watermarks>("peer_byte_watermarks"),
     setPeerByteWatermarks: async (w) => set("peer_byte_watermarks", w),
+    ...createCheckRecordStore(db, key("check")),
     getHlcClockState: () => underlying.getHlcClockState(),
     setHlcClockState: (state) => underlying.setHlcClockState(state),
   };
