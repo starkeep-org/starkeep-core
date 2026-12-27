@@ -28,6 +28,7 @@ import {
   type ParsedQuery,
   type ParsedQueryResult,
   GUARDED_WRITE_ATTEMPTS,
+  ROW_BYTES,
   arrivingRowOf,
   buildBucketDigest,
   buildRowProbe,
@@ -82,8 +83,8 @@ interface Landing {
 }
 
 /**
- * The rows that {@link DsqlAppSyncableApplier.readRows} holds at once. A row
- * takes at most 2 MB, and the function has 256 MB.
+ * The most rows that one read of {@link DsqlAppSyncableApplier.readRows} takes.
+ * Large rows come fewer at a time, by their size.
  */
 const ROWS_PER_READ = 25;
 
@@ -599,11 +600,14 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
 
   /**
    * See `ScanCapableApplier.readRows`. One read for each table finds the wanted
-   * rows, and then the rows follow {@link ROWS_PER_READ} at a time.
+   * rows and their sizes. The rows then follow in groups that fit into `room`,
+   * and at least one at a time. A row takes up to 2 MB, and the function has
+   * 256 MB for everything.
    */
   async *readRows(
     entries: readonly AppSyncableRowEntry[],
     wanted: (pushed: AppSyncableRowEntry, stored: HLCTimestamp) => boolean,
+    room: () => number,
   ): AsyncGenerator<{ pushed: AppSyncableRowEntry; stored: AppSyncableRowEntry }> {
     interface Pushed {
       readonly entry: AppSyncableRowEntry;
@@ -620,14 +624,18 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
       byTable.set(info, read);
     }
     const tables = [];
-    for (const [{ name, pkColumns }, { appId, pushed }] of byTable) {
+    for (const [{ name, pkColumns, columns, fieldHlcs }, { appId, pushed }] of byTable) {
       const converters = this.convertersFor(appId, name);
       const table = cloudAppTable(appId, name);
       // In the order of the push. Judged again after the second read, because a
       // row can change between the two.
-      const read = async (asked: [string, Pushed][], columns: readonly string[] | "all") => {
+      const read = async (
+        asked: [string, Pushed][],
+        columns: readonly string[] | "all",
+        measured: readonly string[] = [],
+      ) => {
         const keys = asked.map(([, { key }]) => key);
-        const query = buildStoredRowsRead(this.qb, table, pkColumns, keys, columns);
+        const query = buildStoredRowsRead(this.qb, table, pkColumns, keys, columns, measured);
         const stored = new Map(
           fromPgRows((await this.run(query)).rows, converters).map((row) => [
             storedRowKey(appId, name, pkColumns, row),
@@ -640,16 +648,27 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           return won ? [{ asked: [id, sent] as [string, Pushed], row }] : [];
         });
       };
+      const large = columns.filter(({ type }) => type === "text" || type === "blob");
+      const measured = [...large.map((c) => c.name), ...(fieldHlcs ? [FIELD_HLCS_COLUMN] : [])];
       tables.push({
-        found: (await read([...pushed], ["updated_at"])).map(({ asked }) => asked),
+        found: (await read([...pushed], ["updated_at"], measured)).map(({ asked, row }) => ({
+          asked,
+          bytes: Number(row[ROW_BYTES] ?? 0),
+        })),
         read,
         toEntry: (row: Record<string, unknown>) =>
           rowToWireEntry(appId, name, row, pkColumns, deserializeHLC),
       });
     }
     for (const { found, read, toEntry } of tables) {
-      for (let i = 0; i < found.length; i += ROWS_PER_READ) {
-        for (const { asked, row } of await read(found.slice(i, i + ROWS_PER_READ), "all")) {
+      for (let start = 0, end = 0; start < found.length; start = end) {
+        let left = room();
+        do {
+          left -= found[end]!.bytes;
+          end += 1;
+        } while (end < found.length && end - start < ROWS_PER_READ && found[end]!.bytes <= left);
+        const group = found.slice(start, end).map(({ asked }) => asked);
+        for (const { asked, row } of await read(group, "all")) {
           const stored = toEntry(row);
           if (stored) yield { pushed: asked[1].entry, stored };
         }

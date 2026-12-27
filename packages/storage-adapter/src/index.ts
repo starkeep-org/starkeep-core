@@ -211,6 +211,7 @@ export {
   buildRowProbe,
   buildStoredRowRead,
   buildStoredRowsRead,
+  ROW_BYTES,
   classifySkippedWrite,
   fieldHlcsToStore,
   keyedWhereFor,

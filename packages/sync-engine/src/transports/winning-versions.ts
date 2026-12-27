@@ -66,6 +66,26 @@ export function claimedBy(positions: Watermarks): (at: HLCTimestamp) => boolean 
 }
 
 /**
+ * The bytes of `rows` in the function's reply, which holds the answer's JSON as
+ * a string inside JSON. The second JSON would only escape quotation marks and
+ * backslashes, and a copy of a large row costs memory, so this counts instead.
+ */
+export function bytesInReply(rows: unknown): number {
+  const json = JSON.stringify(rows);
+  let bytes = json.length + 2;
+  for (let i = 0; i < json.length; i += 1) {
+    const unit = json.charCodeAt(i);
+    if (unit === 0x22 || unit === 0x5c) bytes += 1;
+    else if (unit >= 0x80) {
+      // One of the two units of a character beyond the BMP takes two bytes.
+      const half = unit >= 0xd800 && unit <= 0xdfff;
+      bytes += unit < 0x800 || half ? 1 : 2;
+    }
+  }
+  return bytes;
+}
+
+/**
  * Adds the versions that won over `lost` to `page`, as far as the answer has
  * room. Answers, per writer of the pushed rows, the time of the first one whose
  * version found no place. The version comes when the caller pushes that row
@@ -86,19 +106,17 @@ export async function addWinningVersions(
   },
 ): Promise<Watermarks> {
   const leftOut: Watermarks = {};
-  let room: number | undefined;
-  // Measured on the text as the function sends it: JSON as a string inside JSON.
-  const bytesOf = (rows: unknown) =>
-    new TextEncoder().encode(JSON.stringify(JSON.stringify(rows))).length;
+  let left: number | undefined;
+  const room = () =>
+    (left ??= MAX_ANSWER_BYTES - bytesInReply([page.records, page.labels, page.appSyncableRows]));
   const fits = (row: unknown, pushed: HLCTimestamp): boolean => {
-    room ??= MAX_ANSWER_BYTES - bytesOf([page.records, page.labels, page.appSyncableRows]);
-    const bytes = bytesOf(row);
-    if (bytes > room) {
+    const bytes = bytesInReply(row);
+    if (bytes > room()) {
       // A version above the whole limit never fits. Only the check brings it.
       if (bytes <= MAX_ANSWER_BYTES) leaveOut(pushed);
       return false;
     }
-    room -= bytes;
+    left = room() - bytes;
     return true;
   };
   const leaveOut = (pushed: HLCTimestamp) => {
@@ -127,7 +145,7 @@ export async function addWinningVersions(
         if (won) waiting.add(pushed);
         return won;
       };
-      for await (const { pushed, stored } of from.applier.readRows(lost.appRows, wanted)) {
+      for await (const { pushed, stored } of from.applier.readRows(lost.appRows, wanted, room)) {
         if (fits(stored, pushed.timestamp)) page.appSyncableRows.push(stored);
         else if (leftOut[pushed.timestamp.nodeId]) {
           // The rows after this one can be as large, and each costs memory.
