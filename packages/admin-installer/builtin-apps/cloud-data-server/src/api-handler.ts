@@ -1096,6 +1096,12 @@ async function getAppCreds(
     session: { appId, accountId, reached },
   };
   credentialCache.set(cacheKey, creds);
+  if (reached?.reaches === "set") {
+    // The session for the files of the set opens no database, so nothing refuses
+    // one of a role that a reinstall deleted. It therefore never outlives the
+    // session for the entries, which each request about a file opens first.
+    credentialCache.delete(credentialCacheKey(appId, { ...reached, reaches: "set-files" }));
+  }
   return creds;
 }
 
@@ -1111,7 +1117,7 @@ function credentialCacheKey(appId: string, reached: ReachedLibrary | null): stri
 
 /**
  * Replace a session that a service refused as invalid or expired: drop the
- * app's cached sessions, assume the app's role again, and copy the
+ * cache entry that still holds it, assume the app's role again, and copy the
  * new session into `creds`, so the request's other adapters sign with it too.
  *
  * An uninstall deletes the app's role, and a reinstall creates it again under
@@ -1125,11 +1131,7 @@ async function renewAppCreds(creds: CachedCreds, refusedToken: string): Promise<
   const { appId, accountId, reached } = creds.session;
   const cacheKey = credentialCacheKey(appId, reached);
   if (credentialCache.get(cacheKey)?.sessionToken === refusedToken) {
-    // The old role issued every cached session of the app. The one for shared
-    // files opens no database, so nothing but this refusal shows its end.
-    for (const [key, { session }] of credentialCache) {
-      if (session.appId === appId) credentialCache.delete(key);
-    }
+    credentialCache.delete(cacheKey);
   }
   const fresh = await getAppCreds(appId, accountId, reached);
   if (creds.sessionToken !== refusedToken) return;

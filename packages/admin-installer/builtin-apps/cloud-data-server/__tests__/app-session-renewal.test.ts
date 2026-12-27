@@ -306,6 +306,24 @@ describe("a cached app session that the database refuses (STA-305)", () => {
     expect(await sessionOfLink(app)).toBe("new-files");
   });
 
+  it("signs them with a new session also when no refusal shows the end of the old role (STA-463)", async () => {
+    const app = "app-recreated-quiet";
+    scriptAppSessions(app, "old-set", "old-files", "old-files-2", "new-set", "new-files");
+    await answerWithOneSharedFile();
+    const start = Date.now();
+    const after = async (minutes: number) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: start + minutes * 60_000 });
+      return sessionOfLink(app);
+    };
+    expect(await after(0)).toBe("old-files");
+    expect(await after(9.5)).toBe("old-files-2");
+    // The reinstall comes now, and nobody opens the app until the cached session
+    // of the entries has ended by itself. The one of the files is younger.
+    db.refusedSessions.add("old-set");
+    expect(await after(14.5)).toBe("new-files");
+    expect(db.connects.filter((session) => session === "new-set")).toHaveLength(1);
+  });
+
   it("assumes the role again at most once per connection, when the new session is refused too", async () => {
     scriptSessions("old-twice-session", "new-twice-session", "third-twice-session");
     const event = healthEvent("app-refused-twice");
