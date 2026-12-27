@@ -481,7 +481,7 @@ describe("the statements of a page", () => {
 describe("the memory of an answer", () => {
   const LARGE = 1_900_000;
   const isFullRead = (text: string) =>
-    /^select \* from "app_data"\."app__members" where .* in \(/.test(text);
+    /^select "app_data"\."app__members"\.\* from .* join unnest\(/.test(text);
 
   /** Another writer edits rows with these texts, and a push of older rows loses. */
   async function lose(notes: readonly (string | undefined)[]) {

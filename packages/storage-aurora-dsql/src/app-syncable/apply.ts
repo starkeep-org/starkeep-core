@@ -249,11 +249,12 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
       byTable.set(table, read);
     }
     const stored = new Map<string, Record<string, unknown> | null>();
-    for (const [{ name, pkColumns, columns }, { appId, keys }] of byTable) {
+    for (const [table, { appId, keys }] of byTable) {
+      const { name, pkColumns, columns } = table;
       const keyOf = (row: Record<string, unknown>) => storedRowKey(appId, name, pkColumns, row);
       const schemaTable = cloudAppTable(appId, name);
       try {
-        const { rows } = await this.run(buildStoredRowsRead(this.qb, schemaTable, pkColumns, keys));
+        const { rows } = await this.run(buildStoredRowsRead(this.qb, schemaTable, table, keys));
         const one = await this.run(buildStoredRowRead(this.qb, schemaTable, keys[0]!));
         const empty = Object.fromEntries(storedRowOf(one.rows[0]).columns.map((c) => [c, null]));
         for (const key of keys) stored.set(keyOf(key), null);
@@ -624,21 +625,15 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
       byTable.set(info, read);
     }
     const tables = [];
-    for (const [{ name, pkColumns }, { appId, pushed }] of byTable) {
+    for (const [info, { appId, pushed }] of byTable) {
+      const { name, pkColumns } = info;
       const converters = this.convertersFor(appId, name);
       const table = cloudAppTable(appId, name);
       // In the order of the push. Judged again after the second read, because a
       // row can change between the two.
       const read = async (asked: [string, Pushed][], columns: readonly string[] | "all") => {
         const keys = asked.map(([, { key }]) => key);
-        const query = buildStoredRowsRead(
-          this.qb,
-          table,
-          pkColumns,
-          keys,
-          columns,
-          columns !== "all",
-        );
+        const query = buildStoredRowsRead(this.qb, table, info, keys, columns, columns !== "all");
         const stored = new Map(
           fromPgRows((await this.run(query)).rows, converters).map((row) => [
             storedRowKey(appId, name, pkColumns, row),
