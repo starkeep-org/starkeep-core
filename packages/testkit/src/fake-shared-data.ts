@@ -89,7 +89,7 @@ export function createFakeSharedData(options: FakeSharedDataOptions): FakeShared
   }));
   const db = nodeSqliteDriver.open(":memory:");
   createAppSyncableTables(db, appId, tables);
-  const infos = appSyncableNamespaceTables({ tables });
+  const infos = appSyncableNamespaceTables(db, appId, { tables });
   const namespace = {
     appId,
     tables: infos,
