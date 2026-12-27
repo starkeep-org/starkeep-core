@@ -348,8 +348,14 @@ describe("several copies of the function that write for one member at once", () 
     const held = first.hold();
     const slowWrite = call(first, "POST", "/data/records", upload(1));
     await held.reached;
-    // The other copy stamps later, stores first, and the page checks in between.
-    const quick = idOf(await call(second, "POST", "/data/records", upload(2)));
+    // The other copy stamps a minute later, stores first, and the page checks in between.
+    let quick: string;
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + MINUTE });
+    try {
+      quick = idOf(await call(second, "POST", "/data/records", upload(2)));
+    } finally {
+      vi.useRealTimers();
+    }
     const asked = await call(second, "POST", "/data/records/changes", { since: page.value() });
     expect((asked.body as unknown as Answer).records.map((r) => r.id)).toEqual([quick]);
 
