@@ -599,12 +599,12 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
 
   /**
    * See `ScanCapableApplier.readRows`. One read for each table finds the wanted
-   * rows, and the rows follow {@link ROWS_PER_READ} at a time.
+   * rows, and then the rows follow {@link ROWS_PER_READ} at a time.
    */
   async *readRows(
     entries: readonly AppSyncableRowEntry[],
     wanted: (pushed: AppSyncableRowEntry, stored: HLCTimestamp) => boolean,
-  ): AsyncGenerator<AppSyncableRowEntry> {
+  ): AsyncGenerator<{ pushed: AppSyncableRowEntry; stored: AppSyncableRowEntry }> {
     interface Pushed {
       readonly entry: AppSyncableRowEntry;
       readonly key: Record<string, unknown>;
@@ -619,6 +619,7 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
       read.pushed.set(storedRowKey(appId, table, info.pkColumns, key), { entry, key });
       byTable.set(info, read);
     }
+    const tables = [];
     for (const [{ name, pkColumns }, { appId, pushed }] of byTable) {
       const converters = this.convertersFor(appId, name);
       const table = cloudAppTable(appId, name);
@@ -639,12 +640,18 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           return won ? [{ asked: [id, sent] as [string, Pushed], row }] : [];
         });
       };
-      const found = await read([...pushed], ["updated_at"]);
+      tables.push({
+        found: (await read([...pushed], ["updated_at"])).map(({ asked }) => asked),
+        read,
+        toEntry: (row: Record<string, unknown>) =>
+          rowToWireEntry(appId, name, row, pkColumns, deserializeHLC),
+      });
+    }
+    for (const { found, read, toEntry } of tables) {
       for (let i = 0; i < found.length; i += ROWS_PER_READ) {
-        const some = found.slice(i, i + ROWS_PER_READ).map(({ asked }) => asked);
-        for (const { row } of await read(some, "all")) {
-          const entry = rowToWireEntry(appId, name, row, pkColumns, deserializeHLC);
-          if (entry) yield entry;
+        for (const { asked, row } of await read(found.slice(i, i + ROWS_PER_READ), "all")) {
+          const stored = toEntry(row);
+          if (stored) yield { pushed: asked[1].entry, stored };
         }
       }
     }

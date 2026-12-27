@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  compareHLC,
   deserializeHLC,
   generateId,
   serializeHLC,
@@ -106,6 +107,39 @@ describe("missed edits", () => {
     }
   });
 
+  it("with long texts all arrive in one sync, also beside a newer row of the same writer", async () => {
+    for (const channel of channels) {
+      const { w, add, rows } = await agreed(channel, 20);
+      const text = "x".repeat(600_000);
+      await missEdits(w, rows, text);
+      const newest = await add();
+      const engine = w.start(100);
+      const done = await sync(engine);
+      expect(done).toMatchObject({ complete: true, stalled: false });
+      expect(done.rounds).toBeLessThan(8);
+      for (const row of rows) expect(await shown(w, row)).toBe(text);
+      expect(await w.missingInCloud()).not.toContain(newest);
+      // The rows that went out again are not sent in vain, so none waits.
+      expect(done.refusedAuthors).toBeUndefined();
+      w.wire.sent.length = 0;
+      expect(await sync(engine)).toMatchObject({ complete: true, rounds: 1 });
+      expect(w.wire.sent).toEqual([]);
+    }
+  });
+
+  it("without a place in the answer leave the cloud's stored position for files alone", async () => {
+    const { w, rows } = await agreed("drive", 20);
+    await missEdits(w, rows, "x".repeat(600_000));
+    const photo = await w.record(undefined, true);
+    await w.cloud.storage.put(`common-data/image/${photo}`, new Uint8Array(8));
+    const looks = vi.spyOn(w.cloud.storage, "has");
+    const pushes = w.wire.exchanges;
+    await sync(w.start(100));
+    expect(w.wire.exchanges - pushes).toBeGreaterThan(2);
+    // A lower stored position would make each exchange look for the file again.
+    expect(looks).toHaveBeenCalledTimes(1);
+  });
+
   it("[SYNC-733] with long texts all arrive in one sync, and no answer passes the limit", async () => {
     const { w, rows } = await agreed("app", 20);
     const answers: number[] = [];
@@ -129,7 +163,7 @@ describe("missed edits", () => {
 
 describe("an answer that also holds new rows", () => {
   it("adds versions only as far as the new rows leave room, and reads no more of them", async () => {
-    const { w, rows } = await agreed("app", 10);
+    const { w, add, rows } = await agreed("app", 10);
     const text = "x".repeat(600_000);
     await missEdits(w, rows, text);
     const watermarks = await w.syncState.getWatermarks();
@@ -144,18 +178,28 @@ describe("an answer that also holds new rows", () => {
         yield entry;
       }
     };
+    // Two writers push in turn, and the last row of each is new.
+    const times = [...rows, await add(), await add()].map((row, i) => ({
+      ...deserializeHLC(w.local.appRows.get(row)!["updated_at"] as string),
+      nodeId: i % 2 === 0 ? "L" : "W",
+    }));
+    const [L, W] = times.slice(-2);
     const answer = await w.transport.exchange({
-      watermarks,
+      watermarks: { ...watermarks, L: L!, W: W! },
       limit: 100,
       takesWinningVersions: true,
-      appSyncableRows: rows.map((row) => {
-        const { updated_at: at } = w.local.appRows.get(row)!;
-        return appEntry(appKey(row), deserializeHLC(at as string), { payload: "own" });
-      }),
+      appSyncableRows: times.map((at, i) =>
+        appEntry(rows[i] ? appKey(rows[i]) : generateId(), at, { payload: "own" }),
+      ),
     });
     expect(answer.appSyncableRows).toHaveLength(5 + 1);
     expect(answer.hasMore).toBe(true);
     expect(versions).toBe(2);
+    // Each writer's position stops before the first row whose version is missing.
+    const reported = answer.responderWatermarks;
+    const isAbove = (writer: string, row: number) =>
+      compareHLC({ ...reported[writer]!, nodeId: "L" }, { ...times[row]!, nodeId: "L" }) > 0;
+    expect([isAbove("L", 0), isAbove("L", 2), isAbove("W", 1)]).toEqual([true, false, false]);
   });
 });
 

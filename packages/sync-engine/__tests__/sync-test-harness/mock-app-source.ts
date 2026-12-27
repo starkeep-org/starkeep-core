@@ -329,13 +329,13 @@ export function makeMockAppSource(appId: string, declared: readonly TableSpec[])
     },
 
     async *readRows(entries, wanted) {
-      for (const pushed of entries) {
+      const found = entries.flatMap((pushed) => {
         const { appId: app, table } = pushed;
-        const stored = rows.get(keyFor(app, table, { ...pushed.where, ...pushed.row }));
-        const entry =
-          stored && rowToWireEntry(app, table, stored, pkColumnsFor(table), deserializeHLC);
-        if (entry && wanted(pushed, entry.timestamp)) yield entry;
-      }
+        const row = rows.get(keyFor(app, table, { ...pushed.where, ...pushed.row }));
+        const stored = row && rowToWireEntry(app, table, row, pkColumnsFor(table), deserializeHLC);
+        return stored && wanted(pushed, stored.timestamp) ? [{ pushed, stored }] : [];
+      });
+      yield* found;
     },
 
     async bucketDigest(scanAppId, table, prefixLength = DEFAULT_BUCKET_PREFIX_LENGTH) {
