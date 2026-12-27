@@ -3,7 +3,7 @@
  * that skipped an edit offers its older version in every sync, because its
  * position says that it holds the edit, so no scan brings the edit.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   generateId,
   serializeHLC,
@@ -13,6 +13,7 @@ import {
 } from "@starkeep/protocol-primitives";
 import { MAX_ANSWER_BYTES } from "../src/transports/winning-versions.js";
 import type { SyncTransport } from "../src/types.js";
+import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
 import {
   APP_ID,
   PAGE,
@@ -22,6 +23,10 @@ import {
   type Channel,
   type World,
 } from "./sync-test-harness/repair-world.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const channels: Channel[] = ["drive", "app"];
 const sync = (engine: ReturnType<World["start"]>) => engine.sync({ maxRounds: ROUND_LIMIT });
@@ -164,6 +169,151 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     for (let i = 0; i < 3; i += 1) await sync(engine);
     for (const row of rows) expect(await shown(w, row)).toBe("edited");
     expect(await w.syncState.getRepairFloors()).toEqual({});
+  });
+});
+
+describe("a missed edit and its file", () => {
+  /** The device skipped a restore on another device, and it lacks the photo's file. */
+  async function missedRestore() {
+    const { w, rows } = await agreed("drive", 1);
+    const id = rows[0] as StarkeepId;
+    const key = "common-data/image/restored";
+    const live = { ...(await w.local.db.get(id))!, objectStorageKey: key, sizeBytes: 8 };
+    const deleted = w.local.clock.now();
+    await w.local.db.put({ ...live, updatedAt: deleted, deletedAt: deleted });
+    const at = byP(w);
+    await w.cloud.db.put({ ...live, updatedAt: at, liveSince: at, deletedAt: null });
+    // Both positions passed the restore, and the bytes position later files as well.
+    await skipTo(w, at);
+    await w.syncState.setByteWatermarks({
+      ...(await w.syncState.getByteWatermarks()),
+      P: { ...at, wallTime: at.wallTime + 50 },
+    });
+    return { w, id, key };
+  }
+
+  it("[SYNC-731] a restored photo opens after a sync, also when the first download fails", async () => {
+    {
+      const { w, id, key } = await missedRestore();
+      await w.cloud.storage.put(key, new Uint8Array(8));
+      expect((await sync(w.start())).complete).toBe(true);
+      expect((await w.local.db.get(id))!.deletedAt).toBeNull();
+      expect(await w.local.storage.has(key)).toBe(true);
+    }
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { w, id, key } = await missedRestore();
+    await sync(w.start());
+    expect((await w.local.db.get(id))!.deletedAt).toBeNull();
+    expect(await w.local.storage.has(key)).toBe(false);
+    // The file comes later, and the computer has restarted.
+    await w.cloud.storage.put(key, new Uint8Array(8));
+    await sync(w.start());
+    expect(await w.local.storage.has(key)).toBe(true);
+  });
+
+  it("a file that was still on its way stays owed after the missed edit lands", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { w, rows } = await agreed("drive", 1);
+    const id = rows[0] as StarkeepId;
+    const key = "common-data/image/slow";
+    await w.local.db.put({ ...(await w.local.db.get(id))!, objectStorageKey: key, sizeBytes: 8 });
+    await missEdits(w, rows);
+    const { P } = await w.syncState.getWatermarks();
+    await w.syncState.setByteWatermarks({
+      ...(await w.syncState.getByteWatermarks()),
+      P: P!,
+    });
+    await sync(w.start());
+    expect(await shown(w, id)).toBe("edited");
+    await w.cloud.storage.put(key, new Uint8Array(8));
+    await sync(w.start());
+    expect(await w.local.storage.has(key)).toBe(true);
+  });
+
+  it("the file of an app's row arrives", async () => {
+    const w = await world("app");
+    await w.appRow();
+    const { row, key } = await w.appFile();
+    await settle(w);
+    const id = appKey(row);
+    const newer = `${key}-newer`;
+    await w.cloud.storage.put(newer, new Uint8Array(8));
+    const stored = w.local.appRows.get(row)!;
+    const file = (at: HLCTimestamp, objectKey: string) => ({
+      ...appEntry(id, at, { ...stored, object_storage_key: objectKey }),
+      table: FILE_RECORDS_TABLE,
+      row: { ...stored, object_storage_key: objectKey, updated_at: serializeHLC(at) },
+    });
+    await w.local.applier.apply(file(w.local.clock.now(), key));
+    const at = byP(w);
+    await w.cloud.applier.apply(file(at, newer));
+    await skipTo(w, at);
+    await w.syncState.setByteWatermarks({ ...(await w.syncState.getByteWatermarks()), P: at });
+    await sync(w.start());
+    expect(w.local.appRows.get(row)!["object_storage_key"]).toBe(newer);
+    expect(await w.local.storage.has(newer)).toBe(true);
+  });
+});
+
+describe("a returned version that the device cannot store", () => {
+  it("[SYNC-734] holds back no other entry, in either direction", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const channel of channels) {
+      const { w, add, rows } = await agreed(channel, 1);
+      const refused = rows[0]!;
+      await missEdits(w, rows);
+      const put = w.local.db.putSnapshot.bind(w.local.db);
+      vi.spyOn(w.local.db, "putSnapshot").mockImplementation(async (record, options) => {
+        if (record.id === refused) throw new Error("refused here");
+        return put(record, options);
+      });
+      const apply = w.local.applier.apply.bind(w.local.applier);
+      vi.spyOn(w.local.applier, "apply").mockImplementation((entry, conditions, merge) => {
+        if (entry.row?.["id"] === appKey(refused)) throw new Error("refused here");
+        return apply(entry, conditions, merge);
+      });
+      const store: Map<string, unknown> =
+        channel === "app"
+          ? w.local.appRows
+          : (w.local.db as unknown as { store: Map<string, unknown> }).store;
+
+      // The other device's new entries land just ahead of the push, so that they
+      // come in the answer that also returns the version.
+      const added: string[] = [];
+      const received: string[] = [];
+      const engine = w.start(PAGE, {
+        transport: {
+          async exchange(request) {
+            const pushes = (request.records?.length ?? 0) + (request.appSyncableRows?.length ?? 0);
+            while (pushes > 0 && added.length < 3) {
+              const id = generateId();
+              const at = byP(w);
+              if (channel === "drive") {
+                const base = (await w.cloud.db.get(refused as StarkeepId))!;
+                await w.cloud.db.put({ ...base, id: id as StarkeepId, updatedAt: at });
+              } else await w.cloud.applier.apply(appEntry(id, at, { payload: "new" }));
+              added.push(channel === "app" ? `${APP_ID}::test_rows::${id}` : id);
+            }
+            const answer = await w.transport.exchange(request);
+            for (const r of answer.records) received.push(r.id);
+            for (const { row } of answer.appSyncableRows) received.push(String(row?.["id"]));
+            return answer;
+          },
+        },
+      });
+      const own = await add();
+      await sync(engine);
+      expect(added).toHaveLength(3);
+      for (const row of added) expect(store.has(row)).toBe(true);
+      expect(await w.missingInCloud()).not.toContain(own);
+      // This device's position covers the new entries at once, so each comes once.
+      await sync(engine);
+      const ids = added.map(appKey);
+      expect(received.filter((id) => ids.includes(id)).sort()).toEqual(ids.sort());
+      expect(await shown(w, refused)).toBe("own");
+      vi.restoreAllMocks();
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    }
   });
 });
 

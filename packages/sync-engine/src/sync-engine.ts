@@ -195,6 +195,8 @@ import {
   blobCandidateForRecord,
   cloudExcludedRecords,
   FILE_RECORDS_TABLE,
+  manifestForAppRow,
+  manifestForRecord,
   scanFileRows,
   type FileRow,
   type FileRowSources,
@@ -652,6 +654,24 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     initial: Watermarks,
   ): Promise<Watermarks> {
     return lowerToFloors(stored ?? initial, await loadInboundFloors());
+  }
+
+  /**
+   * Owe the file of a row that lands below this node's bytes watermark, where
+   * no file pass would look for it. The watermark falls to just below the row,
+   * and it is stored before the row, so a failed download or a restart leaves
+   * the file owed.
+   */
+  async function oweFileBelow(
+    at: HLCTimestamp,
+    file: FileSyncManifest | null,
+    initial: Watermarks,
+  ): Promise<void> {
+    if (!file || (await localHas(file.objectStorageKey))) return;
+    const bytes = (await loadByteWatermarks()) ?? initial;
+    if (isAbove(at, bytes[at.nodeId])) return;
+    const below = at.counter > 0 ? { counter: at.counter - 1 } : { wallTime: at.wallTime - 1 };
+    await saveByteWatermarks({ ...bytes, [at.nodeId]: { ...at, ...below } });
   }
 
   /**
@@ -1531,7 +1551,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // first failed row.
     const brokenAt = new Map<string, number>();
     const failed = new Map<string, { item: InboundItem; error: Error; last: InboundItem }>();
+    // A row at or below the position that this node named is no part of the run.
+    // The peer returns it as the newer version of a row that this node pushed
+    // (`transports/winning-versions.ts`).
+    const isReturned = (hlc: HLCTimestamp) => !isAbove(hlc, advertisedWatermarks[hlc.nodeId]);
     const markBroken = (nodeId: string, index: number, item: InboundItem, error: Error): void => {
+      // This node pushes its older version again, and the peer answers again.
+      if (isReturned(inboundItemHlc(item))) return;
       // An author's items come in order, so the first call names the first failure.
       const first = failed.get(nodeId);
       if (first) {
@@ -1579,6 +1605,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           // the peer keeps offering the row, so a fix landing later applies
           // it without anyone re-driving anything.
           try {
+            if (isReturned(snapshot.updatedAt)) {
+              await oweFileBelow(snapshot.updatedAt, manifestForRecord(snapshot), ownWatermarks);
+            }
             for (let attempt = 1; ; attempt += 1) {
               const merged = current
                 ? mergeRecord(current, snapshot, clock)
@@ -1723,6 +1752,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           }
           try {
             clock.receive(entry.timestamp);
+            if (isReturned(entry.timestamp)) {
+              await oweFileBelow(entry.timestamp, manifestForAppRow(entry), ownWatermarks);
+            }
             const merges = mergedTables.has(appTableScope(entry.appId, entry.table));
             await appSyncableSource.applier.apply(entry, undefined, merges ? { clock } : undefined);
           } catch (err) {
