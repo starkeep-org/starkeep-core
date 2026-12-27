@@ -452,5 +452,13 @@ describe("the statements of a page", () => {
       statements: withoutAnswer.statements + more.beaten,
       rows: PAGE,
     });
+
+    // A page whose rows all win reads nothing for the answer.
+    const reads = [
+      vi.spyOn(AuroraDsqlDatabaseAdapter.prototype, "getLabels"),
+      vi.spyOn(DsqlAppSyncableApplier.prototype, "readRows"),
+    ];
+    await send(channel, { ...pushes[kind](600), watermarks });
+    for (const read of reads) expect(read).not.toHaveBeenCalled();
   });
 });

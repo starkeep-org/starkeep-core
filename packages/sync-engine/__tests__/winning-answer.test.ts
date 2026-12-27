@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  deserializeHLC,
   generateId,
   serializeHLC,
   type HLCTimestamp,
@@ -122,6 +123,37 @@ describe("missed edits", () => {
     for (const row of rows) expect(await shown(w, row)).toBe(text);
     expect(Math.max(...answers)).toBeGreaterThan(MAX_ANSWER_BYTES / 2);
     expect(Math.max(...answers)).toBeLessThan(MAX_ANSWER_BYTES + 10_000);
+  });
+});
+
+describe("an answer that also holds new rows", () => {
+  it("adds versions only as far as the new rows leave room, and reads no more of them", async () => {
+    const { w, rows } = await agreed("app", 10);
+    const text = "x".repeat(600_000);
+    await missEdits(w, rows, text);
+    const watermarks = await w.syncState.getWatermarks();
+    for (let i = 0; i < 5; i += 1) {
+      await w.cloud.applier.apply(appEntry(generateId(), byP(w), { payload: text }));
+    }
+    const read = w.cloud.applier.readRows!.bind(w.cloud.applier);
+    let versions = 0;
+    w.cloud.applier.readRows = async function* (...args) {
+      for await (const entry of read(...args)) {
+        versions += 1;
+        yield entry;
+      }
+    };
+    const answer = await w.transport.exchange({
+      watermarks,
+      limit: 100,
+      appSyncableRows: rows.map((row) => {
+        const { updated_at: at } = w.local.appRows.get(row)!;
+        return appEntry(appKey(row), deserializeHLC(at as string), { payload: "own" });
+      }),
+    });
+    expect(answer.appSyncableRows).toHaveLength(5 + 1);
+    expect(answer.hasMore).toBe(true);
+    expect(versions).toBe(2);
   });
 });
 
@@ -248,6 +280,21 @@ describe("a missed edit and its file", () => {
     await w.cloud.storage.put(key, new Uint8Array(8));
     await sync(w.start());
     expect(await w.local.storage.has(key)).toBe(true);
+  });
+
+  it("a file that is here lowers no position", async () => {
+    const { w, rows } = await agreed("drive", 1);
+    const id = rows[0] as StarkeepId;
+    const key = "common-data/image/here";
+    await w.local.storage.put(key, new Uint8Array(8));
+    await w.local.db.put({ ...(await w.local.db.get(id))!, objectStorageKey: key, sizeBytes: 8 });
+    await missEdits(w, rows);
+    const { P } = await w.syncState.getWatermarks();
+    await w.syncState.setByteWatermarks({ ...(await w.syncState.getByteWatermarks()), P: P! });
+    const saved = vi.spyOn(w.syncState, "setByteWatermarks");
+    await sync(w.start());
+    expect(await shown(w, id)).toBe("edited");
+    for (const [marks] of saved.mock.calls) expect(marks["P"]).toEqual(P);
   });
 
   it("the file of an app's row arrives", async () => {

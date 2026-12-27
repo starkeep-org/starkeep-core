@@ -72,7 +72,10 @@ async function stuck(channel: Channel, missed = 1) {
   return { w, engine, add, ids };
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe("after three finished syncs beside a missed edit", () => {
   it("[SYNC-712] a new photo reaches another device after both sync", async () => {
@@ -127,9 +130,18 @@ describe("after three finished syncs beside a missed edit", () => {
 
   it.each(["drive", "app"] as const)("the unchanged row costs no request, %s", async (channel) => {
     const { w, engine } = await stuck(channel);
-    const rounds: number[] = [];
-    for (let i = 0; i < 5; i += 1) rounds.push((await sync(engine)).rounds);
-    expect(rounds).toEqual([1, 2, 2, 2, 1]);
+    const syncs: [number, boolean][] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const { rounds, complete } = await sync(engine);
+      syncs.push([rounds, complete]);
+    }
+    expect(syncs).toEqual([
+      [1, true],
+      [2, true],
+      [2, true],
+      [2, false],
+      [1, false],
+    ]);
     w.wire.sent.length = 0;
     w.wire.exchanges = 0;
 
@@ -201,6 +213,34 @@ describe("after three finished syncs beside a missed edit", () => {
   });
 });
 
+describe("the count of the syncs in vain", () => {
+  it("stands still in a sync that could not read a table", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { w, engine } = await stuck("drive");
+    // The first sync learns the cloud's position, and two send the row in vain.
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    const scan = vi.spyOn(w.local.db, "querySince").mockRejectedValue(new Error("busy"));
+    await sync(engine);
+    scan.mockRestore();
+    w.wire.sent.length = 0;
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    expect(w.wire.sent).toHaveLength(1);
+  });
+
+  it("ends when the third sync brings the row to the cloud", async () => {
+    const w = await world("drive");
+    await w.record();
+    let losingAll = true;
+    const engine = losing(w, () => losingAll);
+    for (let i = 0; i < 2; i += 1) await sync(engine);
+    losingAll = false;
+    const third = await sync(engine);
+    expect(await w.missingInCloud()).toEqual([]);
+    expect(third).toMatchObject({ complete: true });
+    expect(third.refusedAuthors).toBeUndefined();
+  });
+});
+
 describe("a single round", () => {
   it("counts each shipment as progress, and sends no stuck row", async () => {
     const { w, engine, add } = await stuck("drive");
@@ -209,7 +249,9 @@ describe("a single round", () => {
     for (let i = 0; i < 3; i += 1) {
       expect(await engine.exchange()).toMatchObject({ shipped: 1, progressed: true });
     }
-    for (let i = 0; i < 4; i += 1) await sync(engine);
+    for (let i = 0; i < 2; i += 1) await sync(engine);
+    expect(await engine.exchange()).toMatchObject({ shipped: 1, progressed: true });
+    for (let i = 0; i < 2; i += 1) await sync(engine);
     expect(await engine.exchange()).toMatchObject({ shipped: 0, blocked: true });
     await add();
     expect(await engine.exchange()).toMatchObject({ shipped: 2, progressed: true });
