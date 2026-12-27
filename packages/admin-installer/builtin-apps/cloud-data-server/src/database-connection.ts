@@ -108,6 +108,17 @@ export function noteStatement(text: string): void {
   if (request && !startsAsSelect(text)) request.sentWrite = true;
 }
 
+/** The sessions that may write. `null` is a session of the platform that names no library. */
+const WRITING_SESSIONS: ReadonlySet<string | null> = new Set([null, "own", "set"]);
+
+/**
+ * Whether a session sends its statements through {@link queryReadOnly}, by what
+ * it reaches. A kind that is not in the list counts as reading.
+ */
+export function onlyReads(reaches: string | null): boolean {
+  return !WRITING_SESSIONS.has(reaches);
+}
+
 /**
  * Send one statement for a view of another person's library (STA-461), which
  * may only read. Three walls hold that, each without the others:

@@ -20,6 +20,7 @@ import {
   canReadCategory,
   canWrite,
   canWriteCategory,
+  EVERYONE_SET_ID,
   type AccessGrants,
 } from "@starkeep/protocol-primitives";
 import type { BrokerSubject } from "../src/api-handler.js";
@@ -318,6 +319,11 @@ describe("the database connection of a view", () => {
     }
   });
 
+  it("holds for a kind of session that nobody named, too", () => {
+    const kinds = [null, "own", "set", "view", "", "Own", "another"];
+    expect(kinds.filter(connection.onlyReads)).toEqual(["view", "", "Own", "another"]);
+  });
+
   it("refuses every text that does not start as a SELECT", () => {
     for (const text of [
       "INSERT INTO t VALUES (1)",
@@ -332,6 +338,59 @@ describe("the database connection of a view", () => {
       expect(() => connection.assertViewReads(text), text).toThrow("a view only reads");
     }
     expect(() => connection.assertViewReads('select * from "t"')).not.toThrow();
+  });
+});
+
+describe("the database connection of each kind of session", () => {
+  const text = (name: string, primaryKey = false) => ({ name, type: "text", primaryKey });
+  const columns = [text("id", true), text("title")];
+  const TABLES = JSON.stringify([{ name: "todos", columns, pkColumns: ["id"] }]);
+  const SHARED = JSON.stringify([
+    { name: "todos", changeBy: "everyone", columns, pkColumns: ["id"] },
+  ]);
+  const row = { id: "1", title: "Buy milk" };
+  const isInsert = (statement: string | { text: string }) =>
+    typeof statement === "string" && /^insert into "app_data"\."photos__/.test(statement);
+
+  beforeEach(() => {
+    db.answer = ((answer) => (text: string) => {
+      if (text.includes("app_syncable_namespaces")) {
+        return [
+          {
+            app_id: "photos",
+            tables_json: TABLES,
+            files_enabled: false,
+            shared_tables_json: SHARED,
+          },
+        ];
+      }
+      return isInsert(text) ? [{ written: 1 }] : answer(text);
+    })(db.answer);
+  });
+
+  it.each([
+    ["the entries that all users share", `/app-data/sets/${EVERYONE_SET_ID}/db/todos`],
+    ["the person's own rows", "/app-data/db/todos"],
+  ])("lets a write of %s go out as one transaction", async (_what, path) => {
+    const res = await call(viewer, "POST", path, { row });
+    expect(res, res.body).toMatchObject({ statusCode: 200 });
+    const writing = db.connections.map(({ sent }) => sent).filter((sent) => sent.some(isInsert));
+    expect(writing).toHaveLength(1);
+    const sent = writing[0]!;
+    const begin = sent.indexOf("BEGIN");
+    const commit = sent.indexOf("COMMIT");
+    expect(begin).toBeGreaterThanOrEqual(0);
+    expect(sent.findIndex(isInsert)).toBeGreaterThan(begin);
+    expect(commit).toBeGreaterThan(sent.findIndex(isInsert));
+    expect(sent).not.toContain("BEGIN READ ONLY");
+  });
+
+  it("refuses the same write through a view", async () => {
+    const res = await passing("POST", "/app-data/db/todos", { row });
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    const sent = db.connections.flatMap((c) => c.sent);
+    expect(sent).not.toContain("BEGIN");
+    expect(sent.filter(isInsert)).toEqual([]);
   });
 });
 
