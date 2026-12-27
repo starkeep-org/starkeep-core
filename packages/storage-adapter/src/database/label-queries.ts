@@ -380,8 +380,8 @@ export function buildGetLabel(
  * The labels with one of `keys`, **tombstones included**, in one read. Only the
  * cloud uses this, because SQLite has no arrays.
  *
- * The keys come as one array for each column. Aurora DSQL takes about 3 s to
- * plan a list of 1,000 tuples, and 0.1 s for the arrays. The label table stands
+ * The keys come as one array for each column. Aurora DSQL takes 3 to 6 s for a
+ * list of 1,000 tuples, and up to 0.2 s for the arrays. The label table stands
  * in the statement as a table and never in raw text, because the owner and type
  * scopes only see tables there.
  */
