@@ -23,6 +23,7 @@ import {
   type SyncExchangeResponse,
   type SyncRecordItem,
 } from "@starkeep/sync-engine";
+import { MAX_ANSWER_BYTES } from "../../../sync-engine/src/transports/winning-versions.js";
 import { AuroraDsqlDatabaseAdapter } from "../../src/adapter.js";
 import { DsqlAppSyncableApplier } from "../../src/app-syncable/apply.js";
 import type { DatabaseClient } from "../../src/types.js";
@@ -63,6 +64,10 @@ const APP: AppSyncableNamespace = {
 
 let pg: PGlite;
 let statements: string[];
+/** The rows that each statement brought. */
+let brought: Record<string, unknown>[][];
+/** Runs before each statement. */
+let before: (text: string) => Promise<void>;
 const cloudClock = createHLCClock({ nodeId: "cloud", wallClockFunction: () => 1 });
 
 const client = (): DatabaseClient =>
@@ -70,7 +75,9 @@ const client = (): DatabaseClient =>
     guardNodeWatermarks({
       async query(text: string, values?: unknown[]) {
         statements.push(text);
+        await before(text);
         const { rows } = await pg.query(text, values, { parsers: PG_RAW_PARSERS });
+        brought.push(rows as Record<string, unknown>[]);
         return { rows: rows as Record<string, unknown>[] };
       },
       async end() {},
@@ -91,6 +98,8 @@ beforeEach(async () => {
   `);
   await createAppNodeWatermarks(pg, "app_data.app__");
   statements = [];
+  brought = [];
+  before = async () => {};
 });
 
 /** Who sends a request: a member, and the record types that the member's app may read. */
@@ -127,6 +136,7 @@ async function send(
       : {}),
   });
   statements = [];
+  brought = [];
   return transport.exchange({
     watermarks: {},
     limit: 1_000,
@@ -465,5 +475,81 @@ describe("the statements of a page", () => {
     ];
     await send(channel, { ...pushes[kind](600), watermarks });
     for (const read of reads) expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("the memory of an answer", () => {
+  const LARGE = 1_900_000;
+  const isFullRead = (text: string) =>
+    /^select \* from "app_data"\."app__members" where .* in \(/.test(text);
+
+  /** Another writer edits rows with these texts, and a push of older rows loses. */
+  async function lose(notes: readonly string[]) {
+    const entry = (i: number, hlc: HLCTimestamp, note?: string) =>
+      row("members", hlc, { album: "x", photo: i, note });
+    for (const [i, note] of notes.entries()) {
+      await send("app", { appSyncableRows: [entry(i, at(200 + i, "other"), note)] });
+    }
+    const answer = await send("app", {
+      appSyncableRows: [
+        ...notes.map((_, i) => entry(i, at(1 + i), "older")),
+        // A newer row, so that the cloud's position covers the rows that lost.
+        entry(notes.length, at(150), "new"),
+      ],
+      watermarks: { ...PAST, laptop: at(150) },
+    });
+    /** The length of each text, for each read of whole rows. */
+    const groups = brought
+      .filter((_, i) => isFullRead(statements[i]!))
+      .map((read) => read.map((r) => String(r["note"]).length));
+    const back = answer.appSyncableRows!.map((r) => Number(r.row!["photo"]));
+    return { answer, groups, back };
+  }
+
+  it("holds as many large rows as fit, and reads one more", async () => {
+    const { answer, groups, back } = await lose(Array.from({ length: 6 }, () => "x".repeat(LARGE)));
+    expect(groups).toEqual([[LARGE, LARGE], [LARGE]]);
+    expect(back).toEqual([0, 1]);
+    // The caller sends the rows from the third one on again.
+    expect(answer.hasMore).toBe(true);
+    expect(answer.responderWatermarks["laptop"]!.wallTime).toBeLessThan(at(3).wallTime);
+  });
+
+  it("reads small rows 25 at a time, also around a large one", async () => {
+    const small = Array.from({ length: 30 }, () => "small");
+    const { groups, back } = await lose([...small, "x".repeat(LARGE), ...small]);
+    expect(groups.map((group) => group.length)).toEqual([25, 25, 11]);
+    expect(back).toHaveLength(61);
+  });
+
+  it("reads no group that is larger than the room of the answer", async () => {
+    const sizes = [900_000, 5, 1_500_000, 900_000, 5, 900_000, 5];
+    const { groups, back } = await lose(sizes.map((size) => "x".repeat(size)));
+    expect(groups).toEqual([[900_000, 5, 1_500_000, 900_000, 5], [900_000]]);
+    expect(back).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("stops at a row that grew after the read of the sizes", async () => {
+    let reads = 0;
+    before = async (text) => {
+      if (!isFullRead(text)) return;
+      reads += 1;
+      if (reads > 1) return;
+      await pg.query(
+        `UPDATE app_data.app__members SET note = repeat('y', ${LARGE}) WHERE photo < 6`,
+      );
+    };
+    const { answer, back } = await lose(Array.from({ length: 6 }, () => "small"));
+    expect(back).toEqual([0, 1]);
+    expect(answer.hasMore).toBe(true);
+  });
+
+  it.each([
+    ["in the store", "x".repeat(MAX_ANSWER_BYTES + 1)],
+    ["only in the reply, where a quotation mark takes four bytes", '"'.repeat(1_100_000)],
+  ])("passes over a row that is larger than an answer %s", async (_name, note) => {
+    const { answer, back } = await lose(["first", note, "last"]);
+    expect(back).toEqual([0, 2]);
+    expect(answer.hasMore).toBe(false);
   });
 });

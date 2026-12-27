@@ -276,6 +276,8 @@ export interface ScanCapableApplier extends AppSyncableApplier {
    * offers first gets a place first. A caller that has enough stops reading,
    * because stored rows can be large. `wanted` judges the rows of every table
    * before the first one comes, so such a caller knows which ones are missing.
+   * `room` answers how many bytes the caller still takes. A store reads no more
+   * rows at once than fit there, and at least one.
    *
    * Every row comes through the same scope as a scan. A key that finds no row
    * there reads as a row that does not exist.
@@ -283,6 +285,7 @@ export interface ScanCapableApplier extends AppSyncableApplier {
   readRows?(
     entries: readonly AppSyncableRowEntry[],
     wanted: (pushed: AppSyncableRowEntry, stored: HLCTimestamp) => boolean,
+    room: () => number,
   ): AsyncIterable<{ readonly pushed: AppSyncableRowEntry; readonly stored: AppSyncableRowEntry }>;
 
   /**

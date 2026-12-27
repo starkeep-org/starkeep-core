@@ -13,7 +13,7 @@ import {
   type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
-import { MAX_ANSWER_BYTES } from "../src/transports/winning-versions.js";
+import { MAX_ANSWER_BYTES, bytesInReply } from "../src/transports/winning-versions.js";
 import type { SyncExchangeResponse, SyncTransport } from "../src/types.js";
 import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
 import { toOlderCloud } from "./sync-test-harness/older-cloud.js";
@@ -84,6 +84,15 @@ async function agreed(channel: Channel, count: number) {
   await settle(w);
   return { w, add, rows };
 }
+
+it("counts the bytes of the reply without a second copy of the text", () => {
+  const texts = ["", "plain", 'a "quote"', "back\\slash", "\n\t\u0001\u007f", "é ß", "漢字 \u2028"];
+  for (const text of [...texts, "🙂🙂", "lone \ud83d half", "\udc00", texts.join("🙂")]) {
+    const row = { text, [text]: [1.5, null, true] };
+    const reply = JSON.stringify(JSON.stringify(row));
+    expect(bytesInReply(row)).toBe(new TextEncoder().encode(reply).length);
+  }
+});
 
 describe("missed edits", () => {
   it("[SYNC-730] arrive with the next sync, and each older version goes out once", async () => {
