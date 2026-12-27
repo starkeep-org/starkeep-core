@@ -119,6 +119,7 @@ repeat-answer-refused         pass                        slow
 repeat-answer-left            pass                        quick
 repeat-answer-lost            pass                        quick
 repeat-answer-stop            pass                        quick
+repeat-answer-full            pass                        quick
 repeat-answer-both            pass                        slow
 repeat-answer-place           pass                        slow
 repeat-answer-drops           pass                        slow
@@ -128,6 +129,7 @@ repeat-limit-restart          VersionsArrive              slow
 repeat-limit-left             VersionsArrive              slow
 repeat-mutant-lowered         VersionsArrive              slow
 repeat-mutant-stop            VersionsArrive              slow
+repeat-mutant-free            NewRowsArrive               slow
 repeat-mutant-never           VersionsArrive              slow
 repeat-mutant-waits           VersionsArrive              slow
 repeat-mutant-forget          VersionsArrive              slow
