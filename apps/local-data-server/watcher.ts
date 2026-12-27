@@ -626,9 +626,8 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
   /**
    * Bring one path up to date with the file on disk.
    *
-   * With `addOnly`, a file that is gone changes nothing: an unplugged disk looks
-   * the same as a deletion, and only an event for the path or the comparison at a
-   * start may report a file as gone. A file that cannot be read keeps its record
+   * With `addOnly`, a file that is gone changes nothing, because an unplugged
+   * disk looks the same as a deletion. A file that cannot be read keeps its record
    * and counts as not synced.
    */
   async function ingestFile(active: ActiveWatch, filePath: string, addOnly = false): Promise<void> {
