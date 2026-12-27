@@ -582,7 +582,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     store: options.uploadQueue ?? createMemoryUploadQueueStore(),
     loadCloudBytes: async () => {
       const peer = await loadPeerByteWatermarks();
-      return peer === null ? null : lowerBytesToFloors(peer, await loadRepairFloors());
+      return peer === null ? null : lowerToFloors(peer, await loadRepairFloors());
     },
     ...(options.uploaderTimers ? { timers: options.uploaderTimers } : {}),
   });
@@ -648,7 +648,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     stored: Watermarks | null,
     initial: Watermarks,
   ): Promise<Watermarks> {
-    return lowerBytesToFloors(stored ?? initial, await loadInboundFloors());
+    return lowerToFloors(stored ?? initial, await loadInboundFloors());
   }
 
   /**
@@ -857,7 +857,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   async function countOwedFiles(
     peerBytes: Watermarks,
   ): Promise<{ readonly count: number; readonly capped: boolean } | null> {
-    const from = lowerBytesToFloors(peerBytes, await loadRepairFloors());
+    const from = lowerToFloors(peerBytes, await loadRepairFloors());
     const scan = await scanFileRows(localFileRows, from, filesOwedCap);
     if (!scan.readable) return null;
     const held: FileRow[] = [];
@@ -917,7 +917,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         mergeWatermarks(await loadPeerWatermarks(), takenByPeer),
         await loadRepairFloors(),
       ),
-      down: applyRepairFloors(await loadOwnWatermarks(), await loadInboundFloors()),
+      down: lowerToFloors(await loadOwnWatermarks(), await loadInboundFloors()),
     };
   }
 
@@ -1017,7 +1017,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     // is recomputed from what lands every round and would swallow the
     // correction immediately. Understating coverage is always safe — it costs
     // a re-ship, and LWW makes the re-ship a no-op.
-    const advertisedWatermarks = applyRepairFloors(ownWatermarks, await loadInboundFloors());
+    const advertisedWatermarks = lowerToFloors(ownWatermarks, await loadInboundFloors());
     // Repair, when one is outstanding, is expressed by lowering the bound the
     // scan already takes — not by a second scan and not by a branch. The
     // scans below cannot tell a repair from an ordinary round.
@@ -2830,14 +2830,15 @@ async function transferOutcomeSafe(
 }
 
 /**
- * A bytes watermark lowered to each author's repair floor, where it is higher.
+ * This node's own positions, or a bytes watermark, lowered to each author's
+ * repair floor, where they are higher.
  *
  * Unlike `applyRepairFloors`, an author with no entry stays without one: no
  * entry already means "from the beginning", and taking the floor outright
- * would claim the files below it.
+ * would claim what lies below it. The author's first row can stand still there.
  */
-function lowerBytesToFloors(bytes: Watermarks, floors: RepairFloors): Watermarks {
-  const out: Watermarks = { ...bytes };
+function lowerToFloors(positions: Watermarks, floors: RepairFloors): Watermarks {
+  const out: Watermarks = { ...positions };
   for (const [author, floor] of Object.entries(applyRepairFloors({}, floors))) {
     const current = out[author];
     if (current !== undefined && compareHLC(floor, current) < 0) out[author] = floor;
