@@ -823,6 +823,25 @@ describe("the stand-in section", () => {
         expect(checks()).toBe(2);
       });
 
+      it("checks once more when the last entry of one channel goes and another channel keeps one", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const { user, verify } = await check(DRIVE, [photo]);
+        const drive = { ...DRIVE, changes: [photo] };
+        const photos = { ...PHOTOS, changes: [story] };
+        notStored = () => ({ body: { protocolVersion: "1.3.0", channels: [drive, photos] } });
+        const again = await verify.findByRole("button", { name: "Check now" });
+        await user.click(again);
+        await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(checks()).toBe(2);
+
+        notStored = () => ({ body: { protocolVersion: "1.3.0", channels: [photos] } });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await waitFor(() => expect(checks()).toBe(3));
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(checks()).toBe(3);
+      });
+
       it("keeps the entry while the data server does not answer", async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         const { verify } = await check(DRIVE, [photo]);

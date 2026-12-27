@@ -722,16 +722,17 @@ function VerifySync() {
   }, []);
 
   // A change that arrives takes its entry away without a click. After the last
-  // one, the check runs once more, because its line still names the loss.
-  const waiting = !busy && (notStored?.channels.length ?? 0) > 0;
+  // one of a channel, the check runs once more, because its line still names the
+  // loss.
+  const waiting = busy ? 0 : (notStored?.channels.length ?? 0);
   useEffect(() => {
-    if (!waiting) return;
+    if (waiting === 0) return;
     let ended = false;
     const timer = setInterval(() => {
       void readNotStored().then((now) => {
         if (ended || now === null) return;
         setNotStored(now);
-        if (now.channels.length === 0) void run();
+        if (now.channels.length < waiting) void run();
       });
     }, NOT_STORED_INTERVAL_MS);
     return () => {
