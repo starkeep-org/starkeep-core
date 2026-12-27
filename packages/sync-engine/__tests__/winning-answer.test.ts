@@ -126,6 +126,26 @@ describe("missed edits", () => {
 });
 
 describe.each(channels)("a missed edit on the %s channel", (channel) => {
+  it("that no answer has room for holds back no edit behind it", async () => {
+    const { w, rows } = await agreed(channel, 3);
+    // Each quotation mark needs four bytes in the text that the function sends.
+    await missEdits(w, rows.slice(0, 1), '"'.repeat(MAX_ANSWER_BYTES / 4));
+    await missEdits(w, rows.slice(1));
+    const engine = w.start();
+    for (let i = 0; i < 5; i += 1) await sync(engine);
+    expect(await Promise.all(rows.map((row) => shown(w, row)))).toEqual([
+      "own",
+      "edited",
+      "edited",
+    ]);
+    // The first row went out once with the others and in three syncs alone. Then
+    // it waits, and the check brings the edit.
+    expect(w.wire.sent).toHaveLength(6);
+    await engine.checkNow({ maxRounds: ROUND_LIMIT });
+    await sync(engine);
+    expect(await shown(w, rows[0]!)).toHaveLength(MAX_ANSWER_BYTES / 4);
+  });
+
   it("costs one more shipment for a lost answer", async () => {
     const { w, rows } = await agreed(channel, 1);
     await missEdits(w, rows);
