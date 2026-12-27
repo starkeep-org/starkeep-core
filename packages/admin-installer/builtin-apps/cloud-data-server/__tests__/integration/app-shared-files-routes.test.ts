@@ -1149,6 +1149,15 @@ describe("the cleanup of leftovers", () => {
     expect(rows).toEqual([]);
   });
 
+  it("also runs when a member removes a file", async () => {
+    await upload(await start("sam"));
+    const file = await attach("kim");
+    await wait(121);
+    expect(bucket.size).toBe(2);
+    expect((await remove("kim", file)).status).toBe(200);
+    expect([...bucket.keys()]).toEqual([]);
+  });
+
   it("takes bytes that an old link brings back after the removal", async () => {
     const started = await start("sam");
     await upload(started);

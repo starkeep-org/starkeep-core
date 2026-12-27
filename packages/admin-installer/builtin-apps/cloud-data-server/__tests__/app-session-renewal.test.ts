@@ -209,6 +209,25 @@ function linksEvent(appId: string, file: string): APIGatewayEvent {
   };
 }
 
+const SHARED_FILE = "5b7a4d1e-0000-4000-8000-000000000001";
+
+/** The database of an app whose users keep one file together. */
+async function answerWithOneSharedFile(): Promise<void> {
+  const sql = await fakeDsqlWithGrants([])
+    .on(/^select "shared_files_enabled"/, [{ shared_files_enabled: true }])
+    .on(/_starkeep_shared_files"/, [{ id: SHARED_FILE, mime_type: "image/png" }])
+    .createClient({ hostname: "dsql.test.localdomain", region: "us-east-1" });
+  db.query = (text, values) => sql.query(text, values);
+}
+
+/** The session that signs a new link of the shared file. */
+async function sessionOfLink(appId: string): Promise<string | null> {
+  const res = await handler(linksEvent(appId, SHARED_FILE), context);
+  expect(res.statusCode, res.body).toBe(200);
+  const { links } = JSON.parse(res.body) as { links: { url: string }[] };
+  return new URL(links[0]!.url).searchParams.get("X-Amz-Security-Token");
+}
+
 /** Run `request` to its end, with the connect retry's waits on fake timers. */
 async function withoutWaits<T>(request: () => Promise<T>): Promise<T> {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -276,25 +295,15 @@ describe("a cached app session that the database refuses (STA-305)", () => {
   it("signs the links of shared files with a new session, too (STA-463)", async () => {
     // The entries and the files of a set have one session each, and only the
     // database refuses a session of the old role.
-    scriptAppSessions("app-recreated-set", "old-set", "old-files", "new-set", "new-files");
-    const file = "5b7a4d1e-0000-4000-8000-000000000001";
-    const sql = await fakeDsqlWithGrants([])
-      .on(/^select "shared_files_enabled"/, [{ shared_files_enabled: true }])
-      .on(/_starkeep_shared_files"/, [{ id: file, mime_type: "image/png" }])
-      .createClient({ hostname: "dsql.test.localdomain", region: "us-east-1" });
-    db.query = (text, values) => sql.query(text, values);
-    const sessionOfLink = async () => {
-      const res = await handler(linksEvent("app-recreated-set", file), context);
-      expect(res.statusCode, res.body).toBe(200);
-      const { links } = JSON.parse(res.body) as { links: { url: string }[] };
-      return new URL(links[0]!.url).searchParams.get("X-Amz-Security-Token");
-    };
-    expect(await sessionOfLink()).toBe("old-files");
+    const app = "app-recreated-set";
+    scriptAppSessions(app, "old-set", "old-files", "new-set", "new-files");
+    await answerWithOneSharedFile();
+    expect(await sessionOfLink(app)).toBe("old-files");
 
     db.refusedSessions.add("old-set");
-    expect(await sessionOfLink()).toBe("new-files");
+    expect(await sessionOfLink(app)).toBe("new-files");
     // Both new sessions stay in the cache.
-    expect(await sessionOfLink()).toBe("new-files");
+    expect(await sessionOfLink(app)).toBe("new-files");
   });
 
   it("assumes the role again at most once per connection, when the new session is refused too", async () => {
@@ -416,5 +425,21 @@ describe("a cached app session that the database refuses (STA-305)", () => {
     expect((await handler(event, context)).statusCode).toBe(503);
     expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(1);
     expect(db.connects).toEqual(["kept-session", "kept-session", "kept-session"]);
+  });
+});
+
+describe("the session of a link to a shared file (STA-463)", () => {
+  it("outlives the link, which ends with its session", async () => {
+    // Each session lives 15 minutes, and each link five.
+    scriptAppSessions("app-with-links", "the-set", "first-files", "second-files");
+    await answerWithOneSharedFile();
+    const start = Date.now();
+    const after = async (minutes: number) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: start + minutes * 60_000 });
+      return sessionOfLink("app-with-links");
+    };
+    expect(await after(0)).toBe("first-files");
+    expect(await after(8)).toBe("first-files");
+    expect(await after(10.5)).toBe("second-files");
   });
 });
