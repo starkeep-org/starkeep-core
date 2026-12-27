@@ -585,7 +585,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * that one side refuses.
    */
   const shippedInVain = new Map<string, Attempt>();
-  /** Whether a sync runs. A single round ships whatever is not stuck. */
+  /** Whether the round is part of a sync. A single round ships whatever is not stuck. */
   let insideSync = false;
 
   /**
@@ -2553,94 +2553,89 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       setAside.clear();
       repairOneByOne = false;
 
-      const noteCoverage = (result: ExchangeResult): void => {
-        if (result.peerCoverageDegraded) {
-          totals.peerCoverageDegraded = result.peerCoverageDegraded;
+      const exchangeInSync = async (round: RoundOptions): Promise<ExchangeResult> => {
+        insideSync = true;
+        try {
+          const result = await exchange(round);
+          if (result.peerCoverageDegraded) {
+            totals.peerCoverageDegraded = result.peerCoverageDegraded;
+          }
+          return result;
+        } finally {
+          insideSync = false;
         }
       };
 
-      insideSync = true;
-      try {
-        // Refresh before pushing, but only when there is something to push.
+      // Refresh before pushing, but only when there is something to push.
+      //
+      // `peerWatermarks` is a cache of what the peer last said about itself,
+      // and a round whose response was lost leaves it stale-low — so pushing
+      // against it re-ships items the peer already took. A pull-only round
+      // fixes that for the cost of one small request, and it is not wasted
+      // work: it still carries our watermarks and takes delivery of everything
+      // the peer holds for us.
+      //
+      // Gated on there being a backlog because in steady state a pull-only
+      // round followed by a pushing round are *byte-identical requests* — the
+      // second would be pure doubling of the quietest, most frequent case. The
+      // check is local and cheap (a grouped index read, and one seek only if
+      // that read shows something owed), so it costs nothing when it says no.
+      let pullFirst = false;
+      if ((await hasOutboundBacklog()).owed) {
+        const result = await exchangeInSync({ push: false, downloadFiles });
+        totals.rounds += 1;
+        totals.applied += result.applied;
+        totals.elided += result.elided;
+        options?.onRound?.(result, totals.rounds);
+        pullFirst = true;
+      }
+
+      for (let round = pullFirst ? 1 : 0; round < maxRounds; round += 1) {
+        if (options?.signal?.aborted) return totals;
+        const result = await exchangeInSync({ downloadFiles, signal: options?.signal });
+        totals.rounds += 1;
+        totals.applied += result.applied;
+        totals.shipped += result.shipped;
+        totals.elided += result.elided;
+        options?.onRound?.(result, totals.rounds);
+
+        // Drained means drained in every sense: nothing left to scan on either
+        // side, no file work another round could do, *and* nothing this round
+        // selected was left behind.
         //
-        // `peerWatermarks` is a cache of what the peer last said about itself,
-        // and a round whose response was lost leaves it stale-low — so pushing
-        // against it re-ships items the peer already took. A pull-only round
-        // fixes that for the cost of one small request, and it is not wasted
-        // work: it still carries our watermarks and takes delivery of everything
-        // the peer holds for us.
-        //
-        // Gated on there being a backlog because in steady state a pull-only
-        // round followed by a pushing round are *byte-identical requests* — the
-        // second would be pure doubling of the quietest, most frequent case. The
-        // check is local and cheap (a grouped index read, and one seek only if
-        // that read shows something owed), so it costs nothing when it says no.
-        let pullFirst = false;
-        if ((await hasOutboundBacklog()).owed) {
-          const result = await exchange({ push: false, downloadFiles });
-          totals.rounds += 1;
-          totals.applied += result.applied;
-          totals.elided += result.elided;
-          noteCoverage(result);
-          options?.onRound?.(result, totals.rounds);
-          pullFirst = true;
+        // `blocked` is the last term and it is not redundant. `hasMore` and
+        // `outboundHasMore` describe scans; a round whose scans fit the budget
+        // and whose download then failed reports both false, and without the
+        // last term takes this exit — returning `complete: true, stalled:
+        // false` for a file this node does not hold. The same goes for a
+        // shipment the peer discarded part-way. That is the value `/sync/now`
+        // hands back and the one the phone's "Sync now" button reads, so it is
+        // the difference between a silent success and "something could not
+        // transfer".
+        if (!result.hasMore && !result.outboundHasMore && !result.bytesHasMore && !result.blocked) {
+          totals.complete = true;
+          break;
         }
 
-        for (let round = pullFirst ? 1 : 0; round < maxRounds; round += 1) {
-          if (options?.signal?.aborted) return totals;
-          const result = await exchange({ downloadFiles, signal: options?.signal });
-          totals.rounds += 1;
-          totals.applied += result.applied;
-          totals.shipped += result.shipped;
-          totals.elided += result.elided;
-          noteCoverage(result);
-          options?.onRound?.(result, totals.rounds);
-
-          // Drained means drained in every sense: nothing left to scan on either
-          // side, no file work another round could do, *and* nothing this round
-          // selected was left behind.
-          //
-          // `blocked` is the last term and it is not redundant. `hasMore` and
-          // `outboundHasMore` describe scans; a round whose scans fit the budget
-          // and whose download then failed reports both false, and without the
-          // last term takes this exit — returning `complete: true, stalled:
-          // false` for a file this node does not hold. The same goes for a
-          // shipment the peer discarded part-way. That is the value `/sync/now`
-          // hands back and the one the phone's "Sync now" button reads, so it is
-          // the difference between a silent success and "something could not
-          // transfer".
-          if (
-            !result.hasMore &&
-            !result.outboundHasMore &&
-            !result.bytesHasMore &&
-            !result.blocked
-          ) {
-            totals.complete = true;
-            break;
-          }
-
-          // Stop when a round achieves nothing.
-          //
-          // The scan signals are *predictions* — "there is more owed" — and none
-          // is monotone under failure. A file that will never download is
-          // swallowed into a `false` return (deliberately: it must hold only the
-          // bytes watermark while its row applies, so it is not an error at this
-          // layer and "break on error" never fires), leaving a round that retries
-          // it, lands nothing, and reports it still owed — identically, forever.
-          //
-          // So terminate on an *observation* instead: a round that applied
-          // nothing, shipped nothing and declined nothing has left the world
-          // exactly as it found it, and the next round is a byte-identical
-          // request. Stopping is safe and free — the watermarks make the next
-          // call resume in place — and `stalled` says why, so a caller can
-          // surface "sync is not making progress" rather than a silent no-op.
-          if (!result.progressed) {
-            totals.stalled = true;
-            break;
-          }
+        // Stop when a round achieves nothing.
+        //
+        // The scan signals are *predictions* — "there is more owed" — and none
+        // is monotone under failure. A file that will never download is
+        // swallowed into a `false` return (deliberately: it must hold only the
+        // bytes watermark while its row applies, so it is not an error at this
+        // layer and "break on error" never fires), leaving a round that retries
+        // it, lands nothing, and reports it still owed — identically, forever.
+        //
+        // So terminate on an *observation* instead: a round that applied
+        // nothing, shipped nothing and declined nothing has left the world
+        // exactly as it found it, and the next round is a byte-identical
+        // request. Stopping is safe and free — the watermarks make the next
+        // call resume in place — and `stalled` says why, so a caller can
+        // surface "sync is not making progress" rather than a silent no-op.
+        if (!result.progressed) {
+          totals.stalled = true;
+          break;
         }
-      } finally {
-        insideSync = false;
       }
 
       // Named also beside rows that wait or a file that does not move. Without
