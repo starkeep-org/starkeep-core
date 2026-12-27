@@ -367,10 +367,32 @@ describe("the changes that this node could not store", () => {
 
     // A new check asks for the lost change, and keeps the tries of the new one.
     await engine.checkNow();
-    const ids = engine
+    const entries = engine
       .unstoredChanges()
-      .map(({ change }) => change.kind === "appRow" && change.rowId);
-    expect(ids.sort()).toEqual(["b", "d"]);
+      .map(({ change, holdsBack }) => [change.kind === "appRow" && change.rowId, holdsBack]);
+    // The new change is missing for a reason of its own, and not because of the lost one.
+    expect(entries.sort()).toEqual([
+      ["b", false],
+      ["d", false],
+    ]);
+  });
+
+  it("keeps a lost change while a page of the next repair ends below it", async () => {
+    const w = await world("app");
+    const { engine, sync, syncs } = device(w, 2);
+    for (const id of ["a", "b", "c", "d"]) await row(w.cloud, "test_rows", id);
+    await sync();
+    w.local.appRows.delete(`${APP_ID}::test_rows::c`);
+    refuseRows(w.local, (id) => id === "c");
+    await engine.checkNow();
+    await syncs(4);
+    expect(await w.syncState.getInboundFloors()).toEqual({});
+    expect(engine.unstoredChanges()).toHaveLength(1);
+
+    // The repair of the next check brings the first two rows in a page of their own.
+    await engine.checkNow();
+    await sync();
+    expect(engine.unstoredChanges()).toMatchObject([{ change: { rowId: "c" } }]);
   });
 
   it("counts tries within a minute as one, and forgets them at a restart", async () => {
