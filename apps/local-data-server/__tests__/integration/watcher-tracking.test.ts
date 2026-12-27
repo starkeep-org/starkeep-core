@@ -34,6 +34,8 @@ import {
   readdir,
   readlink,
   rename,
+  symlink,
+  truncate,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1391,6 +1393,71 @@ describe("files that the computer did not report", () => {
       expectNoChangeWhenVanishing((vanish) => {
         disk.beforeHash = vanish;
       }));
+
+    it.each(["has", "putSymlink"] as const)(
+      "keeps every item and reports no loss when the folder vanishes before the store's %s",
+      async (step) => {
+        for (const cloud of [false, true]) {
+          const n = await folderInTheLibrary(cloud);
+          try {
+            const before = await everything(n);
+            const later = new Date(Date.now() + MINUTE);
+            await utimes(join(n.dir, "a.txt"), later, later);
+            await writeFile(join(n.dir, "b.txt"), "an edit that nobody reported");
+            await utimes(join(n.dir, "b.txt"), later, later);
+            await writeFile(join(n.dir, "new.txt"), "new");
+
+            let vanished = false;
+            const real = n.objects[step].bind(n.objects) as (...args: unknown[]) => unknown;
+            const spy = vi.spyOn(n.objects, step).mockImplementation((async (
+              ...args: unknown[]
+            ) => {
+              if (!vanished) renameSync(n.dir, away(n));
+              vanished = true;
+              return real(...args);
+            }) as never);
+            await awake(33 * MINUTE);
+            spy.mockRestore();
+
+            expect(vanished).toBe(true);
+            const nothingLost = { possiblyLost: [], evicted: [], excluded: [] };
+            expect(n.watcher().getStatus(WATCH_ID)).toMatchObject(nothingLost);
+            for (const record of before.records) {
+              expect(await n.db.get(record!.id)).toEqual(record);
+            }
+
+            await rename(away(n), n.dir);
+            await awake(11 * MINUTE);
+            expect(n.watcher().getStatus(WATCH_ID)).toMatchObject({
+              syncedFiles: 4,
+              totalFiles: 4,
+              ...nothingLost,
+            });
+          } finally {
+            await n.cleanup();
+          }
+        }
+      },
+    );
+
+    it("keeps the entries of a file that becomes a folder or a link, and of a linked subfolder", async () => {
+      for (const cloud of [false, true]) {
+        const n = await folderInTheLibrary(cloud);
+        try {
+          const before = await everything(n);
+          await rm(join(n.dir, "a.txt"));
+          await mkdir(join(n.dir, "a.txt"));
+          for (const name of ["b.txt", "sub"]) {
+            await rename(join(n.dir, name), join(n.root, name));
+            await symlink(join(n.root, name), join(n.dir, name));
+          }
+          await awake(22 * MINUTE);
+          expect(await everything(n)).toEqual(before);
+        } finally {
+          await n.cleanup();
+        }
+      }
+    });
   });
 
   describe("while other things happen", () => {
@@ -1650,6 +1717,44 @@ describe("files that the computer did not report", () => {
       }
     });
 
+    it("starts no comparison beside a first scan that takes longer than ten minutes", async () => {
+      const n = await node();
+      let release = () => {};
+      try {
+        const slow = new Promise<void>((resolve) => (release = resolve));
+        disk.beforeListing = () => slow;
+        const started = n.restart();
+        await awake(30 * MINUTE);
+        expect(disk.listings).toEqual([n.dir]);
+        release();
+        await started;
+        expect(disk.listings).toEqual([n.dir, n.dir]);
+      } finally {
+        release();
+        await n.cleanup();
+      }
+    });
+
+    it("leaves no row of a folder that someone removes while a file is stored", async () => {
+      const n = await node();
+      try {
+        const mgr = await n.restart();
+        await writeFile(join(n.dir, "new.txt"), "new");
+        const put = n.sdk.data.putWithExistingBlob.bind(n.sdk.data);
+        const spy = vi.spyOn(n.sdk.data, "putWithExistingBlob");
+        spy.mockImplementationOnce(async (...args) => {
+          await mgr.stopWatch(WATCH_ID);
+          return put(...args);
+        });
+        await awake(11 * MINUTE);
+
+        expect(spy).toHaveBeenCalledOnce();
+        expect(n.rawDb.prepare("SELECT * FROM watch_files").all()).toEqual([]);
+      } finally {
+        await n.cleanup();
+      }
+    });
+
     it("rests for ten minutes after a comparison that took longer than that", async () => {
       const n = await node();
       let release = () => {};
@@ -1821,6 +1926,57 @@ describe("files that the computer did not report", () => {
       for (const name of names) await chmod(path(name), 0o644);
       await awake(11 * MINUTE);
       expect(counts(mgr)).toEqual({ synced: 3, total: 3 });
+    } finally {
+      await n.cleanup();
+    }
+  });
+
+  it("writes one line for an outage, and one for a file that is too large", async () => {
+    const n = await node();
+    try {
+      await writeFile(join(n.dir, "large.bin"), "");
+      await truncate(join(n.dir, "large.bin"), 3 * 1024 ** 3 + 1);
+      const logged = vi.spyOn(console, "warn").mockImplementation(() => {});
+      await n.restart();
+      await awake(60 * MINUTE);
+      await rename(n.dir, join(n.root, "away"));
+      await awake(60 * MINUTE);
+
+      const lines = logged.mock.calls.map((call) => String(call[0]));
+      logged.mockRestore();
+      expect(lines).toEqual([
+        expect.stringContaining("Skipping large file"),
+        expect.stringContaining("cannot be read now"),
+      ]);
+    } finally {
+      await n.cleanup();
+    }
+  });
+
+  it("looks again within minutes after someone sets the clock back", async () => {
+    const n = await node();
+    try {
+      await n.restart();
+      disk.listings.length = 0;
+      vi.setSystemTime(Date.now() - 5 * 60 * MINUTE);
+      await awake(2 * MINUTE);
+      expect(disk.listings).toEqual([n.dir]);
+    } finally {
+      await n.cleanup();
+    }
+  });
+
+  it("ends its timer with the manager, and the timer never keeps the process running", async () => {
+    const n = await node();
+    try {
+      const started = vi.spyOn(globalThis, "setInterval");
+      const mgr = await n.restart();
+      const timer = started.mock.results[0].value as NodeJS.Timeout;
+      started.mockRestore();
+      expect(timer.hasRef()).toBe(false);
+      expect(vi.getTimerCount()).toBe(1);
+      await mgr.shutdown();
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       await n.cleanup();
     }
