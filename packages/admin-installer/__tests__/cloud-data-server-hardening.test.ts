@@ -233,6 +233,26 @@ describe("real installs (ephemeral=false) are hardened", () => {
     expect((v[0].inputs.versioningConfiguration as { status: string }).status).toBe("Enabled");
   });
 
+  it("keeps every earlier version of a file that all users of an app keep together (APP-DATA-775)", async () => {
+    await run(false);
+    expect((versioning()[0]!.inputs.versioningConfiguration as { status: string }).status).toBe(
+      "Enabled",
+    );
+    type Rule = {
+      filter?: { prefix?: string };
+      noncurrentVersionExpiration?: unknown;
+      expiration?: unknown;
+    };
+    const rules = lifecycle()[0]!.inputs.rules as Rule[];
+    const deleting = rules.filter((r) => r.noncurrentVersionExpiration ?? r.expiration);
+    expect(deleting).not.toEqual([]);
+    const key = "apps/league/set-everyone/syncable/5b7a4d1e-0000-4000-8000-000000000001";
+    for (const { filter } of deleting) {
+      expect(filter?.prefix).toBeTruthy();
+      expect(key.startsWith(filter!.prefix!)).toBe(false);
+    }
+  });
+
   it("asserts SSE-S3 (AES256) encryption at rest", async () => {
     await run(false);
     const e = sse();

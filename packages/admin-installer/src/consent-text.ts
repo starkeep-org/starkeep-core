@@ -24,7 +24,7 @@ export interface ConsentManifest {
     publicSite?: { bundleDir: string; sandbox?: boolean };
     offline?: { replica: boolean };
     libraryViews?: ConsentLibraryViews;
-    appSharedData?: { tables: ReadonlyArray<ConsentSharedTable> };
+    appSharedData?: { tables: ReadonlyArray<ConsentSharedTable>; files?: false | "everyone" };
   };
 }
 
@@ -273,7 +273,7 @@ export function libraryViewsConsent(
 /**
  * What the cloud install's consent says about the data that all users of the
  * app keep together (APP-LIFE-638): the tables, who changes an entry in each,
- * and who counts as a user. Empty for an app without such tables, which exist
+ * the files (APP-LIFE-780), and who counts as a user. Empty for an app without such tables, which exist
  * only in the cloud.
  */
 export function sharedDataConsent(manifest: ConsentManifest): string[] {
@@ -287,6 +287,11 @@ export function sharedDataConsent(manifest: ConsentManifest): string[] {
         ? `${name}: only the person who added an entry can change it. An admin can delete it.`
         : `${name}: every user can change and delete every entry.`,
     ),
+    ...(manifest.infraRequirements?.appSharedData?.files === "everyone"
+      ? [
+          `All users of ${app} keep files together. ${app} decides who can open, add and remove a file.`,
+        ]
+      : []),
     `Accounts with "All apps" are users of ${app} too.`,
   ];
 }
@@ -415,7 +420,7 @@ function categoryNamesOf(types: readonly string[]): string[] {
  * Whether `next` asks for anything the consent dialog shows that `current`
  * does not — different file access, public links, a public website, a public
  * website without its sandbox, an offline copy, another list for views, or
- * other shared tables or rules — so updating an installed app to it needs the
+ * other shared tables or rules, or shared files — so updating an installed app to it needs the
  * user's approval again.
  */
 export function consentDiffers(current: ConsentManifest, next: ConsentManifest): boolean {
@@ -429,6 +434,7 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
     sharedTables: (m.infraRequirements?.appSharedData?.tables ?? [])
       .map((t) => `${t.name} by ${t.changeBy}`)
       .sort(),
+    sharedFiles: m.infraRequirements?.appSharedData?.files === "everyone",
     fileAccess: (m.infraRequirements?.fileAccess ?? [])
       .map((f) => ({
         types: [...f.types].sort(),

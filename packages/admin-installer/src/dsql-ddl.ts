@@ -1069,6 +1069,11 @@ export interface AppDataCountsDsql {
   totalRows: number;
   /** From the reserved file-records table. Null when the app keeps no files. */
   files: { count: number; totalBytes: number } | null;
+  /**
+   * The files that all users of the app keep together, without uploads that the
+   * app never confirmed. Null when no version of the app kept such files.
+   */
+  sharedFiles: { count: number; totalBytes: number } | null;
 }
 
 /**
@@ -1142,11 +1147,24 @@ export async function countRetainedAppDataDsql(
         const count = Number(f?.n ?? 0);
         if (files || count > 0) files = { count, totalBytes: Number(f?.bytes ?? 0) };
       }
+      let sharedFiles: AppDataCountsDsql["sharedFiles"] = null;
+      if (present.has(cloudAppTableName(appId, SHARED_FILES_TABLE))) {
+        const f = await db
+          .selectFrom(cloudAppTable(appId, SHARED_FILES_TABLE))
+          .select([
+            (eb) => eb.fn.countAll<string>().as("n"),
+            sql<string>`coalesce(sum(size_bytes), 0)`.as("bytes"),
+          ])
+          .where("kept_at", "is not", null)
+          .executeTakeFirst();
+        sharedFiles = { count: Number(f?.n ?? 0), totalBytes: Number(f?.bytes ?? 0) };
+      }
       return {
         retained,
         tables,
         totalRows: tables.reduce((sum, t) => sum + t.rowCount, 0),
         files,
+        sharedFiles,
       };
     } finally {
       await db.destroy().catch(() => {});

@@ -92,4 +92,15 @@ describe("deletionSummary", () => {
         "Files the app added to Drive stay.",
     );
   });
+
+  it("counts the files that all users keep together apart from the members' own ones (APP-LIFE-783)", async () => {
+    const counts = { ...COUNTS, sharedFiles: { count: 7, totalBytes: 1500 } };
+    const lines = deletionSummary(counts).split("\n");
+    expect(lines).toContain("  files: 2 (10 bytes)");
+    expect(lines).toContain("  files that all users keep together: 7 (1,500 bytes)");
+    const alone = deletionSummary({ ...counts, files: null });
+    expect(alone).not.toContain("  files: ");
+    expect(alone).toContain("Deleting it removes 3 rows and the files from the cloud");
+    expect(deletionSummary(COUNTS)).not.toContain("all users keep together");
+  });
 });
