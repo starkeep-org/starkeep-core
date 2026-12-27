@@ -18,7 +18,7 @@
  * every policy check still passes.
  */
 
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { S3ObjectStorageAdapter } from "../src/adapter.js";
 
 const adapter = new S3ObjectStorageAdapter({
@@ -41,6 +41,51 @@ async function presign(): Promise<URL> {
   });
   return new URL(url);
 }
+
+const signedHeaders = (url: string) =>
+  (new URL(url).searchParams.get("X-Amz-SignedHeaders") ?? "").split(";").sort();
+const signature = (url: string) => new URL(url).searchParams.get("X-Amz-Signature");
+
+describe("the options of shared files (STA-463)", () => {
+  const KEY = "apps/league/set-everyone/syncable/5b7a4d1e-0000-4000-8000-000000000001";
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T12:00:00Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("binds the length and the hash of the only bytes that a link stores", async () => {
+    const store = (contentLength: number, checksumSha256 = "3q2+7w==") =>
+      adapter.getSignedPutUrl(KEY, { expiresIn: 300, checksumSha256, contentLength });
+    const link = await store(1000);
+    expect(signedHeaders(link)).toEqual(["content-length", "host", "x-amz-checksum-sha256"]);
+    expect(new URL(link).searchParams.get("X-Amz-Expires")).toBe("300");
+    // Every other length and hash needs another signature, also the length 0.
+    const links = [link, await store(1001), await store(0), await store(1000, "AAAAAA==")];
+    expect(new Set(links.map(signature)).size).toBe(4);
+    expect(signedHeaders(links[2]!)).toContain("content-length");
+  });
+
+  it("binds the type and the file name of the answer", async () => {
+    const open = (responseContentType: string, responseContentDisposition: string) =>
+      adapter.getSignedUrl(KEY, {
+        expiresIn: 300,
+        responseContentType,
+        responseContentDisposition,
+      });
+    const link = await open("text/plain; charset=utf-8", 'attachment; filename="plan.md"');
+    const { searchParams } = new URL(link);
+    expect(searchParams.get("response-content-type")).toBe("text/plain; charset=utf-8");
+    expect(searchParams.get("response-content-disposition")).toBe('attachment; filename="plan.md"');
+    const links = [
+      link,
+      await open("text/html", 'attachment; filename="plan.md"'),
+      await open("text/plain; charset=utf-8", "inline"),
+    ];
+    expect(new Set(links.map(signature)).size).toBe(3);
+  });
+});
 
 describe("getSignedPutUrl pins its options into the signature", () => {
   it("signs checksum, storage class and tagging as headers", async () => {
