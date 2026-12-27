@@ -13,7 +13,8 @@
  * One teardown makes about 190 calls, so a call must not start a Node process.
  * The fake runs in a worker thread for the length of one `run()`, and the
  * sandbox's `aws` is a bash script that passes its arguments to the thread
- * over loopback and prints the answer. A call without an answer fails.
+ * over loopback and prints the answer. A call without an answer fails, and so
+ * does its `run()`, because a test that expects a refusal could pass without one.
  */
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -324,7 +325,11 @@ export function isReadCall(call: string): boolean {
  * read as "no such resource" to `is_not_found` in scripts/teardown-common.sh.
  */
 const AWS_COMMAND = String.raw`#!/bin/bash
-unanswered() { echo "The fake aws gave no answer to $1 $2." >&2; exit 253; }
+unanswered() {
+  echo "$1 $2" >>"$0.unanswered"
+  echo "The fake aws gave no answer to $1 $2." >&2
+  exit 253
+}
 exec 3<>"/dev/tcp/127.0.0.1/$FAKE_AWS_PORT" || unanswered "$@"
 printf '%s\0' "$FAKE_AWS_TOKEN" "$PWD" "$#" "$@" >&3
 { IFS= read -r -d '' token && IFS= read -r -d '' code &&
@@ -795,6 +800,7 @@ export function createSandbox(
     run(script, args, account) {
       const state = join(dir, "state.json");
       const log = join(dir, "aws.log");
+      const unanswered = join(dir, "bin", "aws.unanswered");
       for (const c of account.changes ?? []) {
         if (!Number.isInteger(c.after) || c.after < 1)
           throw new Error(`The state change on "${c.match}" needs a positive whole \`after\`.`);
@@ -805,6 +811,7 @@ export function createSandbox(
         JSON.stringify(account, (_key, v: unknown) => (typeof v === "function" ? String(v) : v)),
       );
       writeFileSync(log, "");
+      writeFileSync(unanswered, "");
       const fake = startFakeAws({ state, log });
       let result;
       try {
@@ -821,6 +828,8 @@ export function createSandbox(
       } finally {
         fake.stop();
       }
+      const missed = readFileSync(unanswered, "utf8").trim();
+      if (missed) throw new Error(`The fake aws gave no answer to ${missed}.\n${result.stderr}`);
       const after = JSON.parse(readFileSync(state, "utf8")) as Account;
       // A change that never applied leaves the race untested, so the run fails.
       for (const c of (after.changes ?? []) as (StateChange & { seen?: number })[]) {

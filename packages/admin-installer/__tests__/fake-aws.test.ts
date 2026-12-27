@@ -1,7 +1,7 @@
 /**
- * The fake `aws` CLI's own contract for state changes during a run
- * (`Account.changes` in ./helpers/fake-aws.ts). The teardown tests rely on it
- * to model races.
+ * The fake `aws` CLI's own contract (./helpers/fake-aws.ts): state changes
+ * during a run (`Account.changes`), which the teardown tests rely on to model
+ * races, and calls that get no answer.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createSandbox, emptyAccount, type Account, type Sandbox } from "./helpers/fake-aws";
@@ -77,5 +77,17 @@ describe("fake aws state changes", () => {
 
   it("refuses a change whose count is not a positive whole number", () => {
     expect(() => sandbox.run("three-reads.sh", [], accountWith(0))).toThrow(/positive whole/);
+  });
+});
+
+describe("fake aws calls without an answer", () => {
+  it("fails the run, even when the script hides the call's error", () => {
+    sandbox.stub(
+      "unanswered.sh",
+      "#!/usr/bin/env bash\nFAKE_AWS_TOKEN=other aws s3api head-bucket --bucket b 2>/dev/null || true\n",
+    );
+    expect(() => sandbox.run("unanswered.sh", [], emptyAccount())).toThrow(
+      /no answer to s3api head-bucket/,
+    );
   });
 });
