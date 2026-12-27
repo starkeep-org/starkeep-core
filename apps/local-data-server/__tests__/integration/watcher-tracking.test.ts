@@ -1479,6 +1479,51 @@ describe("files that the computer did not report", () => {
       }
     });
 
+    it("keeps an add-back that settles the path during the first scan", async () => {
+      const n = await node();
+      try {
+        const path = join(n.dir, "left-out.txt");
+        await writeFile(path, "deleted");
+        const first = await n.restart();
+        const id = recordIdFor(first, path);
+        await deleteRecord(n, id);
+        await first.recheckRecords([id]);
+        await first.shutdown();
+        await writeFile(path, "new bytes");
+        const later = new Date(Date.now() + MINUTE);
+        await utimes(path, later, later);
+
+        // As above, and then the file gets its deleted bytes again while the scan
+        // still hashes the new ones.
+        let openGate = () => {};
+        const gate = new Promise<void>((resolve) => (openGate = resolve));
+        const restore = n.sdk.data.restore.bind(n.sdk.data);
+        vi.spyOn(n.sdk.data, "restore").mockImplementationOnce(async (recordId) => {
+          await gate;
+          return restore(recordId);
+        });
+        let addBack: ReturnType<FileWatchManager["addBack"]> | undefined;
+        let hashes = 0;
+        disk.beforeHash = () => {
+          if (++hashes === 1) addBack = n.watcher().addBack(path);
+          if (hashes !== 2) return;
+          disk.beforeStat = async () => {
+            disk.beforeStat = undefined;
+            openGate();
+            await addBack;
+            writeFileSync(path, "deleted");
+          };
+        };
+        const mgr = await n.restart();
+
+        expect(await addBack).toMatchObject({ ok: true });
+        expect((await n.db.get(id as StarkeepId))?.deletedAt).toBeNull();
+        expect(mgr.getStatus(WATCH_ID)).toMatchObject({ syncedFiles: 1, excluded: [] });
+      } finally {
+        await n.cleanup();
+      }
+    });
+
     it("reports no loss for a rename after the listing", async () => {
       const n = await node();
       try {

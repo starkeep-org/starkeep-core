@@ -754,9 +754,12 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
         if (active.state === "scanning") {
           // `lookAgain` retries the file after the scan, against the finished
           // copy and with all guards. The status makes sure that it does, also
-          // on a disk whose mtime is too coarse to show the change.
-          if (existing) active.files.set(filePath, { ...existing, status: "error" });
-          else active.files.delete(filePath);
+          // on a disk whose mtime is too coarse to show the change. An add-back
+          // that settled the path in the meantime keeps its entry.
+          if (active.files.get(filePath) === placeholder) {
+            if (existing) active.files.set(filePath, { ...existing, status: "error" });
+            else active.files.delete(filePath);
+          }
           return;
         }
         throw new Error("The file changed while the watcher was hashing it.");
