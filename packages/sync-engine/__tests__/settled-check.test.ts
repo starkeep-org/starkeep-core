@@ -960,6 +960,39 @@ describe("rows that stand still", () => {
     expect(await engine.checkNow()).toMatchObject({ settled: true, missingAtPeer: 1 });
   });
 
+  it("are not skipped by a repair when the first row of a writer is one of them", async () => {
+    const w = await world("app");
+    let now = 0;
+    const engine = w.start(2, { monotonicNow: () => (now += 60_000) });
+    const put = async (id: string, wallTime: number) => {
+      const timestamp = { wallTime, counter: 0, nodeId: "P" };
+      const row = { id, updated_at: serializeHLC(timestamp), deleted_at: null };
+      await w.cloud.applier.apply({
+        appId: APP_ID,
+        table: "test_rows",
+        op: "insert",
+        where: { id },
+        row,
+        timestamp,
+      });
+    };
+    await put("first", 1_000);
+    await put("edited", 2_000);
+    const clear = cannotStore("app", w.local, "first");
+    await engine.sync();
+    // The edit waits behind a page. Its old version here makes up for the first
+    // row in the counts of their span, so the check sees only the later span.
+    await put("between", SPACED.stepMs);
+    await put("edited", 2 * SPACED.stepMs);
+    for (let i = 0; i < 3; i += 1) await engine.sync();
+    expect(await engine.checkNow()).toMatchObject({ settled: true, missingLocally: 1 });
+    await engine.sync();
+
+    clear();
+    await engine.sync();
+    expect(await lost(w, "app")).toEqual({ inCloud: [], here: [] });
+  });
+
   it("do not use up the refusals of a repair beside them", async () => {
     const { w, engine, hooks, rows, later } = await agreed("app");
     cannotStore("app", w.cloud, await write("app", w.local));
