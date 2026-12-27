@@ -116,6 +116,7 @@ import {
   PROTOCOL_VERSION,
   CLOUD_TABLES,
   COMMON_DATA_KEY_PREFIX,
+  SHARED_FILE_LINK_SECONDS,
   SYNC_VERSION_HEADER,
   isSyncClientRequest,
   fileUrlLifetime,
@@ -358,7 +359,7 @@ import {
   type PlainRequest,
 } from "./library-views.js";
 import { answerLibraryViewRoute, libraryViewRouteOf } from "./library-view-routes.js";
-import { setSessionPolicy, viewSessionPolicy } from "./view-session.js";
+import { setFilesSessionPolicy, setSessionPolicy, viewSessionPolicy } from "./view-session.js";
 import { answerRowRequest } from "./app-row-requests.js";
 import { answerSetRequest, setOf } from "./app-shared-data.js";
 import {
@@ -397,8 +398,15 @@ interface AppSessionKey {
   readonly reached: ReachedLibrary | null;
 }
 
-/** The library that a session reaches, and whether as its owner, through a view or as a set. */
-type ReachedLibrary = Pick<RequestScope, "libraryId" | "reaches">;
+/**
+ * The library that a session reaches, and whether as its owner, through a view
+ * or as a set. The files of a set have a session of their own, without the
+ * database (`setFilesSessionPolicy`).
+ */
+interface ReachedLibrary {
+  readonly libraryId: LibraryId;
+  readonly reaches: RequestScope["reaches"] | "set-files";
+}
 
 /**
  * One app session. The fields change in place when `renewAppCreds` replaces
@@ -419,6 +427,8 @@ interface CachedCreds {
  */
 const credentialCache = new Map<string, CachedCreds>();
 const CRED_REFRESH_BUFFER_MS = 60_000; // refresh 60s before expiry
+/** A link ends with its session, so a session for shared files outlives a whole link. */
+const SET_FILES_REFRESH_BUFFER_MS = SHARED_FILE_LINK_SECONDS * 1000 + CRED_REFRESH_BUFFER_MS;
 
 // ---------------------------------------------------------------------------
 // Per-app HMAC secret cache (SSM SecureString, refreshed every 5 min)
@@ -1014,7 +1024,8 @@ export function validateAppHmac(
  * which write only database rows.
  *
  * The session of a view of another person's library carries the owner's tag and
- * a policy that leaves it reading alone (`view-session.ts`).
+ * a policy that leaves it reading alone (`view-session.ts`). The sessions of a
+ * set carry the set's ID as the tag, one for the rows and one for the files.
  */
 async function getAppCreds(
   appId: string,
@@ -1023,7 +1034,9 @@ async function getAppCreds(
 ): Promise<CachedCreds> {
   const cacheKey = credentialCacheKey(appId, reached);
   const cached = credentialCache.get(cacheKey);
-  if (cached && cached.expiresAt - Date.now() > CRED_REFRESH_BUFFER_MS) {
+  const bufferMs =
+    reached?.reaches === "set-files" ? SET_FILES_REFRESH_BUFFER_MS : CRED_REFRESH_BUFFER_MS;
+  if (cached && cached.expiresAt - Date.now() > bufferMs) {
     return cached;
   }
 
@@ -1053,6 +1066,9 @@ async function getAppCreds(
               databaseHost: requiredEnv("AURORA_ENDPOINT"),
             }),
           }
+        : {}),
+      ...(reached?.reaches === "set-files"
+        ? { Policy: setFilesSessionPolicy({ bucket: requiredEnv("S3_BUCKET"), appId }) }
         : {}),
       ...(reached?.reaches === "view"
         ? {
@@ -4327,6 +4343,8 @@ async function handleEvent(
      * starts or lists a job.
      */
     let serverForUser = false;
+    // Whether the app's own server code marked the request (APP_SERVER_HEADER).
+    let fromAppServer = false;
     /** The confirmed email address of the person on the server branch. */
     let confirmedEmail: string | null = null;
     /** True on the delegated branch for a scheduled job's run. */
@@ -4563,6 +4581,7 @@ async function handleEvent(
           },
         };
         serverForUser = true;
+        fromAppServer = hmacCheck.appServer;
         confirmedEmail = claims.confirmedEmail ?? null;
       }
     }
@@ -4639,6 +4658,7 @@ async function handleEvent(
           subPath,
           query: event.queryStringParameters ?? {},
           body: bodyBytes.toString("utf8"),
+          appServer: fromAppServer,
         },
         {
           openApp: async () => {
@@ -4652,6 +4672,13 @@ async function handleEvent(
           },
           openPlatform: () => platformClient(accountId, toClose),
           clock: (client) => makeSetClock(client, set),
+          openFiles: async () =>
+            makeStorage(
+              await getAppCreds(appId, accountId, {
+                libraryId: set.libraryId,
+                reaches: "set-files",
+              }),
+            ),
         },
       );
     }

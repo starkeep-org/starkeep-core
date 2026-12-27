@@ -38,3 +38,38 @@ function encodeRfc8187(value: string): string {
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 }
+
+/** The pictures that a page shows under their own type. No script runs in one. */
+const PICTURES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+]);
+const TEXTS: ReadonlySet<string> = new Set(["text/markdown", "text/plain"]);
+/** The most characters of a file's name that a link carries. */
+const MAX_NAME_LENGTH = 255;
+
+/**
+ * The headers under which a browser gets a file that all users of an app keep
+ * together (STA-463). One member announces the type and another one opens the
+ * file, so no announced type makes a browser read the file as a page or a
+ * script: the types that may hold one, HTML and SVG among them, become bytes. An
+ * opened tab saves the file, and a page still shows a picture and reads a text.
+ */
+export function sharedFileHeaders(
+  announcedType: string,
+  name: string,
+): { contentType: string; disposition: string } {
+  const contentType = PICTURES.has(announcedType)
+    ? announcedType
+    : TEXTS.has(announcedType)
+      ? "text/plain; charset=utf-8"
+      : "application/octet-stream";
+  // Half of a character has no percent encoding.
+  const short = [...name]
+    .slice(0, MAX_NAME_LENGTH)
+    .join("")
+    .replace(/\p{Surrogate}/gu, "_");
+  return { contentType, disposition: contentDisposition(short, { inline: false }) };
+}

@@ -1,6 +1,7 @@
 /**
  * App shared data (STA-463): the entries that all users of an app read and
- * change together, and the names of these people. The addresses stand below
+ * change together, the names of these people, and the files that they keep
+ * together. The addresses stand below
  * `/apps/<app>/app-data/sets`:
  *
  * - `GET /` lists the sets that the person belongs to. There is one, of all
@@ -8,6 +9,7 @@
  * - `GET`, `POST`, `PATCH` and `DELETE /<set>/db/<table>` read and change
  *   entries, as `/app-data/db/<table>` does for the person's own rows.
  * - `GET /<set>/people` answers names.
+ * - `/<set>/files` takes the four requests of `app-shared-files.ts`.
  *
  * Nothing else matches. Only the app's server for a signed-in person gets here.
  * Everything below takes a {@link SetScope}, so no function here reaches a
@@ -20,6 +22,7 @@ import {
   type AppSyncableNamespace,
 } from "@starkeep/common-data-api";
 import {
+  APP_SERVER_ONLY,
   AUTHOR_COLUMN,
   ENTRY_TOO_LARGE,
   EVERYONE_SET_ID,
@@ -35,6 +38,7 @@ import {
   NotTheAuthor,
   UnknownChangeRule,
   isRetryableDsqlConflict,
+  keepsSharedFiles,
   loadSharedNamespace,
   ownerScopedCompiler,
   withOccRetry,
@@ -42,6 +46,12 @@ import {
 } from "@starkeep/storage-aurora-dsql";
 import { loadAccountNames } from "./account-names.js";
 import { answerRowRequest } from "./app-row-requests.js";
+import {
+  answerFileRequest,
+  fileRequestOf,
+  type FileRequest,
+  type SharedFileBytes,
+} from "./app-shared-files.js";
 import { clientErr, ok, type APIGatewayResponse } from "./handler-utils.js";
 import type { SetScope } from "./request-scope.js";
 
@@ -58,6 +68,7 @@ export function setOf(subPath: string): string | null {
 type SetRequest =
   | { readonly kind: "sets" }
   | { readonly kind: "people" }
+  | { readonly kind: "files"; readonly request: FileRequest }
   | { readonly kind: "rows"; readonly table: string };
 
 /** The request behind an address of the set `setId`, or null for one that does not exist. */
@@ -65,6 +76,10 @@ export function setRequestOf(method: string, subPath: string, setId: string): Se
   if (subPath === SETS_ROUTE) return method === "GET" ? { kind: "sets" } : null;
   const below = `${SETS_ROUTE}/${setId}`;
   if (subPath === `${below}/people`) return method === "GET" ? { kind: "people" } : null;
+  if (subPath === `${below}/files` || subPath.startsWith(`${below}/files/`)) {
+    const request = fileRequestOf(method, subPath.slice(`${below}/files`.length));
+    return request && { kind: "files", request };
+  }
   const table = subPath.startsWith(`${below}/db/`) ? subPath.slice(`${below}/db/`.length) : "";
   if (!/^[A-Za-z0-9_-]+$/.test(table)) return null;
   return { kind: "rows", table };
@@ -75,6 +90,8 @@ export interface SetRequestInput {
   readonly subPath: string;
   readonly query: Readonly<Record<string, string | undefined>>;
   readonly body: string;
+  /** Whether the app's own server code marked the request, which the data proxy never does. */
+  readonly appServer: boolean;
 }
 
 /** What the answer needs from the request's connections. Each opens on first use. */
@@ -85,6 +102,8 @@ export interface SetConnections {
   openPlatform(): Promise<DatabaseClient>;
   /** The clock of the set in this container. */
   clock(client: DatabaseClient): Promise<HLCClock>;
+  /** The bytes of the set's files, through a session that reaches no others. */
+  openFiles(): Promise<SharedFileBytes>;
 }
 
 export async function answerSetRequest(
@@ -95,6 +114,23 @@ export async function answerSetRequest(
   const request = setRequestOf(input.method, input.subPath, scope.libraryId);
   if (!request) return clientErr("Not found", 404);
   const client = noting(await connections.openApp());
+  if (request.kind === "files") {
+    if (!(await keepsSharedFiles(client, scope.appId))) {
+      return clientErr("This app keeps no shared files", 404);
+    }
+    if (!input.appServer) {
+      return clientErr("Only the app's own server reaches shared files", 403, APP_SERVER_ONLY);
+    }
+    try {
+      return await answerFileRequest(scope, request.request, input.body, {
+        client,
+        openFiles: connections.openFiles,
+      });
+    } catch (err) {
+      if (!isRetryableDsqlConflict(err)) throw err;
+      return clientErr(CONFLICT_MESSAGE, 503);
+    }
+  }
   const namespace = await loadSharedNamespace(client, scope.appId);
   if (!namespace) return clientErr("This app keeps no shared entries", 404);
 
@@ -234,13 +270,15 @@ function noting(client: DatabaseClient): DatabaseClient {
   return noted;
 }
 
+const CONFLICT_MESSAGE = "Too many changes met at the same moment. Try again.";
+
 /** What a refused request answers, or null for a failure of the server. */
 function refusalOf(err: unknown, client: DatabaseClient): APIGatewayResponse | null {
   if (err instanceof NotTheAuthor) return clientErr(err.message, 403, NOT_AUTHOR);
   if (err instanceof EntryTooLarge) return clientErr(err.message, 400, ENTRY_TOO_LARGE);
   if (err instanceof UnknownChangeRule) return clientErr(err.message, 503);
   if (isRetryableDsqlConflict(err)) {
-    return clientErr("Too many changes met at the same moment. Try again.", 503);
+    return clientErr(CONFLICT_MESSAGE, 503);
   }
   if (!(err instanceof Error)) return null;
   if (failures.get(client)?.has(err)) {
