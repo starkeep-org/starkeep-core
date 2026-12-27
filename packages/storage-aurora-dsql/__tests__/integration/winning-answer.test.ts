@@ -484,17 +484,17 @@ describe("the memory of an answer", () => {
     /^select \* from "app_data"\."app__members" where .* in \(/.test(text);
 
   /** Another writer edits rows with these texts, and a push of older rows loses. */
-  async function lose(notes: readonly string[]) {
+  async function lose(notes: readonly (string | undefined)[]) {
     const entry = (i: number, hlc: HLCTimestamp, note?: string) =>
-      row("members", hlc, { album: "x", photo: i, note });
+      row("members", hlc, { album: "x", photo: i, ...(note === undefined ? {} : { note }) });
     for (const [i, note] of notes.entries()) {
       await send("app", { appSyncableRows: [entry(i, at(200 + i, "other"), note)] });
     }
     const answer = await send("app", {
       appSyncableRows: [
-        ...notes.map((_, i) => entry(i, at(1 + i), "older")),
+        ...notes.map((note, i) => entry(i, at(1 + i), note && "older")),
         // A newer row, so that the cloud's position covers the rows that lost.
-        entry(notes.length, at(150), "new"),
+        entry(notes.length, at(150), notes[0] && "new"),
       ],
       watermarks: { ...PAST, laptop: at(150) },
     });
@@ -527,6 +527,24 @@ describe("the memory of an answer", () => {
     const { groups, back } = await lose(sizes.map((size) => "x".repeat(size)));
     expect(groups).toEqual([[900_000, 5, 1_500_000, 900_000, 5], [900_000]]);
     expect(back).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("holds rows of a table that lacks a column that the app declares", async () => {
+    // An update of the app adds a column to the list of tables, not to a table that exists.
+    await pg.exec("ALTER TABLE app_data.app__members DROP COLUMN note");
+    const { groups, back } = await lose([undefined, undefined, undefined]);
+    expect(back).toEqual([0, 1, 2]);
+    expect(groups.map((group) => group.length)).toEqual([3]);
+  });
+
+  it("counts two bytes for each byte of a blob, which the driver gets as text", async () => {
+    await pg.exec("ALTER TABLE app_data.app__members ADD COLUMN data BYTEA");
+    before = async (text) => {
+      if (!text.includes("row_to_json")) return;
+      await pg.query(`UPDATE app_data.app__members SET data = decode(repeat('00', 950000), 'hex')`);
+    };
+    const { groups } = await lose(["a", "b", "c"]);
+    expect(groups.map((group) => group.length)).toEqual([2, 1]);
   });
 
   it("stops at a row that grew after the read of the sizes", async () => {

@@ -176,6 +176,7 @@ Every time that a side compares comes from the clock of one writer, here the pho
 - An answer gets lost after the cloud stored a newer row of the writer.
 - The cloud stores a newer photo of the writer and refuses a later one in the same push.
 - The device cannot store the version, and a newer row of the writer goes out.
+- The cloud's database fails to read the version, and a newer row of the writer goes out.
 - The version alone needs more than the limit of an answer, and a newer row of the writer goes out.
 
 **A node stores its own changes whole as well.** A deletion or a restore covers a record and the records made from it, such as a photo with its previews, each with its metadata and its labels, a new record comes with its metadata, and one request can replace some labels and clear others. The cloud, a computer, the SDK and a browser's offline copy store each of these in one transaction.

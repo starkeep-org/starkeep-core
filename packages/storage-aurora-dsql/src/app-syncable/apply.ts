@@ -624,18 +624,21 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
       byTable.set(info, read);
     }
     const tables = [];
-    for (const [{ name, pkColumns, columns, fieldHlcs }, { appId, pushed }] of byTable) {
+    for (const [{ name, pkColumns }, { appId, pushed }] of byTable) {
       const converters = this.convertersFor(appId, name);
       const table = cloudAppTable(appId, name);
       // In the order of the push. Judged again after the second read, because a
       // row can change between the two.
-      const read = async (
-        asked: [string, Pushed][],
-        columns: readonly string[] | "all",
-        measured: readonly string[] = [],
-      ) => {
+      const read = async (asked: [string, Pushed][], columns: readonly string[] | "all") => {
         const keys = asked.map(([, { key }]) => key);
-        const query = buildStoredRowsRead(this.qb, table, pkColumns, keys, columns, measured);
+        const query = buildStoredRowsRead(
+          this.qb,
+          table,
+          pkColumns,
+          keys,
+          columns,
+          columns !== "all",
+        );
         const stored = new Map(
           fromPgRows((await this.run(query)).rows, converters).map((row) => [
             storedRowKey(appId, name, pkColumns, row),
@@ -648,12 +651,10 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
           return won ? [{ asked: [id, sent] as [string, Pushed], row }] : [];
         });
       };
-      const large = columns.filter(({ type }) => type === "text" || type === "blob");
-      const measured = [...large.map((c) => c.name), ...(fieldHlcs ? [FIELD_HLCS_COLUMN] : [])];
       tables.push({
-        found: (await read([...pushed], ["updated_at"], measured)).map(({ asked, row }) => ({
+        found: (await read([...pushed], ["updated_at"])).map(({ asked, row }) => ({
           asked,
-          bytes: Number(row[ROW_BYTES] ?? 0),
+          bytes: Number(row[ROW_BYTES]),
         })),
         read,
         toEntry: (row: Record<string, unknown>) =>
