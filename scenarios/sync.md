@@ -2348,6 +2348,18 @@ Scenario: [SYNC-730] An edit that a member's computer missed arrives with the ne
 
 ```gherkin
 @local @cloud
+Scenario: [SYNC-731] A restored photo opens on a computer that missed the restore
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "a missed edit and its file > [SYNC-731] a restored photo opens after a sync, also when the first download fails"
+  # Coverage: partial. The test calls the sync engine directly, and reads the computer's storage instead of opening the photo.
+  Given a member restored a deleted photo on a phone, and an earlier version of Starkeep on the member's computer skipped the restore
+  And the computer no longer holds the photo's file
+  When the computer syncs
+  Then the photo opens on the computer
+```
+
+```gherkin
+@local @cloud
 Scenario: [SYNC-733] Many missed edits with long texts all arrive
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "missed edits > [SYNC-733] with long texts all arrive in one sync, and no answer passes the limit"
@@ -2366,6 +2378,17 @@ Scenario: [SYNC-732] A phone app that sends an entry learns nothing about entrie
   Given a member allowed a phone app to read photos only, and the library also holds a text note
   When the app sends a label for the note
   Then the app gets neither the note nor a label of the note
+```
+
+```gherkin
+@local
+Scenario: [SYNC-734] One entry that a computer cannot store holds back no other entry
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/winning-answer.test.ts › "a returned version that the device cannot store > [SYNC-734] holds back no other entry, in either direction"
+  # Coverage: partial. The test calls the sync engine directly, makes the computer's store refuse the entry, and reads the stores, not a screen.
+  Given an app on a member's computer is older than the app on the member's phone and refuses one edited entry
+  When the member adds an entry on the phone and an entry on the computer, and both sync
+  Then each device shows the other device's new entry
 ```
 
 ## What the logs show
