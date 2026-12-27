@@ -77,7 +77,7 @@ import { appPgRole } from "../../packages/admin-installer/src/cloud-app-tables.j
 import { SHARED_FILES_TABLE } from "../../packages/common-data-api/src/index.js";
 import { runCliProcess } from "./cli-process.js";
 import { cloudAppTokens, sessionCookieHeader } from "./cloud-app-session.js";
-import { asAppRole, type RoleAccess } from "./cloud-database.js";
+import { asAppRole, type RoleAccess, type Sql } from "./cloud-database.js";
 import { REGION } from "./env.js";
 import type { AdminSession } from "./installers.js";
 import { Session, addAccount, onTestCloud, type Account } from "./library-view-steps.js";
@@ -448,6 +448,23 @@ async function steps(
 /** How many files the sum is measured over, and the longest median of a start. */
 const MANY_FILES = 5_000;
 const SLOWEST_START_MS = 1_500;
+/** A transaction of DSQL changes at most 3,000 rows. */
+const ROWS_AT_ONCE = 1_000;
+const FILES_TABLE = cloudAppTable(APP, SHARED_FILES_TABLE);
+
+/** Delete the rows that the step about many files made up, in as many transactions as they need. */
+export async function clearMadeUpFiles(sql: Sql): Promise<void> {
+  let gone: unknown[];
+  do {
+    gone = await sql(
+      `DELETE FROM ${FILES_TABLE} WHERE user_id = $1 AND id IN (
+         SELECT id FROM ${FILES_TABLE}
+         WHERE user_id = $1 AND content_hash = 'e2e-size' LIMIT ${ROWS_AT_ONCE})
+       RETURNING id`,
+      [EVERYONE_SET_ID],
+    );
+  } while (gone.length > 0);
+}
 
 const hexOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const base64Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("base64");
@@ -609,7 +626,6 @@ async function fileSteps(
     });
 
     await step(`a start beside ${MANY_FILES} files stays fast`, async () => {
-      const files = cloudAppTable(APP, SHARED_FILES_TABLE);
       const access: RoleAccess = { config, region: REGION, session };
       const median = async () => {
         const times: number[] = [];
@@ -620,22 +636,15 @@ async function fileSteps(
         }
         return Math.round(times.sort((a, b) => a - b)[4]!);
       };
-      const clear = () =>
-        asAppRole(access, APP, (sql) =>
-          sql(`DELETE FROM ${files} WHERE user_id = $1 AND content_hash = 'e2e-size'`, [
-            EVERYONE_SET_ID,
-          ]),
-        );
       const before = await median();
       try {
         await asAppRole(access, APP, async (sql) => {
-          // A transaction of DSQL changes at most 3,000 rows.
-          for (let from = 0; from < MANY_FILES; from += 1_000) {
+          for (let from = 0; from < MANY_FILES; from += ROWS_AT_ONCE) {
             await sql(
-              `INSERT INTO ${files}
+              `INSERT INTO ${FILES_TABLE}
                  (user_id, id, mime_type, size_bytes, content_hash, created_by, created_at, kept_at)
                SELECT $1, gen_random_uuid()::text, 'image/png', 1, 'e2e-size', $2, now(), now()
-               FROM generate_series(1, 1000)`,
+               FROM generate_series(1, ${ROWS_AT_ONCE})`,
               [EVERYONE_SET_ID, members.sam.sub],
             );
           }
@@ -644,7 +653,7 @@ async function fileSteps(
         assert.ok(after <= SLOWEST_START_MS, `a start takes ${after} ms`);
         return `median ${before} ms before and ${after} ms after`;
       } finally {
-        await clear();
+        await asAppRole(access, APP, clearMadeUpFiles);
       }
     });
 
