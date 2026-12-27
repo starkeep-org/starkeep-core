@@ -94,12 +94,12 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
 
   app.post("/api/:table{results|todos}", (c) =>
     answer(c.req.raw, async ({ caller }) =>
-      addSharedEntry(APP_ID, c.req.param("table"), await sent(c.req.raw), caller),
+      addSharedEntry(APP_ID, c.req.param("table"), await sentEntry(c.req.raw), caller),
     ),
   );
   app.patch("/api/:table{results|todos}/:id", (c) =>
     answer(c.req.raw, async ({ caller }) => {
-      const { ifUpdatedAt, ...patch } = await sent(c.req.raw);
+      const { ifUpdatedAt, ...patch } = await sentEntry(c.req.raw);
       const { table, id } = c.req.param();
       const options = typeof ifUpdatedAt === "string" ? { ifUpdatedAt } : {};
       return changeSharedEntry(APP_ID, table, { id }, patch, caller, options);
@@ -108,7 +108,11 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
   app.delete("/api/:table{results|todos}/:id", (c) =>
     answer(c.req.raw, async ({ caller }) => {
       const { table, id } = c.req.param();
-      return deleteSharedEntry(APP_ID, table, { id }, caller);
+      const named = table === "todos" ? await fileOfTodo(id, caller) : NO_FILE;
+      if (!named.ok) return named;
+      const deleted = await deleteSharedEntry(APP_ID, table, { id }, caller);
+      if (deleted.ok && named.value) await removeSharedFile(APP_ID, named.value.id, caller);
+      return deleted;
     }),
   );
 
@@ -118,25 +122,34 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
     ),
   );
   // Confirm the file and then name it in the todo, so no todo names a missing file.
+  // No call lists the files, so League removes each one that no todo names any more.
   app.put("/api/todos/:id/file", (c) =>
     answer(c.req.raw, async ({ caller }) => {
       const { fileId, name } = await sent(c.req.raw);
+      const id = c.req.param("id");
       const kept = await keepSharedFile(APP_ID, String(fileId), caller);
       if (!kept.ok) return kept;
+      const before = await fileOfTodo(id, caller);
+      if (!before.ok) return before;
       const file = { file_id: kept.value.id, file_name: String(name) };
-      return changeSharedEntry(APP_ID, "todos", { id: c.req.param("id") }, file, caller);
+      const changed = await changeSharedEntry(APP_ID, "todos", { id }, file, caller);
+      if (changed.ok && before.value && before.value.id !== kept.value.id) {
+        await removeSharedFile(APP_ID, before.value.id, caller);
+      }
+      if (!changed.ok && !changed.cloudRequired && changed.reason === "missing") {
+        await removeSharedFile(APP_ID, kept.value.id, caller);
+      }
+      return changed;
     }),
   );
   app.delete("/api/todos/:id/file", (c) =>
     answer(c.req.raw, async ({ caller }) => {
       const id = c.req.param("id");
-      const listed = await listSharedEntries(APP_ID, "todos", caller, { where: { id } });
-      if (!listed.ok) return listed;
-      const file = listed.value.entries.map(fileOf)[0];
-      if (!file) return { ok: true, value: null };
+      const named = await fileOfTodo(id, caller);
+      if (!named.ok || !named.value) return named;
       const none = { file_id: null, file_name: null };
       const changed = await changeSharedEntry(APP_ID, "todos", { id }, none, caller);
-      return changed.ok ? removeSharedFile(APP_ID, file.id, caller) : changed;
+      return changed.ok ? removeSharedFile(APP_ID, named.value.id, caller) : changed;
     }),
   );
 
@@ -145,10 +158,34 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
   return app;
 }
 
+interface NamedFile {
+  id: string;
+  name: string;
+}
+const NO_FILE: SharedDataResult<NamedFile | null> = { ok: true, value: null };
+
+/** The file that the stored todo `id` names, or null. */
+async function fileOfTodo(
+  id: string,
+  caller: SharedDataCaller,
+): Promise<SharedDataResult<NamedFile | null>> {
+  const listed = await listSharedEntries(APP_ID, "todos", caller, { where: { id } });
+  return listed.ok ? { ok: true, value: listed.value.entries.map(fileOf)[0] ?? null } : listed;
+}
+
 /** The file that a todo names. */
-function fileOf(todo: SharedEntry): { id: string; name: string } | undefined {
+function fileOf(todo: SharedEntry): NamedFile | undefined {
   const { file_id: id, file_name: name } = todo;
   return typeof id === "string" ? { id, name: String(name ?? "file") } : undefined;
+}
+
+/**
+ * The columns that the page sent for an entry, without the file. Only the routes
+ * for files name one, so no page names a file that another member uploaded.
+ */
+async function sentEntry(req: Request): Promise<Record<string, unknown>> {
+  const { file_id: _id, file_name: _name, ...entry } = await sent(req);
+  return entry;
 }
 
 async function sent(req: Request): Promise<Record<string, unknown>> {

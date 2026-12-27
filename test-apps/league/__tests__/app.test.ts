@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateManifest } from "@starkeep/admin-manifest";
+import { sharedFileLinks } from "@starkeep/app-client";
 import type { FakeSharedData } from "@starkeep/testkit";
 import manifest from "../starkeep.manifest.json" with { type: "json" };
 import { createApp } from "../src/app.js";
@@ -130,6 +131,56 @@ describe("League", () => {
     expect((await request(KIM, "DELETE", "/api/todos/t1/file")).status).toBe(200);
     expect(await load(SAM)).toMatchObject({ todos: [{ file_id: null }], links: {} });
     expect((await fetch(link)).status).toBe(404);
+  });
+
+  it("removes the file of a todo that goes, that names another file, or that is gone already", async () => {
+    // No call lists the files, so nobody could remove one that no todo names.
+    await request(SAM, "POST", "/api/todos", { id: "t1", title: "Draw it", done: false });
+    const upload = async (text: string) => {
+      const bytes = Buffer.from(text);
+      const started = await request(SAM, "POST", "/api/files", {
+        mimeType: "image/png",
+        sizeBytes: bytes.length,
+        contentHash: createHash("sha256").update(bytes).digest("hex"),
+      });
+      const { value } = (await started.json()) as {
+        value: { id: string; upload: { url: string; headers: Record<string, string> } };
+      };
+      const { url, headers } = value.upload;
+      await fetch(url, { method: "PUT", headers, body: bytes });
+      return value.id;
+    };
+    const attach = (fileId: string) =>
+      request(SAM, "PUT", "/api/todos/t1/file", { fileId, name: "sketch.png" });
+    const caller = { userToken: cloud.tokenOf(SAM), creds: cloud.creds };
+    const opens = async (id: string) => {
+      const links = await sharedFileLinks("league", [{ id, name: "x" }], caller);
+      return links.ok && id in links.value;
+    };
+
+    const [first, second, late] = [
+      await upload("first"),
+      await upload("second"),
+      await upload("late"),
+    ];
+    expect((await attach(first)).status).toBe(200);
+    // A repeated request keeps the file that the todo names.
+    expect((await attach(first)).status).toBe(200);
+    expect(await opens(first)).toBe(true);
+    expect((await attach(second)).status).toBe(200);
+    expect([await opens(first), await opens(second)]).toEqual([false, true]);
+    expect((await request(KIM, "DELETE", "/api/todos/t1")).status).toBe(200);
+    expect(await opens(second)).toBe(false);
+    expect(await (await attach(late)).json()).toMatchObject({ reason: "missing" });
+    expect(await opens(late)).toBe(false);
+  });
+
+  it("takes no file from a page that adds or changes a todo", async () => {
+    const file = { file_id: "5b7a4d1e-0000-4000-8000-000000000001", file_name: "x" };
+    await request(KIM, "POST", "/api/todos", { id: "t1", title: "a", done: false, ...file });
+    expect((await load(KIM)).todos[0]!.file_id ?? null).toBeNull();
+    await request(KIM, "PATCH", "/api/todos/t1", { title: "b", ...file });
+    expect((await load(KIM)).todos).toMatchObject([{ title: "b", file_id: null }]);
   });
 
   it("answers 401 without a person, and asks the cloud nothing", async () => {
