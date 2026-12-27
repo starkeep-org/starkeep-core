@@ -390,6 +390,21 @@ describe("reapplying an install upgrades it", () => {
       }
     });
 
+    it("[APP-LIFE-752] keeps a field that a step back leaves out, and its values", () => {
+      const db = install() as unknown as DatabaseSync;
+      const table = appSyncableTableName("notes", "tasks");
+      db.exec(
+        `INSERT INTO "${table}" (id, minutes, updated_at, node_id) VALUES ('1', 5, 't', 'n')`,
+      );
+      reapply(db, withColumns(ID, TITLE));
+      const entry = getAppSyncableNamespace(db as never, "notes")!.tables[0]!;
+      expect(entry.columns.map((c) => c.name)).not.toContain("minutes");
+      reapply(db, withColumns(ID, TITLE, { name: "minutes", type: "integer" }));
+      expect(db.prepare(`SELECT id, minutes FROM "${table}"`).all()).toEqual([
+        { id: "1", minutes: 5 },
+      ]);
+    });
+
     it("holds a field that an earlier version left out to its stored type", () => {
       const db = reapply(install(), withColumns(ID));
       const back = (type: string) => withColumns(ID, { name: "minutes", type });

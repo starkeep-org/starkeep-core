@@ -1608,6 +1608,68 @@ Scenario: [SYNC-042] An app on a computer that runs an older version still recei
 
 ```gherkin
 @local @cloud
+Scenario: [SYNC-745] A member whose computer has an older version of an app gets the changes that need the newer version after the update
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields-histories.test.ts › "two computers and the cloud > [SYNC-745] shows a task with a due date on the older computer after its update, and every other task at once"
+  Given the cloud and Sam's computer have the version of the todo app with due dates
+  And Kim's computer has the version without due dates
+  When Sam adds the task "Buy milk" without a due date and the task "Call Alex" with a due date
+  And both computers sync
+  Then Kim's computer shows "Buy milk" and does not show "Call Alex"
+  When Kim's computer gets the version with due dates and syncs
+  Then Kim's computer shows "Call Alex" with its due date
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-746] A member's due date stays when another member's older app version changes the same task later
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields-histories.test.ts › "two computers and the cloud > [SYNC-746] keeps a due date when an older computer changes the same task later"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields-histories.test.ts › "[SYNC-746] every place ends with the latest write of each field: $order, steps back: $stepsBack, a new computer: $newComputer"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields.test.ts › "a table with a later field > [SYNC-746] keeps a due date against a later row of an older version"
+  Given Kim's computer and the cloud have the version of the todo app with due dates, and Sam's computer has the version without
+  And both computers show the task "Buy milk"
+  When Kim sets its due date to Friday
+  And Sam saves the task as "Buy oat milk" a minute later, before the computers sync
+  And Sam's computer gets the version with due dates
+  And both computers sync
+  Then every computer shows "Buy oat milk", due on Friday
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-747] A member's changes from a newer app version reach the cloud after the cloud's update
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields-histories.test.ts › "two computers and the cloud > [SYNC-747] brings a newer computer's task to the cloud after the cloud's update"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/app-later-fields.test.ts › "a cloud whose app is older than a row > [SYNC-747] refuses a value for the missing field %s, and takes the row after the update"
+  Given Sam's computer has the version of the todo app with due dates, and the cloud has the version without
+  And Sam added the task "Call Alex" with a due date, and the cloud did not take it
+  When the cloud gets the version with due dates
+  And Sam's computer syncs
+  Then the cloud holds "Call Alex" with its due date
+```
+
+```gherkin
+@cloud @mobile
+Scenario Outline: [SYNC-748] A member keeps tasks and waiting changes on a device when the app gains a field
+  # Intent: confirmed
+  # Test: packages/app-client/__tests__/integration/browser-node-sync.test.ts › "two browser nodes of one member > [SYNC-748] keep their rows and a waiting change when the app's new version adds a field offline"
+  # Coverage: partial. The test covers the browser's copy. The phone app adds the field with the same function, and no test opens it.
+  Given Alex uses the todo app in <place>, which holds tasks and one change that has not reached the cloud
+  When Alex opens the version with due dates there without a connection
+  Then every task is there, with an empty due date
+  And Alex can set a due date
+  When the connection returns
+  Then the cloud holds the waiting change and the due date
+
+  Examples:
+    | place                       |
+    | a browser with offline copy |
+    | the phone app               |
+```
+
+```gherkin
+@local @cloud
 Scenario: [SYNC-043] An app developer reads the platform's protocol version from either data server
   # Intent: confirmed
   # Note: The version changes with the platform. A minor bump adds something an app can depend on, and a major bump breaks apps written for an earlier major version.
