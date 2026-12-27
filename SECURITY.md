@@ -213,7 +213,7 @@ The current model assumes one operator who installs apps from trusted sources. T
 - **Every layer refuses a write by itself.** The grants, the object keys, the check of each statement, the read-only transaction and the AWS session policy do so independently.
 - **Time limits the rest.** An ended view stops within two minutes, and a signed file URL of a view lives one hour at most.
 
-**Stance: data that all users of an app keep together.** Some apps keep data that all their users read and change together, and the install says so. (STA-463). Each shared table has a rule, `"author"` or `"everyone"`, and the admin approves the tables and the rules. `docs/data-roles-and-permissions.md`, section "Entries that all users of an app keep together", names each rule. These layers keep the entries in bounds:
+**Stance: data that all users of an app keep together.** Some apps keep data that all their users read and change together, and the install says so (STA-463). Each shared table has a rule, `"author"` or `"everyone"`, and the admin approves the tables and the rules. `docs/data-roles-and-permissions.md`, section "Entries that all users of an app keep together", names each rule. These layers keep the entries in bounds:
 
 - **The sign-in names the author.** The broker takes the author from the token and the rule from the registry, so a changed page cannot write in another name or around the rule.
 - **One transaction decides and writes.** The statement repeats the condition of the decision, and the database refuses the later of two changes that meet.
