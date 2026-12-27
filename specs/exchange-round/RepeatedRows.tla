@@ -6,7 +6,7 @@
 (* The device missed an edit. It holds the older version of a row, and the *)
 (* cloud keeps the newer one, so the cloud's position never reaches the    *)
 (* row. The cloud answers the push with the newer version, and the device  *)
-(* stores it. The cloud reports a position below the first version that     *)
+(* stores it. The cloud reports a position below the first version that    *)
 (* found no place in the answer, and after a lost answer the device starts *)
 (* once more at the first row of the push. A device can fail to store a    *)
 (* version, and an older cloud returns none. The rows then stay stuck, and *)

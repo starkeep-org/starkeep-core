@@ -453,6 +453,24 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     },
   );
 
+  it("does not make rows go out again when the cloud can report a part of its positions only", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { w, add } = await agreed(channel, 5);
+    const start = { wallTime: 0, counter: 0, nodeId: "L" };
+    const engine = w.start(PAGE, {
+      transport: {
+        async exchange(request) {
+          const answer = await w.transport.exchange(request);
+          return { ...answer, coverageComplete: false, responderWatermarks: { L: start } };
+        },
+      },
+    });
+    w.wire.sent.length = 0;
+    const newest = await add();
+    for (let i = 0; i < 3; i += 1) await sync(engine);
+    expect(w.wire.sent.filter((row) => !row.includes(appKey(newest)))).toEqual([]);
+  });
+
   it("does not make rows go out again that a refused push stored", async () => {
     const { w, add, rows } = await agreed(channel, 1);
     await missEdits(w, rows);
