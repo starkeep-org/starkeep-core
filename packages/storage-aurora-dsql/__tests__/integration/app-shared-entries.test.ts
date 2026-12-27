@@ -46,7 +46,7 @@ const ADMIN: SharedEntryWriter = { personId: "carla", mayDeleteAny: true };
 const text = (name: string, primaryKey = false) =>
   ({ name, type: "text", notNull: primaryKey, primaryKey }) as const;
 const table = (name: string, changeBy: string) =>
-  sharedTableInfo({ name, changeBy, columns: [text("id", true), text("title"), text("note")] });
+  sharedTableInfo({ name, changeBy, columns: [text("id", true), text("title"), text("note"), text("constructor")] });
 const APP: AppSyncableNamespace = {
   appId: "app",
   tables: [table("results", "author"), table("todos", "everyone"), table("scores", "app")],
@@ -78,7 +78,7 @@ beforeEach(async () => {
   pg = await takeDatabase();
   now = 1_000_000;
   before = () => {};
-  const columns = `user_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT, note TEXT,
+  const columns = `user_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT, note TEXT, constructor TEXT,
     updated_at TEXT NOT NULL, node_id TEXT NOT NULL, deleted_at TEXT, _starkeep_field_hlcs TEXT`;
   const shared = APP.tableNames.map(
     (name) =>
@@ -218,6 +218,13 @@ describe("the rule of a shared table", () => {
       include: [],
     });
     expect(read).toMatchObject({ mode: "rows", rows: [] });
+  });
+
+  it("stores a column that has the name of a property of every object", async () => {
+    await add(ANNA, "todos", { id: "1", constructor: "Lego" });
+    expect(await entryOf("todos", "1")).toMatchObject({ constructor: "Lego" });
+    await change(BEN, "todos", "1", { constructor: "Brio" });
+    expect(await entryOf("todos", "1")).toMatchObject({ constructor: "Brio" });
   });
 
   it("judges one whole key, and never moves an entry to another one", async () => {
