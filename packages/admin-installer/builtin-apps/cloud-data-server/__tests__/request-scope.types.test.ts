@@ -8,9 +8,17 @@ import type { BrokerSubject } from "../src/api-handler.js";
 import { signDelegationToken, type NewDelegationToken } from "../src/delegation-tokens.js";
 import type { DelegationSigningKey } from "../src/delegation-tokens.js";
 import type { NoticeBatch } from "../src/notices.js";
-import type { LibraryId, OwnScope, RequestScope, ViewScope } from "../src/request-scope.js";
+import type {
+  LibraryId,
+  OwnScope,
+  RequestScope,
+  SetScope,
+  ViewScope,
+} from "../src/request-scope.js";
 import { registerBrowserKey } from "../src/browser-keys.js";
 import { handleJobRoute } from "../src/job-routes.js";
+import { loadAccessGrants } from "../src/access-enforcer.js";
+import { answerSetRequest, sharedEntries } from "../src/app-shared-data.js";
 import { answerLibraryViewRoute } from "../src/library-view-routes.js";
 import { storeMobileKey } from "../src/mobile-keys.js";
 import { issueTicket } from "../src/push-ticket.js";
@@ -72,6 +80,59 @@ function _throughAView(
   const own: OwnScope = view;
   void own;
 }
+
+/** The set of all users of an app opens its shared entries alone (STA-463). Never called. */
+function _throughASet(
+  set: SetScope,
+  own: OwnScope,
+  either: RequestScope,
+  subject: BrokerSubject,
+  job: Parameters<typeof handleJobRoute>,
+  vault: Parameters<typeof handleVaultRoute>,
+  browser: Parameters<typeof registerBrowserKey>,
+  mobile: Parameters<typeof storeMobileKey>,
+  ticket: Parameters<typeof issueTicket>,
+  managing: Parameters<typeof answerLibraryViewRoute>,
+  token: Parameters<typeof signDelegationToken>,
+  grants: Parameters<typeof loadAccessGrants>,
+  entries: Parameters<typeof sharedEntries>,
+  request: Parameters<typeof answerSetRequest>,
+): void {
+  // @ts-expect-error Jobs run for one person.
+  void handleJobRoute(job[0], set, job[2]);
+  // @ts-expect-error A vault belongs to one person.
+  void handleVaultRoute(vault[0], vault[1], set, vault[3], vault[4]);
+  // @ts-expect-error A browser's key signs one person in.
+  void registerBrowserKey(browser[0], set, browser[2]);
+  // @ts-expect-error A phone's key signs one person in.
+  void storeMobileKey(set, mobile[1], mobile[2]);
+  // @ts-expect-error A ticket would open notices for the set.
+  void issueTicket(ticket[0], { ...ticket[1], scope: set });
+  const { address } = managing[1];
+  // @ts-expect-error A set shows nobody's library.
+  const inviting: (typeof managing)[1] = { address, scope: set };
+  void inviting;
+  // @ts-expect-error A program gets no set.
+  void signDelegationToken(token[0], set, token[2]);
+  // @ts-expect-error A set reaches no common data, so it has no rights to it.
+  void loadAccessGrants(grants[0], set);
+  // @ts-expect-error A set reaches no file.
+  const files: BrokerSubject = { ...subject, reaches: set.reaches };
+  void files;
+  // @ts-expect-error A person's own scope opens no shared entry.
+  void sharedEntries(own, entries[1], entries[2], entries[3]);
+  // @ts-expect-error Code has to ask first what a request reaches.
+  void sharedEntries(either, entries[1], entries[2], entries[3]);
+  // @ts-expect-error The addresses of a set take the scope of a set.
+  void answerSetRequest(own, request[1], request[2]);
+  // @ts-expect-error Nobody turns a set into the own library.
+  const mine: OwnScope = set;
+  void mine;
+}
+
+it("refuses a set's scope for one person's data, and the reverse, in the typecheck (ACCESS-634)", () => {
+  expect(_throughASet).toBeTypeOf("function");
+});
 
 it("refuses a view's scope where only the own library may stand, in the typecheck (ACCESS-595)", () => {
   expect(_throughAView).toBeTypeOf("function");

@@ -29,6 +29,7 @@ import {
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 import { S3Client } from "@aws-sdk/client-s3";
 import { signRequest } from "@starkeep/app-client";
+import { sharedTableInfo } from "@starkeep/common-data-api";
 import * as protocol from "@starkeep/protocol-primitives";
 import {
   __resetAccountAppsForTests,
@@ -64,10 +65,20 @@ vi.mock("../src/phone-proofs.js", () => ({ PHONE_PROOFS: proofs }));
 
 /** Whether every door claims that its request asks for the app alone. */
 const every_door_asks_for_the_app = vi.hoisted(() => ({ now: false }));
+/** Whether the decision gives every request the scope of the set, whatever its address is. */
+const every_door_reaches_the_set = vi.hoisted(() => ({ now: false }));
 vi.mock("../src/request-scope.js", async (original) => {
   const real = await original<typeof import("../src/request-scope.js")>();
-  const admit = (caller: Caller, ...rest: [OpenPlatformClient, AccountAppCheckOptions?]) =>
-    real.admit(every_door_asks_for_the_app.now ? { ...caller, asks: "app" } : caller, ...rest);
+  const admit = (caller: Caller, ...rest: [OpenPlatformClient, AccountAppCheckOptions?]) => {
+    const wrong = {
+      ...caller,
+      ...(every_door_asks_for_the_app.now ? { asks: "app" as const } : {}),
+      ...(every_door_reaches_the_set.now
+        ? { asks: "app" as const, reaches: { kind: "set" as const, id: "set-everyone" } }
+        : {}),
+    };
+    return real.admit(wrong, ...rest);
+  };
   return { ...real, admit };
 });
 
@@ -286,6 +297,7 @@ function actAs(name: AccountName): void {
   ssmMock.resetHistory();
   s3Mock.resetHistory();
   db = new FakeDsql()
+    .on(/^select "a"\."user_id", "a"\."display_name"/, [])
     .on(ACCOUNT_APPS, () => account.apps())
     .on(CLOCK_READ, [])
     .on(/^select "app_id" from "platform"\."app_mobile_identities"/, [{ app_id: APP }])
@@ -305,8 +317,33 @@ function actAs(name: AccountName): void {
   )
     .on(/ "platform"\."library_views"/, [])
     .on(/^(BEGIN|COMMIT)$/, []);
+  // The one shared table of the app, with one entry, and the names of people.
+  db.on(/^select "shared_tables_json" from/, [{ shared_tables_json: SHARED_TABLES }])
+    .on(/from \(select 1\) as "one" left join "app_data"\."planner___starkeep_set_tasks"/, [ENTRY])
+    .on(/^(update|insert into) "app_data"\."planner___starkeep_set_tasks"/, [{ written: 1 }])
+    .on(/"app_data"\."planner___starkeep_(set_tasks|node_watermarks)"/, []);
   mod.__setDatabaseClientFactoryForTests(db);
 }
+
+const SHARED_TABLES = JSON.stringify([
+  sharedTableInfo({
+    name: "tasks",
+    changeBy: "everyone",
+    columns: [
+      { name: "id", type: "text", notNull: true, primaryKey: true },
+      { name: "title", type: "text", notNull: false, primaryKey: false },
+    ],
+  }),
+]);
+const ENTRY = {
+  id: "1",
+  title: "ours",
+  created_by: "somebody",
+  updated_at: protocol.serializeHLC({ wallTime: 1, counter: 0, nodeId: "cloud-a" }),
+  node_id: "cloud-a",
+  deleted_at: null,
+  _starkeep_field_hlcs: null,
+};
 
 const idToken = (aud?: string) =>
   mintTestUserToken({
@@ -651,6 +688,11 @@ interface Route {
    * person's library (STA-461): the read of the view, or nothing.
    */
   throughView: "read" | "not found";
+  /**
+   * What the same request answers below the address of the set of all users of
+   * the app (STA-463), or at its own address when that one is of the set.
+   */
+  throughSet: "sets" | "rows" | "people" | "not found";
   body?: unknown;
   /** The conditions of `handleEvent` that the route meets, as the source writes them. */
   conditions: readonly string[];
@@ -668,13 +710,18 @@ const route = (
   subPath: string,
   asks: Asks,
   throughView: Route["throughView"],
+  throughSet: Route["throughSet"],
   conditions: string | readonly string[],
-  rest: Omit<Route, "method" | "subPath" | "asks" | "throughView" | "conditions"> = {},
+  rest: Omit<
+    Route,
+    "method" | "subPath" | "asks" | "throughView" | "throughSet" | "conditions"
+  > = {},
 ): Route => ({
   method,
   subPath,
   asks,
   throughView,
+  throughSet,
   conditions: typeof conditions === "string" ? [conditions] : conditions,
   ...rest,
 });
@@ -683,27 +730,64 @@ const is = (path: string) => `subPath === "${path}"`;
 const like = (pattern: RegExp) => `subPath.match(${pattern.toString()})`;
 const APP_DATA = `subPath.startsWith("/app-data/")`;
 
+/** The addresses of the entries that all users of the app keep together (STA-463). */
+const SETS = "/app-data/sets";
+const SET_TASKS = `${SETS}/set-everyone/db/tasks`;
+
 /** Every file route, for one key. */
 const fileRoutes = (asks: Asks, key: string): Route[] => [
-  route("POST", "/files/presign", asks, "not found", is("/files/presign"), { body: { key } }),
-  route("POST", "/files/presign-batch", asks, "not found", is("/files/presign-batch"), {
-    body: { items: [{ key }] },
-  }),
-  route("POST", "/files/multipart/presign", asks, "not found", is("/files/multipart/presign"), {
+  route("POST", "/files/presign", asks, "not found", "not found", is("/files/presign"), {
     body: { key },
   }),
-  route("POST", "/files/multipart/complete", asks, "not found", is("/files/multipart/complete"), {
-    body: { key },
-  }),
-  route("GET", `/files/${key}/presign`, asks, "not found", like(/^\/files\/(.+)\/presign$/)),
-  route("GET", `/files/${key}/stat`, asks, "not found", like(/^\/files\/(.+)\/stat$/)),
-  route("HEAD", `/files/${key}`, asks, "not found", like(/^\/files\/(.+)$/)),
-  route("DELETE", `/files/${key}`, asks, "not found", like(/^\/files\/(.+)$/)),
+  route(
+    "POST",
+    "/files/presign-batch",
+    asks,
+    "not found",
+    "not found",
+    is("/files/presign-batch"),
+    {
+      body: { items: [{ key }] },
+    },
+  ),
+  route(
+    "POST",
+    "/files/multipart/presign",
+    asks,
+    "not found",
+    "not found",
+    is("/files/multipart/presign"),
+    {
+      body: { key },
+    },
+  ),
+  route(
+    "POST",
+    "/files/multipart/complete",
+    asks,
+    "not found",
+    "not found",
+    is("/files/multipart/complete"),
+    {
+      body: { key },
+    },
+  ),
+  route(
+    "GET",
+    `/files/${key}/presign`,
+    asks,
+    "not found",
+    "not found",
+    like(/^\/files\/(.+)\/presign$/),
+  ),
+  route("GET", `/files/${key}/stat`, asks, "not found", "not found", like(/^\/files\/(.+)\/stat$/)),
+  route("HEAD", `/files/${key}`, asks, "not found", "not found", like(/^\/files\/(.+)$/)),
+  route("DELETE", `/files/${key}`, asks, "not found", "not found", like(/^\/files\/(.+)$/)),
 ];
 
 const ROUTES: readonly Route[] = [
   // No list names the health check, so a device asks for common data with it.
-  route("GET", "/health", "common data", "not found", is("/health"), {
+  route("GET", "/health", "common data", "not found", "not found", is("/health"), {
     names_no_person: ["the app's server"],
     platform: { "a computer": 200, "a phone app": 200, "a phone app on its own channel": 200 },
   }),
@@ -711,6 +795,7 @@ const ROUTES: readonly Route[] = [
     "GET",
     "/deployment/settings",
     "app",
+    "not found",
     "not found",
     "subPath === DEPLOYMENT_SETTINGS_ROUTE",
     {
@@ -723,7 +808,7 @@ const ROUTES: readonly Route[] = [
       },
     },
   ),
-  route("POST", "/push/ticket", "app", "not found", "subPath === PUSH_TICKET_ROUTE", {
+  route("POST", "/push/ticket", "app", "not found", "not found", "subPath === PUSH_TICKET_ROUTE", {
     body: { channels: [APP] },
     platform: {
       "the app's server": 403,
@@ -734,26 +819,42 @@ const ROUTES: readonly Route[] = [
       "a browser copy on its own channel": 200,
     },
   }),
-  route("GET", "/jobs", "app", "not found", "jobRouteOf(method, subPath)", {
+  route("GET", "/jobs", "app", "not found", "not found", "jobRouteOf(method, subPath)", {
     platform: { "the app's server": 200 },
   }),
-  route("POST", "/jobs/digest/run", "app", "not found", "jobRouteOf(method, subPath)", {
-    platform: { "the app's server": 409 },
-  }),
-  route("POST", "/browser/keys", "app", "not found", "subPath === BROWSER_KEYS_ROUTE", {
-    platform: { "the app's server": 400 },
-  }),
-  route("GET", "/vault", "app", "not found", "vaultRouteOf(method, subPath)", {
+  route(
+    "POST",
+    "/jobs/digest/run",
+    "app",
+    "not found",
+    "not found",
+    "jobRouteOf(method, subPath)",
+    {
+      platform: { "the app's server": 409 },
+    },
+  ),
+  route(
+    "POST",
+    "/browser/keys",
+    "app",
+    "not found",
+    "not found",
+    "subPath === BROWSER_KEYS_ROUTE",
+    {
+      platform: { "the app's server": 400 },
+    },
+  ),
+  route("GET", "/vault", "app", "not found", "not found", "vaultRouteOf(method, subPath)", {
     platform: { "the app's server": 200 },
   }),
-  route("GET", "/vault/feed", "app", "not found", "vaultRouteOf(method, subPath)", {
+  route("GET", "/vault/feed", "app", "not found", "not found", "vaultRouteOf(method, subPath)", {
     platform: { "the app's server": 403, "a job's run": 404 },
   }),
-  route("PUT", "/vault/feed", "app", "not found", "vaultRouteOf(method, subPath)", {
+  route("PUT", "/vault/feed", "app", "not found", "not found", "vaultRouteOf(method, subPath)", {
     body: { value: "secret" },
     platform: { "the app's server": 204, "a job's run": 204 },
   }),
-  route("DELETE", "/vault/feed", "app", "not found", "vaultRouteOf(method, subPath)", {
+  route("DELETE", "/vault/feed", "app", "not found", "not found", "vaultRouteOf(method, subPath)", {
     platform: { "the app's server": 204 },
   }),
 
@@ -761,6 +862,7 @@ const ROUTES: readonly Route[] = [
     "GET",
     "/data/library-views",
     "common data",
+    "not found",
     "not found",
     "libraryViewRouteOf(method, subPath)",
     { platform: { "the app's server": 200 } },
@@ -771,6 +873,7 @@ const ROUTES: readonly Route[] = [
     "/data/library-views",
     "common data",
     "not found",
+    "not found",
     "libraryViewRouteOf(method, subPath)",
     { platform: { "the app's server": 403 } },
   ),
@@ -778,6 +881,7 @@ const ROUTES: readonly Route[] = [
     "POST",
     "/data/library-views/accept",
     "common data",
+    "not found",
     "not found",
     "libraryViewRouteOf(method, subPath)",
     { platform: { "the app's server": 404 } },
@@ -787,29 +891,59 @@ const ROUTES: readonly Route[] = [
     "/data/library-views/11111111-1111-4111-8111-111111111111",
     "common data",
     "not found",
+    "not found",
     "libraryViewRouteOf(method, subPath)",
     { platform: { "the app's server": 200 } },
   ),
 
-  route("POST", "/sync/exchange", "app", "not found", is("/sync/exchange")),
+  route("POST", "/sync/exchange", "app", "not found", "not found", is("/sync/exchange")),
 
-  route("GET", "/data/types", "common data", "not found", is("/data/types")),
-  route("GET", "/data/access", "app", "not found", "subPath === APP_ACCESS_ROUTE"),
-  route("GET", "/data/records", "common data", "read", is("/data/records")),
-  route("POST", "/data/records", "common data", "not found", is("/data/records")),
-  route("POST", "/data/files", "common data", "not found", is("/data/files")),
-  route("GET", "/data/label-keys", "common data", "not found", is("/data/label-keys")),
-  route("GET", "/data/labels", "common data", "not found", is("/data/labels")),
-  route("POST", "/data/labels", "common data", "not found", is("/data/labels")),
-  route("POST", "/data/labels/values", "common data", "not found", is("/data/labels/values")),
-  route("POST", "/data/labels/retract", "common data", "not found", is("/data/labels/retract")),
-  route("GET", "/data/public-shares", "common data", "not found", is("/data/public-shares")),
-  route("POST", "/data/public-shares", "common data", "not found", is("/data/public-shares")),
+  route("GET", "/data/types", "common data", "not found", "not found", is("/data/types")),
+  route("GET", "/data/access", "app", "not found", "not found", "subPath === APP_ACCESS_ROUTE"),
+  route("GET", "/data/records", "common data", "read", "not found", is("/data/records")),
+  route("POST", "/data/records", "common data", "not found", "not found", is("/data/records")),
+  route("POST", "/data/files", "common data", "not found", "not found", is("/data/files")),
+  route("GET", "/data/label-keys", "common data", "not found", "not found", is("/data/label-keys")),
+  route("GET", "/data/labels", "common data", "not found", "not found", is("/data/labels")),
+  route("POST", "/data/labels", "common data", "not found", "not found", is("/data/labels")),
+  route(
+    "POST",
+    "/data/labels/values",
+    "common data",
+    "not found",
+    "not found",
+    is("/data/labels/values"),
+  ),
+  route(
+    "POST",
+    "/data/labels/retract",
+    "common data",
+    "not found",
+    "not found",
+    is("/data/labels/retract"),
+  ),
+  route(
+    "GET",
+    "/data/public-shares",
+    "common data",
+    "not found",
+    "not found",
+    is("/data/public-shares"),
+  ),
+  route(
+    "POST",
+    "/data/public-shares",
+    "common data",
+    "not found",
+    "not found",
+    is("/data/public-shares"),
+  ),
   route(
     "PATCH",
     "/data/public-shares/s1",
     "common data",
     "not found",
+    "not found",
     `subPath.startsWith("/data/public-shares/")`,
   ),
   route(
@@ -817,35 +951,62 @@ const ROUTES: readonly Route[] = [
     "/data/public-shares/s1",
     "common data",
     "not found",
+    "not found",
     `subPath.startsWith("/data/public-shares/")`,
   ),
-  route("POST", "/data/records/changes", "common data", "read", is("/data/records/changes"), {
-    body: { since: null },
-  }),
-  route("POST", "/data/records/file-urls", "common data", "read", is("/data/records/file-urls"), {
-    body: { ids: ["r1"] },
-  }),
+  route(
+    "POST",
+    "/data/records/changes",
+    "common data",
+    "read",
+    "not found",
+    is("/data/records/changes"),
+    {
+      body: { since: null },
+    },
+  ),
+  route(
+    "POST",
+    "/data/records/file-urls",
+    "common data",
+    "read",
+    "not found",
+    is("/data/records/file-urls"),
+    {
+      body: { ids: ["r1"] },
+    },
+  ),
   route(
     "GET",
     "/data/stand-ins/backlog",
     "common data",
     "not found",
+    "not found",
     is("/data/stand-ins/backlog"),
   ),
-  route("GET", "/data/trash", "common data", "not found", is("/data/trash")),
-  route("POST", "/data/reap", "common data", "not found", is("/data/reap")),
+  route("GET", "/data/trash", "common data", "not found", "not found", is("/data/trash")),
+  route("POST", "/data/reap", "common data", "not found", "not found", is("/data/reap")),
   route(
     "GET",
     "/data/metadata/image",
     "common data",
     "not found",
+    "not found",
     like(/^\/data\/metadata\/([^/]+)$/),
   ),
-  route("GET", "/data/records/r1", "common data", "not found", like(/^\/data\/records\/([^/]+)$/)),
+  route(
+    "GET",
+    "/data/records/r1",
+    "common data",
+    "not found",
+    "not found",
+    like(/^\/data\/records\/([^/]+)$/),
+  ),
   route(
     "DELETE",
     "/data/records/r1",
     "common data",
+    "not found",
     "not found",
     like(/^\/data\/records\/([^/]+)$/),
   ),
@@ -854,12 +1015,14 @@ const ROUTES: readonly Route[] = [
     "/data/records/r1/fidelity",
     "common data",
     "not found",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/fidelity$/),
   ),
   route(
     "POST",
     "/data/records/r1/metadata",
     "common data",
+    "not found",
     "not found",
     like(/^\/data\/records\/([^/]+)\/metadata$/),
   ),
@@ -868,12 +1031,14 @@ const ROUTES: readonly Route[] = [
     "/data/records/r1/metadata/image",
     "common data",
     "not found",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/metadata\/([^/]+)$/),
   ),
   route(
     "POST",
     "/data/records/r1/restore",
     "common data",
+    "not found",
     "not found",
     like(/^\/data\/records\/([^/]+)\/restore$/),
   ),
@@ -882,12 +1047,14 @@ const ROUTES: readonly Route[] = [
     "/data/records/r1/thaw-archive",
     "common data",
     "not found",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/thaw-archive$/),
   ),
   route(
     "GET",
     "/data/records/r1/content-url",
     "common data",
+    "not found",
     "not found",
     like(/^\/data\/records\/([^/]+)\/content-url$/),
   ),
@@ -896,40 +1063,99 @@ const ROUTES: readonly Route[] = [
     "/data/records/r1/file-url",
     "common data",
     "not found",
+    "not found",
     like(/^\/data\/records\/([^/]+)\/file-url$/),
   ),
 
   ...fileRoutes("app", `apps/${APP}/{person}/syncable/note`),
   ...fileRoutes("common data, by its key", `common-data/{person}/image/ab/${"ab".repeat(32)}`),
 
-  route("GET", "/app-data/db/tasks", "app", "not found", [
+  route("GET", "/app-data/db/tasks", "app", "not found", "rows", [
     APP_DATA,
     like(/^\/app-data\/db\/([^/]+)$/),
   ]),
-  route("POST", "/app-data/db/tasks", "app", "not found", [
-    APP_DATA,
-    like(/^\/app-data\/db\/([^/]+)$/),
-  ]),
-  route("PATCH", "/app-data/db/tasks", "app", "not found", [
-    APP_DATA,
-    like(/^\/app-data\/db\/([^/]+)$/),
-  ]),
-  route("DELETE", "/app-data/db/tasks", "app", "not found", [
-    APP_DATA,
-    like(/^\/app-data\/db\/([^/]+)$/),
-  ]),
-  route("GET", "/app-data/files", "app", "not found", is("/app-data/files")),
-  route("POST", "/app-data/files/presign", "app", "not found", is("/app-data/files/presign")),
-  route("POST", "/app-data/file-urls", "app", "not found", is("/app-data/file-urls")),
+  route(
+    "POST",
+    "/app-data/db/tasks",
+    "app",
+    "not found",
+    "rows",
+    [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)],
+    { body: { row: { id: "1" } } },
+  ),
+  route(
+    "PATCH",
+    "/app-data/db/tasks",
+    "app",
+    "not found",
+    "rows",
+    [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)],
+    { body: { where: { id: "1" }, patch: { title: "x" } } },
+  ),
+  route(
+    "DELETE",
+    "/app-data/db/tasks",
+    "app",
+    "not found",
+    "rows",
+    [APP_DATA, like(/^\/app-data\/db\/([^/]+)$/)],
+    { body: { where: { id: "1" } } },
+  ),
+  route("GET", SETS, "app", "not found", "sets", "answerSetRequest({ subPath })", {
+    platform: { "the app's server": 200 },
+  }),
+  route("GET", `${SETS}/set-everyone/people`, "app", "not found", "people", "answerSetRequest({ subPath })", {
+    platform: { "the app's server": 200 },
+  }),
+  route("GET", SET_TASKS, "app", "not found", "rows", "answerSetRequest({ subPath })", {
+    platform: { "the app's server": 200 },
+  }),
+  route("POST", SET_TASKS, "app", "not found", "rows", "answerSetRequest({ subPath })", {
+    platform: { "the app's server": 200 },
+    body: { row: { id: "1" } },
+  }),
+  route("PATCH", SET_TASKS, "app", "not found", "rows", "answerSetRequest({ subPath })", {
+    platform: { "the app's server": 200 },
+    body: { where: { id: "1" }, patch: { title: "x" } },
+  }),
+  route("DELETE", SET_TASKS, "app", "not found", "rows", "answerSetRequest({ subPath })", {
+    platform: { "the app's server": 200 },
+    body: { where: { id: "1" } },
+  }),
+  route("GET", "/app-data/files", "app", "not found", "not found", is("/app-data/files")),
+  route(
+    "POST",
+    "/app-data/files/presign",
+    "app",
+    "not found",
+    "not found",
+    is("/app-data/files/presign"),
+  ),
+  route("POST", "/app-data/file-urls", "app", "not found", "not found", is("/app-data/file-urls")),
   route(
     "POST",
     "/app-data/files/a/record",
     "app",
     "not found",
+    "not found",
     like(/^\/app-data\/files\/(.+)\/record$/),
   ),
-  route("GET", "/app-data/files/a", "app", "not found", like(/^\/app-data\/files\/(.+)$/)),
-  route("DELETE", "/app-data/files/a", "app", "not found", like(/^\/app-data\/files\/(.+)$/)),
+  route(
+    "GET",
+    "/app-data/files/a",
+    "app",
+    "not found",
+    "not found",
+    like(/^\/app-data\/files\/(.+)$/),
+  ),
+  route(
+    "DELETE",
+    "/app-data/files/a",
+    "app",
+    "not found",
+    "not found",
+    like(/^\/app-data\/files\/(.+)$/),
+  ),
 ];
 
 const doorsOf = ({ method, subPath, names_no_person }: Route): DoorName[] =>
@@ -1214,6 +1440,143 @@ describe("the walls of a view, without its closed list of reads", () => {
         files.filter((name) => !/^(HeadObject|GetObject|HeadBucket)Command$/.test(name)),
       ).toEqual([]);
       expect(parametersOfPerson()).toEqual([]);
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The same routes through the set of all users of the app (STA-463)
+// ---------------------------------------------------------------------------
+
+/** Below the set, the paths leave out `/app-data`. A path with it answers nothing, too. */
+const belowSet = (subPath: string) =>
+  subPath.startsWith(SETS)
+    ? [subPath]
+    : [...new Set([subPath.replace(/^\/app-data(?=\/)/, ""), subPath])].map(
+        (path) => `${SETS}/set-everyone${path}`,
+      );
+/** What a set must never touch: common data, and every table of the app but the shared one. */
+const BEYOND_THE_SET =
+  /"common_data"|"public_sharing"|"access_grants"|"planner__(?!_starkeep_(set_|node_watermarks))/;
+const SET_READ = /"shared_tables_json"/;
+
+/** Nothing of a person or of common data was touched, and no session could open a file. */
+function expectOnlyTheSet(label: string): void {
+  expect(
+    db.log.filter((q) => BEYOND_THE_SET.test(q.text)),
+    label,
+  ).toEqual([]);
+  expect(s3Mock.calls(), label).toHaveLength(0);
+  expect(parametersOfPerson(), label).toEqual([]);
+  for (const { args } of stsMock.commandCalls(AssumeRoleCommand)) {
+    const { Tags, Policy } = args[0].input;
+    if (!Tags) continue;
+    expect(
+      Tags.map((tag) => tag.Value),
+      label,
+    ).toEqual(["set-everyone"]);
+    expect(Policy, label).toContain("dsql:DbConnect");
+    expect(Policy, label).not.toContain("s3:");
+  }
+}
+
+describe("a route of an app, below the address of the set of all users", () => {
+  const ANSWERS = {
+    sets: { sets: [{ id: "set-everyone", kind: "everyone" }] },
+    people: [],
+  } as const;
+
+  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
+    "%s answers a user of the app by the closed list, and every other account its refusal (ACCESS-635, ACCESS-643)",
+    async (_name, r) => {
+      for (const [i, path] of belowSet(r.subPath).entries()) {
+        for (const who of ACCOUNT_NAMES) {
+          const label = `${who}: ${path}`;
+          actAs(who);
+          const res = await DOORS["the app's server"].send({
+            method: r.method,
+            subPath: ofPerson(path),
+            body: bodyFor(r),
+          });
+          if (account.app) {
+            expect(res.statusCode, label).toBe(account.app.status);
+            expectNothingReached(label, []);
+            continue;
+          }
+          const answers = i === 0 && r.throughSet !== "not found";
+          expect(res.statusCode, `${label}: ${res.body}`).toBe(answers ? 200 : 404);
+          expect(db.calls(SET_READ).length, label).toBe(answers ? 1 : 0);
+          if (answers && r.throughSet !== "rows") {
+            expect(JSON.parse(res.body), label).toEqual(
+              ANSWERS[r.throughSet as keyof typeof ANSWERS],
+            );
+          }
+          expectOnlyTheSet(label);
+        }
+      }
+    },
+  );
+
+  it.each(ROUTES.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
+    "%s answers no other door there (ACCESS-634)",
+    async (_name, r) => {
+      for (const [name, door] of Object.entries(DOORS) as [DoorName, Door][]) {
+        if (name === "the app's server") continue;
+        for (const path of belowSet(r.subPath)) {
+          expect(door.reaches(r.method, path), `${name}: ${path}`).toBe(false);
+          actAs("member");
+          const res = await door.send({
+            method: r.method,
+            subPath: ofPerson(path),
+            body: bodyFor(r),
+          });
+          expect([401, 403, 404], `${name}: ${path}: ${res.body}`).toContain(res.statusCode);
+          expect(db.calls(SET_READ), `${name}: ${path}`).toEqual([]);
+        }
+      }
+    },
+  );
+
+  it("knows no other set, and takes no person's ID for one (ACCESS-634)", async () => {
+    for (const set of ["set-somebody", "", "SET-EVERYONE", "{person}", "person-1"]) {
+      for (const rest of ["db/tasks", "people"]) {
+        actAs("member");
+        const subPath = ofPerson(`${SETS}/${set}/${rest}`);
+        const res = await DOORS["the app's server"].send({
+          method: "GET",
+          subPath,
+          body: undefined,
+        });
+        expect(res.statusCode, subPath).toBe(404);
+        expectNothingReached(subPath, []);
+      }
+    }
+  });
+});
+
+describe("the walls of the set, when the decision gives its scope to every address", () => {
+  beforeEach(() => {
+    every_door_reaches_the_set.now = true;
+  });
+  afterEach(() => {
+    every_door_reaches_the_set.now = false;
+  });
+
+  const others = ROUTES.filter((r) => !r.subPath.startsWith(SETS));
+  it.each(others.map((r) => [`${r.method} ${r.subPath} (${r.asks})`, r] as const))(
+    "%s reads and writes nothing (ACCESS-634)",
+    async (_name, r) => {
+      for (const doorName of doorsOf(r)) {
+        const door: Door = DOORS[doorName];
+        actAs("member");
+        const res = await door.send({
+          method: r.method,
+          subPath: ofPerson(r.subPath),
+          body: bodyFor(r),
+        });
+        expect(res.statusCode, `${doorName}: ${res.body}`).toBe(404);
+        expectOnlyTheSet(doorName);
+      }
     },
   );
 });
@@ -1690,6 +2053,7 @@ const OTHER_USES: Record<string, string> = {
     "Proves an app's server.",
   "deviceMayCall(method, subPath)": "Refuses a route that a device may not call.",
   "asksFor(appId, subPath)": "Says whether the request asks for the app or for common data.",
+  "setOf(subPath)": "Reads the ID of a set of users, for the decision.",
   "viewAddress(subPath)": "Reads the ID of a view, for the decision and for the closed list.",
   "subPath = plain.subPath": "Continues with a path from the closed list of a view.",
   "event = withPlainRequest(event, plain)": "Drops what the request itself asks for.",

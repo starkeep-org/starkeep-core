@@ -10,13 +10,14 @@
  *    only an app on the account's list counts, and "every app" means none.
  * 5. Which library does the request reach? It is the person's own, or the one
  *    of a view that another person gave (STA-461). A view opens only while its
- *    owner may use the app, too.
+ *    owner may use the app, too. A request can also reach the set of all users
+ *    of the app (STA-463), which holds the app's shared entries and no library.
  *
  * The answer is a {@link RequestScope}. Every function that opens rows, files,
  * secrets, jobs or notices, or signs an access token, takes a scope or its
  * library, and only this file makes one. Code that skips the decision
  * therefore does not compile. Neither does code that hands the scope of a view
- * to a function for the own library, which takes an {@link OwnScope}.
+ * or of a set to a function for the own library, which takes an {@link OwnScope}.
  */
 import {
   ACCOUNT_APPS_UNAVAILABLE,
@@ -27,6 +28,7 @@ import {
   BROWSER_KEYS_ROUTE,
   DATA_GROUP,
   DEPLOYMENT_SETTINGS_ROUTE,
+  EVERYONE_SET_ID,
   NO_COMMON_DATA,
   NO_COMMON_DATA_MESSAGE,
   PUSH_TICKET_ROUTE,
@@ -53,7 +55,10 @@ import {
 
 declare const libraryBrand: unique symbol;
 
-/** The library whose rows and files a request reaches: the segment of its keys. */
+/**
+ * The library whose rows and files a request reaches: the segment of its keys.
+ * The ID of a set stands in its place for app shared data.
+ */
 export type LibraryId = string & { readonly [libraryBrand]: true };
 
 /**
@@ -72,7 +77,7 @@ declare class DecidedScope {
    * none, and for a door that leaves the question unasked and asks for the app.
    */
   readonly commonData: boolean;
-  /** Whether {@link libraryId} is the person's own library or the one of a view. */
+  /** Whether {@link libraryId} is the person's own library, the one of a view, or a set. */
   readonly reaches: Reaches["kind"];
 }
 
@@ -86,13 +91,22 @@ export type ViewScope = DecidedScope & {
   readonly opens: ViewOffer;
 };
 
-export type RequestScope = OwnScope | ViewScope;
+/** The person reads and changes the entries that all users of the app keep together. */
+export type SetScope = DecidedScope & {
+  readonly reaches: "set";
+  /** An admin may delete an entry of another person, and may change none. */
+  readonly mayDeleteAny: boolean;
+};
+
+export type RequestScope = OwnScope | ViewScope | SetScope;
 
 /** Which library a request asks for. */
 export type Reaches =
   | { readonly kind: "own" }
   /** The library behind a view, by the ID of its row. */
-  | { readonly kind: "view"; readonly id: string };
+  | { readonly kind: "view"; readonly id: string }
+  /** The people who share the app's entries, by the ID of their set. */
+  | { readonly kind: "set"; readonly id: string };
 
 /** Why a door refuses its caller, as the answer of the request. */
 export interface CallerRefusal {
@@ -132,6 +146,11 @@ export interface Caller {
   readonly app: string | (() => Promise<string | CallerRefusal>);
   /** Missing means the own library. */
   readonly reaches?: Reaches;
+  /**
+   * Whether the person's ID token names an admin. Only the door of the app's
+   * server says so. Missing means no, also for an admin's job or program.
+   */
+  readonly admin?: boolean;
 }
 
 /** A caller that asks for the own library, as every door but the app's server does. */
@@ -141,7 +160,12 @@ export type Decision<S extends RequestScope = RequestScope> =
   | { readonly ok: true; readonly scope: S }
   | {
       readonly ok: false;
-      readonly reason: "no-common-data" | "unavailable" | "no-view" | "views-unavailable";
+      readonly reason:
+        | "no-common-data"
+        | "unavailable"
+        | "no-view"
+        | "views-unavailable"
+        | "no-set";
     }
   | { readonly ok: false; readonly reason: "app-not-allowed"; readonly appId: string }
   | { readonly ok: false; readonly reason: "caller"; readonly refusal: CallerRefusal };
@@ -256,6 +280,7 @@ export async function decide(
     return { ok: false, reason: "unavailable" };
   }
   const reaches = caller.reaches?.kind ?? "own";
+  if (reaches === "set") return decideSet(caller, app);
   if (reaches !== "own") return decideView(caller, app, openClient, options);
   return {
     ok: true,
@@ -268,6 +293,28 @@ export async function decide(
         (caller.commonData === "unchecked" && caller.asks === "common-data"),
       reaches,
     } as OwnScope,
+  };
+}
+
+/**
+ * Step 5 for a caller that asks for app shared data, after steps 1 to 4 for the
+ * caller. Every user of the app belongs to the one set, so nothing is read. The
+ * scope opens no common data, whatever the account holds.
+ */
+function decideSet({ reaches, personId, asks, admin }: Caller, appId: string): Decision {
+  if (reaches?.kind !== "set" || reaches.id !== EVERYONE_SET_ID || asks !== "app") {
+    return { ok: false, reason: "no-set" };
+  }
+  return {
+    ok: true,
+    scope: {
+      appId,
+      personId,
+      libraryId: EVERYONE_SET_ID as string as LibraryId,
+      commonData: false,
+      reaches: "set",
+      mayDeleteAny: admin === true,
+    } as SetScope,
   };
 }
 
@@ -363,6 +410,8 @@ export async function admit(
         message: NO_LIBRARY_VIEW_MESSAGE,
         code: NO_LIBRARY_VIEW,
       };
+    case "no-set":
+      return { ok: false, reason, status: 404, message: "Not found" };
     case "views-unavailable":
       return {
         ok: false,

@@ -26,7 +26,7 @@ export {
 } from "@starkeep/protocol-primitives";
 import type { AccessGrants } from "@starkeep/protocol-primitives";
 import { postgresCompiler, withOccRetry } from "@starkeep/storage-aurora-dsql";
-import type { RequestScope } from "./request-scope.js";
+import type { OwnScope, ViewScope } from "./request-scope.js";
 
 /** The User-Data-Owner app id — granted all-access by id, not by grant rows. */
 export const USER_DATA_OWNER_APP_ID = "starkeep-drive";
@@ -49,7 +49,7 @@ export const USER_DATA_OWNER_APP_ID = "starkeep-drive";
  */
 export async function loadAccessGrants(
   client: DatabaseClient,
-  scope: RequestScope,
+  scope: OwnScope | ViewScope,
 ): Promise<AccessGrants> {
   const { appId, commonData } = scope;
   if (commonData !== true) return buildAccessGrants([], { allAccess: false });
