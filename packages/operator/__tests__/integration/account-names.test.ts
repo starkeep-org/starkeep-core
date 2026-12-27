@@ -146,6 +146,15 @@ describe("a person's name", () => {
     expect(sent).toEqual([]);
     expect(await nameOf("u1")).toBe("Sam");
   });
+
+  it("is the later one of two that admins save at the same moment", async () => {
+    for (const before of ["", "Sam"]) {
+      await saveName("u1", before);
+      meanwhile = () => saveName("u1", "Kim");
+      await saveName("u1", "Ana");
+      expect(await nameOf("u1")).toBe("Ana");
+    }
+  });
 });
 
 describe("a person's name beside the account's apps", () => {
