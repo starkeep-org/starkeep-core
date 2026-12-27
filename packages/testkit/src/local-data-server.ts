@@ -69,7 +69,7 @@ export interface LocalDataServerOptions {
   loadDirFromEnvFile?: boolean;
   /** The checkout whose server runs, installed and built. Defaults to this one. */
   checkout?: string;
-  /** Milliseconds to wait for /health before failing. */
+  /** Milliseconds to wait for /health before failing, and again for the sign-in. */
   startTimeoutMs?: number;
   /**
    * Whether to sign this machine in once it is up. By default, whenever
@@ -300,27 +300,46 @@ export async function startLocalDataServer(
   const output = boot.output;
 
   if (signIn) {
-    const status = (await (await fetch(`${url}/auth/status`)).json()) as { state?: string };
-    if (status.state !== "signed-in") {
+    // Limited, because a request that nobody answers waits for five minutes,
+    // and a hook's own limit then names neither the request nor the log.
+    let request = "GET /auth/status";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`no answer to ${request} within ${startTimeoutMs}ms`)),
+        startTimeoutMs,
+      );
+    });
+    const signInHere = async (): Promise<void> => {
+      const status = (await (await fetch(`${url}/auth/status`)).json()) as { state?: string };
+      if (status.state === "signed-in") return;
       // The harness's sign-in: a password at the pool, as the e2e harness
       // signs in with AWS credentials, then the refresh token to the server.
+      request = "the pool's sign-in";
       const refreshToken = await adminPasswordSignIn(
         `${String(cloudUrl).replace(/\/+$/, "")}/cognito/`,
         FAKE_CLOUD_ACCOUNT,
       );
+      request = "POST /auth/login";
       const res = await fetch(`${url}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refreshToken }),
       });
-      if (!res.ok) {
-        child.kill("SIGKILL");
-        if (ownsDir) await rm(starkeepDir, { recursive: true, force: true });
-        throw new Error(
-          `local-data-server could not sign in to ${String(cloudUrl)}: ${res.status} ${await res.text()}\n` +
-            `--- output ---\n${output()}`,
-        );
-      }
+      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    };
+    try {
+      await Promise.race([signInHere(), limit]);
+    } catch (err) {
+      child.kill("SIGKILL");
+      if (ownsDir) await rm(starkeepDir, { recursive: true, force: true });
+      throw new Error(
+        `local-data-server could not sign in to ${String(cloudUrl)}: ${(err as Error).message}\n` +
+          `--- output ---\n${output()}`,
+        { cause: err },
+      );
+    } finally {
+      clearTimeout(timer);
     }
   }
 

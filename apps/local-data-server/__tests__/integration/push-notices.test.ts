@@ -41,12 +41,54 @@ interface Computer {
   app: InstalledApp;
 }
 
+/** Tells a group's setup which step begins, and which server the step waits for. */
+type AtStep = (step: string, server?: LocalDataServer) => void;
+
+/**
+ * Runs a group's setup, and fails ten seconds before the hook's own limit with
+ * the steps, their times and the server's log. Some waits have no limit of
+ * their own, such as a request that nobody answers, and the hook's message
+ * names no step.
+ */
+async function setUp(hookLimitMs: number, run: (at: AtStep) => Promise<void>): Promise<void> {
+  const steps: { step: string; since: number }[] = [];
+  let server: LocalDataServer | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const now = Date.now();
+      const times = steps.map(
+        ({ step, since }, i) => `  ${step}: ${(steps[i + 1]?.since ?? now) - since} ms`,
+      );
+      reject(
+        new Error(
+          `the setup stopped at "${steps.at(-1)?.step}"\n${times.join("\n")}\n` +
+            `--- the server's log ---\n${server?.logs().slice(-4_000) ?? "no server runs yet"}`,
+        ),
+      );
+    }, hookLimitMs - 10_000);
+  });
+  try {
+    await Promise.race([
+      run((step, at) => {
+        steps.push({ step, since: Date.now() });
+        server = at ?? server;
+      }),
+      limit,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** A local data server on `cloud`, with notices through `broker` when given. */
 async function computer(
   cloud: FakeCloud,
   broker: FakeNoticeBroker | null,
+  at: AtStep,
   nodeId?: string,
 ): Promise<Computer> {
+  at("the server starts and signs in");
   const server = await startLocalDataServer({
     config: {
       apiGatewayUrl: cloud.url,
@@ -56,6 +98,7 @@ async function computer(
     },
     ...(broker ? { env: { STARKEEP_NOTICE_BROKER_URL: broker.url } } : {}),
   });
+  at("the app installs", server);
   const manifest = testAppManifest();
   const app = await installApp(server, manifest);
   cloud.installApp(manifest);
@@ -105,7 +148,8 @@ const CHANNELS = ["starkeep-drive", "testapp"];
  * the computer renews it two seconds later for the app's channel, with one
  * more catch-up three seconds after that.
  */
-async function noticesSettled({ app }: Computer): Promise<void> {
+async function noticesSettled({ app, server }: Computer, at: AtStep): Promise<void> {
+  at("the notice connection covers both channels", server);
   // The catch-up runs a fixed time after the connection covers its channels,
   // so it ends later than that time after the last look that found one
   // uncovered. A timer's exchange from before the coverage ends earlier.
@@ -119,6 +163,7 @@ async function noticesSettled({ app }: Computer): Promise<void> {
     },
     { timeoutMs: 30_000 },
   );
+  at("the catch-up of the notice connection runs");
   await eventually(async () => {
     const { perApp } = await syncStatus(app);
     for (const channel of CHANNELS) {
@@ -163,16 +208,21 @@ describe("two computers with change notices", () => {
   let first: Computer;
   let second: Computer;
 
-  beforeAll(async () => {
-    broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
-    cloud = await startFakeCloud();
-    // Sixty-second tickets renew about every thirty seconds.
-    cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 60 });
-    first = await computer(cloud, broker);
-    await noticesSettled(first);
-    second = await computer(cloud, broker);
-    await noticesSettled(second);
-  }, 90_000);
+  beforeAll(
+    () =>
+      setUp(90_000, async (at) => {
+        at("the broker and the cloud start");
+        broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
+        cloud = await startFakeCloud();
+        // Sixty-second tickets renew about every thirty seconds.
+        cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 60 });
+        first = await computer(cloud, broker, at);
+        await noticesSettled(first, at);
+        second = await computer(cloud, broker, at);
+        await noticesSettled(second, at);
+      }),
+    90_000,
+  );
 
   afterAll(async () => {
     await first?.server.stop();
@@ -268,14 +318,19 @@ describe("a computer and a notice of its own change (R3)", () => {
   let broker: FakeNoticeBroker;
   let only: Computer;
 
-  beforeAll(async () => {
-    broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
-    cloud = await startFakeCloud();
-    // Fifteen-minute tickets, so no renewal's catch-up lands in the test.
-    cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 900 });
-    only = await computer(cloud, broker, NODE);
-    await noticesSettled(only);
-  }, 90_000);
+  beforeAll(
+    () =>
+      setUp(90_000, async (at) => {
+        at("the broker and the cloud start");
+        broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
+        cloud = await startFakeCloud();
+        // Fifteen-minute tickets, so no renewal's catch-up lands in the test.
+        cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 900 });
+        only = await computer(cloud, broker, at, NODE);
+        await noticesSettled(only, at);
+      }),
+    90_000,
+  );
 
   afterAll(async () => {
     await only?.server.stop();
@@ -300,15 +355,20 @@ describe("a computer whose notice connection holds on fifteen-minute tickets", (
   let broker: FakeNoticeBroker;
   let only: Computer;
 
-  beforeAll(async () => {
-    broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
-    cloud = await startFakeCloud();
-    // No renewal's catch-up lands in these tests, so only a notice or a
-    // channel's own timer starts an exchange.
-    cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 900 });
-    only = await computer(cloud, broker);
-    await noticesSettled(only);
-  }, 90_000);
+  beforeAll(
+    () =>
+      setUp(90_000, async (at) => {
+        at("the broker and the cloud start");
+        broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
+        cloud = await startFakeCloud();
+        // No renewal's catch-up lands in these tests, so only a notice or a
+        // channel's own timer starts an exchange.
+        cloud.setPush({ broker, key: KEY, prefix: PREFIX, ticketSeconds: 900 });
+        only = await computer(cloud, broker, at);
+        await noticesSettled(only, at);
+      }),
+    90_000,
+  );
 
   afterAll(async () => {
     await only?.server.stop();
@@ -761,20 +821,25 @@ describe.each([
   let broker: FakeNoticeBroker | null = null;
   let only: Computer;
 
-  beforeAll(async () => {
-    cloud = await startFakeCloud();
-    if (situation !== "none") {
-      broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
-      cloud.setPush({
-        broker,
-        key: KEY,
-        prefix: PREFIX,
-        ticketNotFound: situation === "no-ticket",
-      });
-      broker.setRefuseConnects(situation === "refused");
-    }
-    only = await computer(cloud, broker);
-  }, 60_000);
+  beforeAll(
+    () =>
+      setUp(60_000, async (at) => {
+        at("the broker and the cloud start");
+        cloud = await startFakeCloud();
+        if (situation !== "none") {
+          broker = await startFakeNoticeBroker({ key: KEY, prefix: PREFIX });
+          cloud.setPush({
+            broker,
+            key: KEY,
+            prefix: PREFIX,
+            ticketNotFound: situation === "no-ticket",
+          });
+          broker.setRefuseConnects(situation === "refused");
+        }
+        only = await computer(cloud, broker, at);
+      }),
+    60_000,
+  );
 
   afterAll(async () => {
     await only?.server.stop();
