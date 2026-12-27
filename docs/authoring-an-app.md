@@ -582,6 +582,50 @@ Build the page with these rules:
 
 `test-apps/league` in this repository is the worked example.
 
+#### Change a table in an update
+
+A new version of your app can add an optional field to a table that holds rows.
+Declare the field in the table's `columns`, and set `protocolMinVersion` to
+`"1.5.0"`, because an older platform installs the version without the column.
+The rows, the changes that wait for sync and the app's credentials stay, and a
+new index can name the field. A browser's offline copy and a phone add the field
+when the new version opens.
+
+- **Expect an empty value.** Every row from before the update has `null` in the
+  new field, and so has a row that an older version of your app writes later.
+  An empty field that nobody has set never replaces a value, whatever the time
+  of its row.
+- **Expect rows that wait.** Your users update their surfaces at different
+  times. A surface with the older version takes a row whose new field is empty.
+  A row with a value in the new field waits, and the surface keeps showing the
+  row's earlier state. The row arrives with the first sync after the update of
+  that surface. A cloud with the older version also holds back the later changes
+  of the surface that sent the row, so update the cloud first, as
+  `starkeep update` does.
+- **Never rename a field.** The platform reads a rename as one field that is
+  gone and one that is new and empty. Add the new field, read the old one while
+  the new one is empty, and keep the old one in the manifest.
+
+An update that leaves out an optional field goes through. The platform keeps the
+values, and a later version that declares the field again finds them. A surface
+that installs your app for the first time with the shorter version has no column
+for the field, so rows with a value in the field wait there. Keep a field in the
+manifest while rows hold values in it.
+
+A table can change in no other way. These updates stop before anything changes,
+and the message names the table and the field:
+
+| Change                                                               | Do this instead                                                |
+| -------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Another type of a field                                              | Add a new field with the new type.                             |
+| Another primary key                                                  | Add a new table.                                               |
+| A new required field (`"notNull": true`)                             | Make the field optional, and treat an empty value in your app. |
+| Another `notNull` on a field that exists                             | Keep the declaration.                                          |
+| A required field that is left out                                    | Keep the field.                                                |
+| A table that moves between `appSpecificSyncable` and `appSharedData` | Add a new table.                                               |
+
+The rules hold for the tables of `appSharedData` too.
+
 ### 6a. Querying your app's tables
 
 `GET /app-data/db/<table>` takes a query grammar. Every top-level parameter

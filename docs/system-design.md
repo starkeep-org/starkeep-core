@@ -209,8 +209,11 @@ Every table that an app declares has the column `_starkeep_field_hlcs`, in which
 
 - Each field keeps the value with the later change time. Fields that one write named together have one time, so they stay together, unless another write names only some of them.
 - `deleted_at` is a field like the others. A deletion therefore holds against an edit that had not heard of it, also when the edit is later. The row lives again when an app writes the deleted row again.
+- An empty field that the table gained after it was made counts as never set, unless the row records a change time for it by name. It never wins over a value, whatever the row's `updated_at` says. The registry entry of a table lists such fields under `added`.
 - The arriving row replaces the stored one unchanged when it holds every newest field under a later `updated_at`. The stored row stays when it holds every newest field already.
 - Otherwise the node stores a merged row under a new `updated_at` of its own, which sorts after both. One `updated_at` therefore always names one content. Two nodes that merge the same two versions store the same fields under two times, and the later one wins everywhere without another merge.
+
+**An update of an app changes a table that exists only by new optional fields and indexes.** Each place adds the columns when its own version of the app changes, so places hold different columns for a time. A row leaves out a later field that nobody has set. A place without the column refuses a row with a value for it, keeps the row's earlier state, and gets the row again at each sync. The cloud's install lists a field under `added` before it adds the column, and an exchange that meets an unknown column reads the entry again. An update that needs another type, another key or a required field stops before its first change.
 
 **Versions decide who merges.** The exchange's answer names in `mergedTables` the tables that the responder merges. A device merges only those, and stores nothing about the answer. With a cloud from before the merge, the later row therefore replaces the whole row, as that cloud does. A device from before the merge sends no times, so its whole row counts as changed at `updated_at`, and it accepts a merged row as a later one. The file index `_starkeep_sync_records` never merges.
 

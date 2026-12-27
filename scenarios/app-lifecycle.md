@@ -1500,16 +1500,86 @@ Scenario: [APP-LIFE-077] An app developer whose update asks for less file access
 ```
 
 ```gherkin
-@local
-Scenario: [APP-LIFE-078] An app developer whose update changes a column's declared type finds the stored type unchanged
+@local @cloud
+Scenario Outline: [APP-LIFE-750] An app developer whose update adds an optional field keeps every entry and can use the field at once
   # Intent: confirmed
-  # Suboptimal: An update is not a migration. A changed column type that crosses a storage class needs an uninstall, a data deletion, and a reinstall.
-  # Note: Row semantics belong to app-data.md.
-  Given the app developer's app "dice" declares a column as text and holds rows
-  And its new manifest declares the column as a number
-  When the app developer updates "dice" from Admin
-  Then "dice" still finds the column's existing values unchanged
-  And "dice" reads the column with its old storage type
+  # Test: packages/admin-installer/__tests__/local-install.test.ts › "reapplying an install upgrades it > [APP-LIFE-750] adds a new optional field and an index over it, and keeps every row"
+  # Test: packages/admin-installer/__tests__/integration/cloud-later-fields.test.ts › "an update with a new optional field > [APP-LIFE-750] adds the field and an index over it to personal and shared tables, and keeps every row"
+  Given the todo app is installed <place> and holds tasks
+  And its new version adds an optional due date to the tasks, and an index over "done" and the due date
+  When the app developer updates the todo app there
+  Then every task is still there, with an empty due date
+  And the todo app can save a task with a due date and list the open tasks by due date
+
+  Examples:
+    | place            |
+    | on this computer |
+    | in the cloud     |
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [APP-LIFE-751] An app developer whose update changes a field that exists is told so before anything changes
+  # Intent: unclear
+  # Test: packages/admin-installer/__tests__/local-install.test.ts › "reapplying an install upgrades it > an update that a table cannot follow > stops before it changes anything: %s"
+  # Test: packages/admin-installer/__tests__/orchestrator.test.ts › "install > [APP-LIFE-751] changes nothing when a stored table cannot follow the app's new version"
+  # Test: packages/admin-installer/__tests__/integration/cloud-later-fields.test.ts › "the tables that an install compares with the new version > [APP-LIFE-751] come from the registry, or from the record of kept data"
+  # Test: packages/cli/__tests__/update-refusal.test.ts › "an update that the app's tables cannot follow > [APP-LIFE-751] stops before the pull %s, and names the field"
+  # Test: apps/admin-web/__tests__/app-update.test.tsx › "Start when both installs are behind > [APP-LIFE-751] names a field whose type the update changes, in place of the update button"
+  # Test: packages/admin-manifest/__tests__/table-changes.test.ts › "what a table can follow > [APP-LIFE-751] names a field with another type, and a table with another key"
+  Given the todo app is installed, and its tasks have a title of type text and the key "id"
+  And the new version declares <change>
+  When the app developer updates the todo app
+  Then the update is refused with an error that names the table "tasks" and <named>
+  And the todo app still runs its old version with all of its tasks
+
+  Examples:
+    | change                            | named   |
+    | the title as a number             | "title" |
+    | the title as the key of the tasks | the key |
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-LIFE-752] An app developer who goes back to the version without a field finds the field's values again after the next update
+  # Intent: unclear
+  # Test: packages/admin-installer/__tests__/integration/cloud-later-fields.test.ts › "an update with a new optional field > [APP-LIFE-752] keeps the column and its values over a step back"
+  # Test: packages/admin-installer/__tests__/local-install.test.ts › "reapplying an install upgrades it > an update that a table cannot follow > [APP-LIFE-752] keeps a field that a step back leaves out, and its values"
+  Given the todo app has due dates, and the task "Call Alex" is due on Friday
+  When the app developer installs the older version of the todo app, which has no due dates
+  Then the older version shows "Call Alex"
+  When the app developer updates to the version with due dates again
+  Then "Call Alex" is due on Friday
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-LIFE-753] An app developer whose update adds a required field is told to make it optional before anything changes
+  # Intent: unclear
+  # Test: packages/admin-installer/__tests__/local-install.test.ts › "reapplying an install upgrades it > an update that a table cannot follow > stops before it changes anything: %s"
+  # Test: packages/admin-manifest/__tests__/table-changes.test.ts › "what a table can follow > [APP-LIFE-753] refuses a new required field, and says to make it optional"
+  Given the todo app is installed and holds tasks
+  And the new version adds the required field "priority" to the tasks
+  When the app developer updates the todo app
+  Then the update is refused with an error that names "priority" and says to make the field optional
+  And the todo app still runs its old version with all of its tasks
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [APP-LIFE-754] An app developer who reinstalls a newer version over kept data finds the old entries and the new field
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/local-uninstall.test.ts › "installLocal over kept data > [APP-LIFE-754] adds a new optional field to the kept table, and keeps its rows"
+  # Test: packages/admin-installer/__tests__/integration/cloud-later-fields.test.ts › "an update with a new optional field > [APP-LIFE-754] reaches tables that an uninstall kept, and the kept record names the later fields"
+  Given the todo app was uninstalled <place>, and its tasks were kept
+  When the app developer installs the version with due dates there
+  Then every kept task is there, with an empty due date
+  And the todo app can save a due date on a kept task
+
+  Examples:
+    | place            |
+    | on this computer |
+    | in the cloud     |
 ```
 
 ### Updating the cloud and this computer together
