@@ -58,15 +58,13 @@ type SetRequest =
   | { readonly kind: "people" }
   | { readonly kind: "rows"; readonly table: string };
 
-const ROW_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PATCH", "DELETE"]);
-
 /** The request behind an address of the set `setId`, or null for one that does not exist. */
 export function setRequestOf(method: string, subPath: string, setId: string): SetRequest | null {
   if (subPath === SETS_ROUTE) return method === "GET" ? { kind: "sets" } : null;
   const below = `${SETS_ROUTE}/${setId}`;
   if (subPath === `${below}/people`) return method === "GET" ? { kind: "people" } : null;
   const table = subPath.startsWith(`${below}/db/`) ? subPath.slice(`${below}/db/`.length) : "";
-  if (!/^[A-Za-z0-9_-]+$/.test(table) || !ROW_METHODS.has(method)) return null;
+  if (!/^[A-Za-z0-9_-]+$/.test(table)) return null;
   return { kind: "rows", table };
 }
 
