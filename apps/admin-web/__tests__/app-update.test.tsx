@@ -13,6 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
 import type { LocalAppEntry, ManifestSummary } from "../src/lib/app-types";
 
 const state = vi.hoisted(() => ({
@@ -55,6 +56,7 @@ vi.mock("@/lib/install-stream-client", () => ({
 const { LocalAppsSection } = await import("../src/components/LocalAppsSection");
 const { CloudAppsSection } = await import("../src/components/CloudAppsSection");
 const { AppUpdateProvider, SKEW_WARNING } = await import("../src/components/AppUpdate");
+const { DashboardPage } = await import("../src/pages/Dashboard");
 
 const CLOUD_DEPLOY = "cloud /api/apps/dice/cloud-install";
 
@@ -123,6 +125,7 @@ beforeEach(() => {
           ],
         });
       }
+      if (url === "/api/apps/list") return Response.json({ apps: [CHANGED] });
       if (url === "/api/apps/install") {
         state.calls.push("install");
         // The route stops a running app.
@@ -577,4 +580,42 @@ describe("Update from the Storage page", () => {
     await vi.waitFor(() => expect(opened).toHaveBeenCalled());
     expect(screen.queryByRole("heading", { name: "Update Dice?" })).toBeNull();
   });
+
+  /** The Dashboard at an address, and the address that it leaves. */
+  async function openDashboard(address: string) {
+    let query = address;
+    const Address = () => {
+      query = useLocation().search;
+      return null;
+    };
+    render(
+      <MemoryRouter initialEntries={[address]}>
+        <DashboardPage />
+        <Address />
+      </MemoryRouter>,
+    );
+    await vi.waitFor(() => expect(query).toBe(""), 3_000);
+  }
+
+  it.each(["/?update=dice", "/?update=dice&update=other"])(
+    "opens the dialog once on the Dashboard at %s, and changes nothing before a click",
+    async (address) => {
+      await openDashboard(address);
+      const shown = await dialog();
+      expect(state.calls).toEqual([]);
+      await userEvent.click(shown.getByRole("button", { name: "Cancel" }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole("heading", { name: "Update Dice?" })).toBeNull();
+    },
+  );
+
+  it.each(["other", "", "__proto__", "%3Cimg%20src%3Dx%3E", "../dice"])(
+    "opens and starts nothing on the Dashboard for the app %j",
+    async (name) => {
+      await openDashboard(`/?update=${name}`);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(state.calls).toEqual([]);
+    },
+  );
 });
