@@ -590,11 +590,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /**
    * Per author: where the next push starts once more, below the peer's position.
-   * The peer got these rows, and no newer version of the first one arrived here.
-   * Its position can cover that row all the same. In memory only, so a restart
-   * in between leaves such an edit to the check.
+   * The peer got these rows, and no newer version of the first one arrived here:
+   * the answer left the version out, or it got `lost`. The peer's position can
+   * cover that row all the same. In memory only, so a restart in between leaves
+   * such an edit to the check.
    */
-  let unanswered: Watermarks = {};
+  let unanswered: Record<string, HLCTimestamp & { readonly lost?: boolean }> = {};
 
   /** Per author with stuck rows: its newest row, up to which everything waits. */
   function stuckRows(): Watermarks {
@@ -1459,8 +1460,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
     }
 
-    // Once: a peer that takes each push and never answers would otherwise get the
-    // same rows in every sync. An author without a place in this push keeps it.
+    // Once after a lost answer: a peer that takes each push and never answers would
+    // otherwise get the same rows in every sync. An author without a place in this
+    // push keeps its start.
     for (const author of Object.keys(shippedHighWater)) delete unanswered[author];
 
     const exchangeStartedAt = uploaderClock();
@@ -1484,7 +1486,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (inPush.length > 0 && !options?.signal?.aborted) unanswered = again;
       else if (!(err instanceof SyncRefusedError)) {
         for (const author of Object.keys(shippedHighWater)) {
-          if (!again[author]) unanswered[author] = justBelow(owed[author]!.first);
+          if (again[author]?.lost) continue;
+          unanswered[author] = { ...justBelow(owed[author]!.first), lost: true };
         }
       }
       if (options?.signal?.aborted) throw err;
@@ -1524,12 +1527,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         `[sync] peer halted ${haltedByPeer.size} author(s) this round: ${[...haltedByPeer].join(", ")}`,
       );
     }
-    // The peer reported a position below a version without a place in its answer.
-    // A round in which the rows wait gets the true one, which covers them.
-    for (const author of suppressedThisRound) {
-      const { first } = owed[author]!;
-      if (!isAbove(first, response.responderWatermarks[author])) {
-        unanswered[author] = justBelow(first);
+    // The peer can report a position below a version without a place in its
+    // answer. Each answer without a push reports the true one, which covers it.
+    if (response.coverageComplete !== false) {
+      for (const [author, shipped] of Object.entries(shippedHighWater)) {
+        const position = response.responderWatermarks[author];
+        if (position && isAbove(shipped, position)) unanswered[author] = position;
       }
     }
     const taken = Object.entries(shippedHighWater).filter(([author]) => !haltedByPeer.has(author));
