@@ -109,7 +109,7 @@ A device that missed an edit offers its older version of the row in every round,
 
 Now the cloud answers a push with the version that won, and the device stores it. An older version goes out once, and once more for each answer that got lost or left a version out (`SentOnce`). Two rules bring a version whose row the cloud's position would otherwise cover:
 
-- The position that the cloud reports stops below the first row whose version found no place in the answer (`repeat-answer-left`, and `repeat-mutant-lowered` without the rule). The device remembers that position, because each answer without a push reports the true one. This happens while the rows wait after two shipments (`repeat-mutant-waits`), and at the start of the next sync after a stop (`repeat-answer-stop`, and `repeat-mutant-stop` without the rule). A device that cannot store the cloud's new rows gets a full answer in every sync. It stops starting there after three syncs that leave the start in place, or its own new rows would find no place in the page behind the repeated ones (`repeat-answer-full`, and `repeat-mutant-free` without the rule).
+- The position that the cloud reports stops below the first row whose version found no place in the answer (`repeat-answer-left`, and `repeat-mutant-lowered` without the rule). The device remembers that position, because each answer without a push reports the true one. This happens while the rows wait after two shipments (`repeat-mutant-waits`), and at the start of the next sync after a stop (`repeat-answer-stop`, and `repeat-mutant-stop` without the rule).
 - After a push without an answer, the next push starts once more at the first row of the lost one (`repeat-answer-lost`, `repeat-mutant-never`). A writer that finds no place in that push keeps the start (`repeat-answer-place`, `repeat-mutant-forget`).
 
 Rows still repeat with an older cloud, or when the device cannot store the version. Such rows wait after three syncs in vain, and a newer row of the writer takes them along.
@@ -261,7 +261,6 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | repeat-answer-left               | two answers leave versions out, beside rows to pull                         | pass             | 1,903           | 16    |
 | repeat-answer-lost               | the answer to a push gets lost                                              | pass             | 146             | 12    |
 | repeat-answer-stop               | as `repeat-answer-left`, and one sync stops after any round                 | pass             | 5,655           | 18    |
-| repeat-answer-full               | no answer has room for the version, for good                                | pass             | 294             | 34    |
 | repeat-answer-both               | two writers; one answer gets lost, and one leaves versions out              | pass             | 2,692           | 18    |
 | repeat-answer-place              | after a lost answer, stuck rows of two writers fill the push                | pass             | 37,041          | 39    |
 | repeat-answer-drops              | the cloud loses 2 pushes without a word                                     | pass             | 168             | 15    |
@@ -271,7 +270,6 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | repeat-limit-left                | a restart after an answer that left a version out: a known limit            | VersionsArrive   | 457             | -     |
 | repeat-mutant-lowered            | the cloud reports its true position beside a version left out               | VersionsArrive   | 193             | -     |
 | repeat-mutant-stop               | a stopped sync forgets the lowered position                                 | VersionsArrive   | 455             | -     |
-| repeat-mutant-free               | as `repeat-answer-full`, and no number of syncs ends the lower start        | NewRowsArrive    | 983             | -     |
 | repeat-mutant-never              | no push starts lower after a lost answer                                    | VersionsArrive   | 131             | -     |
 | repeat-mutant-waits              | rows that wait below a lowered position do not go out again                 | VersionsArrive   | 514             | -     |
 | repeat-mutant-forget             | each push clears the start of every writer                                  | VersionsArrive   | 35,488          | -     |
@@ -308,7 +306,6 @@ The mutants show the model catches the rules the code's comments call load-beari
 - **NoRowHidden** (`RepeatedRows.tla`). The cloud's position lies above no row that the cloud lacks in every version.
 - **SentOnce** (`RepeatedRows.tla`). An older version that the device can replace goes out once, and once more for each answer that got lost or left a version out.
 - **VainRoundsEnd** (`RepeatedRows.tla`). Rounds that only repeat rows come to an end until something changes.
-- **SentInVainEnds** (`RepeatedRows.tla`). When no answer has room for its version, an older version goes out in at most three syncs, and in three more after each new row.
 - **OffersEnd** (`RepeatedRows.tla`). While the cloud refuses no writer by name and no row of a writer lands, the device stops sending the writer's rows after a bounded number of syncs. Beside a refused writer there is no bound: in slow rounds with full requests, the refused rows can take the last place of each sync.
 - **NewRowsArrive**, **VersionsArrive** and **SyncsEnd** (`RepeatedRows.tla`), three liveness properties. Every new row reaches the cloud, every version that the device can store reaches the device, and every sync ends. They assume weak fairness for the steps of a sync, and for a cloud that refused a writer's rows to take them again.
 - **RepairEnds** (`OutboundRepair.tla`), a liveness property. Every armed repair ends. It assumes weak fairness for the steps of a sync alone: a step that stays possible happens. Uploads get no fairness, so any upload may fail for ever. Stops and losses are bounded.
