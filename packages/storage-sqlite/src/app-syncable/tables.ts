@@ -199,7 +199,9 @@ function addMissingFields(
 /**
  * Remove the HLC that rows hold for a field which the table did not have. An
  * older platform dropped the value of such a field and kept its time, and the
- * empty column would then win over the value.
+ * empty column would then win over the value. The merge cannot tell in every
+ * place: a cloud that always had the field does not read whether a row has a
+ * value in it.
  */
 function forgetTimesOf(db: RawDatabase, fullName: string, field: string): void {
   const hlcs = sql.ref(FIELD_HLCS_COLUMN);

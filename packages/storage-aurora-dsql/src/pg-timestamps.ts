@@ -16,7 +16,7 @@
  * back as three different instants under UTC, New York and Tokyo. Lambda runs
  * at UTC, which is exactly why this stays invisible until someone runs the same
  * code somewhere else. {@link PG_RAW_PARSERS} and {@link applyPgTypeParsers}
- * are the two spellings of "return the raw string", one per client.
+ * give the driver {@link toCanonicalTimestamp} instead, one per client.
  *
  * **The rendering must be normalized.** Postgres renders a timestamp as
  * `YYYY-MM-DD HH:MM:SS` with a fractional part that is absent at zero, three
@@ -24,7 +24,9 @@
  * string unchanged. Two engines answering one query with two different strings
  * is the divergence the conformance suite exists to catch, so
  * {@link toCanonicalTimestamp} puts the Postgres rendering back into canonical
- * form.
+ * form. The driver does so by the type of the column, because a row that travels
+ * also holds fields that the app declares no longer. The conversion by declared
+ * columns ({@link pgConvertersFor}) serves a client without the parser.
  *
  * This module is the Postgres counterpart of `applyConnectionPragmas` on the
  * SQLite side, and carries the same warning: a connection setting the
@@ -37,15 +39,12 @@ import { isCanonicalTimestamp } from "@starkeep/protocol-primitives";
 /** `timestamp without time zone`. */
 export const PG_TIMESTAMP_OID = 1114;
 
-/** Hand the raw string over rather than a `Date`. */
-const raw = (value: string): string => value;
-
 /**
  * Per-query parsers for a PGlite client, which takes them as a query option
  * rather than as global state.
  */
-export const PG_RAW_PARSERS: Record<number, (value: string) => string> = {
-  [PG_TIMESTAMP_OID]: raw,
+export const PG_RAW_PARSERS: Record<number, (value: string) => unknown> = {
+  [PG_TIMESTAMP_OID]: toCanonicalTimestamp,
 };
 
 /**
@@ -57,7 +56,7 @@ export const PG_RAW_PARSERS: Record<number, (value: string) => string> = {
 export function applyPgTypeParsers(pg: {
   types: { setTypeParser(oid: number, parser: (value: string) => unknown): void };
 }): void {
-  pg.types.setTypeParser(PG_TIMESTAMP_OID, raw);
+  pg.types.setTypeParser(PG_TIMESTAMP_OID, toCanonicalTimestamp);
 }
 
 const PG_RENDERED = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?$/;

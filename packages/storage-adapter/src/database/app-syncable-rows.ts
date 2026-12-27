@@ -397,8 +397,8 @@ export function storedRowOf(answer: Record<string, unknown> | undefined): Stored
  * Stored rows by {@link storedRowKey}, read before a peer's rows land. `null`
  * says that no row had the key; a key that is missing here was not read. A row
  * has every column of its table, with the values that {@link buildStoredRowsRead}
- * reads, `true` for a later field that has a value, and null in the others: a
- * merge needs only the names of those.
+ * reads, `true` for a later field that has a value, and undefined in the others,
+ * whose values the store did not read.
  */
 export type StoredAppRows = ReadonlyMap<string, Record<string, unknown> | null>;
 
