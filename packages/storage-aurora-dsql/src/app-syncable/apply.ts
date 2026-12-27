@@ -18,12 +18,6 @@ import type {
 } from "@starkeep/common-data-api";
 import { requireWellFormedFileIndexRow } from "@starkeep/common-data-api";
 import {
-  buildAppAggregateQuery,
-  buildAppRowQuery,
-  outputColumns,
-  collectAggregatePage,
-  collectRowPage,
-  POSTGRES_APP_QUERY_DIALECT,
   type BuildOptions,
   type ParsedQuery,
   type ParsedQueryResult,
@@ -69,7 +63,8 @@ import {
   writtenStamp,
   type WrittenStamp,
 } from "../node-watermarks.js";
-import { fromPgRows, pgConvertersFor, withAggregateOutputs } from "../pg-timestamps.js";
+import { fromPgRows, pgConvertersFor } from "../pg-timestamps.js";
+import { runAppQuery } from "./run-query.js";
 
 /** The value of the hidden column beside a write's own columns; empty for a table without it. */
 type RecordedHlcs = Readonly<Record<string, string | null>>;
@@ -744,53 +739,24 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
     return read;
   }
 
-  /**
-   * Run a parsed query. The read half of the app-data plane.
-   *
-   * Compiled by the shared builder rather than here, so the SQL this emits and
-   * the SQL the SQLite applier emits are one piece of code — the two
-   * hand-written read grammars this replaces had already drifted on their limit
-   * defaults alone.
-   */
+  /** Run a parsed query over the person's rows. See {@link runAppQuery}. */
   async runQuery(
     appId: string,
     table: string,
     query: ParsedQuery,
     options: BuildOptions = {},
   ): Promise<ParsedQueryResult> {
-    const schemaTable = cloudAppTable(appId, table);
-    // Joins and subqueries name the app's other tables by manifest name.
-    const build: BuildOptions = {
-      ...options,
-      physicalName: (other) => cloudAppTable(appId, other),
-    };
-    const converters = pgConvertersFor(outputColumns(query, (name) => this.columnsOf(appId, name)));
-
-    if (query.mode === "aggregate") {
-      const compiled = buildAppAggregateQuery(
-        this.qb,
-        schemaTable,
-        query,
-        POSTGRES_APP_QUERY_DIALECT,
-        build,
-      );
-      const result = await this.run(compiled);
-      return collectAggregatePage(
-        query,
-        fromPgRows(result.rows, withAggregateOutputs(converters, query.aggregates)),
-      );
-    }
-
-    const compiled = buildAppRowQuery(this.qb, schemaTable, query, build);
-    // The broker holds a plain `pg` client rather than a cursor, so the rows
-    // arrive as an array and the fetch budget is applied over it. The row limit
-    // bounds what that array can hold; the response budget's job here is to keep
-    // a page of pathological rows from failing at Lambda's 6 MB synchronous
-    // response ceiling, which it still does.
-    const { rows } = await this.run(compiled);
-    // Converted before the page is collected rather than after, so the page
-    // token is cut from the same representation the rows carry.
-    return collectRowPage(query, fromPgRows(rows, converters));
+    return runAppQuery(
+      {
+        qb: this.qb,
+        run: (compiled) => this.run(compiled),
+        physicalName: (name) => cloudAppTable(appId, name),
+        columnsOf: (name) => this.columnsOf(appId, name),
+      },
+      table,
+      query,
+      options,
+    );
   }
 
   /** The value conversions a declared table's columns call for on this engine. */
