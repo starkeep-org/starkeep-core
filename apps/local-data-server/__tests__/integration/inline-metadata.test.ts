@@ -248,7 +248,7 @@ describe("the clock bump on a later metadata write", () => {
       bytes: "clock-bump-subject",
       fileName: "bump.jpg",
     });
-    backdate(record.id);
+    const createdAt = backdate(record.id);
 
     const before = (await (await app.fetch(`/data/records/${record.id}`)).json()) as {
       record: { updated_at: string; version: number };
@@ -268,9 +268,7 @@ describe("the clock bump on a later metadata write", () => {
     // The bump is the whole mechanism: metadata rides the record row, and the
     // outbound sync scan selects on this column. Without it the write is
     // invisible to every peer, forever.
-    expect(Date.parse(after.record.updated_at)).toBeGreaterThanOrEqual(
-      Date.parse(before.record.updated_at),
-    );
+    expect(Date.parse(after.record.updated_at)).toBeGreaterThanOrEqual(Date.parse(createdAt));
     expect(after.record.updated_at).not.toBe(before.record.updated_at);
     // `version` counts revisions of the record. A derived fact arriving is not
     // one.
