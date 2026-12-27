@@ -30,6 +30,7 @@ import type {
   AppSyncableApplier,
   ScanCapableApplier,
   ResidencyHooks,
+  SelfCheckOptions,
   UnstoredChange,
   VerifyResult,
 } from "../../packages/sync-engine/src/types.js";
@@ -156,6 +157,8 @@ export interface SyncSupervisorOptions {
   >;
   /** The clock that tells separate tries of a change apart. Tests set it. */
   readonly monotonicNow?: () => number;
+  /** The clock and the random waits of the checks that nobody asks for. Tests set them. */
+  readonly selfCheck?: SelfCheckOptions;
 }
 
 interface EngineEntry {
@@ -242,10 +245,8 @@ export interface SyncSupervisor {
   /**
    * Compare row counts with the cloud on every channel and arm repairs.
    *
-   * Occasional by nature — a grouped scan on both sides — so it is a request,
-   * not a timer. It is the only thing that can see a row lost from the middle
-   * of a range, in either direction; without a caller the digest machinery is
-   * unreachable on this node.
+   * For a person who asks. The engines run the same check by themselves about
+   * once a week.
    */
   verifyAll(): Promise<Array<{ appId: string; result: VerifyResult | null; error: string | null }>>;
   /** Per channel, the changes that did not store (`SyncEngine.unstoredChanges`). */
@@ -413,6 +414,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     getTokenSource,
     nodeId,
     monotonicNow,
+    selfCheck = {},
   } = options;
 
   const engines = new Map<string, EngineEntry>();
@@ -562,6 +564,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       maxItems,
       ...(residency ? { residency } : {}),
       ...(monotonicNow ? { monotonicNow } : {}),
+      selfCheck,
       // The upload queue lives beside the records it names, one channel per
       // engine.
       uploadQueue: createSqliteUploadQueueStore({ db: localDb, channel: DRIVE_APP_ID }),
@@ -608,6 +611,7 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
       maxItems,
       ...(residency ? { residency } : {}),
       ...(monotonicNow ? { monotonicNow } : {}),
+      selfCheck,
       uploadQueue: createSqliteUploadQueueStore({ db: localDb, channel: appId }),
       appSyncableSource: {
         namespaces: narrowedNamespaces,
@@ -1233,18 +1237,12 @@ export function createSyncSupervisor(options: SyncSupervisorOptions): SyncSuperv
     },
 
     /**
-     * Run the integrity check on every channel — on request only.
+     * Run the integrity check on every channel, for a person who asks.
      *
-     * There is deliberately no timer behind this, and the absence is a decision
-     * rather than an omission. `verify()` is a `GROUP BY` over each side's whole
-     * index plus a round trip, on both ends; it answers a question whose answer
-     * only changes when something has already gone wrong, and running it on a
-     * schedule would spend that on every node, forever, to find nothing.
-     *
-     * It is also the only thing that can see a row lost from the *middle* of an
-     * author's range — the coverage watermark cannot — so "on request only"
-     * means a loss sits undetected until a person presses the button. That is
-     * the trade, stated so the next reader can take the other side of it.
+     * Each engine also checks by itself about once a week (`selfCheck`), because
+     * only the check sees a row lost from the *middle* of an author's range. The
+     * coverage watermark cannot. This check does not wait for that day, and it
+     * repairs also what a check repaired less than 30 days ago.
      */
     async verifyAll() {
       const out: Array<{

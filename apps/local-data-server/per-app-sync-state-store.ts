@@ -2,6 +2,7 @@ import type { RawDatabase } from "@starkeep/storage-adapter";
 import { sql } from "kysely";
 import { sqliteCompiler as qb } from "@starkeep/storage-sqlite";
 import type { SyncStateStore, Watermarks } from "@starkeep/sync-engine";
+import { createCheckRecordStore } from "../../packages/sync-engine/src/check-record-store.js";
 
 /**
  * Every `sync_state` key one app's channel writes. One list, so that deleting
@@ -15,6 +16,7 @@ export function perAppSyncStateKeys(appId: string) {
     inboundFloors: `${appId}:inbound_floors`,
     byteWatermarks: `${appId}:byte_watermarks`,
     peerByteWatermarks: `${appId}:peer_byte_watermarks`,
+    check: `${appId}:check`,
   } as const;
 }
 
@@ -60,6 +62,7 @@ export function createPerAppSyncStateStore(
     inboundFloors: inboundFloorsKey,
     byteWatermarks: byteWatermarksKey,
     peerByteWatermarks: peerByteWatermarksKey,
+    check: checkKey,
   } = perAppSyncStateKeys(appId);
 
   // sql.raw("?") leaves positional placeholders in the compiled SQL so the
@@ -131,6 +134,7 @@ export function createPerAppSyncStateStore(
     async setPeerByteWatermarks(watermarks: Watermarks): Promise<void> {
       setJson(peerByteWatermarksKey, watermarks);
     },
+    ...createCheckRecordStore(db, checkKey),
     // HLC clock state is shared across apps — pass through unmodified.
     getHlcClockState() {
       return underlying.getHlcClockState();

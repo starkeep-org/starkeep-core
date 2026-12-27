@@ -47,13 +47,9 @@ export async function PUT(req: Request): Promise<Response> {
 /**
  * The integrity check, on every channel.
  *
- * On request only, which is a decision rather than an omission: it is a grouped
- * scan over each side's whole index plus a round trip, and it answers a question
- * whose answer only changes when something has already gone wrong. The cost of
- * that trade is that a row lost from the middle of an author's range — the one
- * thing a coverage watermark cannot see — sits undetected until somebody presses
- * this. The phone has had the button since before this machine had any entry point
- * at all; this is the equivalent.
+ * The data server also runs it by itself about once a week, because only this
+ * check sees a row lost from the middle of an author's range. This route is for a
+ * person who does not want to wait.
  */
 export async function POST_VERIFY(): Promise<Response> {
   return forward("/sync/verify", { method: "POST" });

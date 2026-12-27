@@ -18,6 +18,7 @@ export type {
   ChangeNotifier,
   SyncEngine,
   SyncEngineOptions,
+  SelfCheckOptions,
   SyncStateStore,
   AppSyncableColumnInfo,
   AppSyncableTableInfo,
@@ -97,6 +98,7 @@ export {
 
 export { createSqliteSyncStateStore } from "./sync-state-sqlite.js";
 export { createChannelSyncStateStore } from "./sync-state-channel.js";
+export { createCheckRecordStore } from "./check-record-store.js";
 export { createChangeNotifier } from "./change-notifier.js";
 export { advanceWatermark, mergeWatermarks, watermarkFor, selectUnseen } from "./watermarks.js";
 export { createFileSyncEngine } from "./file-sync-engine.js";

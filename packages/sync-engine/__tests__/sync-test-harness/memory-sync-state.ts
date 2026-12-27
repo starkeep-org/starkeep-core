@@ -15,6 +15,7 @@ export function createMemorySyncStateStore(): SyncStateStore {
   let inboundFloors: Watermarks = {};
   let byteWatermarks: Watermarks | null = null;
   let peerByteWatermarks: Watermarks | null = null;
+  let checkRecord: string | null = null;
   return {
     async getWatermarks() {
       return watermarks;
@@ -51,6 +52,14 @@ export function createMemorySyncStateStore(): SyncStateStore {
     },
     async setPeerByteWatermarks(w) {
       peerByteWatermarks = w;
+    },
+    async getCheckRecord() {
+      return checkRecord;
+    },
+    async replaceCheckRecord(before, after) {
+      if (checkRecord !== before) return false;
+      checkRecord = after;
+      return true;
     },
     async getHlcClockState() {
       return null;

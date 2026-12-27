@@ -1966,7 +1966,7 @@ Scenario: [SYNC-101] A local operator whose computer's sync waits for an update 
 
 ## Check sync integrity
 
-The local operator opens the Storage page from the Data Server card's menu in admin-web. The "Check sync integrity" section offers a "Check now" button. The check compares the rows on the computer with the rows in the cloud, and the next sync repairs what is missing. The computer starts a sync at once when it finds rows missing here. An entry below a line names a change that the computer could not store, with the cause and a step. While changes are on their way, the check syncs first and tries up to five times. The check lists one line per sync channel this computer runs: `starkeep-drive` for Drive's channel, which carries every common record and label, and one line per app installed on this computer.
+The local operator opens the Storage page from the Data Server card's menu in admin-web. The "Check sync integrity" section offers a "Check now" button. The check compares the rows on the computer with the rows in the cloud, and the next sync repairs what is missing. The computer starts a sync at once when it finds rows missing here. A computer also runs the check by itself, about once a week for each channel, and Admin does not show the result. An entry below a line names a change that the computer could not store, with the cause and a step. While changes are on their way, the check syncs first and tries up to five times. The check lists one line per sync channel this computer runs: `starkeep-drive` for Drive's channel, which carries every common record and label, and one line per app installed on this computer.
 
 ```gherkin
 @local @cloud
@@ -2425,6 +2425,101 @@ Scenario: [SYNC-742] A member's new photo reaches the cloud although the compute
   Given a member's computer cannot store one label that a phone wrote
   When the member adds a photo to the computer
   Then the photo appears on the member's other devices after the next sync
+```
+
+### A check that nobody asked for
+
+A defect in sync causes each loss below, so no scenario names a way to it. A computer checks each channel every 7 days plus up to 20 hours at random, or every 30 days for a channel above 50,000 rows. A check that starts a repair is followed by another one a day later.
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-798] A member's computer that missed a photo shows the photo within nine days, and nobody asked for a check
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/self-check.test.ts › "a computer that nobody asks for a check > [SYNC-798] gets lost photos and albums back on both sides within nine days"
+  # Coverage: partial. The test reads the computer's store, not a screen, and its photo has no file.
+  Given a member's laptop missed a photo that the member's phone had sent to the cloud
+  And the laptop syncs each day
+  When nine days have passed since the laptop's last check
+  Then the laptop shows the photo
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-658] A member's photo that a laptop wrongly counted as sent reaches the member's other computer
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/self-check.test.ts › "a computer that nobody asks for a check > [SYNC-798] gets lost photos and albums back on both sides within nine days"
+  # Coverage: partial. The test reads the cloud's store, not a second computer, and its photo has no file.
+  Given a member's laptop holds a photo that the cloud lacks, although the laptop counts the photo as sent
+  When the laptop's check becomes due and the laptop syncs
+  Then the photo appears on the member's desktop after the desktop's next sync
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [SYNC-659] An app reads <change> on every device after the check of the device that lacks it or alone holds it
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/self-check.test.ts › "a loss that nobody asked about > [SYNC-659] comes back when it is a label, an app's row or the entry of an app's file"
+  # Coverage: partial. The tests call the sync engine directly and read the stores, not a screen.
+  Given an app developer's app runs on a member's laptop and in the cloud, and only <holder> holds <change>
+  When the laptop's check becomes due and the laptop syncs
+  Then the app reads <change> on the laptop and in the cloud
+
+  Examples:
+    | change                      | holder     |
+    | a label on a photo          | the laptop |
+    | a label on a photo          | the cloud  |
+    | a new row                   | the laptop |
+    | a new row                   | the cloud  |
+    | the entry of an app's file  | the laptop |
+    | the entry of an app's file  | the cloud  |
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-669] A member's photo that only a long-offline laptop holds reaches the cloud after the laptop is back
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/self-check.test.ts › "a loss that nobody asked about > [SYNC-669] reaches the cloud within a day after three months without a connection"
+  # Coverage: partial. The tests call the sync engine directly and read the stores, not a screen.
+  Given a member's laptop was offline for three months, and holds a photo that the cloud lacks although the laptop counts the photo as sent
+  When the laptop goes online and stays online for a day
+  Then the photo appears in the member's cloud apps
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-799] A member's new photo leaves the computer while the cloud is too busy for a check
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/self-check.test.ts › "a sync never fails because its check failed > [SYNC-799] a new photo goes out while the cloud is too busy for the check"
+  # Coverage: partial. The tests call the sync engine directly and read the stores, not a screen.
+  # Note: The next check waits an hour, then twice as long each time, up to a day. A sync does not wait.
+  Given the cloud answered the check of a member's computer with "too busy" a minute ago
+  When the member adds a photo to the computer
+  Then the photo appears on the member's phone after both sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-795] A member gets a photo back that the cloud lost, although the cloud refuses another change of the same computer
+  # Intent: confirmed
+  # Test: packages/sync-engine/__tests__/self-check.test.ts › "a loss beside a change that the cloud refuses"
+  # Coverage: partial. The tests call the sync engine directly and read the stores, not a screen. They use an app's rows in place of photos.
+  Given the cloud refuses one change of a member's laptop at each sync
+  And the cloud lost a photo that the laptop had taken before the refused change
+  When the laptop's check becomes due and the laptop stays online for a day
+  Then the photo appears on the member's desktop after the desktop's next sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-797] A member gets a second lost photo of the same days back within 40 days, and nobody asked for a check
+  # Intent: unclear
+  # Test: packages/sync-engine/__tests__/self-check.test.ts › "how often a check repairs one span > [SYNC-797] brings a second loss of the same days back within 40 days"
+  # Coverage: partial. The test calls the sync engine directly and reads the stores, not a screen. It uses an app's rows in place of photos.
+  # Note: The 40 days are 30 days between two repairs of the same place, one interval of seven days, and the random wait.
+  Given a member's computer noticed that the cloud had lost a photo, and sent the photo again without a request
+  And the cloud then lost another photo that the computer had taken on the same day
+  When 40 days have passed since the first repair, and the computer syncs each day
+  Then the second photo appears on the member's other computer
 ```
 
 ### A computer that missed an edit

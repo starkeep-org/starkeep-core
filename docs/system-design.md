@@ -168,7 +168,7 @@ Every time that a side compares comes from the clock of one writer, here the pho
 
 **A device's own new rows go out and each sync ends, also when the cloud's answers have no room or get lost.** The full page above is the one exception for new rows, and a record that the database refuses still fails the sync. These two promises rank above every missed edit, so only a repair by "Check now" starts a push below the watermark that the cloud reports. Any other push from a lower start would send the rows after the missed edit again, and the new rows would find no place in the page while the answers stay full or get lost.
 
-"Check now" is the only way to a missed edit once the cloud's watermark covers the older version. This happens in these cases:
+Only a check brings a missed edit once the cloud's watermark covers the older version, either "Check now" or the one that a computer runs by itself. This happens in these cases:
 
 - The cloud stored the older version before the edit.
 - A newer row of the writer went out beside an older cloud, or before the device's update.
@@ -180,6 +180,15 @@ Every time that a side compares comes from the clock of one writer, here the pho
 - The device cannot store the version, and a newer row of the writer goes out.
 - The cloud's database fails to read the version, and a newer row of the writer goes out.
 - The version alone needs more than the limit of an answer, and a newer row of the writer goes out.
+
+**A computer compares its rows with the cloud's by itself.** A watermark is the time of a writer's newest row, so a row lost from the middle leaves no trace, and no sync sends it again. The check counts the rows of each writer, table and span of 3.1 days on both sides, and the next sync repairs the spans that differ. A due check runs at the end of a sync that ended by itself, or that the cloud refused.
+
+- A channel is checked every 7 days plus up to 20 hours at random, or every 30 days above 50,000 rows. A release that fixes a loss raises `CHECK_REQUEST`, and each computer then checks within 20 hours.
+- A check repairs only after it judged, and it judges only while no change is on its way. A row that three tries did not bring across counts as missing.
+- A check repairs one span at most once in 30 days, because it cannot tell which row is missing, and a row that the cloud refuses for good would otherwise cost the whole span each time. "Check now" repairs every span at once.
+- A check that fails changes nothing about the sync before it. The next one waits an hour, then twice as long each time, up to a day.
+- Each channel keeps its schedule, its last results and its repaired spans in `sync_state` under the key `<app>:check`. A record that does not read counts as none. Of two processes on one database, only the one that replaced the record starts the check.
+- Browsers and phones do not check by themselves. An app there that lost the right to read a type would count the rows of that type as lost.
 
 **A node stores its own changes whole as well.** A deletion or a restore covers a record and the records made from it, such as a photo with its previews, each with its metadata and its labels, a new record comes with its metadata, and one request can replace some labels and clear others. The cloud, a computer, the SDK and a browser's offline copy store each of these in one transaction.
 

@@ -2,6 +2,7 @@ import { yieldSlotToIncoming } from "./stand-in-slots.js";
 import {
   type DataRecord,
   compareHLC,
+  deserializeHLC,
   isCategoryId,
   serializeHLC,
   type AnyRecord,
@@ -109,7 +110,7 @@ interface RejectedRows {
   readonly tries: readonly number[];
   /** The newest row that the last try covered. */
   readonly newest: HLCTimestamp;
-  /** The {@link SyncEngine.checkNow} whose sync made the last try, or null. */
+  /** The check whose sync made the last try, or null. */
   readonly check: symbol | null;
 }
 import type {
@@ -160,6 +161,19 @@ import {
   type RepairFloor,
   type RepairFloors,
 } from "@starkeep/storage-adapter";
+import {
+  afterJudged,
+  afterMoving,
+  currentRecord,
+  isDue,
+  repairsDue,
+  spansOfRepair,
+  startCheck,
+  type CheckRecord,
+  type Judged,
+  type MayRepair,
+  type StoredStop,
+} from "./check-schedule.js";
 import { SyncRefusedError } from "./errors.js";
 import { mergeRecord } from "./merge-record.js";
 import { advanceWatermark, justBelow, mergeWatermarks } from "./watermarks.js";
@@ -292,7 +306,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /**
    * Per direction and author: rows that the peer refuses, or that this node
    * cannot store. The check waits for rows that move, and never for rows that
-   * stand still. In memory only, so a restart counts again.
+   * stand still. A restart counts again, except with `selfCheck`, whose record
+   * keeps the tries.
    *
    * `shippedInVain` holds the opposite: rows that the peer answered for without a
    * refusal, although its coverage never reaches them.
@@ -303,8 +318,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   };
   /** Never goes back and never jumps ahead, so a changed clock makes no tries separate. */
   const monotonicNow = options.monotonicNow ?? (() => performance.now());
-  /** The {@link SyncEngine.checkNow} under way. */
+  /** The {@link SyncEngine.checkNow} under way, or the sync that a due check follows. */
   let check: symbol | null = null;
+  /**
+   * Whether the last sync ran until nothing was left to do or nothing moved. A
+   * sync that its caller or the round cap stopped did not, nor one that threw.
+   */
+  let syncEnded = false;
   /**
    * Whether the uploader still has what an earlier process told it, so that a
    * stored `offered` holds. An upload queue in memory starts empty.
@@ -2174,8 +2194,14 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * one side still owes: no sync runs during the check that could take it across.
    *
    * Rows that stand still are not on their way, and the check judges beside them.
+   *
+   * `mayRepair` names the spans that this check may repair. `onJudged` gets what
+   * the check found, once the repairs are stored and never without a judgment.
    */
-  async function judge(): Promise<VerifyResult> {
+  async function judge(
+    onJudged: (found: Judged) => void = () => {},
+    mayRepair: MayRepair = () => true,
+  ): Promise<VerifyResult> {
     const { up, down } = await positions();
     const from = {
       up: mergeWatermarks(up, stillUpTo(rejectedRows.up)),
@@ -2331,29 +2357,39 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const repairable = missing.filter(
         ({ nodeId }) => options.repairAuthor === undefined || nodeId === options.repairAuthor,
       );
+      const repaired = {
+        up: spansOfRepair(repairable, (span) => mayRepair("up", span)),
+        down: spansOfRepair(fetchable, (span) => mayRepair("down", span)),
+      };
       // The syncs between two tries of the check can have stopped an author again.
       // A stopped author ships nothing: neither its repair, nor its new rows after
       // a repair here brought the edit that this node had missed.
-      if (repairable.length > 0 || fetchable.length > 0) retryRefusedAuthors();
-      if (repairable.length > 0) {
+      if (repaired.up.length > 0 || repaired.down.length > 0) retryRefusedAuthors();
+      if (repaired.up.length > 0) {
         // Arm the repair rather than performing it. The floors lower the bound
         // the ordinary outbound scan already takes, so the next `sync()` does
         // the re-shipping through the path that is already tested — LWW makes
         // everything the peer still holds a no-op.
         await syncState.setRepairFloors(
-          armRepairFloors(await loadRepairFloors(), repairFloorsFor(repairable)),
+          armRepairFloors(await loadRepairFloors(), repairFloorsFor(repaired.up)),
         );
       }
-      if (fetchable.length > 0) {
+      if (repaired.down.length > 0) {
         // The symmetric repair, and it works the same way from the other end:
         // what we *advertise* as our own coverage is what the responder scans
         // above, so lowering it makes the peer re-ship into the hole. Nothing
         // else can — our watermark is unchanged by a loss underneath it, so
         // the peer believes we have the row.
         await syncState.setInboundFloors(
-          armRepairFloors(await loadInboundFloors(), repairFloorsFor(fetchable)),
+          armRepairFloors(await loadInboundFloors(), repairFloorsFor(repaired.down)),
         );
       }
+      onJudged({
+        localRows: totalRows(localDigest),
+        peerRows: totalRows(comparablePeerDigest),
+        missing: { up: missing, down: missingHere },
+        repaired,
+      });
     }
 
     // Rows do not wait for their files, so matching rows say nothing
@@ -2388,6 +2424,158 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       filesOwed: filesOwed.count,
       filesOwedCapped: filesOwed.capped,
     };
+  }
+
+  const wallNow = options.selfCheck?.now ?? (() => Date.now());
+  const random = options.selfCheck?.random ?? Math.random;
+  const checkStore =
+    options.selfCheck && syncState?.getCheckRecord && syncState.replaceCheckRecord
+      ? {
+          read: () => syncState.getCheckRecord!(),
+          replace: (before: string | null, after: CheckRecord) =>
+            syncState.replaceCheckRecord!(before, JSON.stringify(after)),
+        }
+      : null;
+
+  /** `rejectedRows` for the record. A stop that `stored` holds already keeps its times. */
+  function stopsFor(stored: CheckRecord["stops"], now: number): CheckRecord["stops"] {
+    const inDirection = (
+      stops: ReadonlyMap<string, RejectedRows>,
+      before: Readonly<Record<string, StoredStop>>,
+    ) =>
+      Object.fromEntries(
+        [...stops].map(([author, { position, tries, newest }]): [string, StoredStop] => {
+          const known = before[author];
+          const stop = {
+            tries: tries.map((at) => Math.round(now - (monotonicNow() - at))),
+            newest: serializeHLC(newest),
+            ...(position ? { position: serializeHLC(position) } : {}),
+          };
+          const same =
+            known?.tries.length === stop.tries.length &&
+            known.newest === stop.newest &&
+            known.position === stop.position;
+          return [author, same ? known : stop];
+        }),
+      );
+    return {
+      up: inDirection(rejectedRows.up, stored.up),
+      down: inDirection(rejectedRows.down, stored.down),
+    };
+  }
+
+  /** Whether `rejectedRows` holds what an earlier process stored. */
+  let stopsRestored = false;
+
+  function restoreStops(stored: CheckRecord["stops"], now: number): void {
+    for (const direction of ["up", "down"] as const) {
+      for (const [author, stop] of Object.entries(stored[direction])) {
+        if (rejectedRows[direction].has(author)) continue;
+        rejectedRows[direction].set(author, {
+          position: stop.position === undefined ? undefined : deserializeHLC(stop.position),
+          tries: stop.tries.map((at) => monotonicNow() - (now - at)),
+          newest: deserializeHLC(stop.newest),
+          check: null,
+        });
+      }
+    }
+  }
+
+  /** Applies `change` to the record that the store holds now. */
+  async function updateRecord(
+    change: (record: CheckRecord, now: number) => CheckRecord,
+  ): Promise<void> {
+    if (!checkStore) return;
+    for (let tries = 0; tries < GUARDED_WRITE_ATTEMPTS; tries += 1) {
+      const before = await checkStore.read();
+      const now = wallNow();
+      const after = change(currentRecord(before, now, random), now);
+      if (await checkStore.replace(before, { ...after, savedAt: now })) return;
+    }
+  }
+
+  /** The record of a check that judged. Its failure loses the note, and never the answer. */
+  async function noteJudged(judged: Judged): Promise<void> {
+    try {
+      await updateRecord((record, now) => afterJudged(record, now, judged, random));
+    } catch (err) {
+      console.warn(`[sync] could not store the result of a check: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * Runs the check after a sync, when it is due and the sync `ended` by itself.
+   *
+   * The record that {@link startCheck} returns is stored before the first request.
+   * Of two processes that share the database, only one stores it, and only that
+   * one checks. A database that takes no write starts no check, so no repair can
+   * start again and again without a trace.
+   *
+   * The repairs are stored before the note of them. A stop in between costs one
+   * more repair. The other order would leave the loss alone for 30 days.
+   */
+  async function runDueCheck(ended: boolean): Promise<void> {
+    if (!checkStore) return;
+    const stored = await checkStore.read();
+    const now = wallNow();
+    const current = currentRecord(stored, now, random);
+    const record = { ...current, stops: stopsFor(current.stops, now) };
+    const due = ended && isDue(record, now);
+    const next = due ? startCheck(record, now) : record;
+    if (JSON.stringify(next) !== stored) {
+      if (!(await checkStore.replace(stored, { ...next, savedAt: now }))) return;
+    }
+    if (!due) return;
+    let judged: Judged | undefined;
+    const result = await judge(
+      (found) => {
+        judged = found;
+      },
+      repairsDue(record, now),
+    );
+    if (judged) await noteJudged(judged);
+    else if (result.supported) await updateRecord(afterMoving);
+  }
+
+  /**
+   * A sync, and the check that is due after it. The check counts the tries of the
+   * sync as its own, so it can judge beside rows that stand still.
+   *
+   * A check never changes what the sync returns or throws.
+   */
+  async function syncAndCheck(options?: SyncOptions): Promise<SyncResult> {
+    const quietly = async (step: () => Promise<void>): Promise<void> => {
+      try {
+        await step();
+      } catch (err) {
+        console.warn(`[sync] a check that nobody asked for failed: ${(err as Error).message}`);
+      }
+    };
+    if (!stopsRestored) {
+      await quietly(async () => {
+        const now = wallNow();
+        const { stops } = currentRecord(await checkStore!.read(), now, random);
+        restoreStops(stops, now);
+        stopsRestored = true;
+      });
+    }
+    check = Symbol("due check");
+    try {
+      let refusal: SyncRefusedError | undefined;
+      let result: SyncResult | undefined;
+      try {
+        result = await engine.sync(options);
+      } catch (err) {
+        if (!(err instanceof SyncRefusedError)) throw err;
+        refusal = err;
+      }
+      const ended = refusal !== undefined || syncEnded;
+      await quietly(() => runDueCheck(ended && !options?.signal?.aborted));
+      if (refusal) throw refusal;
+      return result!;
+    } finally {
+      check = null;
+    }
   }
 
   const engine: SyncEngine = {
@@ -2510,6 +2698,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     },
 
     async sync(options?: SyncOptions): Promise<SyncResult> {
+      syncEnded = false;
       const maxRounds = options?.maxRounds ?? DEFAULT_MAX_ROUNDS;
       const downloadFiles = options?.downloadFiles ?? true;
       const totals: SyncResult = {
@@ -2629,9 +2818,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       // Judged once for each sync, see {@link SYNCS_UNTIL_STUCK}. A sync that its
       // caller or the round cap stopped has an honest reason for rows that did
       // not get across.
-      if (totals.complete || totals.stalled) {
-        judgeAttempts(await loadPeerWatermarks());
-      }
+      syncEnded = totals.complete || totals.stalled;
+      if (syncEnded) judgeAttempts(await loadPeerWatermarks());
       const stuck = Object.keys(stuckRows());
       if (stuck.length > 0) {
         totals.refusedAuthors = stuck;
@@ -2658,8 +2846,12 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       check = Symbol("check");
       let result: VerifyResult;
       let lastSync: SyncResult | undefined;
+      let judged: Judged | undefined;
+      const note = (found: Judged) => {
+        judged = found;
+      };
       try {
-        result = await judge();
+        result = await judge(note);
         for (let tries = 1; tries < CHECK_TRIES; tries += 1) {
           if (!result.supported || result.settled) break;
           // Whether the sync ran to its own end, also with rows left behind.
@@ -2674,7 +2866,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             lastSync = undefined;
             ended = err instanceof SyncRefusedError;
           }
-          result = await judge();
+          result = await judge(note);
           // A sync that was cut short leaves a queue, and another one at once would
           // not finish it. Rows that stand still end no sync as complete.
           const onlyStillRowsLeft =
@@ -2685,6 +2877,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       } finally {
         check = null;
       }
+      if (judged) await noteJudged(judged);
       if (!result.settled && lastSync?.complete) {
         // The two sides exchanged everything and wrote again meanwhile. The
         // numbers belong to rows that moved during the counts, not to a queue.
@@ -2697,7 +2890,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
     uploader: uploads.uploader,
   };
-  return engine;
+  return checkStore ? { ...engine, sync: syncAndCheck } : engine;
 }
 
 /**

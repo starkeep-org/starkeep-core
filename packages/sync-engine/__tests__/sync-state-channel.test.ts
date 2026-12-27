@@ -30,6 +30,23 @@ describe("a channel's sync state", () => {
     expect(await createChannelSyncStateStore(db, drive, "chess").getWatermarks()).toEqual({});
   });
 
+  it("keeps a check's record of its own, and replaces only the one that was read", async () => {
+    const db = new DatabaseSync(":memory:") as unknown as RawDatabase;
+    const drive = createSqliteSyncStateStore({ db });
+    const app = createChannelSyncStateStore(db, drive, "dice");
+    for (const store of [drive, app]) {
+      expect(await store.getCheckRecord!()).toBeNull();
+      expect(await store.replaceCheckRecord!("other", "none")).toBe(false);
+      expect(await store.replaceCheckRecord!(null, "one")).toBe(true);
+      expect(await store.replaceCheckRecord!(null, "two")).toBe(false);
+      expect(await store.replaceCheckRecord!("two", "three")).toBe(false);
+      expect(await store.getCheckRecord!()).toBe("one");
+    }
+    expect(await app.replaceCheckRecord!("one", "two")).toBe(true);
+    expect(await app.getCheckRecord!()).toBe("two");
+    expect(await drive.getCheckRecord!()).toBe("one");
+  });
+
   it("shares the node's one clock with Drive's channel", async () => {
     const db = new DatabaseSync(":memory:") as unknown as RawDatabase;
     const drive = createSqliteSyncStateStore({ db });
