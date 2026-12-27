@@ -26,9 +26,9 @@ import {
   APP_TS_HEADER,
   USER_TOKEN_HEADER,
   canonicalSignedPath,
-  sharedFileHeaders,
   type AppCredentials,
 } from "@starkeep/app-client";
+import { sharedFileHeaders } from "@starkeep/app-client/content-disposition";
 import {
   createAppSpecificFactory,
   queryParamsFrom,
