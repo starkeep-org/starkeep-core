@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_CLOUD_USER_ID, startFakeCloud, startLocalDataServer } from "@starkeep/testkit";
 import { builtinAppCreds, eventually } from "../helpers.js";
-import { serializeHLC } from "@starkeep/protocol-primitives";
+import { PROTOCOL_VERSION, serializeHLC } from "@starkeep/protocol-primitives";
 import { LOCAL_MIGRATIONS, migrateLocalStore } from "@starkeep/storage-sqlite";
 import { PRE_LEDGER_SCHEMA } from "../../../../packages/storage-sqlite/__tests__/fixtures/pre-ledger-schema.js";
 import { readDataServerState } from "../../../../packages/operator/src/data-server-state.js";
@@ -66,7 +66,7 @@ describe("a first start", () => {
       >;
       expect(health).toMatchObject({
         status: "ok",
-        protocolVersion: "1.4.0",
+        protocolVersion: PROTOCOL_VERSION,
         syncProtocolVersion: 2,
       });
       // The data's lines wait for the terminal that started the server (MIGRATE-029).

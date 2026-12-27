@@ -193,7 +193,11 @@ export function makeMockAppSource(appId: string, declared: readonly TableSpec[])
           return { changes: 0, skipped: "stale" };
         }
         hlcs = {
-          [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, info, { own, stored: { row, columns } }),
+          [FIELD_HLCS_COLUMN]: fieldHlcsToStore(entry, info, {
+            own,
+            stored: { row, columns },
+            columns,
+          }),
         };
         const arriving = merge && !own ? arrivingRowOf(entry, info.pkColumns) : null;
         if (merge && arriving && row) {
