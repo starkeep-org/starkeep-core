@@ -1002,8 +1002,9 @@ export interface SyncEngine {
    * least a minute apart.
    *
    * For each writer, the first change that fails, because the writer's position
-   * stays below it. A change leaves the list once it is stored or once a newer version
-   * replaces it. In memory only, so a restart counts the tries again.
+   * stays below it, and beside it a lost change that did not come back. A change
+   * leaves the list once it is stored or once a newer version replaces it. In
+   * memory only, so a restart counts the tries again.
    */
   unstoredChanges(): readonly UnstoredChange[];
 
@@ -1125,7 +1126,7 @@ export interface UnstoredChange {
   readonly cause: UnstoredCause;
   /** The error message as this node got it. */
   readonly error: string;
-  /** Whether this node lacks newer changes of the same node because of this one. */
+  /** Whether this node lacks newer changes of the same writer because of this one. */
   readonly holdsBack: boolean;
 }
 

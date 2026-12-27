@@ -91,7 +91,7 @@ export function NotStoredEntry({
   entry: NotStoredChange;
   channel: NotStoredChannel;
   protocolVersion: string;
-  /** The app as Admin's list holds it, or null when the list does not name it. */
+  /** The app as Admin's list holds it, or null when the page did not find it there. */
   installed: LocalAppEntry | null;
   /** A check runs. */
   busy: boolean;
