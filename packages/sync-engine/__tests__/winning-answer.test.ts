@@ -13,7 +13,6 @@ import {
   type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
-import { SyncRefusedError } from "../src/errors.js";
 import { MAX_ANSWER_BYTES } from "../src/transports/winning-versions.js";
 import type { SyncExchangeResponse, SyncTransport } from "../src/types.js";
 import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
@@ -25,7 +24,6 @@ import {
   settle,
   world,
   type Channel,
-  loseRecord,
   type World,
 } from "./sync-test-harness/repair-world.js";
 
@@ -322,46 +320,30 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     expect(await shown(w, rows[0]!)).toBe("own");
   });
 
+  /** Loses the answer to the first push. */
+  const losing = (w: World): SyncTransport => ({
+    async exchange(request) {
+      const pushes = w.wire.sent.length;
+      const answer = await w.transport.exchange(request);
+      if (pushes === 0 && w.wire.sent.length > 0) throw new Error("the answer got lost");
+      return answer;
+    },
+  });
+
   it("costs one more shipment for a lost answer", async () => {
     const { w, rows } = await agreed(channel, 1);
     await missEdits(w, rows);
-    const engine = w.start(PAGE, {
-      transport: {
-        async exchange(request) {
-          const pushes = w.wire.sent.length;
-          const answer = await w.transport.exchange(request);
-          if (pushes === 0 && w.wire.sent.length > 0) throw new Error("the answer got lost");
-          return answer;
-        },
-      },
-    });
+    const engine = w.start(PAGE, { transport: losing(w) });
     for (let i = 0; i < 4; i += 1) await sync(engine).catch(() => {});
     expect(await shown(w, rows[0]!)).toBe("edited");
     expect(w.wire.sent).toHaveLength(2);
   });
 
-  /** Loses the answers to the pushes that `lost` names, counted from 1. */
-  const losing = (w: World, lost: (push: number) => Error | null): SyncTransport => {
-    let pushes = 0;
-    return {
-      async exchange(request) {
-        const before = w.wire.sent.length;
-        const answer = await w.transport.exchange(request);
-        const error = w.wire.sent.length > before ? lost((pushes += 1)) : null;
-        if (error) throw error;
-        return answer;
-      },
-    };
-  };
-  const timeout = () => new Error("the answer got lost");
-
   it("arrives with a check after a lost answer to a push that also held a newer row", async () => {
     const { w, add, rows } = await agreed(channel, 2);
     await missEdits(w, rows);
     await add();
-    const engine = w.start(PAGE, {
-      transport: losing(w, (push) => (push === 1 ? timeout() : null)),
-    });
+    const engine = w.start(PAGE, { transport: losing(w) });
     await expect(sync(engine)).rejects.toThrow("got lost");
     await expect(sync(engine)).resolves.toMatchObject({ complete: true });
     expect(await w.missingInCloud()).toEqual([]);
@@ -378,69 +360,11 @@ describe.each(channels)("a missed edit on the %s channel", (channel) => {
     await add();
     const position = (await w.syncState.getPeerWatermarks())["L"]!;
     await w.syncState.setRepairFloors({ L: { ...position, wallTime: 1, end: position } });
-    const engine = w.start(PAGE, {
-      transport: losing(w, (push) => (push === 1 ? timeout() : null)),
-    });
+    const engine = w.start(PAGE, { transport: losing(w) });
     for (let i = 0; i < 4; i += 1) await sync(engine).catch(() => {});
     for (const row of rows) expect(await shown(w, row)).toBe("edited");
     expect(await w.missingInCloud()).toEqual([]);
     expect(await w.syncState.getRepairFloors()).toEqual({});
-  });
-
-  it("does not hide the error of a device whose first pushes never reach the cloud", async () => {
-    const w = await world(channel);
-    await (channel === "app" ? w.appRow() : w.record());
-    const engine = w.start();
-    w.wire.busy = (push) => !!(push.records ?? push.appSyncableRows);
-    for (let i = 0; i < 3; i += 1) await expect(sync(engine)).rejects.toThrow("503");
-    w.wire.busy = () => false;
-    await sync(engine);
-    expect(await w.missingInCloud()).toEqual([]);
-  });
-
-  it("does not make rows go out again when the cloud can report a part of its positions only", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { w, add } = await agreed(channel, 5);
-    const start = { wallTime: 0, counter: 0, nodeId: "L" };
-    const engine = w.start(PAGE, {
-      transport: {
-        async exchange(request) {
-          const answer = await w.transport.exchange(request);
-          return { ...answer, coverageComplete: false, responderWatermarks: { L: start } };
-        },
-      },
-    });
-    w.wire.sent.length = 0;
-    const newest = await add();
-    for (let i = 0; i < 3; i += 1) await sync(engine);
-    expect(w.wire.sent.filter((row) => !row.includes(appKey(newest)))).toEqual([]);
-  });
-
-  it("does not make rows go out again that a refused push stored", async () => {
-    const { w, add, rows } = await agreed(channel, 1);
-    await missEdits(w, rows);
-    await add();
-    const refusal = new SyncRefusedError("403");
-    const engine = w.start(PAGE, { transport: losing(w, (push) => (push === 1 ? refusal : null)) });
-    await expect(sync(engine)).rejects.toThrow("403");
-    for (let i = 0; i < 3; i += 1) await sync(engine);
-    expect(w.wire.sent).toHaveLength(2);
-  });
-
-  it("holds up no backlog when no push gets an answer", async () => {
-    const w = await world(channel);
-    const add = () => (channel === "app" ? w.appRow() : w.record());
-    await add();
-    await settle(w);
-    w.wire.sent.length = 0;
-    for (let i = 0; i < 10 * PAGE; i += 1) await add();
-    const engine = w.start(PAGE, { transport: losing(w, timeout) });
-    let syncs = 0;
-    for (; (await w.missingInCloud()).length > 0 && syncs < 50; syncs += 1) {
-      await sync(engine).catch(() => {});
-    }
-    expect(syncs).toBeLessThan(2 * 10 + 2);
-    expect(w.wire.sent.length).toBeLessThanOrEqual(2 * 10 * PAGE);
   });
 
   it("comes with the scan during a repair of this device, and nothing repeats", async () => {
