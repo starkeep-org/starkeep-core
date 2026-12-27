@@ -581,7 +581,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /**
    * Per author: the last shipment that started at the peer's position, until
-   * the position reaches its first row and the next push does not start there.
+   * the position reaches its first row.
    */
   const shippedInVain = new Map<string, Attempt>();
   /** Whether the round is part of a sync. A single round ships whatever is not stuck. */
@@ -592,10 +592,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * The peer got these rows, and no newer version of the first one arrived here:
    * the answer left the version out, or it got `lost`. The peer's position can
    * cover that row all the same. A push that brings no news of the start repeats
-   * it once. In memory only, so a restart in between leaves such an edit to the
-   * check.
+   * it once. A start that three syncs leave in place ends, because the author's
+   * new rows can find no place behind it. In memory only, so a restart in between
+   * leaves such an edit to the check, as the end after three syncs does.
    */
-  let unanswered: Record<string, HLCTimestamp & { readonly lost?: boolean }> = {};
+  let unanswered: Record<string, PushStart> = {};
 
   /** Per author with stuck rows: its newest row, up to which everything waits. */
   function stuckRows(): Watermarks {
@@ -626,9 +627,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   /** Counts one more sync for each author whose rows the peer answered for and does not report. */
   function judgeAttempts(peer: Watermarks): void {
     for (const [nodeId, last] of shippedInVain) {
-      // With a start left, the rows go out again although the position covers them.
-      if (!isAbove(last.first, peer[nodeId]) && !unanswered[nodeId]) shippedInVain.delete(nodeId);
-      else if (last.times > 0 && last.answered) last.syncsInVain += 1;
+      const inVain = last.times > 0 && last.answered;
+      const start = unanswered[nodeId];
+      if (start && inVain) {
+        const syncsInVain = (start.syncsInVain ?? 0) + 1;
+        if (syncsInVain >= SYNCS_UNTIL_STUCK) delete unanswered[nodeId];
+        else unanswered[nodeId] = { ...start, syncsInVain };
+      }
+      if (!isAbove(last.first, peer[nodeId])) shippedInVain.delete(nodeId);
+      else if (inVain) last.syncsInVain += 1;
     }
   }
 
@@ -1537,7 +1544,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const position = response.responderWatermarks[author];
       if (response.coverageComplete === false) {
         if (start && !start.lost) unanswered[author] = { ...start, lost: true };
-      } else if (position && isAbove(shipped, position)) unanswered[author] = position;
+      } else if (position && isAbove(shipped, position)) {
+        const same = start && compareHLC(start, position) === 0;
+        unanswered[author] = { ...position, syncsInVain: same ? start.syncsInVain : 0 };
+      }
     }
     const taken = Object.entries(shippedHighWater).filter(([author]) => !haltedByPeer.has(author));
     const nowTaken = mergeWatermarks(takenByPeer, Object.fromEntries(taken));
@@ -2748,6 +2758,14 @@ interface FailedChanges {
   readonly item: InboundItem;
   readonly error: Error;
   last: InboundItem;
+}
+
+/** Where the next push starts for an author, below the peer's position. */
+interface PushStart extends HLCTimestamp {
+  /** It comes from a push without news of it, and the next such push ends it. */
+  readonly lost?: boolean;
+  /** How many syncs in a row pushed from here and left it in place. */
+  readonly syncsInVain?: number;
 }
 
 /** A shipment that started at the peer's position for its author. */

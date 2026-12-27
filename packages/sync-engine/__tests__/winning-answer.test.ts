@@ -241,28 +241,30 @@ describe("missed edits", () => {
       },
     );
 
-    it("cost no push after three syncs while this device cannot store the new rows", async () => {
+    it("stop no new row of this device that cannot store the new rows", async () => {
       const { w, add, rows } = await filled();
+      // More rows than one push takes, from the first missed edit on.
+      for (let i = 0; i < PAGE; i += 1) await add();
       const apply = w.local.applier.apply.bind(w.local.applier);
-      const blocked = vi
-        .spyOn(w.local.applier, "apply")
-        .mockImplementation(async (entry, ...rest) => {
-          if (String(entry.row?.["payload"]).startsWith("x")) throw new Error("no such column");
-          return apply(entry, ...rest);
-        });
+      let blocked = true;
+      vi.spyOn(w.local.applier, "apply").mockImplementation(async (entry, ...rest) => {
+        const text = String(entry.row?.["payload"]);
+        if (blocked && text.startsWith("x")) throw new Error("no such column");
+        return apply(entry, ...rest);
+      });
       const engine = w.start();
-      for (let i = 0; i < 3; i += 1) await sync(engine);
-      w.wire.sent.length = 0;
-      for (let i = 0; i < 6; i += 1) {
-        expect(await sync(engine)).toMatchObject({ complete: false, refusedAuthors: ["L"] });
+      for (let i = 0; i < 4; i += 1) {
+        await add();
+        await sync(engine);
       }
+      expect(await w.missingInCloud()).toEqual([]);
+      w.wire.sent.length = 0;
+      for (let i = 0; i < 6; i += 1) await sync(engine);
       expect(w.wire.sent).toEqual([]);
 
-      // The next new row takes the waiting ones along.
-      blocked.mockRestore();
-      w.local.applier.apply = apply;
-      await add();
-      for (let i = 0; i < 2; i += 1) await sync(engine);
+      blocked = false;
+      await engine.checkNow();
+      for (let i = 0; i < 3; i += 1) await sync(engine);
       for (const row of rows) expect(await shown(w, row)).toBe("edited");
     });
   });
