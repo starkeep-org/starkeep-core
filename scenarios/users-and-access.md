@@ -674,7 +674,7 @@ Scenario: [ACCESS-026] A cloud operator gets a fresh, readable temporary passwor
 ```gherkin
 @local @cloud
 Scenario Outline: [ACCESS-835] A cloud operator who resets a password also removes the account's passkeys
-  # Intent: unclear
+  # Intent: confirmed
   # Note: ACCESS-024 still holds: the member's signed-in devices keep syncing. A cloud operator who suspects a thief follows the reset with "Sign out all devices" (ACCESS-022).
   Given a member with two passkeys lost a device and asked the cloud operator for help
   When the cloud operator <resets>
@@ -693,7 +693,7 @@ Scenario Outline: [ACCESS-835] A cloud operator who resets a password also remov
 ```gherkin
 @local @cloud
 Scenario Outline: [ACCESS-840] A cloud operator whose password reset stops halfway learns what is left and finishes with a second reset
-  # Intent: unclear
+  # Intent: confirmed
   Given the cloud operator resets the password of a member with two passkeys
   When the reset stops <where>, because AWS stops answering
   Then the cloud operator reads that the reset did not finish, that the old password no longer works, and <left>
@@ -1703,7 +1703,7 @@ Scenario: [ACCESS-829] A member adds a passkey after signing in anew
   Then the sign-in page asks for the email and the password, even though the browser signed in a few minutes ago
   When the member signs in and confirms with a fingerprint, a face or the device's PIN
   Then the browser returns to the passkeys page, which names the account's email and says that the passkey was added
-  And a member who cancels the confirmation returns to the same page, which says that no passkey was added
+  And a member who does not confirm stays on the page for the new passkey, gets no passkey, and can try again
 ```
 
 ```gherkin
@@ -1733,7 +1733,7 @@ Scenario Outline: [ACCESS-830] A member with a passkey signs in <where> without 
 ```gherkin
 @cloud
 Scenario: [ACCESS-834] A member removes the passkey of a lost device on the passkeys page
-  # Intent: unclear
+  # Intent: confirmed
   # Note: The passkeys page asks for a new sign-in, which works with the password or with another passkey. Only the cloud data server uses the permission to remove a passkey, and no app, device or browser ever receives it (ACCESS-500).
   Given a member added one passkey on a phone and one on a computer, and lost the phone
   When the member opens the passkeys page and signs in anew
@@ -1749,7 +1749,7 @@ Scenario: [ACCESS-834] A member removes the passkey of a lost device on the pass
 ```gherkin
 @cloud
 Scenario: [ACCESS-828] A member whose unlocked browser another person used finds and removes a passkey that the person added
-  # Intent: unclear
+  # Intent: confirmed
   # Note: AWS opens its own page for adding a passkey to any browser that signed in within the last hour. Starkeep's link asks for a new sign-in (ACCESS-829), and a person who types the address of AWS's page skips the link.
   Given a member signed in to a cloud app less than an hour ago and left the browser unlocked
   And another person at the browser opened AWS's page for adding a passkey and added one
@@ -3859,6 +3859,7 @@ Scenario: [ACCESS-500] An app developer's app cannot change a member's email add
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > the sign-in pool matches the stack's email setting, and no client lets people change their own email address"
   # Coverage: partial. The tests check what each sign-in client allows. No test sends AWS a change with a member's token.
   # Note: CLOUD-SETUP-500 states which clouds let an address change at all.
+  # Note: One sign-in client may allow the permission: the client whose secret the cloud data server alone holds, for a member who removes a passkey (ACCESS-834). No app, device or browser receives its token.
   Given a member signed in to an app developer's app, on a cloud whose accounts can change their email address
   When the app developer's app asks AWS to change the member's email address with the member's access token
   Then the app developer receives an answer that the token lacks the required scopes
