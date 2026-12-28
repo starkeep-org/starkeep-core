@@ -581,6 +581,20 @@ Scenario: [CLOUD-RUN-019] A cloud operator finds no cap on how many data server 
   Then the function shows no reserved concurrency
 ```
 
+```gherkin
+@cloud
+Scenario: [CLOUD-RUN-820] A cloud operator's database cost stays the same while one photo's file is missing in the cloud
+  # Intent: confirmed
+  # Test: packages/storage-aurora-dsql/__tests__/integration/missing-file-cost.test.ts › "an idle exchange > costs the same wherever and however many files the cloud lacks"
+  # Test: packages/storage-aurora-dsql/__tests__/integration/missing-file-cost.test.ts › "an idle exchange > reads no row and asks nothing when every file is there"
+  # Coverage: partial. The tests count what the cloud reads for one sync request in a library of 1,500 photos. No test reads a bill.
+  # Note: A bill shows a difference only after weeks, so the tests count the rows. A missing file adds one small read of at most two rows to each sync request, however many photos follow it.
+  Given a member's library holds 5,000 photos, and the file of the oldest one never reached the cloud
+  And the member's computer is on and changes nothing
+  When the cloud operator compares the month's Aurora DSQL cost with a month in which every file was there
+  Then the cloud operator sees no noticeable difference
+```
+
 Behaviors owned elsewhere:
 
 - The per-app rate limit on thawing archived files: SHARED-133 and the thaw scenarios in [common-data.md](common-data.md).

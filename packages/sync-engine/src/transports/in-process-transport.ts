@@ -44,6 +44,7 @@ import {
   FILE_RECORDS_TABLE,
   scanFileRows,
   type FileRow,
+  type FileRowScan,
   type FileRowSources,
 } from "../file-rows.js";
 import {
@@ -353,6 +354,53 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
     return walked === undefined ? undefined : clampToRows(walked, rowsWatermarks);
   }
 
+  /**
+   * Checks the files of one author's rows, oldest first, and marks each one that
+   * this side holds or declines. Stops at the first missing file and returns its
+   * row.
+   */
+  async function findMissingFile(entries: readonly WalkedRow[]): Promise<FileRow | undefined> {
+    for (let start = 0; start < entries.length; start += BYTE_WALK_CONCURRENCY) {
+      const batch = entries.slice(start, start + BYTE_WALK_CONCURRENCY);
+      const held = await Promise.all(
+        batch.map(async (entry) => {
+          const key = entry.row.manifest!.objectStorageKey;
+          try {
+            return await options.objectStorage.has(key);
+          } catch (err) {
+            console.warn(
+              `[sync] could not check ${key} for the bytes watermark: ${(err as Error).message}`,
+            );
+            return false;
+          }
+        }),
+      );
+      // One call for the batch's missing keys, after the storage checks
+      // settle, so it never overlaps another query on the connection.
+      const missing = batch
+        .filter((_, i) => !held[i])
+        .map((entry) => entry.row.manifest!.objectStorageKey);
+      if (declinesBlobs && missing.length > 0) {
+        let declined: ReadonlySet<string> = new Set();
+        try {
+          declined = await declinesBlobs(missing);
+        } catch (err) {
+          console.warn(
+            `[sync] could not check ${missing.length} key(s) for a declined file: ${(err as Error).message}`,
+          );
+        }
+        for (const [i, entry] of batch.entries()) {
+          if (declined.has(entry.row.manifest!.objectStorageKey)) held[i] = true;
+        }
+      }
+      for (const [i, entry] of batch.entries()) {
+        if (!held[i]) return entry.row;
+        entry.satisfied = true;
+      }
+    }
+    return undefined;
+  }
+
   /** The walk itself, clamped by `rowsWatermarks`. See {@link walkByteCoverage}. */
   async function walkFrom(rowsWatermarks: Watermarks): Promise<Watermarks | undefined> {
     let stored: Watermarks;
@@ -363,77 +411,59 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       return undefined;
     }
     const from = clampToRows(stored, rowsWatermarks);
-    const scan = await scanFileRows(fileRowSources, from, BYTE_WALK_MAX_ROWS);
-    if (!scan.readable) return from;
+    // Each author's first timestamp alone, before a page of its rows. The value
+    // rests below a missing file, so every exchange until the file arrives would
+    // read the rows behind it and ask about their files again.
+    const first = await scanFileRows(fileRowSources, from, 1);
+    if (!first.readable) return from;
+    const ceilings = new Map(first.ceilings);
     const pins: Record<string, { key: string; hlc: HLCTimestamp }> = {};
 
-    const byAuthor = new Map<string, { row: FileRow; satisfied: boolean }[]>();
-    for (const row of scan.rows) {
-      const run = byAuthor.get(row.hlc.nodeId) ?? [];
-      run.push({ row, satisfied: !row.manifest });
-      byAuthor.set(row.hlc.nodeId, run);
+    const byAuthor = new Map<string, WalkedRow[]>();
+    for (const author of new Set(first.rows.map((row) => row.hlc.nodeId))) {
+      byAuthor.set(author, rowsToWalk(first, author));
     }
-    const share = Math.max(
-      BYTE_WALK_CONCURRENCY,
-      Math.floor(BYTE_WALK_MAX_CHECKS / Math.max(1, byAuthor.size)),
-    );
-    for (const run of byAuthor.values()) {
-      run.sort((a, b) => compareHLC(a.row.hlc, b.row.hlc));
-      const toCheck = run.filter((entry) => entry.row.manifest !== null).slice(0, share);
-      let stopped = false;
-      for (let start = 0; start < toCheck.length && !stopped; start += BYTE_WALK_CONCURRENCY) {
-        const batch = toCheck.slice(start, start + BYTE_WALK_CONCURRENCY);
-        const held = await Promise.all(
-          batch.map(async (entry) => {
-            const key = entry.row.manifest!.objectStorageKey;
-            try {
-              return await options.objectStorage.has(key);
-            } catch (err) {
-              console.warn(
-                `[sync] could not check ${key} for the bytes watermark: ${(err as Error).message}`,
-              );
-              return false;
-            }
-          }),
+    const authors = Math.max(1, byAuthor.size);
+    const rowShare = Math.ceil(BYTE_WALK_MAX_ROWS / authors);
+    const checkShare = Math.max(BYTE_WALK_CONCURRENCY, Math.floor(BYTE_WALK_MAX_CHECKS / authors));
+    for (const [author, run] of byAuthor) {
+      let checksLeft = checkShare;
+      for (let page = run; ; ) {
+        const files = page.filter((entry) => entry.row.manifest !== null);
+        const missing = await findMissingFile(files.slice(0, checksLeft));
+        if (missing) {
+          pins[author] = { key: missing.manifest!.objectStorageKey, hlc: missing.hlc };
+          break;
+        }
+        const reached = ceilings.get(author);
+        const rowsLeft = rowShare - run.length;
+        if (!reached || files.length > checksLeft || rowsLeft <= 0) break;
+        checksLeft -= files.length;
+        // One row more than the checks left, so that the page reaches a file it
+        // may not check, and the value covers every row below that one. The
+        // other authors have nothing above their rows watermark, so the scan
+        // reads this author alone.
+        const scan = await scanFileRows(
+          fileRowSources,
+          { ...rowsWatermarks, [author]: reached },
+          Math.min(rowsLeft, Math.max(checksLeft + 1, BYTE_WALK_CONCURRENCY)),
         );
-        // One call for the batch's missing keys, after the storage checks
-        // settle, so it never overlaps another query on the connection.
-        const missing = batch
-          .filter((_, i) => !held[i])
-          .map((entry) => entry.row.manifest!.objectStorageKey);
-        if (declinesBlobs && missing.length > 0) {
-          let declined: ReadonlySet<string> = new Set();
-          try {
-            declined = await declinesBlobs(missing);
-          } catch (err) {
-            console.warn(
-              `[sync] could not check ${missing.length} key(s) for a declined file: ${(err as Error).message}`,
-            );
-          }
-          for (const [i, entry] of batch.entries()) {
-            if (declined.has(entry.row.manifest!.objectStorageKey)) held[i] = true;
-          }
-        }
-        for (const [i, entry] of batch.entries()) {
-          if (!held[i]) {
-            stopped = true;
-            pins[entry.row.hlc.nodeId] = {
-              key: entry.row.manifest!.objectStorageKey,
-              hlc: entry.row.hlc,
-            };
-            break;
-          }
-          entry.satisfied = true;
-        }
+        if (!scan.readable) return from;
+        page = rowsToWalk(scan, author);
+        // A timestamp with more rows than the share waits for the next exchange,
+        // which reads it first and whole.
+        if (page.length > rowsLeft) break;
+        run.push(...page);
+        if (scan.ceilings.has(author)) ceilings.set(author, scan.ceilings.get(author)!);
+        else ceilings.delete(author);
       }
     }
 
+    const walked = [...byAuthor.values()].flat();
     const next = advanceBytesWatermark(
       from,
-      [...byAuthor.values()]
-        .flat()
-        .map((entry) => ({ hlc: entry.row.hlc, satisfied: entry.satisfied })),
-      scan.ceilings,
+      walked.map((entry) => ({ hlc: entry.row.hlc, satisfied: entry.satisfied })),
+      ceilings,
     );
     try {
       onWalk?.({ from: stored, to: next, pins });
@@ -452,7 +482,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       }
     }
     if (onFilesHeld) {
-      const passed = scan.rows.filter((row) => {
+      const passed = walked.filter(({ row }) => {
         if (row.manifest === null || row.recordId === null) return false;
         const after = next[row.hlc.nodeId];
         const before = from[row.hlc.nodeId];
@@ -464,7 +494,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       });
       if (passed.length > 0) {
         try {
-          await onFilesHeld([...new Set(passed.map((row) => row.recordId!))]);
+          await onFilesHeld([...new Set(passed.map(({ row }) => row.recordId!))]);
         } catch (err) {
           console.warn(
             `[sync] the files-held hook failed for ${passed.length} record(s): ${(err as Error).message}`,
@@ -1145,8 +1175,8 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
 }
 
 /**
- * Most rows one walk reads above the stored bytes watermark. Bounds the scan;
- * the check cap below bounds the requests.
+ * Most rows one walk passes, across every author. Bounds the scans; the check
+ * cap below bounds the requests.
  */
 const BYTE_WALK_MAX_ROWS = 1000;
 
@@ -1155,6 +1185,25 @@ const BYTE_WALK_MAX_CHECKS = 256;
 
 /** Storage checks in flight at once during a walk. */
 const BYTE_WALK_CONCURRENCY = 16;
+
+/** A row that the walk read, and whether this side owes no file for it. */
+interface WalkedRow {
+  readonly row: FileRow;
+  satisfied: boolean;
+}
+
+/**
+ * One author's rows of a scan, oldest first, up to the author's ceiling. The
+ * walk's next page starts at the ceiling, so it reads a row above it again.
+ */
+function rowsToWalk(scan: FileRowScan, author: string): WalkedRow[] {
+  const ceiling = scan.ceilings.get(author);
+  return scan.rows
+    .filter((row) => row.hlc.nodeId === author)
+    .filter((row) => !ceiling || compareHLC(row.hlc, ceiling) <= 0)
+    .sort((a, b) => compareHLC(a.hlc, b.hlc))
+    .map((row) => ({ row, satisfied: row.manifest === null }));
+}
 
 /** A bytes-watermark store held in memory. See `byteCoverage`. */
 export function createMemoryByteCoverageStore(initial: Watermarks = {}): ByteCoverageStore {
