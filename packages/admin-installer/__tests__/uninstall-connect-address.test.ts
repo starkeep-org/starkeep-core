@@ -73,7 +73,10 @@ describe("uninstallCloudDataServer and the consent pages' address", () => {
   });
 
   it("keeps the role while something is left, and says what", async () => {
-    await expect(uninstall(["still there", "still there"])).rejects.toThrow("still there");
+    await expect(uninstall(["Still there.", "Still there."])).rejects.toThrow(
+      "Still there. If this message returns, delete the rest with " +
+        "`scripts/teardown-cloud-data-server.sh --prefix sktest --region us-east-2`.",
+    );
     expect(calls).not.toContain("delete role");
   });
 });
