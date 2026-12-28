@@ -1408,9 +1408,10 @@ An outside client gets a token in one of two ways:
   CloudFront URL.
 
 The user lists and revokes both kinds on the page the runtime config's
-`connectionsUrl` names. Both pages answer only on the gateway's execute-api
-address, not on CloudFront, so take the links from the runtime config rather
-than from `apiGatewayUrl` or the page's own origin.
+`connectionsUrl` names. The links name the gateway's execute-api address,
+which forwards the browser to `connect.<domain>` on a cloud with a custom
+domain. Neither page answers on CloudFront, so take the links from the runtime
+config rather than from `apiGatewayUrl` or the page's own origin.
 
 In the handler, ask the platform who is calling and forward the token on every
 data call:
