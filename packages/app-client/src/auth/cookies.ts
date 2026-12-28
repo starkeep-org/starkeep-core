@@ -92,13 +92,14 @@ function stripBlanks(text: string): string {
 /**
  * The names and undecoded values of a `Cookie` header, in the header's order.
  *
- * A name counts exactly as the browser stored it. Only the spaces and tabs
- * around it go, because a browser never stores those. `trim()` removes further
- * characters, which a browser keeps as part of a name.
+ * A name counts exactly as it arrives. Only the spaces and tabs around it go,
+ * as RFC 6265 section 5.2 has a browser remove them before it stores a cookie.
  *
- * A browser holds a `__Host-` name once per host. When one arrives twice,
- * nothing says which is genuine, so the list holds neither. A plain name may
- * arrive twice, once for each path that holds it, and the list holds both.
+ * Only the host itself can set a `__Host-` name, at `Path=/`, so a browser
+ * sends the name once. The exception is a page of the host that sets the name
+ * with the `Partitioned` attribute as well. When one arrives twice, nothing
+ * says which is genuine, so the list holds neither. A plain name may arrive
+ * twice, once for each path that holds it, and the list holds both.
  */
 export function cookiePairs(header: string | null | undefined): [name: string, value: string][] {
   const pairs: [name: string, value: string][] = [];
