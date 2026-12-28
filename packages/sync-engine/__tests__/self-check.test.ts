@@ -435,6 +435,45 @@ describe("a sync never fails because its check failed", () => {
     },
   );
 
+  it("a repair leaves its note although the computer cannot count its files", async () => {
+    const c = await computer("app");
+    const engine = c.start();
+    const rows = await c.agreed(engine);
+    const scan = c.w.local.applier.scanSince;
+    c.w.local.applier.scanSince = async function (appId, table, marks, limit) {
+      // Only the count of the owed files reads more than a page.
+      if (limit > 100) throw new Error("disk I/O error");
+      return scan.call(c.w.local.applier, appId, table, marks, limit);
+    };
+    lose("app", c.w.cloud, rows.here[0]!);
+    await live(c, engine, 7 * DAY + 3 * HOUR);
+    expect(await lost(c.w, "app")).toEqual(nothingLost);
+    // Without the note, the check would come back after an hour and repair again.
+    expect(c.seen.checks).toHaveLength(1);
+    expect((await c.record()).repairs).toHaveLength(1);
+  });
+
+  it("a note lands although another process replaced the record between its read and its write", async () => {
+    const c = await computer("app");
+    const engine = c.start();
+    const rows = await c.agreed(engine);
+    lose("app", c.w.cloud, rows.here[0]!);
+    c.pass(8 * DAY);
+    const read = c.syncState.getCheckRecord!;
+    c.seen.onRequest = async ({ requestDigest }) => {
+      if (!requestDigest) return;
+      c.syncState.getCheckRecord = async () => {
+        c.syncState.getCheckRecord = read;
+        const stored = (await read())!;
+        const other = { ...(JSON.parse(stored) as CheckRecord), savedAt: c.time.wall - 1 };
+        await c.syncState.replaceCheckRecord!(stored, JSON.stringify(other));
+        return stored;
+      };
+    };
+    await engine.sync();
+    expect((await c.record()).repairs).toHaveLength(1);
+  });
+
   it("'Check now' answers although its result cannot be stored", async () => {
     const c = await computer("app");
     const rows = await c.agreed(c.start());
@@ -562,6 +601,21 @@ describe("a clock that changes", () => {
   });
 });
 
+describe("'Check now' after a month without a sync", () => {
+  it("leaves a record that the next sync can read", async () => {
+    const c = await computer("app");
+    const engine = c.start();
+    const rows = await c.agreed(engine);
+    lose("app", c.w.cloud, rows.here[0]!);
+    c.pass(40 * DAY);
+    await engine.checkNow();
+    const { repairs } = await c.record();
+    expect(repairs).toHaveLength(1);
+    await engine.sync();
+    expect((await c.record()).repairs).toEqual(repairs);
+  });
+});
+
 describe("two processes on one database", () => {
   it.each(channels)("start one check together, and not two (%s)", async (channel) => {
     const c = await computer(channel);
@@ -642,6 +696,21 @@ describe("a loss beside a change that the cloud refuses", () => {
     expect((await lost(c.w, "app")).inCloud).toHaveLength(1);
   });
 
+  it("is found by such processes also beside a change that the computer cannot store", async () => {
+    const c = await computer("app");
+    const rows = await c.agreed(c.start());
+    cannotStore("app", c.w.local, await write("app", c.w.cloud));
+    lose("app", c.w.cloud, rows.here[1]!);
+    c.pass(8 * DAY);
+    for (let process = 0; process < 6; process += 1) {
+      const engine = c.start();
+      await live(c, engine, 2 * 40_000, 40_000);
+      c.time.mono = process * 1000;
+      c.pass(30 * MINUTE);
+    }
+    expect((await lost(c.w, "app")).inCloud).toEqual([]);
+  });
+
   it("does not write the record again at each sync", async () => {
     const c = await computer("app");
     const engine = c.start();
@@ -679,6 +748,20 @@ describe("how often a check repairs one span", () => {
     expect((await c.record()).last).toMatchObject({ missingAtPeer: 1 });
     await live(c, engine, repairedAt + 40 * DAY - c.time.wall);
     expect(await lost(c.w, "app")).toEqual(nothingLost);
+  });
+
+  it("waits 30 days as well for a change that the computer cannot store", async () => {
+    const c = await computer("app");
+    const engine = c.start();
+    await c.agreed(engine);
+    const change = await write("app", c.w.cloud);
+    cannotStore("app", c.w.local, change);
+    await live(c, engine, 8 * DAY);
+    const [repair] = (await c.record()).repairs;
+    expect(repair).toMatchObject({ direction: "down" });
+    await live(c, engine, repair!.at + 30 * DAY - c.time.wall - HOUR);
+    expect((await c.record()).last).toMatchObject({ missingLocally: 1 });
+    expect((await c.record()).repairs).toEqual([repair]);
   });
 
   it("does not hold 'Check now' back, which counts as a repair of that day", async () => {
