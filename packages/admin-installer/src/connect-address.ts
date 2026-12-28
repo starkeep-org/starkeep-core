@@ -145,9 +145,9 @@ const RECHECK_WAIT_MS = 60_000;
 /** How long ACM may take to release a certificate from a deleted name. */
 const RELEASE_WAIT_MS = 3 * 60_000;
 /**
- * How long one call to AWS may repeat. A refusal for a fresh policy ends
- * sooner, by the retry's own limit. A connection that never opens takes
- * minutes for each attempt, and the update waits for the run.
+ * How long one call to AWS may repeat, because the update waits for the run.
+ * The limit is longer than the retry's own 24 attempts take when AWS answers
+ * at once, so a fresh policy keeps its whole time to take effect.
  */
 const CALL_WAIT_MS = 4 * 60_000;
 
@@ -201,7 +201,7 @@ interface Progress {
   ready: boolean;
 }
 
-/** An error's message with its full stop, which most of AWS's messages lack. */
+/** An error's message, ended with a full stop, so another sentence can follow. */
 export function sentenceOf(err: unknown): string {
   const text = (err instanceof Error ? err.message : String(err)).trim();
   return /[.!?]$/.test(text) ? text : `${text}.`;
