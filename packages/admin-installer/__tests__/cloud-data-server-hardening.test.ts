@@ -653,6 +653,30 @@ describe("device sign-in wiring", () => {
     }
   });
 
+  // The stack knows a deployed route by its name, so a new name replaces the route.
+  it("declares each consent route on the gateway under its name, with no authorizer", async () => {
+    await run(false);
+    const routes = byTypeSuffix("apigatewayv2/route:Route").filter((r) =>
+      /^(GET|POST) \/connect/.test(String(r.inputs.routeKey)),
+    );
+    expect(Object.fromEntries(routes.map((r) => [r.name, r.inputs.routeKey]))).toEqual({
+      "route-connect": "GET /connect",
+      "route-connect-approve": "POST /connect/approve",
+      "route-connect-callback": "GET /connect/callback",
+      "route-connect-jwks": "GET /connect/jwks.json",
+      "route-connect-job": "GET /connect/job",
+      "route-connect-job-approve": "POST /connect/job/approve",
+      "route-connect-authorize": "GET /connect/authorize",
+      "route-connect-authorize-approve": "POST /connect/authorize/approve",
+      "route-connect-token": "POST /connect/token",
+      "route-connections": "GET /connections",
+      "route-connections-revoke": "POST /connections/{id}/revoke",
+      "route-connections-job-schedule": "POST /connections/jobs/{id}/schedule",
+      "route-connections-job-revoke": "POST /connections/jobs/{id}/revoke",
+    });
+    for (const route of routes) expect(route.inputs.authorizerId, route.name).toBeUndefined();
+  });
+
   it("declares GET /auth/config on the gateway with no authorizer", async () => {
     await run(false);
 

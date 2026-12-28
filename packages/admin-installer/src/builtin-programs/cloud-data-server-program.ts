@@ -55,18 +55,13 @@ import {
   AUTH_SIGNED_OUT_ROUTE,
   MOBILE_KEYS_ROUTE,
   BROWSER_KEYS_ROUTE,
-  CONNECT_ROUTE,
-  CONNECT_APPROVE_ROUTE,
   CONNECT_AUTHORIZE_APPROVE_ROUTE,
+  CONSENT_ROUTES,
   CONNECT_AUTHORIZE_ROUTE,
   CONNECT_TOKEN_ROUTE,
   OAUTH_AS_METADATA_ROUTE,
   OAUTH_PRM_PREFIX,
-  CONNECT_CALLBACK_ROUTE,
-  CONNECT_JWKS_ROUTE,
-  CONNECTIONS_ROUTE,
   CONNECT_JOB_APPROVE_ROUTE,
-  CONNECT_JOB_ROUTE,
   ORIGIN_HEADER,
   INTENT_TAG_KEY,
   LADDER_TAG_KEY,
@@ -1334,44 +1329,30 @@ export function buildCloudDataServerProgram(
     }
 
     // The consent and connections pages, where a user grants an outside
-    // client access and ends it. No authorizer: the pages sign the user in
-    // through the managed login page themselves. The broker answers them only
+    // client access and ends it, the authorization and token endpoints of
+    // OAuth for MCP clients, and the public keys. No authorizer: the pages
+    // sign the user in through the managed login page themselves, and the
+    // token endpoint checks the code or refresh token it receives. The broker
+    // answers them only
     // on the execute-api hostname, refusing any request that carries the
     // CloudFront origin header, so they never load beside app script. Outside
     // /apps/*, so no app route can shadow them.
-    for (const [name, routeKey] of [
-      ["route-connect", `GET ${CONNECT_ROUTE}`],
-      ["route-connect-approve", `POST ${CONNECT_APPROVE_ROUTE}`],
-      ["route-connect-callback", `GET ${CONNECT_CALLBACK_ROUTE}`],
-      ["route-connect-jwks", `GET ${CONNECT_JWKS_ROUTE}`],
-      ["route-connections", `GET ${CONNECTIONS_ROUTE}`],
-      ["route-connections-revoke", `POST ${CONNECTIONS_ROUTE}/{id}/revoke`],
-      // A scheduled job's consent page, and the connections page's job forms.
-      ["route-connect-job", `GET ${CONNECT_JOB_ROUTE}`],
-      ["route-connect-job-approve", `POST ${CONNECT_JOB_APPROVE_ROUTE}`],
-      ["route-connections-job-schedule", `POST ${CONNECTIONS_ROUTE}/jobs/{id}/schedule`],
-      ["route-connections-job-revoke", `POST ${CONNECTIONS_ROUTE}/jobs/{id}/revoke`],
-    ] as const) {
-      new aws.apigatewayv2.Route(name, {
-        apiId: api.id,
-        routeKey,
-        target: pulumi.interpolate`integrations/${integration.id}`,
-      });
-    }
+    const consentRoutes = CONSENT_ROUTES.map(
+      ({ name, method, path }) =>
+        new aws.apigatewayv2.Route(`route-${name}`, {
+          apiId: api.id,
+          routeKey: `${method} ${path}`,
+          target: pulumi.interpolate`integrations/${integration.id}`,
+        }),
+    );
 
-    // OAuth for MCP clients: discovery, the authorization endpoint, the
-    // consent page's approval and the token endpoint. No authorizer: the
-    // discovery documents are public, the browser routes sign the user in
-    // themselves, and the token endpoint checks the code or refresh token it
-    // receives. The broker answers the protected resource metadata through
-    // CloudFront only and the rest on the execute-api hostname only.
+    // Discovery for MCP clients. No authorizer: the documents are public. The
+    // broker answers the protected resource metadata through CloudFront only,
+    // and the authorization server metadata on the execute-api hostname only.
     const oauthRoutes = (
       [
         ["route-oauth-protected-resource", OAUTH_PRM_ROUTE_KEY],
         ["route-oauth-authorization-server", `GET ${OAUTH_AS_METADATA_ROUTE}`],
-        ["route-connect-authorize", `GET ${CONNECT_AUTHORIZE_ROUTE}`],
-        ["route-connect-authorize-approve", `POST ${CONNECT_AUTHORIZE_APPROVE_ROUTE}`],
-        ["route-connect-token", `POST ${CONNECT_TOKEN_ROUTE}`],
       ] as const
     ).map(
       ([name, routeKey]) =>
@@ -1411,7 +1392,7 @@ export function buildCloudDataServerProgram(
         },
       },
       // A route setting names a route that must already exist.
-      { dependsOn: oauthRoutes },
+      { dependsOn: [...oauthRoutes, ...consentRoutes] },
     );
 
     // A mobile app registers its attested key here. Drive's path, because the
