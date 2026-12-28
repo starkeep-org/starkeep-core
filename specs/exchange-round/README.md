@@ -186,8 +186,8 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | one-crash                        | as above, a label batch, 1 crash                                            | pass             | 309,869         | 43    |
 | one-writers                      | as above, 2 writers                                                         | pass             | 84,277          | 43    |
 | mutant-nocap                     | deferred coverage without the scan cap                                      | DeviceNoGap      | 170             | 11    |
-| mutant-notrim                    | `collectSince` without the HLC-boundary trim                                | CloudNoLoss      | 188             | 10    |
-| mutant-split                     | `cutRound` cutting items, not whole timestamps                              | CloudNoLoss      | 170             | 9     |
+| mutant-notrim                    | `collectSince` without the HLC-boundary trim                                | CloudNoLoss      | about 145       | 8     |
+| mutant-split                     | `cutRound` cutting items, not whole timestamps                              | CloudNoLoss      | about 123       | 7     |
 | mutant-perstream                 | ceiling per stream instead of the minimum                                   | CloudNoLoss      | 15,912          | 9     |
 | witness-relayed-label            | a device holds another device's label                                       | reached          | 14,038          | 9     |
 | witness-truncated                | a round ships less than it owes                                             | reached          | 399             | 5     |
@@ -281,7 +281,7 @@ Fixes A, B, C, E and F are implemented, and the tests for all findings are ordin
 | repeat-witness-back              | a missed edit arrives with an answer                                        | reached          | 4               | 3     |
 | repeat-witness-rest              | rows rest after three syncs in vain                                         | reached          | 63              | 12    |
 
-The mutants show the model catches the rules the code's comments call load-bearing. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
+The mutants show the model catches the rules the code's comments call load-bearing. `mutant-notrim` and `mutant-split` break `DeviceNoGap` too, and check `CloudNoLoss` alone. The witnesses show the interesting states are reachable, so a clean run is not a vacuous one.
 
 ## Invariants
 
@@ -386,5 +386,7 @@ QUICK=1 ./check-all.sh                # only the models tiered "quick" (about fo
 Full TLC output for each model is written to `traces/<name>.out`, which is gitignored.
 
 CI runs the quick tier on every pull request (the `exchange-round-model` job in `.github/workflows/ci.yml`), with a `tla2tools.jar` pinned by version and checksum. The models tiered "slow" in `expected.txt` cover the same mechanisms on larger configurations, and are left to a manual run.
+
+A model that has to fail must break only one of the rules that it checks. TLC runs several workers and stops at the first violation, so with two broken rules the verdict changes from run to run. Leave the other broken rules out of the model's line in `gen-models.sh`.
 
 To change the protocol, change the code and this spec together. Then rerun `./check-all.sh`, and turn any new counterexample into a test beside `exchange-round-findings.test.ts`.

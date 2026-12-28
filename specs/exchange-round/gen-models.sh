@@ -102,8 +102,11 @@ mk one-cloud             "$MOVES" NumNodes=2 NumRec=2 NumLab=1 BatchMax=2 CloudS
 mk one-crash             "$MOVES" NumNodes=2 NumLab=2 MaxTime=2 BatchMax=2 MaxCrashes=1 $BOUND
 mk one-writers           "$MOVES" NumNodes=2 "Writers={1,2}" MaxTime=2 BatchMax=2 $BOUND
 # --- Mutants: each breaks one rule on a shape the fixed protocol passes.
-mk mutant-notrim         "$LOSS" NumNodes=2 NumLab=2 MaxTime=1 MaxWrites=1 BatchMax=2 Limit=1 MutNoTrim=TRUE
-mk mutant-split          "$LOSS" NumNodes=2 NumLab=2 MaxTime=1 MaxWrites=1 BatchMax=2 Limit=1 MutSplitTimestamps=TRUE
+#     mutant-notrim and mutant-split lose a row on both ways, so they break
+#     DeviceNoGap too. They check CloudNoLoss alone, because TLC stops at the
+#     violation that a worker meets first.
+mk mutant-notrim         "CloudNoLoss" NumNodes=2 NumLab=2 MaxTime=1 MaxWrites=1 BatchMax=2 Limit=1 MutNoTrim=TRUE
+mk mutant-split          "CloudNoLoss" NumNodes=2 NumLab=2 MaxTime=1 MaxWrites=1 BatchMax=2 Limit=1 MutSplitTimestamps=TRUE
 mk mutant-nocap         "$LOSS" ApplyUnit=\"deferred\" MutNoCoverageCap=TRUE NumNodes=2 NumRec=2 NumLab=0 MaxTime=1 MaxWrites=1 BatchMax=2
 mk mutant-perstream      "$LOSS" NumRec=3 MaxTime=3 MaxWrites=3 BatchMax=2 MutPerStreamCeiling=TRUE
 # --- Witnesses: must be violated, or the clean runs above prove nothing.
