@@ -16,6 +16,11 @@ simulation can:
 - The installer's preflight refuses a record it did not write, reading real
   `ListResourceRecordSets` output.
 - The teardown scripts delete what an attach created.
+- API Gateway accepts the domain name `connect.<domain>` with its tags and its
+  mapping, and the installer's temporary policy may create and delete them. The
+  IAM simulator does not model these rights.
+- `connect.<domain>` leads to the broker and not through CloudFront, and a
+  browser keeps the cookies of an app's page away from the consent pages.
 
 Custom domains are optional, and the suite needs a domain you control, so the
 suite lives apart from the platform journey in `e2e-aws`. `pnpm test:aws` never
@@ -69,8 +74,8 @@ reuses a stack that a journey run kept warm with `STARKEEP_AWS_TEARDOWN=none`,
 and it creates the bootstrap stack, the cloud data server, Drive and the Probe app when
 they are missing. A failed run tears nothing down.
 
-`pnpm test` runs only the unit tests of the suite's own safety checks
-(`src/zone.unit.test.ts`), which need no AWS.
+`pnpm test` runs only the unit tests of the suite's own checks
+(`src/*.unit.test.ts`), which need no AWS.
 
 ## What a run does
 
@@ -92,10 +97,18 @@ Each run picks a random six-character id. The two test names are
    the name and its wildcard name, one A alias for each points at the
    distribution and no AAAA record exists, the distribution answers on both, the
    public base URL names the domain, and the signing config lists both hosts.
+   The same install brings the consent pages to `connect.<first name>`: one API,
+   one name, one regional certificate and one A record carry the stack's tags or
+   name, and the gateway's links forward there. CloudFront serves no consent
+   page under any name, and the name serves no app. With the setup's temporary
+   policy, the broker's role deletes an API that carries the address's tags, and
+   IAM refuses the delete of an API without them.
 4. **Sessions on both hosts**, in Chromium: an anonymous page lands on the app's
    sign-in page on the same host; a sign-in finishes on the host it began on; a
    session refresh and a sign-out succeed on each host; a refresh with a foreign
    `Origin` returns 403.
+   The official MCP SDK then connects to the probe app through the domain, and
+   the member approves on `connect.<first name>`.
 5. **Signed bytes.** A signed URL names the custom host, serves the bytes, and
    CloudFront refuses a tampered or missing signature.
    Then **an app's own address**: the probe app, installed with
@@ -107,25 +120,36 @@ Each run picks a random six-character id. The two test names are
    and a plain `sk_token` on the own address. In Chromium, a sign-in on the own
    address returns through the main host's callback and finishes on the own
    address with `__Host-` cookies, and a refresh and a sign-out succeed there.
+   A page on the probe app's own address plants the consent pages' cookies for
+   the whole domain. The browser refuses the `__Host-` names, and an approval
+   beside the others names the member's own account and waits for the click.
    The probe app then returns to the shared address, and its old own address
    forwards a bookmark to the main address and answers 404 for anything else.
    Last, the probe app goes back to the default.
 6. **Change** to the second name: it serves, and the first name's alias,
    validation record and certificate are gone. The swap releases the first
    certificate at once, so the same install deletes it. The probe app follows
-   the default to `<probe>.<second name>`.
+   the default to `<probe>.<second name>`. The suite opens the connections page
+   every five seconds during the update, and the page must answer throughout.
+   Afterwards it answers on `connect.<second name>`, and nothing of
+   `connect.<first name>` is left. AWS holds a certificate for some minutes
+   after its last use, so the suite may run the update once or twice more.
 7. **Removal**: the second name's A records are gone, the distribution no longer
    answers on the name, and the public base URL returns to the
    `cloudfront.net` name. The distribution keeps the certificate with no
    alias, and the validation record stays so the certificate keeps renewing.
-   The probe app follows the default back to the shared address.
+   The probe app follows the default back to the shared address. The consent
+   pages answer on the gateway's address again, and nothing of
+   `connect.<second name>` is left. A program connects at this point.
    ACM holds a certificate for up to an hour after CloudFront falls back to its
    default certificate, so a removal never takes that path.
 8. **Teardown with a domain attached**: the run reattaches the first name,
    which swaps the kept certificate out and deletes it with its validation
-   record. It then runs the teardown `STARKEEP_AWS_TEARDOWN` asks for.
+   record. The program from step 7 renews its access without a new approval, and
+   the member ends it on `connect.<first name>`. The run then runs the teardown `STARKEEP_AWS_TEARDOWN` asks for.
    Afterwards no record and no certificate of this stack remains at either test
-   name: deleting the distribution releases its certificate at once. With
+   name: deleting the distribution releases its certificate at once. No API,
+   name, certificate or parameter of the consent pages' address remains. With
    `STARKEEP_AWS_TEARDOWN=none` the stack stays up, with the second name's
    certificate kept.
 9. **Postconditions**, whatever happened above: the parent zone and each live
@@ -159,11 +183,13 @@ Several independent layers keep a run away from live resources:
    certificate in use.
 7. **Separate stack, separate prefix.** Step 1 refuses a live deployment's
    prefix.
-8. **Unique names per run**, so a failed run's leftovers never collide with the
+8. **The rights check deletes only its own APIs.** It creates two empty APIs,
+   named after the run, and deletes both at its end.
+9. **Unique names per run**, so a failed run's leftovers never collide with the
    next run, and CloudFront refuses an alias another distribution holds.
-9. **Snapshot comparison** in steps 1 and 9 reports any change outside the test
-   zone. It detects a failure of the layers above after the fact rather than
-   preventing it.
+10. **Snapshot comparison** in steps 1 and 9 reports any change outside the test
+    zone. It detects a failure of the layers above after the fact rather than
+    preventing it.
 
 ## Cost
 

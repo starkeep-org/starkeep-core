@@ -68,6 +68,16 @@ export {
 export { ensureAdminUser, signInTestAdmin } from "./admin-user.js";
 export { cloudAppTokens, sessionCookieHeader, type CloudAppTokens } from "./cloud-app-session.js";
 export { probeApp } from "./probe-app.js";
+/** An MCP client that signs in with OAuth, for a suite that moves the consent pages. */
+export {
+  callMcpTool,
+  connectMcpClient,
+  defineOAuthSteps,
+  renewMcpClient,
+  revokeMcpClient,
+  type McpClientOptions,
+  type MemoryProvider,
+} from "./oauth-steps.js";
 /**
  * The browser side. Imported from here rather than from `@playwright/test`
  * directly: Playwright refuses to be loaded twice in one process, and a

@@ -22,6 +22,9 @@ export type {
 export { formatAnonymousRouteReport } from "./anonymous-route-report";
 
 export { roleChain } from "./session";
+// The rights of the consent pages' address, which only the live domain suite
+// can try: the IAM simulator knows no resource type for them.
+export { attachTempDomainAddressesPolicy, detachTempDomainAddressesPolicy } from "./iam";
 export type { AwsCredentials } from "./session";
 
 export { regionFromUserPoolId, getIdentityPoolCredentials } from "./cognito-auth";
