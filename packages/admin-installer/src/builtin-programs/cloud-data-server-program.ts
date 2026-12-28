@@ -1333,10 +1333,9 @@ export function buildCloudDataServerProgram(
     // OAuth for MCP clients, and the public keys. No authorizer: the pages
     // sign the user in through the managed login page themselves, and the
     // token endpoint checks the code or refresh token it receives. The broker
-    // answers them only
-    // on the execute-api hostname, refusing any request that carries the
-    // CloudFront origin header, so they never load beside app script. Outside
-    // /apps/*, so no app route can shadow them.
+    // answers them only on the execute-api hostname, refusing any request that
+    // carries the CloudFront origin header, so they never load beside app
+    // script. Outside /apps/*, so no app route can shadow them.
     const consentRoutes = CONSENT_ROUTES.map(
       ({ name, method, path }) =>
         new aws.apigatewayv2.Route(`route-${name}`, {
