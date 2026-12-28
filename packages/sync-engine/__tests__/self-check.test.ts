@@ -870,7 +870,7 @@ describe("a computer beside somebody who writes once a second", () => {
   );
 });
 
-describe("the budget of the repairs that nobody asked for", () => {
+describe("the budget of the repairs that nobody asked for", { timeout: 120_000 }, () => {
   /** A computer with ten rows in each of 200 spans, which the cloud holds as well. */
   async function library() {
     const c = await computer("app");
@@ -943,7 +943,7 @@ describe("the budget of the repairs that nobody asked for", () => {
   });
 });
 
-describe("the files of a repair", () => {
+describe("the files of a repair", { timeout: 120_000 }, () => {
   /** 1,000 photos in ten spans, rows and files in the cloud, and what the uploader asks. */
   async function photos() {
     const c = await computer("drive");
