@@ -1271,14 +1271,50 @@ Scenario: [ACCESS-859] A member's connected outside programs and scheduled jobs 
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-860] A member never ends up in another person's account because another app's pages planted a cookie for the domain
+Scenario Outline: [ACCESS-860] A member whose sign-in another app's pages disturbed signs in to the member's own account after closing those pages
   # Intent: confirmed
-  # Note: The sign-in page at "auth.<domain>" and the apps at "<app>.<domain>" are names under one domain, so an app's page can set cookies that the browser also sends to the sign-in page. The AWS address knew no such neighbour. ACCESS-239 states the same rule for an app's own session.
+  # Note: The owner accepted a limit on 2026-12-28. An app's page can set cookies that the browser also sends to the sign-in page. While such a page is open, a sign-in can end in the account of the person behind the app, or fail. The cloud deletes the cookies at the start of each sign-in, so a closed page has no lasting effect. The AWS address knew no such neighbour.
   Given the sign-in page answers on "auth.photos.example.com", and "dice" answers on its own address under the domain
-  And "dice"'s pages set cookies for the whole "photos.example.com" domain under the names that the sign-in page uses
-  When the member chooses Sign in in Photos
-  Then Photos opens with the member's own library after the member signs in, or the sign-in page asks for the email and password
-  And Photos never opens as another person
+  And "dice"'s pages set cookies for the whole "photos.example.com" domain, and <effect>
+  When the member closes every page of "dice" and chooses Sign in in Photos
+  Then the sign-in page asks for the email and password, or continues as the member who signed in on it before
+  And Photos opens with the member's own library
+  And nobody else gained access to the member's account
+
+  Examples:
+    | effect                                                               |
+    | the member's last sign-in to Photos ended in somebody else's account |
+    | the member's last sign-in to Photos failed on the sign-in page       |
+```
+
+```gherkin
+@cloud @local
+Scenario: [ACCESS-883] A cloud operator whose browser holds another app's planted cookies reads which account signed in as the admin, and no other account gains admin rights
+  # Intent: confirmed
+  # Note: ACCESS-860 states the accepted limit. A private browser window holds none of the planted cookies.
+  Given the sign-in page answers on "auth.photos.example.com", and "dice"'s pages set cookies for the whole "photos.example.com" domain
+  When the cloud operator signs in as the admin from admin-web or with "starkeep login --admin"
+  Then an account without admin rights gets no admin session, and the tool says that the account has no admin rights
+  And after a successful sign-in, the tool names the email of the account that signed in
+  And when the sign-in page fails, the same sign-in succeeds in a private browser window
+```
+
+```gherkin
+@local @mobile
+Scenario Outline: [ACCESS-884] A member who signs <device> in for the first time reads which account receives the files before any file leaves the device
+  # Intent: unclear
+  # Note: A first sign-in ties the whole library of the device to the account (ACCESS-077). On a cloud whose sign-in page uses the domain, another app's page can make the sign-in end in somebody else's account (ACCESS-860).
+  Given the sign-in page answers on "auth.photos.example.com", and <device> belongs to no account yet
+  When the member signs <device> in, and the sign-in ends in the account "eve@example.com"
+  Then <device> names "eve@example.com" and asks whether the files should go to this account
+  And no file leaves <device> before the member agrees
+  When the member refuses
+  Then <device> is signed out, and the library still belongs to no account
+
+  Examples:
+    | device     |
+    | a computer |
+    | a phone    |
 ```
 
 ### Signing out
@@ -4362,10 +4398,11 @@ Scenario: [ACCESS-866] A member's outside programs that were connected before th
 @cloud
 Scenario: [ACCESS-867] A member connects an MCP client on a cloud with its own domain and approves the client on "connect.<domain>"
   # Intent: unclear
-  # Note: The client opens a link that names the gateway's own address, and the cloud forwards the browser, as in ACCESS-868. The sign-in page keeps the address that the cloud uses for every sign-in.
+  # Note: The client opens a link that names the gateway's own address, and the cloud forwards the browser, as in ACCESS-868. The sign-in page answers on "auth.<domain>" as for every sign-in (CLOUD-SETUP-843).
   Given the cloud answers on "cloud.example.com", and the consent pages answer on "connect.cloud.example.com"
   When the member adds "https://cloud.example.com/apps/probe/mcp" in an MCP client and connects
-  Then the browser shows the consent page on "connect.cloud.example.com"
+  Then the browser asks a member who is not signed in to sign in on "auth.cloud.example.com"
+  And the browser shows the consent page on "connect.cloud.example.com"
   And the client reaches the member's data after the member approves
 ```
 

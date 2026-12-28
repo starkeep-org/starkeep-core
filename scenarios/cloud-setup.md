@@ -3243,10 +3243,10 @@ A cloud with a custom domain serves its sign-in page at `auth.<domain>`. The AWS
 @cloud
 Scenario: [CLOUD-SETUP-843] A cloud operator who sets up a domain in the account's Route53 zone finds the sign-in page on "auth.<domain>"
   # Intent: confirmed
-  # Note: AWS can take up to an hour before a new sign-in address answers. CLOUD-SETUP-844 states what members see until then.
+  # Note: AWS documents up to an hour before a new sign-in address answers. CLOUD-SETUP-844 states what members see until then. The wildcard record of the domain leads to the new address, so the update adds no record.
   Given the deployment's AWS account holds the public Route53 zone "example.com"
   When the cloud operator enters "photos.example.com" and clicks "Set up"
-  Then the dialog names the record for "auth.photos.example.com" among the records that the update adds
+  Then the dialog names "auth.photos.example.com" as the new address of the sign-in page
   When the cloud operator approves, and the update and AWS have finished the new address
   Then the Custom Domain section says that the sign-in page answers on "auth.photos.example.com"
   And Sign in opens "https://auth.photos.example.com" from a cloud app, a phone, a computer, the terminal, and admin-web
@@ -3269,17 +3269,18 @@ Scenario Outline: [CLOUD-SETUP-844] A cloud operator finds sign-in working on th
   Examples:
     | obstacle                                                                    |
     | AWS has not finished the new sign-in address                                |
-    | public DNS does not show the record for "auth.photos.example.com" yet       |
-    | "auth.photos.example.com" still leads to the cloud's own CloudFront address |
+    | public DNS does not lead "auth.photos.example.com" to the new address yet   |
+    | the cloud's own CloudFront address answers for "auth.photos.example.com"    |
     | AWS refused to create the new sign-in address                               |
 ```
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-845] A cloud operator with a domain hosted elsewhere adds one more record before the sign-in page moves to the domain
+Scenario: [CLOUD-SETUP-845] A cloud operator whose DNS provider holds no wildcard record adds one record before the sign-in page moves to the domain
   # Intent: confirmed
-  # Note: AWS names the target of the record only after the sign-in address exists, and AWS creates the address only once the domain itself answers. The record can therefore not appear beside the first records (CLOUD-SETUP-097).
+  # Note: With the wildcard record of CLOUD-SETUP-097 in place, the sign-in page needs no record of its own. AWS names the target of the record only after the sign-in address exists, so the record cannot appear beside the first records.
   Given the DNS of "photos.example.org" lives at another provider, and the domain is the cloud's address
+  And the provider holds no record for "*.photos.example.org"
   When the cloud operator opens the Custom Domain section
   Then the section shows the CNAME record for "auth.photos.example.org" with copy buttons
   And the section says that members sign in on the AWS address until the record is in place
@@ -3341,16 +3342,17 @@ Scenario Outline: [CLOUD-SETUP-849] A cloud operator who removes the domain find
   # Intent: confirmed
   Given the sign-in page answers on "auth.photos.example.com", and the domain's DNS lives <place>
   When the cloud operator clicks "Remove"
-  Then the dialog says that the sign-in page returns to the AWS address, and names <record>
+  Then the dialog says that the sign-in page returns to the AWS address
+  And the dialog names <record>
   When the cloud operator approves and the update finishes
   Then new sign-ins open the AWS address
   And members who were signed in to Photos, on a computer or on a phone stay signed in
   And <after>
 
   Examples:
-    | place                             | record                                                            | after                                                             |
-    | in the account's Route53 zone     | the record for "auth.photos.example.com" that the update deletes | the zone holds no record for "auth.photos.example.com"            |
-    | at another provider               | the CNAME to delete at the provider after the update             | the section no longer asks for the record                         |
+    | place                         | record                                                                       | after                                                    |
+    | in the account's Route53 zone | no record for "auth.photos.example.com"                                      | "auth.photos.example.com" no longer shows a sign-in page |
+    | at another provider           | the CNAME of "auth.photos.example.com" to delete after the update, if any    | the section no longer asks for the record                |
 ```
 
 ```gherkin
@@ -3362,14 +3364,14 @@ Scenario: [CLOUD-SETUP-850] A cloud operator who changes to a second domain find
   When the cloud operator sets up "pics.example.com" and the update runs
   Then members can sign in at every moment of the change
   And the sign-in page answers on "auth.pics.example.com" once AWS has finished the address
-  And the zone holds no record for "auth.photos.example.com"
+  And "auth.photos.example.com" no longer shows a sign-in page
 ```
 
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-851] A cloud operator whose "auth.<domain>" stopped answering sees the cause and returns the sign-in page to the AWS address
   # Intent: confirmed
-  Given the sign-in page answers on "auth.photos.example.org", and somebody deletes its record at the DNS provider
+  Given the sign-in page answers on "auth.photos.example.org", and somebody deletes the record that leads there at the DNS provider
   When the cloud operator clicks "Check now", or runs "starkeep cloud domain"
   Then the output says that "auth.photos.example.org" does not answer, and shows the record to restore
   And the output offers an update that returns the sign-in page to the AWS address
