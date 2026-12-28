@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
     string,
     unknown
   >,
+  /** The config that the check received. */
+  checkedConfig: undefined as unknown,
   /** Thrown by the check's stand-in, as a failed ACM read would. */
   checkError: null as Error | null,
   apps: [] as Record<string, unknown>[],
@@ -58,7 +60,8 @@ vi.mock("@starkeep/admin-installer/custom-domain", async (original) => ({
   ...(await original<typeof import("@starkeep/admin-installer/custom-domain")>()),
   findHostedZone: async () => state.zone,
   setUpBlockers: async () => state.blockers,
-  checkCustomDomain: async () => {
+  checkCustomDomain: async (_status: unknown, _creds: unknown, config: unknown) => {
+    state.checkedConfig = config;
     if (state.checkError) throw state.checkError;
     return state.check;
   },
@@ -204,6 +207,71 @@ describe("starkeep cloud domain (CLOUD-SETUP-179)", () => {
     const { code, err } = await run(["cloud", "domain", "photos.example.com"]);
     expect(code).toBe(2);
     expect(err).toContain('Unknown command "cloud domain photos.example.com"');
+  });
+});
+
+describe("starkeep cloud domain and the consent pages' own address (STA-300)", () => {
+  const host = `connect.${D}`;
+  const record = { name: host, type: "CNAME", value: "d-1.execute-api.us-east-2.amazonaws.com" };
+  const show = async (connectAddress: Record<string, unknown>, status = external("active")) => {
+    writeConfig({
+      customDomain: D,
+      customDomainStatus: status,
+      apiGatewayUrl: "https://gw.example",
+      connectAddress: { host, domains: [D], ...connectAddress },
+    });
+    return run(["cloud", "domain"]);
+  };
+
+  it("says that the pages answer on connect.<domain> (CLOUD-SETUP-861)", async () => {
+    state.check.connectAnswers = true;
+    const { code, out } = await show({ state: "ready" }, route53Active());
+    expect(code).toBe(0);
+    expect(out).toContain(`The consent pages answer on \`${host}\`.`);
+    expect(out).toContain("Nothing is left to do.");
+    expect(state.checkedConfig).toMatchObject({
+      apiGatewayUrl: "https://gw.example",
+      connectAddress: { host },
+    });
+  });
+
+  it("says that a dead address does not answer, shows the record to restore, and offers the update (CLOUD-SETUP-870)", async () => {
+    state.check.connectAnswers = false;
+    const { code, out } = await show({ state: "ready", record });
+    expect(code).toBe(0);
+    expect(out).toContain(`\`${host}\` does not answer. Restore its record`);
+    expect(out).toMatch(new RegExp(`CNAME {2}${host.replace(/\./g, "\\.")} +d-1\\.execute-api`));
+    expect(out).toContain(
+      "Next: run `starkeep cloud domain apply` to open the consent pages on the gateway's address.",
+    );
+  });
+
+  it("refuses to apply before the record exists, and updates once it does (CLOUD-SETUP-862)", async () => {
+    const message = `The consent pages stay on gw.example. ${host} does not lead there yet.`;
+    state.check.connectAnswers = false;
+    const { out } = await show({ state: "waiting", message, record });
+    expect(out).toContain(message);
+    const refused = await run(["cloud", "domain", "apply", "--yes"]);
+    expect(refused.code).toBe(1);
+    expect(state.runs).toEqual([]);
+    state.check.connectAnswers = true;
+    const applied = await run(["cloud", "domain", "apply", "--yes"]);
+    expect(applied.code).toBe(0);
+    expect(applied.out).toContain(`The update will open the consent pages on ${host}.`);
+    expect(state.runs).toHaveLength(1);
+  });
+
+  it("names the record that a removal deletes, and the programs to connect again (CLOUD-SETUP-863)", async () => {
+    await show({ state: "ready" }, route53Active());
+    const { out } = await run(["cloud", "domain", "remove"], ["n"]);
+    expect(out).toContain(`deletes the A records at ${D}, *.${D} and ${host} from`);
+    expect(out).toContain("Programs that members connected on the domain must be connected again.");
+    expect(state.runs).toEqual([]);
+  });
+
+  it("shows what a removal left for the next update", async () => {
+    writeConfig({ connectAddress: { state: "waiting", message: "AWS holds it.", domains: [D] } });
+    expect((await run(["cloud", "domain"])).out).toContain("AWS holds it.");
   });
 });
 

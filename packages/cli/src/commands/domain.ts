@@ -23,11 +23,13 @@ import {
   setUpBlockers,
   setUpBlockersRefusal,
   validateCustomDomain,
+  type ConnectAddressState,
   type CustomDomainCheck,
   type CustomDomainStatus,
 } from "@starkeep/admin-installer/custom-domain";
 import {
   certificateSentence,
+  consentPagesSentence,
   customDomainNext,
   domainTextLines,
   pointsSentence,
@@ -108,6 +110,8 @@ export interface DomainReport {
   records: ReturnType<typeof recordsToAdd>;
   ownAddresses: boolean;
   sharedAddressReason: string | null;
+  /** Where the last update left the consent pages' own address. */
+  connectAddress: ConnectAddressState | null;
   next: DomainNext;
   /** The command for the next step, for a script; null when nothing is left to do. */
   nextCommand: string | null;
@@ -148,7 +152,7 @@ async function readReport(io: Io, { afterUpdate = false } = {}): Promise<DomainR
   if (status) {
     const admin = await adminCredentialsOrSignIn(io);
     try {
-      check = await checkCustomDomain(status, admin.credentials);
+      check = await checkCustomDomain(status, admin.credentials, config);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (!afterUpdate) throw new CliError(`Could not check ${status.name}: ${message}`);
@@ -161,15 +165,17 @@ async function readReport(io: Io, { afterUpdate = false } = {}): Promise<DomainR
     domain: domain ?? undefined,
     status,
     check: check ?? undefined,
+    connect: config.connectAddress,
     ...(apps ? { appsAwaitingOwnAddress: appsAwaitingOwnAddress(apps) } : {}),
   });
   return {
     domain,
     status: status ?? null,
     check,
-    records: recordsToAdd(applied ? status : undefined),
+    records: recordsToAdd(applied ? status : undefined, config.connectAddress),
     ownAddresses: servesOwnAddresses(status, check),
     sharedAddressReason: applied || !status ? sharedAddressReason(status, check) : null,
+    connectAddress: config.connectAddress ?? null,
     next,
     nextCommand: nextCommandOf(next),
     ...(checkError !== undefined ? { checkError } : {}),
@@ -249,6 +255,14 @@ function printReport(io: Io, report: DomainReport): void {
   if (report.sharedAddressReason && status) {
     io.print();
     io.print(report.sharedAddressReason);
+  }
+  const consentPages = consentPagesSentence(
+    report.connectAddress ?? undefined,
+    report.check?.connectAnswers,
+  );
+  if (consentPages) {
+    io.print();
+    io.print(consentPages);
   }
   io.print();
   io.print(nextLine(report.next));
@@ -375,7 +389,7 @@ export const cloudDomainSetCommand: Command = {
     if (status && status.name !== domain) {
       io.print(`Changing from ${status.name} to ${domain}.`);
       io.print();
-      printBlocks(io, removeWords(status.name, status));
+      printBlocks(io, removeWords(status.name, status, config.connectAddress));
       io.print();
     }
     printBlocks(io, setUpWords(domain, zone?.name ?? null, "cli"));
@@ -476,7 +490,7 @@ export const cloudDomainRemoveCommand: Command = {
       io.print(`${domain} was saved, but no update applied it. Removing it removes ${target} too.`);
       io.print();
     }
-    printBlocks(io, removeWords(target, status));
+    printBlocks(io, removeWords(target, status, config.connectAddress));
     if (note) {
       io.print();
       io.print(note);

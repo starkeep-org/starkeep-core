@@ -116,6 +116,22 @@ describe("the install and the update", () => {
     expect(t.progress()).toContain(message);
   });
 
+  it("keep the record of a live address at another provider, which only its setup names", async () => {
+    const record = { name: `connect.${FIRST}`, type: "CNAME", value: "d-1.execute-api" };
+    const { t, runs, stored } = setup({ customDomain: FIRST }, () =>
+      runs.length === 1 ? { ...READY, record } : READY,
+    );
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(runs[1]!.during).toMatchObject({ state: "waiting", record });
+    expect(stored()).toEqual({
+      state: "ready",
+      host: `connect.${FIRST}`,
+      record,
+      domains: [FIRST],
+    });
+  });
+
   it("succeed when the phase itself breaks", async () => {
     const { t, stored } = setup({ customDomain: FIRST }, () => {
       throw new Error("disk full");
