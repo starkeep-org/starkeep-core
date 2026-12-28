@@ -13,6 +13,7 @@ import {
   createFakePool,
   FAKE_DEVICE_CLIENT_ID,
   FAKE_POOL_ID,
+  getFreePort,
   type FakePool,
 } from "@starkeep/testkit";
 
@@ -33,7 +34,6 @@ vi.mock("node:child_process", async (original) => {
 
 const dir = mkdtempSync(join(tmpdir(), "cli-login-"));
 process.env.STARKEEP_DIR = dir;
-process.env.STARKEEP_CLI_CALLBACK_PORT = String(46_000 + Math.floor(Math.random() * 1_000));
 
 const ADMIN = "admin@example.com";
 const OTHER_ADMIN = "second@example.com";
@@ -127,44 +127,74 @@ beforeAll(async () => {
 
 afterAll(() => server.close());
 
-/** Run the CLI, answering its sign-in page as a person in a browser would. */
-async function runWithBrowser(argv: string[], email: string) {
-  let out = "";
-  let err = "";
+/** Start the CLI. A sign-in listens for its callback on a port of the system's choice. */
+async function start(argv: string[]) {
+  const port = await getFreePort();
+  process.env.STARKEEP_CLI_CALLBACK_PORT = String(port);
+  const io = { out: "", err: "", ended: false };
   const done = main(argv, {
     cwd: dir,
     interactive: false,
-    stdout: (t) => (out += t),
-    stderr: (t) => (err += t),
-  });
-  // Wait for the address the CLI prints, then "sign in" there.
-  let page: URL | null = null;
-  for (let i = 0; i < 200 && !page; i++) {
-    const match = /https:\/\/\S+\/oauth2\/authorize\S*/.exec(out + err);
-    if (match) page = new URL(match[0].replace(/\\n.*$/, "").replace(/"$/, ""));
-    else await new Promise((r) => setTimeout(r, 25));
-  }
-  expect(page, "the CLI printed no sign-in address").not.toBeNull();
-  const redirectUri = page!.searchParams.get("redirect_uri")!;
-  const code = pool.issueCode(email, {
-    codeChallenge: page!.searchParams.get("code_challenge")!,
-    redirectUri,
-  });
-  const back = await fetch(`${redirectUri}?code=${code}&state=${page!.searchParams.get("state")}`);
-  expect(await back.text()).toContain("You can close this tab");
-  return { code: await done, out, err };
+    stdout: (t) => (io.out += t),
+    stderr: (t) => (io.err += t),
+  }).finally(() => (io.ended = true));
+  return { port, io, done };
 }
 
+/** Whether the CLI refused to listen, because another process took the port first. */
+const portTaken = (io: { err: string }) => /Port \d+ is in use/.test(io.err);
+
+/** Run the CLI, on another port when another process takes the first one. */
 async function run(argv: string[]) {
-  let out = "";
-  let err = "";
-  const code = await main(argv, {
-    cwd: dir,
-    interactive: false,
-    stdout: (t) => (out += t),
-    stderr: (t) => (err += t),
-  });
-  return { code, out, err };
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    const { io, done } = await start(argv);
+    const code = await done;
+    if (!portTaken(io)) return { code, out: io.out, err: io.err };
+  }
+  throw new Error("Another process took each of 10 ports.");
+}
+
+/**
+ * Run the CLI, answering its sign-in page as a person in a browser would.
+ * Another process can take the port on either loopback address before the CLI
+ * listens. The CLI refuses to listen when 127.0.0.1 is taken, and listens
+ * without ::1, so a request to `localhost` shows who answers there. Both cases
+ * take a new port.
+ */
+async function runWithBrowser(argv: string[], email: string) {
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    const { port, io, done } = await start(argv);
+    // Wait for the address the CLI prints, then "sign in" there.
+    let page: URL | null = null;
+    for (let i = 0; i < 200 && !page && !io.ended; i++) {
+      const match = /https:\/\/\S+\/oauth2\/authorize\S*/.exec(io.out + io.err);
+      if (match) page = new URL(match[0].replace(/\\n.*$/, "").replace(/"$/, ""));
+      else await new Promise((r) => setTimeout(r, 25));
+    }
+    if (portTaken(io)) continue;
+    expect(page, "the CLI printed no sign-in address").not.toBeNull();
+    const answer = await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(5_000) })
+      .then((res) => res.text())
+      .catch(() => null);
+    if (answer !== "Not found") {
+      // End this sign-in, and forget the page that it opened.
+      await fetch(`http://127.0.0.1:${port}/callback?error=port-taken`);
+      await done;
+      opened.pop();
+      continue;
+    }
+    const redirectUri = page!.searchParams.get("redirect_uri")!;
+    const code = pool.issueCode(email, {
+      codeChallenge: page!.searchParams.get("code_challenge")!,
+      redirectUri,
+    });
+    const back = await fetch(
+      `${redirectUri}?code=${code}&state=${page!.searchParams.get("state")}`,
+    );
+    expect(await back.text()).toContain("You can close this tab");
+    return { code: await done, out: io.out, err: io.err };
+  }
+  throw new Error("Another process answered on each of 10 ports.");
 }
 
 function writeConfig(extra: Record<string, unknown>): void {
