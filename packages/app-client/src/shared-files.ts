@@ -153,8 +153,8 @@ export async function keepSharedFile(
 
 /**
  * The links that open files, by the ID of the file. `name` is the one under
- * which a browser saves the file. A file that nobody confirmed or that somebody
- * removed has no link.
+ * which a browser saves the file. The answer leaves out a file that nobody
+ * confirmed or that somebody removed.
  *
  * A link opens the file for whoever holds it, for five minutes. Ask for all files
  * of a page at once, and again when a member comes back to an open page.
@@ -163,7 +163,7 @@ export async function sharedFileLinks(
   appId: string,
   files: readonly { readonly id: string; readonly name: string }[],
   caller: SharedDataCaller,
-): Promise<SharedFileResult<Record<string, string>>> {
+): Promise<SharedFileResult<Record<string, string | undefined>>> {
   const links: Record<string, string> = {};
   // One request after the other: a cloud runs at most ten functions at once.
   for (let from = 0; from < files.length; from += LINKS_PER_REQUEST) {
@@ -182,7 +182,8 @@ export async function sharedFileLinks(
 /**
  * Remove a file for everybody. Its links stop at once. A repeated removal
  * succeeds for two hours and then says `missing`. Remove the ID from the entry
- * first, so no entry names a file that is gone.
+ * first, so no entry names a file that is gone. Remove the file also when its
+ * entry goes: no call lists the files, so one that no entry names stays.
  */
 export async function removeSharedFile(
   appId: string,

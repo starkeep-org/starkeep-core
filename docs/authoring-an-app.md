@@ -605,11 +605,15 @@ shared files asks again.
 
 **Your app decides who may open, add and remove a file.** Starkeep checks that the
 person may use the app and knows nothing about your entries. An app in which some
-members see less than others therefore follows three rules:
+members see less than others therefore follows four rules:
 
-1. Take the ID of a file from the stored entry and never from the page.
-2. Check the person's access to that entry before each call.
-3. Offer the page no data proxy. The proxy refuses shared files, but the proxy
+1. Take the ID of a file from the stored entry and never from the page. The
+   confirmation is the one exception, because it works only for the person who
+   uploaded the file.
+2. Drop the ID when a page sends one with a new or changed entry. Otherwise a
+   member names a file from an entry that the member may not see, and opens it.
+3. Check the person's access to the entry before each call.
+4. Offer the page no data proxy. The proxy refuses shared files, but the proxy
    opens every entry of a shared table to every user of the app.
 
 Your app's server calls four functions from `@starkeep/app-client`:
@@ -621,6 +625,27 @@ Your app's server calls four functions from `@starkeep/app-client`:
 | `sharedFileLinks`  | Answers a link for each confirmed file. Pass all files of a page at once, each with its name. |
 | `removeSharedFile` | Removes a file for everybody. The links of the file stop at once.                             |
 
+```ts
+const caller = { userToken };
+const started = await startSharedFile("my-app", { mimeType, sizeBytes, contentHash }, caller);
+const kept = await keepSharedFile("my-app", fileId, caller);
+const links = await sharedFileLinks("my-app", [{ id: fileId, name: "plan.md" }], caller);
+const removed = await removeSharedFile("my-app", fileId, caller);
+
+if (started.ok) {
+  const { id, upload } = started.value; // upload holds url and headers
+} else if (started.cloudRequired) {
+  // The app runs on a computer. This answer has no reason.
+} else {
+  console.warn(started.reason, started.status, started.error);
+}
+```
+
+`contentHash` is the SHA-256 in lowercase hex. `mimeType` is the type that the
+browser names, or `""`. `links.value` holds each link under the ID of its file and
+leaves out a file that nobody confirmed or that somebody removed, so show an entry
+without a link too.
+
 Add a file in this order:
 
 1. The page reads the file, computes the SHA-256 and asks your server to start.
@@ -630,13 +655,23 @@ Add a file in this order:
 
 Never store the ID before the confirmation. Starkeep removes an upload that your
 app did not confirm: after one hour, `keepSharedFile` answers `missing`, and after
-two hours the bytes go. To remove a file, clear the ID in the entry first and call
-`removeSharedFile` second, so no entry names a file that is gone.
+two hours the bytes go.
+
+Starkeep never removes a confirmed file by itself, and no call lists the files. A
+file that no entry names therefore stays and counts toward the limit of 1 GB:
+
+- To remove a file, clear the ID in the entry first and call `removeSharedFile`
+  second, so no entry names a file that is gone.
+- Remove the file also when a person deletes its entry, when another file takes
+  its place, and when the entry is gone at the time you store the ID.
+- Name each file in one entry alone, because a removal takes the file from all.
 
 A refusal carries a `reason`: `too-large` for a file of more than 25 MB, `full`
 when the files of the app would hold more than 1 GB together, `not-arrived`,
-`missing` or `other`. After a lost answer, send the same confirmation or removal
-again. On a computer each call answers `cloudRequired`.
+`missing` or `other`. For `other`, `status` says more, as for entries. After a lost
+answer, send the same confirmation or removal again. A removal that answers
+`missing` has nothing left to remove. On a computer each call answers
+`cloudRequired`.
 
 Show the files with these rules:
 
