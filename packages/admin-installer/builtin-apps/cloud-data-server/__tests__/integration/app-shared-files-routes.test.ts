@@ -922,7 +922,7 @@ describe("a request that the database keeps refusing", () => {
     await upload(started);
     const answer = state.answer;
     state.answer = async (text, values) => {
-      if (/^update .*shared_files/.test(text)) {
+      if (/^update .*_starkeep_shared_files/.test(text)) {
         throw Object.assign(new Error("change conflicts with another transaction (OC000)"), {
           code: "40001",
         });
