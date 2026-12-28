@@ -16,6 +16,7 @@ import {
   escapeMarkup,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
+import { within } from "./account-apps.js";
 import { secretsEqual, type DelegationSigningKey } from "./delegation-tokens.js";
 import type { ConnectableApp } from "./delegation-store.js";
 import { verifyUserToken, type PoolConfig } from "./verify-user-token.js";
@@ -332,23 +333,27 @@ export async function exchangeCode(
   };
 }
 
-/** End one refresh token at Cognito. A failure is logged, not fatal. */
+/**
+ * How long an answer waits for Cognito to end a refresh token. The gateway
+ * gives up on a request after 30 seconds, and the person then sees no page.
+ */
+export const REVOKE_WAIT_MS = 3_000;
+
+/** End one refresh token at Cognito. A failure, or no answer in time, is logged and not fatal. */
 export async function revokeAtCognito(
   deps: Pick<ConnectDeps, "cognitoDomain" | "pool" | "fetch">,
   refreshToken: string,
 ): Promise<void> {
   try {
-    const res = await (deps.fetch ?? globalThis.fetch)(
-      `https://${deps.cognitoDomain}/oauth2/revoke`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          token: refreshToken,
-          client_id: deps.pool!.userPoolClientId,
-        }).toString(),
-      },
-    );
+    const sent = (deps.fetch ?? globalThis.fetch)(`https://${deps.cognitoDomain}/oauth2/revoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        token: refreshToken,
+        client_id: deps.pool!.userPoolClientId,
+      }).toString(),
+    });
+    const res = await within(sent, REVOKE_WAIT_MS);
     if (!res.ok) console.warn(`[connect] revoking a refresh token answered ${res.status}`);
   } catch (err) {
     console.warn("[connect] revoking a refresh token failed:", err);

@@ -20,6 +20,7 @@ import {
 } from "../src/delegation-tokens.js";
 import { CONSENT_ROUTES } from "@starkeep/protocol-primitives";
 import { ACCOUNT_APPS_WAIT_MS } from "../src/account-apps.js";
+import { REVOKE_WAIT_MS } from "../src/connect-pages.js";
 import { accountAppDeps } from "./account-apps-deps.js";
 import { cookieCases } from "../../../../app-client/__tests__/cookie-cases.js";
 import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
@@ -297,6 +298,45 @@ describe("the consent flow", () => {
     const revoked = cognitoCalls.filter((c) => c.url.endsWith("/oauth2/revoke"));
     expect(revoked.map((c) => c.body.get("token"))).toEqual(["refresh-for-c1"]);
     expect(jar(res, cookies)).not.toContain("__Host-sk_connect=");
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ["refuses", async () => new Response("", { status: 500 })],
+    ["cannot be reached", () => Promise.reject(new TypeError("fetch failed"))],
+    ["does not answer", () => new Promise(() => {})],
+  ])("shows its message when the sign-in service %s at the end of a sign-in", async (_, revoke) => {
+    const { approve, cookies } = await consent({
+      client: "x",
+      app: "probe",
+      mode: "read",
+      days: "90",
+    });
+    const state = new URL(approve.headers.Location!).searchParams.get("state")!;
+    const base = deps();
+    let asked = false;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = handleConnectRoute(
+        req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: cookies }),
+        {
+          ...base,
+          signingKey: async () => null,
+          fetch: (input, init) => {
+            if (!String(input).endsWith("/oauth2/revoke")) return base.fetch!(input, init);
+            asked = true;
+            return revoke();
+          },
+        },
+      );
+      await vi.waitFor(() => expect(asked).toBe(true));
+      await vi.advanceTimersByTimeAsync(REVOKE_WAIT_MS);
+      const page = await pending;
+      expect(page.statusCode).toBe(503);
+      expect(page.body).toContain("Outside access is not set up on this cloud yet.");
+      expect(jar(page, cookies)).not.toContain("__Host-sk_connect=");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe("of an account without common data", () => {
