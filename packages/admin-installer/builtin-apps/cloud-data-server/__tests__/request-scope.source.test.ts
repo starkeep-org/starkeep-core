@@ -91,7 +91,7 @@ describe("the source around the admission", () => {
     const unchecked = filesWith(isUnasked).filter((file) => file !== "request-scope.ts");
     expect(unchecked).toEqual([
       "api-handler.ts", // A public link: no token names the owner's groups.
-      "oauth-authorize.ts", // The approval: the callback read the groups before it.
+      "connect-pages.ts", // An approval: the callback read the groups before it.
       "oauth-token.ts", // The code: the first request with the token reads them.
     ]);
     // A door that answers the question itself, or hides the word, counts too.
