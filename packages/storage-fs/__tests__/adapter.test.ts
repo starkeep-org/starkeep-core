@@ -308,7 +308,9 @@ describe("FsObjectStorageAdapter", () => {
   describe("put at an ordinary key", () => {
     it("keeps the whole earlier object after an error halfway", async () => {
       await adapter.put("key", Buffer.from("the good bytes"), { contentType: "text/plain" });
-      await expect(adapter.put("key", failingHalfway())).rejects.toThrow("disk full");
+      await expect(
+        adapter.put("key", failingHalfway(), { contentType: "image/png" }),
+      ).rejects.toThrow("disk full");
       expect(await adapter.get("key")).toMatchObject({
         data: Buffer.from("the good bytes"),
         contentType: "text/plain",
@@ -329,6 +331,18 @@ describe("FsObjectStorageAdapter", () => {
       const { data } = (await adapter.get("key"))!;
       expect(data.equals(a) || data.equals(b)).toBe(true);
       expect(await readdir(join(tempDir, "ke"))).toEqual(["key"]);
+    });
+
+    it("keeps the key readable while a new write replaces the object", async () => {
+      await adapter.put("key", Buffer.from("bytes"));
+      let writing = true;
+      const writes = (async () => {
+        for (let i = 0; i < 200; i++) await adapter.put("key", Buffer.from("bytes"));
+      })().finally(() => (writing = false));
+      let missing = 0;
+      while (writing) if (!(await adapter.has("key"))) missing++;
+      await writes;
+      expect(missing).toBe(0);
     });
 
     // A file name holds at most 255 bytes, and the sidecar takes ten of them.
