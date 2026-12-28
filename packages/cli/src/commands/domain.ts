@@ -140,7 +140,7 @@ function nextCommandOf(next: DomainNext): string | null {
  *
  * `afterUpdate` reports a finished update: a failed check then leaves the
  * report without it instead of failing the command, because the update the
- * operator asked for is done (decision log, "coordinator triage of rev-256").
+ * operator asked for is done.
  */
 async function readReport(io: Io, { afterUpdate = false } = {}): Promise<DomainReport> {
   const config = readDomainConfig();

@@ -583,11 +583,10 @@ describe("ephemeral e2e installs (ephemeral=true) skip hardening", () => {
 });
 
 describe("device sign-in wiring", () => {
-  // `plan-device-sign-in-2026-10-18.md`, phases 1 and 2: the gateway's JWT
-  // authorizer keeps trusting the admin client alone, the broker learns the
-  // device client's id, and a member's machine can reach `/auth/config` with
-  // no credential. Step 9 of the multi-user cutover runbook recorded what an
-  // undeclared gateway route costs: the route answers 404 at the edge.
+  // The gateway's JWT authorizer keeps trusting the admin client alone, the
+  // broker learns the device client's id, and a member's machine can reach
+  // `/auth/config` with no credential. An undeclared gateway route answers 404
+  // at the edge.
   it("puts the JWT authorizer on the cloud-apps client, and hands the broker the device client", async () => {
     await run(false);
 

@@ -141,7 +141,7 @@ export interface InstallCloudDataServerResult {
   backups?: EnsureBackupsOpResult;
   /**
    * Apps that answer on an own address their app client cannot sign members
-   * in on (STA-392, F101), with whether each keeps offline copies in members'
+   * in on (STA-392), with whether each keeps offline copies in members'
    * browsers. The CLI offers to move them to the shared address.
    */
   ownAddressUnusable?: UnusableApp[];
@@ -355,7 +355,7 @@ async function edgeMoves(
     // An edge from before the address route answers 404, or forwards the
     // path to the app, and never held a move time: it carries nothing. A
     // server error, a throttle or a lost connection may hide a window, so
-    // the update stops and tries again later (review 2, finding 1).
+    // the update stops and tries again later.
     if (res.status >= 500 || res.status === 429) {
       throw new Error(`${url} answered ${res.status}`);
     }
@@ -457,7 +457,7 @@ export const installCloudDataServerOp: Operation<
   );
   if (bootstrapRefusal) throw new OperationError("REFUSED", bootstrapRefusal);
 
-  // Push sync needs the boundary's IoT grants (STA-353, R28). Without them the
+  // Push sync needs the boundary's IoT grants (STA-353). Without them the
   // deploy goes on with today's cloud, which offers devices no notices.
   const capabilities = await (ctx.overrides?.bootstrapCapabilities?.() ??
     readBootstrapCapabilities({
@@ -589,7 +589,7 @@ export const installCloudDataServerOp: Operation<
               }).then((rows) => {
                 // The deploy builds the map, and the sync after it may move
                 // every app, so the room must hold each app with a move
-                // (F141, APP-LIFE-385).
+                // (APP-LIFE-385).
                 const domain = config.customDomain ?? "";
                 if (
                   rows &&

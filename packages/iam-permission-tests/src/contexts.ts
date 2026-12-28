@@ -811,11 +811,9 @@ const CONTEXTS: Record<string, ContextBuilder> = {
       const filesBucketArn = `arn:aws:s3:::${stackPrefix}-files-${accountId}-${region}`;
       const billingBucketArn = `arn:aws:s3:::${stackPrefix}-billing-${accountId}-${region}`;
       return [
-        // ---- The availability wiring (media plan items 19/19b). ----------
-        // These three shipped in the Pulumi program with no matching grant in
-        // either the temp policy or the foundational boundary, and the install
-        // 403'd on a real account. Modeled here so the next one is caught by
-        // `simulate` with no AWS involved.
+        // ---- The availability wiring. ------------------------------------
+        // The install answers 403 unless both the temp policy and the
+        // foundational boundary grant these three.
         {
           action: "s3:PutBucketNotification",
           resource: filesBucketArn,
@@ -919,7 +917,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           why: "Creates the notice authorizer's log group.",
         },
         // Landed objects' S3 events invoke the broker through its alias
-        // `notices`, whose invoke config drops a throttled event (A171).
+        // `notices`, whose invoke config drops a throttled event.
         ...[
           "lambda:CreateAlias",
           "lambda:GetAlias",

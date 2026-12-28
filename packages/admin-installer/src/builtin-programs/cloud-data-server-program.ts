@@ -73,7 +73,7 @@ import {
 } from "@starkeep/protocol-primitives";
 
 // ---------------------------------------------------------------------------
-// Cost / DoS guardrails (todo-cloud-dos-cost-amplification-2026-06-30)
+// Cost / DoS guardrails
 //
 // The data plane is fully pay-per-use (Lambda + DSQL + S3), so volumetric
 // abuse of the internet-reachable gateway turns directly into the customer's
@@ -407,9 +407,8 @@ export function buildCloudDataServerProgram(
         //
         // This can only be set at bucket creation. A bucket that misses it can
         // never get Object Lock without an AWS Support request, so it has to
-        // land before anyone has a bucket worth protecting — which is why this
-        // is item 0 of the media plan while the retention that actually uses it
-        // is item 36, deliberately last.
+        // land before anyone has a bucket worth protecting, ahead of the
+        // retention that uses it.
         //
         // Setting the flag makes nothing undeletable. A bucket with Object Lock
         // enabled and no retention configured behaves exactly like an ordinary
@@ -433,7 +432,7 @@ export function buildCloudDataServerProgram(
         /**
          * Refuse to delete this bucket, including as half of a replacement.
          *
-         * ## The incident this exists to prevent
+         * ## What this prevents
          *
          * `objectLockEnabled` is **ForceNew** in the AWS provider, because AWS can
          * only set Object Lock at bucket creation. So on a stack whose bucket
@@ -443,13 +442,9 @@ export function buildCloudDataServerProgram(
          * the policy, versioning, public-access block, CORS and encryption
          * configuration are all torn down, then the bucket itself.
          *
-         * That ran against a real deployment on 2026-08-02. Every user file
-         * survived for exactly one reason — `DeleteBucket` returned
-         * `BucketNotEmpty`. Nothing in the design stopped it; the data was saved
-         * by the accident of existing.
-         *
-         * `protect` converts that plan from an execution into an error, which is
-         * the behaviour anyone would have assumed was already there.
+         * Without `protect`, only S3's refusal to delete a bucket that holds
+         * objects (`BucketNotEmpty`) stands between that plan and the user's
+         * files. `protect` turns the plan into an error.
          *
          * ## Why this does not block teardown
          *
@@ -529,7 +524,7 @@ export function buildCloudDataServerProgram(
     // to catch a derivation bug before the input is behind a 48-hour thaw, and
     // it is what someone who edits recent originals will ask to change.
     //
-    // Paused since 2026-10-17: the rule is installed `Disabled` until the
+    // Paused: the rule is installed `Disabled` until the
     // platform stabilizes, so no original moves to Deep Archive while the data
     // layout is still changing. Routes keep writing both tags. S3 counts `days`
     // from object creation, so re-enabling moves every tagged object older than
@@ -573,7 +568,7 @@ export function buildCloudDataServerProgram(
           // `starkeep update --cleanup` deletes the files of the layout before
           // common-data/. The bucket keeps each deleted version, so a mistake
           // can be undone for 30 days, and this rule then frees the storage.
-          // S3 does it, so no role may delete a version (F52).
+          // S3 does it, so no role may delete a version.
           {
             id: "starkeep-expire-old-layout",
             status: "Enabled",
@@ -680,7 +675,7 @@ export function buildCloudDataServerProgram(
     // Only with the bootstrap's `push` capability, because the authorizer's
     // create needs the foundational boundary's IoT grants. Without it the
     // broker gets no notice environment and offers devices no notices, so
-    // they keep their timers (R28).
+    // they keep their timers.
     //
     // The authorizer is a third function in the broker's bundle and on the
     // broker's role, as the dispatcher is: the boundary forbids this program
@@ -907,8 +902,8 @@ export function buildCloudDataServerProgram(
     // With notices, each landed object reaches the broker through the alias
     // `notices`, whose invoke config drops an event that throttling held
     // past a minute and never retries one. A lost bytes notice costs only a
-    // delay, which the device's next catch-up heals (R12, owner question
-    // A171), while Lambda's default of retries for up to six hours would keep
+    // delay, which the device's next catch-up heals,
+    // while Lambda's default of retries for up to six hours would keep
     // an import's events competing with members' requests long after it ends.
     // The availability events above keep the function's default retries,
     // because a lost one leaves a wrong availability row.
@@ -973,7 +968,7 @@ export function buildCloudDataServerProgram(
             filterPrefix: INVENTORY_PREFIX,
             filterSuffix: "manifest.checksum",
           },
-          // With notices (STA-353, R8): every object that lands in the common
+          // With notices (STA-353): every object that lands in the common
           // or the app-private namespace, so the broker sends the channel's
           // bytes notice the moment a file's bytes are in the cloud. The
           // broker writes no availability row for a created object, and holds
@@ -1681,7 +1676,7 @@ export function buildCloudDataServerProgram(
     // cloud-data-server Lambda signs URLs with the private key (read from SSM);
     // the read path stops minting S3 presigned URLs for common-data bytes.
     //
-    // Trust note (see docs/data-roles-and-permissions.md + the plan): this removes
+    // Trust note (see docs/data-roles-and-permissions.md): this removes
     // the per-app IAM ceiling from the common-data *read* path. Blast radius is
     // capped structurally at `common-data/*` — the distribution has no behavior for
     // apps/* or any other prefix, and OAC opens the bucket only to this
@@ -2221,7 +2216,7 @@ export function buildCloudDataServerProgram(
           // The field that distinguishes a cheap-but-readable I-T object from
           // one that has sunk into an asynchronous archive tier. Without it the
           // reconcile would read storage class alone and call the second one
-          // readable — the exact confusion `stat()` was widened to avoid.
+          // readable. `stat()` tells the two apart in the same way.
           "IntelligentTieringAccessTier",
           "Size",
         ],
@@ -2338,7 +2333,7 @@ export function buildCloudDataServerProgram(
       // CloudFront distribution domain otherwise. Everything
       // downstream (runtime-config → SPA data-client / cloud-config / admin-web)
       // derives its origin from this. Server-to-server calls keep using
-      // apiGatewayUrl directly (see the URL-plumbing decision in the plan).
+      // apiGatewayUrl directly.
       publicBaseUrl,
       // CloudFront URL-signing material (Part B). The installer bundles these
       // into the `cloudfrontSigningParamName` SecureString post-Pulumi under

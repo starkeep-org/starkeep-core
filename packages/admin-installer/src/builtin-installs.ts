@@ -115,7 +115,7 @@ export interface CloudDataServerInstallConfig {
    * The cluster an earlier install created, from `config.json`'s
    * `auroraEndpoint`. When set, the cloud database's migrations run before
    * any change to the cloud data server, so a refusal changes nothing and
-   * the new code meets the new layout (STA-295, plan D8).
+   * the new code meets the new layout (STA-295).
    */
   existingAuroraHostname?: string;
   /**
