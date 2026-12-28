@@ -12,6 +12,7 @@ import {
   createFakePool,
   FAKE_DEVICE_CLIENT_ID,
   FAKE_POOL_ID,
+  getFreePort,
   type FakePool,
 } from "@starkeep/testkit";
 
@@ -253,11 +254,34 @@ describe("the admin session", () => {
   });
 });
 
+/**
+ * A listener for the callback, on a port of the system's choice. Another process
+ * can take that port on either loopback address before the listener starts. The
+ * listener refuses to start when 127.0.0.1 is taken, and starts without ::1, so
+ * a request to `localhost` shows who answers there. Both cases take a new port.
+ */
+async function listenForCallback(state: string) {
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    const port = await getFreePort();
+    const wait = oauth.waitForCallback({ state, port });
+    try {
+      await wait.ready;
+    } catch (err) {
+      if (/in use/.test(String(err))) continue;
+      throw err;
+    }
+    const answer = await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(5_000) })
+      .then((res) => res.text())
+      .catch(() => null);
+    if (answer === "Not found") return { port, wait };
+    wait.cancel();
+  }
+  throw new Error("Another process answered on each of 10 ports.");
+}
+
 describe("waitForCallback", () => {
   it("resolves with the code when the state matches, after refusing a stray request", async () => {
-    const port = 47_000 + Math.floor(Math.random() * 500);
-    const wait = oauth.waitForCallback({ state: "s1", port });
-    await wait.ready;
+    const { port, wait } = await listenForCallback("s1");
     const stray = await fetch(`http://localhost:${port}/callback?code=x&state=wrong`);
     expect(stray.status).toBe(400);
     const good = await fetch(`http://127.0.0.1:${port}/callback?code=the-code&state=s1`);
@@ -267,9 +291,7 @@ describe("waitForCallback", () => {
   });
 
   it("rejects with the page's error", async () => {
-    const port = 47_500 + Math.floor(Math.random() * 400);
-    const wait = oauth.waitForCallback({ state: "s2", port });
-    await wait.ready;
+    const { port, wait } = await listenForCallback("s2");
     await fetch(`http://127.0.0.1:${port}/callback?error=access_denied&error_description=nope`);
     await expect(wait.done).rejects.toThrow(/nope/);
   });
