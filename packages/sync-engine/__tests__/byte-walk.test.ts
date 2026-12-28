@@ -343,8 +343,8 @@ describe("the responder's walk over its files", () => {
     for (const nodeId of authors) {
       for (const wallTime of [1, 2, 3]) await addFile(cloud, nodeId, wallTime);
     }
-    // One of an author that gets a page in the first walk, one of an author that gets none.
-    const missing = new Set(["n00-2", "n99-2"]);
+    // In the first page of the first walk, in its last page, and at two authors without a page.
+    const missing = new Set(["n00-2", "n63-3", "n98-1", "n99-2"]);
     cloud.storage.has = async (key) => !missing.has(key);
     let scans = 0;
     const querySince = cloud.db.querySince.bind(cloud.db);
@@ -366,13 +366,19 @@ describe("the responder's walk over its files", () => {
     const first = await walk();
     // Each author's first timestamp in one scan, and then the pages.
     expect(scans).toBe(1 + 64);
-    // An author without a page passes its first timestamp, so no author waits for another.
-    expect(first).toEqual(
-      Object.fromEntries(authors.map((a, i) => [a, at(a, i > 0 && i < 64 ? 3 : 1)])),
-    );
+    // Each author's mark rests below its missing file, and an author without a
+    // page passes its first timestamp alone.
+    const marks = (most: (author: number) => number) =>
+      Object.fromEntries(
+        authors.flatMap((a, i) => {
+          const gap = [1, 2, 3].find((wallTime) => missing.has(`${a}-${wallTime}`)) ?? 4;
+          const mark = Math.min(gap - 1, most(i));
+          return mark > 0 ? [[a, at(a, mark)]] : [];
+        }),
+      );
+    expect(first).toEqual(marks((i) => (i < 64 ? 3 : 1)));
     await walk();
-    const rest = authors.map((a) => [a, at(a, missing.has(`${a}-2`) ? 1 : 3)]);
-    expect(await walk()).toEqual(Object.fromEntries(rest));
+    expect(await walk()).toEqual(marks(() => 3));
   });
 
   it("reaches the newest file of an author behind enough busy ones to take every page", async () => {
