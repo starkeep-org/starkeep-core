@@ -633,6 +633,8 @@ describe("device sign-in wiring", () => {
     const env = (broker!.inputs.environment as { variables: Record<string, string> }).variables;
     expect(env.STARKEEP_MOBILE_USER_POOL_CLIENT_ID).toBe("mobileclient789");
     expect(env.STARKEEP_COGNITO_DOMAIN).toBe("teststack-123.auth.us-east-1.amazoncognito.com");
+    // Where the broker finds out that the consent pages answer on the domain.
+    expect(env.CONNECT_ADDRESS_PARAM).toBe("/teststack/app-creds/_connect-address");
   });
 
   it("declares the sign-in pages and the key registration on the gateway with no authorizer", async () => {

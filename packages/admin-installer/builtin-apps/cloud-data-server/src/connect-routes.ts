@@ -26,10 +26,11 @@
  * Cognito refresh token, and revoking one at Cognito ends no other. Managed
  * login signs a user in without a password when a session exists.
  *
- * The pages answer only on the gateway's execute-api hostname. The broker
- * refuses any request that carries the CloudFront origin header before it
- * calls in here, so no app script shares the pages' origin. The pages still
- * set `frame-ancestors 'none'`, and every POST requires a same-origin
+ * The pages answer only on the gateway's execute-api hostname and on
+ * `connect.<domain>` (`connect-address.ts`). The broker refuses any request
+ * that carries the CloudFront origin header before it calls in here, so no app
+ * script shares the pages' origin. The pages still set
+ * `frame-ancestors 'none'`, and every POST requires a same-origin
  * `Sec-Fetch-Site` (or a matching `Origin`) and a CSRF token.
  *
  * Every failure answers a page that says what went wrong, never a 500.

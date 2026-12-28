@@ -55,4 +55,14 @@ describe("findConsentRoute", () => {
       "/connect/token",
     ]);
   });
+
+  it("names the four pages whose links forward, none of them a form", () => {
+    const forwarded = CONSENT_ROUTES.filter((r) => r.forwards);
+    expect(forwarded.map((r) => `${r.method} ${r.path}`)).toEqual([
+      "GET /connect",
+      "GET /connect/job",
+      "GET /connect/authorize",
+      "GET /connections",
+    ]);
+  });
 });

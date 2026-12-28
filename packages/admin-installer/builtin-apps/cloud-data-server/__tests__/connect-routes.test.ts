@@ -49,6 +49,7 @@ function deps(): ConnectDeps {
     pool: { region: TEST_REGION, userPoolId: TEST_POOL_ID, userPoolClientId: CONNECTORS },
     cognitoDomain: COGNITO,
     host: HOST,
+    issuerHost: HOST,
     signingKey: async () => key,
     db: async () => db.createClient({ hostname: "x", region: "x" }),
     connectableApps: async () => apps,
