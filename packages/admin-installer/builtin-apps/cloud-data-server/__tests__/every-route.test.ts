@@ -2160,6 +2160,8 @@ const OTHER_USES: Record<string, string> = {
   "message with subPath": "Names the path in a message.",
   "event as unknown": "Tells an S3 event, which names a stored key and no path.",
   "signInCookieHeader(event)": "Reads the cookies.",
+  "answersOnConnectAddress(method, rawPath)": "Refuses all but the consent pages on their domain.",
+  "consentPlace({ rawPath })": "Forwards a consent page to its domain, or refuses the host.",
   "!parsed": "Refuses a path outside every app.",
 };
 

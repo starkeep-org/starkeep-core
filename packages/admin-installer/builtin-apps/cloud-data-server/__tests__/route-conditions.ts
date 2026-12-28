@@ -29,7 +29,7 @@ const PATH_NAMES = new Set(["subPath", "rawPath"]);
  */
 const HOLDERS = new Set(["event", "parsed"]);
 const NOT_THE_PATH =
-  /^(?:event\.(?:headers|cookies|body|isBase64Encoded|queryStringParameters|requestContext\.(?:domainName|http\.method\b.*))|parsed\.appId)$/;
+  /^(?:event\.(?:headers|cookies|body|isBase64Encoded|queryStringParameters|rawQueryString|requestContext\.(?:domainName|http\.method\b.*))|parsed\.appId)$/;
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 

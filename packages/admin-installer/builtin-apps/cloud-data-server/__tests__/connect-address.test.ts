@@ -1,0 +1,428 @@
+/**
+ * The consent and connections pages on their two hosts, through the function's
+ * own handler: the gateway's execute-api host name, and `connect.<domain>` on
+ * a cloud with its own domain.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockClient } from "aws-sdk-client-mock";
+import { GetParameterCommand, ParameterNotFound, SSMClient } from "@aws-sdk/client-ssm";
+import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
+import {
+  CONNECT_ADDRESS_TTL_MS,
+  CONSENT_ROUTES,
+  parseConnectAddress,
+} from "@starkeep/protocol-primitives";
+import { __resetConnectAddressForTests } from "../src/connect-address.js";
+import type { APIGatewayEvent, APIGatewayResponse, LambdaContext } from "../src/handler-utils.js";
+import { delegationSigningKeyFromPem } from "../src/delegation-tokens.js";
+import { makeDelegationKeyPem } from "./delegation-key.js";
+import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
+import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
+
+const GATEWAY = "abc123.execute-api.us-east-1.amazonaws.com";
+const CONNECT = "connect.cloud.example.com";
+const COGNITO = "teststack.auth.us-east-1.amazoncognito.com";
+const CONNECTORS = "test-connectors-client";
+const PARAMETER = "/teststack/app-creds/_connect-address";
+const LIVE = { gatewayHost: GATEWAY, connectHost: CONNECT };
+const REDIRECT = "http://127.0.0.1:53124/callback";
+
+const ssm = mockClient(SSMClient);
+const sts = mockClient(STSClient);
+const key = delegationSigningKeyFromPem(makeDelegationKeyPem().privateKeyPem);
+const context: LambdaContext = {
+  invokedFunctionArn: "arn:aws:lambda:us-east-1:123456789012:function:teststack-cds",
+};
+
+let mod: typeof import("../src/api-handler.js");
+let db: FakeDsql;
+let cognito: { url: string; body: URLSearchParams }[];
+
+const FORWARDED = ["/connect", "/connect/job", "/connect/authorize", "/connections"];
+const pathOf = (route: { path: string }) => route.path.replace("{id}", "abc");
+const FORMS = CONSENT_ROUTES.filter((r) => r.browserPage && r.method === "POST");
+
+async function send(
+  host: string | undefined,
+  path: string,
+  over: Partial<Omit<APIGatewayEvent, "requestContext">> & { method?: string } = {},
+): Promise<APIGatewayResponse> {
+  const { method = "GET", ...event } = over;
+  return (await mod.handler(
+    {
+      rawPath: path,
+      requestContext: { http: { method }, ...(host === undefined ? {} : { domainName: host }) },
+      headers: {},
+      ...event,
+      ...(event.rawQueryString
+        ? { queryStringParameters: Object.fromEntries(new URLSearchParams(event.rawQueryString)) }
+        : {}),
+    },
+    context,
+  )) as APIGatewayResponse;
+}
+
+/** What the parameter holds, or null when the cloud has none. */
+function parameter(value: unknown): void {
+  const read = ssm.on(GetParameterCommand, { Name: PARAMETER });
+  if (value === null) {
+    read.rejects(new ParameterNotFound({ message: "not found", $metadata: {} }));
+  } else {
+    read.resolves({
+      Parameter: { Value: typeof value === "string" ? value : JSON.stringify(value) },
+    });
+  }
+  __resetConnectAddressForTests();
+}
+
+const reads = () =>
+  ssm.commandCalls(GetParameterCommand).filter((c) => c.args[0].input.Name === PARAMETER).length;
+
+const cookiesOf = (res: APIGatewayResponse) =>
+  (res.cookies ?? []).filter((c) => !/Max-Age=0/.test(c)).map((c) => c.split(";", 1)[0]!);
+const csrfOf = (res: APIGatewayResponse) => /name="csrf" value="([^"]+)"/.exec(res.body)![1]!;
+
+beforeAll(async () => {
+  Object.assign(process.env, {
+    STACK_PREFIX: "teststack",
+    AURORA_ENDPOINT: "aurora.invalid",
+    S3_BUCKET: "fake-bucket",
+    STARKEEP_COGNITO_DOMAIN: COGNITO,
+    CONNECT_ADDRESS_PARAM: PARAMETER,
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  await installUserTokenFixture();
+  process.env.STARKEEP_CONNECTORS_USER_POOL_CLIENT_ID = CONNECTORS;
+  const fixture = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = String(input);
+    if (!url.startsWith(`https://${COGNITO}/`)) return fixture(input, init);
+    cognito.push({ url, body: new URLSearchParams(String(init?.body ?? "")) });
+    if (!url.endsWith("/oauth2/token")) return new Response("", { status: 200 });
+    return Response.json({
+      id_token: await mintTestUserToken({
+        aud: CONNECTORS,
+        "cognito:groups": ["starkeep-users"],
+      }),
+      refresh_token: "refresh-1",
+    });
+  });
+  mod = await import("../src/api-handler.js");
+});
+
+beforeEach(() => {
+  sts.reset();
+  sts.on(AssumeRoleCommand).resolves({
+    Credentials: {
+      AccessKeyId: "AKIAFAKE",
+      SecretAccessKey: "fake-secret",
+      SessionToken: "fake-token",
+      Expiration: new Date(Date.now() + 900_000),
+    },
+  });
+  ssm.reset();
+  ssm.on(GetParameterCommand).rejects(new ParameterNotFound({ message: "no", $metadata: {} }));
+  parameter(LIVE);
+  cognito = [];
+  mod.__setDelegationSigningKeyForTests(key);
+  db = new FakeDsql();
+  db.otherwise(/from "platform"\."app_registry"/, [
+    {
+      app_id: "probe",
+      name: "Probe",
+      manifest: JSON.stringify({
+        infraRequirements: {
+          compute: { handlers: [{ routes: [{ route: "POST /mcp", auth: "delegated" }] }] },
+        },
+      }),
+    },
+  ]);
+  mod.__setDatabaseClientFactoryForTests(db);
+});
+
+afterEach(() => vi.useRealTimers());
+
+describe("a cloud without its own domain", () => {
+  it("serves every consent route on the gateway's own address and forwards none (ACCESS-842)", async () => {
+    parameter(null);
+    for (const route of CONSENT_ROUTES) {
+      const res = await send(GATEWAY, pathOf(route), { method: route.method });
+      expect(res.statusCode, route.name).not.toBe(404);
+      expect(res.headers?.Location ?? "", route.name).not.toContain("connect.");
+    }
+    const page = await send(GATEWAY, "/connect");
+    expect(page.statusCode).toBe(200);
+    const signIn = await send(GATEWAY, "/connections");
+    const asked = new URL(signIn.headers!.Location!);
+    expect(asked.host).toBe(COGNITO);
+    expect(asked.searchParams.get("redirect_uri")).toBe(`https://${GATEWAY}/connect/callback`);
+  });
+
+  it("keeps serving the pages on a cloud whose function knows no parameter", async () => {
+    delete process.env.CONNECT_ADDRESS_PARAM;
+    try {
+      expect((await send(GATEWAY, "/connect")).statusCode).toBe(200);
+      expect(reads()).toBe(0);
+    } finally {
+      process.env.CONNECT_ADDRESS_PARAM = PARAMETER;
+    }
+  });
+});
+
+describe("a link on the gateway's own address", () => {
+  it("leads a page that a person opens to connect.<domain>, with the query unchanged (ACCESS-868)", async () => {
+    const query = "app=probe&client=Claude%20Code+x&state=a%2Fb%3D%3D&state=2&%C3%A9=%zz&empty=";
+    for (const path of FORWARDED) {
+      const res = await send(GATEWAY, path, {
+        rawQueryString: query,
+        cookies: ["__Host-sk_connect_csrf=" + "c".repeat(32)],
+      });
+      expect(res.statusCode, path).toBe(302);
+      expect(res.headers, path).toEqual({
+        Location: `https://${CONNECT}${path}?${query}`,
+        "Cache-Control": "no-store",
+      });
+      expect(res.cookies ?? [], path).toEqual([]);
+    }
+    expect((await send(GATEWAY, "/connections")).headers!.Location).toBe(
+      `https://${CONNECT}/connections`,
+    );
+  });
+
+  it("never leads to a host that the request names", async () => {
+    for (const query of ["/evil.example", "@evil.example", "host=evil.example", "#x", "//evil"]) {
+      const res = await send(GATEWAY, "/connect", {
+        rawQueryString: query,
+        headers: { host: "evil.example", "x-forwarded-host": "evil.example" },
+      });
+      expect(new URL(res.headers!.Location!).origin, query).toBe(`https://${CONNECT}`);
+    }
+  });
+
+  it("forwards no form, no return from a sign-in and nothing that a program reads (ACCESS-866)", async () => {
+    const stay = CONSENT_ROUTES.filter((r) => !FORWARDED.includes(r.path));
+    expect(stay).toHaveLength(CONSENT_ROUTES.length - FORWARDED.length);
+    for (const route of stay) {
+      const res = await send(GATEWAY, pathOf(route), { method: route.method });
+      expect(res.statusCode, route.name).not.toBe(302);
+      expect(res.statusCode, route.name).not.toBe(404);
+    }
+    const metadata = await send(GATEWAY, "/.well-known/oauth-authorization-server");
+    expect(metadata.statusCode).toBe(200);
+    expect(JSON.parse(metadata.body)).toMatchObject({
+      issuer: `https://${GATEWAY}`,
+      authorization_endpoint: `https://${GATEWAY}/connect/authorize`,
+      token_endpoint: `https://${GATEWAY}/connect/token`,
+    });
+  });
+
+  it("opens the page itself while the parameter is unreadable, malformed or another gateway's", async () => {
+    for (const value of [
+      "not json",
+      "null",
+      { ...LIVE, connectHost: "evil.example" },
+      { ...LIVE, connectHost: "connect.example.com/evil" },
+      { ...LIVE, gatewayHost: "cloud.example.com" },
+      { ...LIVE, gatewayHost: "other.execute-api.us-east-1.amazonaws.com" },
+    ]) {
+      parameter(value);
+      expect((await send(GATEWAY, "/connect")).statusCode, JSON.stringify(value)).toBe(200);
+    }
+    ssm.on(GetParameterCommand, { Name: PARAMETER }).rejects(new Error("throttled"));
+    __resetConnectAddressForTests();
+    expect((await send(GATEWAY, "/connect")).statusCode).toBe(200);
+  });
+
+  it("follows a changed parameter after a minute at the latest", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    expect((await send(GATEWAY, "/connect")).statusCode).toBe(302);
+    ssm
+      .on(GetParameterCommand, { Name: PARAMETER })
+      .rejects(new ParameterNotFound({ message: "gone", $metadata: {} }));
+    vi.advanceTimersByTime(CONNECT_ADDRESS_TTL_MS - 1);
+    expect((await send(GATEWAY, "/connect")).statusCode).toBe(302);
+    expect(reads()).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect((await send(GATEWAY, "/connect")).statusCode).toBe(200);
+    // The absence is kept as well, so a cloud without a domain pays one read a minute.
+    await send(GATEWAY, "/connect");
+    expect(reads()).toBe(2);
+  });
+});
+
+describe("connect.<domain>", () => {
+  it("answers the pages and the public keys, and nothing else (ACCESS-134)", async () => {
+    for (const route of CONSENT_ROUTES) {
+      const res = await send(CONNECT, pathOf(route), { method: route.method });
+      const answers = route.name !== "connect-token";
+      expect(res.statusCode === 404, route.name).toBe(!answers);
+    }
+    expect((await send(CONNECT, "/connect")).statusCode).toBe(200);
+    for (const [method, path] of [
+      ["GET", "/"],
+      ["GET", "/health"],
+      ["OPTIONS", "/connect"],
+      ["OPTIONS", "/apps/probe/"],
+      ["GET", "/auth/config"],
+      ["GET", "/auth/start"],
+      ["GET", "/.well-known/oauth-authorization-server"],
+      ["GET", "/.well-known/oauth-protected-resource/apps/probe/mcp"],
+      ["GET", "/apps/probe/"],
+      ["GET", "/apps/probe/health"],
+      ["GET", "/apps/probe/data/types"],
+      ["POST", "/apps/probe/sync/exchange"],
+      ["GET", "/connect/"],
+      ["GET", "/connect/other"],
+    ] as const) {
+      const res = await send(CONNECT, path, { method });
+      expect(res.statusCode, `${method} ${path}`).toBe(404);
+    }
+  });
+
+  it("refuses every consent path on a request that came through CloudFront, on any host (ACCESS-864)", async () => {
+    const hosts = [GATEWAY, CONNECT, "cloud.example.com", "dice.cloud.example.com"];
+    for (const host of hosts) {
+      for (const header of ["x-starkeep-origin", "X-STARKEEP-ORIGIN"]) {
+        for (const route of CONSENT_ROUTES) {
+          const res = await send(host, pathOf(route), {
+            method: route.method,
+            headers: { [header]: "anything" },
+          });
+          expect(res.statusCode, `${host} ${route.name}`).toBe(404);
+        }
+      }
+    }
+  });
+
+  it("answers the keys but no page before the parameter names the host", async () => {
+    for (const value of [null, { ...LIVE, connectHost: "connect.other.example" }, "broken"]) {
+      parameter(value);
+      expect((await send(CONNECT, "/connect/jwks.json")).statusCode).toBe(200);
+      for (const route of CONSENT_ROUTES.filter((r) => r.browserPage)) {
+        const res = await send(CONNECT, pathOf(route), { method: route.method });
+        expect(res.statusCode, route.name).toBe(404);
+      }
+    }
+  });
+
+  it("answers no page on another name under the domain", async () => {
+    for (const host of ["cloud.example.com", "dice.cloud.example.com", `${CONNECT}.evil.example`]) {
+      expect((await send(host, "/connect")).statusCode, host).toBe(404);
+    }
+  });
+
+  it("asks a person to try again while the parameter cannot be read", async () => {
+    ssm.on(GetParameterCommand, { Name: PARAMETER }).rejects(new Error("throttled"));
+    __resetConnectAddressForTests();
+    const res = await send(CONNECT, "/connections");
+    expect(res.statusCode).toBe(503);
+    expect(res.headers!["Content-Type"]).toContain("text/html");
+    expect(res.body).toContain("Try again");
+  });
+
+  it("starts and ends a sign-in there, beside planted cookies (ACCESS-865)", async () => {
+    const planted = ["sk_connect=x", "sk_connect_csrf=" + "p".repeat(32), "sk_connections=x"];
+    const start = await send(CONNECT, "/connections", { cookies: planted });
+    const asked = new URL(start.headers!.Location!);
+    expect(asked.searchParams.get("redirect_uri")).toBe(`https://${CONNECT}/connect/callback`);
+    const back = await send(CONNECT, "/connect/callback", {
+      rawQueryString: `code=c1&state=${asked.searchParams.get("state")}`,
+      cookies: [...planted, ...cookiesOf(start)],
+    });
+    expect(back.statusCode).toBe(302);
+    expect(back.headers!.Location).toBe("/connections");
+    // AWS compares this address with the one the sign-in began with.
+    expect(cognito[0]!.body.get("redirect_uri")).toBe(`https://${CONNECT}/connect/callback`);
+    db.on(/from "delegation"\."grants"/, []).on(/from "delegation"\."jobs"/, []);
+    const list = await send(CONNECT, "/connections", { cookies: [...planted, ...cookiesOf(back)] });
+    expect(list.statusCode).toBe(200);
+    expect(list.body).toContain("No outside program has access to your data.");
+  });
+
+  it("refuses each form that another name under the domain sends, with a valid form token (ACCESS-865)", async () => {
+    expect(FORMS).toHaveLength(6);
+    const csrf = csrfOf(await send(CONNECT, "/connect"));
+    for (const route of FORMS) {
+      for (const headers of [
+        { "sec-fetch-site": "same-site", origin: "https://dice.cloud.example.com" },
+        { origin: "https://dice.cloud.example.com" },
+        { origin: `https://${GATEWAY}` },
+      ] as Record<string, string>[]) {
+        const res = await send(CONNECT, pathOf(route), {
+          method: "POST",
+          headers,
+          cookies: [`__Host-sk_connect_csrf=${csrf}`],
+          body: new URLSearchParams({ csrf }).toString(),
+        });
+        expect(res.statusCode, `${route.name} ${JSON.stringify(headers)}`).toBe(403);
+        expect(res.body, route.name).toContain("did not come from");
+      }
+    }
+    expect(db.calls(/insert|update|delete/)).toEqual([]);
+    expect(cognito).toEqual([]);
+  });
+
+  it("names the gateway as the issuer in its answer to a program, as the metadata does (ACCESS-866)", async () => {
+    const { issuer } = JSON.parse(
+      (await send(GATEWAY, "/.well-known/oauth-authorization-server")).body,
+    ) as { issuer: string };
+    const csrf = "c".repeat(32);
+    db.on(ACCOUNT_APPS, onlyApps("probe"));
+    const row = {
+      id: "request-1",
+      user_id: "test-user",
+      client_id: "https://client.example/metadata.json",
+      redirect_uri: REDIRECT,
+      state: "s1",
+      app_id: "probe",
+      cognito_refresh_ciphertext: "x",
+      expires_at_ms: Date.now() + 60_000,
+      code_hash: null,
+    };
+    db.on(/(select|update|delete) .*"delegation"\."authorizations"/, [row]);
+    for (const host of [GATEWAY, CONNECT]) {
+      for (const decision of ["approve", "deny"]) {
+        const res = await send(host, "/connect/authorize/approve", {
+          method: "POST",
+          headers: { "sec-fetch-site": "same-origin" },
+          cookies: [`__Host-sk_connect_csrf=${csrf}`, "__Host-sk_oauth_authz=request-1"],
+          body: new URLSearchParams({
+            csrf,
+            authorization: "request-1",
+            decision,
+            mode: "read",
+            days: "90",
+          }).toString(),
+        });
+        const label = `${decision} on ${host}`;
+        expect(res.statusCode, label).toBe(303);
+        const answer = new URL(res.headers!.Location!);
+        expect(answer.origin, label).toBe(new URL(REDIRECT).origin);
+        expect(answer.searchParams.has(decision === "approve" ? "code" : "error"), label).toBe(
+          true,
+        );
+        expect(answer.searchParams.get("iss"), label).toBe(issuer);
+      }
+    }
+  });
+});
+
+describe("the parameter's value", () => {
+  it("names two hosts of the expected form, or nothing", () => {
+    expect(parseConnectAddress(JSON.stringify(LIVE))).toEqual(LIVE);
+    for (const bad of [
+      "",
+      "[]",
+      "3",
+      JSON.stringify({ connectHost: CONNECT }),
+      JSON.stringify({ ...LIVE, connectHost: "connect." }),
+      JSON.stringify({ ...LIVE, connectHost: "connect.a.b:443" }),
+      JSON.stringify({ ...LIVE, connectHost: "connect.a.b\r\nX: y" }),
+      JSON.stringify({ ...LIVE, connectHost: "user@connect.a.b" }),
+      JSON.stringify({ ...LIVE, gatewayHost: "" }),
+    ]) {
+      expect(parseConnectAddress(bad), bad).toBeNull();
+    }
+  });
+});

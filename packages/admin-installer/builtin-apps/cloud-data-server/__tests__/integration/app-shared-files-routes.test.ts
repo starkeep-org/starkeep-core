@@ -107,7 +107,7 @@ const cluster = {
   credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
 };
 const APP = "league";
-const CLOUD = "https://cloud.test";
+const CLOUD = "https://cloud.execute-api.test";
 const BUCKET = "fake-bucket";
 const SET = `/app-data/sets/${EVERYONE_SET_ID}`;
 const MB = 1024 * 1024;
@@ -229,7 +229,10 @@ async function gateway(url: URL, init: RequestInit = {}): Promise<Response> {
   const answered = mod.handler(
     {
       rawPath: url.pathname,
-      requestContext: { http: { method: init.method ?? "GET" }, domainName: "cloud.test" },
+      requestContext: {
+        http: { method: init.method ?? "GET" },
+        domainName: "cloud.execute-api.test",
+      },
       headers: { ...SYNC_HEADERS, ...headers },
       queryStringParameters: Object.fromEntries(url.searchParams),
       ...(init.body ? { body: String(init.body) } : {}),

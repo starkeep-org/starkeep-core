@@ -133,9 +133,12 @@ export function readPendingOAuth(
   return { kind: "oauth", ...ids, params: pickParams(p.params as Record<string, unknown>) };
 }
 
-/** The issuer: this host, which also serves the authorization server metadata. */
-export function issuerOf(deps: Pick<ConnectDeps, "host">): string {
-  return `https://${deps.host}`;
+/**
+ * The issuer: the gateway's own host, which serves the authorization server
+ * metadata. A client refuses an answer that names another issuer.
+ */
+export function issuerOf(deps: Pick<ConnectDeps, "issuerHost">): string {
+  return `https://${deps.issuerHost}`;
 }
 
 /** The client's redirect URI with an OAuth response's parameters added. */

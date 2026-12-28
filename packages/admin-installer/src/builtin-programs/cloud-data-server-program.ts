@@ -69,6 +69,7 @@ import {
   COMMON_DATA_KEY_PREFIX,
   TICKET_KEY_LABEL,
   PUSH_TICKET_ROUTE,
+  connectAddressParameterName,
 } from "@starkeep/protocol-primitives";
 
 // ---------------------------------------------------------------------------
@@ -656,6 +657,10 @@ export function buildCloudDataServerProgram(
       // SSM SecureString holding the delegation signing key's PEM. Name
       // only, as above.
       DELEGATION_SIGNING_PARAM: delegationSigningParamName,
+      // SSM parameter naming connect.<domain> while the consent pages answer
+      // there. Name only: it is absent on a cloud without its own domain, and
+      // the installer writes and deletes it without a deploy.
+      CONNECT_ADDRESS_PARAM: connectAddressParameterName(ctx.stackPrefix),
       // CloudFront's origin header (STA-95). A browser key's exchange reads
       // the edge's host-mode header to find the session cookie, and trusts it
       // only on a request that carries this value. Both functions already hold

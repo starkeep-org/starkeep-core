@@ -1183,6 +1183,8 @@ Scenario: [ACCESS-186] An app developer cannot read another app's session cookie
 @cloud
 Scenario: [ACCESS-842] A member of a cloud without its own domain signs in and approves outside programs on the cloud's AWS addresses
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "a cloud without its own domain > serves every consent route on the gateway's own address and forwards none (ACCESS-842)"
+  # Coverage: partial. No test signs in on the address that AWS gives the user pool.
   # Note: The sign-in page answers on the address that AWS gives the user pool, and the consent and connections pages answer on the gateway's own address (ACCESS-134).
   Given a member has an account on a cloud with no custom domain
   When the member chooses Sign in in Photos
@@ -3885,6 +3887,9 @@ Scenario: [ACCESS-133] A member gets no token for an app uninstalled while the m
 @cloud
 Scenario: [ACCESS-134] A member opens the consent and connections pages only on the gateway's own hostname or on "connect.<domain>"
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers the pages and the public keys, and nothing else (ACCESS-134)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > refuses every consent path on a request that came through CloudFront, on any host (ACCESS-864)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > defaults to read and 90 days, and keeps the page out of frames"
   Given a member has an account on a deployed cloud
   When the member opens the consent page through the CloudFront address
   Then the member receives a not-found page
@@ -4323,6 +4328,8 @@ Scenario: [ACCESS-271] A member who approves an MCP client for an app the accoun
 @cloud
 Scenario Outline: [ACCESS-864] An app developer's page cannot reach the consent pages through CloudFront, whatever name the request carries
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > refuses every consent path on a request that came through CloudFront, on any host (ACCESS-864)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers the pages and the public keys, and nothing else (ACCESS-134)"
   # Note: The consent pages stay on an origin that serves no app's script. The update repeats the check on the live cloud before it names "connect.<domain>" anywhere, and refuses the name when the check fails.
   Given the consent pages answer on "connect.cloud.example.com"
   When the app developer's page or program asks the cloud's CloudFront address for <path> under the name "<name>"
@@ -4342,6 +4349,12 @@ Scenario Outline: [ACCESS-864] An app developer's page cannot reach the consent 
 @cloud
 Scenario: [ACCESS-865] A member's approval on the consent page ignores a cookie that another app's pages planted
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > starts and ends a sign-in there, beside planted cookies (ACCESS-865)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > refuses each form that another name under the domain sends, with a valid form token (ACCESS-865)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > form token: a page sets a new one when none arrives under the exact name"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > list session: the page asks for a sign-in when none arrives under the exact name"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > program's request: an approval without it under the exact name gives no code"
+  # Coverage: partial. No test sets the cookies from an app's page in a real browser.
   # Note: "connect.<domain>" and an app's own address are names under one domain. The gateway's own address had no such neighbour. ACCESS-239 states the same rule for an app's session.
   Given the consent pages answer on "connect.cloud.example.com", and "dice" has its own address
   And "dice"'s pages set cookies for the whole "cloud.example.com" domain under the names that the consent pages use
@@ -4354,6 +4367,9 @@ Scenario: [ACCESS-865] A member's approval on the consent page ignores a cookie 
 @cloud
 Scenario: [ACCESS-866] A member's outside programs that were connected before the consent pages moved keep their access
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "a link on the gateway's own address > forwards no form, no return from a sign-in and nothing that a program reads (ACCESS-866)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > names the gateway as the issuer in its answer to a program, as the metadata does (ACCESS-866)"
+  # Coverage: partial. No test renews a program's access across the move.
   # Note: The program renews its access at the address that it stored when the member connected it. The gateway's own address keeps answering such renewals.
   Given a member connected an outside program to Photos while the consent pages answered on the gateway's own address
   When the consent pages move to "connect.<domain>"
@@ -4376,6 +4392,7 @@ Scenario: [ACCESS-867] A member connects an MCP client on a cloud with its own d
 @cloud
 Scenario: [ACCESS-868] A member who follows an app's link to the consent pages lands on "connect.<domain>", also from an app that was installed before the pages moved
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "a link on the gateway's own address > leads a page that a person opens to connect.<domain>, with the query unchanged (ACCESS-868)"
   # Note: The link in the app names the gateway's own address (APP-DEV-013), and the cloud forwards the browser. After the domain is removed, the same link opens the page on the gateway's own address again.
   Given Photos was installed before the consent pages answered on "connect.cloud.example.com"
   When the member clicks the link to the consent page or to the connections page in Photos

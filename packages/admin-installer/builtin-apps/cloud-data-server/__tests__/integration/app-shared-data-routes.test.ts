@@ -106,7 +106,7 @@ const cluster = {
 };
 
 const APP = "league";
-const CLOUD = "https://cloud.test";
+const CLOUD = "https://cloud.execute-api.test";
 /** Sam and Kim use the app, and Ada administers the cloud and uses the app, too. */
 const PEOPLE = {
   sam: { groups: ["starkeep-users"], name: "Sam" },
@@ -156,7 +156,10 @@ async function gateway(url: URL, init: RequestInit = {}): Promise<Response> {
   const answered = mod.handler(
     {
       rawPath: url.pathname,
-      requestContext: { http: { method: init.method ?? "GET" }, domainName: "cloud.test" },
+      requestContext: {
+        http: { method: init.method ?? "GET" },
+        domainName: "cloud.execute-api.test",
+      },
       headers: { ...SYNC_HEADERS, ...headers },
       queryStringParameters: Object.fromEntries(url.searchParams),
       ...(init.body ? { body: String(init.body) } : {}),
