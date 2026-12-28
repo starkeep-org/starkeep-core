@@ -20,6 +20,7 @@ import {
   buildRuntimePolicy,
   buildTempInstallInfraPolicy,
   buildTempUninstallInfraPolicy,
+  buildTempDomainAddressesPolicy,
   buildTempInstallCloudDataServerPolicy,
   buildTempInstallDdlPolicy,
   buildTempMoveObjectsPolicy,
@@ -789,6 +790,7 @@ export async function detachTempInstallCloudDataServerPolicy(
 
 const TEMP_INSTALL_CLOUD_DATA_SERVER_POLICY = "temp-install-cloud-data-server";
 const TEMP_MOVE_OBJECTS_POLICY = "temp-move-objects-cloud-data-server";
+const TEMP_DOMAIN_ADDRESSES_POLICY = "temp-domain-addresses";
 
 /**
  * Give the cloud-data-server role one operation's grants on the old layout's
@@ -819,6 +821,39 @@ export async function detachTempMoveObjectsPolicy(
   managerCreds: AwsCredentials,
 ): Promise<void> {
   await removeRolePolicy(makeIamClient(managerCreds), stackPrefix, TEMP_MOVE_OBJECTS_POLICY);
+}
+
+/**
+ * Give the cloud-data-server role its grants on the consent pages' addresses
+ * ({@link buildTempDomainAddressesPolicy}). The caller detaches them on every
+ * path.
+ */
+export async function attachTempDomainAddressesPolicy(
+  opts: { stackPrefix: string; accountId: string; region: string; hosts: readonly string[] },
+  managerCreds: AwsCredentials,
+): Promise<void> {
+  const iam = makeIamClient(managerCreds);
+  // The role's quota holds this policy or a failed install's, not both.
+  await removeRolePolicy(iam, opts.stackPrefix, TEMP_INSTALL_CLOUD_DATA_SERVER_POLICY);
+  await iam.send(
+    new PutRolePolicyCommand({
+      RoleName: `${opts.stackPrefix}-app-cloud-data-server-role`,
+      PolicyName: TEMP_DOMAIN_ADDRESSES_POLICY,
+      PolicyDocument: buildTempDomainAddressesPolicy(
+        opts.stackPrefix,
+        opts.accountId,
+        opts.region,
+        opts.hosts,
+      ),
+    }),
+  );
+}
+
+export async function detachTempDomainAddressesPolicy(
+  stackPrefix: string,
+  managerCreds: AwsCredentials,
+): Promise<void> {
+  await removeRolePolicy(makeIamClient(managerCreds), stackPrefix, TEMP_DOMAIN_ADDRESSES_POLICY);
 }
 
 const isMissing = (err: unknown) => (err as { name?: string })?.name === "NoSuchEntityException";

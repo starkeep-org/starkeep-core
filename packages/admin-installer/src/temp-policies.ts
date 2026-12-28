@@ -1034,6 +1034,120 @@ function customDomainStatements(
   ];
 }
 
+/** The `starkeep:appId` tag on every resource of the consent pages' address. */
+export const CONNECT_ADDRESS_TAG = "connect-address";
+
+/**
+ * The cloud data server's grants while the installer sets up, repairs or
+ * removes the consent pages' addresses (STA-300): `connect.<domain>` for each
+ * of `hosts`, the wanted name and any earlier one.
+ *
+ * The policy names each host for the domain name, its mapping and its record.
+ * A delete of an API or a certificate needs the tag of this address, so the
+ * cloud's own gateway and the distribution's certificate stay out of reach.
+ * The foundational boundary is the ceiling, and it admits `/domainnames` since
+ * the bootstrap capability `connect`.
+ */
+export function buildTempDomainAddressesPolicy(
+  stackPrefix: string,
+  accountId: string,
+  region: string,
+  hosts: readonly string[],
+): string {
+  const gateway = `arn:aws:apigateway:${region}::`;
+  const ownTags = {
+    StringEquals: {
+      "aws:ResourceTag/starkeep:stackPrefix": stackPrefix,
+      "aws:ResourceTag/starkeep:appId": CONNECT_ADDRESS_TAG,
+    },
+  };
+  return JSON.stringify({
+    Version: "2012-10-17",
+    Statement: [
+      {
+        // The list calls name no resource, and a request that carries tags
+        // also needs AddTagsToCertificate.
+        Sid: "DomainAddressesRead",
+        Effect: "Allow",
+        Action: [
+          "acm:RequestCertificate",
+          "acm:AddTagsToCertificate",
+          "acm:DescribeCertificate",
+          "acm:ListCertificates",
+          "acm:ListTagsForCertificate",
+          "route53:ListHostedZones",
+          "route53:GetHostedZone",
+          "route53:ListResourceRecordSets",
+        ],
+        Resource: "*",
+      },
+      {
+        Sid: "DomainAddressesDeleteCertificate",
+        Effect: "Allow",
+        Action: "acm:DeleteCertificate",
+        Resource: "*",
+        Condition: ownTags,
+      },
+      {
+        // A POST on `/apis/*` adds the route, the integration and the stage.
+        Sid: "DomainAddressesGateway",
+        Effect: "Allow",
+        Action: ["apigateway:GET", "apigateway:POST", "apigateway:TagResource"],
+        Resource: [
+          `${gateway}/apis`,
+          `${gateway}/apis/*`,
+          `${gateway}/domainnames`,
+          `${gateway}/tags/*`,
+        ],
+      },
+      {
+        Sid: "DomainAddressesDeleteApi",
+        Effect: "Allow",
+        Action: "apigateway:DELETE",
+        Resource: `${gateway}/apis/*`,
+        Condition: ownTags,
+      },
+      ...(hosts.length === 0
+        ? []
+        : [
+            {
+              Sid: "DomainAddressesNames",
+              Effect: "Allow",
+              Action: [
+                "apigateway:GET",
+                "apigateway:POST",
+                "apigateway:PATCH",
+                "apigateway:DELETE",
+              ],
+              Resource: hosts.flatMap((host) => [
+                `${gateway}/domainnames/${host}`,
+                `${gateway}/domainnames/${host}/apimappings*`,
+              ]),
+            },
+            {
+              Sid: "DomainAddressesRecords",
+              Effect: "Allow",
+              Action: "route53:ChangeResourceRecordSets",
+              Resource: "arn:aws:route53:::hostedzone/*",
+              Condition: {
+                "ForAllValues:StringEquals": {
+                  "route53:ChangeResourceRecordSetsNormalizedRecordNames": hosts,
+                  "route53:ChangeResourceRecordSetsRecordTypes": ["A"],
+                },
+              },
+            },
+          ]),
+      {
+        // The function's resource policy lets the address's own API call it.
+        Sid: "DomainAddressesInvokePermission",
+        Effect: "Allow",
+        Action: ["lambda:AddPermission", "lambda:RemovePermission"],
+        Resource: `arn:aws:lambda:${region}:${accountId}:function:${stackPrefix}-app-cloud-data-server-api`,
+      },
+    ],
+  });
+}
+
 /**
  * Runtime policy attached permanently to a per-app role (not temp).
  *

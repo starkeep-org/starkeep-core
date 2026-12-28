@@ -19,12 +19,14 @@
  */
 
 import {
+  buildTempDomainAddressesPolicy,
   buildTempInstallCloudDataServerPolicy,
   buildTempInstallDdlPolicy,
   buildTempInstallInfraPolicy,
   buildTempMoveObjectsPolicy,
   MOVE_OBJECTS_SESSION,
   buildRuntimePolicy,
+  CONNECT_ADDRESS_TAG,
   USER_DATA_OWNER_APP_ID,
 } from "../../admin-installer/src/temp-policies";
 import { buildBrokerPowerPolicy } from "../../admin-installer/src/iam";
@@ -504,6 +506,88 @@ const CONTEXTS: Record<string, ContextBuilder> = {
   "move-objects-survey": moveObjectsContext("survey"),
   "move-objects-move": moveObjectsContext("move"),
   "move-objects-cleanup": moveObjectsContext("cleanup"),
+
+  "domain-addresses": {
+    description:
+      "cloud-data-server app role while the installer sets up the consent pages' address " +
+      "(STA-300) — broker-power + temp-domain-addresses, foundational boundary.",
+    build({ stackPrefix, accountId, region }) {
+      const roleName = `${stackPrefix}-app-cloud-data-server-role`;
+      return {
+        principalArn: assumedRoleArn(accountId, roleName),
+        principalRoleName: roleName,
+        identityPolicies: [
+          brokerPowerPolicy(stackPrefix, accountId),
+          {
+            name: "temp-domain-addresses",
+            policy: JSON.parse(
+              buildTempDomainAddressesPolicy(stackPrefix, accountId, region, [
+                `connect.${CUSTOM_DOMAIN}`,
+                `connect.${PREVIOUS_CUSTOM_DOMAIN}`,
+              ]),
+            ),
+          },
+        ],
+        permissionBoundaryPolicies: [foundationalBoundary(stackPrefix)],
+        contextVariables: { "aws:PrincipalTag/starkeep:appId": "cloud-data-server" },
+      };
+    },
+    // The simulator knows no resource type for `/apis`, nor for a POST on
+    // `/apimappings`, so those calls are left to the live domain suite.
+    expectedCalls({ stackPrefix, accountId, region }): ExpectedCall[] {
+      const certificate = `arn:aws:acm:${region}:${accountId}:certificate/0000-cert`;
+      const names = `arn:aws:apigateway:${region}::/domainnames`;
+      const broker = `arn:aws:lambda:${region}:${accountId}:function:${stackPrefix}-app-cloud-data-server-api`;
+      const ownTags = {
+        "aws:ResourceTag/starkeep:stackPrefix": stackPrefix,
+        "aws:ResourceTag/starkeep:appId": CONNECT_ADDRESS_TAG,
+      };
+      return [
+        ...["acm:ListCertificates", "acm:RequestCertificate", "route53:ListHostedZones"].map(
+          (action) => ({ action, resource: "*", why: "Finds or requests what the address needs." }),
+        ),
+        {
+          action: "acm:DescribeCertificate",
+          resource: certificate,
+          why: "Waits for ACM to issue the certificate.",
+        },
+        {
+          action: "acm:DeleteCertificate",
+          resource: certificate,
+          contextVariables: ownTags,
+          why: "Deletes the certificate of an address that nobody wants any more.",
+        },
+        { action: "apigateway:GET", resource: names, why: "Finds the names of this address." },
+        { action: "apigateway:POST", resource: names, why: "Creates connect.<domain>." },
+        ...[CUSTOM_DOMAIN, PREVIOUS_CUSTOM_DOMAIN].flatMap((domain): ExpectedCall[] => [
+          {
+            action: "apigateway:DELETE",
+            resource: `${names}/connect.${domain}`,
+            why: "Deletes the name, at a removal or a change of the domain.",
+          },
+          {
+            action: "apigateway:DELETE",
+            resource: `${names}/connect.${domain}/apimappings/abc123`,
+            why: "Deletes the name's mapping first.",
+          },
+          {
+            action: "route53:ChangeResourceRecordSets",
+            resource: "arn:aws:route53:::hostedzone/ZONE1",
+            contextVariables: {
+              "route53:ChangeResourceRecordSetsNormalizedRecordNames": [`connect.${domain}`],
+              "route53:ChangeResourceRecordSetsRecordTypes": ["A"],
+            },
+            why: "Writes or deletes the record of connect.<domain>.",
+          },
+        ]),
+        ...["lambda:AddPermission", "lambda:RemovePermission"].map((action) => ({
+          action,
+          resource: broker,
+          why: "Lets the address's API call the broker.",
+        })),
+      ];
+    },
+  },
 
   "admin-app": {
     description:
