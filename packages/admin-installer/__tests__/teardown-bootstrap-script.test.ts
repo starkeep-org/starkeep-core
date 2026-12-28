@@ -12,6 +12,7 @@ import {
   ACCOUNT_ID,
   REGION,
   backupVault,
+  connectAddress,
   SCRIPT_TEST_TIMEOUT,
   createSandbox,
   deployment,
@@ -67,6 +68,25 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
     expect(output).toContain(`${LIVE_USER_POOL} still exists.`);
     expect(output).toContain(`${LIVE_IDENTITY_POOL} still exists.`);
     expect(output).toContain("Bootstrap teardown complete.");
+  });
+
+  it("leaves nothing of the consent pages' own address, also after a stopped setup (CLOUD-SETUP-871)", () => {
+    const others = connectAddress("live");
+    const stopped = connectAddress("sktest");
+    stopped.ssmParameters = [];
+    stopped.domainNames[0]!.mappings = [];
+    for (const address of [connectAddress("sktest"), stopped]) {
+      const { status, output, account } = runTeardown(
+        "sktest",
+        mergeAccounts(live, others, target, address),
+        ["--force", "--delete-backups"],
+      );
+      expect(status, output).toBe(0);
+      expect(identifiersOf(account).sort()).toEqual(
+        identifiersOf(mergeAccounts(live, others)).sort(),
+      );
+      expect(account.hostedZones[1]!.records.map((r) => r.Name)).toEqual(["sktest.example.com."]);
+    }
   });
 
   it("lists every layer's resources on --dry-run and deletes nothing", () => {

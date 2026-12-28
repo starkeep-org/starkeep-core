@@ -73,14 +73,31 @@ export interface Account {
   roles: Role[];
   /** Managed policy ARNs. */
   policies: string[];
-  apis: { Name: string; ApiId: string }[];
+  apis: { Name: string; ApiId: string; Tags?: Record<string, string> }[];
+  /** API Gateway's custom domain names. */
+  domainNames: {
+    DomainName: string;
+    Tags: Record<string, string>;
+    /** The name that a DNS record points at. */
+    target: string;
+    CertificateArn: string;
+    mappings: { ApiMappingId: string; ApiId: string }[];
+  }[];
+  /** Public Route53 zones, each with its records as Route53 lists them. */
+  hostedZones: { Id: string; Name: string; records: Record<string, unknown>[] }[];
   dsqlClusters: {
     identifier: string;
     tags: Record<string, string>;
     deletionProtectionEnabled: boolean;
   }[];
   distributions: { Id: string; Comment: string; DomainName: string }[];
-  certificates: { CertificateArn: string; DomainName: string; Tags: Record<string, string> }[];
+  certificates: {
+    CertificateArn: string;
+    DomainName: string;
+    Tags: Record<string, string>;
+    /** How many deletes ACM refuses after the last user of the certificate is gone. */
+    busyFor?: number;
+  }[];
   buckets: string[];
   /** Objects in an unversioned bucket. A bucket with none lists as empty. */
   objects: { bucket: string; key: string; body?: string }[];
@@ -146,6 +163,8 @@ export function emptyAccount(): Account {
     roles: [],
     policies: [],
     apis: [],
+    domainNames: [],
+    hostedZones: [],
     dsqlClusters: [],
     distributions: [],
     certificates: [],
@@ -271,6 +290,47 @@ export function deployment(prefix: string): Account {
   };
 }
 
+/**
+ * What the consent pages' own address holds once its setup finished
+ * (STA-300), and the account's zone with the records of the domain.
+ */
+export function connectAddress(prefix: string): Account {
+  const domain = `${prefix}.example.com`;
+  const Tags = { "starkeep:appId": "connect-address", "starkeep:stackPrefix": prefix };
+  const target = `d-${prefix}.execute-api.${REGION}.amazonaws.com`;
+  const CertificateArn = `arn:aws:acm:${REGION}:${ACCOUNT_ID}:certificate/${prefix}-connect-cert`;
+  const alias = (Name: string, DNSName: string) => ({
+    Name,
+    Type: "A",
+    AliasTarget: { HostedZoneId: "ZALIAS", DNSName, EvaluateTargetHealth: false },
+  });
+  return {
+    ...emptyAccount(),
+    apis: [{ Name: `${prefix}-connect`, ApiId: `${prefix}connectapi`, Tags }],
+    domainNames: [
+      {
+        DomainName: `connect.${domain}`,
+        Tags,
+        target,
+        CertificateArn,
+        mappings: [{ ApiMappingId: `${prefix}map`, ApiId: `${prefix}connectapi` }],
+      },
+    ],
+    hostedZones: [
+      {
+        Id: `/hostedzone/Z${prefix.toUpperCase()}`,
+        Name: `${domain}.`,
+        records: [
+          alias(`${domain}.`, `${prefix}.cloudfront.net.`),
+          alias(`connect.${domain}.`, `${target}.`),
+        ],
+      },
+    ],
+    certificates: [{ CertificateArn, DomainName: domain, Tags }],
+    ssmParameters: [`/${prefix}/app-creds/_connect-address`],
+  };
+}
+
 /** Merges copies of the accounts, list by list, so a test can change the result freely. */
 export function mergeAccounts(...accounts: Account[]): Account {
   const out = emptyAccount();
@@ -297,6 +357,7 @@ export function identifiersOf(a: Account): string[] {
     ...a.roles.map((r) => r.RoleName),
     ...a.policies,
     ...a.apis.flatMap((x) => [x.ApiId, x.Name]),
+    ...a.domainNames.flatMap((n) => [n.DomainName, n.target]),
     ...a.dsqlClusters.map((c) => c.identifier),
     ...a.distributions.map((d) => d.Id),
     ...a.cloudFrontFunctions.map((f) => f.Name),
@@ -466,6 +527,9 @@ function remove(list, pred, what) {
 }
 const tagList = (tags, k = "Key", v = "Value") => Object.entries(tags || {}).map(([a, b]) => ({ [k]: a, [v]: b }));
 const role = () => find(st.roles, (r) => r.RoleName === opt("--role-name"), opt("--role-name"));
+const domainName = () => find(st.domainNames, (n) => n.DomainName === opt("--domain-name"), "Domain name");
+const inRegion = (c) => c.CertificateArn.includes(":acm:" + opt("--region") + ":");
+const zone = () => find(st.hostedZones, (z) => z.Id === "/hostedzone/" + opt("--hosted-zone-id"), "Hosted zone");
 const arnOfCluster = (c) => "arn:aws:dsql:us-east-2:123456789012:cluster/" + c.identifier;
 
 if (op === "wait") out({});
@@ -559,7 +623,19 @@ switch (service + " " + op) {
   case "iam delete-policy": remove(st.policies, (p) => p === opt("--policy-arn"), "Policy");
 
   case "apigatewayv2 get-apis": out({ Items: st.apis });
-  case "apigatewayv2 delete-api": remove(st.apis, (a) => a.ApiId === opt("--api-id"), "API");
+  case "apigatewayv2 delete-api":
+    if (st.domainNames.some((n) => n.mappings.some((m) => m.ApiId === opt("--api-id")))) {
+      fail("BadRequestException", "Deleting API failed. Please remove all base path mappings related to the API in your domains");
+    }
+    remove(st.apis, (a) => a.ApiId === opt("--api-id"), "API");
+  case "apigatewayv2 get-domain-names":
+    out({ Items: st.domainNames.map((n) => ({ DomainName: n.DomainName, Tags: n.Tags })) });
+  case "apigatewayv2 get-domain-name":
+    out({ DomainName: domainName().DomainName, DomainNameConfigurations: [{ ApiGatewayDomainName: domainName().target }] });
+  case "apigatewayv2 get-api-mappings": out({ Items: domainName().mappings });
+  case "apigatewayv2 delete-api-mapping":
+    remove(domainName().mappings, (m) => m.ApiMappingId === opt("--api-mapping-id"), "API mapping");
+  case "apigatewayv2 delete-domain-name": remove(st.domainNames, (n) => n === domainName(), "Domain name");
 
   case "dsql list-clusters":
     out({ clusters: st.dsqlClusters.map((c) => ({ identifier: c.identifier, arn: arnOfCluster(c) })) });
@@ -614,16 +690,37 @@ switch (service + " " + op) {
     remove(st.keyValueStores, (x) => x.Name === opt("--name"), "Key value store");
 
   case "acm list-certificates":
-    out({ CertificateSummaryList: st.certificates.map((c) => ({ CertificateArn: c.CertificateArn })) });
+    out({ CertificateSummaryList: st.certificates.filter(inRegion).map((c) => ({ CertificateArn: c.CertificateArn })) });
   case "acm list-tags-for-certificate":
     out({ Tags: tagList(find(st.certificates, (c) => c.CertificateArn === opt("--certificate-arn"), "Certificate").Tags) });
   case "acm describe-certificate": {
     const c = find(st.certificates, (x) => x.CertificateArn === opt("--certificate-arn"), "Certificate");
     out({ Certificate: { CertificateArn: c.CertificateArn, DomainName: c.DomainName, InUseBy: [] } });
   }
-  case "acm delete-certificate":
-    remove(st.certificates, (c) => c.CertificateArn === opt("--certificate-arn"), "Certificate");
-  case "route53 list-hosted-zones": out({ HostedZones: [] });
+  case "acm delete-certificate": {
+    const c = st.certificates.find((x) => x.CertificateArn === opt("--certificate-arn"));
+    const used = c && st.domainNames.some((n) => n.CertificateArn === c.CertificateArn);
+    if (c && (used || c.busyFor > 0)) {
+      if (!used) c.busyFor -= 1;
+      fs.writeFileSync(statePath, JSON.stringify(st));
+      fail("ResourceInUseException", "Certificate " + c.CertificateArn + " is in use.");
+    }
+    remove(st.certificates, (x) => x === c, "Certificate");
+  }
+  case "route53 list-hosted-zones":
+    out({ HostedZones: st.hostedZones.map((z) => ({ Id: z.Id, Name: z.Name, Config: { PrivateZone: false } })) });
+  case "route53 list-resource-record-sets": {
+    // Route53 starts at the first record at or after the asked name.
+    const from = zone().records.findIndex((r) => r.Name === opt("--start-record-name") && r.Type === opt("--start-record-type"));
+    out({ ResourceRecordSets: from < 0 ? [] : zone().records.slice(from, from + Number(opt("--max-items"))) });
+  }
+  case "route53 change-resource-record-sets": {
+    const [change] = JSON.parse(opt("--change-batch")).Changes;
+    if (change.Action !== "DELETE") fail("FakeUnmodeled", args.join(" "));
+    const same = (r) => JSON.stringify(r) === JSON.stringify(change.ResourceRecordSet);
+    if (!zone().records.some(same)) fail("InvalidChangeBatch", "the record does not match");
+    remove(zone().records, same, "Record");
+  }
 
   case "s3api head-bucket":
     if (!st.buckets.includes(opt("--bucket"))) fail("404", "Not Found");

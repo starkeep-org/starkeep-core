@@ -17,11 +17,13 @@ import {
   REGION,
   SCRIPT_TEST_TIMEOUT,
   backupVault,
+  connectAddress,
   createSandbox,
   deployment,
   identifiersOf,
   isReadCall,
   mergeAccounts,
+  type Account,
   type Sandbox,
 } from "./helpers/fake-aws";
 
@@ -422,6 +424,132 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
       const { status, output } = run(["--force"]);
       expect(status, output).toBe(0);
       expect(output).toMatch(/Notice auth\s*: <none>/);
+    });
+  });
+
+  describe("the consent pages' own address (STA-300, CLOUD-SETUP-871)", () => {
+    const all = () => mergeAccounts(live, connectAddress("live"), target, connectAddress("sktest"));
+    const sktest = connectAddress("sktest");
+    const [record] = sktest.hostedZones[0]!.records.slice(-1);
+    const certificateArn = sktest.certificates[0]!.CertificateArn;
+
+    /** What of the target's address the account still holds. */
+    const left = (account: Account) => ({
+      apis: account.apis.filter((a) => a.ApiId.startsWith("sktest")),
+      names: account.domainNames.filter((n) => n.DomainName.includes("sktest")),
+      records: account.hostedZones.flatMap((z) => z.records).filter((r) => r.Name === record!.Name),
+      certificates: account.certificates.filter((c) => c.CertificateArn === certificateArn),
+      parameters: account.ssmParameters.filter((p) => p === "/sktest/app-creds/_connect-address"),
+    });
+    const NOTHING = { apis: [], names: [], records: [], certificates: [], parameters: [] };
+
+    /** The states in which a setup or a removal can stop, from the installer's order. */
+    const STOPPED: Record<string, (account: Account) => void> = {
+      "a finished setup": () => {},
+      "a setup before the parameter": (a) => drop(a, "parameter"),
+      "a setup before the record": (a) => drop(a, "parameter", "record"),
+      "a setup before the mapping": (a) => drop(a, "parameter", "record", "mapping"),
+      "a setup before the name": (a) => drop(a, "parameter", "record", "name"),
+      "a setup with a certificate alone": (a) => drop(a, "parameter", "record", "name", "api"),
+      "a removal whose certificate AWS still holds": (a) => {
+        drop(a, "parameter", "record", "name", "api");
+        a.certificates.find((c) => c.CertificateArn === certificateArn)!.busyFor = 5;
+      },
+    };
+    function drop(account: Account, ...parts: string[]): void {
+      const name = account.domainNames.find((n) => n.DomainName.includes("sktest"))!;
+      for (const part of parts) {
+        if (part === "parameter") {
+          account.ssmParameters = account.ssmParameters.filter(
+            (p) => p !== "/sktest/app-creds/_connect-address",
+          );
+        } else if (part === "record") {
+          for (const z of account.hostedZones)
+            z.records = z.records.filter((r) => r.Name !== record!.Name);
+        } else if (part === "mapping") name.mappings = [];
+        else if (part === "name")
+          account.domainNames = account.domainNames.filter((n) => n !== name);
+        else account.apis = account.apis.filter((x) => x.ApiId !== "sktestconnectapi");
+      }
+    }
+
+    it.each(Object.keys(STOPPED))("leaves nothing after %s", (state) => {
+      const before = all();
+      STOPPED[state]!(before);
+      const { status, output, calls, account } = run(["--force"], before);
+      expect(status, output).toBe(0);
+      expect(left(account)).toEqual(NOTHING);
+      // The domain's own record belongs to the stack, and the other
+      // deployment's address stays.
+      const others = connectAddress("live");
+      expect(account.domainNames).toEqual(others.domainNames);
+      expect(account.hostedZones[0]).toEqual(others.hostedZones[0]);
+      expect(account.hostedZones[1]!.records).toHaveLength(1);
+      const after = identifiersOf(account);
+      for (const id of identifiersOf(others)) expect(after).toContain(id);
+      for (const call of calls.filter((c) => !isReadCall(c))) {
+        for (const id of identifiersOf(others)) expect(call).not.toContain(id);
+      }
+    });
+
+    it("removes the parameter, the record, the name and the API in the installer's order", () => {
+      const { output, calls } = run(["--force"], all());
+      const order = [
+        "ssm delete-parameter --name /sktest/app-creds/_connect-address",
+        "route53 change-resource-record-sets",
+        "apigatewayv2 delete-api-mapping",
+        "apigatewayv2 delete-domain-name",
+        "apigatewayv2 delete-api --api-id sktestconnectapi",
+        `acm delete-certificate --region ${REGION}`,
+      ].map((call) => calls.findIndex((c) => c.startsWith(call)));
+      expect(order, output).not.toContain(-1);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+    });
+
+    it("lists the address on --dry-run, and deletes nothing", () => {
+      const before = all();
+      const { status, output, account } = run(["--dry-run", "--force"], before);
+      expect(status, output).toBe(0);
+      expect(output).toContain(
+        "Consent pages: name connect.sktest.example.com with its Route53 record, " +
+          `API sktestconnectapi, certificate ${certificateArn}, ` +
+          "SSM /sktest/app-creds/_connect-address",
+      );
+      expect(account).toEqual(before);
+    });
+
+    it("keeps a record that somebody pointed elsewhere", () => {
+      const before = all();
+      const foreign = { ...record, AliasTarget: { DNSName: "other.example.net." } };
+      before.hostedZones[1]!.records[1] = foreign;
+      const { status, output, account } = run(["--force"], before);
+      expect(status, output).toBe(0);
+      expect(left(account)).toEqual({ ...NOTHING, records: [foreign] });
+    });
+
+    it("keeps the name when its record cannot be deleted, so that a rerun finds both", () => {
+      const before = all();
+      before.errors.push({
+        match: "route53 change-resource-record-sets",
+        error: "An error occurred (AccessDenied) when calling the operation: denied",
+      });
+      const failed = run(["--force"], before);
+      expect(failed.status, failed.output).toBe(1);
+      expect(left(failed.account)).toMatchObject({ records: [record], names: [{}] });
+      failed.account.errors = [];
+      const again = run(["--force"], failed.account);
+      expect(again.status, again.output).toBe(0);
+      expect(left(again.account)).toEqual(NOTHING);
+    });
+
+    it("reports a certificate that AWS holds for too long, and says what to do", () => {
+      const before = all();
+      before.certificates.find((c) => c.CertificateArn === certificateArn)!.busyFor = 1000;
+      const { status, output, account } = run(["--force"], before);
+      expect(status, output).toBe(1);
+      expect(left(account)).toMatchObject({ names: [], records: [], certificates: [{}] });
+      expect(output).toContain(`could not delete certificate ${certificateArn}`);
+      expect(output).toContain("Run this script again in a few minutes.");
     });
   });
 
