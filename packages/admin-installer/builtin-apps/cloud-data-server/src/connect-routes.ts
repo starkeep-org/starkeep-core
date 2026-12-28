@@ -2,16 +2,18 @@
  * The consent and connections pages, where a user grants an outside client
  * access to one app's data and ends that access.
  *
- * - `GET /connect?app=<appId>&client=<name>` shows the consent form: the app,
- *   a name for the client, a mode (`read` by default) and an expiry (90 days
- *   by default).
- * - `POST /connect/approve` keeps the form, a PKCE verifier and a `state` in
- *   a short-lived cookie and sends the browser to the managed login page.
- * - `GET /connect/callback` exchanges the code. For a consent, it refuses an
- *   account that may not use the app, creates the delegation, seals the fresh
- *   refresh token into the row, and shows the token once. For the connections
- *   list, it sets a short session cookie and returns to the list. For an OAuth
- *   request, it shows the OAuth consent page (`oauth-authorize.ts`).
+ * - `GET /connect?app=<appId>&client=<name>` keeps the link's parameters, a
+ *   PKCE verifier and a `state` in a short-lived cookie and sends the browser
+ *   to the managed login page.
+ * - `GET /connect/callback` exchanges the code. For a token, a job and an
+ *   OAuth request it stores the sign-in in a `delegation.authorizations` row
+ *   and shows a form that names the account. For the connections list, it
+ *   sets a short session cookie and returns to the list. It grants nothing,
+ *   because the cookie alone does not prove what the person wants.
+ * - `POST /connect/approve` answers the token's form: a name for the client,
+ *   the app, a mode (`read` by default) and an expiry (90 days by default). It
+ *   refuses an account that may not use the app, creates the delegation with
+ *   the row's sealed refresh token, and shows the token once.
  * - `GET /connect/authorize` and `POST /connect/authorize/approve` serve an
  *   OAuth client's authorization request; see `oauth-authorize.ts`.
  * - `GET /connections` lists the user's delegations, and
@@ -48,22 +50,29 @@ import {
   type DelegationMode,
 } from "@starkeep/protocol-primitives";
 import {
+  accountOf,
+  admitHeld,
   clearPending,
   cookie,
   csrfFor,
   csrfOk,
   DEFAULT_EXPIRY_DAYS,
+  dropSignIn,
   exchangeCode,
   EXPIRY_DAYS,
+  heldForm,
+  heldSignIn,
+  holdSignIn,
   html,
   message,
   newPendingIds,
   pageCookieName,
   readPendingJson,
   redirect,
-  admitSignIn,
   revokeAtCognito,
   sameOriginPost,
+  signedInAs,
+  startConsent,
   startSignIn,
   type ConnectDeps,
   type ConnectRequest,
@@ -71,17 +80,12 @@ import {
   type PendingBase,
   type Tokens,
 } from "./connect-pages.js";
+import { delegationJwks, openRefreshToken, signDelegationToken } from "./delegation-tokens.js";
 import {
-  delegationJwks,
-  openRefreshToken,
-  sealRefreshToken,
-  signDelegationToken,
-} from "./delegation-tokens.js";
-import {
+  deleteAuthorization,
   insertDelegation,
   isLive,
   listDelegations,
-  newDelegationId,
   endRefreshTokens,
   revokeDelegation,
   type DelegationRow,
@@ -98,7 +102,7 @@ import {
   approveJob,
   jobAction,
   jobCallback,
-  jobConsentPage,
+  startJob,
   jobsSection,
   readPendingJob,
   type PendingJob,
@@ -128,11 +132,10 @@ export function isConnectRoute(method: string, rawPath: string): boolean {
 // The pending sign-in
 // ---------------------------------------------------------------------------
 
+/** The link's parameters, which only fill in the form. */
 interface PendingConsent extends PendingBase {
   kind: "consent";
   app: string;
-  mode: DelegationMode;
-  days: number;
   client: string;
 }
 
@@ -150,8 +153,7 @@ function readPending(req: ConnectRequest): Pending | null {
   if (p.kind === "oauth") return readPendingOAuth(p, ids);
   if (p.kind === "job") return readPendingJob(p, ids);
   if (p.kind !== "consent") return null;
-  const form = checkConsentForm({ app: p.app, mode: p.mode, days: p.days, client: p.client });
-  return form.ok ? { kind: "consent", ...ids, ...form.value } : null;
+  return { kind: "consent", ...ids, app: String(p.app ?? ""), client: String(p.client ?? "") };
 }
 
 // ---------------------------------------------------------------------------
@@ -187,18 +189,35 @@ export function checkConsentForm(
   return { ok: true, value: { app, mode: mode as DelegationMode, days, client } };
 }
 
-async function consentPage(req: ConnectRequest, deps: ConnectDeps): Promise<ConnectResponse> {
+/** `GET /connect`. */
+async function startToken(req: ConnectRequest, deps: ConnectDeps): Promise<ConnectResponse> {
   const apps = await deps.connectableApps();
   if (apps.length === 0) {
     return message(deps, 200, "No installed app serves outside clients yet.");
   }
-  const wanted = req.query.app;
-  const client = (req.query.client ?? "").slice(0, MAX_CLIENT_NAME);
+  return await startConsent<PendingConsent>(deps, {
+    kind: "consent",
+    app: apps.find((a) => a.appId === req.query.app)?.appId ?? "",
+    client: (req.query.client ?? "").slice(0, MAX_CLIENT_NAME),
+  });
+}
+
+/** The callback's token kind: the form, for the account that signed in. */
+async function tokenCallback(
+  req: ConnectRequest,
+  deps: ConnectDeps,
+  pending: PendingConsent,
+  tokens: Tokens,
+): Promise<ConnectResponse> {
+  // The person picks the app on the form, so the form's answer names it.
+  const held = await holdSignIn(deps, tokens, { app_id: "", resource: CONNECT_APPROVE_ROUTE });
+  if (!held.ok) return held.page;
+  const apps = await deps.connectableApps();
   const { token, cookies } = csrfFor(req);
   const options = apps
     .map(
       (a) =>
-        `<option value="${escapeMarkup(a.appId)}"${a.appId === wanted ? " selected" : ""}>` +
+        `<option value="${escapeMarkup(a.appId)}"${a.appId === pending.app ? " selected" : ""}>` +
         `${escapeMarkup(a.name)}</option>`,
     )
     .join("");
@@ -209,36 +228,77 @@ async function consentPage(req: ConnectRequest, deps: ConnectDeps): Promise<Conn
     `<p>Give an outside program, such as an AI assistant or a script, access to one app's ` +
     `data. The program gets a token that works until it expires or you revoke it on ` +
     `<a href="${CONNECTIONS_ROUTE}">your connections</a>.</p>` +
-    `<form method="post" action="${CONNECT_APPROVE_ROUTE}">` +
-    `<input type="hidden" name="csrf" value="${escapeMarkup(token)}">` +
+    `<dl>${signedInAs(accountOf(held.row))}</dl>` +
+    heldForm(held.row, token) +
     `<label for="client">Name of the program</label>` +
     `<input id="client" name="client" required maxlength="${MAX_CLIENT_NAME}" ` +
-    `value="${escapeMarkup(client)}" placeholder="Claude Code on my laptop">` +
+    `value="${escapeMarkup(pending.client)}" placeholder="Claude Code on my laptop">` +
     `<label for="app">App</label><select id="app" name="app">${options}</select>` +
     `<fieldset><legend>Access</legend>` +
     `<label><input type="radio" name="mode" value="read" checked> Read, and add labels</label>` +
     `<label><input type="radio" name="mode" value="readwrite"> Read and write. The program ` +
     `may also move items to the Trash.</label></fieldset>` +
     `<label for="days">Expires after</label><select id="days" name="days">${expiry}</select>` +
-    `<p><button type="submit">Sign in and create the token</button></p></form>`;
-  return html(deps, 200, "Connect an outside program", body, cookies);
+    `<p><button type="submit">Create the token</button></p></form>`;
+  return html(deps, 200, "Connect an outside program", body, [...held.cookies, ...cookies]);
 }
 
+/** `POST /connect/approve`: write the delegation and show its token. */
 async function approve(req: ConnectRequest, deps: ConnectDeps): Promise<ConnectResponse> {
-  if (!sameOriginPost(req.headers, deps.host)) {
-    return message(deps, 403, "This request did not come from the consent page.");
-  }
-  const form = new URLSearchParams(req.body);
-  if (!csrfOk(req, form)) {
-    return message(deps, 403, "This form has expired. Open the consent page again.");
-  }
+  const posted = await heldSignIn(req, deps);
+  if (!posted.ok) return posted.page;
+  const { form, row, db, clear, answered } = posted.held;
   const checked = checkConsentForm(Object.fromEntries(form));
   if (!checked.ok) return message(deps, 400, checked.message);
-  const apps = await deps.connectableApps();
-  if (!apps.some((a) => a.appId === checked.value.app)) {
-    return message(deps, 404, `No app called ${checked.value.app} serves outside clients here.`);
+  const { app, mode, days, client } = checked.value;
+  // Read again here, because uninstall's delete of the app's delegations must
+  // not be undone by a row created after it.
+  if (!(await deps.connectableApps()).some((a) => a.appId === app)) {
+    await dropSignIn(deps, row.id);
+    return message(deps, 404, `No app called ${app} serves outside clients here.`, [clear]);
   }
-  return startSignIn(deps, { kind: "consent", ...newPendingIds(), ...checked.value });
+  const admission = await admitHeld(deps, posted.held, app);
+  if (!admission.ok) return admission.page;
+  const key = await deps.signingKey();
+  if (!key) return message(deps, 503, "Outside access is not set up on this cloud yet.");
+  // Only one post of the form takes the row, so one sign-in gives one token.
+  if (!(await deleteAuthorization(db, row.id))) return answered;
+  const now = (deps.now ?? Date.now)();
+  const grant: DelegationRow = {
+    // The refresh token is sealed under this id.
+    id: row.id,
+    user_id: row.user_id,
+    app_id: app,
+    channel: "app",
+    mode,
+    client_name: client,
+    cognito_refresh_ciphertext: row.cognito_refresh_ciphertext,
+    created_at_ms: now,
+    expires_at_ms: now + days * 24 * 60 * 60 * 1000,
+    revoked_at_ms: null,
+    last_used_at_ms: null,
+    last_write_at_ms: null,
+    client_id: null,
+    redirect_host: null,
+  };
+  await insertDelegation(db, grant);
+  const token = signDelegationToken(key, admission.scope, {
+    delegationId: grant.id,
+    mode,
+    channel: grant.channel,
+    expiresAtMs: grant.expires_at_ms,
+    nowMs: now,
+  });
+  const body =
+    `<p>${escapeMarkup(client)} may now ${mode === "read" ? "read" : "read and write"} ` +
+    `your ${escapeMarkup(app)} data until ${escapeMarkup(new Date(grant.expires_at_ms).toDateString())}.</p>` +
+    `<p class="warn">Copy the token now. This page shows it once, and anyone holding it ` +
+    `reaches the same data.</p>` +
+    `<textarea readonly>${escapeMarkup(token)}</textarea>` +
+    `<p>Give the program this header on every request to the app's endpoint:</p>` +
+    `<p><code>Authorization: Bearer &lt;token&gt;</code></p>` +
+    `<p><a href="${CONNECTIONS_ROUTE}">Your connections</a></p>`;
+  return html(deps, 200, "Token created", body, [clear]);
 }
 
 // ---------------------------------------------------------------------------
@@ -288,63 +348,8 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
   }
 
   if (pending.kind === "oauth") return await oauthCallback(req, deps, pending, tokens);
-  if (pending.kind === "job") return await jobCallback(deps, pending, tokens);
-
-  // Checked again here, not only on the form: the app may have been
-  // uninstalled during the sign-in, and uninstall's delete of its
-  // delegations must not be undone by a row created after it.
-  const apps = await deps.connectableApps();
-  if (!apps.some((a) => a.appId === pending.app)) {
-    await revokeAtCognito(deps, tokens.refreshToken);
-    return message(deps, 404, `No app called ${pending.app} serves outside clients here.`, [
-      clearPending(),
-    ]);
-  }
-
-  const admission = await admitSignIn(deps, tokens, pending.app);
-  if (!admission.ok) return admission.page;
-
-  const key = await deps.signingKey();
-  if (!key) {
-    await revokeAtCognito(deps, tokens.refreshToken);
-    return message(deps, 503, "Outside access is not set up on this cloud yet.", [clearPending()]);
-  }
-  const now = (deps.now ?? Date.now)();
-  const id = newDelegationId();
-  const row: DelegationRow = {
-    id,
-    user_id: tokens.userId,
-    app_id: pending.app,
-    channel: "app",
-    mode: pending.mode,
-    client_name: pending.client,
-    cognito_refresh_ciphertext: sealRefreshToken(key.refreshKey, id, tokens.refreshToken),
-    created_at_ms: now,
-    expires_at_ms: now + pending.days * 24 * 60 * 60 * 1000,
-    revoked_at_ms: null,
-    last_used_at_ms: null,
-    last_write_at_ms: null,
-    client_id: null,
-    redirect_host: null,
-  };
-  await insertDelegation(await deps.db(), row);
-  const token = signDelegationToken(key, admission.scope, {
-    delegationId: id,
-    mode: row.mode,
-    channel: row.channel,
-    expiresAtMs: row.expires_at_ms,
-    nowMs: now,
-  });
-  const body =
-    `<p>${escapeMarkup(pending.client)} may now ${pending.mode === "read" ? "read" : "read and write"} ` +
-    `your ${escapeMarkup(pending.app)} data until ${escapeMarkup(new Date(row.expires_at_ms).toDateString())}.</p>` +
-    `<p class="warn">Copy the token now. This page shows it once, and anyone holding it ` +
-    `reaches the same data.</p>` +
-    `<textarea readonly>${escapeMarkup(token)}</textarea>` +
-    `<p>Give the program this header on every request to the app's endpoint:</p>` +
-    `<p><code>Authorization: Bearer &lt;token&gt;</code></p>` +
-    `<p><a href="${CONNECTIONS_ROUTE}">Your connections</a></p>`;
-  return html(deps, 200, "Token created", body, [clearPending()]);
+  if (pending.kind === "job") return await jobCallback(req, deps, pending, tokens);
+  return await tokenCallback(req, deps, pending, tokens);
 }
 
 // ---------------------------------------------------------------------------
@@ -358,12 +363,17 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
 async function sessionPerson(
   req: ConnectRequest,
   deps: ConnectDeps,
-): Promise<Omit<OwnCaller, "app"> | null> {
+): Promise<(Omit<OwnCaller, "app"> & { account: string }) | null> {
   const idToken = parseCookieHeader(req.cookieHeader)[SESSION_COOKIE];
   if (!idToken) return null;
   const claims = await verifyUserToken(idToken, deps.pool!);
   if (!claims) return null;
-  return { personId: claims.sub, commonData: holdsCommonData(claims.groups), asks: "app" };
+  return {
+    personId: claims.sub,
+    account: claims.email ?? claims.sub,
+    commonData: holdsCommonData(claims.groups),
+    asks: "app",
+  };
 }
 
 /**
@@ -458,6 +468,7 @@ async function connectionsPage(req: ConnectRequest, deps: ConnectDeps): Promise<
           .join("") +
         `</table>`;
   const body =
+    `<dl>${signedInAs(person.account)}</dl>` +
     `${list}<p><a href="${CONNECT_ROUTE}">Connect another program</a></p>` +
     (await jobsSection(deps, person.personId, token));
   return html(deps, 200, "Your connections", body, cookies);
@@ -527,11 +538,11 @@ const HANDLERS: Record<
   ConsentRouteName,
   (req: ConnectRequest, deps: ConnectDeps, id: string) => Promise<ConnectResponse>
 > = {
-  connect: consentPage,
+  connect: startToken,
   "connect-approve": approve,
   "connect-callback": callback,
   "connect-jwks": publicKeys,
-  "connect-job": jobConsentPage,
+  "connect-job": startJob,
   "connect-job-approve": approveJob,
   "connect-authorize": authorize,
   "connect-authorize-approve": approveAuthorization,

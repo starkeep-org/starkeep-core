@@ -22,10 +22,11 @@ import {
   openRefreshToken,
   sealRefreshToken,
 } from "../src/delegation-tokens.js";
-import { hashCode, resetAuthorizationCleanup } from "../src/oauth-authorize.js";
+import { resetAuthorizationCleanup } from "../src/connect-pages.js";
+import { hashCode } from "../src/oauth-authorize.js";
 import { resetClientCache, type FetchedDocument } from "../src/oauth-clients.js";
 import { accountAppDeps } from "./account-apps-deps.js";
-import { FakeDsql, type LoggedQuery } from "./fake-dsql.js";
+import { FakeDsql, keepAuthorizations } from "./fake-dsql.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import {
   installUserTokenFixture,
@@ -133,15 +134,6 @@ function jar(res: ConnectResponse, prior = ""): string {
     .join("; ");
 }
 
-/** The columns a Kysely insert names, zipped with its values. */
-function inserted(q: LoggedQuery): Record<string, unknown> {
-  const columns = /\(([^)]+)\) values/
-    .exec(q.text)![1]!
-    .split(", ")
-    .map((c) => c.slice(1, -1));
-  return Object.fromEntries(columns.map((c, i) => [c, q.values[i]]));
-}
-
 beforeAll(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -151,36 +143,8 @@ beforeAll(async () => {
 beforeEach(() => {
   resetClientCache();
   resetAuthorizationCleanup();
-  rows = new Map();
   db = new FakeDsql();
-  db.on(/insert into "delegation"\."authorizations"/, (q) => {
-    const row = inserted(q);
-    rows.set(row.id as string, row);
-    return [];
-  });
-  db.on(/select .* from "delegation"\."authorizations" where "id" = \$1/, (q) => {
-    const row = rows.get(q.values[0] as string);
-    return row ? [row] : [];
-  });
-  db.on(/update "delegation"\."authorizations"/, (q) => {
-    const id = q.values[5] as string;
-    const row = rows.get(id);
-    if (!row || row.code_hash !== null) return [];
-    Object.assign(row, {
-      mode: q.values[0],
-      days: q.values[1],
-      code_hash: q.values[2],
-      code_expires_at_ms: q.values[3],
-      expires_at_ms: q.values[4],
-    });
-    return [row];
-  });
-  db.on(/delete from "delegation"\."authorizations" where "id" = \$1/, (q) => {
-    const row = rows.get(q.values[0] as string);
-    rows.delete(q.values[0] as string);
-    return row ? [row] : [];
-  });
-  db.on(/delete from "delegation"\."authorizations" where "expires_at_ms" <=/, []);
+  rows = keepAuthorizations(db);
   cognitoCalls = [];
   groups = ["starkeep-users"];
   clientDoc = () => ({

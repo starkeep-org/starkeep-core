@@ -27,7 +27,7 @@ import {
   type ConnectableApp,
 } from "../../src/delegation-store.js";
 import { resetUserCheckCache } from "../../src/delegation-user-check.js";
-import { resetAuthorizationCleanup } from "../../src/oauth-authorize.js";
+import { resetAuthorizationCleanup } from "../../src/connect-pages.js";
 import { resetClientCache } from "../../src/oauth-clients.js";
 import { ROTATION_GRACE_MS } from "../../src/oauth-token.js";
 import {
