@@ -2429,7 +2429,7 @@ Scenario: [SYNC-742] A member's new photo reaches the cloud although the compute
 
 ### A check that nobody asked for
 
-A defect in sync causes each loss below, so no scenario names a way to it. A computer checks each channel every 7 days plus up to 20 hours at random, or every 30 days for a channel above 50,000 rows. A check that starts a repair is followed by another one a day later. In 30 days, these repairs send at most as many rows again as the channel holds, or two pages in a small channel, so a cloud that keeps losing rows gets the later ones back later.
+A defect in sync causes each loss below, so no scenario names a way to it. A computer checks each channel every 7 days plus up to 20 hours at random, or every 30 days for a channel above 50,000 rows. A check that starts a repair is followed by another one a day later. In 30 days, these repairs send at most as many rows again as the channel holds, or two pages in a small channel, so a cloud that keeps losing rows gets the later ones back later. A writer whose rows went again waits behind the others.
 
 ```gherkin
 @local @cloud
@@ -2520,6 +2520,19 @@ Scenario: [SYNC-797] A member gets a second lost photo of the same days back wit
   And the cloud then lost another photo that the computer had taken on the same day
   When 40 days have passed since the first repair, and the computer syncs each day
   Then the second photo appears on the member's other computer
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-800] A member's computer gets a missed photo back within 50 days, although the cloud refuses two other photos of the computer for good
+  # Intent: unclear
+  # Test: packages/sync-engine/__tests__/self-check.test.ts › "a repair that never helps > [SYNC-800] leaves room for a row that the computer lost"
+  # Coverage: partial. The test calls the sync engine directly and reads the stores, not a screen. It uses an app's rows in place of photos.
+  # Note: The computer sends everything between the two refused photos again, which can use up the 30 days' limit. The missed photo then has the next turn.
+  Given a member's computer missed a photo that the member's phone had sent to the cloud
+  And the cloud refuses the computer's oldest and newest photo at each sync
+  When 50 days have passed since the computer's last check, and the computer syncs each day
+  Then the computer shows the missed photo
 ```
 
 ### A computer that missed an edit
