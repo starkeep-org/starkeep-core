@@ -4380,6 +4380,18 @@ Scenario: [ACCESS-868] A member who follows an app's link to the consent pages l
   And the page is about the same app as the link
 ```
 
+```gherkin
+@cloud
+Scenario: [ACCESS-872] A member whose browser another app's pages filled with cookies opens the connections page again after clearing the cookies
+  # Intent: unclear
+  # Note: AWS refuses a request that carries too many cookies, so an app under the domain can keep the consent and connections pages closed in one browser. The same app can already block the cloud's main address in the same way.
+  Given the consent pages answer on "connect.cloud.example.com", and "dice" has its own address
+  And "dice"'s pages set so many cookies for the whole "cloud.example.com" domain that the connections page no longer opens
+  When the member clears the browser's cookies for "cloud.example.com", or uses another browser
+  Then the connections page opens and lists the member's outside programs
+  And no program gained access through the cookies
+```
+
 ### Outside clients on the local surface
 
 ```gherkin
