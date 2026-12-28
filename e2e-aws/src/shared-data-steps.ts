@@ -88,6 +88,9 @@ import { trySession } from "./shared-files-session/run.js";
 const E2E_AWS = resolve(fileURLToPath(import.meta.url), "../..");
 const APP = "league";
 const PAIRS = 20;
+// The script stands in for League's server in the cloud. Without this mode, the
+// app client takes a 404 for the answer of a computer (`cloudRequired`).
+process.env.STARKEEP_APP_CLIENT_MODE = "cloud";
 /** How long a writer waits for the other one before the step fails. */
 const MEETS_WITHIN_MS = 60_000;
 /** The most entries that one read loads, and how often the step reads them. */
