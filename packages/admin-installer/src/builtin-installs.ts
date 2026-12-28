@@ -234,6 +234,12 @@ export interface CloudDataServerInstallConfig {
    * Absent, the install keeps the switch as the stack's state holds it.
    */
   costReport?: "on" | "off";
+  /**
+   * The uninstall's removal of the consent pages' own address (STA-300), which
+   * lives outside Pulumi and needs the cloud data server's role. Returns what
+   * is still left, as a sentence, or null.
+   */
+  removeConnectAddress?: () => Promise<string | null>;
 }
 
 /**
@@ -1011,12 +1017,15 @@ export function withBootstrapHint(err: unknown): unknown {
  *
  * Steps:
  *   1. Verify the app role exists — if not, there is nothing to do.
+ *   1.5. Remove the consent pages' own address, which only this role can.
  *   2. Attach the temp-install-cloud-data-server policy (it covers all
  *      delete-side actions: dsql:DeleteCluster, s3:DeleteBucket, etc.).
  *   3. Role-chain to the app session.
  *   4. Run `pulumi destroy` to remove all Pulumi-managed resources (DSQL
  *      cluster, files bucket, Lambda, API Gateway, CUR report).
  *   5. Delete the two signing SecureStrings the install wrote outside Pulumi.
+ *   5.5. Try the address again if step 1.5 left something, such as a certificate
+ *        that AWS had not released. What still stays stops the run here.
  *   6. Delete all inline policies on the app role, then delete the role.
  *
  * Idempotent — safe to re-run if a previous attempt was interrupted.
@@ -1035,6 +1044,8 @@ export async function uninstallCloudDataServer(
     console.log(`${config.stackPrefix}-app-${appId}-role not found; nothing to uninstall.`);
     return;
   }
+
+  let connectAddressLeft = (await config.removeConnectAddress?.()) ?? null;
 
   console.log("Attaching temp-install-cloud-data-server policy…");
   // A route53-mode domain's certificate and records are stack resources, and
@@ -1091,6 +1102,12 @@ export async function uninstallCloudDataServer(
     region: config.region,
     awsCreds: managerCreds,
   });
+
+  if (connectAddressLeft !== null) {
+    connectAddressLeft = (await config.removeConnectAddress?.()) ?? null;
+    // Without the role, only the teardown script could remove the rest.
+    if (connectAddressLeft !== null) throw new Error(connectAddressLeft);
+  }
 
   console.log("Deleting app role…");
   await deleteAppRoleWithPolicies(config.stackPrefix, appId, managerCreds);

@@ -3295,6 +3295,7 @@ Scenario Outline: [CLOUD-SETUP-862] A cloud operator finds the consent pages wor
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "obstacles keep the pages on the gateway (CLOUD-SETUP-862) > a record that the cloud did not create"
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "obstacles keep the pages on the gateway (CLOUD-SETUP-862) > an installed app with the id "connect""
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a domain at another DNS provider > shows the CNAME, and switches at the update after it exists"
+  # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the install and the update > succeed with what is left and what to do, when the address cannot be finished"
   # Coverage: partial. The unit tests check the phase's message and that no link forwards. No test covers the Custom Domain section yet.
   # Note: An answer counts only when it comes from the gateway without passing CloudFront, because the wildcard record already leads every name under the domain to CloudFront.
   Given "photos.example.com" is the cloud's address
@@ -3339,6 +3340,7 @@ Scenario Outline: [CLOUD-SETUP-863] A cloud operator who removes the domain find
 Scenario: [CLOUD-SETUP-869] A cloud operator who changes to a second domain finds the consent pages working throughout, and on the second domain at the end
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a run that stops anywhere is finished by the next one > in a change of the domain (CLOUD-SETUP-869)"
+  # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the install and the update > clean up after each earlier domain until a run reports nothing left"
   # Coverage: partial. The unit test checks after each step that no link leads to an address that does not answer. No test covers a real change yet.
   # Note: The gateway's own address serves the pages between the two domains.
   Given the consent pages answer on "connect.photos.example.com" through the account's Route53 zone
@@ -3368,7 +3370,10 @@ Scenario: [CLOUD-SETUP-870] A cloud operator whose "connect.<domain>" stopped an
 Scenario: [CLOUD-SETUP-871] A cloud operator who tears down a cloud whose consent pages use the domain finds no address, record or certificate of the pages left behind
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a removal > waits for ACM to release the certificate (CLOUD-SETUP-871)"
-  # Coverage: partial. The unit test covers the removal that the uninstall will call. No test covers the uninstall and the teardown scripts yet.
+  # Test: packages/admin-installer/__tests__/uninstall-connect-address.test.ts › "uninstallCloudDataServer and the consent pages' address > keeps the role while something is left, and says what"
+  # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the uninstall (CLOUD-SETUP-871) > removes the address of every domain that the config names, and forgets it"
+  # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the uninstall (CLOUD-SETUP-871) > fails with what is left, and keeps the domains for the next uninstall"
+  # Coverage: partial. The unit tests cover the uninstall. No test covers the teardown scripts yet.
   # Note: The rule holds for the uninstall and for both teardown scripts, also when a run repeats after a failure.
   Given the consent pages answer on "connect.photos.example.com" through the account's Route53 zone
   When the cloud operator tears the cloud down

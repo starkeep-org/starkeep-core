@@ -738,9 +738,11 @@ export async function attachTempInstallCloudDataServerPolicy(
     opts,
   );
 
-  // A move of the stored files that was killed leaves its policy on the role,
-  // and the role's quota holds only one of the two.
+  // A move of the stored files or a setup of the consent pages' address that
+  // was killed leaves its policy on the role, and the role's quota holds only
+  // one of them.
   await removeRolePolicy(iam, stackPrefix, TEMP_MOVE_OBJECTS_POLICY);
+  await removeRolePolicy(iam, stackPrefix, TEMP_DOMAIN_ADDRESSES_POLICY);
 
   // Skip PutRolePolicy if the live policy content is identical to what we'd
   // set. Calling PutRolePolicy — even with the same document — resets IAM's
@@ -804,9 +806,11 @@ export async function attachTempMoveObjectsPolicy(
   managerCreds: AwsCredentials,
 ): Promise<void> {
   const iam = makeIamClient(managerCreds);
-  // A failed install keeps its policy on the role, and the role's quota holds
-  // only one of the two. The next install attaches its policy again.
+  // A failed install keeps its policy on the role, as does a killed setup of
+  // the consent pages' address, and the role's quota holds only one of them.
+  // The next install attaches its policy again.
   await removeRolePolicy(iam, stackPrefix, TEMP_INSTALL_CLOUD_DATA_SERVER_POLICY);
+  await removeRolePolicy(iam, stackPrefix, TEMP_DOMAIN_ADDRESSES_POLICY);
   await iam.send(
     new PutRolePolicyCommand({
       RoleName: `${stackPrefix}-app-cloud-data-server-role`,

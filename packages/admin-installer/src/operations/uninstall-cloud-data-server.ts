@@ -22,7 +22,10 @@ import {
   resolveAccountId,
   writeInstallerConfig,
 } from "./config";
+import { settleConnectAddress } from "./connect-address";
 import { OperationError } from "./errors";
+import { readBootstrapCapabilities } from "../bootstrap-capabilities";
+import { roleChain } from "../session";
 
 export interface UninstallCloudDataServerInput {
   /** The person agreed to destroy the DSQL cluster, the files bucket and the rest. */
@@ -149,6 +152,27 @@ export const uninstallCloudDataServerOp: Operation<
     cognitoDomain: config.cognitoDomain ?? "",
     deploymentName: config.deploymentName ?? "",
     ...customDomainInstallInput(config),
+    removeConnectAddress: async () => {
+      const outcome = await settleConnectAddress(ctx, {
+        region,
+        accountId,
+        alsoEarlier: [
+          config.customDomain,
+          config.customDomainStatus?.name,
+          config.customDomainAttempted,
+        ],
+        bootstrapCapabilities: async () =>
+          ctx.overrides?.bootstrapCapabilities?.() ??
+          readBootstrapCapabilities({
+            stackPrefix: config.stackPrefix,
+            region,
+            awsCreds: await roleChain([arns.managerRoleArn], { region }),
+          }),
+        installedApps: async () => [],
+        continues: "Run the uninstall again to finish.",
+      });
+      return outcome.state === "off" ? null : (outcome.message ?? null);
+    },
   });
 
   // The uninstall deleted the distribution, the domain's records and every
@@ -161,6 +185,7 @@ export const uninstallCloudDataServerOp: Operation<
   delete cleared.customDomainStatus;
   delete cleared.customDomainAttempted;
   delete cleared.customDomainKept;
+  delete cleared.connectAddress;
   delete cleared.cloudfrontDomain;
   delete cleared.ownAddressStoreArn;
   delete cleared.distributionId;

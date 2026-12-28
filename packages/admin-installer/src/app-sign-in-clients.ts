@@ -362,13 +362,21 @@ export function cloudAppsClientSettings(
   };
 }
 
+/** Whether a callback is the consent pages' own on `connect.<domain>` (STA-300). */
+const isConnectReturnAddress = (url: string) =>
+  url.startsWith("https://connect.") && url.endsWith(CONNECT_CALLBACK_ROUTE);
+
 /**
  * The connectors client's full settings. The consent and connections pages
- * answer only on the gateway's own hostname, never on the shared origin where
- * app script runs, so the callback names that hostname alone.
+ * answer on the gateway's own hostname and on `connect.<domain>`, never on the
+ * shared origin where app script runs. The install knows only the gateway's
+ * callback. It keeps a `connect.<domain>` callback of `currentCallbacks`,
+ * because members sign in there during the whole update;
+ * {@link setConnectReturnAddress} adds and removes that one.
  */
 export function connectorsClientSettings(
   gatewayBaseUrl: string,
+  currentCallbacks: readonly string[] = [],
 ): Partial<UpdateUserPoolClientCommandInput> {
   const base = gatewayBaseUrl.replace(/\/+$/, "");
   return {
@@ -379,7 +387,10 @@ export function connectorsClientSettings(
     SupportedIdentityProviders: [...SHARED_SETTINGS.SupportedIdentityProviders],
     AllowedOAuthFlows: [...OAUTH_ON.AllowedOAuthFlows],
     AllowedOAuthScopes: [...OAUTH_ON.AllowedOAuthScopes],
-    CallbackURLs: [`${base}${CONNECT_CALLBACK_ROUTE}`],
+    CallbackURLs: [
+      `${base}${CONNECT_CALLBACK_ROUTE}`,
+      ...currentCallbacks.filter(isConnectReturnAddress),
+    ],
     LogoutURLs: [`${base}${CONNECTIONS_ROUTE}`],
   };
 }
@@ -463,7 +474,10 @@ export async function configureAppSignInClients(
   const connectors = await describe(client, pool.userPoolId, pool.clients.connectorsClientId);
   await client.send(
     new UpdateUserPoolClientCommand(
-      updateInputFrom(connectors, connectorsClientSettings(pool.gatewayBaseUrl)),
+      updateInputFrom(
+        connectors,
+        connectorsClientSettings(pool.gatewayBaseUrl, connectors.CallbackURLs),
+      ),
     ),
   );
   await ensureBranding(
@@ -476,6 +490,27 @@ export async function configureAppSignInClients(
   for (const clientId of pool.platformClientIds) {
     await ensureBranding(client, pool.userPoolId, clientId, pool.deploymentName);
   }
+}
+
+/**
+ * Make `url` the connectors client's one callback on `connect.<domain>`, or
+ * remove it (null). The gateway's callback and every other setting stay.
+ */
+export async function setConnectReturnAddress(pool: PoolRef, url: string | null): Promise<void> {
+  const client = cognito(pool.region);
+  const name = connectorsClientName(pool.stackPrefix);
+  const clientId = await findClientId(client, pool.userPoolId, name);
+  if (!clientId) {
+    if (url === null) return;
+    throw new Error(`The user pool has no sign-in client ${name}.`);
+  }
+  const current = await describe(client, pool.userPoolId, clientId);
+  const held = current.CallbackURLs ?? [];
+  const next = [...held.filter((u) => !isConnectReturnAddress(u)), ...(url ? [url] : [])];
+  if (next.length === held.length && next.every((u) => held.includes(u))) return;
+  await client.send(
+    new UpdateUserPoolClientCommand(updateInputFrom(current, { CallbackURLs: next })),
+  );
 }
 
 /**
