@@ -188,11 +188,15 @@ async function runWithBrowser(argv: string[], email: string) {
       codeChallenge: page!.searchParams.get("code_challenge")!,
       redirectUri,
     });
-    const back = await fetch(
-      `${redirectUri}?code=${code}&state=${page!.searchParams.get("state")}`,
-    );
+    const callback = `${redirectUri}?code=${code}&state=${page!.searchParams.get("state")}`;
+    const back = await fetch(callback);
     expect(await back.text()).toContain("You can close this tab");
-    return { code: await done, out: io.out, err: io.err };
+    const exit = await done;
+    // A listener left open would keep the command from ending in a terminal. Only
+    // this sign-in's own listener accepts its state, whoever has the port by now.
+    const again = await fetch(callback, { signal: AbortSignal.timeout(5_000) }).catch(() => null);
+    expect(again?.status, "the CLI still listens after the sign-in").not.toBe(200);
+    return { code: exit, out: io.out, err: io.err };
   }
   throw new Error("Another process answered on each of 10 ports.");
 }
