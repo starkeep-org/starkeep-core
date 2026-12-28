@@ -248,4 +248,77 @@ describe("the responder's walk over its files", () => {
     const covered = await totals(16, true);
     expect(covered["rows"]).toBeGreaterThan(16_000);
   }, 60_000);
+
+  it("reads one author at a time, and passes nothing that a later read did not vouch for", async () => {
+    const cloud = await buildSide({
+      role: "cloud",
+      nodeId: "cloud",
+      wallClock: () => 1,
+      appId: APP,
+    });
+    const at = (nodeId: string, wallTime: number) => ({ wallTime, counter: 0, nodeId });
+    const missing = new Set<string>();
+    const add = async (nodeId: string, wallTime: number) => {
+      const id = `${nodeId}-${wallTime}`;
+      const record = createDataRecord(
+        {
+          type: "image/jpeg",
+          originAppId: APP,
+          contentHash: id,
+          objectStorageKey: id,
+          mimeType: "image/jpeg",
+          sizeBytes: 1,
+        },
+        cloud.clock,
+      );
+      await cloud.db.put({ ...record, id: id as StarkeepId, updatedAt: at(nodeId, wallTime) });
+    };
+    for (let wallTime = 1; wallTime <= 5; wallTime += 1) {
+      await add("a", wallTime);
+      await add("b", wallTime);
+    }
+    cloud.storage.has = async (key) => !missing.has(key);
+
+    /** The rows that each read of the walk returned. */
+    let pages: string[][] = [];
+    let betweenReads = async () => {};
+    const querySince = cloud.db.querySince.bind(cloud.db);
+    cloud.db.querySince = async (from, limit) => {
+      // The walk's reads alone: the exchange below asks for no rows itself.
+      if (limit === 0) return querySince(from, limit);
+      if (pages.length === 1) await betweenReads();
+      const page = await querySince(from, limit);
+      pages.push(page.rows.map((row) => row.id));
+      return page;
+    };
+    const walk = async () => {
+      pages = [];
+      const transport = createInProcessSyncTransport({
+        databaseAdapter: cloud.db,
+        clock: cloud.clock,
+        objectStorage: cloud.storage,
+      });
+      return (await transport.exchange({ watermarks: {}, limit: 0 })).responderByteWatermarks;
+    };
+    const rest = (author: string) => [2, 3, 4, 5].map((wallTime) => `${author}-${wallTime}`);
+
+    expect(await walk()).toEqual({ a: at("a", 5), b: at("b", 5) });
+    expect(pages).toEqual([["a-1", "b-1"], rest("a"), rest("b")]);
+
+    // Two missing files arrive after the walk read the rows watermark: one of an
+    // author that it reads on for, and one of an author that is new to it.
+    betweenReads = async () => {
+      for (const key of ["a-6", "c-1"]) missing.add(key);
+      await add("a", 6);
+      await add("a", 7);
+      await add("c", 1);
+    };
+    expect(await walk()).toEqual({ a: at("a", 5), b: at("b", 5) });
+    expect(pages[1]).toEqual([...rest("a"), "a-6", "a-7", "c-1"]);
+
+    betweenReads = async () => {
+      throw new Error("[test] the database did not answer");
+    };
+    expect(await walk()).toEqual({});
+  });
 });
