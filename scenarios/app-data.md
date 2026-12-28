@@ -1640,10 +1640,15 @@ A background job is work an app runs for one member in the cloud without the mem
 ```gherkin
 @cloud
 Scenario: [APP-DATA-093] A member turns a job on at a daily time in their own zone and returns to the app
-  # Intent: confirmed
+  # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "the job consent page > shows the account, the job, its default time and the browser's zone (ACCESS-885)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "turning a job on > writes the enrollment with the user's time and zone, and links back to the app"
+  # Note: The member signs in before the page asks, as for a token (ACCESS-129).
   # Note: The page also links to "Your connections". The consent and connections pages answer only on the gateway's own host or on "connect.<domain>" (ACCESS-134 in users-and-access.md).
   Given a member opens Planner's link to turn on "fetch-workouts" from a browser in the Europe/London zone
-  When the member keeps "Every day at 06:30", chooses "Sign in and turn the job on", and signs in
+  When the member signs in
+  Then the page names the member's account, and the job is still off
+  When the member keeps "Every day at 06:30" and chooses "Turn the job on"
   Then the member sees "Background job on" and "Planner will run fetch-workouts every day at 06:30 (Europe/London)."
   And the page's "Back to Planner" link returns to the Planner page the member came from
 ```
@@ -1654,7 +1659,7 @@ Scenario: [APP-DATA-094] A member reads on the consent page what the job does, w
   # Intent: confirmed
   # Note: A read-mode job reads "Each run may read your data in Planner." The zone list offers UTC first, then every zone the runtime knows.
   Given Planner, a cloud app, offers the read-and-write job "fetch-workouts"
-  When a member opens Planner's consent link for "fetch-workouts"
+  When a member opens Planner's consent link for "fetch-workouts" and signs in
   Then the page "Turn on a background job" reads "Planner asks to run its job fetch-workouts for you in the cloud."
   And it shows "Pulls yesterday's workouts from your provider."
   And it reads "Each run may read and change your data in Planner. The job keeps running until you turn it off on your connections, or until you sign out everywhere."
@@ -1666,7 +1671,7 @@ Scenario: [APP-DATA-094] A member reads on the consent page what the job does, w
 Scenario: [APP-DATA-095] A job with no default time offers "Only when I ask" first and runs only when the member asks
   # Intent: confirmed
   Given Planner declares a job "tidy" with no default time
-  When a member opens the consent link for "tidy", keeps "Only when I ask", and signs in
+  When a member opens the consent link for "tidy", signs in, and turns the job on with "Only when I ask" kept
   Then the member sees "Planner will run tidy whenever you ask."
   And the connections page shows the job's schedule as "Only when you ask"
   And the job never runs on its own
@@ -1722,18 +1727,19 @@ Scenario Outline: [APP-DATA-098] An approval from another site or with an expire
 Scenario: [APP-DATA-099] Choosing a daily time without a time is refused
   # Intent: confirmed
   Given a member opens the consent page for "fetch-workouts"
-  When the member clears the time, keeps "Every day at", and chooses "Sign in and turn the job on"
+  When the member clears the time, keeps "Every day at", and chooses "Turn the job on"
   Then the member sees "Pick a time of day, or choose to run the job only when you ask."
   And the job stays off
 ```
 
 ```gherkin
 @cloud
-Scenario: [APP-DATA-100] A job the app dropped during the sign-in is not turned on
+Scenario: [APP-DATA-100] A member cannot turn on a job that the app dropped while the consent page was open
   # Intent: confirmed
-  Given a member approved "fetch-workouts" on the consent page
-  And a cloud operator updated Planner to a version without "fetch-workouts" while the member was signing in
-  When the member finishes signing in
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "turning a job on > refuses a job the app dropped during the sign-in, or while the page was open"
+  Given a member opened the consent page for "fetch-workouts"
+  And a cloud operator updated Planner to a version without "fetch-workouts"
+  When the member chooses "Turn the job on"
   Then the member sees "Planner offers no job called fetch-workouts here."
   And the connections page lists no "fetch-workouts" job
 ```
@@ -1744,7 +1750,7 @@ Scenario: [APP-DATA-101] Turning a stopped job on again resumes it with the new 
   # Intent: confirmed
   # Note: The job's earlier sign-in ends at once, so only the new approval acts for the member. The last run stays listed until the next run.
   Given a member's "fetch-workouts" job shows as stopped on the connections page
-  When the member follows "Turn it on again", picks 07:15, and signs in
+  When the member follows "Turn it on again", signs in, and turns the job on at 07:15
   Then the connections page shows "fetch-workouts" every day at 07:15 with no warning
   And the job runs at 07:15
 ```
@@ -2242,7 +2248,7 @@ Scenario: [APP-DATA-181] A member who turns on a job of an app the account may n
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "turning a job on > refuses an account that may not use the app, and writes no enrollment (APP-DATA-181)"
   Given a member's account may use Photos only
-  When the member opens Planner's job consent page for "fetch-workouts", chooses a time and signs in
+  When the member opens Planner's job consent page for "fetch-workouts" and signs in
   Then the browser shows "This account cannot use Planner on this cloud."
   And the connections page lists no Planner job for the member
 ```

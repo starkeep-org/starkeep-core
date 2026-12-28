@@ -983,7 +983,9 @@ export async function applyBaselineDdl(
   // sign-in to the consent page's approval, then the authorization code's
   // hash until the client exchanges it. The row's id becomes the grant's
   // id, so the sealed Cognito refresh token's associated data stays valid
-  // when the token moves to the grant. Rows live ten minutes.
+  // when the token moves to the grant. Rows live ten minutes. A person's own
+  // request for a token or a job waits here too, from the sign-in to the
+  // approval, with the client's fields empty.
   await db.schema
     .createTable("delegation.authorizations")
     .ifNotExists()

@@ -1432,7 +1432,7 @@ Scenario: [APP-DEV-088] A member turns a job on from the example's link and retu
   # Intent: confirmed
   # Note: The link opens `<gateway address>/connect/job?app=example-app&job=digest&tz=<the browser's zone>&return=/apps/example-app/`. The consent page and its choices are APP-DATA-093 to APP-DATA-101.
   Given a member's digest job is off
-  When the member clicks "Turn on digest", picks "Only when I ask" on the platform's consent page, clicks "Sign in and turn the job on", and then follows "Back to" the app
+  When the member clicks "Turn on digest", signs in, picks "Only when I ask" on the platform's consent page, clicks "Turn the job on", and then follows "Back to" the app
   Then the member is back on the example app's page
   And the digest row reads State "on" and Schedule "only when you ask", with a "Change digest" link in place of "Turn on digest"
 ```
