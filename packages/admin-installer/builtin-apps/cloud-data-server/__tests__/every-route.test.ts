@@ -1709,7 +1709,7 @@ const connectCallback = (pending: Record<string, unknown>) =>
     method: "GET",
     path: "/connect/callback",
     query: { state: PENDING.state, code: "the-code" },
-    cookies: [pendingCookie("sk_connect", { ...PENDING, ...pending })],
+    cookies: [pendingCookie("__Host-sk_connect", { ...PENDING, ...pending })],
   });
 
 const formPost = (path: string, form: Record<string, string>, cookies: string[] = []) =>
@@ -1906,7 +1906,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
       return formPost(
         "/connect/authorize/approve",
         { csrf: CSRF, authorization: row.id, decision: "approve", mode: "read", days: "90" },
-        [`sk_connect_csrf=${CSRF}`, `sk_oauth_authz=${row.id}`],
+        [`__Host-sk_connect_csrf=${CSRF}`, `__Host-sk_oauth_authz=${row.id}`],
       );
     },
     answers: {
@@ -2005,7 +2005,7 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
       return send({
         method: "GET",
         path: "/connections",
-        cookies: [`sk_connections=${await idToken(CLIENTS.connectors)}`],
+        cookies: [`__Host-sk_connections=${await idToken(CLIENTS.connectors)}`],
       });
     },
     answers: {
@@ -2027,8 +2027,8 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
         [],
       );
       return formPost("/connections/revoked/revoke", { csrf: CSRF }, [
-        `sk_connect_csrf=${CSRF}`,
-        `sk_connections=${await idToken(CLIENTS.connectors)}`,
+        `__Host-sk_connect_csrf=${CSRF}`,
+        `__Host-sk_connections=${await idToken(CLIENTS.connectors)}`,
       ]);
     },
     answers: {
@@ -2046,8 +2046,8 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     send: async () => {
       db.on(/^update "delegation"\."jobs"/, [jobRow("ended")]);
       return formPost("/connections/jobs/ended/revoke", { csrf: CSRF }, [
-        `sk_connect_csrf=${CSRF}`,
-        `sk_connections=${await idToken(CLIENTS.connectors)}`,
+        `__Host-sk_connect_csrf=${CSRF}`,
+        `__Host-sk_connections=${await idToken(CLIENTS.connectors)}`,
       ]);
     },
     answers: {
@@ -2071,7 +2071,10 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
       return formPost(
         "/connections/jobs/moved/schedule",
         { csrf: CSRF, when: "daily", time: "08:00", tz: "UTC" },
-        [`sk_connect_csrf=${CSRF}`, `sk_connections=${await idToken(CLIENTS.connectors)}`],
+        [
+          `__Host-sk_connect_csrf=${CSRF}`,
+          `__Host-sk_connections=${await idToken(CLIENTS.connectors)}`,
+        ],
       );
     },
     answers: {

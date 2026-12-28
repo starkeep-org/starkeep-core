@@ -350,7 +350,7 @@ describe("refuses", () => {
         headers: {
           "sec-fetch-site": "same-origin",
           "content-type": "application/x-www-form-urlencoded",
-          cookie: `sk_connections=${session}; sk_connect_csrf=${csrf}`,
+          cookie: `__Host-sk_connections=${session}; __Host-sk_connect_csrf=${csrf}`,
         },
         body: `csrf=${csrf}`,
       },

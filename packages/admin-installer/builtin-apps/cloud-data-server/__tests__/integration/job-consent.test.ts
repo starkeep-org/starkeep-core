@@ -348,12 +348,12 @@ describe("the connections page's background jobs", () => {
       "cognito:groups": ["starkeep-users"],
     });
     const page = await handleConnectRoute(
-      req({ rawPath: "/connections", cookieHeader: `sk_connections=${idToken}` }),
+      req({ rawPath: "/connections", cookieHeader: `__Host-sk_connections=${idToken}` }),
       deps(),
     );
     expect(page.statusCode, page.body).toBe(200);
     return {
-      cookies: jar(page, `sk_connections=${idToken}`),
+      cookies: jar(page, `__Host-sk_connections=${idToken}`),
       // A page with nothing to change shows no form, so no token.
       csrf: /name="csrf" value="([^"]+)"/.exec(page.body)?.[1] ?? "",
       body: page.body,
@@ -496,7 +496,7 @@ describe("the connections page's background jobs", () => {
       ID,
     ]);
     const { cookies: c2 } = await session();
-    const csrf = /sk_connect_csrf=([^;]+)/.exec(c2)![1]!;
+    const csrf = /__Host-sk_connect_csrf=([^;]+)/.exec(c2)![1]!;
     const res = await handleConnectRoute(
       req({
         ...POST,

@@ -20,6 +20,7 @@ import {
 } from "../src/delegation-tokens.js";
 import { ACCOUNT_APPS_WAIT_MS } from "../src/account-apps.js";
 import { accountAppDeps } from "./account-apps-deps.js";
+import { otherNames } from "./cookie-variants.js";
 import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import {
@@ -200,7 +201,7 @@ describe("the consent flow", () => {
       sk_channel: "app",
     });
     // The pending cookie is cleared, so a reload cannot mint a second token.
-    expect(jar(done, cookies)).not.toContain("sk_connect=");
+    expect(jar(done, cookies)).not.toContain("__Host-sk_connect=");
   });
 
   it("refuses a cross-site form post", async () => {
@@ -326,7 +327,7 @@ async function session(): Promise<string> {
     aud: CONNECTORS,
     "cognito:groups": ["starkeep-users"],
   });
-  return `sk_connections=${token}`;
+  return `__Host-sk_connections=${token}`;
 }
 
 describe("an account that may not use every app", () => {
@@ -359,7 +360,7 @@ describe("an account that may not use every app", () => {
     expect(res.body).toContain('href="/connections"');
     expect(db.calls(/insert/)).toHaveLength(0);
     expect(revokes().map((c) => c.body.get("token"))).toEqual(["refresh-for-c1"]);
-    expect(jar(res, cookies)).not.toContain("sk_connect=");
+    expect(jar(res, cookies)).not.toContain("__Host-sk_connect=");
   });
 
   it("is asked to try again, and is never told that it has no access, while the check fails", async () => {
@@ -636,4 +637,125 @@ describe("helpers", () => {
     expect(sameOriginPost({ origin: "https://evil.example" }, HOST)).toBe(false);
     expect(sameOriginPost({}, HOST)).toBe(false);
   });
+});
+
+describe("the pages' cookies", () => {
+  const PENDING = "__Host-sk_connect";
+  const CSRF = "__Host-sk_connect_csrf";
+  const SESSION = "__Host-sk_connections";
+  const AUTHORIZATION = "__Host-sk_oauth_authz";
+  const csrf = "c".repeat(32);
+
+  /** Every header in which the pages must not find `name`, by what differs. */
+  const absent = (name: string, value: string): [string, string][] => [
+    ["the name without its prefix", `${name.replace("__Host-", "")}=${value}`],
+    ["the name twice", `${name}=${value}; ${name}=${value}`],
+    ...otherNames(name, value),
+  ];
+
+  const attributes = (res: ConnectResponse, name: string) =>
+    (res.cookies ?? []).find((c) => c.startsWith(`${name}=`))?.split("; ");
+
+  it("belong to the whole host, over HTTPS only", async () => {
+    const { page, approve, cookies } = await consent({
+      client: "x",
+      app: "probe",
+      mode: "read",
+      days: "90",
+    });
+    for (const set of [attributes(page, CSRF), attributes(approve, PENDING)]) {
+      expect(set).toEqual(expect.arrayContaining(["Path=/", "Secure", "HttpOnly"]));
+      expect(set!.some((a) => a.startsWith("Domain"))).toBe(false);
+    }
+    const state = new URL(approve.headers.Location!).searchParams.get("state")!;
+    const done = await handleConnectRoute(
+      req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: cookies }),
+      deps(),
+    );
+    expect(attributes(done, PENDING)).toEqual(expect.arrayContaining(["Path=/", "Max-Age=0"]));
+  });
+
+  it("form token: a page sets a new one when none arrives under the exact name", async () => {
+    const open = (cookieHeader: string) => handleConnectRoute(req({ cookieHeader }), deps());
+    expect(csrfOf(await open(`${CSRF}=${csrf}`))).toBe(csrf);
+    for (const [label, header] of absent(CSRF, csrf)) {
+      const page = await open(header);
+      expect(csrfOf(page), label).not.toBe(csrf);
+      expect(attributes(page, CSRF), label).toBeDefined();
+    }
+  });
+
+  it("list session: the page asks for a sign-in when none arrives under the exact name", async () => {
+    db.on(/from "delegation"\."grants"/, []);
+    const token = (await session()).split("=")[1]!;
+    const open = (cookieHeader: string) =>
+      handleConnectRoute(req({ rawPath: "/connections", cookieHeader }), deps());
+    expect((await open(`${SESSION}=${token}`)).statusCode).toBe(200);
+    for (const [label, header] of absent(SESSION, token)) {
+      const res = await open(header);
+      expect(res.statusCode, label).toBe(302);
+      expect(res.headers.Location, label).toContain(COGNITO);
+    }
+  });
+
+  it("program's request: an approval without it under the exact name gives no code", async () => {
+    const id = "request-1";
+    const approve = (bound: string) =>
+      handleConnectRoute(
+        req({
+          method: "POST",
+          rawPath: "/connect/authorize/approve",
+          headers: { "sec-fetch-site": "same-origin" },
+          cookieHeader: `${CSRF}=${csrf}; ${bound}`,
+          body: new URLSearchParams({ csrf, authorization: id, decision: "approve" }).toString(),
+        }),
+        deps(),
+      );
+    db.on(/from "delegation"\."authorizations"/, []);
+    // Past the cookie, the page looks for the request, which nobody stored.
+    expect((await approve(`${AUTHORIZATION}=${id}`)).body).toContain("already answered");
+    for (const [label, header] of absent(AUTHORIZATION, id)) {
+      const res = await approve(header);
+      expect(res.statusCode, label).toBe(400);
+      expect(res.body, label).toContain("Start the connection again");
+      expect(res.body, label).not.toContain("already answered");
+    }
+  });
+
+  const SIGN_INS: [string, Record<string, unknown>][] = [
+    ["a token", { kind: "consent", app: "probe", mode: "read", days: 90, client: "x" }],
+    ["a job", { kind: "job", app: "probe", job: "nightly", timeOfDay: null, timeZone: "UTC" }],
+    ["a program", { kind: "oauth", params: { client_id: "https://client.example/metadata.json" } }],
+    ["the list", { kind: "list" }],
+  ];
+
+  it.each(SIGN_INS)(
+    "sign-in for %s: a return without its state under the exact name ends there",
+    async (_label, fields) => {
+      const pending = { state: "the-state", verifier: "v".repeat(43), ...fields };
+      const value = Buffer.from(JSON.stringify(pending)).toString("base64url");
+      const back = (cookieHeader: string) =>
+        handleConnectRoute(
+          req({
+            rawPath: "/connect/callback",
+            query: { state: pending.state, code: "the-code" },
+            cookieHeader,
+          }),
+          {
+            ...deps(),
+            clients: { fetchDocument: async () => Promise.reject(new Error("offline")) },
+          },
+        );
+      for (const [label, header] of absent(PENDING, value)) {
+        const res = await back(header);
+        expect(res.statusCode, label).toBe(400);
+        expect(res.body, label).toContain("Start again.");
+        expect(cognitoCalls, label).toEqual([]);
+        expect(db.calls(/insert/), label).toEqual([]);
+      }
+      // The same state under the exact name goes on to the token exchange.
+      await back(`${PENDING}=${value}`);
+      expect(cognitoCalls[0]?.url).toBe(`https://${COGNITO}/oauth2/token`);
+    },
+  );
 });

@@ -9,10 +9,9 @@
  * hostname; see `connect-routes.ts` for why.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { parseCookieHeader } from "@starkeep/app-client/session-cookies";
+import { OWN_HOST_COOKIE_PREFIX, parseCookieHeader } from "@starkeep/app-client/session-cookies";
 import {
   CONNECT_CALLBACK_ROUTE,
-  CONNECT_ROUTE,
   CONNECTIONS_ROUTE,
   escapeMarkup,
 } from "@starkeep/protocol-primitives";
@@ -23,10 +22,16 @@ import { verifyUserToken, type PoolConfig } from "./verify-user-token.js";
 import type { ClientDeps } from "./oauth-clients.js";
 import { holdsCommonData, type Decider, type OwnScope } from "./request-scope.js";
 
-export const PENDING_COOKIE = "sk_connect";
-const PENDING_PATH = CONNECT_ROUTE;
+/**
+ * A page cookie's full name. The prefix makes a browser refuse a cookie of
+ * that name that another host sets for the parent domain. The pages read no
+ * cookie without the prefix.
+ */
+export const pageCookieName = (name: string) => OWN_HOST_COOKIE_PREFIX + name;
+
+const PENDING_COOKIE = pageCookieName("sk_connect");
 const PENDING_MAX_AGE_S = 600;
-const CSRF_COOKIE = "sk_connect_csrf";
+const CSRF_COOKIE = pageCookieName("sk_connect_csrf");
 
 /** The expiries a user may pick for a delegation, in days. */
 export const EXPIRY_DAYS = [7, 30, 90, 365] as const;
@@ -77,9 +82,10 @@ export interface ConnectResponse {
 // Cookies, headers and pages
 // ---------------------------------------------------------------------------
 
-export function cookie(name: string, value: string, path: string, maxAge: number): string {
+/** One `Set-Cookie`. A `__Host-` cookie needs `Path=/` and `Secure`. */
+export function cookie(name: string, value: string, maxAge: number): string {
   return (
-    `${name}=${value}; Path=${path}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax` +
+    `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax` +
     (maxAge === 0 ? "; Expires=Thu, 01 Jan 1970 00:00:00 GMT" : "")
   );
 }
@@ -201,7 +207,7 @@ export function csrfFor(req: ConnectRequest): { token: string; cookies: string[]
   const existing = parseCookieHeader(req.cookieHeader)[CSRF_COOKIE];
   if (existing && /^[A-Za-z0-9_-]{32,}$/.test(existing)) return { token: existing, cookies: [] };
   const token = randomBytes(24).toString("base64url");
-  return { token, cookies: [cookie(CSRF_COOKIE, token, "/", 60 * 60 * 24)] };
+  return { token, cookies: [cookie(CSRF_COOKIE, token, 60 * 60 * 24)] };
 }
 
 export function csrfOk(req: ConnectRequest, form: URLSearchParams): boolean {
@@ -253,7 +259,6 @@ export function startSignIn(
     cookie(
       PENDING_COOKIE,
       Buffer.from(JSON.stringify(pending)).toString("base64url"),
-      PENDING_PATH,
       PENDING_MAX_AGE_S,
     ),
   ]);
@@ -281,7 +286,7 @@ export function readPendingJson(req: ConnectRequest): Record<string, unknown> | 
   }
 }
 
-export const clearPending = () => cookie(PENDING_COOKIE, "", PENDING_PATH, 0);
+export const clearPending = () => cookie(PENDING_COOKIE, "", 0);
 
 export interface Tokens {
   idToken: string;
