@@ -682,6 +682,7 @@ Scenario Outline: [ACCESS-835] A cloud operator who resets a password also remov
   And a sign-in with either passkey fails, also after the member chose a new password
   And the member signs in with the temporary password, chooses a new password, and can add a passkey again
   And the reset of an account without a passkey says nothing about passkeys
+  And the reset of a disabled account gives the temporary password, keeps the passkeys, and says to reset again after "Enable"
 
   Examples:
     | resets                                                  |
