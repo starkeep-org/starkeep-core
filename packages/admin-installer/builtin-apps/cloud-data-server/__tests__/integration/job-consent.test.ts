@@ -115,6 +115,8 @@ const POST = { method: "POST", headers: { "sec-fetch-site": "same-origin" } } as
 async function turnOn(
   query: Record<string, string>,
   form: Record<string, string>,
+  /** What differs for the return from the sign-in. */
+  after: Partial<ConnectDeps> = {},
 ): Promise<{ page: ConnectResponse; consent: ConnectResponse }> {
   const consent = await handleConnectRoute(req({ query }), deps());
   let cookies = jar(consent);
@@ -142,7 +144,7 @@ async function turnOn(
       query: { state, code: `c${++codeSeq}` },
       cookieHeader: cookies,
     }),
-    deps(),
+    { ...deps(), ...after },
   );
   return { page, consent };
 }
@@ -313,6 +315,20 @@ describe("turning a job on", () => {
     expect(page.statusCode).toBe(403);
     expect(await findEnrollment(client, ID)).toEqual(before);
     expect(revoked).toEqual(["cognito-refresh-c2"]);
+  });
+
+  it("ends the sign-in on a cloud without a signing key, and writes no enrollment", async () => {
+    const { page } = await turnOn(
+      { app: "probe", job: "tick" },
+      { when: "manual" },
+      { signingKey: async () => null },
+    );
+    expect(page.statusCode).toBe(503);
+    expect(await findEnrollment(client, ID)).toBeNull();
+    expect(revoked).toEqual(["cognito-refresh-c1"]);
+    expect(page.cookies).toEqual([
+      expect.stringMatching(/^__Host-sk_connect=; Path=\/; Max-Age=0;/),
+    ]);
   });
 
   it("refuses at the callback a job the app dropped during the sign-in", async () => {
