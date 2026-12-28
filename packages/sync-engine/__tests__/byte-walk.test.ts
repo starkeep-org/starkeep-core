@@ -226,6 +226,29 @@ async function compareWalks(seed: number, options: { appChannel: boolean; large:
   return { ...seen, authors: authors.length, exchanges };
 }
 
+const at = (nodeId: string, wallTime: number) => ({ wallTime, counter: 0, nodeId });
+
+/** One row with a file, whose ID and storage key are `<nodeId>-<wallTime>`. */
+async function addFile(
+  cloud: Awaited<ReturnType<typeof buildSide>>,
+  nodeId: string,
+  wallTime: number,
+) {
+  const id = `${nodeId}-${wallTime}`;
+  const record = createDataRecord(
+    {
+      type: "image/jpeg",
+      originAppId: APP,
+      contentHash: id,
+      objectStorageKey: id,
+      mimeType: "image/jpeg",
+      sizeBytes: 1,
+    },
+    cloud.clock,
+  );
+  await cloud.db.put({ ...record, id: id as StarkeepId, updatedAt: at(nodeId, wallTime) });
+}
+
 describe("the responder's walk over its files", () => {
   // A failed question warns once for each key.
   beforeEach(() => void vi.spyOn(console, "warn").mockImplementation(() => {}));
@@ -257,23 +280,8 @@ describe("the responder's walk over its files", () => {
       wallClock: () => 1,
       appId: APP,
     });
-    const at = (nodeId: string, wallTime: number) => ({ wallTime, counter: 0, nodeId });
     const missing = new Set<string>();
-    const add = async (nodeId: string, wallTime: number) => {
-      const id = `${nodeId}-${wallTime}`;
-      const record = createDataRecord(
-        {
-          type: "image/jpeg",
-          originAppId: APP,
-          contentHash: id,
-          objectStorageKey: id,
-          mimeType: "image/jpeg",
-          sizeBytes: 1,
-        },
-        cloud.clock,
-      );
-      await cloud.db.put({ ...record, id: id as StarkeepId, updatedAt: at(nodeId, wallTime) });
-    };
+    const add = (nodeId: string, wallTime: number) => addFile(cloud, nodeId, wallTime);
     for (let wallTime = 1; wallTime <= 5; wallTime += 1) {
       await add("a", wallTime);
       await add("b", wallTime);
@@ -330,25 +338,10 @@ describe("the responder's walk over its files", () => {
       wallClock: () => 1,
       appId: APP,
     });
-    const at = (nodeId: string, wallTime: number) => ({ wallTime, counter: 0, nodeId });
     // More authors than one walk reads pages.
     const authors = Array.from({ length: 100 }, (_, i) => `n${String(i).padStart(2, "0")}`);
     for (const nodeId of authors) {
-      for (const wallTime of [1, 2, 3]) {
-        const id = `${nodeId}-${wallTime}`;
-        const record = createDataRecord(
-          {
-            type: "image/jpeg",
-            originAppId: APP,
-            contentHash: id,
-            objectStorageKey: id,
-            mimeType: "image/jpeg",
-            sizeBytes: 1,
-          },
-          cloud.clock,
-        );
-        await cloud.db.put({ ...record, id: id as StarkeepId, updatedAt: at(nodeId, wallTime) });
-      }
+      for (const wallTime of [1, 2, 3]) await addFile(cloud, nodeId, wallTime);
     }
     // One of an author that gets a page in the first walk, one of an author that gets none.
     const missing = new Set(["n00-2", "n99-2"]);
@@ -380,5 +373,37 @@ describe("the responder's walk over its files", () => {
     await walk();
     const rest = authors.map((a) => [a, at(a, missing.has(`${a}-2`) ? 1 : 3)]);
     expect(await walk()).toEqual(Object.fromEntries(rest));
+  });
+
+  it("reaches the newest file of an author behind enough busy ones to take every page", async () => {
+    const cloud = await buildSide({
+      role: "cloud",
+      nodeId: "cloud",
+      wallClock: () => 1,
+      appId: APP,
+    });
+    cloud.storage.has = async () => true;
+    const transport = createInProcessSyncTransport({
+      databaseAdapter: cloud.db,
+      clock: cloud.clock,
+      objectStorage: cloud.storage,
+      byteCoverage: createMemoryByteCoverageStore(),
+    });
+    // As many busy authors as one walk reads pages, and one that sorts after them.
+    const busy = Array.from({ length: 64 }, (_, i) => `n${String(i).padStart(2, "0")}`);
+    for (let wallTime = 1; wallTime <= 5; wallTime += 1) await addFile(cloud, "z", wallTime);
+
+    // Before each exchange, every busy author writes two files and the last one writes one.
+    const behind: number[] = [];
+    for (let wallTime = 6; wallTime <= 24; wallTime += 2) {
+      for (const nodeId of busy) {
+        await addFile(cloud, nodeId, wallTime);
+        await addFile(cloud, nodeId, wallTime + 1);
+      }
+      await addFile(cloud, "z", wallTime);
+      const { responderByteWatermarks } = await transport.exchange({ watermarks: {}, limit: 0 });
+      behind.push(wallTime - responderByteWatermarks!["z"]!.wallTime);
+    }
+    expect(behind).toContain(0);
   });
 });
