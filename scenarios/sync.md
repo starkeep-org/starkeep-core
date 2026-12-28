@@ -2429,7 +2429,7 @@ Scenario: [SYNC-742] A member's new photo reaches the cloud although the compute
 
 ### A check that nobody asked for
 
-A defect in sync causes each loss below, so no scenario names a way to it. A computer checks each channel every 7 days plus up to 20 hours at random, or every 30 days for a channel above 50,000 rows. A check that starts a repair is followed by another one a day later. In 30 days, these repairs send at most as many rows again as the channel holds, or two pages in a small channel, so a cloud that keeps losing rows gets the later ones back later. A writer whose rows went again waits behind the others.
+A defect in sync causes each loss below, so no scenario names a way to it. A computer checks each channel every 7 days plus up to 20 hours at random, or every 30 days for a channel above 50,000 rows. A check that starts a repair is followed by another one a day later. In 30 days, these repairs send at most as many rows again as the channel holds, or two pages in a small channel, so a cloud that keeps losing rows gets the later ones back later. A writer whose rows went again waits behind the others. A check compares no files, so it does not find a file that the cloud lost while its photo stayed in the library (BYTES-013).
 
 ```gherkin
 @local @cloud
@@ -2445,18 +2445,21 @@ Scenario: [SYNC-798] A member's computer that missed a photo shows the photo wit
 
 ```gherkin
 @local @cloud
-Scenario: [SYNC-658] A member's photo that a laptop wrongly counted as sent reaches the member's other computer
-  # Intent: confirmed
-  # Test: apps/local-data-server/__tests__/integration/self-check.test.ts › "a computer that nobody asks for a check > [SYNC-798] gets lost photos and albums back on both sides within nine days"
-  # Coverage: partial. The test reads the cloud's store, not a second computer, and its photo has no file.
-  Given a member's laptop holds a photo that the cloud lacks, although the laptop counts the photo as sent
-  When the laptop's check becomes due and the laptop syncs
-  Then the photo appears on the member's desktop after the desktop's next sync
+Scenario: [SYNC-658] A member's photo that a laptop wrongly counted as sent reaches the member's other computer within nine days after the laptop sent it again
+  # Intent: unclear
+  # Test: packages/sync-engine/__tests__/self-check.test.ts › "a loss that nobody asked about > [SYNC-658] reaches the member's other computer with a check of its own"
+  # Coverage: partial. The test calls the sync engine directly and reads the stores, not a screen. It uses an app's rows in place of photos.
+  # Note: The desktop holds newer photos of the laptop, so an ordinary sync does not ask for the older photo. The desktop's own weekly check finds it.
+  Given a member's laptop held a photo that the cloud lacked, although the laptop counted the photo as sent
+  And the member's desktop holds newer photos of the laptop
+  And the laptop's check noticed the loss, and the laptop sent the photo again
+  When nine days have passed since then, and the desktop syncs each day
+  Then the photo appears on the desktop
 ```
 
 ```gherkin
 @local @cloud
-Scenario Outline: [SYNC-659] An app reads <change> on every device after the check of the device that lacks it or alone holds it
+Scenario Outline: [SYNC-659] An app reads <change> on the laptop and in the cloud after the laptop's check, although only <holder> held it
   # Intent: confirmed
   # Test: packages/sync-engine/__tests__/self-check.test.ts › "a loss that nobody asked about > [SYNC-659] comes back when it is a label, an app's row or the entry of an app's file"
   # Coverage: partial. The tests call the sync engine directly and read the stores, not a screen.
@@ -2506,7 +2509,7 @@ Scenario: [SYNC-795] A member gets a photo back that the cloud lost, although th
   Given the cloud refuses one change of a member's laptop at each sync
   And the cloud lost a photo that the laptop had taken before the refused change
   When the laptop's check becomes due and the laptop stays online for a day
-  Then the photo appears on the member's desktop after the desktop's next sync
+  Then the photo appears in the member's cloud apps
 ```
 
 ```gherkin

@@ -219,6 +219,32 @@ describe("a loss that nobody asked about", () => {
     expect(await lost(c.w, "drive")).toEqual(nothingLost);
   });
 
+  it("[SYNC-658] reaches the member's other computer with a check of its own", async () => {
+    const laptop = await computer("app");
+    const desktop = await computer("app", undefined, laptop.time, {
+      nodeId: "D",
+      cloud: laptop.w.cloud,
+    });
+    const engines = [laptop.start(), desktop.start()] as const;
+    const { here } = await laptop.agreed(engines[0]);
+    lose("app", laptop.w.cloud, here[1]!);
+    await engines[1].sync();
+    const holds = (side: Side) =>
+      [...side.appRows.values()].some((row) => String(row["id"]) === here[1]);
+    const daysUntil = async (side: Side) => {
+      for (let day = 0; day < 20; day += 1) {
+        if (holds(side)) return day;
+        laptop.pass(DAY);
+        for (const engine of engines) await engine.sync();
+      }
+      return Infinity;
+    };
+    expect(await daysUntil(laptop.w.cloud)).toBeLessThanOrEqual(9);
+    // The desktop holds a newer row of the laptop, so no ordinary sync asks for it.
+    expect(holds(desktop.w.local)).toBe(false);
+    expect(await daysUntil(desktop.w.local)).toBeLessThanOrEqual(9);
+  });
+
   it("starts the first check of a new version within 20 hours", async () => {
     const c = await computer("app");
     const engine = c.start({ selfCheck: { now: () => c.time.wall, random: () => 0.999 } });
