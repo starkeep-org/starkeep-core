@@ -2196,11 +2196,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * Rows that stand still are not on their way, and the check judges beside them.
    *
    * `mayRepair` names the spans that this check may repair. `onJudged` gets what
-   * the check found, once the repairs are stored and never without a judgment.
+   * the check found, once the repairs are stored and never without a judgment. A
+   * `signal` that aborted ends the check before its second request.
    */
   async function judge(
     onJudged: (found: Judged) => void = () => {},
     mayRepair: MayRepair = () => true,
+    signal?: SyncOptions["signal"],
   ): Promise<VerifyResult> {
     const { up, down } = await positions();
     const from = {
@@ -2334,6 +2336,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       console.warn("[sync] outbound backlog unreadable; skipping verification");
       return NOT_VERIFIED;
     }
+    if (signal?.aborted) return NOT_VERIFIED;
     // The peer's `hasMore` in the zero-limit exchange means "the peer has rows
     // for us" and nothing else: `collectSince`'s `limit <= 0` branch pins every
     // author's ceiling to `null`, and a ceiling exists per author
@@ -2514,13 +2517,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * The repairs are stored before the note of them. A stop in between costs one
    * more repair. The other order would leave the loss alone for 30 days.
    */
-  async function runDueCheck(ended: boolean): Promise<void> {
+  async function runDueCheck(ended: boolean, signal: SyncOptions["signal"]): Promise<void> {
     if (!checkStore) return;
     const stored = await checkStore.read();
     const now = wallNow();
     const current = currentRecord(stored, now, random);
     const record = { ...current, stops: stopsFor(current.stops, now) };
-    const due = ended && isDue(record, now);
+    const due = ended && !signal?.aborted && isDue(record, now);
     const next = due ? startCheck(record, now) : record;
     if (JSON.stringify(next) !== stored) {
       if (!(await checkStore.replace(stored, { ...next, savedAt: now }))) return;
@@ -2532,6 +2535,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         judged = found;
       },
       repairsDue(record, now),
+      signal,
     );
     if (judged) await noteJudged(judged);
     else if (result.supported) await updateRecord(afterMoving);
@@ -2570,7 +2574,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         refusal = err;
       }
       const ended = refusal !== undefined || syncEnded;
-      await quietly(() => runDueCheck(ended && !options?.signal?.aborted));
+      await quietly(() => runDueCheck(ended, options?.signal));
       if (refusal) throw refusal;
       return result!;
     } finally {
