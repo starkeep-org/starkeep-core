@@ -4360,12 +4360,12 @@ Scenario: [ACCESS-866] A member's outside programs that were connected before th
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-867] A member connects an MCP client on a cloud with its own domain and sees only addresses under that domain
-  # Intent: confirmed
-  Given the cloud answers on "cloud.example.com", with the sign-in page and the consent pages on names under the domain
+Scenario: [ACCESS-867] A member connects an MCP client on a cloud with its own domain and approves the client on "connect.<domain>"
+  # Intent: unclear
+  # Note: The client opens a link that names the gateway's own address, and the cloud forwards the browser, as in ACCESS-868. The sign-in page keeps the address that the cloud uses for every sign-in.
+  Given the cloud answers on "cloud.example.com", and the consent pages answer on "connect.cloud.example.com"
   When the member adds "https://cloud.example.com/apps/probe/mcp" in an MCP client and connects
-  Then the browser shows the sign-in page on "auth.cloud.example.com" and the consent page on "connect.cloud.example.com"
-  And the browser shows no page on an AWS address
+  Then the browser shows the consent page on "connect.cloud.example.com"
   And the client reaches the member's data after the member approves
 ```
 

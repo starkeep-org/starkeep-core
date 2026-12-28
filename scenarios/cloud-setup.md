@@ -2980,8 +2980,7 @@ Scenario: [CLOUD-SETUP-105] An app developer sees OAuth discovery on each host n
   When the app developer calls the route with no token from an outside client, on either host
   Then the client gets a bare 401
   And the protected-resource metadata on that host names the route on that same host
-  And on the cloudfront.net host, the metadata names the gateway's own address as the authorization server
-  And on "photos.example.com", the metadata names "connect.photos.example.com" first and the gateway's own address second
+  And the metadata names the gateway's own address as the authorization server
 ```
 
 ```gherkin
@@ -3420,7 +3419,7 @@ A cloud with a custom domain serves its consent and connections pages at `connec
 @cloud
 Scenario: [CLOUD-SETUP-861] A cloud operator with a custom domain finds the consent and connections pages on "connect.<domain>"
   # Intent: confirmed
-  # Note: The rules of CLOUD-SETUP-846 apply here too: a domain from before this feature gets the address at the next platform update.
+  # Note: A domain from before this feature gets the address at the next platform update, as CLOUD-SETUP-175 states for the wildcard name.
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
   When the update that adds "connect.photos.example.com" has finished, and the new address answers
   Then the Custom Domain section and "starkeep cloud domain" say that the consent pages answer on "connect.photos.example.com"
@@ -3452,7 +3451,7 @@ Scenario Outline: [CLOUD-SETUP-862] A cloud operator finds the consent pages wor
 @cloud
 Scenario Outline: [CLOUD-SETUP-863] A cloud operator who removes the domain finds the consent pages back on the gateway's own address, and reads first which programs lose their connection
   # Intent: confirmed
-  # Note: A program that a member connected on the domain reaches the app and renews its access on names under the domain. Both names stop answering.
+  # Note: A program that a member connected on the domain reaches the app on the domain, which stops answering.
   Given the consent pages answer on "connect.photos.example.com", and the domain's DNS lives <place>
   When the cloud operator clicks "Remove"
   Then the dialog says that programs which members connected on the domain must be connected again
@@ -3465,6 +3464,41 @@ Scenario Outline: [CLOUD-SETUP-863] A cloud operator who removes the domain find
     | place                         | record                                                                                    |
     | in the account's Route53 zone | the zone holds no record for "connect.photos.example.com"                                 |
     | at another provider           | the dialog named the CNAME of "connect.photos.example.com" to delete after the update     |
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-869] A cloud operator who changes to a second domain finds the consent pages working throughout, and on the second domain at the end
+  # Intent: confirmed
+  # Note: The gateway's own address serves the pages between the two domains.
+  Given the consent pages answer on "connect.photos.example.com" through the account's Route53 zone
+  When the cloud operator changes the domain to "pics.example.com" and the update finishes
+  Then links to the consent and connections pages open them on "connect.pics.example.com"
+  And members could open the pages through those links during the whole update
+  And the zone holds no record for "connect.photos.example.com"
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-870] A cloud operator whose "connect.<domain>" stopped answering sees the cause and returns the consent pages to the gateway's own address
+  # Intent: confirmed
+  # Note: Links to the pages lead to the dead address until the update. Outside programs that members connected before keep working, because they never use the address.
+  Given the consent pages answered on "connect.photos.example.org", whose DNS lives at another provider
+  And somebody deleted the record of "connect.photos.example.org"
+  When the cloud operator runs "starkeep cloud domain"
+  Then the output says that "connect.photos.example.org" does not answer, and shows the record to restore
+  When the cloud operator updates the platform without restoring the record
+  Then links to the consent and connections pages open them on the gateway's own address
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-871] A cloud operator who tears down a cloud whose consent pages use the domain finds no address, record or certificate of the pages left behind
+  # Intent: confirmed
+  # Note: The rule holds for the uninstall and for both teardown scripts, also when a run repeats after a failure.
+  Given the consent pages answer on "connect.photos.example.com" through the account's Route53 zone
+  When the cloud operator tears the cloud down
+  Then the account holds no gateway address, no record and no certificate for "connect.photos.example.com"
 ```
 
 ### From the terminal
