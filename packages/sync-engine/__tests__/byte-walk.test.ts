@@ -5,7 +5,8 @@
  * Every device reads the bytes watermark as "these uploads are done", so the
  * mark must never pass a file that the cloud lacks. The walk looks at each
  * author's first file before it reads a page of rows, and it must move the mark
- * as a walk over whole pages does, exchange for exchange.
+ * as a walk over whole pages does, exchange for exchange, until it has read as
+ * many pages as one exchange may.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -320,5 +321,64 @@ describe("the responder's walk over its files", () => {
       throw new Error("[test] the database did not answer");
     };
     expect(await walk()).toEqual({});
+  });
+
+  it("reads a limited number of pages for many authors, and still passes every file that is there", async () => {
+    const cloud = await buildSide({
+      role: "cloud",
+      nodeId: "cloud",
+      wallClock: () => 1,
+      appId: APP,
+    });
+    const at = (nodeId: string, wallTime: number) => ({ wallTime, counter: 0, nodeId });
+    // More authors than one walk reads pages.
+    const authors = Array.from({ length: 100 }, (_, i) => `n${String(i).padStart(2, "0")}`);
+    for (const nodeId of authors) {
+      for (const wallTime of [1, 2, 3]) {
+        const id = `${nodeId}-${wallTime}`;
+        const record = createDataRecord(
+          {
+            type: "image/jpeg",
+            originAppId: APP,
+            contentHash: id,
+            objectStorageKey: id,
+            mimeType: "image/jpeg",
+            sizeBytes: 1,
+          },
+          cloud.clock,
+        );
+        await cloud.db.put({ ...record, id: id as StarkeepId, updatedAt: at(nodeId, wallTime) });
+      }
+    }
+    // One of an author that gets a page in the first walk, one of an author that gets none.
+    const missing = new Set(["n00-2", "n99-2"]);
+    cloud.storage.has = async (key) => !missing.has(key);
+    let scans = 0;
+    const querySince = cloud.db.querySince.bind(cloud.db);
+    cloud.db.querySince = async (from, limit) => {
+      if (limit > 0) scans += 1;
+      return querySince(from, limit);
+    };
+    const transport = createInProcessSyncTransport({
+      databaseAdapter: cloud.db,
+      clock: cloud.clock,
+      objectStorage: cloud.storage,
+      byteCoverage: createMemoryByteCoverageStore(),
+    });
+    const walk = async () => {
+      scans = 0;
+      return (await transport.exchange({ watermarks: {}, limit: 0 })).responderByteWatermarks!;
+    };
+
+    const first = await walk();
+    // Each author's first timestamp in one scan, and then the pages.
+    expect(scans).toBe(1 + 64);
+    // An author without a page passes its first timestamp, so no author waits for another.
+    expect(first).toEqual(
+      Object.fromEntries(authors.map((a, i) => [a, at(a, i > 0 && i < 64 ? 3 : 1)])),
+    );
+    await walk();
+    const rest = authors.map((a) => [a, at(a, missing.has(`${a}-2`) ? 1 : 3)]);
+    expect(await walk()).toEqual(Object.fromEntries(rest));
   });
 });
