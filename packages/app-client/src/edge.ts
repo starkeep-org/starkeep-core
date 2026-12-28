@@ -70,12 +70,15 @@ function pathAllowed(pathname: string, publicPaths: string[]): boolean {
 
 /**
  * Whether the request holds the cookie `name`, by the rules of `cookiePairs`
- * in `auth/cookies.ts`: only spaces and tabs in front of a name go, and a
+ * in `auth/cookies.ts`: only the spaces and tabs around a name go, and a
  * `__Host-` name that arrives twice counts as absent.
  */
 function hasCookie(req: Request, name: string): boolean {
   const parts = (req.headers.get("cookie") ?? "").split(";");
-  const found = parts.filter((part) => part.replace(/^[ \t]+/, "").startsWith(`${name}=`)).length;
+  const found = parts.filter((part) => {
+    const pair = part.replace(/^[ \t]+/, "");
+    return pair.startsWith(name) && /^[ \t]*=/.test(pair.slice(name.length));
+  }).length;
   return name.startsWith("__Host-") ? found === 1 : found > 0;
 }
 

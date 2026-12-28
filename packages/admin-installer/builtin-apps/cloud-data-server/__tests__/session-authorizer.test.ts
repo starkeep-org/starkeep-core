@@ -14,7 +14,7 @@ import {
   readCookie,
   resetKeySetCache,
 } from "../src/session-authorizer.js";
-import { otherNames } from "./cookie-variants.js";
+import { cookieCases } from "../../../../app-client/__tests__/cookie-cases.js";
 
 // This package compiles against the ES2022 lib, so the WebCrypto types the
 // `crypto` global hands back live under node:crypto rather than in the DOM lib.
@@ -286,20 +286,12 @@ describe("readCookie", () => {
     expect(readCookie("a=1", "sk_token")).toBeNull();
   });
 
-  it("takes a name with another character in front or behind as absent", () => {
+  it("reads both token names by the shared table of headers", () => {
     for (const name of ["__Host-sk_token", "sk_token"]) {
-      for (const [label, header] of otherNames(name, "v")) {
-        expect(readCookie(header, name), label).toBeNull();
-        expect(readCookie(`a=1; ${header}`, name), label).toBeNull();
-        expect(readCookie(`${header}; ${name}=mine`, name), label).toBe("mine");
+      for (const { label, header, reads } of cookieCases(name, "mine")) {
+        expect(readCookie(header, name), `${name}: ${label}`).toBe(reads);
       }
-      expect(readCookie(`a=1; \t ${name}=mine \t`, name)).toBe("mine");
     }
-  });
-
-  it("takes a `__Host-` name that arrives twice as absent", () => {
-    expect(readCookie("__Host-sk_token=a; __Host-sk_token=b", "__Host-sk_token")).toBeNull();
-    expect(readCookie("__Host-sk_token=a; x=1; __Host-sk_token=a", "__Host-sk_token")).toBeNull();
   });
 
   it("reads the first of two plain names, as two paths can hold one each", () => {

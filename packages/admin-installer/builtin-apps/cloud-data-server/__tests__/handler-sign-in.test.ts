@@ -40,6 +40,7 @@ import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import { delegationSigningKeyFromPem } from "../src/delegation-tokens.js";
 import { __resetHandoffSweepForTests } from "../src/sign-in-routes.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
+import { cookieCases } from "../../../../app-client/__tests__/cookie-cases.js";
 
 const ssmMock = mockClient(SSMClient);
 const DOMAIN = "teststack-123.auth.us-east-1.amazoncognito.com";
@@ -617,6 +618,19 @@ describe("on an app's own address", () => {
     expect(token).toContain("Path=/;");
     expect(res.cookies!.find((c) => c.startsWith("__Host-sk_sign_in="))).toContain("Max-Age=0");
     expect(handoffs.size).toBe(0);
+  });
+
+  it("finds the browser's own nonce by the shared table of headers", async () => {
+    const [name] = (await signInToCallback()).nonceCookie.split("=");
+    expect(name).toBe("__Host-sk_sign_in");
+    for (const { label } of cookieCases(name!, "")) {
+      const { callback, nonceCookie } = await signInToCallback();
+      const nonce = nonceCookie.slice(name!.length + 1);
+      const { header, reads } = cookieCases(name!, nonce).find((c) => c.label === label)!;
+      const code = new URL(callback.headers.Location!).searchParams.get("code")!;
+      const res = await on(PHOTOS, () => get("/auth/complete", { code }, header));
+      expect(res.statusCode, label).toBe(reads === nonce ? 302 : 400);
+    }
   });
 
   it("works once: a second use of the code signs nothing in", async () => {

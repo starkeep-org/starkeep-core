@@ -20,7 +20,7 @@ import {
 } from "../src/delegation-tokens.js";
 import { ACCOUNT_APPS_WAIT_MS } from "../src/account-apps.js";
 import { accountAppDeps } from "./account-apps-deps.js";
-import { otherNames } from "./cookie-variants.js";
+import { cookieCases } from "../../../../app-client/__tests__/cookie-cases.js";
 import { ACCOUNT_APPS, FakeDsql, onlyApps } from "./fake-dsql.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
 import {
@@ -647,11 +647,10 @@ describe("the pages' cookies", () => {
   const csrf = "c".repeat(32);
 
   /** Every header in which the pages must not find `name`, by what differs. */
-  const absent = (name: string, value: string): [string, string][] => [
-    ["the name without its prefix", `${name.replace("__Host-", "")}=${value}`],
-    ["the name twice", `${name}=${value}; ${name}=${value}`],
-    ...otherNames(name, value),
-  ];
+  const absent = (name: string, value: string): [string, string][] =>
+    cookieCases(name, value)
+      .filter((c) => c.reads === null)
+      .map((c) => [c.label, c.header]);
 
   const attributes = (res: ConnectResponse, name: string) =>
     (res.cookies ?? []).find((c) => c.startsWith(`${name}=`))?.split("; ");
