@@ -93,7 +93,7 @@
 //   two requests with host mode `own`, so the authorizer and the app read the
 //   `__Host-` cookies.
 //
-// - The same window passes a sign-in on the old address (F12), so a member
+// - The same window passes a sign-in on the old address (APP-LIFE-315), so a member
 //   whose session there ended can still move the changes: on a main address,
 //   `/auth/start?app=<appId>&drain=1` skips the forward to the own address;
 //   on an old own address, `back()` passes `/auth/start` and `/auth/complete`
