@@ -3235,6 +3235,182 @@ Scenario: [CLOUD-SETUP-178] A cloud operator whose domain awaits only an update 
   And "Update cloud" runs the update, after which apps whose address follows the default answer on their own addresses
 ```
 
+### The sign-in page on the domain
+
+A cloud with a custom domain serves its sign-in page at `auth.<domain>`. The AWS address of the sign-in page keeps working beside the new address, and takes over whenever the new address is not available.
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-843] A cloud operator who sets up a domain in the account's Route53 zone finds the sign-in page on "auth.<domain>"
+  # Intent: confirmed
+  # Note: AWS can take up to an hour before a new sign-in address answers. CLOUD-SETUP-844 states what members see until then.
+  Given the deployment's AWS account holds the public Route53 zone "example.com"
+  When the cloud operator enters "photos.example.com" and clicks "Set up"
+  Then the dialog names the record for "auth.photos.example.com" among the records that the update adds
+  When the cloud operator approves, and the update and AWS have finished the new address
+  Then the Custom Domain section says that the sign-in page answers on "auth.photos.example.com"
+  And Sign in opens "https://auth.photos.example.com" from a cloud app, a phone, a computer, the terminal, and admin-web
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-844] A cloud operator finds sign-in working on the AWS address for as long as "auth.<domain>" does not answer with this cloud's sign-in page
+  # Intent: confirmed
+  # Note: The wildcard record "*.<domain>" makes every name under the domain answer before its own record exists, so an answer alone proves nothing. Only an answer from this cloud's sign-in page counts.
+  Given the cloud operator set up "photos.example.com", and the domain is the cloud's address
+  And <obstacle>
+  When the update finishes
+  Then members sign in on the AWS address as before
+  And the update succeeds and says that the sign-in page still uses the AWS address, and why
+  And the Custom Domain section names the next step
+  When the obstacle is gone and the cloud operator runs that step
+  Then the sign-in page answers on "auth.photos.example.com", and new sign-ins open it
+
+  Examples:
+    | obstacle                                                                    |
+    | AWS has not finished the new sign-in address                                |
+    | public DNS does not show the record for "auth.photos.example.com" yet       |
+    | "auth.photos.example.com" still leads to the cloud's own CloudFront address |
+    | AWS refused to create the new sign-in address                               |
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-845] A cloud operator with a domain hosted elsewhere adds one more record before the sign-in page moves to the domain
+  # Intent: confirmed
+  # Note: AWS names the target of the record only after the sign-in address exists, and AWS creates the address only once the domain itself answers. The record can therefore not appear beside the first records (CLOUD-SETUP-097).
+  Given the DNS of "photos.example.org" lives at another provider, and the domain is the cloud's address
+  When the cloud operator opens the Custom Domain section
+  Then the section shows the CNAME record for "auth.photos.example.org" with copy buttons
+  And the section says that members sign in on the AWS address until the record is in place
+  When the cloud operator adds the record at the provider, clicks "Check now" and then finishes the step
+  Then the sign-in page answers on "auth.photos.example.org", and new sign-ins open it
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-846] A cloud operator whose domain went live before the sign-in page could use it finds the sign-in page on the domain after the next platform update
+  # Intent: confirmed
+  # Note: A domain hosted elsewhere needs one more record first (CLOUD-SETUP-845).
+  Given "photos.example.com" became the cloud's address through the account's Route53 zone before the sign-in page could use the domain
+  When the cloud operator updates the platform, and AWS has finished the new address
+  Then the sign-in page answers on "auth.photos.example.com", and new sign-ins open it
+  And members could sign in throughout the update
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-847] A cloud operator whose "auth.<domain>" is already in use keeps that use, and the sign-in page stays on the AWS address
+  # Intent: confirmed
+  # Note: "auth" is a reserved app id today (APP-LIFE-299), so only an app from before the reservation can hold the name.
+  Given <use>
+  When the cloud operator sets up "photos.example.com", or updates a cloud that already answers on the domain
+  Then the update finishes, and "photos.example.com" is the cloud's address
+  And <kept>
+  And members sign in on the AWS address
+  And the Custom Domain section names what holds "auth.photos.example.com" and says how to free the name
+  When the cloud operator frees the name and presses "Update cloud"
+  Then the sign-in page answers on "auth.photos.example.com" once AWS has finished the address
+
+  Examples:
+    | use                                                                                 | kept                                                |
+    | the zone holds a record at "auth.photos.example.com" that the cloud did not create | the record is unchanged                             |
+    | an installed app with the id "auth" answers on "auth.photos.example.com"           | the app still answers on "auth.photos.example.com" |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-848] A cloud operator whose domain cannot carry a sign-in address keeps the domain, and the sign-in page stays on the AWS address
+  # Intent: confirmed
+  # Note: AWS documents 63 characters as the longest sign-in address. An app version from before this feature refuses a sign-in address whose last label holds a digit or a hyphen, so such a domain would lock older phones out.
+  Given the cloud operator owns <domain>
+  When the cloud operator sets up the domain
+  Then the domain becomes the cloud's address
+  And members sign in on the AWS address
+  And the Custom Domain section says that the sign-in page stays on the AWS address, because <reason>
+
+  Examples:
+    | domain                                                    | reason                                                 |
+    | a domain of more than 58 characters                       | the sign-in address would be too long                  |
+    | a domain under an international ending such as "xn--p1ai" | older phone apps could not open a sign-in page on it   |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-849] A cloud operator who removes the domain finds the sign-in page back on the AWS address, and nobody is signed out
+  # Intent: confirmed
+  Given the sign-in page answers on "auth.photos.example.com", and the domain's DNS lives <place>
+  When the cloud operator clicks "Remove"
+  Then the dialog says that the sign-in page returns to the AWS address, and names <record>
+  When the cloud operator approves and the update finishes
+  Then new sign-ins open the AWS address
+  And members who were signed in to Photos, on a computer or on a phone stay signed in
+  And <after>
+
+  Examples:
+    | place                             | record                                                            | after                                                             |
+    | in the account's Route53 zone     | the record for "auth.photos.example.com" that the update deletes | the zone holds no record for "auth.photos.example.com"            |
+    | at another provider               | the CNAME to delete at the provider after the update             | the section no longer asks for the record                         |
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-850] A cloud operator who changes to a second domain finds sign-in working throughout, and the sign-in page on the second domain at the end
+  # Intent: confirmed
+  # Note: AWS allows one own sign-in address per cloud, so the first address goes before the second one exists. The AWS address serves sign-ins in between.
+  Given the sign-in page answers on "auth.photos.example.com"
+  When the cloud operator sets up "pics.example.com" and the update runs
+  Then members can sign in at every moment of the change
+  And the sign-in page answers on "auth.pics.example.com" once AWS has finished the address
+  And the zone holds no record for "auth.photos.example.com"
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-851] A cloud operator whose "auth.<domain>" stopped answering sees the cause and returns the sign-in page to the AWS address
+  # Intent: confirmed
+  Given the sign-in page answers on "auth.photos.example.org", and somebody deletes its record at the DNS provider
+  When the cloud operator clicks "Check now", or runs "starkeep cloud domain"
+  Then the output says that "auth.photos.example.org" does not answer, and shows the record to restore
+  And the output offers an update that returns the sign-in page to the AWS address
+  When the cloud operator runs that update
+  Then members sign in on the AWS address
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-852] A cloud operator who tears down a cloud whose sign-in page uses the domain finds no sign-in address, record or certificate left behind
+  # Intent: confirmed
+  # Note: AWS refuses to delete a user pool that still has an own sign-in address, so the address goes first. The rule holds for the uninstall and for both teardown scripts, also when a run repeats after a failure.
+  Given the sign-in page answers on "auth.photos.example.com"
+  When the cloud operator uninstalls the cloud data server, or runs "scripts/teardown-cloud-data-server.sh" or "scripts/teardown-bootstrap.sh"
+  Then the account holds no sign-in address, no record and no certificate for "auth.photos.example.com"
+  And after "scripts/teardown-bootstrap.sh", the account no longer holds the cloud's user pools
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-853] A cloud operator sees in the terminal which address the sign-in page uses and what a move to the domain awaits
+  # Intent: confirmed
+  # Note: The command's other facts belong to CLOUD-SETUP-179. With `--json`, the result holds the same facts.
+  Given "photos.example.com" is the cloud's address
+  When the cloud operator runs "starkeep cloud domain"
+  Then the output names the address of the sign-in page
+  And while the sign-in page uses the AWS address, the output says what the move to "auth.photos.example.com" awaits, and names the next command
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-854] A cloud operator of a cloud where people hold passkeys reads a warning before the sign-in address changes, and no update changes the address without approval
+  # Intent: confirmed
+  # Note: AWS ties a passkey to one sign-in address. Passwords keep working on every address. The scenario applies once people can add passkeys.
+  Given members of the cloud hold passkeys
+  When the cloud operator starts a domain setup, a domain change, a domain removal or a platform update that would change the sign-in address
+  Then the cloud operator reads that passkeys stop working on the new address, how many people hold one, and that each person signs in with the password and adds a passkey again
+  And the sign-in address stays as it is until the cloud operator approves the move
+  And an update that nobody can answer finishes without the move and says so
+```
+
 ### From the terminal
 
 `starkeep cloud domain` and its subcommands do in a terminal what the Custom Domain section does in Admin. They print the same words before a change, and they refuse the same domains.
