@@ -419,8 +419,11 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
     const ceilings = new Map(first.ceilings);
     const pins: Record<string, { key: string; hlc: HLCTimestamp }> = {};
 
+    // The author whose first row is the oldest goes first. In a fixed order, busy
+    // authors could take every page of each walk and hold up the others for good.
+    const oldestFirst = [...first.rows].sort((a, b) => compareHLC(a.hlc, b.hlc));
     const byAuthor = new Map<string, WalkedRow[]>();
-    for (const author of new Set(first.rows.map((row) => row.hlc.nodeId))) {
+    for (const author of new Set(oldestFirst.map((row) => row.hlc.nodeId))) {
       byAuthor.set(author, rowsToWalk(first, author));
     }
     const authors = Math.max(1, byAuthor.size);
