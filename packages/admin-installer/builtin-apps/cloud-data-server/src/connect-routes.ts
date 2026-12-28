@@ -64,6 +64,7 @@ import {
   html,
   message,
   newPendingIds,
+  pageCookieName,
   readPendingJson,
   redirect,
   admitSignIn,
@@ -112,7 +113,7 @@ import { ACCOUNT_APPS_WAIT_MS } from "./account-apps.js";
 import { holdsCommonData, type OwnCaller } from "./request-scope.js";
 import { verifyUserToken } from "./verify-user-token.js";
 
-const SESSION_COOKIE = "sk_connections";
+const SESSION_COOKIE = pageCookieName("sk_connections");
 /** The connections list's own session: one ID token's life. */
 const SESSION_MAX_AGE_S = 15 * 60;
 
@@ -308,7 +309,7 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
     await revokeAtCognito(deps, tokens.refreshToken);
     return redirect(CONNECTIONS_ROUTE, [
       clearPending(),
-      cookie(SESSION_COOKIE, tokens.idToken, CONNECTIONS_ROUTE, SESSION_MAX_AGE_S),
+      cookie(SESSION_COOKIE, tokens.idToken, SESSION_MAX_AGE_S),
     ]);
   }
 

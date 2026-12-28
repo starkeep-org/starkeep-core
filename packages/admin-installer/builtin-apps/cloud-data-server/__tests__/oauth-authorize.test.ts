@@ -424,7 +424,10 @@ describe("the approval", () => {
   it("refuses a form whose authorization is not the one this browser signed in for", async () => {
     const consent = await toConsent();
     const res = await answer(
-      { ...consent, cookies: consent.cookies.replace(/sk_oauth_authz=[^;]+/, "sk_oauth_authz=x") },
+      {
+        ...consent,
+        cookies: consent.cookies.replace(/__Host-sk_oauth_authz=[^;]+/, "__Host-sk_oauth_authz=x"),
+      },
       { decision: "approve", mode: "read", days: "90" },
     );
     expect(res.statusCode).toBe(400);

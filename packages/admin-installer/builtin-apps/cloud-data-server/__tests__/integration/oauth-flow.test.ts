@@ -608,7 +608,7 @@ describe("the refresh", () => {
         method: "POST",
         rawPath: `/connections/${claims.sk_dlg}/revoke`,
         headers: { "sec-fetch-site": "same-origin" },
-        cookieHeader: `sk_connections=${session}; sk_connect_csrf=${csrf}`,
+        cookieHeader: `__Host-sk_connections=${session}; __Host-sk_connect_csrf=${csrf}`,
         body: `csrf=${csrf}`,
       }),
       deps(),

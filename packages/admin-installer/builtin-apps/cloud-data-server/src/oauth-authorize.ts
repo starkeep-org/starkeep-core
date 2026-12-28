@@ -21,7 +21,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { parseCookieHeader } from "@starkeep/app-client/session-cookies";
 import {
   CONNECT_AUTHORIZE_APPROVE_ROUTE,
-  CONNECT_AUTHORIZE_ROUTE,
   CONNECTIONS_ROUTE,
   DELEGATION_MODES,
   escapeMarkup,
@@ -38,6 +37,7 @@ import {
   html,
   message,
   newPendingIds,
+  pageCookieName,
   redirect,
   admitSignIn,
   revokeAtCognito,
@@ -73,7 +73,7 @@ import { declaresPath, parseResource } from "./oauth-metadata.js";
 /** How long an authorization code lives. */
 export const CODE_TTL_MS = 60_000;
 /** Ties the consent page's form to the browser that signed in. */
-const AUTHORIZATION_COOKIE = "sk_oauth_authz";
+const AUTHORIZATION_COOKIE = pageCookieName("sk_oauth_authz");
 const MAX_PARAM = 1024;
 const CLEANUP_INTERVAL_MS = 60_000;
 
@@ -392,7 +392,7 @@ export async function oauthCallback(
   await insertAuthorization(await deps.db(), row);
   return consentPage(req, deps, row, r.app.name, [
     clearPending(),
-    cookie(AUTHORIZATION_COOKIE, id, CONNECT_AUTHORIZE_ROUTE, AUTHORIZATION_TTL_MS / 1000),
+    cookie(AUTHORIZATION_COOKIE, id, AUTHORIZATION_TTL_MS / 1000),
   ]);
 }
 
@@ -437,7 +437,7 @@ export async function approveAuthorization(
       "This consent page was replaced by a newer one in this browser. Start the connection again.",
     );
   }
-  const clearBound = cookie(AUTHORIZATION_COOKIE, "", CONNECT_AUTHORIZE_ROUTE, 0);
+  const clearBound = cookie(AUTHORIZATION_COOKIE, "", 0);
   const now = (deps.now ?? Date.now)();
   const db = await deps.db();
   const row = await findAuthorization(db, id);
