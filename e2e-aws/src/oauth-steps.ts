@@ -29,10 +29,10 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { chromium, type Browser } from "./browser.js";
+import { chromium, type Browser, type Page } from "./browser.js";
 import { signInIfAsked } from "./delegation-steps.js";
 import { REGION } from "./env.js";
-import type { TestStackConfig } from "./run-state.js";
+import type { AdminCredentials, TestStackConfig } from "./run-state.js";
 
 /** Where Probe serves its client metadata document, relative to the app. */
 const CLIENT_DOCUMENT_PATH = "/_static/oauth-client.json";
@@ -45,10 +45,12 @@ export interface OAuthStepsContext {
   /** The app's MCP route, relative to its mount, declared `auth: "delegated"`. */
   readonly mcpPath: string;
   readonly admin: () => { email: string; password: string };
+  /** The host that serves the consent pages, by default the gateway's own. */
+  readonly pagesHost?: () => string;
 }
 
 /** An in-memory OAuth client: what the SDK asks a real client to keep. */
-class MemoryProvider implements OAuthClientProvider {
+export class MemoryProvider implements OAuthClientProvider {
   info: OAuthClientInformationMixed | undefined;
   saved: OAuthTokens | undefined;
   verifier = "";
@@ -93,6 +95,141 @@ class MemoryProvider implements OAuthClientProvider {
   }
 }
 
+/** Where one MCP client signs in, and who approves it. */
+export interface McpClientOptions {
+  readonly browser: Browser;
+  /** The address the member gives the client, such as `https://<host>/apps/probe/mcp`. */
+  readonly serverUrl: string;
+  /** The app's own address on the same host, which serves the client's document. */
+  readonly appUrl: string;
+  /** The gateway's address, which every document names. */
+  readonly gatewayUrl: string;
+  /** The host that must show the consent and connections pages. */
+  readonly pagesHost: string;
+  readonly admin: Pick<AdminCredentials, "email" | "password">;
+}
+
+/**
+ * Connect an MCP client as a member does: the SDK finds the authorization
+ * server, the browser signs in and approves, and the SDK exchanges the code.
+ * `prepare` runs in the browser's page before the client opens its link.
+ */
+export async function connectMcpClient(
+  options: McpClientOptions & { prepare?: (page: Page) => Promise<void> },
+): Promise<MemoryProvider> {
+  const { browser, serverUrl, gatewayUrl, admin } = options;
+  const provider = new MemoryProvider(`${options.appUrl}${CLIENT_DOCUMENT_PATH}`);
+  // No resource metadata URL: the gateway's 401 names none, so the SDK
+  // takes the well-known fallback, as Claude Code would.
+  expect(await auth(provider, { serverUrl })).toBe("REDIRECT");
+  const authorizationUrl = provider.authorizationUrl!;
+  expect(authorizationUrl.origin).toBe(gatewayUrl);
+  expect(authorizationUrl.searchParams.get("client_id")).toBe(provider.clientMetadataUrl);
+  expect(authorizationUrl.searchParams.get("resource")).toBe(serverUrl);
+
+  const page = await browser.newPage();
+  await options.prepare?.(page);
+  const answers: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().startsWith(REDIRECT_URI)) answers.push(r.url());
+  });
+  await page.goto(authorizationUrl.toString());
+  await signInIfAsked(page, admin.email, admin.password);
+  await page.getByRole("button", { name: "Allow" }).waitFor({ state: "visible", timeout: 60_000 });
+  expect(new URL(page.url()).host).toBe(options.pagesHost);
+  await expect.poll(async () => await page.content()).toContain(admin.email);
+  // The member has approved nothing yet.
+  expect(answers).toEqual([]);
+  // The redirect to the loopback address reaches no listener, and need not:
+  // the browser's request carries the URL a native client's listener would
+  // read. Playwright's routing does not intercept a redirected navigation,
+  // so the step reads the request rather than fulfilling it.
+  const callback = page.waitForRequest((r) => r.url().startsWith(REDIRECT_URI), {
+    timeout: 30_000,
+  });
+  await page.getByRole("button", { name: "Allow" }).click();
+  const landed = new URL((await callback).url());
+  expect(landed.searchParams.get("code"), landed.href).toBeTruthy();
+  await page.close();
+
+  expect(landed.searchParams.get("iss")).toBe(gatewayUrl);
+  expect(landed.searchParams.get("state")).toBe(authorizationUrl.searchParams.get("state"));
+  const authorizationCode = landed.searchParams.get("code")!;
+  expect(await auth(provider, { serverUrl, authorizationCode })).toBe("AUTHORIZED");
+  expect(provider.saved).toMatchObject({ token_type: "Bearer", scope: "read" });
+  expect(provider.saved!.refresh_token).toMatch(/^skr_/);
+  return provider;
+}
+
+/** Renew the client's access, which gives it a new access and a new refresh token. */
+export async function renewMcpClient(provider: MemoryProvider, serverUrl: string): Promise<void> {
+  const before = provider.saved!;
+  expect(await auth(provider, { serverUrl })).toBe("AUTHORIZED");
+  expect(provider.saved!.refresh_token).not.toBe(before.refresh_token);
+  expect(provider.saved!.access_token).not.toBe(before.access_token);
+}
+
+/**
+ * End the client's access on the connections page, from the gateway's link.
+ * The client must be the only live one of its name.
+ */
+export async function revokeMcpClient(
+  options: McpClientOptions,
+  provider: MemoryProvider,
+): Promise<void> {
+  const { browser, gatewayUrl, admin } = options;
+  const page = await browser.newPage();
+  await page.goto(`${gatewayUrl}/connections`);
+  await signInIfAsked(page, admin.email, admin.password);
+  const row = page
+    .getByRole("row")
+    .filter({ hasText: "Probe test client" })
+    .filter({ has: page.getByRole("button", { name: "Revoke" }) })
+    .first();
+  await row.getByRole("button", { name: "Revoke" }).click();
+  await page.waitForURL(/\/connections$/);
+  expect(new URL(page.url()).host).toBe(options.pagesHost);
+  await page.close();
+
+  const res = await fetch(`${gatewayUrl}/connect/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: provider.saved!.refresh_token!,
+      client_id: provider.clientMetadataUrl,
+    }).toString(),
+  });
+  expect(res.status).toBe(400);
+  expect(((await res.json()) as { error: string }).error).toBe("invalid_grant");
+}
+
+/** Call one of the app's tools as an MCP client would. */
+export async function callMcpTool(
+  serverUrl: string,
+  token: string,
+  name: string,
+  args: Record<string, unknown> = {},
+) {
+  const res = await fetch(serverUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  if (res.status !== 200) return { http: res.status, status: res.status, body: await res.text() };
+  const rpc = (await res.json()) as { result?: { content?: { text?: string }[] } };
+  const answer = JSON.parse(rpc.result?.content?.[0]?.text ?? "{}") as {
+    status: number;
+    body: unknown;
+  };
+  return { http: 200, ...answer };
+}
+
 export function defineOAuthSteps(d: OAuthStepsContext): void {
   let browser: Browser | undefined;
   let provider: MemoryProvider;
@@ -104,26 +241,16 @@ export function defineOAuthSteps(d: OAuthStepsContext): void {
     await browser?.close();
   });
 
-  /** Call one of the app's tools as an MCP client would. */
-  async function tool(token: string, name: string, args: Record<string, unknown> = {}) {
-    const res = await fetch(mcpUrl(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name, arguments: args },
-      }),
-    });
-    if (res.status !== 200) return { http: res.status, status: res.status, body: await res.text() };
-    const rpc = (await res.json()) as { result?: { content?: { text?: string }[] } };
-    const answer = JSON.parse(rpc.result?.content?.[0]?.text ?? "{}") as {
-      status: number;
-      body: unknown;
-    };
-    return { http: 200, ...answer };
-  }
+  const tool = (token: string, name: string, args?: Record<string, unknown>) =>
+    callMcpTool(mcpUrl(), token, name, args);
+  const client = (): McpClientOptions => ({
+    browser: browser!,
+    serverUrl: mcpUrl(),
+    appUrl: `${edge()}/apps/${d.appId}`,
+    gatewayUrl: gateway(),
+    pagesHost: d.pagesHost?.() ?? new URL(gateway()).host,
+    admin: d.admin(),
+  });
 
   it("serves discovery: a bare 401, then both metadata documents", async () => {
     const bare = await fetch(mcpUrl(), { method: "POST", body: "{}" });
@@ -153,43 +280,8 @@ export function defineOAuthSteps(d: OAuthStepsContext): void {
   });
 
   it("signs in and approves, then exchanges the code for a read access token", async () => {
-    provider = new MemoryProvider(`${edge()}/apps/${d.appId}${CLIENT_DOCUMENT_PATH}`);
-    // No resource metadata URL: the gateway's 401 names none, so the SDK
-    // takes the well-known fallback, as Claude Code would.
-    expect(await auth(provider, { serverUrl: mcpUrl() })).toBe("REDIRECT");
-    const authorizationUrl = provider.authorizationUrl!;
-    expect(authorizationUrl.origin).toBe(gateway());
-    expect(authorizationUrl.searchParams.get("client_id")).toBe(provider.clientMetadataUrl);
-    expect(authorizationUrl.searchParams.get("resource")).toBe(mcpUrl());
-
     browser = await chromium.launch();
-    const page = await browser.newPage();
-    await page.goto(authorizationUrl.toString());
-    await signInIfAsked(page, d.admin().email, d.admin().password);
-    await page
-      .getByRole("button", { name: "Allow" })
-      .waitFor({ state: "visible", timeout: 60_000 });
-    await expect.poll(async () => await page.content()).toContain(d.admin().email);
-    // The redirect to the loopback address reaches no listener, and need not:
-    // the browser's request carries the URL a native client's listener would
-    // read. Playwright's routing does not intercept a redirected navigation,
-    // so the step reads the request rather than fulfilling it.
-    const callback = page.waitForRequest((r) => r.url().startsWith(REDIRECT_URI), {
-      timeout: 30_000,
-    });
-    await page.getByRole("button", { name: "Allow" }).click();
-    const landed = new URL((await callback).url());
-    expect(landed.searchParams.get("code"), landed.href).toBeTruthy();
-    await page.close();
-
-    expect(landed.searchParams.get("iss")).toBe(gateway());
-    expect(landed.searchParams.get("state")).toBe(authorizationUrl.searchParams.get("state"));
-    const code = landed.searchParams.get("code")!;
-    expect(await auth(provider, { serverUrl: mcpUrl(), authorizationCode: code })).toBe(
-      "AUTHORIZED",
-    );
-    expect(provider.saved).toMatchObject({ token_type: "Bearer", scope: "read" });
-    expect(provider.saved!.refresh_token).toMatch(/^skr_/);
+    provider = await connectMcpClient(client());
   });
 
   it("reads through the app with the access token, and is refused a write", async () => {
@@ -203,10 +295,7 @@ export function defineOAuthSteps(d: OAuthStepsContext): void {
   });
 
   it("refreshes, rotating the refresh token", async () => {
-    const before = provider.saved!;
-    expect(await auth(provider, { serverUrl: mcpUrl() })).toBe("AUTHORIZED");
-    expect(provider.saved!.refresh_token).not.toBe(before.refresh_token);
-    expect(provider.saved!.access_token).not.toBe(before.access_token);
+    await renewMcpClient(provider, mcpUrl());
     expect((await tool(provider.saved!.access_token, "list_records")).status).toBe(200);
   });
 
@@ -233,29 +322,7 @@ export function defineOAuthSteps(d: OAuthStepsContext): void {
   });
 
   it("ends the next refresh when the user revokes on the connections page", async () => {
-    const page = await browser!.newPage();
-    await page.goto(`${gateway()}/connections`);
-    await signInIfAsked(page, d.admin().email, d.admin().password);
-    const row = page
-      .getByRole("row")
-      .filter({ hasText: "Probe test client" })
-      .filter({ has: page.getByRole("button", { name: "Revoke" }) })
-      .first();
-    await row.getByRole("button", { name: "Revoke" }).click();
-    await page.waitForURL(/\/connections$/);
-    await page.close();
-
-    const res = await fetch(`${gateway()}/connect/token`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: provider.saved!.refresh_token!,
-        client_id: provider.clientMetadataUrl,
-      }).toString(),
-    });
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toBe("invalid_grant");
+    await revokeMcpClient(client(), provider);
   });
 }
 

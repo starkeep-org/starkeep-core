@@ -464,6 +464,9 @@ importers:
       '@aws-sdk/client-acm':
         specifier: ^3.1163.0
         version: 3.1163.0
+      '@aws-sdk/client-apigatewayv2':
+        specifier: ^3.1163.0
+        version: 3.1163.0
       '@aws-sdk/client-cloudfront':
         specifier: ^3.1164.0
         version: 3.1164.0
@@ -488,6 +491,9 @@ importers:
       '@starkeep/e2e-aws':
         specifier: workspace:*
         version: link:../e2e-aws
+      '@starkeep/protocol-primitives':
+        specifier: workspace:*
+        version: link:../packages/protocol-primitives
     devDependencies:
       '@types/node':
         specifier: ^24.19.2
