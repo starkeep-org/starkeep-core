@@ -8,7 +8,7 @@
  * page. The suite reads the code off the browser's request to the loopback
  * address, so it needs no listener and no outside host.
  *
- * What the steps hold (plan-delegated-access-phase2-implementation-2026-11-16.md):
+ * What the steps hold:
  *
  * - The gateway's bare 401 is enough for discovery: the SDK finds the
  *   protected resource metadata at its well-known location and the

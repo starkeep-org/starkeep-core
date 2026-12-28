@@ -120,9 +120,9 @@ export function foundationalPermissionsBoundaryStatements(stackPrefix: string): 
         // creation-time flag as writing the lock configuration. The flag only:
         // a bucket-level default retention is never written.
         "s3:PutBucketObjectLockConfiguration",
-        // The single tag-filtered Deep Archive rule (media plan item 18).
+        // The single tag-filtered Deep Archive rule.
         "s3:PutLifecycleConfiguration",
-        // The availability machinery (media plan items 19/19b): the event
+        // The availability machinery: the event
         // subscription that keeps stored availability true, and the daily
         // inventory that backstops it. Both are writes, so neither rides the
         // read patterns above — a boundary that omits them caps the
