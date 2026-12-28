@@ -45,6 +45,32 @@ async function load(person: string): Promise<Loaded> {
   return ((await res.json()) as { value: Loaded }).value;
 }
 
+/** Sam sends the bytes of a file. No todo names the file yet. */
+async function upload(text: string): Promise<string> {
+  const bytes = Buffer.from(text);
+  const started = await request(SAM, "POST", "/api/files", {
+    mimeType: "image/png",
+    sizeBytes: bytes.length,
+    contentHash: createHash("sha256").update(bytes).digest("hex"),
+  });
+  const { value } = (await started.json()) as {
+    value: { id: string; upload: { url: string; headers: Record<string, string> } };
+  };
+  const { url, headers } = value.upload;
+  await fetch(url, { method: "PUT", headers, body: bytes });
+  return value.id;
+}
+
+/** Whether Starkeep still gives a link for the file. */
+async function opens(id: string): Promise<boolean> {
+  const caller = { userToken: cloud.tokenOf(SAM), creds: cloud.creds };
+  const links = await sharedFileLinks("league", [{ id, name: "x" }], caller);
+  if (!links.ok) return false;
+  // @ts-expect-error A file that is gone has no link, and the type says so.
+  const link: string = links.value[id];
+  return link !== undefined;
+}
+
 describe("League", () => {
   it("has a manifest that installs", () => {
     expect(validateManifest(manifest).errors).toEqual([]);
@@ -136,30 +162,8 @@ describe("League", () => {
   it("removes the file of a todo that goes, that names another file, or that is gone already", async () => {
     // No call lists the files, so nobody could remove one that no todo names.
     await request(SAM, "POST", "/api/todos", { id: "t1", title: "Draw it", done: false });
-    const upload = async (text: string) => {
-      const bytes = Buffer.from(text);
-      const started = await request(SAM, "POST", "/api/files", {
-        mimeType: "image/png",
-        sizeBytes: bytes.length,
-        contentHash: createHash("sha256").update(bytes).digest("hex"),
-      });
-      const { value } = (await started.json()) as {
-        value: { id: string; upload: { url: string; headers: Record<string, string> } };
-      };
-      const { url, headers } = value.upload;
-      await fetch(url, { method: "PUT", headers, body: bytes });
-      return value.id;
-    };
     const attach = (fileId: string) =>
       request(SAM, "PUT", "/api/todos/t1/file", { fileId, name: "sketch.png" });
-    const caller = { userToken: cloud.tokenOf(SAM), creds: cloud.creds };
-    const opens = async (id: string) => {
-      const links = await sharedFileLinks("league", [{ id, name: "x" }], caller);
-      if (!links.ok) return false;
-      // @ts-expect-error A file that is gone has no link, and the type says so.
-      const link: string = links.value[id];
-      return link !== undefined;
-    };
 
     const [first, second, late] = [
       await upload("first"),
@@ -176,6 +180,46 @@ describe("League", () => {
     expect(await opens(second)).toBe(false);
     expect(await (await attach(late)).json()).toMatchObject({ reason: "missing" });
     expect(await opens(late)).toBe(false);
+  });
+
+  it("removes a file that a todo has no room for, and keeps the one that the todo names", async () => {
+    // An entry holds 16 KiB, so the ID and the name of the file no longer fit.
+    const title = "a".repeat(16 * 1024 - 20);
+    await request(SAM, "POST", "/api/todos", { id: "t1", title, done: false });
+    const file = await upload("no room");
+    const attach = (name: string) =>
+      request(SAM, "PUT", "/api/todos/t1/file", { fileId: file, name });
+    expect(await (await attach("sketch.png")).json()).toMatchObject({ reason: "too-large" });
+    expect(await opens(file)).toBe(false);
+
+    const named = await upload("named");
+    await request(SAM, "POST", "/api/todos", { id: "t2", title: "Draw it", done: false });
+    const rename = (name: string) =>
+      request(SAM, "PUT", "/api/todos/t2/file", { fileId: named, name });
+    expect((await rename("sketch.png")).status).toBe(200);
+    expect((await rename("b".repeat(16 * 1024))).status).toBe(400);
+    expect(await opens(named)).toBe(true);
+  });
+
+  it("keeps a file as long as any todo names it", async () => {
+    // The uploader's page can send the ID again, for another todo or for none.
+    for (const id of ["t1", "t2"]) {
+      await request(KIM, "POST", "/api/todos", { id, title: "Draw it", done: false });
+    }
+    const file = await upload("sketch");
+    const attachTo = (id: string, fileId: string) =>
+      request(SAM, "PUT", `/api/todos/${id}/file`, { fileId, name: "sketch.png" });
+    expect((await attachTo("t1", file)).status).toBe(200);
+    expect(await (await attachTo("gone", file)).json()).toMatchObject({ reason: "missing" });
+    expect(await opens(file)).toBe(true);
+    expect((await attachTo("t2", file)).status).toBe(200);
+    expect((await attachTo("t2", await upload("other"))).status).toBe(200);
+    expect(await opens(file)).toBe(true);
+    expect((await attachTo("t2", file)).status).toBe(200);
+    expect((await request(KIM, "DELETE", "/api/todos/t2/file")).status).toBe(200);
+    expect(await opens(file)).toBe(true);
+    expect((await request(KIM, "DELETE", "/api/todos/t1")).status).toBe(200);
+    expect(await opens(file)).toBe(false);
   });
 
   it("takes no file from a page that adds or changes a todo", async () => {
