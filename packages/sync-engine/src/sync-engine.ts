@@ -166,12 +166,12 @@ import {
   afterMoving,
   currentRecord,
   isDue,
-  repairsDue,
-  spansOfRepair,
+  everyRepair,
+  repairsInBudget,
   startCheck,
   type CheckRecord,
   type Judged,
-  type MayRepair,
+  type ChooseRepairs,
   type StoredStop,
 } from "./check-schedule.js";
 import { SyncRefusedError } from "./errors.js";
@@ -192,6 +192,8 @@ import {
   blobCandidateForRecord,
   cloudExcludedRecords,
   FILE_RECORDS_TABLE,
+  fileRowOfAppRow,
+  fileRowOfRecord,
   manifestForAppRow,
   manifestForRecord,
   scanFileRows,
@@ -377,11 +379,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    * The uploader stores its marks first and the flag follows, so a stop in
    * between only makes the next exchange ask again. A repair that an older
    * version stored has no flag, and gets its files the same way.
+   *
+   * A repair with `ownFiles` is left out. See {@link offerFilesOf}.
    */
   async function offerRepairFiles(): Promise<void> {
     if (!syncState) return;
     const floors = await loadRepairFloors();
-    const waiting = Object.entries(floors).filter(([, f]) => !f.offered || !queueRemembers);
+    const waiting = Object.entries(floors).filter(
+      ([, f]) => !f.ownFiles && (!f.offered || !queueRemembers),
+    );
     if (waiting.length === 0) return;
     uploads.readAgain(
       applyRepairFloors({}, Object.fromEntries(waiting)),
@@ -395,6 +401,25 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       ...Object.fromEntries(waiting.map(([author, f]) => [author, { ...f, offered: true }])),
     });
     queueRemembers = true;
+  }
+
+  /**
+   * Offer the files of the rows that a repair with `ownFiles` ships. The queue
+   * remembers them before the rows leave. When the queue cannot take them, the
+   * uploader reads all files above the repair again, so none is forgotten.
+   */
+  async function offerFilesOf(
+    repairs: RepairFloors,
+    records: readonly AnyRecord[],
+    appRows: readonly AppSyncableRowEntry[],
+  ): Promise<void> {
+    const own = Object.fromEntries(Object.entries(repairs).filter(([, f]) => f.ownFiles));
+    const rows = [
+      ...records.map(fileRowOfRecord),
+      ...appRows.filter(({ table }) => table === FILE_RECORDS_TABLE).map(fileRowOfAppRow),
+    ].filter(({ hlc }) => own[hlc.nodeId]);
+    if (rows.length === 0 || (await uploads.offer(rows))) return;
+    uploads.readAgain(applyRepairFloors({}, own), await loadPeerWatermarks());
   }
 
   /**
@@ -571,8 +596,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /**
    * Uploads, beside the round. The uploader reads the watermark the round
-   * saves — lowered to any repair floor, so a repair offers the files above
-   * the floor again — and writes only its own tables. See `uploader.ts`.
+   * saves — lowered to the floor of a repair without `ownFiles`, so it offers
+   * the files above the floor again — and writes only its own tables. See
+   * `uploader.ts`.
    */
   // The uploader's clock, so the time an exchange began and the time a file
   // was sent compare on one scale.
@@ -587,7 +613,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     store: options.uploadQueue ?? createMemoryUploadQueueStore(),
     loadCloudBytes: async () => {
       const peer = await loadPeerByteWatermarks();
-      return peer === null ? null : lowerToFloors(peer, await loadRepairFloors());
+      if (peer === null) return null;
+      const floors = Object.entries(await loadRepairFloors()).filter(([, f]) => !f.ownFiles);
+      return lowerToFloors(peer, Object.fromEntries(floors));
     },
     ...(options.uploaderTimers ? { timers: options.uploaderTimers } : {}),
   });
@@ -1482,6 +1510,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
     }
 
+    await offerFilesOf(repairs, outboundRecords, outboundAppRows);
+
     const exchangeStartedAt = uploaderClock();
     let response: SyncExchangeResponse;
     try {
@@ -2195,13 +2225,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
    *
    * Rows that stand still are not on their way, and the check judges beside them.
    *
-   * `mayRepair` names the spans that this check may repair. `onJudged` gets what
+   * `choose` names the spans that this check repairs. `onJudged` gets what
    * the check found, once the repairs are stored and never without a judgment. A
    * `signal` that aborted ends the check before its second request.
    */
   async function judge(
     onJudged: (found: Judged) => void = () => {},
-    mayRepair: MayRepair = () => true,
+    choose: ChooseRepairs = everyRepair,
     signal?: SyncOptions["signal"],
   ): Promise<VerifyResult> {
     const { up, down } = await positions();
@@ -2360,10 +2390,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const repairable = missing.filter(
         ({ nodeId }) => options.repairAuthor === undefined || nodeId === options.repairAuthor,
       );
-      const repaired = {
-        up: spansOfRepair(repairable, (span) => mayRepair("up", span)),
-        down: spansOfRepair(fetchable, (span) => mayRepair("down", span)),
-      };
+      const { repaired, spent } = choose(
+        { up: repairable, down: fetchable },
+        { up: localDigest, down: comparablePeerDigest },
+      );
       // The syncs between two tries of the check can have stopped an author again.
       // A stopped author ships nothing: neither its repair, nor its new rows after
       // a repair here brought the edit that this node had missed.
@@ -2373,9 +2403,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         // the ordinary outbound scan already takes, so the next `sync()` does
         // the re-shipping through the path that is already tested — LWW makes
         // everything the peer still holds a no-op.
-        await syncState.setRepairFloors(
-          armRepairFloors(await loadRepairFloors(), repairFloorsFor(repaired.up)),
-        );
+        const fresh = repairFloorsFor(repaired.up);
+        if (choose !== everyRepair) {
+          for (const [author, floor] of Object.entries(fresh)) {
+            fresh[author] = { ...floor, ownFiles: true };
+          }
+        }
+        await syncState.setRepairFloors(armRepairFloors(await loadRepairFloors(), fresh));
       }
       if (repaired.down.length > 0) {
         // The symmetric repair, and it works the same way from the other end:
@@ -2392,6 +2426,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         peerRows: totalRows(comparablePeerDigest),
         missing: { up: missing, down: missingHere },
         repaired,
+        spent,
       });
     }
 
@@ -2534,7 +2569,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       (found) => {
         judged = found;
       },
-      repairsDue(record, now),
+      repairsInBudget(record, now, maxItems),
       signal,
     );
     if (judged) await noteJudged(judged);

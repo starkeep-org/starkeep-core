@@ -10,6 +10,7 @@ import {
   firstRecord,
   isDue,
   repairsDue,
+  repairsInBudget,
   spansOfRepair,
   startCheck,
   type CheckRecord,
@@ -33,6 +34,7 @@ const found = (part: Partial<Judged> = {}): Judged => ({
   peerRows: 100,
   missing: { up: [], down: [] },
   repaired: { up: [], down: [] },
+  spent: 0,
   ...part,
 });
 const loss = (...up: DigestBucket[]) =>
@@ -269,6 +271,60 @@ describe("a stored record", () => {
   it("counts as none when it plans the next check for a day that no check plans", () => {
     const far = { ...full(), dueAt: NOW + 32 * DAY };
     expect(currentRecord(text(far), NOW, half)).toEqual(first());
+  });
+});
+
+describe("the budget of the repairs that nobody asked for", () => {
+  /** A writer with ten rows in each of 100 spans, and the pages hold 50 rows. */
+  const bucketOf = (i: number) => (0x10000 + i).toString(16);
+  const rowsOf = (nodeId: string, spans: number) =>
+    Array.from({ length: spans }, (_, i) => span(bucketOf(i), nodeId, 10));
+  const held = { up: rowsOf("L", 100), down: rowsOf("L", 100) };
+  const lost = (...at: number[]) => ({ up: at.map((i) => span(bucketOf(i))), down: [] });
+  const spentAt = (...entries: { at: number; rows: number }[]): CheckRecord => ({
+    ...first(),
+    spent: entries,
+  });
+
+  it("counts the rows of the spans and one page after them, up to the writer's newest row", () => {
+    const choose = repairsInBudget(first(), NOW, 50);
+    expect(choose(lost(10), held).spent).toBe(60);
+    expect(choose(lost(10, 20), held).spent).toBe(160);
+    expect(choose(lost(98), held).spent).toBe(20);
+    expect(choose(lost(0, 99), held).spent).toBe(1000);
+    expect(choose(lost(), held).spent).toBe(0);
+  });
+
+  it("holds a repair back until it fits, and takes no other one in the meantime", () => {
+    const missing = { up: lost(0, 99).up, down: [span(bucketOf(3), "C")] };
+    const sides = { up: held.up, down: rowsOf("C", 5) };
+    const none = { repaired: { up: [], down: [] }, spent: 0 };
+    const record = spentAt({ at: NOW - 30 * DAY + 1, rows: 1 });
+    expect(repairsInBudget(record, NOW, 50)(missing, sides)).toEqual(none);
+    // The larger one first, and the other one once there is room again.
+    expect(repairsInBudget(record, NOW + 1, 50)(missing, sides)).toEqual({
+      repaired: { up: missing.up, down: [] },
+      spent: 1000,
+    });
+  });
+
+  it("has room for two full pages in a small channel", () => {
+    const sides = { up: rowsOf("L", 5), down: rowsOf("L", 5) };
+    const choose = (rows: number) => repairsInBudget(spentAt({ at: NOW, rows }), NOW, 50);
+    expect(choose(50)(lost(0), sides).spent).toBe(50);
+    expect(choose(51)(lost(0), sides).spent).toBe(0);
+  });
+
+  it("starts each repair that fits, and keeps what it spends for 30 days", () => {
+    const missing = { up: lost(10).up, down: [span(bucketOf(3), "C")] };
+    const sides = { up: held.up, down: rowsOf("C", 5) };
+    const { repaired, spent } = repairsInBudget(first(), NOW, 50)(missing, sides);
+    expect(repaired).toEqual(missing);
+    expect(spent).toBe(80);
+    let record = afterJudged(first(), NOW, found({ spent }), half);
+    record = afterJudged(record, NOW + DAY, found(), half);
+    expect(record.spent).toEqual([{ at: NOW, rows: 80 }]);
+    expect(afterJudged(record, NOW + 30 * DAY, found(), half).spent).toEqual([]);
   });
 });
 

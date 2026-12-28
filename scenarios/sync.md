@@ -2429,7 +2429,7 @@ Scenario: [SYNC-742] A member's new photo reaches the cloud although the compute
 
 ### A check that nobody asked for
 
-A defect in sync causes each loss below, so no scenario names a way to it. A computer checks each channel every 7 days plus up to 20 hours at random, or every 30 days for a channel above 50,000 rows. A check that starts a repair is followed by another one a day later.
+A defect in sync causes each loss below, so no scenario names a way to it. A computer checks each channel every 7 days plus up to 20 hours at random, or every 30 days for a channel above 50,000 rows. A check that starts a repair is followed by another one a day later. In 30 days, these repairs send at most as many rows again as the channel holds, or two pages in a small channel, so a cloud that keeps losing rows gets the later ones back later.
 
 ```gherkin
 @local @cloud

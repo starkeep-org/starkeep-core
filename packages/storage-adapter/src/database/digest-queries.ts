@@ -240,6 +240,11 @@ export interface RepairFloor extends HLCTimestamp {
    */
   readonly offered?: boolean;
   /**
+   * The uploader offers only the files of the rows that this repair ships, and
+   * not every file above its start. Only a repair towards the cloud carries it.
+   */
+  readonly ownFiles?: boolean;
+  /**
    * How many tries in a row stopped at a row of this repair: the peer refused
    * the row, or this node could not store it. Three end the repair.
    */
@@ -308,7 +313,8 @@ function laterEnd(a: RepairFloor, b: RepairFloor): { end?: HLCTimestamp } {
  * one that a row holds, and a loss below it needs the lower place.
  *
  * The files of a newly armed repair towards the cloud count as not offered,
- * because the cloud can have lost one since the uploader last read them.
+ * because the cloud can have lost one since the uploader last read them. Two
+ * repairs together offer only their own files when both do.
  */
 export function armRepairFloors(outstanding: RepairFloors, fresh: RepairFloors): RepairFloors {
   const out = { ...outstanding };
@@ -320,6 +326,7 @@ export function armRepairFloors(outstanding: RepairFloors, fresh: RepairFloors):
         : {
             ...positionOf(compareHLC(floor, current) < 0 ? floor : current),
             ...laterEnd(current, floor),
+            ...(current.ownFiles && floor.ownFiles ? { ownFiles: true } : {}),
           };
   }
   return out;
