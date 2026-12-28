@@ -66,7 +66,16 @@ describe("installLocalAppOp", () => {
   });
 
   it("reports MANIFEST_INVALID naming the id for an id that cannot be an address", async () => {
-    for (const id of ["Dice_Game", "d".repeat(64), "-dice", "www", "auth", "api", "apps"]) {
+    for (const id of [
+      "Dice_Game",
+      "d".repeat(64),
+      "-dice",
+      "www",
+      "auth",
+      "api",
+      "apps",
+      "connect",
+    ]) {
       const { t, installs } = setup();
       const err = await installLocalAppOp(
         t.ctx,
