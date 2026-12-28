@@ -163,6 +163,17 @@ async function uploadToCloud(n: Node, recordId: string): Promise<void> {
   });
 }
 
+/**
+ * Shut a manager down once its work has ended. The computer can report a change
+ * late, and the closed manager would then handle it beside the next manager and
+ * link an evicted file again. `recheckRecords` waits for the watch's queue, and
+ * no report arrives between the end of that wait and the shutdown.
+ */
+async function shutdownWhenQuiet(mgr: FileWatchManager, trackedRecordId: string): Promise<void> {
+  await mgr.recheckRecords([trackedRecordId]);
+  await mgr.shutdown();
+}
+
 /** Delete a record through the same planner every delete path uses. */
 async function deleteRecord(n: Node, id: string): Promise<void> {
   const record = (await n.db.get(id as StarkeepId))!;
@@ -373,6 +384,7 @@ describe("a file leaving a watched folder", () => {
     await uploadToCloud(n, id);
     const record = (await n.db.get(id as StarkeepId))!;
 
+    await shutdownWhenQuiet(first, id);
     await unlink(path);
     await n.restart();
     expect(n.residency.wasEvicted(record.objectStorageKey)).toBe(true);
