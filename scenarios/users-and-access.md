@@ -1472,6 +1472,9 @@ Scenario: [ACCESS-239] A member's session on an app's own address ignores a cook
   # Test: packages/app-client/__tests__/auth-session.test.ts › "an app on its own address > ignores a plain sk_token on the app's own address, as another app's page could plant it"
   # Test: packages/app-client/__tests__/auth-session.test.ts › "an app on its own address > acts as the member, not the planter, when both a planted and a real cookie arrive"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "on an app's own address (STA-95) > refuses a plain sk_token, which another app's page could plant on the parent domain"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "readCookie > takes a name with another character in front or behind as absent"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "readCookie > takes a `__Host-` name that arrives twice as absent"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "on an app's own address (CLOUD-RUN-078) > takes a __Host-sk_token with another character, or one that arrives twice, as absent"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)"
   # Coverage: partial. The browser's refusal of a planted `__Host-` cookie comes from the spike, not from a test.
   Given "dice" and another app each have their own address, and a member is signed in to "dice"

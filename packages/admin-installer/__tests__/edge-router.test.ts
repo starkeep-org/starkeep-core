@@ -197,6 +197,15 @@ describe("on the cloud's main address", () => {
     expect(r.cookies).toEqual({});
   });
 
+  it("passes a shared-address navigation whose sk_token arrives twice, as two paths can hold one each", async () => {
+    const r = cfRequest("/apps/photos/", {
+      host: DOMAIN,
+      ...navigate,
+      cookies: { sk_token: ["a", "b"] },
+    });
+    expect(outcome(await router({ request: r }))).toBe("origin");
+  });
+
   it("keeps the cookies on a shared-address app's requests", async () => {
     const r = cfRequest("/apps/photos/api/albums", {
       host: DOMAIN,
@@ -358,6 +367,24 @@ describe("on an app's own address (CLOUD-RUN-078)", () => {
       cookies: { "__Host-sk_token": "t" },
     });
     expect(await router({ request: r })).toBe(r);
+  });
+
+  it("takes a __Host-sk_token with another character, or one that arrives twice, as absent", async () => {
+    const absent: Record<string, string | string[]>[] = [
+      { "__Host-sk_token": ["a", "b"] },
+      ...["\u00a0", "\u2000", "\ufeff"].flatMap((c) =>
+        [c, Buffer.from(c, "utf8").toString("latin1")].flatMap((other) => [
+          { [`${other}__Host-sk_token`]: "t" },
+          { [`__Host-sk_token${other}`]: "t" },
+        ]),
+      ),
+    ];
+    for (const cookies of absent) {
+      const res = await router({
+        request: cfRequest("/apps/dice/scores", { host: DICE, ...navigate, cookies }),
+      });
+      expect(outcome(res), JSON.stringify(cookies)).toBe(302);
+    }
   });
 
   it("treats every host as shared when the deployment has no own addresses", async () => {

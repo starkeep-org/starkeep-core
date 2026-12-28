@@ -52,6 +52,17 @@ export function loadFunction(
   return new Function("cf", `${body}; return handler;`)(cf) as CfHandler;
 }
 
+/** A name that arrives more than once holds the first value and a `multiValue` list of them all. */
+function cfValues(entries: Record<string, string | string[]> = {}): Record<string, CfValue> {
+  const out: Record<string, CfValue> = {};
+  for (const [k, v] of Object.entries(entries)) {
+    out[k] = Array.isArray(v)
+      ? { value: v[0]!, multiValue: v.map((value) => ({ value })) }
+      : { value: v };
+  }
+  return out;
+}
+
 export function cfRequest(
   uri: string,
   opts: {
@@ -60,7 +71,7 @@ export function cfRequest(
     dest?: string;
     mode?: string;
     site?: string;
-    cookies?: Record<string, string>;
+    cookies?: Record<string, string | string[]>;
     query?: Record<string, string | string[]>;
     headers?: Record<string, string>;
   } = {},
@@ -71,14 +82,8 @@ export function cfRequest(
   if (opts.mode) headers["sec-fetch-mode"] = { value: opts.mode };
   if (opts.site) headers["sec-fetch-site"] = { value: opts.site };
   for (const [k, v] of Object.entries(opts.headers ?? {})) headers[k] = { value: v };
-  const cookies: Record<string, CfValue> = {};
-  for (const [k, v] of Object.entries(opts.cookies ?? {})) cookies[k] = { value: v };
-  const querystring: Record<string, CfValue> = {};
-  for (const [k, v] of Object.entries(opts.query ?? {})) {
-    querystring[k] = Array.isArray(v)
-      ? { value: v[0]!, multiValue: v.map((value) => ({ value })) }
-      : { value: v };
-  }
+  const cookies = cfValues(opts.cookies);
+  const querystring = cfValues(opts.query);
   return { method: opts.method ?? "GET", uri, headers, cookies, querystring };
 }
 
