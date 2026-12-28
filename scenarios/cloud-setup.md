@@ -2980,7 +2980,8 @@ Scenario: [CLOUD-SETUP-105] An app developer sees OAuth discovery on each host n
   When the app developer calls the route with no token from an outside client, on either host
   Then the client gets a bare 401
   And the protected-resource metadata on that host names the route on that same host
-  And the metadata names the gateway's own address as the authorization server
+  And on the cloudfront.net host, the metadata names the gateway's own address as the authorization server
+  And on "photos.example.com", the metadata names "connect.photos.example.com" first and the gateway's own address second
 ```
 
 ```gherkin
@@ -3409,6 +3410,61 @@ Scenario: [CLOUD-SETUP-854] A cloud operator of a cloud where people hold passke
   Then the cloud operator reads that passkeys stop working on the new address, how many people hold one, and that each person signs in with the password and adds a passkey again
   And the sign-in address stays as it is until the cloud operator approves the move
   And an update that nobody can answer finishes without the move and says so
+```
+
+### The consent pages on the domain
+
+A cloud with a custom domain serves its consent and connections pages at `connect.<domain>`. The gateway's own address keeps serving them for the programs that people connected before.
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-861] A cloud operator with a custom domain finds the consent and connections pages on "connect.<domain>"
+  # Intent: confirmed
+  # Note: The rules of CLOUD-SETUP-846 apply here too: a domain from before this feature gets the address at the next platform update.
+  Given "photos.example.com" is the cloud's address through the account's Route53 zone
+  When the update that adds "connect.photos.example.com" has finished, and the new address answers
+  Then the Custom Domain section and "starkeep cloud domain" say that the consent pages answer on "connect.photos.example.com"
+  And "https://connect.photos.example.com/connections" opens the connections page
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-862] A cloud operator finds the consent pages working on the gateway's own address for as long as "connect.<domain>" cannot serve them
+  # Intent: confirmed
+  # Note: An answer counts only when it comes from the gateway without passing CloudFront, because the wildcard record already leads every name under the domain to CloudFront.
+  Given "photos.example.com" is the cloud's address
+  And <obstacle>
+  When the update finishes
+  Then links to the consent and connections pages open them on the gateway's own address
+  And an outside program can still be connected
+  And the Custom Domain section names the obstacle and the next step
+
+  Examples:
+    | obstacle                                                                                 |
+    | the certificate for "connect.photos.example.com" is not issued yet                       |
+    | "connect.photos.example.com" still leads to the cloud's own CloudFront address           |
+    | the domain's DNS lives at another provider, and its record for the name is missing       |
+    | the zone holds a record at "connect.photos.example.com" that the cloud did not create    |
+    | an installed app with the id "connect" answers on "connect.photos.example.com"           |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [CLOUD-SETUP-863] A cloud operator who removes the domain finds the consent pages back on the gateway's own address, and reads first which programs lose their connection
+  # Intent: confirmed
+  # Note: A program that a member connected on the domain reaches the app and renews its access on names under the domain. Both names stop answering.
+  Given the consent pages answer on "connect.photos.example.com", and the domain's DNS lives <place>
+  When the cloud operator clicks "Remove"
+  Then the dialog says that programs which members connected on the domain must be connected again
+  When the cloud operator approves and the update finishes
+  Then links to the consent and connections pages open them on the gateway's own address
+  And programs that members connected on the cloudfront.net address keep working
+  And <record>
+
+  Examples:
+    | place                         | record                                                                                    |
+    | in the account's Route53 zone | the zone holds no record for "connect.photos.example.com"                                 |
+    | at another provider           | the dialog named the CNAME of "connect.photos.example.com" to delete after the update     |
 ```
 
 ### From the terminal

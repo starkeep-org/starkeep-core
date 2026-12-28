@@ -3880,12 +3880,12 @@ Scenario: [ACCESS-133] A member gets no token for an app uninstalled while the m
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-134] A member opens the consent and connections pages only on the gateway's own hostname
+Scenario: [ACCESS-134] A member opens the consent and connections pages only on the gateway's own hostname or on "connect.<domain>"
   # Intent: confirmed
   Given a member has an account on a deployed cloud
   When the member opens the consent page through the CloudFront address
   Then the member receives a not-found page
-  And the same page opens on the gateway's own hostname
+  And a link to the page on the gateway's own hostname opens the page there, or on "connect.<domain>" once that address serves the pages
   And the page refuses to show inside a frame
 ```
 
@@ -4314,6 +4314,70 @@ Scenario: [ACCESS-271] A member who approves an MCP client for an app the accoun
   When the member signs in on the page the client opened
   Then the browser shows "This account cannot use Planner on this cloud."
   And the client receives no token
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-864] An app developer's page cannot reach the consent pages through CloudFront, whatever name the request carries
+  # Intent: confirmed
+  # Note: The consent pages stay on an origin that serves no app's script. The update repeats the check on the live cloud before it names "connect.<domain>" anywhere, and refuses the name when the check fails.
+  Given the consent pages answer on "connect.cloud.example.com"
+  When the app developer's page or program asks the cloud's CloudFront address for <path> under the name "<name>"
+  Then the answer is a "not found" page
+  And "https://connect.cloud.example.com" serves no app's page and no app's data path
+
+  Examples:
+    | path               | name                       |
+    | /connect           | cloud.example.com          |
+    | /connect           | dice.cloud.example.com     |
+    | /connect           | connect.cloud.example.com  |
+    | /connect/authorize | connect.cloud.example.com  |
+    | /connections       | connect.cloud.example.com  |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-865] A member's approval on the consent page ignores a cookie that another app's pages planted
+  # Intent: confirmed
+  # Note: "connect.<domain>" and an app's own address are names under one domain. The gateway's own address had no such neighbour. ACCESS-239 states the same rule for an app's session.
+  Given the consent pages answer on "connect.cloud.example.com", and "dice" has its own address
+  And "dice"'s pages set cookies for the whole "cloud.example.com" domain under the names that the consent pages use
+  When the member opens the consent page for an outside program
+  Then the page names the member's own account, or asks the member to sign in
+  And no approval happens without the member's click on the consent page
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-866] A member's outside programs that were connected before the consent pages moved keep their access
+  # Intent: confirmed
+  # Note: The program renews its access at the address that it stored when the member connected it. The gateway's own address keeps answering such renewals.
+  Given a member connected an outside program to Photos while the consent pages answered on the gateway's own address
+  When the consent pages move to "connect.<domain>"
+  Then the program keeps reaching the member's data past the end of its current access, without a new approval
+  And the connections page on "connect.<domain>" lists the program, and the member can end its access there
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-867] A member connects an MCP client on a cloud with its own domain and sees only addresses under that domain
+  # Intent: confirmed
+  Given the cloud answers on "cloud.example.com", with the sign-in page and the consent pages on names under the domain
+  When the member adds "https://cloud.example.com/apps/probe/mcp" in an MCP client and connects
+  Then the browser shows the sign-in page on "auth.cloud.example.com" and the consent page on "connect.cloud.example.com"
+  And the browser shows no page on an AWS address
+  And the client reaches the member's data after the member approves
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-868] A member who follows an app's link to the consent pages lands on "connect.<domain>", also from an app that was installed before the pages moved
+  # Intent: unclear
+  # Note: The link in the app names the gateway's own address (APP-DEV-013), and the cloud forwards the browser. After the domain is removed, the same link opens the page on the gateway's own address again.
+  Given Photos was installed before the consent pages answered on "connect.cloud.example.com"
+  When the member clicks the link to the consent page or to the connections page in Photos
+  Then the browser shows the page on "connect.cloud.example.com"
+  And the page is about the same app as the link
 ```
 
 ### Outside clients on the local surface

@@ -1395,7 +1395,7 @@ A background job is work an app runs for one member in the cloud without the mem
 @cloud
 Scenario: [APP-DATA-093] A member turns a job on at a daily time in their own zone and returns to the app
   # Intent: confirmed
-  # Note: The page also links to "Your connections". The consent and connections pages answer only on the gateway's own host (ACCESS-134 in users-and-access.md).
+  # Note: The page also links to "Your connections". The consent and connections pages answer only on the gateway's own host or on "connect.<domain>" (ACCESS-134 in users-and-access.md).
   Given a member opens Planner's link to turn on "fetch-workouts" from a browser in the Europe/London zone
   When the member keeps "Every day at 06:30", chooses "Sign in and turn the job on", and signs in
   Then the member sees "Background job on" and "Planner will run fetch-workouts every day at 06:30 (Europe/London)."
