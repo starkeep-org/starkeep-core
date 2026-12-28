@@ -1194,6 +1194,95 @@ Scenario: [ACCESS-842] A member of a cloud without its own domain signs in and a
   Then the browser shows the page on an address that ends in "amazonaws.com"
 ```
 
+### When the sign-in address changes
+
+A cloud's sign-in page moves when the cloud operator sets up, changes or removes a custom domain. [cloud-setup.md](cloud-setup.md) states when the address changes (CLOUD-SETUP-843 to CLOUD-SETUP-851).
+
+```gherkin
+@cloud @local @mobile
+Scenario Outline: [ACCESS-855] A member who is signed in stays signed in when the cloud's sign-in address changes
+  # Intent: confirmed
+  Given a member is signed in <where>
+  When the cloud's sign-in address changes to "auth.<domain>", or back to the AWS address
+  Then the member keeps working <where> without signing in again, for as long as the session would have lasted
+  And a later sign-out <where> succeeds
+
+  Examples:
+    | where                                      |
+    | to Photos in a browser                     |
+    | on a computer that syncs                   |
+    | in the Photos app on a phone               |
+    | in the terminal as the cloud operator      |
+```
+
+```gherkin
+@cloud @local @mobile
+Scenario Outline: [ACCESS-856] A member's next sign-in opens the cloud's current sign-in address without an update of the app or a change on the device
+  # Intent: confirmed
+  # Note: The browser holds no session for the new address, so the first sign-in there asks for the password again, also where ACCESS-256 would have skipped it.
+  Given the cloud's sign-in address changed while <surface> was in use
+  When the member signs in again <how>
+  Then the browser opens the sign-in page on the cloud's current address
+  And the sign-in succeeds with the same email and password
+
+  Examples:
+    | surface                                                       | how                                  |
+    | a cloud app                                                   | from the app's sign-in page          |
+    | a computer that syncs                                         | from admin-web                       |
+    | a computer that syncs                                         | with "starkeep login"                |
+    | a phone with an app version from before the address changed    | from the app                         |
+```
+
+```gherkin
+@cloud @local @mobile
+Scenario: [ACCESS-857] A member who is on the sign-in page at the moment the address changes ends up signed in
+  # Intent: confirmed
+  Given a member opened the sign-in page and has not entered the password yet
+  When the cloud's sign-in address changes, and the member then enters the password
+  Then the member is signed in, or returns to the app's own sign-in screen with a request to sign in again
+  And a second try signs the member in
+```
+
+```gherkin
+@cloud @local
+Scenario Outline: [ACCESS-858] A cloud operator can always sign in as the admin, whatever happened to "auth.<domain>"
+  # Intent: confirmed
+  # Note: The configuration of a second computer names the AWS address, because an earlier version saved it. The AWS address stays valid for the life of the cloud.
+  Given the cloud operator set up admin-web on this computer before the sign-in address changed
+  And <state>
+  When the cloud operator signs in as the admin from admin-web or with "starkeep login --admin"
+  Then the browser opens the sign-in page on <address>, and the sign-in succeeds
+
+  Examples:
+    | state                                                          | address              |
+    | "auth.photos.example.com" answers                              | the domain's address |
+    | "auth.photos.example.com" no longer answers                    | the AWS address      |
+    | the cloud data server is removed, or does not answer           | the AWS address      |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-859] A member's connected outside programs and scheduled jobs keep running when the cloud's sign-in address changes
+  # Intent: confirmed
+  Given a member connected an outside program to Photos, and approved a scheduled job
+  When the cloud's sign-in address changes to "auth.<domain>", and later back to the AWS address
+  Then the outside program still reaches the member's data
+  And the job still runs at its times
+  And the connections page still lists both
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-860] A member never ends up in another person's account because another app's pages planted a cookie for the domain
+  # Intent: confirmed
+  # Note: The sign-in page at "auth.<domain>" and the apps at "<app>.<domain>" are names under one domain, so an app's page can set cookies that the browser also sends to the sign-in page. The AWS address knew no such neighbour. ACCESS-239 states the same rule for an app's own session.
+  Given the sign-in page answers on "auth.photos.example.com", and "dice" answers on its own address under the domain
+  And "dice"'s pages set cookies for the whole "photos.example.com" domain under the names that the sign-in page uses
+  When the member chooses Sign in in Photos
+  Then Photos opens with the member's own library after the member signs in, or the sign-in page asks for the email and password
+  And Photos never opens as another person
+```
+
 ### Signing out
 
 ```gherkin
