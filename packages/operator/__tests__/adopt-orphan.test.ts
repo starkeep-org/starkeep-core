@@ -29,6 +29,9 @@ describe("adoptOrphanWorkspaceDaemon", () => {
   it("refuses to start the data server, and names the port", async () => {
     const { startWorkspaceDaemon } = await import("../src/daemons");
     const outcome = await startWorkspaceDaemon("local-data-server");
-    expect(outcome.ok).toBe(false);
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: expect.stringContaining(`Port ${process.env.STARKEEP_PORT} is already in use`),
+    });
   });
 });
