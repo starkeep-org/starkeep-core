@@ -502,9 +502,9 @@ describe("a file leaving a watched folder", () => {
   });
 
   it("leaves an evicted key alone on the acquisition pass, even keeping originals", async () => {
-    // The gap eviction had: `considerForAcquisition` asked the policy and nothing
-    // else, and a node with `keepOriginals` set wants every original — so the file
-    // the person just deleted came straight back down.
+    // A node with `keepOriginals` set wants every original, so the policy alone
+    // would bring the file that the person just deleted straight back down.
+    // `considerForAcquisition` also has to ask whether this node let the key go.
     const n = await node({ keepOriginals: true });
     const path = join(n.dir, "kept-originals.jpg");
     await writeFile(path, "jpeg-ish-bytes");
