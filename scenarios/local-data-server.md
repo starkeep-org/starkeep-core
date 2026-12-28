@@ -1054,7 +1054,8 @@ Scenario: [LDS-052] A local operator who renames a watched file finds its one it
 Scenario: [LDS-814] A local operator who adds the earlier version of an edited watched photo through Photos keeps the edit in the folder
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watched-file-overwrite.test.ts › "an app adds content that a watched file holds or held > keeps the person's edit when the earlier picture is added again (LDS-814)"
-  # Coverage: partial. The test sends the requests of the add button in Photos from a test app, and reads the item from the data server.
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > beside an app that adds the same content > keeps an edit when the app adds the earlier content %s"
+  # Coverage: partial. One test sends the requests of the add button in Photos from a test app, and reads the item from the data server. The other stores the content without a server and moves the clock over later comparisons of the folder.
   Given the local operator watches a folder that holds `beach.jpg`
   And the local operator edited `beach.jpg` after the photo joined the library
   And the local operator holds a copy of the earlier photo outside the folder
@@ -1196,7 +1197,8 @@ Scenario: [LDS-056] A local operator who puts a removed file back sees its item 
 Scenario: [LDS-815] A local operator who adds a deleted watched photo again through Photos finds no file back in the folder
   # Intent: confirmed
   # Test: apps/local-data-server/__tests__/integration/watched-file-overwrite.test.ts › "an app adds content that a watched file holds or held > does not put a deleted file back into the folder (LDS-815)"
-  # Coverage: partial. The test sends the requests of the add button in Photos from a test app, and reads the item from the data server.
+  # Test: apps/local-data-server/__tests__/integration/watcher-tracking.test.ts › "files that the computer did not report > beside an app that adds the same content > brings no file back after %s"
+  # Coverage: partial. One test sends the requests of the add button in Photos from a test app, and reads the item from the data server. The other stores the content without a server and moves the clock over later comparisons of the folder.
   Given the local operator deleted `beach.jpg` from a watched folder
   And the local operator holds a copy of the photo outside the folder
   When the local operator adds the photo through Photos

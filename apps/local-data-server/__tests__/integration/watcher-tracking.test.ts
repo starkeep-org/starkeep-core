@@ -42,6 +42,7 @@ import {
   createDataRecord,
   contentAddressedId,
   createHLCClock,
+  dataRecordObjectKey,
   DEFAULT_STAND_IN_STANDARDS,
   DEFAULT_SYNC_DOWN_CEILINGS,
   LOCAL_USER_SEGMENT,
@@ -1946,6 +1947,192 @@ describe("files that the computer did not report", () => {
         // Only the file that is already in hand comes first.
         expect(disk.hashed.indexOf(join(n.dir, "reported.txt"))).toBe(10);
         expect(disk.hashed.length).toBe(100);
+      } finally {
+        await n.cleanup();
+      }
+    });
+  });
+
+  /**
+   * An app may store the content of a watched file, and the store then holds a
+   * copy where the link was. No comparison may write into the folder, bring a
+   * deleted file back, or make a second item.
+   */
+  describe("beside an app that adds the same content", () => {
+    const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+    const keyOf = (content: string) =>
+      dataRecordObjectKey(LOCAL_USER_SEGMENT, "image/jpeg", digest(content));
+
+    /** What the upload and the registration of a photo do: bytes first, then one item. */
+    async function appAdds(n: Node, name: string, content: string): Promise<string> {
+      const objectStorageKey = keyOf(content);
+      await n.objects.put(objectStorageKey, Buffer.from(content), { contentType: "image/jpeg" });
+      const id = contentAddressedId(null, name, digest(content));
+      if (!(await n.sdk.data.get(id))) {
+        await n.sdk.data.putWithExistingBlob(
+          { type: "image/jpeg", originAppId: "photos", originalFilename: name },
+          {
+            objectStorageKey,
+            contentHash: digest(content),
+            sizeBytes: Buffer.byteLength(content),
+            mimeType: "image/jpeg",
+          },
+        );
+      }
+      return id;
+    }
+
+    async function edit(path: string, content: string): Promise<void> {
+      await writeFile(path, content);
+      const later = new Date(Date.now() + MINUTE);
+      await utimes(path, later, later);
+    }
+
+    /** The person's folder: each file with its bytes, its time and its place on the disk. */
+    async function folder(n: Node) {
+      return Promise.all(
+        (await readdir(n.dir)).sort().map(async (name) => {
+          const { mtimeMs, ino } = await lstat(join(n.dir, name));
+          return { name, mtimeMs, ino, bytes: await readFile(join(n.dir, name), "utf8") };
+        }),
+      );
+    }
+
+    /** Every item of the library with what it opens. */
+    async function items(n: Node) {
+      const { records } = await n.db.query({});
+      const opened = await Promise.all(
+        records.map(async (r) => ({
+          name: r.originalFilename,
+          opens: (await n.objects.get(r.objectStorageKey))?.data.toString(),
+        })),
+      );
+      return opened.sort((a, b) => String(a.opens).localeCompare(String(b.opens)));
+    }
+
+    it.each([
+      ["before a comparison finds the edit", false],
+      ["after a comparison found the edit", true],
+    ])("keeps an edit when the app adds the earlier content %s", async (_, found) => {
+      const n = await node();
+      try {
+        const path = join(n.dir, "beach.jpg");
+        await writeFile(path, "earlier");
+        const mgr = await n.restart();
+        await edit(path, "the edit");
+        const before = await folder(n);
+        if (found) await awake(11 * MINUTE);
+
+        await appAdds(n, "beach.jpg", "earlier");
+        await awake(60 * MINUTE);
+
+        expect(await folder(n)).toEqual(before);
+        expect(await items(n)).toEqual([
+          { name: "beach.jpg", opens: "earlier" },
+          { name: "beach.jpg", opens: "the edit" },
+        ]);
+        expect(await n.objects.isAlias(keyOf("earlier"))).toBe(false);
+        expect(counts(mgr)).toEqual({ synced: 1, total: 1 });
+      } finally {
+        await n.cleanup();
+      }
+    });
+
+    it.each([
+      ["the folder had first", true],
+      ["the app added first", false],
+    ])("leaves the file and the copy alone for content that %s", async (_, folderFirst) => {
+      const n = await node();
+      try {
+        const path = join(n.dir, "both.jpg");
+        if (folderFirst) await writeFile(path, "in both places");
+        const mgr = await n.restart();
+        const id = await appAdds(n, "both.jpg", "in both places");
+        if (!folderFirst) await writeFile(path, "in both places");
+        const before = await folder(n);
+
+        await awake(60 * MINUTE);
+
+        expect(await folder(n)).toEqual(before);
+        expect(await items(n)).toEqual([{ name: "both.jpg", opens: "in both places" }]);
+        expect(recordIdFor(mgr, path)).toBe(id);
+        expect(await n.objects.isAlias(keyOf("in both places"))).toBe(false);
+        expect(counts(mgr)).toEqual({ synced: 1, total: 1 });
+      } finally {
+        await n.cleanup();
+      }
+    });
+
+    it.each([
+      ["a deletion that the computer reported", true, false],
+      ["a deletion that the computer reported, with a cloud copy", true, true],
+      ["a deletion that nobody reported", false, false],
+    ])("brings no file back after %s", async (_, reported, inCloud) => {
+      const n = await node();
+      try {
+        const path = join(n.dir, "gone.jpg");
+        await writeFile(path, "a picture that left");
+        const mgr = await n.restart();
+        if (inCloud) await uploadToCloud(n, recordIdFor(mgr, path));
+        await unlink(path);
+        if (reported) disk.listeners.get(n.dir)!("rename", "gone.jpg");
+        await settle();
+        const before = counts(mgr);
+
+        await appAdds(n, "gone.jpg", "a picture that left");
+        await awake(60 * MINUTE);
+
+        expect(await folder(n)).toEqual([]);
+        expect(await items(n)).toEqual([{ name: "gone.jpg", opens: "a picture that left" }]);
+        expect(counts(mgr)).toEqual(before);
+
+        // The person puts the file back, and the item stays one.
+        await writeFile(path, "a picture that left");
+        await awake(11 * MINUTE);
+        expect(await items(n)).toEqual([{ name: "gone.jpg", opens: "a picture that left" }]);
+        expect(counts(mgr)).toEqual({ synced: 1, total: 1 });
+      } finally {
+        await n.cleanup();
+      }
+    });
+
+    it.each([
+      "while the comparison reads the file",
+      "before the comparison links the file",
+      "after the comparison linked the file",
+    ])("makes one item when the app adds the content %s", async (moment) => {
+      const n = await node();
+      try {
+        const path = join(n.dir, "same.jpg");
+        const mgr = await n.restart();
+        await writeFile(path, "the same content");
+        const before = await folder(n);
+        let added = 0;
+        const add = async () => {
+          added++;
+          await appAdds(n, "same.jpg", "the same content");
+        };
+        if (moment.startsWith("while")) {
+          disk.beforeHash = () => {
+            disk.beforeHash = undefined;
+            return add();
+          };
+        } else {
+          const link = n.objects.putSymlink.bind(n.objects);
+          vi.spyOn(n.objects, "putSymlink").mockImplementationOnce(async (...args) => {
+            if (moment.startsWith("before")) await add();
+            await link(...args);
+            if (moment.startsWith("after")) await add();
+          });
+        }
+
+        await awake(60 * MINUTE);
+
+        expect(added).toBe(1);
+        expect(await folder(n)).toEqual(before);
+        expect(await items(n)).toEqual([{ name: "same.jpg", opens: "the same content" }]);
+        expect(await n.objects.isAlias(keyOf("the same content"))).toBe(false);
+        expect(counts(mgr)).toEqual({ synced: 1, total: 1 });
       } finally {
         await n.cleanup();
       }
