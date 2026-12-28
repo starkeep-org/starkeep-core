@@ -1179,6 +1179,19 @@ Scenario: [ACCESS-186] An app developer cannot read another app's session cookie
   Then Probe's pages cannot read Photos' session cookies
 ```
 
+```gherkin
+@cloud
+Scenario: [ACCESS-842] A member of a cloud without its own domain signs in and approves outside programs on the cloud's AWS addresses
+  # Intent: confirmed
+  # Note: The sign-in page answers on the address that AWS gives the user pool, and the consent and connections pages answer on the gateway's own address (ACCESS-134).
+  Given a member has an account on a cloud with no custom domain
+  When the member chooses Sign in in Photos
+  Then the browser opens the sign-in page on an address that ends in "amazoncognito.com"
+  And the browser returns to Photos, signed in
+  When the member opens the consent page for an outside program
+  Then the browser shows the page on an address that ends in "amazonaws.com"
+```
+
 ### Signing out
 
 ```gherkin
