@@ -62,6 +62,8 @@ import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 vi.mock("node:dns", () => ({ promises: { resolveNs: async () => ["ns1.example.net"] } }));
 
 const { reconcileConnectAddress } = await import("../src/connect-address");
+const { attachTempInstallCloudDataServerPolicy, attachTempMoveObjectsPolicy } =
+  await import("../src/iam");
 type Input = Parameters<typeof reconcileConnectAddress>[0];
 
 const acm = mockClient(ACMClient);
@@ -506,7 +508,7 @@ beforeEach(() => {
 
 describe("setup in the account's own zone (CLOUD-SETUP-861)", () => {
   it("brings the pages to connect.<domain> in one run", async () => {
-    expect(await run()).toEqual({ state: "ready", host: `connect.${FIRST}`, leftovers: false });
+    expect(await run()).toEqual({ state: "ready", host: `connect.${FIRST}`, leftovers: [] });
     expect(inventory()).toEqual(complete(FIRST));
     expect(world.apis[0].routes.map((r) => r.RouteKey)).toEqual(["$default"]);
     expect(steps.slice(-3)).toEqual(["set return address", "write parameter", "detach policy"]);
@@ -517,6 +519,16 @@ describe("setup in the account's own zone (CLOUD-SETUP-861)", () => {
     steps = [];
     expect((await run()).state).toBe("ready");
     expect(steps).toEqual([]);
+  });
+
+  it("repairs the return address that an older checkout's update dropped", async () => {
+    await run();
+    allowDeadAddress = true;
+    world.returnAddress = null;
+    steps = [];
+    expect((await run()).state).toBe("ready");
+    expect(steps).toEqual(["set return address"]);
+    expect(inventory()).toEqual(complete(FIRST));
   });
 
   it("names only this address in its temporary policy", async () => {
@@ -574,7 +586,11 @@ async function resumesFromEveryStep(
       const stopped = await attempt();
       expect(["waiting", "ready", "off"], where).toContain(stopped.state);
       if (how !== "the program ends" && all[at - 1] !== "detach policy") {
-        expect(stopped.state, where).toBe("waiting");
+        // Only the cleanup after a change can fail while the new address answers.
+        const answers = all.indexOf("write parameter") < at - 1 && all.includes("write parameter");
+        expect(stopped.state, where).toBe(answers ? "ready" : "waiting");
+        if (answers) expect(stopped.leftovers, where).toEqual([FIRST]);
+        expect(stopped.message, where).toBeTruthy();
         expect([...world.policies.keys()], where).toEqual([]);
       }
       interrupt = NOTHING_HAPPENS;
@@ -639,6 +655,28 @@ describe("a run that stops anywhere is finished by the next one", () => {
     expect(all).toContain("delete certificate");
     expect(all).not.toContain("create api");
   });
+
+  it("without taking the new address out of service to finish a change", async () => {
+    await run();
+    certificateBusyFor = 100;
+    const changed = await run({ domain: SECOND, earlierDomains: [FIRST] });
+    expect(changed).toMatchObject({
+      state: "ready",
+      host: `connect.${SECOND}`,
+      leftovers: [FIRST],
+    });
+    expect(changed.message).toMatch(/^connect\.photos\.example\.com is not removed completely/);
+
+    certificateBusyFor = 0;
+    steps = [];
+    expect(await run({ domain: SECOND, earlierDomains: changed.leftovers })).toEqual({
+      state: "ready",
+      host: `connect.${SECOND}`,
+      leftovers: [],
+    });
+    expect(steps).toEqual(["attach policy", "delete certificate", "detach policy"]);
+    expect(inventory()).toEqual(complete(SECOND));
+  });
 });
 
 describe("a removal", () => {
@@ -670,10 +708,20 @@ describe("a removal", () => {
     await run();
     certificateBusyFor = 100;
     const outcome = await run({ domain: undefined, earlierDomains: [FIRST] });
-    expect(outcome).toMatchObject({ state: "waiting", leftovers: true });
+    expect(outcome).toMatchObject({ state: "waiting", leftovers: [FIRST] });
+    expect(outcome.message).toBe(
+      `connect.${FIRST} is not removed completely: AWS still holds its certificate. ` +
+        "The next update continues.",
+    );
     certificateBusyFor = 0;
-    expect((await run({ domain: undefined, earlierDomains: [FIRST] })).leftovers).toBe(false);
+    expect((await run({ domain: undefined, earlierDomains: [FIRST] })).leftovers).toEqual([]);
     expect(inventory()).toEqual(NOTHING);
+  });
+
+  it("names the domain that only the parameter knew when it leaves something", async () => {
+    await run();
+    certificateBusyFor = 100;
+    expect((await run({ domain: undefined })).leftovers).toEqual([FIRST]);
   });
 
   it("keeps a record at the name that somebody pointed elsewhere", async () => {
@@ -841,15 +889,20 @@ describe("the update", () => {
     };
     const outcome = run();
     await vi.runAllTimersAsync();
-    expect(await outcome).toMatchObject({ state: "waiting", leftovers: false });
+    expect(await outcome).toMatchObject({ state: "waiting", leftovers: [] });
     expect((await outcome).message).toMatch(/is not finished: AccessDenied.*next update continues/);
     expect(world.policies.size).toBe(0);
     expect(world.parameter).toBeUndefined();
   });
 
   it("does nothing on a cloud without its own domain", async () => {
-    expect(await run({ domain: undefined })).toEqual({ state: "off", leftovers: false });
+    expect(await run({ domain: undefined })).toEqual({ state: "off", leftovers: [] });
     expect(steps).toEqual([]);
+  });
+
+  it("reports nothing on a cloud without its own domain when the lookup fails", async () => {
+    ssm.on(GetParameterCommand, { Name: PARAMETER }).rejects(named("InternalServerError"));
+    expect(await run({ domain: undefined })).toEqual({ state: "off", leftovers: [] });
   });
 
   it("does nothing at a removal on a bootstrap that never admitted the address", async () => {
@@ -858,8 +911,18 @@ describe("the update", () => {
       earlierDomains: [FIRST],
       bootstrapCapabilities: ["push"],
     });
-    expect(outcome).toEqual({ state: "off", leftovers: false });
+    expect(outcome).toEqual({ state: "off", leftovers: [] });
     expect(steps).toEqual([]);
+  });
+
+  it("leaves the next install and the next move of files room on the role after a stop", async () => {
+    const creds = await input().manager();
+    world.policies.set("temp-domain-addresses", "{}");
+    await attachTempInstallCloudDataServerPolicy("starkeep", "123456789012", "us-east-2", creds);
+    expect([...world.policies.keys()]).toEqual(["temp-install-cloud-data-server"]);
+    world.policies.set("temp-domain-addresses", "{}");
+    await attachTempMoveObjectsPolicy("starkeep", "files", "move", creds);
+    expect([...world.policies.keys()]).toEqual(["temp-move-objects-cloud-data-server"]);
   });
 
   it("removes a policy that an earlier run or a failed install left", async () => {

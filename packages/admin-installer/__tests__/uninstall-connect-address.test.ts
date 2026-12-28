@@ -1,0 +1,79 @@
+/**
+ * The uninstall removes the consent pages' own address with the cloud data
+ * server's role, so it does so before it deletes the role, and keeps the role
+ * while something is left (STA-300, CLOUD-SETUP-871).
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const calls = vi.hoisted(() => [] as string[]);
+
+vi.mock("../src/session", () => ({
+  roleChain: vi.fn(async () => ({ accessKeyId: "k", secretAccessKey: "s", sessionToken: "t" })),
+  renewing: (open: () => Promise<unknown>) => open,
+}));
+vi.mock("../src/iam", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  appRoleExists: vi.fn(async () => true),
+  attachTempInstallCloudDataServerPolicy: vi.fn(async () => {
+    calls.push("attach install policy");
+    return false;
+  }),
+  deleteAppRoleWithPolicies: vi.fn(async () => void calls.push("delete role")),
+}));
+vi.mock("../src/compute-stack", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  pulumiDestroyInline: vi.fn(async () => void calls.push("destroy")),
+}));
+vi.mock("../src/custom-domain", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  listDeploymentCertificates: vi.fn(async () => []),
+}));
+vi.mock("../src/app-creds", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  deleteSigningParameters: vi.fn(async () => {}),
+}));
+
+import {
+  uninstallCloudDataServer,
+  type CloudDataServerInstallConfig,
+} from "../src/builtin-installs";
+
+const uninstall = (left: (string | null)[]) =>
+  uninstallCloudDataServer({
+    stackPrefix: "sktest",
+    region: "us-east-2",
+    accountId: "123456789012",
+    managerRoleArn: "arn:aws:iam::123456789012:role/manager",
+    removeConnectAddress: async () => {
+      calls.push("remove address");
+      return left.shift()!;
+    },
+  } as CloudDataServerInstallConfig);
+
+beforeEach(() => {
+  calls.length = 0;
+  vi.spyOn(console, "log").mockImplementation(() => {});
+});
+
+describe("uninstallCloudDataServer and the consent pages' address", () => {
+  it("removes the address first, under a policy that the install's then replaces", async () => {
+    await uninstall([null]);
+    expect(calls).toEqual(["remove address", "attach install policy", "destroy", "delete role"]);
+  });
+
+  it("tries again after the destroy, when AWS had not released everything", async () => {
+    await uninstall(["AWS still holds its certificate.", null]);
+    expect(calls).toEqual([
+      "remove address",
+      "attach install policy",
+      "destroy",
+      "remove address",
+      "delete role",
+    ]);
+  });
+
+  it("keeps the role while something is left, and says what", async () => {
+    await expect(uninstall(["still there", "still there"])).rejects.toThrow("still there");
+    expect(calls).not.toContain("delete role");
+  });
+});

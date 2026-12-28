@@ -26,6 +26,7 @@ import {
   configureAppSignInClients,
   formLogoSvg,
   findOrCreateAppSignInClients,
+  setConnectReturnAddress,
   setMobileAppCallback,
 } from "../src/app-sign-in-clients.js";
 
@@ -313,6 +314,82 @@ describe("configureAppSignInClients", () => {
       AllowedOAuthFlows: ["code"],
       RefreshTokenValidity: 3650,
       IdTokenValidity: 15,
+    });
+  });
+
+  it("keeps the consent pages' callback on connect.<domain> through an update, and no other", async () => {
+    const live = "https://connect.photos.example.com/connect/callback";
+    cognito.on(DescribeUserPoolClientCommand).resolves({
+      UserPoolClient: {
+        ...MOBILE,
+        CallbackURLs: [
+          "https://old999.execute-api.us-east-2.amazonaws.com/connect/callback",
+          live,
+          "https://photos.example.com/connect/callback",
+        ],
+      },
+    });
+    await configureAppSignInClients({
+      ...POOL,
+      publicBaseUrls: ["https://photos.example.com"],
+      clients: {
+        cloudAppsClientId: "cloud1",
+        mobileAppsClientId: "mobile1",
+        connectorsClientId: "conn1",
+      },
+      platformClientIds: [],
+      gatewayBaseUrl: "https://abc123.execute-api.us-east-2.amazonaws.com",
+      deploymentName: "Koller Family",
+    });
+    expect(
+      cognito.commandCalls(UpdateUserPoolClientCommand)[2]!.args[0].input.CallbackURLs,
+    ).toEqual(["https://abc123.execute-api.us-east-2.amazonaws.com/connect/callback", live]);
+  });
+
+  describe("setConnectReturnAddress", () => {
+    const GATEWAY = "https://abc123.execute-api.us-east-2.amazonaws.com/connect/callback";
+    const FIRST = "https://connect.photos.example.com/connect/callback";
+    const SECOND = "https://connect.pics.example.com/connect/callback";
+
+    function holds(...callbacks: string[]) {
+      cognito.on(ListUserPoolClientsCommand).resolves({
+        UserPoolClients: [{ ClientId: "conn1", ClientName: "sk-connectors" }],
+      });
+      cognito.on(DescribeUserPoolClientCommand).resolves({
+        UserPoolClient: {
+          ...MOBILE,
+          ClientId: "conn1",
+          CallbackURLs: callbacks,
+          LogoutURLs: ["https://abc123.execute-api.us-east-2.amazonaws.com/connections"],
+        },
+      });
+    }
+    const written = () =>
+      cognito.commandCalls(UpdateUserPoolClientCommand).map((c) => c.args[0].input.CallbackURLs);
+
+    it("puts the address beside the gateway's, in place of an earlier one", async () => {
+      holds(GATEWAY, FIRST);
+      await setConnectReturnAddress(POOL, SECOND);
+      expect(written()).toEqual([[GATEWAY, SECOND]]);
+      expect(cognito.commandCalls(UpdateUserPoolClientCommand)[0]!.args[0].input).toMatchObject({
+        ClientId: "conn1",
+        LogoutURLs: ["https://abc123.execute-api.us-east-2.amazonaws.com/connections"],
+        RefreshTokenValidity: 3650,
+      });
+    });
+
+    it("removes it, and writes nothing when nothing changes", async () => {
+      holds(GATEWAY, FIRST);
+      await setConnectReturnAddress(POOL, FIRST);
+      expect(written()).toEqual([]);
+      await setConnectReturnAddress(POOL, null);
+      expect(written()).toEqual([[GATEWAY]]);
+    });
+
+    it("has nothing to remove without the client", async () => {
+      cognito.on(ListUserPoolClientsCommand).resolves({ UserPoolClients: [] });
+      await setConnectReturnAddress(POOL, null);
+      await expect(setConnectReturnAddress(POOL, FIRST)).rejects.toThrow("sk-connectors");
     });
   });
 

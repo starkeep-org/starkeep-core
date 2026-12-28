@@ -387,6 +387,22 @@ export function signingHosts(
   ];
 }
 
+/**
+ * Where the last update left the consent pages' own address, `connect.<domain>`
+ * (STA-300; `connect-address.ts`).
+ */
+export interface ConnectAddressState {
+  /** `ready`: the pages answer on `host`. `waiting`: they stay on the gateway. */
+  state: "ready" | "waiting" | "off";
+  host?: string;
+  /** What is left to do, and why. */
+  message?: string;
+  /** The record that the operator adds at the domain's DNS provider. */
+  record?: ValidationRecord;
+  /** The domains whose address may exist in AWS, which the next run looks at. */
+  domains: string[];
+}
+
 /** The custom-domain fields of `~/.starkeep/config.json`. */
 export interface CustomDomainConfigFields {
   /** The operator's choice, set in admin-web. */
@@ -401,6 +417,8 @@ export interface CustomDomainConfigFields {
   customDomainAttempted?: string;
   /** The certificate the distribution kept with no alias after the last install. */
   customDomainKept?: KeptCertificate;
+  /** The consent pages' own address after the last install; absent without one. */
+  connectAddress?: ConnectAddressState;
 }
 
 /**

@@ -28,6 +28,7 @@ import type { probeAnonymousSurface } from "../post-install-probe";
 import type { probePublicSite } from "../public-site-probe";
 import type { installLocalApp } from "../local-app-install";
 import type { AppDataCountsDsql } from "../dsql-ddl";
+import type { reconcileConnectAddress } from "../connect-address";
 import type { SqlRunner } from "../dsql-migrations/state";
 import type { AdminSql } from "./cloud-access";
 import type { RunCommand } from "./steps";
@@ -52,6 +53,8 @@ export interface OperationOverrides {
   uninstallApp?: typeof uninstallApp;
   installCloudDataServer?: typeof installCloudDataServer;
   uninstallCloudDataServer?: typeof uninstallCloudDataServer;
+  /** The setup and removal of `connect.<domain>` (`connect-address.ts`). */
+  reconcileConnectAddress?: typeof reconcileConnectAddress;
   installDrive?: typeof installDrive;
   uninstallDrive?: typeof uninstallDrive;
   deleteAppDataCloud?: typeof deleteAppDataCloud;
