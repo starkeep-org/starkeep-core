@@ -144,6 +144,12 @@ const ANSWER_WAIT_MS = 5 * 60_000;
 const RECHECK_WAIT_MS = 60_000;
 /** How long ACM may take to release a certificate from a deleted name. */
 const RELEASE_WAIT_MS = 3 * 60_000;
+/**
+ * How long one call to AWS may repeat. A refusal for a fresh policy ends
+ * sooner, by the retry's own limit. A connection that never opens takes
+ * minutes for each attempt, and the update waits for the run.
+ */
+const CALL_WAIT_MS = 4 * 60_000;
 
 /** A reason to leave the pages on the gateway that the operator can act on. */
 class Obstacle extends Error {
@@ -237,13 +243,14 @@ class Phase {
   ) {
     const { stackPrefix, accountId, region } = input;
     const roleArn = `arn:aws:iam::${accountId}:role/${stackPrefix}-app-cloud-data-server-role`;
-    this.asBroker = retryingSession(async () =>
+    const call = retryingSession(async () =>
       roleChain([roleArn], {
         baseCredentials: await input.manager(),
         region,
         assumeAttempts: 1,
       }),
     );
+    this.asBroker = (label, use) => call(label, use, { maxElapsedMs: CALL_WAIT_MS });
     this.tags = {
       "starkeep:managed": "true",
       "starkeep:appId": CONNECT_ADDRESS_TAG,

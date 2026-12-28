@@ -906,6 +906,21 @@ describe("the update", () => {
     expect(world.parameter).toBeUndefined();
   });
 
+  it("goes on after a few minutes when AWS does not answer", async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    // A connection that never opens ends each attempt of the SDK after minutes.
+    ssm.on(GetParameterCommand, { Name: PARAMETER }).callsFake(async () => {
+      await new Promise((r) => setTimeout(r, 200_000));
+      throw Object.assign(new Error("connect ETIMEDOUT"), { code: "ETIMEDOUT" });
+    });
+    const outcome = run();
+    await vi.runAllTimersAsync();
+    expect(await outcome).toMatchObject({ state: "waiting" });
+    expect((await outcome).message).toContain("connect ETIMEDOUT. The next update continues.");
+    expect(Date.now() - start).toBeLessThan(10 * 60_000);
+  });
+
   it("does nothing on a cloud without its own domain", async () => {
     expect(await run({ domain: undefined })).toEqual({ state: "off", leftovers: [] });
     expect(steps).toEqual([]);
