@@ -1119,6 +1119,16 @@ Scenario: [ACCESS-274] A member who signed in while the cloud could not read the
   Then Planner shows none of the member's Planner data
 ```
 
+```gherkin
+@cloud
+Scenario: [ACCESS-841] A visitor who types somebody's address on the sign-in page cannot tell whether the address has an account
+  # Intent: confirmed
+  Given a visitor holds no account on the cloud and knows an email address
+  When the visitor enters the address with a guessed password on the sign-in page
+  Then the page gives the same answer for an address with an account and for an address without one
+  And the visitor is not signed in
+```
+
 ### Staying signed in
 
 ```gherkin
@@ -1825,6 +1835,18 @@ Scenario: [ACCESS-228] A cloud operator who signs in as the admin with another a
   When the cloud operator runs "starkeep login --admin" and signs in as "ben@example.com"
   Then the terminal says "Signed in as the admin (ben@example.com). admin-web uses the same sign-in." and "This replaces ana@example.com's admin session on this computer."
   And ana@example.com's session no longer works at the pool
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-827] A cloud operator signs in as the admin with the password while the cloud data server does not answer
+  # Intent: confirmed
+  # Note: The admin sign-in is the way to repair a cloud, so it depends on the AWS sign-in page alone.
+  Given this computer's cloud setup is done through the stack outputs step
+  And the cloud data server is removed, or answers no request
+  When the cloud operator signs in as the admin from admin-web or with "starkeep login --admin", with the email and password
+  Then the sign-in succeeds, and admin-web shows the cloud operator signed in as the admin
+  And the cloud operator can redeploy the cloud data server
 ```
 
 ## Signing in a computer
