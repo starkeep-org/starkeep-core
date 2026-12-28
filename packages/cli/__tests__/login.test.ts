@@ -377,7 +377,9 @@ describe("starkeep login --sync", () => {
       apiGatewayUrl: cloudBase,
     });
     sync = null;
+    opened.length = 0;
     const r = await run(["login", "--sync"]);
+    expect(opened).toEqual([]);
     expect(r.code).toBe(1);
     expect(r.err).toContain(
       "The local data server is not answering. Run `starkeep start data-server` first.",
