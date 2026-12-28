@@ -3317,9 +3317,11 @@ Scenario Outline: [CLOUD-SETUP-863] A cloud operator who removes the domain find
 Scenario: [CLOUD-SETUP-869] A cloud operator who changes to a second domain finds the consent pages working throughout, and on the second domain at the end
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a run that stops anywhere is finished by the next one > in a change of the domain (CLOUD-SETUP-869)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers a link that another copy of the function forwarded before this copy knew the address (CLOUD-SETUP-869)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > still answers after the gateway stopped forwarding, until the parameter goes (CLOUD-SETUP-869)"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the install and the update > clean up after each earlier domain until a run reports nothing left"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the consent pages to the second name, and keeps them open during the update (CLOUD-SETUP-869)"
-  # Note: The unit test checks after each step that no link leads to an address that does not answer. The live suite opens the page throughout a real change. Nobody has run the live steps yet.
+  # Note: The installer's unit test follows a link after each step, for each earlier state that a copy of the cloud data server may still hold. The live suite opens the page throughout a real change. Nobody has run the live steps yet.
   # Note: The gateway's own address serves the pages between the two domains.
   Given the consent pages answer on "connect.photos.example.com" through the account's Route53 zone
   When the cloud operator changes the domain to "pics.example.com" and the update finishes
