@@ -916,6 +916,35 @@ describe("a request that no file fits", () => {
   });
 });
 
+describe("a request that the database keeps refusing", () => {
+  it("asks for another try when too many changes meet", async () => {
+    const started = await start("sam");
+    await upload(started);
+    const answer = state.answer;
+    state.answer = async (text, values) => {
+      if (/^update .*shared_files/.test(text)) {
+        throw Object.assign(new Error("change conflicts with another transaction (OC000)"), {
+          code: "40001",
+        });
+      }
+      return answer(text, values);
+    };
+    const again = {
+      status: 503,
+      body: { error: "Too many changes met at the same moment. Try again." },
+    };
+    try {
+      expect(await keep("sam", started.id)).toEqual(again);
+      expect(await remove("sam", started.id)).toEqual(again);
+    } finally {
+      state.answer = answer;
+    }
+    // Nothing happened, so the next try succeeds.
+    expect((await keep("sam", started.id)).status).toBe(200);
+    expect(await open("sam", started.id)).toBe(SEEN);
+  });
+});
+
 describe("the key of a shared file", () => {
   it("is one of the app's set or none, whatever the ID is", () => {
     const scope = testSetScope(APP, "sam");
@@ -1156,6 +1185,16 @@ describe("the cleanup of leftovers", () => {
     expect(bucket.size).toBe(2);
     expect((await remove("kim", file)).status).toBe(200);
     expect([...bucket.keys()]).toEqual([]);
+  });
+
+  it("counts the two hours from the first removal, however often the app repeats it", async () => {
+    const file = await attach("sam");
+    for (let i = 0; i < 3; i++) {
+      expect((await remove("sam", file)).status).toBe(200);
+      await wait(50);
+    }
+    await start("kim");
+    expect((await remove("sam", file)).status).toBe(404);
   });
 
   it("takes bytes that an old link brings back after the removal", async () => {
