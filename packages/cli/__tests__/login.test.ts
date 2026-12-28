@@ -146,12 +146,14 @@ const portTaken = (io: { err: string }) => /Port \d+ is in use/.test(io.err);
 
 /** Run the CLI, on another port when another process takes the first one. */
 async function run(argv: string[]) {
+  let last = "";
   for (let attempt = 1; attempt <= 10; attempt++) {
     const { io, done } = await start(argv);
     const code = await done;
     if (!portTaken(io)) return { code, out: io.out, err: io.err };
+    last = io.err.trim();
   }
-  throw new Error("Another process took each of 10 ports.");
+  throw new Error(`The CLI could listen on none of 10 ports. The last try: ${last}`);
 }
 
 /**
@@ -162,6 +164,7 @@ async function run(argv: string[]) {
  * take a new port.
  */
 async function runWithBrowser(argv: string[], email: string) {
+  let last = "";
   for (let attempt = 1; attempt <= 10; attempt++) {
     const { port, io, done } = await start(argv);
     // Wait for the address the CLI prints, then "sign in" there.
@@ -171,14 +174,21 @@ async function runWithBrowser(argv: string[], email: string) {
       if (match) page = new URL(match[0].replace(/\\n.*$/, "").replace(/"$/, ""));
       else await new Promise((r) => setTimeout(r, 25));
     }
-    if (portTaken(io)) continue;
-    expect(page, "the CLI printed no sign-in address").not.toBeNull();
+    if (portTaken(io)) {
+      last = io.err.trim();
+      continue;
+    }
+    expect(page, `the CLI printed no sign-in address: ${io.err}`).not.toBeNull();
     const answer = await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(5_000) })
       .then((res) => res.text())
-      .catch(() => null);
+      .catch((err: Error) => (err.cause as NodeJS.ErrnoException | undefined)?.code ?? String(err));
     if (answer !== "Not found") {
+      last = `localhost:${port} gave "${answer}"`;
       // End this sign-in, and forget the page that it opened.
-      await fetch(`http://127.0.0.1:${port}/callback?error=port-taken`);
+      const end = await fetch(`http://127.0.0.1:${port}/callback?error=port-taken`, {
+        signal: AbortSignal.timeout(5_000),
+      }).catch(() => null);
+      expect(end, `the CLI does not listen: ${last}`).not.toBeNull();
       await done;
       opened.pop();
       continue;
@@ -198,7 +208,7 @@ async function runWithBrowser(argv: string[], email: string) {
     expect(again?.status, "the CLI still listens after the sign-in").not.toBe(200);
     return { code: exit, out: io.out, err: io.err };
   }
-  throw new Error("Another process answered on each of 10 ports.");
+  throw new Error(`The CLI answered on none of 10 ports. The last try: ${last}`);
 }
 
 function writeConfig(extra: Record<string, unknown>): void {
