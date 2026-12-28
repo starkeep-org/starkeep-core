@@ -1520,7 +1520,7 @@ Scenario: [LDS-104] A local operator finds no partial file left in the data fold
 @local
 Scenario: [LDS-079] A local operator finds files added through apps under the data folder, and watched files where they were
   # Intent: confirmed
-  # Note: A watched photo that a member also adds through an app has a copy under `objects` as well, until Starkeep frees the copy.
+  # Note: A watched photo that a member also adds through an app has a copy under `objects` as well. "Free up space", a deletion of the photo or a deletion of the watched file can remove the copy.
   Given a member imported a photo through Photos
   And the local operator watches a folder that holds another photo
   When the local operator looks on disk
