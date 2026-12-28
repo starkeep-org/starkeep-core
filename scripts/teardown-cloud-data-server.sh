@@ -3,8 +3,9 @@
 #
 # Order of operations:
 #   1. Per-app installs (teardown-cloud-apps.sh)
-#   2. cloud-data-server: the notice authorizer, Lambdas, log groups, the jobs tick rule,
-#      API Gateway, DSQL cluster, files bucket, billing bucket, CUR report, IAM role
+#   2. cloud-data-server: the consent pages' own address (connect.<domain>), the notice
+#      authorizer, Lambdas, log groups, the jobs tick rule, API Gateway, DSQL cluster,
+#      files bucket, billing bucket, CUR report, IAM role
 #
 # The database's backups and their schedule stay: they belong to the
 # bootstrap layer, and the backups outlive the cluster until each expires.
@@ -436,6 +437,30 @@ for arn in $CERT_CANDIDATES; do
   fi
 done
 
+# The consent pages' own address, connect.<domain> (STA-300): an HTTP API, a
+# domain name and a certificate in $REGION, which the installer creates outside
+# Pulumi. Its tags alone select it. The name's record is found by its target.
+CONNECT_TAGS="Tags.\"starkeep:appId\"=='connect-address' && Tags.\"starkeep:stackPrefix\"=='${STACK_PREFIX}'"
+CONNECT_PARAMETER="/${STACK_PREFIX}/app-creds/_connect-address"
+CONNECT_API_IDS=$(aws_call apigatewayv2 get-apis \
+  --query "Items[?${CONNECT_TAGS}].ApiId" --output text) || true
+CONNECT_NAMES=$(aws_call apigatewayv2 get-domain-names \
+  --query "Items[?${CONNECT_TAGS}].DomainName" --output text) || true
+CONNECT_CERT_CANDIDATES=$(aws_call acm list-certificates --region "$REGION" \
+  --certificate-statuses PENDING_VALIDATION ISSUED INACTIVE EXPIRED VALIDATION_TIMED_OUT REVOKED FAILED \
+  --query 'CertificateSummaryList[].CertificateArn' --output text) || true
+CONNECT_CERT_ARNS=""
+for arn in $CONNECT_CERT_CANDIDATES; do
+  [[ "$arn" == "None" ]] && continue
+  owner_app=$(aws_call acm list-tags-for-certificate --region "$REGION" --certificate-arn "$arn" \
+    --query "[Tags[?Key=='starkeep:stackPrefix'].Value | [0], Tags[?Key=='starkeep:appId'].Value | [0]]" \
+    --output text) || continue
+  read -r owner app <<< "$owner_app"
+  if [[ "$owner" == "$STACK_PREFIX" && "$app" == "connect-address" ]]; then
+    CONNECT_CERT_ARNS="${CONNECT_CERT_ARNS:+$CONNECT_CERT_ARNS }$arn"
+  fi
+done
+
 # The database's backups outlive the cluster until each one expires
 # (STA-309): this teardown keeps them and the schedule, which belong to the
 # bootstrap layer, and lists them. teardown-bootstrap.sh --delete-backups
@@ -451,6 +476,7 @@ echo "(and all installed apps via teardown-cloud-apps.sh):"
 echo ""
 echo "  Stack prefix : $STACK_PREFIX  (region: $REGION, account: $ACCOUNT_ID)"
 echo "  API Gateway  : $GATEWAY_NAME ($(list_or_none "$API_IDS"))"
+echo "  Consent pages: name $(list_or_none "$CONNECT_NAMES") with its Route53 record, API $(list_or_none "$CONNECT_API_IDS"), certificate $(list_or_none "$CONNECT_CERT_ARNS"), SSM $CONNECT_PARAMETER"
 echo "  Lambdas      : $(list_or_none "$CDS_LAMBDAS")"
 echo "  Log groups   : $(list_or_none "$CDS_LOG_GROUPS")"
 echo "  Jobs tick    : $(list_or_none "$JOBS_TICK_RULES")"
@@ -525,6 +551,50 @@ if exists s3api head-bucket --bucket "$PULUMI_STATE_BUCKET"; then
     done
   fi
 fi
+
+# ── Step 1c: the consent pages' own address ───────────────────────────────────
+# In the order of the installer's own removal (connect-address.ts): the
+# parameter that names the address, the record, the name, the API. The
+# certificate follows in step 4c, because AWS releases it some minutes later.
+
+# delete_connect_record <host> <target>: deletes the A record of <host> in any
+# public zone of the account, only when it points at <target>, the deployment's
+# own name. Returns 1 when a call failed.
+delete_connect_record() {
+  local host="$1" target="$2" zones id zone record
+  zones=$(aws_call route53 list-hosted-zones \
+    --query 'HostedZones[?Config.PrivateZone!=`true`].[Id,Name]' --output text) || return 1
+  while read -r id zone; do
+    [[ -n "${zone:-}" && "$host" == *".${zone%.}" ]] || continue
+    record=$(aws_call route53 list-resource-record-sets --hosted-zone-id "${id##*/}" \
+      --start-record-name "${host}." --start-record-type A --max-items 1 \
+      --query "ResourceRecordSets[?Name=='${host}.' && Type=='A' && AliasTarget.DNSName=='${target}.'] | [0]" \
+      --output json) || return 1
+    [[ -z "$record" || "$record" == "null" ]] && continue
+    aws_call route53 change-resource-record-sets --hosted-zone-id "${id##*/}" --change-batch \
+      "{\"Changes\":[{\"Action\":\"DELETE\",\"ResourceRecordSet\":${record}}]}" >/dev/null || return 1
+    echo "  Deleted record A $host."
+  done <<< "$zones"
+}
+
+step "Deleting the consent pages' own address"
+try_delete "$CONNECT_PARAMETER" ssm delete-parameter --name "$CONNECT_PARAMETER"
+for host in $CONNECT_NAMES; do
+  target=$(aws_call apigatewayv2 get-domain-name --domain-name "$host" \
+    --query 'DomainNameConfigurations[0].ApiGatewayDomainName' --output text) || continue
+  # A rerun finds the record only through the name, so the name waits for it.
+  delete_connect_record "$host" "$target" || continue
+  MAPPING_IDS=$(aws_call apigatewayv2 get-api-mappings --domain-name "$host" \
+    --query 'Items[].ApiMappingId' --output text) || true
+  for mapping in $MAPPING_IDS; do
+    try_delete "mapping $mapping of $host" apigatewayv2 delete-api-mapping \
+      --domain-name "$host" --api-mapping-id "$mapping"
+  done
+  try_delete "domain name $host" apigatewayv2 delete-domain-name --domain-name "$host"
+done
+for api_id in $CONNECT_API_IDS; do
+  try_delete "API Gateway $api_id (${STACK_PREFIX}-connect)" apigatewayv2 delete-api --api-id "$api_id"
+done
 
 # ── Step 2: API Gateway v2 ────────────────────────────────────────────────────
 
@@ -1082,6 +1152,29 @@ except Exception as e:  # noqa: BLE001
     record_failure(f"custom domain cleanup: {e}")
 PYEOF
 
+# ── Step 4c: the certificate of the consent pages' address ────────────────────
+# ACM keeps it in use for some minutes after step 1c deleted the name.
+
+step "Deleting the certificate of the consent pages' address ($REGION)"
+[[ -n "$CONNECT_CERT_ARNS" ]] || skip
+for arn in $CONNECT_CERT_ARNS; do
+  for attempt in {1..30}; do
+    rc=0
+    aws_probe acm delete-certificate --region "$REGION" --certificate-arn "$arn" >/dev/null || rc=$?
+    if [[ $rc -eq 2 && "$AWS_ERROR" == *ResourceInUse* && $attempt -lt 30 ]]; then
+      [[ $attempt -eq 1 ]] && echo "  AWS still holds $arn; trying again for up to 5 minutes."
+      sleep 10
+      continue
+    fi
+    case $rc in
+      0) echo "  Deleted $arn." ;;
+      1) echo "  $arn: not found or already deleted." ;;
+      *) record_failure "could not delete certificate $arn: $AWS_ERROR Run this script again in a few minutes." ;;
+    esac
+    break
+  done
+done
+
 step "Deleting CloudFront signing SecureString: /${STACK_PREFIX}/app-creds/_cloudfront-signing"
 try_delete "/${STACK_PREFIX}/app-creds/_cloudfront-signing" \
   ssm delete-parameter --name "/${STACK_PREFIX}/app-creds/_cloudfront-signing"
@@ -1173,6 +1266,7 @@ STALE = [
     "customDomainStatus",
     "customDomainAttempted",
     "customDomainKept",
+    "connectAddress",
     # The old own-address store and the distribution that carries the
     # address map die with the distribution's stack, and so do the drain
     # windows an update carried from the old store's edge.
