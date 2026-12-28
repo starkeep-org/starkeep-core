@@ -16,7 +16,8 @@ import {
   type Judged,
 } from "../src/check-schedule.js";
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const NOW = Date.UTC(2026, 11, 27);
 const half = () => 0.5;
@@ -77,22 +78,49 @@ describe("when a check is due", () => {
     expect(seen.dueAt).toBe(NOW + DAY + 7 * DAY + 10 * HOUR);
   });
 
-  it("is at the next sync up to five times while changes move, and then after a pause that doubles up to a day", () => {
+  it("is at the next sync up to five times while changes move, and then after one pause for each check", () => {
     let record = first();
     const hours = [];
-    for (let check = 1; check <= 35; check += 1) {
+    for (let check = 1; check <= 12; check += 1) {
       // A new process reads the record before each check.
       record = afterMoving(startCheck(currentRecord(text(record), NOW, half), NOW), NOW);
-      if (check % 5 === 0) hours.push((record.dueAt - NOW) / HOUR);
-      else expect(record.dueAt).toBe(NOW);
+      hours.push((record.dueAt - NOW) / HOUR);
     }
-    expect(hours).toEqual([1, 2, 4, 8, 16, 24, 24]);
+    expect(hours).toEqual([0, 0, 0, 0, 1, 2, 4, 8, 16, 20, 20, 20]);
 
-    // A check that judged starts the pauses anew.
+    // A check that judged starts the quick tries and the pauses anew.
     record = afterJudged(record, NOW, found(), half);
     for (let check = 1; check <= 5; check += 1) record = afterMoving(record, NOW);
     expect(record.dueAt).toBe(NOW + HOUR);
   });
+
+  it.each([1, 8, 16])(
+    "judges again within eight days when somebody writes for %i hours a day",
+    (hours) => {
+      for (let hour = 0; hour < 24; hour += 0.5) {
+        // Before that, somebody wrote without a break for some days, as in a first upload.
+        for (let busy = 0; busy <= 6; busy += 1) {
+          const writes = (at: number) =>
+            at < NOW + busy * DAY || (at - NOW - hour * HOUR + DAY) % DAY < hours * HOUR;
+          let record = firstRecord(NOW, () => 0);
+          let judged = NOW + busy * DAY;
+          while (record.dueAt < NOW + 60 * DAY) {
+            const now = record.dueAt + MINUTE;
+            record = startCheck(record, now);
+            if (writes(now)) {
+              record = afterMoving(record, now);
+              continue;
+            }
+            record = afterJudged(record, now, found(), () => 0);
+            // The time between two judged checks, or since the busy days.
+            expect(now - judged).toBeLessThan(8 * DAY);
+            judged = now;
+          }
+          expect(NOW + 60 * DAY - judged).toBeLessThan(8 * DAY);
+        }
+      }
+    },
+  );
 
   it("is an hour after a check without an answer, then twice as long, up to a day", () => {
     let record = first();

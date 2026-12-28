@@ -33,11 +33,19 @@ const LARGE_CHANNEL_ROWS = 50_000;
 const SPREAD_MS = 20 * HOUR_MS;
 /** A check that started a repair is followed by one that sees the result. */
 const AFTER_REPAIR_MS = DAY_MS;
-/** Checks in a row that may meet changes on their way before each pause. */
+/**
+ * Checks in a row that may meet changes on their way before the first pause. After
+ * that, one check follows each pause.
+ */
 const MOVING_CHECKS = 5;
-/** The first wait after checks that brought no result. It doubles each time, up to a day. */
+/** The first wait after a check that brought no result. It doubles each time. */
 const PAUSE_MS = HOUR_MS;
-const PAUSE_MAX_MS = DAY_MS;
+const UNANSWERED_PAUSE_MAX_MS = DAY_MS;
+/**
+ * Shorter than a day, so that each check falls on another time of day. Otherwise
+ * the checks of somebody who writes at the same hour each day could all meet it.
+ */
+const MOVING_PAUSE_MAX_MS = 20 * HOUR_MS;
 
 const DIFFERENCES_KEPT = 10;
 /** Above this many repaired spans, one mark covers the whole channel. */
@@ -149,7 +157,7 @@ export function startCheck(record: CheckRecord, now: number): CheckRecord {
   return {
     ...record,
     unanswered: record.unanswered + 1,
-    dueAt: now + pauseAfter(record.unanswered),
+    dueAt: now + pauseAfter(record.unanswered, UNANSWERED_PAUSE_MAX_MS),
   };
 }
 
@@ -159,17 +167,17 @@ export function startCheck(record: CheckRecord, now: number): CheckRecord {
  */
 export function afterMoving(record: CheckRecord, now: number): CheckRecord {
   const moving = record.moving + 1;
-  const pauses = moving % MOVING_CHECKS === 0;
+  const pauses = moving >= MOVING_CHECKS;
   return {
     ...record,
     unanswered: 0,
     moving,
-    dueAt: pauses ? now + pauseAfter(moving / MOVING_CHECKS - 1) : now,
+    dueAt: pauses ? now + pauseAfter(moving - MOVING_CHECKS, MOVING_PAUSE_MAX_MS) : now,
   };
 }
 
 /** The wait after `before` earlier waits in a row. */
-const pauseAfter = (before: number): number => Math.min(PAUSE_MS * 2 ** before, PAUSE_MAX_MS);
+const pauseAfter = (before: number, max: number): number => Math.min(PAUSE_MS * 2 ** before, max);
 
 /** The record after a check that judged. */
 export function afterJudged(
