@@ -261,22 +261,26 @@ describe("the admin session", () => {
  * a request to `localhost` shows who answers there. Both cases take a new port.
  */
 async function listenForCallback(state: string) {
+  let last = "";
   for (let attempt = 1; attempt <= 10; attempt++) {
     const port = await getFreePort();
     const wait = oauth.waitForCallback({ state, port });
     try {
       await wait.ready;
     } catch (err) {
-      if (/in use/.test(String(err))) continue;
-      throw err;
+      if (!/in use/.test(String(err))) throw err;
+      last = String(err);
+      continue;
     }
-    const answer = await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(5_000) })
+    // Ten requests without an answer have to end before the test's own time limit.
+    const answer = await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(2_000) })
       .then((res) => res.text())
-      .catch(() => null);
+      .catch((err: Error) => (err.cause as NodeJS.ErrnoException | undefined)?.code ?? String(err));
     if (answer === "Not found") return { port, wait };
     wait.cancel();
+    last = `localhost:${port} gave "${answer}"`;
   }
-  throw new Error("Another process answered on each of 10 ports.");
+  throw new Error(`The listener answered on none of 10 ports. The last try: ${last}`);
 }
 
 describe("waitForCallback", () => {
