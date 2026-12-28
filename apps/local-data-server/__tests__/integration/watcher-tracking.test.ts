@@ -20,10 +20,20 @@
 import { describe, it, expect, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
-import { mkdtemp, writeFile, utimes, rm, unlink, lstat, readlink } from "node:fs/promises";
+import {
+  mkdtemp,
+  readFile,
+  writeFile,
+  utimes,
+  rm,
+  unlink,
+  lstat,
+  readlink,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  createDataRecord,
   createHLCClock,
   DEFAULT_STAND_IN_STANDARDS,
   DEFAULT_SYNC_DOWN_CEILINGS,
@@ -39,6 +49,7 @@ import { MockObjectStorageAdapter } from "@starkeep/storage-adapter";
 import {
   blobCandidateForRecord,
   createResidencyManager,
+  reapDeleted,
   type ReplicaProbe,
   type ResidencyManager,
 } from "@starkeep/sync-engine";
@@ -599,6 +610,133 @@ describe('"Free up space" over a watched folder', () => {
     expect(report.freedBytes).toBe(0);
     expect(await n.objects.has(key)).toBe(true);
 
+    await n.cleanup();
+  });
+});
+
+/**
+ * An app may add the content of a watched file as well. The store then holds a
+ * copy of its own where the link was, and lets go of the copy by the rules for any
+ * file an app added. The person's file stays out of all of it.
+ */
+describe("a watched file whose content an app added too", () => {
+  /** A watched file with its record, after an app stored the same content. */
+  async function addedToo(n: Node, name: string, content: string) {
+    const path = join(n.dir, name);
+    await writeFile(path, content);
+    const id = recordIdFor(await n.restart(), path);
+    const key = (await n.db.get(id as StarkeepId))!.objectStorageKey;
+    expect(await n.objects.isAlias(key)).toBe(true);
+    // What the upload routes call.
+    await n.objects.put(key, Buffer.from(content), { contentType: "image/jpeg" });
+    expect(await n.objects.isAlias(key)).toBe(false);
+    return { path, id, key };
+  }
+
+  it("counts as synced, and a restart keeps the copy", async () => {
+    const n = await node();
+    const { key } = await addedToo(n, "both.txt", "added-twice");
+    const after = await n.restart();
+    expect(counts(after)).toEqual({ synced: 1, total: 1 });
+    expect(await n.objects.isAlias(key)).toBe(false);
+    await n.cleanup();
+  });
+
+  it("frees the copy by Free up space, keeps the file, and links it again at the next start", async () => {
+    const n = await node();
+    const content = "a".repeat(8 * 1024 * 1024);
+    const { path, id, key } = await addedToo(n, "large.jpg", content);
+    // An original goes only when a canonical stand-in can show in its place.
+    const original = { ...(await n.db.get(id as StarkeepId))!, fidelity: 6000 };
+    await n.db.put({ ...original, canonicalThreshold: 4272 });
+    const standInBytes = Buffer.from("the canonical stand-in");
+    const standInHash = createHash("sha256").update(standInBytes).digest("hex");
+    const standIn = createDataRecord(
+      {
+        type: "image/avif",
+        originAppId: "photos",
+        contentHash: standInHash,
+        objectStorageKey: `common-data/image/${standInHash.slice(0, 2)}/${standInHash}`,
+        sizeBytes: standInBytes.length,
+        parentId: id as StarkeepId,
+        standInRole: "canonical",
+        fidelity: 4272,
+        originalFilename: "large.avif",
+      },
+      n.clock,
+    );
+    await n.db.put(standIn);
+    await n.objects.put(standIn.objectStorageKey, standInBytes);
+    await uploadToCloud(n, id);
+    await uploadToCloud(n, standIn.id);
+
+    const report = await n.residency.freeUpSpace({
+      bytes: content.length,
+      scope: "originals-and-above-ceiling",
+      probes: n.probes,
+    });
+    expect(report.removed.map((r) => r.recordId)).toEqual([id]);
+    expect(await n.objects.has(key)).toBe(false);
+    expect(await readFile(path, "utf8")).toBe(content);
+
+    const after = await n.restart();
+    expect(await n.objects.isAlias(key)).toBe(true);
+    expect(n.residency.wasEvicted(key)).toBe(false);
+    expect(counts(after)).toEqual({ synced: 1, total: 1 });
+    await n.cleanup();
+  });
+
+  it("opens again after a restore from the Trash", async () => {
+    const n = await node();
+    const { id, key } = await addedToo(n, "restored.txt", "deleted-and-restored");
+    await deleteRecord(n, id);
+    await restoreRecord(n, id);
+    expect((await n.objects.get(key))!.data.toString()).toBe("deleted-and-restored");
+    await n.cleanup();
+  });
+
+  it("loses only the copy to the reaper, and Add back links the file again", async () => {
+    const n = await node();
+    const { path, id, key } = await addedToo(n, "reaped.txt", "deleted-long-ago");
+    await deleteRecord(n, id);
+    const excluded = await n.restart();
+    expect(excluded.getStatus(WATCH_ID)!.excluded).toEqual([path]);
+
+    const report = await reapDeleted(
+      {
+        databaseAdapter: n.db,
+        objectStorage: n.objects,
+        borrowsBytes: (k) => n.objects.isAlias(k),
+      },
+      { retentionDays: 30, nowMs: Date.now() + 31 * 24 * 60 * 60 * 1000 },
+    );
+    expect(report.reaped.map((r) => r.objectStorageKey)).toEqual([key]);
+    expect(await readFile(path, "utf8")).toBe("deleted-long-ago");
+
+    expect(await excluded.addBack(path)).toEqual({ ok: true, recordId: id });
+    expect(await n.objects.isAlias(key)).toBe(true);
+    expect((await n.objects.get(key))!.data.toString()).toBe("deleted-long-ago");
+    await n.cleanup();
+  });
+
+  it("goes to the cloud's copy when the file leaves the folder and the cloud holds it", async () => {
+    const n = await node();
+    const { path, id, key } = await addedToo(n, "left.txt", "in-the-cloud-too");
+    await uploadToCloud(n, id);
+    await unlink(path);
+    const after = await n.restart();
+    expect(after.getStatus(WATCH_ID)!.evicted).toEqual([path]);
+    expect(await n.objects.has(key)).toBe(false);
+    expect(n.residency.wasEvicted(key)).toBe(true);
+    await n.cleanup();
+  });
+
+  it("still opens when the file leaves the folder and no cloud holds it", async () => {
+    const n = await node();
+    const { path, key } = await addedToo(n, "left.txt", "in-the-store-only");
+    await unlink(path);
+    await n.restart();
+    expect((await n.objects.get(key))!.data.toString()).toBe("in-the-store-only");
     await n.cleanup();
   });
 });

@@ -1,6 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  unlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FsObjectStorageAdapter } from "../src/adapter.js";
@@ -226,6 +238,107 @@ describe("FsObjectStorageAdapter", () => {
     });
   });
 
+  // The watcher links a watched file into the store, so the key's path leads into
+  // a folder of the person. An app may store the same content again at any time.
+  describe("put over a link to a watched file", () => {
+    let folder: string;
+    let file: string;
+
+    beforeEach(async () => {
+      folder = join(tempDir, "watched");
+      file = join(folder, "beach.jpg");
+      await mkdir(folder);
+      await writeFile(file, "earlier");
+      await adapter.putSymlink("photo", file);
+    });
+
+    const putEarlier = () =>
+      adapter.put("photo", Buffer.from("earlier"), { contentType: "image/jpeg" });
+
+    async function expectOwnCopy(): Promise<void> {
+      expect((await adapter.get("photo"))!.data.toString()).toBe("earlier");
+      expect(await adapter.isAlias("photo")).toBe(false);
+    }
+
+    it("leaves an edited file alone and keeps the content as its own copy", async () => {
+      await writeFile(file, "edited");
+      await putEarlier();
+      expect(await readFile(file, "utf8")).toBe("edited");
+      await expectOwnCopy();
+    });
+
+    it("does not bring a deleted file back", async () => {
+      await unlink(file);
+      await putEarlier();
+      expect(await readdir(folder)).toEqual([]);
+      await expectOwnCopy();
+    });
+
+    it("leaves an unchanged file's time and inode as they are", async () => {
+      await utimes(file, 1_000_000, 1_000_000);
+      const before = await stat(file);
+      await putEarlier();
+      const after = await stat(file);
+      expect([after.mtimeMs, after.ino]).toEqual([before.mtimeMs, before.ino]);
+      await expectOwnCopy();
+    });
+
+    it("stores the content when the file is read-only", async () => {
+      await chmod(file, 0o444);
+      await putEarlier();
+      expect((await stat(file)).mode & 0o777).toBe(0o444);
+      await expectOwnCopy();
+    });
+
+    it("stores the content when the folder is away", async () => {
+      await rename(folder, `${folder}-unplugged`);
+      await putEarlier();
+      expect(await readFile(join(`${folder}-unplugged`, "beach.jpg"), "utf8")).toBe("earlier");
+      await expectOwnCopy();
+    });
+
+    it("leaves the link, the file and no partial file after an error halfway", async () => {
+      await expect(adapter.put("photo", failingHalfway())).rejects.toThrow("disk full");
+      expect(await adapter.resolvePath("photo")).toBe(file);
+      expect(await readFile(file, "utf8")).toBe("earlier");
+      expect(await readdir(join(tempDir, "ph"))).toEqual(["photo"]);
+    });
+  });
+
+  describe("put at an ordinary key", () => {
+    it("keeps the whole earlier object after an error halfway", async () => {
+      await adapter.put("key", Buffer.from("the good bytes"), { contentType: "text/plain" });
+      await expect(adapter.put("key", failingHalfway())).rejects.toThrow("disk full");
+      expect(await adapter.get("key")).toMatchObject({
+        data: Buffer.from("the good bytes"),
+        contentType: "text/plain",
+      });
+      expect((await readdir(join(tempDir, "ke"))).sort()).toEqual(["key", "key.meta.json"]);
+    });
+
+    it("leaves no partial file when the bytes cannot take the key's place", async () => {
+      await mkdir(join(tempDir, "ke", "key", "in-the-way"), { recursive: true });
+      await expect(adapter.put("key", Buffer.from("bytes"))).rejects.toThrow();
+      expect(await readdir(join(tempDir, "ke"))).toEqual(["key"]);
+    });
+
+    it("leaves one whole object when two writers store one key at once", async () => {
+      const a = Buffer.alloc(4 * 1024 * 1024, "a");
+      const b = Buffer.alloc(3 * 1024 * 1024, "b");
+      await Promise.all([adapter.put("key", a), adapter.put("key", b)]);
+      const { data } = (await adapter.get("key"))!;
+      expect(data.equals(a) || data.equals(b)).toBe(true);
+      expect(await readdir(join(tempDir, "ke"))).toEqual(["key"]);
+    });
+
+    // A file name holds at most 255 bytes, and the sidecar takes ten of them.
+    it("stores a key as long as the sidecar's name allows", async () => {
+      const key = "k".repeat(245);
+      await adapter.put(key, Buffer.from("bytes"), { contentType: "text/plain" });
+      expect((await adapter.get(key))!.contentType).toBe("text/plain");
+    });
+  });
+
   describe("streaming", () => {
     const payload = Buffer.from("streamed contents, not buffered");
     const hex = createHash("sha256")
@@ -331,3 +444,13 @@ describe("FsObjectStorageAdapter", () => {
     });
   });
 });
+
+/** Content that breaks off after its first bytes, as a write does on a full disk. */
+function failingHalfway(): Buffer {
+  async function* content() {
+    yield Buffer.from("half");
+    throw new Error("disk full");
+  }
+  // `writeFile` takes such a source, and `put` hands its content to `writeFile`.
+  return content() as unknown as Buffer;
+}

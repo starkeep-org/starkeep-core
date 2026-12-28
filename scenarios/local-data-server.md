@@ -1049,6 +1049,21 @@ Scenario: [LDS-052] A local operator who renames a watched file finds its one it
   And the Local folders dialog never reports `IMG_1.jpg` as possibly lost
 ```
 
+```gherkin
+@local
+Scenario: [LDS-814] A local operator who adds the earlier version of an edited watched photo through Photos keeps the edit in the folder
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/watched-file-overwrite.test.ts › "an app adds content that a watched file holds or held > keeps the person's edit when the earlier picture is added again (LDS-814)"
+  # Coverage: partial. The test sends the requests of the add button in Photos from a test app, and reads the item from the data server.
+  Given the local operator watches a folder that holds `beach.jpg`
+  And the local operator edited `beach.jpg` after the photo joined the library
+  And the local operator holds a copy of the earlier photo outside the folder
+  When the local operator adds the earlier photo through Photos
+  Then `beach.jpg` in the folder still holds the edit
+  And opening the item of the edit shows the edit
+  And opening the item of the earlier photo shows the earlier photo
+```
+
 ### Files leaving the folder
 
 ```gherkin
@@ -1095,6 +1110,19 @@ Scenario: [LDS-056] A local operator who puts a removed file back sees its item 
   When the local operator puts the same file back at the same path
   Then the dialog no longer reports the file
   And opening the item shows the file's bytes from the folder again
+```
+
+```gherkin
+@local
+Scenario: [LDS-815] A local operator who adds a deleted watched photo again through Photos finds no file back in the folder
+  # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/watched-file-overwrite.test.ts › "an app adds content that a watched file holds or held > does not put a deleted file back into the folder (LDS-815)"
+  # Coverage: partial. The test sends the requests of the add button in Photos from a test app, and reads the item from the data server.
+  Given the local operator deleted `beach.jpg` from a watched folder
+  And the local operator holds a copy of the photo outside the folder
+  When the local operator adds the photo through Photos
+  Then the folder still holds no `beach.jpg`
+  And opening the item shows the photo
 ```
 
 ### Identical files
@@ -1492,6 +1520,7 @@ Scenario: [LDS-104] A local operator finds no partial file left in the data fold
 @local
 Scenario: [LDS-079] A local operator finds files added through apps under the data folder, and watched files where they were
   # Intent: confirmed
+  # Note: A watched photo that a member also adds through an app has a copy under `objects` as well, until Starkeep frees the copy.
   Given a member imported a photo through Photos
   And the local operator watches a folder that holds another photo
   When the local operator looks on disk

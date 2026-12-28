@@ -64,9 +64,43 @@ export class FsObjectStorageAdapter implements ObjectStorageAdapter {
   }
 
   async put(key: string, data: Buffer | Uint8Array, options?: PutOptions): Promise<void> {
+    await this.replaceObject(key, options, (tempPath) => writeFile(tempPath, data));
+  }
+
+  /**
+   * Write an object under a temporary name and rename it into place.
+   *
+   * The key may be a link into a folder of the person ({@link putSymlink}), and
+   * a write to the key's own path follows the link into the person's file. A
+   * rename replaces the link and never touches the file.
+   *
+   * A write can also fail partway, and a half-written file at the key would look
+   * exactly like a complete one to `has()`, which is how a corrupt object becomes
+   * a "replica". rename() within a directory is atomic.
+   *
+   * The sidecar follows the bytes. A reader in between, or a stop, finds whole
+   * bytes without their content type, as at a link. The other order could give
+   * the content type to an object that never arrived.
+   */
+  private async replaceObject(
+    key: string,
+    options: PutOptions | undefined,
+    write: (tempPath: string) => Promise<void>,
+  ): Promise<void> {
     const filePath = this.keyToPath(key);
     await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, data);
+
+    // The name leaves the key out, because an app may choose a key that comes
+    // close to the longest name a file can have.
+    const tempPath = join(dirname(filePath), `.partial-${randomUUID()}`);
+    try {
+      await write(tempPath);
+      await rename(tempPath, filePath);
+    } catch (err) {
+      await unlink(tempPath).catch(() => {});
+      throw err;
+    }
+
     if (options?.contentType || options?.metadata) {
       await writeFile(
         `${filePath}.meta.json`,
@@ -148,36 +182,16 @@ export class FsObjectStorageAdapter implements ObjectStorageAdapter {
     body: ReadableStream<Uint8Array>,
     options?: PutStreamOptions,
   ): Promise<void> {
-    const filePath = this.keyToPath(key);
-    await mkdir(dirname(filePath), { recursive: true });
-
-    // Write to a temporary name and rename into place. A stream can fail
-    // partway — including deliberately, when the checksum doesn't match — and
-    // a half-written file at the real key would look exactly like a complete
-    // one to `has()`, which is how a corrupt object becomes a "replica".
-    // rename() within a directory is atomic.
-    const tempPath = `${filePath}.partial-${randomUUID()}`;
+    // A stream can fail partway deliberately, when the checksum doesn't match.
     const verified = options?.expectedSha256Hex
       ? verifyingStream(body, { key, expectedSha256Hex: options.expectedSha256Hex })
       : body;
-
-    try {
-      await pipeline(
+    await this.replaceObject(key, options, (tempPath) =>
+      pipeline(
         Readable.fromWeb(verified as Parameters<typeof Readable.fromWeb>[0]),
         createWriteStream(tempPath),
-      );
-      await rename(tempPath, filePath);
-    } catch (err) {
-      await unlink(tempPath).catch(() => {});
-      throw err;
-    }
-
-    if (options?.contentType || options?.metadata) {
-      await writeFile(
-        `${filePath}.meta.json`,
-        JSON.stringify({ contentType: options.contentType, metadata: options.metadata }),
-      );
-    }
+      ),
+    );
   }
 
   async get(key: string): Promise<GetResult | null> {
