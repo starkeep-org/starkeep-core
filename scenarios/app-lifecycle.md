@@ -4524,12 +4524,12 @@ Scenario Outline: [APP-LIFE-298] A local operator cannot install an app whose id
   Then the install is refused with an error naming <field>
 
   Examples:
-    | problem                                                         | field            |
-    | has the id "Dice_Game", with a capital letter and an underscore | the id           |
-    | has an id of 64 characters                                      | the id           |
-    | has the id "-dice", which starts with a hyphen                  | the id           |
-    | has one of the reserved ids "www", "auth", "api", or "apps"     | the id           |
-    | asks for an offline copy and declares no table that syncs       | the offline flag |
+    | problem                                                                | field            |
+    | has the id "Dice_Game", with a capital letter and an underscore        | the id           |
+    | has an id of 64 characters                                             | the id           |
+    | has the id "-dice", which starts with a hyphen                         | the id           |
+    | has one of the reserved ids "www", "auth", "api", "apps", or "connect" | the id           |
+    | asks for an offline copy and declares no table that syncs              | the offline flag |
 ```
 
 ```gherkin
@@ -4560,12 +4560,12 @@ Scenario Outline: [APP-LIFE-299] A cloud operator cannot install in the cloud an
   Then the install is refused with an error naming <field>
 
   Examples:
-    | problem                                                         | field            |
-    | has the id "Dice_Game", with a capital letter and an underscore | the id           |
-    | has an id of 64 characters                                      | the id           |
-    | has the id "-dice", which starts with a hyphen                  | the id           |
-    | has one of the reserved ids "www", "auth", "api", or "apps"     | the id           |
-    | asks for an offline copy and declares no table that syncs       | the offline flag |
+    | problem                                                                | field            |
+    | has the id "Dice_Game", with a capital letter and an underscore        | the id           |
+    | has an id of 64 characters                                             | the id           |
+    | has the id "-dice", which starts with a hyphen                         | the id           |
+    | has one of the reserved ids "www", "auth", "api", "apps", or "connect" | the id           |
+    | asks for an offline copy and declares no table that syncs              | the offline flag |
 ```
 
 ```gherkin
