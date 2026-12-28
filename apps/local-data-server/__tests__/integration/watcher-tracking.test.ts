@@ -455,6 +455,7 @@ describe("a file leaving a watched folder", () => {
     await uploadToCloud(n, id);
     const key = (await n.db.get(id as StarkeepId))!.objectStorageKey;
 
+    await shutdownWhenQuiet(first, id);
     await unlink(path);
     const after = await n.restart();
 
