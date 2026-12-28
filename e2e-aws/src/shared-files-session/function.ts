@@ -58,7 +58,8 @@ async function assume(input: SessionInput, tag: string, Policy?: string): Promis
 const answerOf = (work: Promise<unknown>): Promise<string> =>
   work.then(
     () => "allowed",
-    (err: Error) => err.name,
+    // The database names each refusal "error" and says the reason in the message.
+    (err: Error) => (err.name === "error" ? err.message : err.name),
   );
 
 /** Store, read and delete one file, and name the three answers. */
