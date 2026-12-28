@@ -4547,6 +4547,7 @@ Scenario Outline: [APP-LIFE-299] A cloud operator cannot install in the cloud an
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses the reserved id auth, naming the id"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses the reserved id api, naming the id"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses the reserved id apps, naming the id"
+  # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > refuses the reserved id connect, naming the id"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts dice"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
   # Test: packages/admin-manifest/__tests__/validate.test.ts › "the app id, which becomes the first label of the app's own address > accepts starkeep-drive"

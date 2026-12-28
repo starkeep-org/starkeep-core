@@ -43,7 +43,7 @@ const RESERVED_PREFIX = "@starkeep/";
 const APP_ID_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 
 /** Labels the deployment's own names may need, which no app may take as its address. */
-const RESERVED_APP_IDS: readonly string[] = ["www", "auth", "api", "apps"];
+const RESERVED_APP_IDS: readonly string[] = ["www", "auth", "api", "apps", "connect"];
 
 /** Why `id` cannot be an app's id, or null when it can. */
 function appIdProblem(id: string): string | null {

@@ -252,7 +252,16 @@ describe("installCloudAppOp", () => {
   });
 
   it("reports MANIFEST_INVALID naming the id for an id that cannot be an address", async () => {
-    for (const id of ["Dice_Game", "d".repeat(64), "-dice", "www", "auth", "api", "apps"]) {
+    for (const id of [
+      "Dice_Game",
+      "d".repeat(64),
+      "-dice",
+      "www",
+      "auth",
+      "api",
+      "apps",
+      "connect",
+    ]) {
       const { appDir, installs, commands, t } = setup({ manifest: { id } });
       const err = await installCloudAppOp(t.ctx, { appId: id, appDir }, t.emit).catch((e) => e);
       expect(err, id).toEqual(withCode("MANIFEST_INVALID"));
