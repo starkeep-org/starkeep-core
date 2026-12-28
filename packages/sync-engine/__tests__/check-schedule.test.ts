@@ -308,6 +308,43 @@ describe("the budget of the repairs that nobody asked for", () => {
     });
   });
 
+  it("goes to a side that waited before one that had its repair", () => {
+    // Neither side ever gets better, and the budget has room for one of them.
+    const missing = { up: lost(0, 99).up, down: [span(bucketOf(0), "C"), span(bucketOf(19), "C")] };
+    const sides = { up: held.up, down: rowsOf("C", 20) };
+    let record = first();
+    const turns: string[] = [];
+    for (let now = NOW; now < NOW + 150 * DAY; now += DAY) {
+      if (!isDue(record, now)) continue;
+      const chosen = repairsInBudget(record, now, 50)(missing, sides);
+      for (const side of ["up", "down"] as const)
+        if (chosen.spent && chosen.repaired[side].length) turns.push(side);
+      record = afterJudged(record, now, found({ missing, ...chosen }), half);
+    }
+    expect(turns).toEqual(["up", "down", "up", "down", "up"]);
+  });
+
+  it("goes to the largest repair in the end, although a small one comes back every few days", () => {
+    const sides = { up: held.up, down: rowsOf("C", 20) };
+    let record = first();
+    let small = 0;
+    let large: number | undefined;
+    for (let day = 0; day < 80 && large === undefined; day += 1) {
+      const now = NOW + day * DAY;
+      if (!isDue(record, now)) continue;
+      const missing = {
+        up: day < 5 ? [] : lost(0, 99).up,
+        down: [span(bucketOf(day % 20), "C")],
+      };
+      const chosen = repairsInBudget(record, now, 50)(missing, sides);
+      if (chosen.repaired.down.length > 0) small += 1;
+      if (chosen.repaired.up.length > 0) large = day;
+      record = afterJudged(record, now, found({ missing, ...chosen }), half);
+    }
+    expect(small).toBeGreaterThan(0);
+    expect(large).toBeLessThanOrEqual(39);
+  });
+
   it("has room for two full pages in a small channel", () => {
     const sides = { up: rowsOf("L", 5), down: rowsOf("L", 5) };
     const choose = (rows: number) => repairsInBudget(spentAt({ at: NOW, rows }), NOW, 50);

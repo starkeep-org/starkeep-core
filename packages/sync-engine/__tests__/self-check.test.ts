@@ -943,6 +943,30 @@ describe("the budget of the repairs that nobody asked for", { timeout: 120_000 }
   });
 });
 
+describe("a repair that never helps", () => {
+  it("[SYNC-800] leaves room for a row that the computer lost", { timeout: 60_000 }, async () => {
+    const c = await computer("app");
+    const theirs = await write("app", c.w.cloud);
+    const mine: string[] = [];
+    for (let i = 0; i < 300; i += 1) {
+      if (i % 100 === 0) c.pass(SPAN);
+      mine.push(await write("app", c.w.local));
+    }
+    const engine = c.start();
+    await engine.sync();
+    expect(await lost(c.w, "app")).toEqual(nothingLost);
+    // The repair of these two takes the whole budget each time.
+    for (const id of [mine[1]!, mine[298]!]) {
+      lose("app", c.w.cloud, id);
+      cannotStore("app", c.w.cloud, id);
+    }
+    lose("app", c.w.local, theirs);
+    await live(c, engine, 50 * DAY, 6 * HOUR);
+    expect((await lost(c.w, "app")).here).toEqual([]);
+    expect((await lost(c.w, "app")).inCloud).toHaveLength(2);
+  });
+});
+
 describe("the files of a repair", { timeout: 120_000 }, () => {
   /** 1,000 photos in ten spans, rows and files in the cloud, and what the uploader asks. */
   async function photos() {

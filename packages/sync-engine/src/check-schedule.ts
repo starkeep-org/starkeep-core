@@ -270,6 +270,10 @@ export function repairsDue(
  * largest goes first, and none starts while it does not fit. Otherwise small
  * repairs could use up the budget for good. An unused budget has room for each.
  *
+ * A repair whose writer and direction the record still lists goes after the
+ * others. Otherwise a repair that never helps would take every budget. Above
+ * {@link SPANS_KEPT} spans the record lists none, so the largest goes first again.
+ *
  * A round fills its page of `pageRows` with the rows after the last span, so
  * these count as well.
  */
@@ -281,10 +285,15 @@ export function repairsInBudget(record: CheckRecord, now: number, pageRows: numb
         const spans = spansOfRepair(missing[direction], (span) => isDueSpan(direction, span));
         return [...new Set(spans.map(({ nodeId }) => nodeId))].map((author) => {
           const own = spans.filter(({ nodeId }) => nodeId === author);
-          return { direction, spans: own, rows: rowsOfRepair(own, held[direction], pageRows) };
+          return {
+            direction,
+            spans: own,
+            rows: rowsOfRepair(own, held[direction], pageRows),
+            hadTurn: record.repairs.some((r) => r.direction === direction && r.nodeId === author),
+          };
         });
       })
-      .sort((a, b) => b.rows - a.rows);
+      .sort((a, b) => Number(a.hadTurn) - Number(b.hadTurn) || b.rows - a.rows);
     const budget = Math.max(
       totalRows(held.up),
       totalRows(held.down),
