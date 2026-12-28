@@ -111,7 +111,7 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
       const named = table === "todos" ? await fileOfTodo(id, caller) : NO_FILE;
       if (!named.ok) return named;
       const deleted = await deleteSharedEntry(APP_ID, table, { id }, caller);
-      if (deleted.ok && named.value) await removeSharedFile(APP_ID, named.value.id, caller);
+      if (deleted.ok && named.value) await removeUnnamed(named.value.id, caller);
       return deleted;
     }),
   );
@@ -133,12 +133,9 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
       if (!before.ok) return before;
       const file = { file_id: kept.value.id, file_name: String(name) };
       const changed = await changeSharedEntry(APP_ID, "todos", { id }, file, caller);
-      if (changed.ok && before.value && before.value.id !== kept.value.id) {
-        await removeSharedFile(APP_ID, before.value.id, caller);
-      }
-      if (!changed.ok && !changed.cloudRequired && changed.reason === "missing") {
-        await removeSharedFile(APP_ID, kept.value.id, caller);
-      }
+      // The file that the todo does not name now may have no todo at all.
+      const loose = changed.ok ? before.value?.id : kept.value.id;
+      if (loose) await removeUnnamed(loose, caller);
       return changed;
     }),
   );
@@ -149,7 +146,7 @@ export function createApp(signedIn: (req: Request) => Promise<SignedIn | null>):
       if (!named.ok || !named.value) return named;
       const none = { file_id: null, file_name: null };
       const changed = await changeSharedEntry(APP_ID, "todos", { id }, none, caller);
-      return changed.ok ? removeSharedFile(APP_ID, named.value.id, caller) : changed;
+      return changed.ok ? removeUnnamed(named.value.id, caller) : changed;
     }),
   );
 
@@ -171,6 +168,20 @@ async function fileOfTodo(
 ): Promise<SharedDataResult<NamedFile | null>> {
   const listed = await listSharedEntries(APP_ID, "todos", caller, { where: { id } });
   return listed.ok ? { ok: true, value: listed.value.entries.map(fileOf)[0] ?? null } : listed;
+}
+
+/**
+ * Remove a file unless a todo still names it. The uploader's page can send the ID
+ * of a file again, for another todo or for one that is gone.
+ */
+async function removeUnnamed(
+  fileId: string,
+  caller: SharedDataCaller,
+): Promise<SharedDataResult<unknown> | SharedFileResult<unknown>> {
+  const query = { where: { file_id: fileId }, limit: 1 };
+  const naming = await listSharedEntries(APP_ID, "todos", caller, query);
+  if (!naming.ok || naming.value.entries.length > 0) return naming;
+  return removeSharedFile(APP_ID, fileId, caller);
 }
 
 /** The file that a todo names. */
