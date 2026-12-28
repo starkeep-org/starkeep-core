@@ -294,7 +294,9 @@ const CHANGES: Change[] = [
     setup: (s) => addPhoto(s, "first"),
     change: (s) => addPhoto(s, "p"),
     shows: ["first width=640", "p width=640"],
-    statements: 11,
+    // This cloud keeps no bytes watermark between requests, so the walk over the
+    // files starts at the first photo, and a second statement reads the new one.
+    statements: 12,
   },
   {
     name: "the deletion of a photo with two labels",
