@@ -24,6 +24,7 @@ import {
   type AddressMap,
 } from "../src/builtin-programs/edge-functions";
 import { buildAddressMap } from "../src/edge-address-map";
+import { cookieCases } from "../../app-client/__tests__/cookie-cases";
 import { cfRequest, loadFunction, outcome, type CfResponse } from "./helpers/cf-function";
 
 const DOMAIN = "cloud.example.com";
@@ -252,6 +253,32 @@ describe("on the cloud's main address", () => {
   });
 });
 
+describe("the token cookie of a navigation, by the shared table of headers", () => {
+  /** The cookies of a header in the form a function receives. A part without `=` names none. */
+  function cookiesOf(header: string): Record<string, string | string[]> {
+    const values = new Map<string, string[]>();
+    for (const part of header.split(";").filter((p) => p.includes("="))) {
+      const [name, ...value] = part.split("=");
+      const key = name!.replace(/^[ \t]+|[ \t]+$/g, "");
+      values.set(key, [...(values.get(key) ?? []), value.join("=")]);
+    }
+    return Object.fromEntries([...values].map(([k, v]) => [k, v.length > 1 ? v : v[0]!]));
+  }
+
+  it("passes a navigation only with the name of its address", async () => {
+    for (const [host, uri, name] of [
+      [DICE, "/apps/dice/scores", "__Host-sk_token"],
+      [DOMAIN, "/apps/photos/albums", "sk_token"],
+    ] as const) {
+      for (const { label, header, reads } of cookieCases(name, "t")) {
+        const request = cfRequest(uri, { host, ...navigate, cookies: cookiesOf(header) });
+        const answer = outcome(await router({ request }));
+        expect(answer, `${name}: ${label}`).toBe(reads === null ? 302 : "origin");
+      }
+    }
+  });
+});
+
 describe("on an app's own address (CLOUD-RUN-078)", () => {
   it("serves the app's pages, data paths and the sign-in routes", async () => {
     for (const [path, method] of [
@@ -367,24 +394,6 @@ describe("on an app's own address (CLOUD-RUN-078)", () => {
       cookies: { "__Host-sk_token": "t" },
     });
     expect(await router({ request: r })).toBe(r);
-  });
-
-  it("takes a __Host-sk_token with another character, or one that arrives twice, as absent", async () => {
-    const absent: Record<string, string | string[]>[] = [
-      { "__Host-sk_token": ["a", "b"] },
-      ...["\u00a0", "\u2000", "\ufeff"].flatMap((c) =>
-        [c, Buffer.from(c, "utf8").toString("latin1")].flatMap((other) => [
-          { [`${other}__Host-sk_token`]: "t" },
-          { [`__Host-sk_token${other}`]: "t" },
-        ]),
-      ),
-    ];
-    for (const cookies of absent) {
-      const res = await router({
-        request: cfRequest("/apps/dice/scores", { host: DICE, ...navigate, cookies }),
-      });
-      expect(outcome(res), JSON.stringify(cookies)).toBe(302);
-    }
   });
 
   it("treats every host as shared when the deployment has no own addresses", async () => {
