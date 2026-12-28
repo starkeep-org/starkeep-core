@@ -640,7 +640,7 @@ export async function findHostedZone(
 }
 
 /** A Route53 name as the API returns it, in the form every check compares. */
-function normalizeRecordName(name: string): string {
+export function normalizeRecordName(name: string): string {
   return name.replace(/\\052/g, "*").toLowerCase().replace(/\.$/, "");
 }
 
@@ -752,12 +752,12 @@ export interface ExternalCertificate {
 }
 
 /**
- * The certificates in us-east-1 that carry every one of `tags`, for one of
+ * The certificates in `acm`'s Region that carry every one of `tags`, for one of
  * `domains` when given. A summary for any other domain is skipped before its
  * tags are read, so the cost tracks the domains in play rather than the
  * account's certificates.
  */
-async function findTaggedCertificates(
+export async function findTaggedCertificates(
   acm: ACMClient,
   tags: Record<string, string>,
   domains?: ReadonlySet<string>,
@@ -825,7 +825,7 @@ function externalTags(stackPrefix: string): Record<string, string> {
 }
 
 /** Statuses after which a certificate can never issue. */
-const DEAD_STATUSES = new Set<string>([
+export const DEAD_STATUSES = new Set<string>([
   CertificateStatus.FAILED,
   CertificateStatus.VALIDATION_TIMED_OUT,
   CertificateStatus.EXPIRED,

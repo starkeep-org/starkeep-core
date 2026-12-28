@@ -28,8 +28,10 @@ import {
 } from "@aws-sdk/client-ssm";
 import {
   checkDeploymentSettings,
+  connectAddressParameterName,
   serializeDeploymentSettings,
   withDeploymentSettingsChange,
+  type ConnectAddress,
   type DeploymentSettings,
 } from "@starkeep/protocol-primitives";
 
@@ -348,6 +350,42 @@ export async function deleteSigningParameters(opts: {
     } catch (err) {
       if (!(err instanceof ParameterNotFound)) throw err;
     }
+  }
+}
+
+/**
+ * Name the live address of the consent pages, which switches the broker's
+ * links there. A plain string, because the two host names are no secret.
+ */
+export async function putConnectAddressParameter(opts: {
+  stackPrefix: string;
+  address: ConnectAddress;
+  region: string;
+  awsCreds: AwsCredentials;
+}): Promise<void> {
+  await makeSsmClient(opts.region, opts.awsCreds).send(
+    new PutParameterCommand({
+      Name: connectAddressParameterName(opts.stackPrefix),
+      Type: "String",
+      Value: JSON.stringify(opts.address),
+      Description: "The address of the consent pages. Created by admin-installer.",
+      Overwrite: true,
+    }),
+  );
+}
+
+/** Return the consent pages to the gateway's address. Idempotent. */
+export async function deleteConnectAddressParameter(opts: {
+  stackPrefix: string;
+  region: string;
+  awsCreds: AwsCredentials;
+}): Promise<void> {
+  try {
+    await makeSsmClient(opts.region, opts.awsCreds).send(
+      new DeleteParameterCommand({ Name: connectAddressParameterName(opts.stackPrefix) }),
+    );
+  } catch (err) {
+    if (!(err instanceof ParameterNotFound)) throw err;
   }
 }
 

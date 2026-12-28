@@ -93,8 +93,8 @@ import {
 //
 // Single named home so an operator can retune without hunting through the body.
 // ---------------------------------------------------------------------------
-const GATEWAY_THROTTLE_RATE_LIMIT = 50; // steady-state req/s across the whole shared stage
-const GATEWAY_THROTTLE_BURST_LIMIT = 100; // token-bucket burst allowance
+export const GATEWAY_THROTTLE_RATE_LIMIT = 50; // steady-state req/s across the whole shared stage
+export const GATEWAY_THROTTLE_BURST_LIMIT = 100; // token-bucket burst allowance
 // The anonymous OAuth endpoints get a tighter limit of their own. A client
 // reads the protected resource metadata once per connection, so the limit
 // costs it nothing, and each read queries DSQL.
