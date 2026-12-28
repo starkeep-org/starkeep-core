@@ -3,6 +3,7 @@
  * before and between installs (STA-141): whether a domain may be set, whether
  * a record in the zone stops its setup, and the live check.
  */
+import { EventEmitter } from "node:events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import {
@@ -19,6 +20,24 @@ const dns = {
   reverse: vi.fn<(address: string) => Promise<string[]>>(),
 };
 vi.mock("node:dns", () => ({ promises: dns }));
+
+/** What each host answers for its public keys. A host without an entry refuses the connection. */
+let keysOn: Record<string, string>;
+vi.mock("node:https", () => ({
+  request: (options: { host: string }, onAnswer: (res: EventEmitter) => void) => {
+    const req = Object.assign(new EventEmitter(), {
+      end: () => {
+        const body = keysOn[options.host];
+        if (body === undefined) return req.emit("error", new Error("ECONNREFUSED"));
+        const res = Object.assign(new EventEmitter(), { statusCode: 200, setEncoding() {} });
+        onAnswer(res);
+        res.emit("data", body);
+        res.emit("end");
+      },
+    });
+    return req;
+  },
+}));
 
 const { checkCustomDomain, customDomainSetRefusal, setUpBlockers, setUpBlockersRefusal } =
   await import("../src/custom-domain");
@@ -39,6 +58,7 @@ beforeEach(() => {
   dns.resolveCname.mockReset().mockRejectedValue(new Error("ENODATA"));
   dns.resolve4.mockReset().mockRejectedValue(new Error("ENOTFOUND"));
   dns.reverse.mockReset();
+  keysOn = {};
 });
 
 describe("customDomainSetRefusal (CLOUD-SETUP-182)", () => {
@@ -229,6 +249,34 @@ describe("checkCustomDomain", () => {
     acm.on(DescribeCertificateCommand).resolves({ Certificate: { Status: "ISSUED" } });
     await checkCustomDomain({ ...external, status: "active", wildcard: true }, CREDS);
     expect(acm.commandCalls(ListCertificatesCommand)).toHaveLength(0);
+  });
+
+  describe("the consent pages' own address (CLOUD-SETUP-870)", () => {
+    const host = "connect.photos.example.org";
+    const gateway = "gw.execute-api.us-east-2.amazonaws.com";
+    const keys = (kid: string) => JSON.stringify({ keys: [{ kid }] });
+    const answers = async (state: "ready" | "waiting" = "ready") =>
+      (
+        await checkCustomDomain({ ...external, certificateArn: undefined }, CREDS, {
+          apiGatewayUrl: `https://${gateway}`,
+          connectAddress: { state, host, domains: [external.name] },
+        })
+      ).connectAnswers;
+
+    it("answers when both names serve the same keys", async () => {
+      keysOn = { [host]: keys("mine"), [gateway]: keys("mine") };
+      expect(await answers()).toBe(true);
+      expect(await answers("waiting")).toBe(true);
+    });
+
+    it("does not answer when the name is gone or leads to another cloud", async () => {
+      keysOn = { [gateway]: keys("mine") };
+      expect(await answers()).toBe(false);
+      keysOn = { [host]: keys("other"), [gateway]: keys("mine") };
+      expect(await answers()).toBe(false);
+      keysOn = {};
+      expect(await answers()).toBe(false);
+    });
   });
 
   describe("a Route53 domain whose wildcard name someone else's record held (CLOUD-SETUP-177)", () => {

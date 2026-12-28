@@ -2754,7 +2754,7 @@ Scenario: [CLOUD-SETUP-090] A cloud operator setting up a domain in the account'
   Given the deployment's AWS account holds the public Route53 zone "example.com"
   When the cloud operator enters "photos.example.com" and clicks "Set up"
   Then the dialog "Set up photos.example.com" says the domain's DNS lives in that zone
-  And the dialog names the A records that point the domain and "*.photos.example.com" at the cloud, and the CNAME record that proves ownership
+  And the dialog names the A records that point the domain and "*.photos.example.com" at the cloud, the A record that leads "connect.photos.example.com" to the cloud's gateway, and the CNAME record that proves ownership
   And the dialog says the update changes no other record and stops if the domain or its wildcard name already has an A, AAAA, or CNAME record
   And nothing is saved until the cloud operator clicks "Set up" in the dialog, which saves the domain and runs the update
 ```
@@ -3278,7 +3278,9 @@ A cloud with a custom domain serves its consent and connections pages at `connec
 Scenario: [CLOUD-SETUP-861] A cloud operator with a custom domain finds the consent and connections pages on "connect.<domain>"
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "setup in the account's own zone (CLOUD-SETUP-861) > brings the pages to connect.<domain> in one run"
-  # Coverage: partial. The unit test runs the installer's phase against an AWS account in memory. No test covers the Custom Domain section, the terminal or a real address yet.
+  # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > says that the pages answer on connect.<domain> (CLOUD-SETUP-861)"
+  # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain and the consent pages' own address (STA-300) > says that the pages answer on connect.<domain> (CLOUD-SETUP-861)"
+  # Coverage: partial. The unit tests run the installer's phase against an AWS account in memory, and check the section and the terminal. No test covers a real address yet.
   # Note: A domain from before this feature gets the address at the next platform update, as CLOUD-SETUP-175 states for the wildcard name.
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
   When the update that adds "connect.photos.example.com" has finished, and the new address answers
@@ -3296,7 +3298,10 @@ Scenario Outline: [CLOUD-SETUP-862] A cloud operator finds the consent pages wor
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "obstacles keep the pages on the gateway (CLOUD-SETUP-862) > an installed app with the id "connect""
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a domain at another DNS provider > shows the CNAME, and switches at the update after it exists"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the install and the update > succeed with what is left and what to do, when the address cannot be finished"
-  # Coverage: partial. The unit tests check the phase's message and that no link forwards. No test covers the Custom Domain section yet.
+  # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > names the obstacle, and offers the update that looks again (CLOUD-SETUP-862)"
+  # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > shows the record for another provider, and offers the update once it exists (CLOUD-SETUP-862)"
+  # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain and the consent pages' own address (STA-300) > refuses to apply before the record exists, and updates once it does (CLOUD-SETUP-862)"
+  # Coverage: partial. The unit tests check the phase's message, that no link forwards, and that the section and the terminal show the message. No test meets an obstacle in AWS.
   # Note: An answer counts only when it comes from the gateway without passing CloudFront, because the wildcard record already leads every name under the domain to CloudFront.
   Given "photos.example.com" is the cloud's address
   And <obstacle>
@@ -3319,7 +3324,10 @@ Scenario Outline: [CLOUD-SETUP-862] A cloud operator finds the consent pages wor
 Scenario Outline: [CLOUD-SETUP-863] A cloud operator who removes the domain finds the consent pages back on the gateway's own address, and reads first which programs lose their connection
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a run that stops anywhere is finished by the next one > in the removal, which deletes the parameter first (CLOUD-SETUP-863)"
-  # Coverage: partial. The unit test checks what the phase removes, and in which order. No test covers the dialog yet.
+  # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > names the record in %s and the programs to connect again on Remove (CLOUD-SETUP-863)"
+  # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain and the consent pages' own address (STA-300) > names the record that a removal deletes, and the programs to connect again (CLOUD-SETUP-863)"
+  # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "removeWords for the consent pages' own address (CLOUD-SETUP-863) > names the CNAME to delete at another provider once the operator was asked for it"
+  # Coverage: partial. The unit tests check what the phase removes, in which order, and the words of the dialog. No test covers a real removal yet.
   # Note: A program that a member connected on the domain reaches the app on the domain, which stops answering.
   Given the consent pages answer on "connect.photos.example.com", and the domain's DNS lives <place>
   When the cloud operator clicks "Remove"
@@ -3355,7 +3363,10 @@ Scenario: [CLOUD-SETUP-869] A cloud operator who changes to a second domain find
 Scenario: [CLOUD-SETUP-870] A cloud operator whose "connect.<domain>" stopped answering sees the cause and returns the consent pages to the gateway's own address
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a domain at another DNS provider > returns the pages to the gateway when the record is gone (CLOUD-SETUP-870)"
-  # Coverage: partial. No test covers "starkeep cloud domain" for this address yet.
+  # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain and the consent pages' own address (STA-300) > says that a dead address does not answer, shows the record to restore, and offers the update (CLOUD-SETUP-870)"
+  # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > says that a dead address does not answer, beside the record to restore (CLOUD-SETUP-870)"
+  # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "checkCustomDomain > the consent pages' own address (CLOUD-SETUP-870) > does not answer when the name is gone or leads to another cloud"
+  # Coverage: partial. The unit tests check each part alone. No test deletes a real record.
   # Note: Links to the pages lead to the dead address until the update. Outside programs that members connected before keep working, because they never use the address.
   Given the consent pages answered on "connect.photos.example.org", whose DNS lives at another provider
   And somebody deleted the record of "connect.photos.example.org"
@@ -3414,7 +3425,7 @@ Scenario: [CLOUD-SETUP-180] A cloud operator sets up a domain from the terminal 
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > shows the Route53 records it adds, asks, and saves and updates only on yes"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain set (CLOUD-SETUP-180) > lists the terminal's steps for a domain hosted elsewhere, and exits 0 with the records once the first update is done (CLOUD-SETUP-181)"
-  # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "setUpWords > names the three records a Route53 setup adds, and what stops it (CLOUD-SETUP-090)"
+  # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "setUpWords > names the records a Route53 setup adds, and what stops it (CLOUD-SETUP-090)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "setUpWords > lists the steps at the DNS provider, naming each surface's own controls (CLOUD-SETUP-091, CLOUD-SETUP-180)"
   # Coverage: partial. The tests stand in for the install, so no test checks that the update's output reaches the terminal.
   # Note: The terminal's steps for a domain hosted elsewhere name "starkeep cloud domain" for the records and the check, and "starkeep cloud domain apply" for the second update, where Admin's steps name its buttons.

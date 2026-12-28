@@ -29,6 +29,7 @@ import {
   paginateListHostedZones,
   type ResourceRecordSet,
 } from "@aws-sdk/client-route-53";
+import { leadsToGateway } from "./connect-probe";
 import type { AwsCredentials } from "./session";
 import type { CloudDataServerCustomDomain } from "./builtin-programs/cloud-data-server-program";
 
@@ -397,7 +398,7 @@ export interface ConnectAddressState {
   host?: string;
   /** What is left to do, and why. */
   message?: string;
-  /** The record that the operator adds at the domain's DNS provider. */
+  /** The record that the operator adds, or keeps, at the domain's DNS provider. */
   record?: ValidationRecord;
   /** The domains whose address may exist in AWS, which the next run looks at. */
   domains: string[];
@@ -1077,6 +1078,11 @@ export interface CustomDomainCheck {
    * gone, or absent when the admin's role cannot read the zone's records.
    */
   wildcardRecordNow?: string | null;
+  /**
+   * Whether `connect.<domain>` leads to the cloud's gateway. Absent when no
+   * update has worked on that address.
+   */
+  connectAnswers?: boolean;
 }
 
 /** A name under the domain that no app owns, which only a wildcard record answers. */
@@ -1089,17 +1095,27 @@ const STATUS_RANK = ["ISSUED", "PENDING_VALIDATION"];
  * Check the domain the last install acted on, as the signed-in admin: the
  * external certificate's state in ACM, whether public DNS sends the domain
  * and its wildcard name to the distribution, and what still keeps apps off
- * their own addresses. Throws when ACM cannot be read.
+ * their own addresses. With `config`, also whether the consent pages' own
+ * address leads to the gateway. Throws when ACM cannot be read.
  */
 export async function checkCustomDomain(
   status: CustomDomainStatus,
   creds: AwsCredentials,
+  config: Pick<CustomDomainConfigFields, "connectAddress"> & { apiGatewayUrl?: string } = {},
 ): Promise<CustomDomainCheck> {
-  const [pointsAtDistribution, wildcardPointsAtDistribution] = await Promise.all([
+  const connectHost = config.connectAddress?.host;
+  const [pointsAtDistribution, wildcardPointsAtDistribution, connectAnswers] = await Promise.all([
     domainPointsAt(status.name, status.aliasTarget),
     domainPointsAt(`${WILDCARD_PROBE_LABEL}.${status.name}`, status.aliasTarget),
+    connectHost && config.apiGatewayUrl
+      ? leadsToGateway(connectHost, new URL(config.apiGatewayUrl).host)
+      : undefined,
   ]);
-  const result: CustomDomainCheck = { pointsAtDistribution, wildcardPointsAtDistribution };
+  const result: CustomDomainCheck = {
+    pointsAtDistribution,
+    wildcardPointsAtDistribution,
+    ...(connectAnswers === undefined ? {} : { connectAnswers }),
+  };
   const acm = acmClient(creds);
   if (status.certificateArn) {
     const described = await acm.send(

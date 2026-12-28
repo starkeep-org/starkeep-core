@@ -10,7 +10,7 @@ import { deriveInstallerArns } from "../app-cli-config";
 import { setConnectReturnAddress } from "../app-sign-in-clients";
 import { reconcileConnectAddress, type ConnectAddressOutcome } from "../connect-address";
 import { connectHostOf } from "@starkeep/protocol-primitives";
-import type { ConnectAddressState } from "../custom-domain";
+import type { ConnectAddressState, ValidationRecord } from "../custom-domain";
 import { renewing, roleChain } from "../session";
 import type { OperationContext } from "./context";
 import { loadInstallerConfig, writeInstallerConfig, type InstallerFileConfig } from "./config";
@@ -39,18 +39,25 @@ export async function settleConnectAddress(
 ): Promise<ConnectAddressOutcome> {
   const { region, accountId, domain } = opts;
   let earlierDomains: string[] = [];
+  let kept: { record?: ValidationRecord } = {};
   let outcome: ConnectAddressOutcome;
   try {
     const config = loadInstallerConfig(ctx.starkeepDir);
     earlierDomains = [
       ...new Set([...(config.connectAddress?.domains ?? []), ...(opts.alsoEarlier ?? [])]),
     ].filter((d): d is string => !!d && d !== domain);
+    // A run that finds the address healthy does not read its record again.
+    const { host, record } = config.connectAddress ?? {};
+    if (domain && record && host === connectHostOf(domain) && record.name === host) {
+      kept = { record };
+    }
     // Before the run touches AWS, so a run that is stopped still names the
     // domains that the next one cleans up.
     if (domain || earlierDomains.length > 0) {
       store(ctx, {
         state: "waiting",
         ...(domain ? { host: connectHostOf(domain) } : {}),
+        ...kept,
         message: `${STOPPED} ${opts.continues ?? "Update the platform again."}`,
         domains: [...earlierDomains, ...(domain ? [domain] : [])],
       });
@@ -96,7 +103,8 @@ export async function settleConnectAddress(
     };
   }
   try {
-    const { leftovers, ...shown } = outcome;
+    const { leftovers, ...found } = outcome;
+    const shown = found.state === "ready" ? { ...kept, ...found } : found;
     const domains = [...leftovers, ...(domain ? [domain] : [])];
     store(ctx, shown.state === "off" && domains.length === 0 ? undefined : { ...shown, domains });
   } catch (err) {

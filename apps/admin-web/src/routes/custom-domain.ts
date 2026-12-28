@@ -78,6 +78,7 @@ type DomainConfig = CustomDomainConfigFields & {
   stackPrefix?: string;
   userPoolId?: string;
   cloudfrontDomain?: string;
+  apiGatewayUrl?: string;
 };
 
 /**
@@ -158,7 +159,8 @@ export async function CHECK(req: Request): Promise<Response> {
   if (!fromOwnPage(req)) return crossSiteRefusal();
   const admin = await requireAdmin();
   if (admin instanceof Response) return admin;
-  const status = (readStarkeepConfig() as CustomDomainConfigFields).customDomainStatus;
+  const config = readStarkeepConfig() as DomainConfig;
+  const status = config.customDomainStatus;
   if (!status) {
     return Response.json(
       { error: "No install has acted on a custom domain yet." },
@@ -166,7 +168,7 @@ export async function CHECK(req: Request): Promise<Response> {
     );
   }
   try {
-    return Response.json(await checkCustomDomain(status, admin.credentials));
+    return Response.json(await checkCustomDomain(status, admin.credentials, config));
   } catch (err) {
     return Response.json(
       { error: `Could not read the certificate: ${err instanceof Error ? err.message : err}` },

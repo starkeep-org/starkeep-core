@@ -34,6 +34,7 @@ import { runInstallStream } from "@/lib/install-stream-client";
 import { ACTION_OCCASIONAL } from "@/lib/action-colors";
 import {
   certificateSentence,
+  consentPagesSentence,
   customDomainNext,
   pointsSentence,
   recordsToAdd,
@@ -55,6 +56,8 @@ interface Check {
   wildcardCertificateStatus?: string;
   /** Someone else's record at `*.<domain>` now, null once it is gone. */
   wildcardRecordNow?: string | null;
+  /** Whether the consent pages' own address leads to the gateway. */
+  connectAnswers?: boolean;
 }
 
 /** Text with names in backticks, the names shown in a fixed-width font. */
@@ -364,13 +367,19 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
   // does not wait for it: every app answers on the shared address meanwhile.
   const wildcardReport =
     check && domain && ` ${wildcardPointsSentence(domain, !!check.wildcardPointsAtDistribution)}`;
-  const records = recordsToAdd(applied ? status : undefined).map((r) => (
+  const records = recordsToAdd(applied ? status : undefined, config.connectAddress).map((r) => (
     <RecordLine key={r.name} name={r.name} type={r.type} value={r.value} />
   ));
-  // An active domain whose apps wait only on an update for their own
-  // addresses (CLOUD-SETUP-178): the section offers the update.
-  const next = customDomainNext({ domain, status, check: check ?? undefined });
-  const updateForApps = status?.status === "active" && next.kind === "apply" && (
+  // An active domain whose apps or consent pages wait only on an update for
+  // their own addresses (CLOUD-SETUP-178): the section offers the update.
+  const next = customDomainNext({
+    domain,
+    status,
+    check: check ?? undefined,
+    connect: config.connectAddress,
+  });
+  const consentPages = consentPagesSentence(config.connectAddress, check?.connectAnswers);
+  const updateForAddresses = status?.status === "active" && next.kind === "apply" && (
     <Button className={ACTION_OCCASIONAL} disabled={busy} onClick={() => void act(async () => {})}>
       Update cloud
     </Button>
@@ -436,6 +445,12 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
             Set up
           </Button>
         </div>
+        {!domain && consentPages && (
+          // What a removal left for the next update.
+          <p className="text-xs text-muted-foreground">
+            <Marked text={consentPages} />
+          </p>
+        )}
         {domain && !applied && (
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs text-muted-foreground">
@@ -531,6 +546,11 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
         <p className="text-sm">
           The cloud answers on <span className="font-mono">{domain}</span>.
         </p>
+        {consentPages && (
+          <p className="text-sm">
+            <Marked text={consentPages} />
+          </p>
+        )}
         {status?.mode === "route53" && status.wildcardRecord && (
           // CLOUD-SETUP-177: a record someone else made keeps the wildcard
           // name, and with it every app's own address, out.
@@ -565,7 +585,7 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
               Check now
             </Button>
           )}
-          {updateForApps}
+          {updateForAddresses}
           <Button variant="outline" disabled={busy} onClick={() => setConfirmRemove(true)}>
             Remove
           </Button>
@@ -624,7 +644,7 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
           <DialogHeader>
             <DialogTitle>Remove {domain}</DialogTitle>
           </DialogHeader>
-          {domain && <DomainText blocks={removeWords(domain, status)} />}
+          {domain && <DomainText blocks={removeWords(domain, status, config.connectAddress)} />}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConfirmRemove(false)}>
               Keep it

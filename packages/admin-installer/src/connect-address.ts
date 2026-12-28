@@ -14,7 +14,6 @@
  * It never throws. The pages work on the gateway's address in any case, so a
  * failure is a line in the outcome and never fails the update.
  */
-import { request as httpsRequest } from "node:https";
 import {
   ACMClient,
   CertificateStatus,
@@ -65,6 +64,7 @@ import {
   type ConnectAddress,
 } from "@starkeep/protocol-primitives";
 import { deleteConnectAddressParameter, putConnectAddressParameter } from "./app-creds";
+import { leadsToGateway, probeHttps, type Probe } from "./connect-probe";
 import {
   GATEWAY_THROTTLE_BURST_LIMIT,
   GATEWAY_THROTTLE_RATE_LIMIT,
@@ -119,22 +119,18 @@ export interface ConnectAddressOutcome {
   state: "ready" | "waiting" | "off";
   host?: string;
   message?: string;
-  /** The record to add at the domain's DNS provider. */
+  /**
+   * The record to add at the domain's DNS provider. Of a ready address it is
+   * the one that must stay, which only the run that set the address up names.
+   */
   record?: ValidationRecord;
   /** The earlier domains whose address the next run must still clean up. */
   leftovers: string[];
 }
 
-/** One answer of an address, without following a redirect. */
-export interface ProbeAnswer {
-  status: number;
-  body: string;
-}
-
 /** The phase's contact with the world beside the AWS SDK. A test replaces it. */
 export interface ConnectAddressDeps {
-  /** GET `path` from `host`, over a connection to `connectTo` when it is given. */
-  probe: (host: string, path: string, connectTo?: string) => Promise<ProbeAnswer>;
+  probe: Probe;
   sleep: (ms: number) => Promise<void>;
 }
 
@@ -224,6 +220,7 @@ class Phase {
   ) => Promise<T>;
   private readonly tags: Record<string, string>;
   private readonly parameterName: string;
+  private record?: ValidationRecord;
 
   constructor(
     private readonly input: ConnectAddressInput,
@@ -301,7 +298,7 @@ class Phase {
         console.log("The consent pages' own address is removed.");
         return { state: "off", leftovers: [] };
       }
-      if (!healthy) await this.setUp(wanted, input.domain!);
+      if (!healthy) this.record = await this.setUp(wanted, input.domain!);
       await this.removeCertificates(input.domain);
       leftovers.clear();
       return this.ready();
@@ -311,7 +308,12 @@ class Phase {
   }
 
   private ready(): ConnectAddressOutcome {
-    return { state: "ready", host: this.wanted!, leftovers: [] };
+    return {
+      state: "ready",
+      host: this.wanted!,
+      ...(this.record ? { record: this.record } : {}),
+      leftovers: [],
+    };
   }
 
   /** The role works without the policy, so a failed detach is a warning. */
@@ -364,7 +366,8 @@ class Phase {
 
   // ── Setup ────────────────────────────────────────────────────────────────
 
-  private async setUp(host: string, domain: string): Promise<void> {
+  /** Returns the record that the operator keeps at another DNS provider. */
+  private async setUp(host: string, domain: string): Promise<ValidationRecord | undefined> {
     if (host.length > 253) throw new Obstacle(`${host} is longer than a DNS name may be.`);
     if (this.input.installedApps.includes("connect")) {
       throw new Obstacle(
@@ -407,8 +410,12 @@ class Phase {
     if (zone) await this.changeRecord("UPSERT", zone.id, host, target);
 
     // At another provider, the operator adds the record after this run names it.
+    const record = zone ? undefined : { name: host, type: "CNAME", value: target.name };
     const failed = await this.check(zone ? ANSWER_WAIT_MS : 0);
-    if (failed === null) return this.switchOn(host);
+    if (failed === null) {
+      await this.switchOn(host);
+      return record;
+    }
     if (failed.unsafe) {
       throw new Obstacle(
         `${host} did not pass the safety check: ${failed.unsafe.path} answered ` +
@@ -421,7 +428,7 @@ class Phase {
           ? "Update again in a few minutes."
           : `Add the record CNAME ${host} → ${target.name} at the domain's DNS provider, then ` +
             "update the platform again."),
-      zone ? undefined : { name: host, type: "CNAME", value: target.name },
+      record,
     );
   }
 
@@ -730,17 +737,7 @@ class Phase {
     const { probe } = this.deps;
     const host = this.wanted!;
 
-    // The broker refuses this path through CloudFront, so the same keys prove
-    // both this cloud and the direct way.
-    const [here, there] = await Promise.all(
-      [host, gatewayHost].map((h) =>
-        probe(h, CONNECT_JWKS_ROUTE).then(
-          (answer) => (answer.status === 200 ? keysOf(answer.body) : null),
-          () => null,
-        ),
-      ),
-    );
-    if (!here || here !== there) return {};
+    if (!(await leadsToGateway(host, gatewayHost, probe))) return {};
 
     // The wildcard record leads every name under the domain to CloudFront, so
     // an attacker's DNS answer could bring a browser there under this name.
@@ -873,16 +870,6 @@ function ignoring(name: string): (err: unknown) => undefined {
   };
 }
 
-/** The public keys of a key document, in one comparable form, or null. */
-function keysOf(body: string): string | null {
-  try {
-    const { keys } = JSON.parse(body) as { keys?: unknown };
-    return Array.isArray(keys) && keys.length > 0 ? JSON.stringify(keys) : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Whether a browser would have shown no page: no connection, or no valid certificate. */
 function isRefusedConnection(err: unknown): boolean {
   const code = (err as { code?: string } | null)?.code ?? "";
@@ -898,31 +885,4 @@ const returnAddressOf = (host: string) => `https://${host}${CONNECT_CALLBACK_ROU
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-const PROBE_TIMEOUT_MS = 10_000;
-
-/** One HTTPS GET. A browser under this name sends the same name in TLS and in Host. */
-function probeHttps(host: string, path: string, connectTo = host): Promise<ProbeAnswer> {
-  return new Promise((resolve, reject) => {
-    const req = httpsRequest(
-      {
-        host: connectTo,
-        servername: host,
-        path,
-        headers: { host },
-        agent: false,
-        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-      },
-      (res) => {
-        let body = "";
-        res.setEncoding("utf8");
-        res.on("data", (chunk: string) => (body += chunk));
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
-        res.on("error", reject);
-      },
-    );
-    req.on("error", reject);
-    req.end();
-  });
 }
