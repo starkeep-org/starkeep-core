@@ -74,6 +74,7 @@ import {
   findForeignRecords,
   findHostedZone,
   findTaggedCertificates,
+  findZoneInAccount,
   normalizeRecordName,
   type TaggedCertificate,
   type ValidationRecord,
@@ -632,8 +633,10 @@ class Phase {
       const host = name.DomainName!;
       console.log(`Removing ${host}…`);
       const target = targetOf(name);
+      // Whatever public DNS says now, because the name's target alone finds the
+      // record, and the name goes next.
       const zone = await this.asBroker("find the domain's zone", (creds) =>
-        findHostedZone(domainOf(host), creds),
+        findZoneInAccount(domainOf(host), creds),
       );
       if (zone && target) await this.removeRecord(zone.id, host, target);
       await this.gateway(`delete ${host}`, async (gateway) => {

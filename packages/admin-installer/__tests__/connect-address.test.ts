@@ -59,7 +59,8 @@ import {
 } from "@aws-sdk/client-ssm";
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 
-vi.mock("node:dns", () => ({ promises: { resolveNs: async () => ["ns1.example.net"] } }));
+const resolveNs = vi.hoisted(() => vi.fn(async (): Promise<string[]> => []));
+vi.mock("node:dns", () => ({ promises: { resolveNs } }));
 
 const { reconcileConnectAddress } = await import("../src/connect-address");
 const { attachTempInstallCloudDataServerPolicy, attachTempMoveObjectsPolicy } =
@@ -268,6 +269,7 @@ beforeEach(() => {
     returnAddress: null,
   };
   zoneInAccount = true;
+  resolveNs.mockReset().mockResolvedValue(["ns1.example.net"]);
   newCertificateStatus = "ISSUED";
   certificateBusyFor = 0;
   answers = new Map();
@@ -722,6 +724,13 @@ describe("a removal", () => {
     await run();
     certificateBusyFor = 100;
     expect((await run({ domain: undefined })).leftovers).toEqual([FIRST]);
+  });
+
+  it("deletes the record also while public DNS names no server for the zone", async () => {
+    await run();
+    resolveNs.mockRejectedValue(named("ENOTFOUND"));
+    expect((await run({ domain: undefined, earlierDomains: [FIRST] })).state).toBe("off");
+    expect(inventory()).toEqual(NOTHING);
   });
 
   it("keeps a record at the name that somebody pointed elsewhere", async () => {
