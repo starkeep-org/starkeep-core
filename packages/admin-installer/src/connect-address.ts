@@ -169,7 +169,7 @@ export async function reconcileConnectAddress(
   try {
     return await new Phase(input, deps, wanted, progress).run();
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
+    const reason = sentenceOf(err);
     const leftovers = [...progress.leftovers];
     if (!wanted && leftovers.length === 0) {
       // A cloud without its own domain has no address to report on.
@@ -193,6 +193,12 @@ interface Progress {
   leftovers: Set<string>;
   /** Whether the pages answer on the wanted address. */
   ready: boolean;
+}
+
+/** An error's message with its full stop, which most of AWS's messages lack. */
+export function sentenceOf(err: unknown): string {
+  const text = (err instanceof Error ? err.message : String(err)).trim();
+  return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
 /** What the operator reads after a run that did not finish. */
@@ -323,7 +329,7 @@ class Phase {
       await detachTempDomainAddressesPolicy(this.input.stackPrefix, await this.input.manager());
     } catch (err) {
       console.warn(
-        `Could not detach temp-domain-addresses: ${err instanceof Error ? err.message : String(err)} ` +
+        `Could not detach temp-domain-addresses: ${sentenceOf(err)} ` +
           "The next install, update or uninstall removes it.",
       );
     }
