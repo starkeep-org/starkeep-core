@@ -334,6 +334,29 @@ describe("the budget of the repairs that nobody asked for", () => {
     expect(turns).toEqual(["up", "down", "up", "down", "up"]);
   });
 
+  it("counts a turn for one writer in one direction only", () => {
+    const ends = (author: string) => [span(bucketOf(0), author), span(bucketOf(19), author)];
+    const listed = afterJudged(first(), NOW - DAY, loss(span(bucketOf(50))), half);
+    const none = { up: [], down: [] };
+
+    // The same writer in the other direction. The budget has 1,000 rows.
+    const other = { up: lost(0, 99).up, down: ends("L") };
+    const sides = { up: held.up, down: rowsOf("L", 20) };
+    expect(repairsInBudget(listed, NOW, 50)(other, sides)).toEqual({
+      repaired: { ...none, down: other.down },
+      spent: 200,
+    });
+
+    // Another writer in the same direction. The budget has 1,200 rows, and 200 are gone.
+    const record = { ...listed, spent: [{ at: NOW - DAY, rows: 200 }] };
+    const both = { up: [...lost(0, 99).up, ...ends("C")], down: [] };
+    const up = [...held.up, ...rowsOf("C", 20)];
+    expect(repairsInBudget(record, NOW, 50)(both, { up, down: [] })).toEqual({
+      repaired: { ...none, up: ends("C") },
+      spent: 200,
+    });
+  });
+
   it("goes to the largest repair in the end, although a small one comes back every few days", () => {
     const sides = { up: held.up, down: rowsOf("C", 20) };
     let record = first();
