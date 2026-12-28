@@ -43,9 +43,13 @@ afterEach(() => {
 });
 
 /** One computer whose clocks a test drives, and the cloud. */
-async function computer(channel: Channel, syncState = createMemorySyncStateStore()) {
-  const time = { wall: Date.UTC(2026, 0, 1), mono: 0 };
-  const w = await world(channel, { now: () => time.wall, syncState });
+async function computer(
+  channel: Channel,
+  syncState = createMemorySyncStateStore(),
+  time = { wall: Date.UTC(2026, 0, 1), mono: 0 },
+  device: { nodeId?: string; cloud?: Side } = {},
+) {
+  const w = await world(channel, { now: () => time.wall, syncState, ...device });
   const seen = {
     /** The wall time of each request for the cloud's counts. */
     checks: [] as number[],
@@ -682,39 +686,82 @@ describe("how often a check repairs one span", () => {
   });
 });
 
-describe("the cost of 30 days in which somebody writes once a second", () => {
-  it.each(["this computer", "another device"] as const)(
-    "is five checks an hour later, then two, up to a day, also after restarts (%s writes)",
+describe("a computer beside somebody who writes once a second", () => {
+  it(
+    "checks 44 times in 30 days, as do two others that only read",
     { timeout: 120_000 },
-    async (writer) => {
-      const c = await computer("app");
-      const side = writer === "this computer" ? c.w.local : c.w.cloud;
-      const row = await write("app", side);
+    async () => {
+      const writer = await computer("app");
+      const other = (nodeId: string) =>
+        computer("app", createMemorySyncStateStore(), writer.time, {
+          nodeId,
+          cloud: writer.w.cloud,
+        });
+      const all = [writer, await other("M"), await other("N")];
+      let engines = all.map((c) => c.start());
+      const row = await write("app", writer.w.local);
       // Each request takes a second, so it meets the next edit.
+      writer.seen.onRequest = async () => {
+        writer.pass(1000);
+        await write("app", writer.w.local, row);
+      };
+      // The writer's computer syncs while another one checks.
+      for (const reader of all.slice(1)) {
+        reader.seen.onRequest = async (request) => {
+          if (!request.requestDigest) return;
+          writer.pass(1000);
+          await write("app", writer.w.local, row);
+          await engines[0]!.sync();
+        };
+      }
+      const start = writer.time.wall;
+      for (let day = 1; day <= 30; day += 1) {
+        while (writer.time.wall < start + day * DAY) {
+          writer.pass(MINUTE);
+          await write("app", writer.w.local, row);
+          for (const engine of engines) await engine.sync();
+        }
+        engines = all.map((c) => c.start());
+      }
+      for (const c of all) {
+        const pauses = c.seen.checks
+          .map((at, i) => Math.round((at - (c.seen.checks[i - 1] ?? at)) / HOUR))
+          .filter((hours) => hours > 0);
+        expect(pauses.slice(0, 7)).toEqual([1, 2, 4, 8, 16, 20, 20]);
+        expect(await c.repairs()).toEqual([]);
+        expect((await c.record()).last).toBeUndefined();
+        // Five in a row, five after the growing pauses, and then one each 20 hours.
+        expect(c.seen.checks).toHaveLength(44);
+      }
+    },
+  );
+
+  it.each([0, 5])(
+    "judges each week when that is one hour a day (after %i days without a break)",
+    { timeout: 120_000 },
+    async (busy) => {
+      const c = await computer("app");
+      const row = await write("app", c.w.local);
+      const engine = c.start();
+      const start = c.time.wall;
+      // The hour that the checks after the busy days meet first.
+      const writes = () => {
+        const past = c.time.wall - start;
+        return past < busy * DAY || Math.floor((past % DAY) / HOUR) === 7;
+      };
       c.seen.onRequest = async () => {
         c.pass(1000);
-        await write("app", side, row);
+        if (writes()) await write("app", c.w.local, row);
       };
-      const start = c.time.wall;
-      let engine = c.start();
-      for (let day = 0; day < 30; day += 1) {
-        const end = start + (day + 1) * DAY;
-        while (c.time.wall < end) {
-          c.pass(MINUTE);
-          await write("app", side, row);
-          await engine.sync();
-        }
-        engine = c.start();
+      let judged = start + busy * DAY;
+      while (c.time.wall < start + (busy + 30) * DAY) {
+        c.pass(MINUTE);
+        if (writes()) await write("app", c.w.local, row);
+        await engine.sync();
+        const at = (await c.record()).last?.at ?? judged;
+        judged = Math.max(judged, at);
+        expect(c.time.wall - judged).toBeLessThan(7 * DAY + 3 * HOUR);
       }
-      const pauses = c.seen.checks
-        .map((at, i) => Math.round((at - (c.seen.checks[i - 1] ?? at)) / HOUR))
-        .filter((hours) => hours > 0);
-      expect(pauses.slice(0, 7)).toEqual([1, 2, 4, 8, 16, 24, 24]);
-      expect(new Set(pauses.slice(5))).toEqual(new Set([24]));
-      expect(await c.repairs()).toEqual([]);
-      expect((await c.record()).last).toBeUndefined();
-      // Six bursts of five checks in the first 55 hours, and then one a day.
-      expect(c.seen.checks).toHaveLength(170);
     },
   );
 });

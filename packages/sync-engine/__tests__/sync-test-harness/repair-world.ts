@@ -48,6 +48,8 @@ export async function world(
     uploadQueue = createMemoryUploadQueueStore(),
     syncState = createMemorySyncStateStore(),
     now,
+    nodeId = "L",
+    cloud: sharedCloud,
   }: {
     /** The time that passes with each reading of a clock. */
     stepMs?: number;
@@ -55,12 +57,16 @@ export async function world(
     syncState?: SyncStateStore;
     /** The wall clock of both sides, in place of `stepMs`. */
     now?: () => number;
+    nodeId?: string;
+    /** The cloud of another world, for several devices of one member. */
+    cloud?: Side;
   } = {},
 ) {
   let t = 0;
   const wallClock = now ?? (() => (t += stepMs));
-  const local = await buildSide({ role: "local", nodeId: "L", wallClock, appId: APP_ID });
-  const cloud = await buildSide({ role: "cloud", nodeId: "C", wallClock, appId: APP_ID });
+  const local = await buildSide({ role: "local", nodeId, wallClock, appId: APP_ID });
+  const cloud =
+    sharedCloud ?? (await buildSide({ role: "cloud", nodeId: "C", wallClock, appId: APP_ID }));
   const wire = {
     exchanges: 0,
     /** Every row sent, by its identity and version. */
