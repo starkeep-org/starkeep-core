@@ -4372,7 +4372,7 @@ Scenario: [ACCESS-867] A member connects an MCP client on a cloud with its own d
 ```gherkin
 @cloud
 Scenario: [ACCESS-868] A member who follows an app's link to the consent pages lands on "connect.<domain>", also from an app that was installed before the pages moved
-  # Intent: unclear
+  # Intent: confirmed
   # Note: The link in the app names the gateway's own address (APP-DEV-013), and the cloud forwards the browser. After the domain is removed, the same link opens the page on the gateway's own address again.
   Given Photos was installed before the consent pages answered on "connect.cloud.example.com"
   When the member clicks the link to the consent page or to the connections page in Photos
