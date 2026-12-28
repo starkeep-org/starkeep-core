@@ -3,17 +3,18 @@
  * process's start time against the time the checkout's HEAD last moved.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 process.env.STARKEEP_DIR = mkdtempSync(join(tmpdir(), "operator-freshness-"));
-const port = 22_000 + Math.floor(Math.random() * 8_000);
-process.env.STARKEEP_PORT = String(port);
 
-const { serviceFreshness, staleInCheckout } = await import("../src/service-freshness");
+type ServiceFreshness = typeof import("../src/service-freshness");
 type Probe = import("../src/service-freshness").FreshnessProbe;
+let serviceFreshness: ServiceFreshness["serviceFreshness"];
+let staleInCheckout: ServiceFreshness["staleInCheckout"];
 
 /** A folder that `findRepoRoot` takes for a Starkeep checkout, under git. */
 function checkout(): string {
@@ -37,30 +38,32 @@ function git(cwd: string, ...args: string[]): void {
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** The service: a process that listens on a port of the system's choice, and prints it. */
+const SERVICE = `const server = require("node:net").createServer();
+server.listen(0, "127.0.0.1", () => console.log(server.address().port));`;
+
+let root: string;
+let child: ChildProcess;
+
+beforeAll(async () => {
+  root = checkout();
+  // The HEAD move lands in an earlier second than the service's start.
+  await sleep(1_100);
+  child = spawn(process.execPath, ["-e", SERVICE], {
+    cwd: join(root, "apps", "local-data-server"),
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const [port] = (await once(child.stdout!, "data")) as [Buffer];
+  // The module reads the port when it loads.
+  process.env.STARKEEP_PORT = port.toString().trim();
+  ({ serviceFreshness, staleInCheckout } = await import("../src/service-freshness"));
+});
+
+afterAll(() => {
+  child.kill();
+});
+
 describe("serviceFreshness on a real process and checkout", () => {
-  let root: string;
-  let child: ChildProcess;
-
-  beforeAll(async () => {
-    root = checkout();
-    // The HEAD move lands in an earlier second than the service's start.
-    await sleep(1_100);
-    child = spawn(
-      process.execPath,
-      ["-e", `require("node:net").createServer().listen(${port}, "127.0.0.1")`],
-      { cwd: join(root, "apps", "local-data-server"), stdio: "ignore" },
-    );
-    for (let i = 0; i < 50; i++) {
-      const r = spawnSync("lsof", ["-ti", `tcp:${port}`, "-sTCP:LISTEN"], { encoding: "utf8" });
-      if (r.stdout.trim()) break;
-      await sleep(100);
-    }
-  });
-
-  afterAll(() => {
-    child.kill();
-  });
-
   it("keeps a service current when git rewrites the HEAD log without moving HEAD", async () => {
     await sleep(1_100);
     // `git gc`, which a fetch may start on its own, rewrites every reflog.

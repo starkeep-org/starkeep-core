@@ -4,17 +4,19 @@
  * Stop signals the adopted process's whole group.
  */
 import { existsSync, mkdtempSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 process.env.STARKEEP_DIR = mkdtempSync(join(tmpdir(), "operator-adopt-"));
-const port = 22_000 + Math.floor(Math.random() * 8_000);
-process.env.STARKEEP_PORT = String(port);
 
+// The system picks the port. The daemons read it when a test imports them.
 const server = createServer();
-beforeAll(() => new Promise<void>((done) => server.listen(port, "127.0.0.1", () => done())));
+beforeAll(async () => {
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
+  process.env.STARKEEP_PORT = String((server.address() as AddressInfo).port);
+});
 afterAll(() => new Promise<void>((done) => server.close(() => done())));
 
 describe("adoptOrphanWorkspaceDaemon", () => {
