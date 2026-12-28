@@ -290,6 +290,25 @@ describe("which syncs a due check follows", () => {
     expect(c.seen.checks).toEqual([]);
   });
 
+  it("one that a stop signal ends asks the cloud nothing more and repairs nothing", async () => {
+    const c = await due();
+    lose("app", c.w.cloud, c.rows.here[0]!);
+    const signal = { aborted: false };
+    let afterStop = 0;
+    c.seen.onRequest = async ({ requestDigest }) => {
+      if (signal.aborted) afterStop += 1;
+      if (requestDigest) signal.aborted = true;
+    };
+    expect((await c.engine.sync({ signal })).complete).toBe(true);
+    expect(c.seen.checks).toHaveLength(1);
+    expect(afterStop).toBe(0);
+    expect(await c.repairs()).toEqual([]);
+    // The next check takes over an hour later.
+    c.seen.onRequest = async () => {};
+    await live(c, c.engine, 2 * HOUR);
+    expect(await lost(c.w, "app")).toEqual(nothingLost);
+  });
+
   it("none that the round limit ended", async () => {
     const c = await due();
     for (let i = 0; i < 5; i += 1) await write("app", c.w.local);
