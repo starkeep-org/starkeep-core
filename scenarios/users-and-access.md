@@ -3833,7 +3833,7 @@ A member lets an outside client, such as a script or an MCP client, act for the 
 @cloud
 Scenario: [ACCESS-128] A member creates a read token for one app, with a 90-day expiry by default
   # Intent: confirmed
-  # Note: The page shows its form before the member signs in, so every member sees the same apps. ACCESS-270 states what an account that may not use the chosen app gets.
+  # Note: The member signs in before the form shows (ACCESS-129).
   Given a member opens the consent page for an outside client
   When the member names the program, picks Probe, and accepts the preselected choices
   Then the member receives a token that reads through Probe for the member
@@ -3842,12 +3842,18 @@ Scenario: [ACCESS-128] A member creates a read token for one app, with a 90-day 
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-129] A member sees the new token once, after a fresh sign-in on the managed login page
-  # Intent: confirmed
-  Given a member chose an app and a mode on the consent page
-  When the member submits the form
-  Then the browser takes the member to the managed login page for a fresh sign-in
-  And the consent page shows the new token once
+Scenario: [ACCESS-129] A member signs in on the managed login page, reads the account on the consent page, and sees the new token once after a click there
+  # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > signs in first, through the connectors client, with PKCE"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > names the account and creates nothing before the member's click (ACCESS-885)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > creates one row with its own sealed refresh token and shows a token once"
+  # Note: A member whose browser is still signed in on the managed login page sees the consent page at once. An MCP client's approval has the same order (ACCESS-154).
+  Given a member follows an app's link to the consent page
+  When the member signs in on the managed login page
+  Then the consent page names the member's account, with the link's app and program filled in
+  And no token exists yet
+  When the member picks a mode and chooses "Create the token"
+  Then the consent page shows the new token once
   And the token does not appear again after the member leaves the page
 ```
 
@@ -3855,7 +3861,7 @@ Scenario: [ACCESS-129] A member sees the new token once, after a fresh sign-in o
 @cloud
 Scenario: [ACCESS-130] A member can pick only installed web apps that declare an outside-client route
   # Intent: confirmed
-  # Note: The page shows its form before the member signs in, so every member sees the same apps. ACCESS-270 states what an account that may not use the chosen app gets.
+  # Note: Every member sees the same apps. ACCESS-270 states what an account that may not use the chosen app gets.
   Given the deployment runs Probe, which declares an outside-client route, and Photos, which declares none
   When a member opens the consent page
   Then the page offers Probe and not Photos
@@ -3873,12 +3879,13 @@ Scenario: [ACCESS-131] A member gets no token from a cross-site post or a post w
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-133] A member gets no token for an app uninstalled while the member signed in
+Scenario: [ACCESS-133] A member gets no token for an app uninstalled while the consent page was open
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > refuses an app uninstalled since the page opened, and ends the sign-in (ACCESS-133)"
   # Note: A callback whose state does not match the browser's creates nothing either.
   Given a member filled in the consent form for Probe
-  And a cloud operator uninstalled Probe before the member finished signing in
-  When the member finishes signing in and returns to the consent page
+  And a cloud operator uninstalled Probe before the member submitted the form
+  When the member submits the form
   Then the page shows "No app called probe serves outside clients here."
   And no token appears on the connections page
 ```
@@ -3889,7 +3896,7 @@ Scenario: [ACCESS-134] A member opens the consent and connections pages only on 
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers the pages and the public keys, and nothing else (ACCESS-134)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > refuses every consent path on a request that came through CloudFront, on any host (ACCESS-864)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > defaults to read and 90 days, and keeps the page out of frames"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > fills in the link's app and program, read and 90 days, and stays out of frames"
   Given a member has an account on a deployed cloud
   When the member opens the consent page through the CloudFront address
   Then the member receives a not-found page
@@ -3905,7 +3912,7 @@ Scenario: [ACCESS-511] A member without common data gets no token on the consent
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-authorize.test.ts › "the consent page > refuses an account without common data for an app that nobody chose, and ends its refresh token (ACCESS-511)"
   Given a member's account may use all apps
   And a cloud operator cleared the member's "Common data" box in admin-web's Users section
-  When the member picks Planner on the consent page and signs in
+  When the member signs in, picks Planner on the consent page and submits the form
   Then the browser shows "This account cannot use Planner on this cloud."
   And the page shows no token
 ```
@@ -3917,7 +3924,7 @@ Scenario: [ACCESS-532] A member without common data creates a token for a chosen
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > of an account without common data > creates a token for a chosen app (ACCESS-532)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/delegation-routes.test.ts › "the delegated branch, on real SQL > follows the list of apps once the member lost common data (ACCESS-147, ACCESS-527)"
   Given a member's account has no common data and may use Planner
-  When the member picks Planner on the consent page, signs in and submits the form
+  When the member signs in, picks Planner on the consent page and submits the form
   Then the consent page shows the new token once
   And an outside program reads the member's tasks with the token
 ```
@@ -3927,10 +3934,10 @@ Scenario: [ACCESS-532] A member without common data creates a token for a chosen
 Scenario: [ACCESS-270] A member gets no token on the consent page for an app the account may not use
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "an account that may not use every app > gets no token for an app that it may not use, and its sign-in ends (ACCESS-270)"
-  # Note: The page shows its form before the member signs in, so the form also offers apps that the account may not use.
+  # Note: The form also offers apps that the account may not use.
   Given Planner and Probe serve outside clients
   And a member's account may use Probe only
-  When the member picks Planner on the consent page and signs in
+  When the member signs in, picks Planner on the consent page and submits the form
   Then the browser shows "This account cannot use Planner on this cloud."
   And the member's connections page lists no token for Planner
 ```
@@ -4354,7 +4361,9 @@ Scenario: [ACCESS-865] A member's approval on the consent page ignores a cookie 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > refuses each form that another name under the domain sends, with a valid form token (ACCESS-865)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > form token: a page sets a new one when none arrives under the exact name"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > list session: the page asks for a sign-in when none arrives under the exact name"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > program's request: an approval without it under the exact name gives no code"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > request: an answer without it under the exact name grants nothing"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > sign-in for a token: a planted state alone grants nothing, and the page names the account (ACCESS-865)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "turning a job on > does nothing on a planted sign-in state alone, and names the account (ACCESS-865)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > approves a program beside the cookies that an app's own page planted, in a real browser (ACCESS-865)"
   # Note: The unit tests cover each cookie and each form. The live suite plants the cookies from an app's page in Chromium. Nobody has run the live steps yet.
   # Note: "connect.<domain>" and an app's own address are names under one domain. The gateway's own address had no such neighbour. ACCESS-239 states the same rule for an app's session.
@@ -4363,6 +4372,27 @@ Scenario: [ACCESS-865] A member's approval on the consent page ignores a cookie 
   When the member opens the consent page for an outside program
   Then the page names the member's own account, or asks the member to sign in
   And no approval happens without the member's click on the consent page
+  And without that click, no token exists and no background job turns on
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-885] A member reads on <page> which account it acts for
+  # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > names the account and creates nothing before the member's click (ACCESS-885)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the connections list > names the account whose list it shows (ACCESS-885)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "the job consent page > shows the account, the job, its default time and the browser's zone (ACCESS-885)"
+  # Note: A browser can still be signed in to another account, for example on a shared computer. The approval page of an MCP client names the account too (ACCESS-154).
+  Given a browser is signed in to the account "eve@example.com" on the managed login page
+  When the member opens <page> in that browser
+  Then the page reads "Signed in as eve@example.com"
+  And nothing changes in the account before the member's click
+
+  Examples:
+    | page                                 |
+    | the consent page for a token         |
+    | the consent page of a background job |
+    | the connections page                 |
 ```
 
 ```gherkin

@@ -1502,8 +1502,8 @@ An app with jobs needs `protocolMinVersion` `1.1.0` or later, compute and the
 Each job carries the user's state and the consent page's address. Send the
 browser to `jobConsentUrl(job, { timeZone, returnTo })`, with the browser's
 zone from `Intl.DateTimeFormat().resolvedOptions().timeZone` and a path in
-your app to return to. The user picks a time or "Only when I ask", signs in,
-and lands back in your app. The job stays on until the user turns it off on
+your app to return to. The user signs in, picks a time or "Only when I ask",
+and follows the page's link back to your app. The job stays on until the user turns it off on
 the connections page or signs out everywhere.
 
 ```ts

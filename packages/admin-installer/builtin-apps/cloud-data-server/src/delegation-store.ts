@@ -247,7 +247,7 @@ export async function loadConnectableApps(client: DatabaseClient): Promise<Conne
 }
 
 // ---------------------------------------------------------------------------
-// OAuth authorizations in progress
+// Signed-in requests that wait for an answer
 // ---------------------------------------------------------------------------
 
 const AUTHORIZATIONS_TABLE = "delegation.authorizations";
@@ -256,16 +256,18 @@ const AUTHORIZATIONS_TABLE = "delegation.authorizations";
 export const AUTHORIZATION_TTL_MS = 10 * 60 * 1000;
 
 /**
- * One OAuth authorization request, from the sign-in to the code exchange.
- * The id becomes the grant's id, so the sealed refresh token moves to the
- * grant unchanged.
+ * One signed-in request: an OAuth client's, from the sign-in to the code
+ * exchange, or a person's for a token or a job, from the sign-in to the
+ * approval. A person's own request leaves `client_id` and the fields of the
+ * OAuth client empty. The id becomes the grant's id, so the sealed refresh
+ * token moves to the grant unchanged.
  */
 export interface AuthorizationRow {
   id: string;
   user_id: string;
   user_email: string;
   app_id: string;
-  /** The `resource` the client named: the app's MCP endpoint URL. */
+  /** The app's MCP endpoint URL that the client named, or the route of the person's own form. */
   resource: string;
   client_id: string;
   client_name: string;
@@ -273,6 +275,7 @@ export interface AuthorizationRow {
   /** The client's own `state`, returned with the code. */
   state: string | null;
   code_challenge: string;
+  /** The client's scope, or whether the account of a person's own request holds common data. */
   requested_scope: string;
   /** Set by the approval. */
   mode: DelegationMode | null;
