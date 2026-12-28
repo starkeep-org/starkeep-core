@@ -18,6 +18,7 @@ import {
   openRefreshToken,
   verifyDelegationToken,
 } from "../src/delegation-tokens.js";
+import { CONSENT_ROUTES } from "@starkeep/protocol-primitives";
 import { ACCOUNT_APPS_WAIT_MS } from "../src/account-apps.js";
 import { accountAppDeps } from "./account-apps-deps.js";
 import { cookieCases } from "../../../../app-client/__tests__/cookie-cases.js";
@@ -639,6 +640,23 @@ describe("helpers", () => {
   });
 });
 
+describe("a cloud without outside access", () => {
+  it("says so on every page, and answers a program's routes as data", async () => {
+    for (const { method, path, browserPage, name } of CONSENT_ROUTES) {
+      const res = await handleConnectRoute(req({ method, rawPath: path.replace("{id}", "x") }), {
+        ...deps(),
+        pool: null,
+      });
+      if (browserPage) {
+        expect(res.statusCode, name).toBe(503);
+        expect(res.body, name).toContain("Outside access is not set up on this cloud yet.");
+      } else {
+        expect(res.headers["Content-Type"], name).toContain("application/json");
+      }
+    }
+  });
+});
+
 describe("the pages' cookies", () => {
   const PENDING = "__Host-sk_connect";
   const CSRF = "__Host-sk_connect_csrf";
@@ -663,7 +681,7 @@ describe("the pages' cookies", () => {
       days: "90",
     });
     for (const set of [attributes(page, CSRF), attributes(approve, PENDING)]) {
-      expect(set).toEqual(expect.arrayContaining(["Path=/", "Secure", "HttpOnly"]));
+      expect(set).toEqual(expect.arrayContaining(["Path=/", "Secure", "HttpOnly", "SameSite=Lax"]));
       expect(set!.some((a) => a.startsWith("Domain"))).toBe(false);
     }
     const state = new URL(approve.headers.Location!).searchParams.get("state")!;
