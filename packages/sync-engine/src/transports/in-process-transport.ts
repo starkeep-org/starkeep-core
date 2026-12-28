@@ -426,6 +426,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
     const authors = Math.max(1, byAuthor.size);
     const rowShare = Math.ceil(BYTE_WALK_MAX_ROWS / authors);
     const checkShare = Math.max(BYTE_WALK_CONCURRENCY, Math.floor(BYTE_WALK_MAX_CHECKS / authors));
+    let pagesLeft = BYTE_WALK_MAX_PAGES;
     for (const [author, run] of byAuthor) {
       let checksLeft = checkShare;
       for (let page = run; ; ) {
@@ -437,7 +438,8 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         }
         const reached = ceilings.get(author);
         const rowsLeft = rowShare - run.length;
-        if (!reached || files.length > checksLeft || rowsLeft <= 0) break;
+        if (!reached || files.length > checksLeft || rowsLeft <= 0 || pagesLeft <= 0) break;
+        pagesLeft -= 1;
         checksLeft -= files.length;
         // One row more than the checks left, so that the page reaches a file it
         // may not check, and the value covers every row below that one. The
@@ -1182,6 +1184,15 @@ const BYTE_WALK_MAX_ROWS = 1000;
 
 /** Most storage checks one exchange's walk issues, across every author. */
 const BYTE_WALK_MAX_CHECKS = 256;
+
+/**
+ * Most pages one walk reads behind the authors' first timestamps. Each running
+ * copy of the cloud's function that stores a row is an author of its own, so a
+ * library can have hundreds, and a page for each could outlast the request. An
+ * author without a page still passes its first timestamp, so none waits for
+ * another one's missing file.
+ */
+const BYTE_WALK_MAX_PAGES = 64;
 
 /** Storage checks in flight at once during a walk. */
 const BYTE_WALK_CONCURRENCY = 16;
