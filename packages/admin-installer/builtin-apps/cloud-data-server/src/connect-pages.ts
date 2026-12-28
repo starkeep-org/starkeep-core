@@ -432,15 +432,13 @@ export async function holdSignIn(
     await revokeAtCognito(deps, tokens.refreshToken);
     return { ok: false as const, page: message(deps, status, text, [clearPending()]) };
   };
-  const commonData = holdsCommonData(tokens.groups);
   if (request.app_id) {
-    const caller = {
+    const admission = await deps.admit({
       personId: tokens.userId,
-      commonData,
+      commonData: holdsCommonData(tokens.groups),
       asks: "app",
       app: request.app_id,
-    } as const;
-    const admission = await deps.admit(caller);
+    });
     if (!admission.ok) return await refuse(admission.status, admission.message);
   }
   const key = await deps.signingKey();
@@ -453,7 +451,7 @@ export async function holdSignIn(
     redirect_uri: "",
     state: null,
     code_challenge: "",
-    requested_scope: commonData ? COMMON_DATA_SCOPE : "",
+    requested_scope: holdsCommonData(tokens.groups) ? COMMON_DATA_SCOPE : "",
     ...request,
     id,
     user_id: tokens.userId,
