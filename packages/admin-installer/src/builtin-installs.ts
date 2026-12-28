@@ -1106,7 +1106,13 @@ export async function uninstallCloudDataServer(
   if (connectAddressLeft !== null) {
     connectAddressLeft = (await config.removeConnectAddress?.()) ?? null;
     // Without the role, only the teardown script could remove the rest.
-    if (connectAddressLeft !== null) throw new Error(connectAddressLeft);
+    if (connectAddressLeft !== null) {
+      throw new Error(
+        `${connectAddressLeft} If this message returns, delete the rest with ` +
+          `\`scripts/teardown-cloud-data-server.sh --prefix ${config.stackPrefix} ` +
+          `--region ${config.region}\`.`,
+      );
+    }
   }
 
   console.log("Deleting app role…");
