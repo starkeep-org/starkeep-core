@@ -1214,9 +1214,9 @@ test("Background jobs: turn digest on at the platform's consent page, and return
   expect(href.searchParams.get("return")).toBe(`/apps/${APP_ID}/`);
 
   await link.click();
-  await page.locator('input[name="when"][value="manual"]').check();
-  await page.getByRole("button", { name: "Sign in and turn the job on" }).click();
   await signInIfAsked();
+  await page.locator('input[name="when"][value="manual"]').check();
+  await page.getByRole("button", { name: "Turn the job on" }).click();
   await page.getByRole("heading", { name: "Background job on" }).waitFor({ timeout: 60_000 });
   await page.getByRole("link", { name: /^Back to / }).click();
   await expect(statusLine()).toHaveText("Load: done.");
@@ -1278,11 +1278,11 @@ test("Background jobs: the read-mode keywords job offers Only when I ask first",
   test.skip(SURFACE !== "cloud", "No job runs on the local surface");
   await expect(await cell("Background jobs", "keywords", "State")).toHaveText("off");
   await page.getByRole("link", { name: "Turn on keywords", exact: true }).click();
+  await signInIfAsked();
   // The manifest gives keywords no default time, and the read mode in words.
   await expect(page.locator('input[name="when"][value="manual"]')).toBeChecked();
   await expect(page.locator("body")).toContainText("Each run may read your data in");
-  await page.getByRole("button", { name: "Sign in and turn the job on" }).click();
-  await signInIfAsked();
+  await page.getByRole("button", { name: "Turn the job on" }).click();
   await page.getByRole("heading", { name: "Background job on" }).waitFor({ timeout: 60_000 });
   await page.getByRole("link", { name: /^Back to / }).click();
   await expect(statusLine()).toHaveText("Load: done.");

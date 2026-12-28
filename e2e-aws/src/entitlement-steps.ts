@@ -67,7 +67,12 @@ import {
 import { runCliProcess } from "./cli-process.js";
 import { cloudAppTokens, sessionCookieHeader } from "./cloud-app-session.js";
 import { adminSql } from "./cloud-database.js";
-import { callAppTool, createDelegationToken, signInIfAsked } from "./delegation-steps.js";
+import {
+  callAppTool,
+  createDelegationToken,
+  openConsentPage,
+  signInIfAsked,
+} from "./delegation-steps.js";
 import { REGION } from "./env.js";
 import type { JourneyApp } from "./journey-app.js";
 import { utcTimeAhead, wakeDispatcher } from "./job-steps.js";
@@ -589,11 +594,11 @@ export function entitlementSteps(e: EntitlementStepsContext): {
       jobDueAt = due.at;
       const consent = await page.context().newPage();
       const query = new URLSearchParams({ app: appId, job, tz: "UTC", return: `/apps/${appId}/` });
-      await consent.goto(`${gateway()}/connect/job?${query}`);
+      const link = `${gateway()}/connect/job?${query}`;
+      await openConsentPage(consent, link, member!.email, member!.password);
       await consent.locator('input[name="when"][value="time"]').check();
       await consent.locator('input[name="time"]').fill(due.time);
-      await consent.getByRole("button", { name: "Sign in and turn the job on" }).click();
-      await signInIfAsked(consent, member!.email, member!.password);
+      await consent.getByRole("button", { name: "Turn the job on" }).click();
       await consent
         .getByRole("heading", { name: "Background job on" })
         .waitFor({ timeout: 60_000 });

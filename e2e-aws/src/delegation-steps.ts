@@ -291,6 +291,18 @@ export async function signInIfAsked(page: Page, email: string, password: string)
   await submit.click();
 }
 
+/** Open a link to a consent page, which asks once the person signed in. */
+export async function openConsentPage(
+  page: Page,
+  url: string,
+  email: string,
+  password: string,
+): Promise<void> {
+  await page.goto(url);
+  // A remembered session ends on the consent page itself.
+  if (page.url().includes(".amazoncognito.com/")) await signInIfAsked(page, email, password);
+}
+
 export interface DelegationTokenRequest {
   /** The deployment's execute-api URL, where the consent page answers. */
   gatewayUrl: string;
@@ -311,10 +323,10 @@ export async function createDelegationToken(
   r: DelegationTokenRequest,
 ): Promise<string> {
   const gateway = r.gatewayUrl.replace(/\/+$/, "");
-  await page.goto(`${gateway}/connect?app=${r.appId}&client=${encodeURIComponent(r.client)}`);
+  const link = `${gateway}/connect?app=${r.appId}&client=${encodeURIComponent(r.client)}`;
+  await openConsentPage(page, link, r.email, r.password);
   await page.locator(`input[name="mode"][value="${r.mode}"]`).check();
-  await page.getByRole("button", { name: "Sign in and create the token" }).click();
-  await signInIfAsked(page, r.email, r.password);
+  await page.getByRole("button", { name: "Create the token" }).click();
   const shown = page.locator("textarea[readonly]");
   await shown.waitFor({ state: "visible", timeout: 60_000 });
   const token = (await shown.inputValue()).trim();

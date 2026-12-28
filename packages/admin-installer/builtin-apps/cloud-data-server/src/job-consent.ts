@@ -1,22 +1,23 @@
 /**
  * The job consent page, and the connections page's background jobs.
  *
- * - `GET /connect/job?app=<appId>&job=<name>&tz=<zone>&return=<path>` shows
- *   the job: its app, its sentence, what it may do, a time of day (the
- *   template's default first) or "Only when I ask", and the time zone, with
- *   the browser's zone from `tz` preselected.
- * - `POST /connect/job/approve` keeps the choices in the pending cookie and
- *   starts the managed login, so each enrollment holds its own Cognito
- *   refresh token, as each delegation does.
+ * - `GET /connect/job?app=<appId>&job=<name>&tz=<zone>&return=<path>` keeps
+ *   the link's parameters in the pending cookie and starts the managed login,
+ *   so each enrollment holds its own Cognito refresh token, as each
+ *   delegation does.
  * - The managed login returns to `GET /connect/callback`, which calls
- *   {@link jobCallback}: it seals the refresh token under the enrollment's id,
- *   writes the enrollment and links back to the app at `return`.
+ *   {@link jobCallback}. It stores the sign-in and shows the account and the
+ *   job: its app, its sentence, what it may do, a time of day (the template's
+ *   default first) or "Only when I ask", and the time zone, with the
+ *   browser's zone from `tz` preselected.
+ * - `POST /connect/job/approve` seals the refresh token under the
+ *   enrollment's id, writes the enrollment and links back to the app at
+ *   `return`.
  * - The connections page lists the user's enrollments
  *   ({@link jobsSection}), and `POST /connections/jobs/<id>/schedule` and
  *   `POST /connections/jobs/<id>/revoke` change a job's time or turn it off.
  *
- * Every page answers on the gateway's execute-api hostname only, as the
- * other consent pages do; see `connect-routes.ts`.
+ * Every page answers where the other consent pages do; see `connect-routes.ts`.
  */
 import {
   CONNECT_JOB_APPROVE_ROUTE,
@@ -28,17 +29,20 @@ import {
   jobSchedulePath,
 } from "@starkeep/protocol-primitives";
 import {
+  accountOf,
+  admitHeld,
   clearPending,
   csrfFor,
-  csrfOk,
+  dropSignIn,
+  heldForm,
+  heldSignIn,
+  holdSignIn,
   html,
   message,
-  newPendingIds,
   redirect,
-  admitSignIn,
   revokeAtCognito,
-  sameOriginPost,
-  startSignIn,
+  signedInAs,
+  startConsent,
   type ConnectDeps,
   type ConnectRequest,
   type ConnectResponse,
@@ -46,6 +50,7 @@ import {
   type Tokens,
 } from "./connect-pages.js";
 import { openRefreshToken, sealRefreshToken } from "./delegation-tokens.js";
+import { deleteAuthorization } from "./delegation-store.js";
 import { templateFor } from "./dispatcher.js";
 import { loadJobApp, type JobApp, type JobTemplate } from "./job-manifest.js";
 import {
@@ -67,12 +72,11 @@ import {
 
 const APP_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 
-/** What the job consent carries through managed login. */
+/** The link's parameters, which name the job and fill in the form. */
 export interface PendingJob extends PendingBase {
   kind: "job";
   app: string;
   job: string;
-  timeOfDay: string | null;
   timeZone: string;
   returnTo: string;
 }
@@ -126,20 +130,27 @@ export function checkJobForm(
   };
 }
 
-/** The pending cookie's job consent, or null when it does not check out. */
+/** The link's parameters, checked, or null when they name no job. */
+function checkJobLink(raw: Record<string, unknown>): Omit<PendingJob, "state" | "verifier"> | null {
+  const { app, job, timeZone, returnTo } = raw;
+  if (typeof app !== "string" || !APP_ID_PATTERN.test(app)) return null;
+  if (typeof job !== "string" || !JOB_NAME_PATTERN.test(job)) return null;
+  return {
+    kind: "job",
+    app,
+    job,
+    timeZone: zoneOrUtc(typeof timeZone === "string" ? timeZone : null),
+    returnTo: returnPathFor(app, returnTo),
+  };
+}
+
+/** The pending cookie's job, or null when it does not check out. */
 export function readPendingJob(
   p: Record<string, unknown>,
   ids: { state: string; verifier: string },
 ): PendingJob | null {
-  const form = checkJobForm({
-    app: p.app,
-    job: p.job,
-    when: p.timeOfDay === null ? "manual" : "time",
-    time: p.timeOfDay,
-    tz: p.timeZone,
-    return: p.returnTo,
-  });
-  return form.ok ? { kind: "job", ...ids, ...form.value } : null;
+  const link = checkJobLink(p);
+  return link && { ...link, ...ids };
 }
 
 function modeWords(mode: "read" | "readwrite"): string {
@@ -166,20 +177,39 @@ async function jobOf(
   return app && template ? { app, template } : null;
 }
 
-export async function jobConsentPage(
+const noSuchJob = (app: string, job: string) => `${app} offers no job called ${job} here.`;
+
+/** `GET /connect/job`. */
+export async function startJob(req: ConnectRequest, deps: ConnectDeps): Promise<ConnectResponse> {
+  const { app, job, tz, return: returnTo } = req.query;
+  const link = checkJobLink({ app, job, timeZone: tz, returnTo });
+  if (!link) return message(deps, 400, "This link names no job.");
+  if (!(await jobOf(deps, link.app, link.job))) {
+    return message(deps, 404, noSuchJob(link.app, link.job));
+  }
+  return await startConsent<PendingJob>(deps, link);
+}
+
+/** The callback's job kind: the form, for the account that signed in. */
+export async function jobCallback(
   req: ConnectRequest,
   deps: ConnectDeps,
+  pending: PendingJob,
+  tokens: Tokens,
 ): Promise<ConnectResponse> {
-  const appId = req.query.app ?? "";
-  const job = req.query.job ?? "";
-  if (!APP_ID_PATTERN.test(appId) || !JOB_NAME_PATTERN.test(job)) {
-    return message(deps, 400, "This link names no job.");
-  }
+  const { app: appId, job } = pending;
+  // The app may have dropped the job, or been uninstalled, during the sign-in.
   const found = await jobOf(deps, appId, job);
-  if (!found) return message(deps, 404, `${appId} offers no job called ${job} here.`);
+  if (!found) {
+    await revokeAtCognito(deps, tokens.refreshToken);
+    return message(deps, 404, noSuchJob(appId, job), [clearPending()]);
+  }
+  const held = await holdSignIn(deps, tokens, {
+    app_id: appId,
+    resource: CONNECT_JOB_APPROVE_ROUTE,
+  });
+  if (!held.ok) return held.page;
   const { app, template } = found;
-  const zone = zoneOrUtc(req.query.tz);
-  const returnTo = returnPathFor(appId, req.query.return);
   const { token, cookies } = csrfFor(req);
   const scheduled = template.defaultTime !== null;
   const body =
@@ -189,68 +219,44 @@ export async function jobConsentPage(
     `<p>Each run may ${modeWords(template.mode)} ${escapeMarkup(app.name)}. The job keeps ` +
     `running until you turn it off on <a href="${CONNECTIONS_ROUTE}">your connections</a>, ` +
     `or until you sign out everywhere.</p>` +
-    `<form method="post" action="${CONNECT_JOB_APPROVE_ROUTE}">` +
-    `<input type="hidden" name="csrf" value="${escapeMarkup(token)}">` +
+    `<dl>${signedInAs(accountOf(held.row))}</dl>` +
+    heldForm(held.row, token) +
     `<input type="hidden" name="app" value="${escapeMarkup(appId)}">` +
     `<input type="hidden" name="job" value="${escapeMarkup(job)}">` +
-    `<input type="hidden" name="return" value="${escapeMarkup(returnTo)}">` +
+    `<input type="hidden" name="return" value="${escapeMarkup(pending.returnTo)}">` +
     `<fieldset><legend>When</legend>` +
     `<label><input type="radio" name="when" value="time"${scheduled ? " checked" : ""}> ` +
     `Every day at <input type="time" name="time" value="${escapeMarkup(template.defaultTime ?? "06:00")}"></label>` +
     `<label><input type="radio" name="when" value="manual"${scheduled ? "" : " checked"}> ` +
     `Only when I ask</label></fieldset>` +
-    `<label for="tz">Time zone</label><select id="tz" name="tz">${zoneOptions(zone)}</select>` +
-    `<p><button type="submit">Sign in and turn the job on</button></p></form>`;
-  return html(deps, 200, "Turn on a background job", body, cookies);
+    `<label for="tz">Time zone</label><select id="tz" name="tz">${zoneOptions(pending.timeZone)}</select>` +
+    `<p><button type="submit">Turn the job on</button></p></form>`;
+  return html(deps, 200, "Turn on a background job", body, [...held.cookies, ...cookies]);
 }
 
+/** `POST /connect/job/approve`: write the enrollment. */
 export async function approveJob(req: ConnectRequest, deps: ConnectDeps): Promise<ConnectResponse> {
-  if (!sameOriginPost(req.headers, deps.host)) {
-    return message(deps, 403, "This request did not come from the consent page.");
-  }
-  const form = new URLSearchParams(req.body);
-  if (!csrfOk(req, form)) {
-    return message(deps, 403, "This form has expired. Open the consent page again.");
-  }
+  const posted = await heldSignIn(req, deps);
+  if (!posted.ok) return posted.page;
+  const { form, row, db, clear, answered } = posted.held;
   const checked = checkJobForm(Object.fromEntries(form));
   if (!checked.ok) return message(deps, 400, checked.message);
-  if (!(await jobOf(deps, checked.value.app, checked.value.job))) {
-    return message(
-      deps,
-      404,
-      `${checked.value.app} offers no job called ${checked.value.job} here.`,
-    );
-  }
-  return startSignIn(deps, { kind: "job", ...newPendingIds(), ...checked.value });
-}
-
-/** Finish a job consent after managed login: write the enrollment. */
-export async function jobCallback(
-  deps: ConnectDeps,
-  pending: PendingJob,
-  tokens: Tokens,
-): Promise<ConnectResponse> {
-  // Checked again here, not only on the form: the app may have dropped the
-  // job, or been uninstalled, during the sign-in.
-  const found = await jobOf(deps, pending.app, pending.job);
+  const { app, job, timeOfDay, timeZone, returnTo } = checked.value;
+  const found = await jobOf(deps, app, job);
   if (!found) {
-    await revokeAtCognito(deps, tokens.refreshToken);
-    return message(deps, 404, `${pending.app} offers no job called ${pending.job} here.`, [
-      clearPending(),
-    ]);
+    await dropSignIn(deps, row.id);
+    return message(deps, 404, noSuchJob(app, job), [clear]);
   }
-  const admission = await admitSignIn(deps, tokens, pending.app);
+  const admission = await admitHeld(deps, posted.held, app);
   if (!admission.ok) return admission.page;
   const key = await deps.signingKey();
-  if (!key) {
-    await revokeAtCognito(deps, tokens.refreshToken);
-    return message(deps, 503, "Background jobs are not set up on this cloud yet.", [
-      clearPending(),
-    ]);
+  const refresh = key && openRefreshToken(key.refreshKey, row.id, row.cognito_refresh_ciphertext);
+  if (!key || !refresh) {
+    return message(deps, 503, "Background jobs are not set up on this cloud yet.");
   }
+  if (!(await deleteAuthorization(db, row.id))) return answered;
   const now = (deps.now ?? Date.now)();
-  const db = await deps.db();
-  const id = enrollmentId(tokens.userId, pending.app, pending.job);
+  const id = enrollmentId(row.user_id, app, job);
   // Turning a job on again replaces its stored refresh token, so the old one
   // ends at Cognito rather than lingering until it expires.
   const prior = await findEnrollment(db, id);
@@ -258,16 +264,14 @@ export async function jobCallback(
     db,
     {
       id,
-      user_id: tokens.userId,
-      app_id: pending.app,
-      job: pending.job,
+      user_id: row.user_id,
+      app_id: app,
+      job,
       mode: found.template.mode,
-      time_zone: pending.timeZone,
-      time_of_day: pending.timeOfDay,
-      cognito_refresh_ciphertext: sealRefreshToken(key.refreshKey, id, tokens.refreshToken),
-      next_due_at_ms: pending.timeOfDay
-        ? nextDueAt(pending.timeZone, pending.timeOfDay, now)
-        : null,
+      time_zone: timeZone,
+      time_of_day: timeOfDay,
+      cognito_refresh_ciphertext: sealRefreshToken(key.refreshKey, id, refresh),
+      next_due_at_ms: timeOfDay ? nextDueAt(timeZone, timeOfDay, now) : null,
     },
     now,
   );
@@ -276,16 +280,16 @@ export async function jobCallback(
     const old = openRefreshToken(key.refreshKey, id, prior.cognito_refresh_ciphertext);
     if (old) await revokeAtCognito(deps, old);
   }
-  const back = `https://${await deps.publicHost()}${pending.returnTo}`;
-  const when = pending.timeOfDay
-    ? `every day at ${escapeMarkup(pending.timeOfDay)} (${escapeMarkup(pending.timeZone)})`
+  const back = `https://${await deps.publicHost()}${returnTo}`;
+  const when = timeOfDay
+    ? `every day at ${escapeMarkup(timeOfDay)} (${escapeMarkup(timeZone)})`
     : "whenever you ask";
   const body =
-    `<p>${escapeMarkup(found.app.name)} will run <code>${escapeMarkup(pending.job)}</code> ` +
+    `<p>${escapeMarkup(found.app.name)} will run <code>${escapeMarkup(job)}</code> ` +
     `${when}.</p>` +
     `<p><a href="${escapeMarkup(back)}">Back to ${escapeMarkup(found.app.name)}</a></p>` +
     `<p><a href="${CONNECTIONS_ROUTE}">Your connections</a></p>`;
-  return html(deps, 200, "Background job on", body, [clearPending()]);
+  return html(deps, 200, "Background job on", body, [clear]);
 }
 
 // ---------------------------------------------------------------------------

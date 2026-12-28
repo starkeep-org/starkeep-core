@@ -12,6 +12,7 @@ import {
   type ConnectRequest,
   type ConnectResponse,
 } from "../../src/connect-routes.js";
+import { resetAuthorizationCleanup } from "../../src/connect-pages.js";
 import { __resetAccountAppsForTests } from "../../src/account-apps.js";
 import { findDelegation, insertDelegation } from "../../src/delegation-store.js";
 import {
@@ -72,6 +73,7 @@ function deps(): ConnectDeps {
           id_token: await mintTestUserToken({
             aud: CONNECTORS,
             "cognito:groups": ["starkeep-users"],
+            email: "ada@example.com",
           }),
           refresh_token: `cognito-refresh-${body.get("code")}`,
         }),
@@ -112,42 +114,61 @@ function jar(res: ConnectResponse, prior = ""): string {
 
 const POST = { method: "POST", headers: { "sec-fetch-site": "same-origin" } } as const;
 
-/** Open the consent page, approve with `form`, sign in, and answer the final page. */
-async function turnOn(
-  query: Record<string, string>,
-  form: Record<string, string>,
-  /** What differs for the return from the sign-in. */
+/** Return from the managed login with the cookie `pending`, made by the pages or by hand. */
+async function returnWith(
+  cookieHeader: string,
+  state: string,
   after: Partial<ConnectDeps> = {},
-): Promise<{ page: ConnectResponse; consent: ConnectResponse }> {
-  const consent = await handleConnectRoute(req({ query }), deps());
-  let cookies = jar(consent);
-  const csrf = /name="csrf" value="([^"]+)"/.exec(consent.body)![1]!;
-  const fields = Object.fromEntries(
-    [...consent.body.matchAll(/type="hidden" name="(app|job|return)" value="([^"]*)"/g)].map(
-      (m) => [m[1]!, m[2]!.replace(/&#x2F;|&#47;/g, "/")],
-    ),
-  );
-  const approved = await handleConnectRoute(
-    req({
-      ...POST,
-      rawPath: "/connect/job/approve",
-      cookieHeader: cookies,
-      body: new URLSearchParams({ csrf, ...fields, ...form }).toString(),
-    }),
-    deps(),
-  );
-  expect(approved.statusCode, approved.body).toBe(302);
-  cookies = jar(approved, cookies);
-  const state = new URL(approved.headers.Location!).searchParams.get("state")!;
-  const page = await handleConnectRoute(
+): Promise<{ consent: ConnectResponse; cookies: string }> {
+  const consent = await handleConnectRoute(
     req({
       rawPath: "/connect/callback",
       query: { state, code: `c${++codeSeq}` },
-      cookieHeader: cookies,
+      cookieHeader,
     }),
     { ...deps(), ...after },
   );
-  return { page, consent };
+  return { consent, cookies: jar(consent, cookieHeader) };
+}
+
+/** Follow the app's link and sign in; answer the page that asks. */
+async function open(query: Record<string, string>, after: Partial<ConnectDeps> = {}) {
+  const start = await handleConnectRoute(req({ query }), deps());
+  expect(start.statusCode, start.body).toBe(302);
+  const state = new URL(start.headers.Location!).searchParams.get("state")!;
+  return await returnWith(jar(start), state, after);
+}
+
+/** Post the page's form with the member's choices. */
+async function click(
+  { consent, cookies }: { consent: ConnectResponse; cookies: string },
+  form: Record<string, string>,
+  headers: Record<string, string> = POST.headers,
+): Promise<ConnectResponse> {
+  const hidden = Object.fromEntries(
+    [...consent.body.matchAll(/type="hidden" name="([a-z]+)" value="([^"]*)"/g)].map((m) => [
+      m[1]!,
+      m[2]!.replace(/&#x2F;|&#47;/g, "/"),
+    ]),
+  );
+  return await handleConnectRoute(
+    req({
+      ...POST,
+      headers,
+      rawPath: "/connect/job/approve",
+      cookieHeader: cookies,
+      body: new URLSearchParams({ ...hidden, ...form }).toString(),
+    }),
+    deps(),
+  );
+}
+
+/** Follow the link, sign in and click; answer the last page. */
+async function turnOn(
+  query: Record<string, string>,
+  form: Record<string, string>,
+): Promise<ConnectResponse> {
+  return await click(await open(query), form);
 }
 
 async function installProbe(jobs: unknown[]) {
@@ -200,15 +221,14 @@ beforeEach(async () => {
   revoked = [];
   forgotten = [];
   codeSeq = 0;
+  resetAuthorizationCleanup();
 });
 
 describe("the job consent page", () => {
-  it("shows the job, its default time and the browser's zone", async () => {
-    const page = await handleConnectRoute(
-      req({ query: { app: "probe", job: "tick", tz: "America/New_York" } }),
-      deps(),
-    );
+  it("shows the account, the job, its default time and the browser's zone (ACCESS-885)", async () => {
+    const { consent: page } = await open({ app: "probe", job: "tick", tz: "America/New_York" });
     expect(page.statusCode).toBe(200);
+    expect(page.body).toContain("<dt>Signed in as</dt><dd>ada@example.com</dd>");
     expect(page.body).toContain("Pulls yesterday&#39;s workouts.");
     expect(page.body).toContain("read and change your data in Probe");
     expect(page.body).toContain('name="time" value="06:30"');
@@ -217,12 +237,12 @@ describe("the job consent page", () => {
   });
 
   it("falls back to UTC for an unknown zone, and to the app's root for a foreign return path", async () => {
-    const page = await handleConnectRoute(
-      req({
-        query: { app: "probe", job: "tick", tz: "Nowhere/Land", return: "https://evil.example/" },
-      }),
-      deps(),
-    );
+    const { consent: page } = await open({
+      app: "probe",
+      job: "tick",
+      tz: "Nowhere/Land",
+      return: "https://evil.example/",
+    });
     expect(page.body).toContain('<option value="UTC" selected>');
     expect(page.body).toMatch(/name="return" value="(\/|&#x2F;)apps(\/|&#x2F;)probe(\/|&#x2F;)"/);
   });
@@ -233,28 +253,36 @@ describe("the job consent page", () => {
   });
 
   it("refuses an approval without the CSRF token or from another origin", async () => {
-    const body = new URLSearchParams({ app: "probe", job: "tick", when: "manual" }).toString();
-    const noCsrf = await handleConnectRoute(
-      req({ ...POST, rawPath: "/connect/job/approve", body }),
-      deps(),
-    );
-    expect(noCsrf.statusCode).toBe(403);
-    const cross = await handleConnectRoute(
-      req({
-        method: "POST",
-        rawPath: "/connect/job/approve",
-        headers: { "sec-fetch-site": "cross-site" },
-        body,
-      }),
-      deps(),
-    );
-    expect(cross.statusCode).toBe(403);
+    const asked = await open({ app: "probe", job: "tick" });
+    expect((await click(asked, { when: "manual", csrf: "guess" })).statusCode).toBe(403);
+    for (const site of ["cross-site", "same-site"]) {
+      const res = await click(asked, { when: "manual" }, { "sec-fetch-site": site });
+      expect(res.statusCode, site).toBe(403);
+    }
+    expect(await findEnrollment(client, ID)).toBeNull();
   });
 });
 
 describe("turning a job on", () => {
+  it("does nothing on a planted sign-in state alone, and names the account (ACCESS-865)", async () => {
+    const pending = {
+      kind: "job",
+      state: "s",
+      verifier: "v".repeat(43),
+      app: "probe",
+      job: "tick",
+      timeOfDay: "03:00",
+      timeZone: "UTC",
+      returnTo: "/apps/probe/",
+    };
+    const value = Buffer.from(JSON.stringify(pending)).toString("base64url");
+    const { consent } = await returnWith(`__Host-sk_connect=${value}`, "s");
+    expect(await findEnrollment(client, ID)).toBeNull();
+    expect(consent.body).toContain("<dt>Signed in as</dt><dd>ada@example.com</dd>");
+  });
+
   it("writes the enrollment with the user's time and zone, and links back to the app", async () => {
-    const { page } = await turnOn(
+    const page = await turnOn(
       { app: "probe", job: "tick", tz: "Europe/London", return: "/apps/probe/settings" },
       { when: "time", time: "07:15", tz: "Europe/London" },
     );
@@ -275,6 +303,33 @@ describe("turning a job on", () => {
       "cognito-refresh-c1",
     );
     expect(forgotten).toContain(ID);
+    expect(revoked).toEqual([]);
+  });
+
+  it("turns the job on once for one sign-in", async () => {
+    const asked = await open({ app: "probe", job: "tick" });
+    expect((await click(asked, { when: "manual" })).statusCode).toBe(200);
+    const again = await click(asked, { when: "time", time: "01:00" });
+    expect(again.statusCode).toBe(400);
+    expect(again.body).toContain("already answered");
+    expect(await findEnrollment(client, ID)).toMatchObject({ time_of_day: null });
+  });
+
+  it("asks for a time when the member cleared it, and the same page still turns the job on", async () => {
+    const asked = await open({ app: "probe", job: "tick" });
+    const res = await click(asked, { when: "time", time: "" });
+    expect(res.statusCode).toBe(400);
+    expect(await findEnrollment(client, ID)).toBeNull();
+    expect((await click(asked, { when: "time", time: "02:00" })).statusCode).toBe(200);
+  });
+
+  it("refuses an account that lost the app while the page was open", async () => {
+    const asked = await open({ app: "probe", job: "tick" });
+    await storeOnlyApps(pg, TEST_USER_ID, "photos");
+    __resetAccountAppsForTests();
+    expect((await click(asked, { when: "manual" })).statusCode).toBe(403);
+    expect(await findEnrollment(client, ID)).toBeNull();
+    expect(revoked).toEqual(["cognito-refresh-c1"]);
   });
 
   it("stores a manual-only job with no time and no due time", async () => {
@@ -299,7 +354,7 @@ describe("turning a job on", () => {
 
   it("refuses an account that may not use the app, and writes no enrollment (APP-DATA-181)", async () => {
     await storeOnlyApps(pg, TEST_USER_ID, "photos");
-    const { page } = await turnOn({ app: "probe", job: "tick" }, { when: "time", time: "07:15" });
+    const { consent: page } = await open({ app: "probe", job: "tick" });
     expect(page.statusCode).toBe(403);
     expect(page.body).toContain("This account cannot use Probe on this cloud.");
     expect(await findEnrollment(client, ID)).toBeNull();
@@ -312,16 +367,14 @@ describe("turning a job on", () => {
     const before = await findEnrollment(client, ID);
     await storeOnlyApps(pg, TEST_USER_ID, "photos");
     __resetAccountAppsForTests();
-    const { page } = await turnOn({ app: "probe", job: "tick" }, { when: "time", time: "08:00" });
-    expect(page.statusCode).toBe(403);
+    expect((await open({ app: "probe", job: "tick" })).consent.statusCode).toBe(403);
     expect(await findEnrollment(client, ID)).toEqual(before);
     expect(revoked).toEqual(["cognito-refresh-c2"]);
   });
 
   it("ends the sign-in on a cloud without a signing key, and writes no enrollment", async () => {
-    const { page } = await turnOn(
+    const { consent: page } = await open(
       { app: "probe", job: "tick" },
-      { when: "manual" },
       { signingKey: async () => null },
     );
     expect(page.statusCode).toBe(503);
@@ -332,29 +385,18 @@ describe("turning a job on", () => {
     ]);
   });
 
-  it("refuses at the callback a job the app dropped during the sign-in", async () => {
-    const consent = await handleConnectRoute(req({ query: { app: "probe", job: "tick" } }), deps());
-    let cookies = jar(consent);
-    const csrf = /name="csrf" value="([^"]+)"/.exec(consent.body)![1]!;
-    const approved = await handleConnectRoute(
-      req({
-        ...POST,
-        rawPath: "/connect/job/approve",
-        cookieHeader: cookies,
-        body: new URLSearchParams({ csrf, app: "probe", job: "tick", when: "manual" }).toString(),
-      }),
-      deps(),
-    );
-    cookies = jar(approved, cookies);
+  it("refuses a job the app dropped during the sign-in, or while the page was open", async () => {
+    const start = await handleConnectRoute(req({ query: { app: "probe", job: "tick" } }), deps());
+    const asked = await open({ app: "probe", job: "tick" });
     await installProbe([]);
-    const state = new URL(approved.headers.Location!).searchParams.get("state")!;
-    const page = await handleConnectRoute(
-      req({ rawPath: "/connect/callback", query: { state, code: "c9" }, cookieHeader: cookies }),
-      deps(),
-    );
-    expect(page.statusCode).toBe(404);
+    const state = new URL(start.headers.Location!).searchParams.get("state")!;
+    const back = await returnWith(jar(start), state);
+    for (const page of [back.consent, await click(asked, { when: "manual" })]) {
+      expect(page.statusCode).toBe(404);
+      expect(page.body).toContain("probe offers no job called tick here.");
+    }
     expect(await findEnrollment(client, ID)).toBeNull();
-    expect(revoked).toEqual(["cognito-refresh-c9"]);
+    expect(revoked).toEqual(["cognito-refresh-c2", "cognito-refresh-c1"]);
   });
 });
 

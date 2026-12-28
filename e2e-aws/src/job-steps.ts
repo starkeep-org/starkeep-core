@@ -27,7 +27,7 @@ import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { GetParameterCommand, GetParametersByPathCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { signedFetch, type AppCredentials } from "@starkeep/app-client";
 import { chromium, type Browser } from "./browser.js";
-import { signInIfAsked } from "./delegation-steps.js";
+import { openConsentPage, signInIfAsked } from "./delegation-steps.js";
 import { REGION } from "./env.js";
 import type { TestStackConfig } from "./run-state.js";
 
@@ -181,11 +181,11 @@ export function defineJobSteps(d: JobStepsContext): void {
       tz: "UTC",
       return: `/apps/${d.appId}/`,
     });
-    await page.goto(`${gateway()}/connect/job?${query}`);
+    const { email, password } = d.admin();
+    await openConsentPage(page, `${gateway()}/connect/job?${query}`, email, password);
     await page.locator('input[name="when"][value="time"]').check();
     await page.locator('input[name="time"]').fill(due.time);
-    await page.getByRole("button", { name: "Sign in and turn the job on" }).click();
-    await signInIfAsked(page, d.admin().email, d.admin().password);
+    await page.getByRole("button", { name: "Turn the job on" }).click();
     await page.getByRole("heading", { name: "Background job on" }).waitFor({ timeout: 60_000 });
     expect(await page.getByRole("link", { name: /^Back to / }).getAttribute("href")).toBe(
       `${edge()}/apps/${d.appId}/`,

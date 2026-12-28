@@ -80,7 +80,11 @@ const reads = () =>
 
 const cookiesOf = (res: APIGatewayResponse) =>
   (res.cookies ?? []).filter((c) => !/Max-Age=0/.test(c)).map((c) => c.split(";", 1)[0]!);
-const csrfOf = (res: APIGatewayResponse) => /name="csrf" value="([^"]+)"/.exec(res.body)![1]!;
+/** The host that opens a page, where its sign-in ends, or the host that a forward names. */
+const opensOn = (res: APIGatewayResponse) => {
+  const to = new URL(res.headers!.Location!);
+  return to.host === COGNITO ? new URL(to.searchParams.get("redirect_uri")!).host : to.host;
+};
 
 beforeAll(async () => {
   Object.assign(process.env, {
@@ -151,18 +155,17 @@ describe("a cloud without its own domain", () => {
       expect(res.statusCode, route.name).not.toBe(404);
       expect(res.headers?.Location ?? "", route.name).not.toContain("connect.");
     }
-    const page = await send(GATEWAY, "/connect");
-    expect(page.statusCode).toBe(200);
-    const signIn = await send(GATEWAY, "/connections");
-    const asked = new URL(signIn.headers!.Location!);
-    expect(asked.host).toBe(COGNITO);
-    expect(asked.searchParams.get("redirect_uri")).toBe(`https://${GATEWAY}/connect/callback`);
+    for (const path of ["/connect", "/connections"]) {
+      const asked = new URL((await send(GATEWAY, path)).headers!.Location!);
+      expect(asked.host).toBe(COGNITO);
+      expect(asked.searchParams.get("redirect_uri")).toBe(`https://${GATEWAY}/connect/callback`);
+    }
   });
 
   it("keeps serving the pages on a cloud whose function knows no parameter", async () => {
     delete process.env.CONNECT_ADDRESS_PARAM;
     try {
-      expect((await send(GATEWAY, "/connect")).statusCode).toBe(200);
+      expect(opensOn(await send(GATEWAY, "/connect"))).toBe(GATEWAY);
       expect(reads()).toBe(0);
     } finally {
       process.env.CONNECT_ADDRESS_PARAM = PARAMETER;
@@ -227,24 +230,24 @@ describe("a link on the gateway's own address", () => {
       { ...LIVE, gatewayHost: "other.execute-api.us-east-1.amazonaws.com" },
     ]) {
       parameter(value);
-      expect((await send(GATEWAY, "/connect")).statusCode, JSON.stringify(value)).toBe(200);
+      expect(opensOn(await send(GATEWAY, "/connect")), JSON.stringify(value)).toBe(GATEWAY);
     }
     ssm.on(GetParameterCommand, { Name: PARAMETER }).rejects(new Error("throttled"));
     __resetConnectAddressForTests();
-    expect((await send(GATEWAY, "/connect")).statusCode).toBe(200);
+    expect(opensOn(await send(GATEWAY, "/connect"))).toBe(GATEWAY);
   });
 
   it("follows a changed parameter after a minute at the latest", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    expect((await send(GATEWAY, "/connect")).statusCode).toBe(302);
+    expect(opensOn(await send(GATEWAY, "/connect"))).toBe(CONNECT);
     ssm
       .on(GetParameterCommand, { Name: PARAMETER })
       .rejects(new ParameterNotFound({ message: "gone", $metadata: {} }));
     vi.advanceTimersByTime(CONNECT_ADDRESS_TTL_MS - 1);
-    expect((await send(GATEWAY, "/connect")).statusCode).toBe(302);
+    expect(opensOn(await send(GATEWAY, "/connect"))).toBe(CONNECT);
     expect(reads()).toBe(1);
     vi.advanceTimersByTime(1);
-    expect((await send(GATEWAY, "/connect")).statusCode).toBe(200);
+    expect(opensOn(await send(GATEWAY, "/connect"))).toBe(GATEWAY);
     // The absence is kept as well, so a cloud without a domain pays one read a minute.
     await send(GATEWAY, "/connect");
     expect(reads()).toBe(2);
@@ -258,7 +261,7 @@ describe("connect.<domain>", () => {
       const answers = route.name !== "connect-token";
       expect(res.statusCode === 404, route.name).toBe(!answers);
     }
-    expect((await send(CONNECT, "/connect")).statusCode).toBe(200);
+    expect(opensOn(await send(CONNECT, "/connect"))).toBe(CONNECT);
     for (const [method, path] of [
       ["GET", "/"],
       ["GET", "/health"],
@@ -342,7 +345,7 @@ describe("connect.<domain>", () => {
 
   it("refuses each form that another name under the domain sends, with a valid form token (ACCESS-865)", async () => {
     expect(FORMS).toHaveLength(6);
-    const csrf = csrfOf(await send(CONNECT, "/connect"));
+    const csrf = "c".repeat(32);
     for (const route of FORMS) {
       for (const headers of [
         { "sec-fetch-site": "same-site", origin: "https://dice.cloud.example.com" },
