@@ -663,8 +663,11 @@ file that no entry names therefore stays and counts toward the limit of 1 GB:
 - To remove a file, clear the ID in the entry first and call `removeSharedFile`
   second, so no entry names a file that is gone.
 - Remove the file also when a person deletes its entry, when another file takes
-  its place, and when the entry is gone at the time you store the ID.
-- Name each file in one entry alone, because a removal takes the file from all.
+  its place, and when Starkeep refuses the entry with the ID, because the entry is
+  gone or too large.
+- Look for another entry with the ID before each removal, because a removal takes
+  the file from all. The person who uploaded a file can confirm it again and so
+  name it in a second entry.
 
 A refusal carries a `reason`: `too-large` for a file of more than 25 MB, `full`
 when the files of the app would hold more than 1 GB together, `not-arrived`,
