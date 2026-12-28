@@ -1,0 +1,870 @@
+/**
+ * The consent pages' own address, `connect.<domain>` (STA-300), against an AWS
+ * account held in memory. The account answers a request for the address only
+ * when every part of it exists: the record, the name, its mapping, the API's
+ * route, integration and stage, and the function's permission.
+ *
+ * Every change of the account is one step. The account checks after each that
+ * the parameter never names an address that does not answer, so a member's
+ * link leads to a page at every moment of a run.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mockClient } from "aws-sdk-client-mock";
+import {
+  ACMClient,
+  DeleteCertificateCommand,
+  DescribeCertificateCommand,
+  ListCertificatesCommand,
+  ListTagsForCertificateCommand,
+  RequestCertificateCommand,
+} from "@aws-sdk/client-acm";
+import {
+  ApiGatewayV2Client,
+  CreateApiCommand,
+  CreateApiMappingCommand,
+  CreateDomainNameCommand,
+  CreateIntegrationCommand,
+  CreateRouteCommand,
+  CreateStageCommand,
+  DeleteApiCommand,
+  DeleteApiMappingCommand,
+  DeleteDomainNameCommand,
+  GetApiMappingsCommand,
+  GetApisCommand,
+  GetDomainNamesCommand,
+  GetIntegrationsCommand,
+  GetRoutesCommand,
+  GetStagesCommand,
+  UpdateDomainNameCommand,
+} from "@aws-sdk/client-apigatewayv2";
+import { DeleteRolePolicyCommand, IAMClient, PutRolePolicyCommand } from "@aws-sdk/client-iam";
+import {
+  AddPermissionCommand,
+  LambdaClient,
+  RemovePermissionCommand,
+} from "@aws-sdk/client-lambda";
+import {
+  ChangeResourceRecordSetsCommand,
+  GetHostedZoneCommand,
+  ListHostedZonesCommand,
+  ListResourceRecordSetsCommand,
+  Route53Client,
+} from "@aws-sdk/client-route-53";
+import {
+  DeleteParameterCommand,
+  GetParameterCommand,
+  ParameterNotFound,
+  PutParameterCommand,
+  SSMClient,
+} from "@aws-sdk/client-ssm";
+import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
+
+vi.mock("node:dns", () => ({ promises: { resolveNs: async () => ["ns1.example.net"] } }));
+
+const { reconcileConnectAddress } = await import("../src/connect-address");
+type Input = Parameters<typeof reconcileConnectAddress>[0];
+
+const acm = mockClient(ACMClient);
+const gateway = mockClient(ApiGatewayV2Client);
+const iam = mockClient(IAMClient);
+const lambda = mockClient(LambdaClient);
+const route53 = mockClient(Route53Client);
+const ssm = mockClient(SSMClient);
+const sts = mockClient(STSClient);
+
+const GATEWAY = "abc123.execute-api.us-east-2.amazonaws.com";
+const CLOUDFRONT = "d111.cloudfront.net";
+const FIRST = "photos.example.com";
+const SECOND = "pics.example.com";
+const KEYS = JSON.stringify({ keys: [{ kid: "k1" }] });
+const PARAMETER = "/starkeep/app-creds/_connect-address";
+const OWN = { "starkeep:appId": "connect-address", "starkeep:stackPrefix": "starkeep" };
+
+type Tags = Record<string, string>;
+interface Cert {
+  arn: string;
+  domain: string;
+  status: string;
+  tags: Tags;
+}
+interface GatewayApi {
+  id: string;
+  tags: Tags;
+  integrations: { IntegrationId: string; IntegrationUri: string }[];
+  routes: { RouteKey: string; Target: string }[];
+  stages: string[];
+}
+interface Name {
+  host: string;
+  tags: Tags;
+  certificateArn: string;
+  target: string;
+  mappings: { ApiMappingId: string; ApiId: string }[];
+}
+
+/** The account. */
+let world: {
+  certificates: Cert[];
+  apis: GatewayApi[];
+  names: Name[];
+  /** Host name to alias target, in the account's zone or at another provider. */
+  records: Map<string, string>;
+  permissions: Set<string>;
+  policies: Map<string, string>;
+  parameter: string | undefined;
+  returnAddress: string | null;
+};
+/** Whether the account holds the domain's zone. */
+let zoneInAccount: boolean;
+/** The status of a certificate that ACM just received. */
+let newCertificateStatus: string;
+/** A deleted name keeps its certificate in use for so many delete attempts. */
+let certificateBusyFor: number;
+/** Answers that replace the account's own, by "<host><path>", "cf:" first through CloudFront. */
+let answers: Map<string, number | Error>;
+let steps: string[];
+/** Called with each step's number and name, before the change (`false`) and after it (`true`). */
+let interrupt: (step: number, name: string, done: boolean) => void;
+let ids: number;
+let slept: number;
+let onSleep: () => void;
+
+const nextId = (kind: string) => `${kind}${++ids}`;
+
+function named(name: string): Error {
+  return Object.assign(new Error(name), { name });
+}
+
+function servesPages(host: string): boolean {
+  const name = world.names.find((n) => n.host === host);
+  if (!name || world.records.get(host) !== name.target) return false;
+  const certificate = world.certificates.find((c) => c.arn === name.certificateArn);
+  if (certificate?.status !== "ISSUED") return false;
+  const api = world.apis.find((a) => a.id === name.mappings[0]?.ApiId);
+  return (
+    api !== undefined &&
+    api.stages.includes("$default") &&
+    api.routes.some((r) => r.Target === `integrations/${api.integrations[0]?.IntegrationId}`) &&
+    world.permissions.has(`connect-address-${api.id}`)
+  );
+}
+
+/** One change of the account. */
+function step<T>(name: string, change: () => T): T {
+  const number = steps.push(name);
+  interrupt(number, name, false);
+  const result = change();
+  interrupt(number, name, true);
+  if (world.parameter !== undefined && !allowDeadAddress) {
+    const { connectHost } = JSON.parse(world.parameter) as { connectHost: string };
+    expect(servesPages(connectHost), `${connectHost} answers after ${name}`).toBe(true);
+    expect(world.returnAddress).toBe(`https://${connectHost}/connect/callback`);
+  }
+  return result;
+}
+let allowDeadAddress: boolean;
+
+/** A change that only the temporary policy allows. */
+function granted<T>(name: string, change: () => T): T {
+  expect(world.policies.has("temp-domain-addresses"), `the policy at ${name}`).toBe(true);
+  return step(name, change);
+}
+
+async function probe(host: string, path: string, connectTo?: string) {
+  const key = `${connectTo === CLOUDFRONT ? "cf:" : ""}${host}${path}`;
+  const forced = answers.get(key);
+  if (forced instanceof Error) throw forced;
+  if (forced !== undefined) return { status: forced, body: "" };
+  if (connectTo === CLOUDFRONT) return { status: 403, body: "" };
+  if (host !== GATEWAY && !servesPages(host)) return { status: 403, body: "Bad request" };
+  return path === "/connect/jwks.json" ? { status: 200, body: KEYS } : { status: 404, body: "" };
+}
+
+function input(over: Partial<Input> = {}): Input {
+  return {
+    stackPrefix: "starkeep",
+    region: "us-east-2",
+    accountId: "123456789012",
+    manager: async () => ({
+      accessKeyId: "a",
+      secretAccessKey: "s",
+      sessionToken: "t",
+      expiration: new Date(Date.now() + 3_600_000),
+    }),
+    domain: FIRST,
+    gatewayHost: GATEWAY,
+    cloudfrontDomain: CLOUDFRONT,
+    bootstrapCapabilities: ["push", "connect"],
+    installedApps: ["photos"],
+    setReturnAddress: async (url) => {
+      if (world.returnAddress !== url)
+        step(url ? "set return address" : "remove return address", () => {
+          world.returnAddress = url;
+        });
+    },
+    ...over,
+  };
+}
+
+const run = (over: Partial<Input> = {}) =>
+  reconcileConnectAddress(input(over), {
+    probe,
+    sleep: async (ms) => {
+      slept += ms;
+      onSleep();
+    },
+  });
+
+/** Everything of the address that the account holds, for the domains it names. */
+function inventory() {
+  return {
+    certificates: world.certificates.map((c) => c.domain),
+    apis: world.apis.length,
+    names: world.names.map((n) => n.host),
+    records: [...world.records.keys()],
+    permissions: world.permissions.size,
+    policies: [...world.policies.keys()],
+    parameter: world.parameter === undefined ? null : JSON.parse(world.parameter),
+    returnAddress: world.returnAddress,
+  };
+}
+const complete = (domain: string) => ({
+  certificates: [domain],
+  apis: 1,
+  names: [`connect.${domain}`],
+  records: [`connect.${domain}`],
+  permissions: 1,
+  policies: [],
+  parameter: { gatewayHost: GATEWAY, connectHost: `connect.${domain}` },
+  returnAddress: `https://connect.${domain}/connect/callback`,
+});
+const NOTHING = {
+  certificates: [],
+  apis: 0,
+  names: [],
+  records: [],
+  permissions: 0,
+  policies: [],
+  parameter: null,
+  returnAddress: null,
+};
+
+const NOTHING_HAPPENS = () => {};
+
+beforeEach(() => {
+  vi.useRealTimers();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  world = {
+    certificates: [],
+    apis: [],
+    names: [],
+    records: new Map(),
+    permissions: new Set(),
+    policies: new Map(),
+    parameter: undefined,
+    returnAddress: null,
+  };
+  zoneInAccount = true;
+  newCertificateStatus = "ISSUED";
+  certificateBusyFor = 0;
+  answers = new Map();
+  steps = [];
+  interrupt = NOTHING_HAPPENS;
+  allowDeadAddress = false;
+  ids = 0;
+  slept = 0;
+  onSleep = NOTHING_HAPPENS;
+  for (const client of [acm, gateway, iam, lambda, route53, ssm, sts]) client.reset();
+
+  sts.on(AssumeRoleCommand).callsFake(async () => ({
+    Credentials: {
+      AccessKeyId: "a",
+      SecretAccessKey: "s",
+      SessionToken: "t",
+      Expiration: new Date(Date.now() + 3_600_000),
+    },
+  }));
+
+  iam.on(PutRolePolicyCommand).callsFake(async (c) =>
+    step("attach policy", () => {
+      world.policies.set(c.PolicyName, c.PolicyDocument);
+    }),
+  );
+  iam.on(DeleteRolePolicyCommand).callsFake(async (c) => {
+    if (!world.policies.has(c.PolicyName)) {
+      interrupt(steps.length, "detach nothing", false);
+      throw named("NoSuchEntityException");
+    }
+    return step("detach policy", () => void world.policies.delete(c.PolicyName));
+  });
+
+  ssm.on(GetParameterCommand, { Name: PARAMETER }).callsFake(async () => {
+    if (world.parameter === undefined) {
+      throw new ParameterNotFound({ message: "none", $metadata: {} });
+    }
+    return { Parameter: { Value: world.parameter } };
+  });
+  ssm.on(PutParameterCommand, { Name: PARAMETER }).callsFake(async (c) =>
+    step("write parameter", () => {
+      world.parameter = c.Value;
+    }),
+  );
+  ssm.on(DeleteParameterCommand, { Name: PARAMETER }).callsFake(async () =>
+    step("delete parameter", () => {
+      world.parameter = undefined;
+    }),
+  );
+
+  acm.on(ListCertificatesCommand).callsFake(async () => ({
+    CertificateSummaryList: world.certificates.map((c) => ({
+      CertificateArn: c.arn,
+      DomainName: c.domain,
+      Status: c.status,
+    })),
+  }));
+  acm.on(ListTagsForCertificateCommand).callsFake(async (c) => ({
+    Tags: Object.entries(
+      world.certificates.find((x) => x.arn === c.CertificateArn)?.tags ?? {},
+    ).map(([Key, Value]) => ({ Key, Value })),
+  }));
+  acm.on(RequestCertificateCommand).callsFake(async (c) =>
+    granted("request certificate", () => {
+      const arn = nextId("cert");
+      world.certificates.push({
+        arn,
+        domain: c.DomainName,
+        status: newCertificateStatus,
+        tags: Object.fromEntries(
+          c.Tags.map((t: { Key: string; Value: string }) => [t.Key, t.Value]),
+        ),
+      });
+      return { CertificateArn: arn };
+    }),
+  );
+  acm.on(DescribeCertificateCommand).callsFake(async (c) => ({
+    Certificate: {
+      Status: world.certificates.find((x) => x.arn === c.CertificateArn)?.status,
+      DomainValidationOptions: [
+        { ResourceRecord: { Name: "_x.photos.example.com.", Type: "CNAME", Value: "_y.acm." } },
+      ],
+    },
+  }));
+  acm.on(DeleteCertificateCommand).callsFake(async (c) => {
+    const inUse = world.names.some((n) => n.certificateArn === c.CertificateArn);
+    if (inUse || certificateBusyFor-- > 0) throw named("ResourceInUseException");
+    return granted("delete certificate", () => {
+      world.certificates = world.certificates.filter((x) => x.arn !== c.CertificateArn);
+    });
+  });
+
+  const api = (id: string) => {
+    const found = world.apis.find((a) => a.id === id);
+    if (!found) throw named("NotFoundException");
+    return found;
+  };
+  const name = (host: string) => {
+    const found = world.names.find((n) => n.host === host);
+    if (!found) throw named("NotFoundException");
+    return found;
+  };
+  const shown = (n: Name) => ({
+    DomainName: n.host,
+    Tags: n.tags,
+    DomainNameConfigurations: [
+      { CertificateArn: n.certificateArn, ApiGatewayDomainName: n.target, HostedZoneId: "ZGW" },
+    ],
+  });
+  gateway.on(GetApisCommand).callsFake(async () => ({
+    // The cloud's own gateway stands beside the address's.
+    Items: [{ ApiId: "abc123", Name: "starkeep-gateway" }].concat(
+      world.apis.map((a) => ({ ApiId: a.id, Name: "starkeep-connect", Tags: a.tags })) as never,
+    ),
+  }));
+  gateway.on(CreateApiCommand).callsFake(async (c) =>
+    granted("create api", () => {
+      expect(c.DisableExecuteApiEndpoint).toBe(true);
+      const id = nextId("api");
+      world.apis.push({ id, tags: c.Tags, integrations: [], routes: [], stages: [] });
+      return { ApiId: id };
+    }),
+  );
+  gateway.on(DeleteApiCommand).callsFake(async (c) =>
+    granted("delete api", () => {
+      const { id } = api(c.ApiId);
+      // AWS refuses to delete an API that a domain name still maps.
+      if (world.names.some((n) => n.mappings.some((m) => m.ApiId === id))) {
+        throw named("BadRequestException");
+      }
+      world.apis = world.apis.filter((a) => a.id !== id);
+    }),
+  );
+  gateway.on(GetIntegrationsCommand).callsFake(async (c) => ({ Items: api(c.ApiId).integrations }));
+  gateway.on(CreateIntegrationCommand).callsFake(async (c) =>
+    granted("create integration", () => {
+      const IntegrationId = nextId("int");
+      api(c.ApiId).integrations.push({ IntegrationId, IntegrationUri: c.IntegrationUri });
+      return { IntegrationId };
+    }),
+  );
+  gateway.on(GetRoutesCommand).callsFake(async (c) => ({ Items: api(c.ApiId).routes }));
+  gateway.on(CreateRouteCommand).callsFake(async (c) =>
+    granted("create route", () => {
+      api(c.ApiId).routes.push({ RouteKey: c.RouteKey, Target: c.Target });
+    }),
+  );
+  gateway
+    .on(GetStagesCommand)
+    .callsFake(async (c) => ({ Items: api(c.ApiId).stages.map((StageName) => ({ StageName })) }));
+  gateway.on(CreateStageCommand).callsFake(async (c) =>
+    granted("create stage", () => {
+      expect(c.DefaultRouteSettings.ThrottlingRateLimit).toBeGreaterThan(0);
+      api(c.ApiId).stages.push(c.StageName);
+    }),
+  );
+  gateway.on(GetDomainNamesCommand).callsFake(async () => ({ Items: world.names.map(shown) }));
+  gateway.on(CreateDomainNameCommand).callsFake(async (c) =>
+    granted("create name", () => {
+      const created: Name = {
+        host: c.DomainName,
+        tags: c.Tags,
+        certificateArn: c.DomainNameConfigurations[0].CertificateArn,
+        target: `d-${nextId("t")}.execute-api.us-east-2.amazonaws.com`,
+        mappings: [],
+      };
+      world.names.push(created);
+      return shown(created);
+    }),
+  );
+  gateway.on(UpdateDomainNameCommand).callsFake(async (c) =>
+    granted("update name", () => {
+      name(c.DomainName).certificateArn = c.DomainNameConfigurations[0].CertificateArn;
+      return shown(name(c.DomainName));
+    }),
+  );
+  gateway.on(DeleteDomainNameCommand).callsFake(async (c) =>
+    granted("delete name", () => {
+      name(c.DomainName);
+      world.names = world.names.filter((n) => n.host !== c.DomainName);
+    }),
+  );
+  gateway
+    .on(GetApiMappingsCommand)
+    .callsFake(async (c) => ({ Items: name(c.DomainName).mappings.map((m) => ({ ...m })) }));
+  gateway.on(CreateApiMappingCommand).callsFake(async (c) =>
+    granted("create mapping", () => {
+      expect(api(c.ApiId).stages).toContain(c.Stage);
+      name(c.DomainName).mappings.push({ ApiMappingId: nextId("map"), ApiId: c.ApiId });
+    }),
+  );
+  gateway.on(DeleteApiMappingCommand).callsFake(async (c) =>
+    granted("delete mapping", () => {
+      const held = name(c.DomainName);
+      held.mappings = held.mappings.filter((m) => m.ApiMappingId !== c.ApiMappingId);
+    }),
+  );
+
+  lambda.on(AddPermissionCommand).callsFake(async (c) => {
+    if (world.permissions.has(c.StatementId)) throw named("ResourceConflictException");
+    return granted("add permission", () => void world.permissions.add(c.StatementId));
+  });
+  lambda.on(RemovePermissionCommand).callsFake(async (c) => {
+    if (!world.permissions.has(c.StatementId)) throw named("ResourceNotFoundException");
+    return granted("remove permission", () => void world.permissions.delete(c.StatementId));
+  });
+
+  route53.on(ListHostedZonesCommand).callsFake(async () => ({
+    HostedZones: zoneInAccount ? [{ Id: "/hostedzone/Z1", Name: "example.com." }] : [],
+    IsTruncated: false,
+  }));
+  route53
+    .on(GetHostedZoneCommand)
+    .resolves({ DelegationSet: { NameServers: ["ns1.example.net"] } });
+  route53.on(ListResourceRecordSetsCommand).callsFake(async (c) => {
+    const host = String(c.StartRecordName).replace(/\.$/, "");
+    const target = world.records.get(host);
+    return {
+      IsTruncated: false,
+      ResourceRecordSets: target
+        ? [{ Name: `${host}.`, Type: "A", AliasTarget: { DNSName: `${target}.` } }]
+        : [],
+    };
+  });
+  route53.on(ChangeResourceRecordSetsCommand).callsFake(async (c) => {
+    const [{ Action, ResourceRecordSet: record }] = c.ChangeBatch.Changes;
+    if (Action === "DELETE") {
+      return granted("delete record", () => {
+        expect(world.records.get(record.Name)).toBe(record.AliasTarget.DNSName);
+        world.records.delete(record.Name);
+      });
+    }
+    return granted("write record", () => {
+      world.records.set(record.Name, record.AliasTarget.DNSName);
+    });
+  });
+});
+
+describe("setup in the account's own zone (CLOUD-SETUP-861)", () => {
+  it("brings the pages to connect.<domain> in one run", async () => {
+    expect(await run()).toEqual({ state: "ready", host: `connect.${FIRST}`, leftovers: false });
+    expect(inventory()).toEqual(complete(FIRST));
+    expect(world.apis[0].routes.map((r) => r.RouteKey)).toEqual(["$default"]);
+    expect(steps.slice(-3)).toEqual(["set return address", "write parameter", "detach policy"]);
+  });
+
+  it("changes nothing in a later run while the address answers", async () => {
+    await run();
+    steps = [];
+    expect((await run()).state).toBe("ready");
+    expect(steps).toEqual([]);
+  });
+
+  it("names only this address in its temporary policy", async () => {
+    let policy = "";
+    interrupt = (_n, name) => {
+      if (name === "create api") policy = world.policies.get("temp-domain-addresses")!;
+    };
+    await run();
+    expect(policy).toContain(`/domainnames/connect.${FIRST}"`);
+    expect(policy).not.toContain(SECOND);
+  });
+
+  it("finishes the setup when the certificate issues during the run", async () => {
+    newCertificateStatus = "PENDING_VALIDATION";
+    onSleep = () => {
+      if (slept === 60_000) world.certificates[0].status = "ISSUED";
+    };
+    expect((await run()).state).toBe("ready");
+    expect(slept).toBe(60_000);
+  });
+});
+
+/** What stops a run: one failed call, a call whose answer got lost, or the whole program's end. */
+const STOPS = ["the call fails", "the answer gets lost", "the program ends"] as const;
+
+function stopAt(at: number, how: (typeof STOPS)[number]): void {
+  interrupt = (number, _name, done) => {
+    if (how === "the program ends" ? number > at || (number === at && done) : number === at) {
+      if (done === (how !== "the call fails")) throw new Error(`stopped at step ${at}`);
+      if (how === "the program ends" && number > at) throw new Error("the program has ended");
+    }
+  };
+}
+
+/** Run once per step and way to stop, then again without a stop. */
+async function resumesFromEveryStep(
+  prepare: () => Promise<void>,
+  attempt: () => ReturnType<typeof run>,
+  end: object,
+): Promise<string[]> {
+  const fresh = structuredClone(world);
+  await prepare();
+  const start = structuredClone(world);
+  steps = [];
+  await attempt();
+  expect(inventory()).toEqual(end);
+  const all = [...steps];
+
+  for (const how of STOPS) {
+    for (let at = 1; at <= all.length; at++) {
+      const where = `${how} at step ${at}, ${all[at - 1]}`;
+      world = structuredClone(start);
+      steps = [];
+      stopAt(at, how);
+      const stopped = await attempt();
+      expect(["waiting", "ready", "off"], where).toContain(stopped.state);
+      if (how !== "the program ends" && all[at - 1] !== "detach policy") {
+        expect(stopped.state, where).toBe("waiting");
+        expect([...world.policies.keys()], where).toEqual([]);
+      }
+      interrupt = NOTHING_HAPPENS;
+      await attempt();
+      expect(inventory(), where).toEqual(end);
+    }
+  }
+  world = fresh;
+  return all;
+}
+
+describe("a run that stops anywhere is finished by the next one", () => {
+  it("in the setup", async () => {
+    const all = await resumesFromEveryStep(
+      async () => {},
+      () => run(),
+      complete(FIRST),
+    );
+    expect(all).toEqual([
+      "attach policy",
+      "request certificate",
+      "create api",
+      "create integration",
+      "create route",
+      "create stage",
+      "add permission",
+      "create name",
+      "create mapping",
+      "write record",
+      "set return address",
+      "write parameter",
+      "detach policy",
+    ]);
+  });
+
+  it("in the removal, which deletes the parameter first (CLOUD-SETUP-863)", async () => {
+    const all = await resumesFromEveryStep(
+      async () => void (await run()),
+      () => run({ domain: undefined, earlierDomains: [FIRST] }),
+      NOTHING,
+    );
+    expect(all).toEqual([
+      "attach policy",
+      "delete parameter",
+      "remove return address",
+      "delete record",
+      "delete mapping",
+      "delete name",
+      "remove permission",
+      "delete api",
+      "delete certificate",
+      "detach policy",
+    ]);
+  });
+
+  it("in a change of the domain (CLOUD-SETUP-869)", async () => {
+    const all = await resumesFromEveryStep(
+      async () => void (await run()),
+      () => run({ domain: SECOND, earlierDomains: [FIRST] }),
+      complete(SECOND),
+    );
+    expect(all).toContain("delete certificate");
+    expect(all).not.toContain("create api");
+  });
+});
+
+describe("a removal", () => {
+  it("waits until no broker forwards any more before it touches the address", async () => {
+    await run();
+    slept = 0;
+    let sleptBefore = 0;
+    interrupt = (_n, name, done) => {
+      if (name === "remove return address" && !done) sleptBefore = slept;
+    };
+    await run({ domain: undefined, earlierDomains: [FIRST] });
+    expect(sleptBefore).toBe(60_000);
+  });
+
+  it("finds the address by the parameter alone, as an uninstall without its settings does", async () => {
+    await run();
+    expect((await run({ domain: undefined })).state).toBe("off");
+    expect(inventory()).toEqual(NOTHING);
+  });
+
+  it("waits for ACM to release the certificate (CLOUD-SETUP-871)", async () => {
+    await run();
+    certificateBusyFor = 5;
+    await run({ domain: undefined, earlierDomains: [FIRST] });
+    expect(inventory()).toEqual(NOTHING);
+  });
+
+  it("leaves a certificate that stays in use to the next run", async () => {
+    await run();
+    certificateBusyFor = 100;
+    const outcome = await run({ domain: undefined, earlierDomains: [FIRST] });
+    expect(outcome).toMatchObject({ state: "waiting", leftovers: true });
+    certificateBusyFor = 0;
+    expect((await run({ domain: undefined, earlierDomains: [FIRST] })).leftovers).toBe(false);
+    expect(inventory()).toEqual(NOTHING);
+  });
+
+  it("keeps a record at the name that somebody pointed elsewhere", async () => {
+    await run();
+    allowDeadAddress = true;
+    world.records.set(`connect.${FIRST}`, "elsewhere.example.net");
+    await run({ domain: undefined, earlierDomains: [FIRST] });
+    expect(inventory()).toEqual({ ...NOTHING, records: [`connect.${FIRST}`] });
+  });
+});
+
+describe("obstacles keep the pages on the gateway (CLOUD-SETUP-862)", () => {
+  const stays = async (message: RegExp, over: Partial<Input> = {}) => {
+    const outcome = await run(over);
+    expect(outcome.state).toBe("waiting");
+    expect(outcome.message).toContain(`The consent pages stay on ${GATEWAY}.`);
+    expect(outcome.message).toMatch(message);
+    expect(world.parameter).toBeUndefined();
+    expect(world.returnAddress).toBeNull();
+    expect(world.policies.size).toBe(0);
+    return outcome;
+  };
+
+  it("a certificate that AWS has not issued, after ten minutes", async () => {
+    newCertificateStatus = "PENDING_VALIDATION";
+    const { record } = await stays(/has not issued the certificate/);
+    expect(record).toEqual({ name: "_x.photos.example.com.", type: "CNAME", value: "_y.acm." });
+    expect(slept).toBe(600_000);
+    expect(world.names).toEqual([]);
+  });
+
+  it("a name that still leads to CloudFront, after five minutes", async () => {
+    answers.set(`connect.${FIRST}/connect/jwks.json`, 403);
+    await stays(/does not lead to the cloud's gateway yet\. Update again in a few minutes/);
+    expect(slept).toBe(300_000);
+  });
+
+  it("another cloud's keys at the name", async () => {
+    answers.set(`${GATEWAY}/connect/jwks.json`, 500);
+    await stays(/does not lead to the cloud's gateway yet/);
+  });
+
+  it("a record that the cloud did not create", async () => {
+    world.records.set(`connect.${FIRST}`, "elsewhere.example.net");
+    await stays(/Route53 already has A connect\.photos\.example\.com/);
+    expect(world.records.get(`connect.${FIRST}`)).toBe("elsewhere.example.net");
+    expect(world.apis).toEqual([]);
+  });
+
+  it("a domain name in API Gateway that the cloud did not create", async () => {
+    world.names.push({
+      host: `connect.${FIRST}`,
+      tags: { ...OWN, "starkeep:stackPrefix": "other" },
+      certificateArn: "theirs",
+      target: "d-x.execute-api.us-east-2.amazonaws.com",
+      mappings: [],
+    });
+    await stays(/already has the domain name/);
+    expect(world.names).toHaveLength(1);
+  });
+
+  it('an installed app with the id "connect"', async () => {
+    await stays(/The installed app "connect" holds/, { installedApps: ["connect"] });
+  });
+
+  it("a bootstrap that predates the address, without a try of its rights", async () => {
+    await stays(/starkeep update --platform --bootstrap/, { bootstrapCapabilities: ["push"] });
+    expect(steps).toEqual([]);
+  });
+});
+
+describe("a domain at another DNS provider", () => {
+  beforeEach(() => {
+    zoneInAccount = false;
+  });
+
+  it("shows the CNAME, and switches at the update after it exists", async () => {
+    const first = await run();
+    const target = world.names[0].target;
+    expect(first).toMatchObject({
+      state: "waiting",
+      record: { name: `connect.${FIRST}`, type: "CNAME", value: target },
+    });
+    expect(first.message).toContain(target);
+    expect(slept).toBe(0);
+    expect(world.records.size).toBe(0);
+
+    world.records.set(`connect.${FIRST}`, target);
+    expect((await run()).state).toBe("ready");
+    expect(inventory()).toEqual(complete(FIRST));
+  });
+
+  it("returns the pages to the gateway when the record is gone (CLOUD-SETUP-870)", async () => {
+    await run();
+    const target = world.names[0].target;
+    world.records.set(`connect.${FIRST}`, target);
+    await run();
+    allowDeadAddress = true;
+    world.records.delete(`connect.${FIRST}`);
+    const outcome = await run();
+    expect(outcome).toMatchObject({ state: "waiting", record: { value: target } });
+    expect(world.parameter).toBeUndefined();
+    expect(world.returnAddress).toBeNull();
+  });
+});
+
+describe("the live check", () => {
+  const HOST = `connect.${FIRST}`;
+  const refusal = (code: string) => Object.assign(new Error(code), { code });
+
+  it.each(["/connect", "/connect/authorize", "/connections", "/connect/jwks.json"])(
+    "stops the switch when CloudFront serves %s under the name",
+    async (path) => {
+      answers.set(`cf:${HOST}${path}`, 200);
+      const outcome = await run();
+      expect(outcome.message).toContain(
+        `did not pass the safety check: ${path} through CloudFront answered 200`,
+      );
+      expect(world.parameter).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["a redirect", 302],
+    ["a server error", 503],
+    ["no answer at all", refusal("ETIMEDOUT")],
+  ])("counts %s from CloudFront as a failure", async (_label, answer) => {
+    answers.set(`cf:${HOST}/connect`, answer);
+    expect((await run()).state).toBe("waiting");
+  });
+
+  it.each([
+    "ECONNREFUSED",
+    "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE",
+    "ERR_TLS_CERT_ALTNAME_INVALID",
+  ])("accepts a connection that CloudFront refuses with %s", async (code) => {
+    answers.set(`cf:${HOST}/connect`, refusal(code));
+    expect((await run()).state).toBe("ready");
+  });
+
+  it.each(["/apps/photos/", "/apps/photos/data/"])(
+    "stops the switch when an app answers %s on the name",
+    async (path) => {
+      answers.set(`${HOST}${path}`, 200);
+      expect((await run()).message).toContain(`${path} answered 200`);
+      expect(world.parameter).toBeUndefined();
+    },
+  );
+
+  it("takes a live address out of service when it fails at a later update", async () => {
+    await run();
+    answers.set(`cf:${HOST}/connections`, 200);
+    allowDeadAddress = true;
+    expect((await run()).state).toBe("waiting");
+    expect(world.parameter).toBeUndefined();
+    expect(world.returnAddress).toBeNull();
+  });
+});
+
+describe("the update", () => {
+  it("succeeds when AWS denies a call, and the policy is gone", async () => {
+    vi.useFakeTimers();
+    interrupt = (_n, name) => {
+      if (name === "create name") throw named("AccessDeniedException");
+    };
+    const outcome = run();
+    await vi.runAllTimersAsync();
+    expect(await outcome).toMatchObject({ state: "waiting", leftovers: false });
+    expect((await outcome).message).toMatch(/is not finished: AccessDenied.*next update continues/);
+    expect(world.policies.size).toBe(0);
+    expect(world.parameter).toBeUndefined();
+  });
+
+  it("does nothing on a cloud without its own domain", async () => {
+    expect(await run({ domain: undefined })).toEqual({ state: "off", leftovers: false });
+    expect(steps).toEqual([]);
+  });
+
+  it("does nothing at a removal on a bootstrap that never admitted the address", async () => {
+    const outcome = await run({
+      domain: undefined,
+      earlierDomains: [FIRST],
+      bootstrapCapabilities: ["push"],
+    });
+    expect(outcome).toEqual({ state: "off", leftovers: false });
+    expect(steps).toEqual([]);
+  });
+
+  it("removes a policy that an earlier run or a failed install left", async () => {
+    world.policies.set("temp-domain-addresses", "{}");
+    await run({ domain: undefined });
+    expect(steps).toEqual(["detach policy"]);
+  });
+});
