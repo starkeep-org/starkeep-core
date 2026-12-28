@@ -74,14 +74,16 @@ describe("connectResources", () => {
         Certificate: { DomainName: DOMAIN, Status: "ISSUED" },
       }),
       GetParameterCommand: () => ({
-        Parameter: { Value: JSON.stringify({ gatewayHost: GATEWAY_HOST, connectHost: HOST }) },
+        Parameter: {
+          Value: JSON.stringify({ gatewayHost: GATEWAY_HOST, connectHost: HOST, forwards: true }),
+        },
       }),
     });
     expect(await connectResources("sktest", "us-east-2")).toEqual({
       apis: [{ id: "own", ownAddress: false }],
       names: [{ host: HOST, target: "d-1.example", apis: ["own"] }],
       certificates: [{ domain: DOMAIN, status: "ISSUED" }],
-      live: { gatewayHost: GATEWAY_HOST, connectHost: HOST },
+      live: { gatewayHost: GATEWAY_HOST, connectHost: HOST, forwards: true },
     });
   });
 

@@ -365,7 +365,7 @@ const EDGE_STEADY = 10;
         apis: [{ id: api, ownAddress: false }],
         names: [{ host, target, apis: [api] }],
         certificates: [{ domain, status: "ISSUED" }],
-        live: { gatewayHost: gatewayHost(), connectHost: host },
+        live: { gatewayHost: gatewayHost(), connectHost: host, forwards: true },
       });
       const records = recordsAtOrUnder(await recordSets(zone.id), host);
       expect(records.map((r) => [r.Type, normalizeName(r.AliasTarget?.DNSName ?? "")])).toEqual([
