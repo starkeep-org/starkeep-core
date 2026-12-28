@@ -938,12 +938,14 @@ describe("the budget of the repairs that nobody asked for", { timeout: 120_000 }
   });
 
   it("has room for a small loss after a small repair", async () => {
-    const { c, w, ids, engine } = await library();
+    const { c, w, ids, engine, record } = await library();
     for (const id of [ids[500]!, ids[1200]!]) {
       lose("app", w.cloud, id);
       await live(c, engine, 9 * DAY);
       expect(await lost(w, "app")).toEqual(nothingLost);
     }
+    // The ten rows of the span, and one page of this engine after them.
+    expect((await record()).spent).toMatchObject([{ rows: 110 }, { rows: 110 }]);
   });
 
   it("does not bind 'Check now', which spends nothing of it", async () => {

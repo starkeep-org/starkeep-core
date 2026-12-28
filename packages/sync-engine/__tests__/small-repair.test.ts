@@ -267,12 +267,14 @@ function stopAfter(writes: number) {
 
 describe("a device that stops at any stored write of a repair", () => {
   it.each([
-    { direction: "to the cloud" as const, single: false },
-    { direction: "to the cloud" as const, single: true },
-    { direction: "to the device" as const, single: false },
-    { direction: "to the device" as const, single: true },
+    { direction: "to the cloud" as const, single: false, ownFiles: false },
+    { direction: "to the cloud" as const, single: true, ownFiles: false },
+    { direction: "to the cloud" as const, single: false, ownFiles: true },
+    { direction: "to the cloud" as const, single: true, ownFiles: true },
+    { direction: "to the device" as const, single: false, ownFiles: false },
+    { direction: "to the device" as const, single: true, ownFiles: false },
   ])(
-    "loses no row and no file, $direction, single rounds: $single",
+    "loses no row and no file, $direction, single rounds: $single, by itself: $ownFiles",
     { timeout: 60_000 },
     async (shape) => {
       const { direction, single } = shape;
@@ -303,6 +305,13 @@ describe("a device that stops at any stored write of a repair", () => {
         let checked = false;
         const life = (async () => {
           await first.verify();
+          // As a check that nobody asked for marks its repair.
+          if (shape.ownFiles) {
+            const floors = Object.entries(await saved.getRepairFloors());
+            await saved.setRepairFloors(
+              Object.fromEntries(floors.map(([author, f]) => [author, { ...f, ownFiles: true }])),
+            );
+          }
           checked = true;
           await p.olderLands();
           await move(first);

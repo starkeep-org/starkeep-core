@@ -229,6 +229,7 @@ describe("what the record says", () => {
 const full = (): CheckRecord => ({
   ...afterJudged(first(), NOW, loss(span("00001")), half),
   allRepairedAt: NOW - DAY,
+  spent: [{ at: NOW - DAY, rows: 5 }],
   stops: {
     up: {
       L: { tries: [NOW - HOUR], newest: "00000000000a:0000:L", position: "000000000001:0000:L" },
@@ -308,6 +309,15 @@ describe("the budget of the repairs that nobody asked for", () => {
     });
   });
 
+  it("is the larger of the two sides", () => {
+    const missing = { up: [], down: [span(bucketOf(0), "C"), span(bucketOf(99), "C")] };
+    const few = rowsOf("L", 5);
+    const down = repairsInBudget(first(), NOW, 50)(missing, { up: few, down: rowsOf("C", 100) });
+    expect(down).toEqual({ repaired: missing, spent: 1000 });
+    const up = repairsInBudget(first(), NOW, 50)(lost(0, 99), { up: held.up, down: few });
+    expect(up.spent).toBe(1000);
+  });
+
   it("goes to a side that waited before one that had its repair", () => {
     // Neither side ever gets better, and the budget has room for one of them.
     const missing = { up: lost(0, 99).up, down: [span(bucketOf(0), "C"), span(bucketOf(19), "C")] };
@@ -374,6 +384,7 @@ describe("a clock that changes", () => {
       last: r.savedAt - r.last!.at,
       differences: r.differences.map(({ at }) => r.savedAt - at),
       repairs: r.repairs.map(({ at }) => r.savedAt - at),
+      spent: r.spent.map(({ at }) => r.savedAt - at),
       all: r.savedAt - r.allRepairedAt!,
       up: r.savedAt - r.stops.up["L"]!.tries[0]!,
       down: r.savedAt - r.stops.down["C"]!.tries[0]!,

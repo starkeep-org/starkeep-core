@@ -188,6 +188,16 @@ describe("a repair joined with one under way", () => {
     expect(armRepairFloors({ C: other }, { L: at(5) })).toEqual({ C: other, L: at(5) });
   });
 
+  it("offers only the files of its own rows when both repairs do, and else all files anew", () => {
+    const own = { ownFiles: true };
+    const both = (a: object, b: object) =>
+      armRepairFloors({ L: { ...at(300), ...a } }, { L: { ...at(100), ...b } })["L"];
+    expect(both(own, own)).toEqual({ ...at(100), ...own });
+    // "Check now" over a repair of a check, and the other way around.
+    expect(both(own, {})).toEqual(at(100));
+    expect(both({ offered: true }, own)).toEqual(at(100));
+  });
+
   it("gives a scan the place alone, which can go over the wire", () => {
     expect(applyRepairFloors({}, { L: underWay })).toEqual({ L: at(300) });
   });
