@@ -138,7 +138,7 @@ describe("the install and the update", () => {
     });
     await installCloudDataServerOp(t.ctx, {}, t.emit);
     expect(stored()).toMatchObject({ state: "waiting", domains: [FIRST] });
-    expect(t.progress()).toContain("is not finished: disk full The next update continues.");
+    expect(t.progress()).toContain("is not finished: disk full. The next update continues.");
   });
 
   it("clean up after each earlier domain until a run reports nothing left", async () => {

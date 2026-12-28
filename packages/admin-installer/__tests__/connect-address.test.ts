@@ -899,7 +899,9 @@ describe("the update", () => {
     const outcome = run();
     await vi.runAllTimersAsync();
     expect(await outcome).toMatchObject({ state: "waiting", leftovers: [] });
-    expect((await outcome).message).toMatch(/is not finished: AccessDenied.*next update continues/);
+    expect((await outcome).message).toMatch(
+      /is not finished: AccessDeniedException\. The next update continues\.$/,
+    );
     expect(world.policies.size).toBe(0);
     expect(world.parameter).toBeUndefined();
   });
