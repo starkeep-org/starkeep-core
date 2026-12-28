@@ -42,6 +42,13 @@ export function answersOnConnectAddress(method: string, rawPath: string): boolea
   return route !== undefined && (route.browserPage || route.path === CONNECT_JWKS_ROUTE);
 }
 
+/**
+ * How old the parameter's value may be for `connect.<domain>` to refuse a
+ * page. Another copy of this function forwards as soon as it reads the
+ * parameter, so a copy that holds an earlier value looks again.
+ */
+export const REFUSAL_MAX_AGE_MS = 1_000;
+
 export type ConsentPlace =
   /** This host answers. An OAuth client reads `issuerHost` as the issuer on both hosts. */
   | { kind: "here"; issuerHost: string }
@@ -52,7 +59,7 @@ export type ConsentPlace =
 /** Where a request for a consent route is answered. */
 export async function consentPlace(
   request: { host: string; method: string; rawPath: string; rawQuery: string },
-  readAddress: () => Promise<ConnectAddress | null>,
+  readAddress: (maxAgeMs?: number) => Promise<ConnectAddress | null>,
 ): Promise<ConsentPlace> {
   const { host } = request;
   const route = findConsentRoute(request.method, request.rawPath)?.route;
@@ -65,6 +72,7 @@ export async function consentPlace(
     let address: ConnectAddress | null;
     try {
       address = await readAddress();
+      if (address?.connectHost !== host) address = await readAddress(REFUSAL_MAX_AGE_MS);
     } catch {
       return { kind: "unavailable" };
     }
@@ -77,7 +85,7 @@ export async function consentPlace(
   // The gateway can always serve the page, so an unreadable parameter costs
   // the person only the familiar address.
   const address = await readAddress().catch(() => null);
-  if (address?.gatewayHost !== host) return here;
+  if (!address?.forwards || address.gatewayHost !== host) return here;
   const query = request.rawQuery === "" ? "" : `?${request.rawQuery}`;
   return {
     kind: "forward",
@@ -89,14 +97,16 @@ let cache: { name: string; address: ConnectAddress | null; readAt: number } | nu
 
 /**
  * The live address, or null when the cloud has none. The absence is kept as
- * long as a value. A failed read is logged, thrown and not kept.
+ * long as a value. A failed read is logged, thrown and not kept. `maxAgeMs`
+ * is the greatest age of a kept answer that the caller accepts.
  */
 export async function readConnectAddress(
   ssm: SSMClient,
   name: string | undefined,
+  maxAgeMs = CONNECT_ADDRESS_TTL_MS,
 ): Promise<ConnectAddress | null> {
   if (!name) return null;
-  if (cache?.name === name && Date.now() - cache.readAt < CONNECT_ADDRESS_TTL_MS) {
+  if (cache?.name === name && Date.now() - cache.readAt < maxAgeMs) {
     return cache.address;
   }
   const readAt = Date.now();
