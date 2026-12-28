@@ -155,7 +155,10 @@ describe("League", () => {
     const caller = { userToken: cloud.tokenOf(SAM), creds: cloud.creds };
     const opens = async (id: string) => {
       const links = await sharedFileLinks("league", [{ id, name: "x" }], caller);
-      return links.ok && id in links.value;
+      if (!links.ok) return false;
+      // @ts-expect-error A file that is gone has no link, and the type says so.
+      const link: string = links.value[id];
+      return link !== undefined;
     };
 
     const [first, second, late] = [
