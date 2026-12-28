@@ -3351,10 +3351,12 @@ Scenario: [CLOUD-SETUP-870] A cloud operator whose "connect.<domain>" stopped an
 Scenario: [CLOUD-SETUP-871] A cloud operator who tears down a cloud whose consent pages use the domain finds no address, record or certificate of the pages left behind
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a removal > waits for ACM to release the certificate (CLOUD-SETUP-871)"
+  # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a removal > deletes the record also while public DNS names no server for the zone"
   # Test: packages/admin-installer/__tests__/uninstall-connect-address.test.ts › "uninstallCloudDataServer and the consent pages' address > keeps the role while something is left, and says what"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the uninstall (CLOUD-SETUP-871) > removes the address of every domain that the config names, and forgets it"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the uninstall (CLOUD-SETUP-871) > fails with what is left, and keeps the domains for the next uninstall"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the consent pages' own address (STA-300, CLOUD-SETUP-871) > leaves nothing after %s"
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the consent pages' own address (STA-300, CLOUD-SETUP-871) > reports a failed %s, and a rerun leaves nothing"
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the consent pages' own address (STA-300, CLOUD-SETUP-871) > keeps the name when its record cannot be deleted, so that a rerun finds both"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > leaves nothing of the consent pages' own address, also after a stopped setup (CLOUD-SETUP-871)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"

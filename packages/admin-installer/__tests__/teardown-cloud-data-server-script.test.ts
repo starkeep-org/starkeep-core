@@ -527,6 +527,27 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
       expect(left(account)).toEqual({ ...NOTHING, records: [foreign] });
     });
 
+    it.each([
+      "apigatewayv2 get-domain-names",
+      "apigatewayv2 get-domain-name ",
+      "route53 list-hosted-zones",
+      "route53 list-resource-record-sets",
+      "apigatewayv2 delete-domain-name",
+    ])("reports a failed %s, and a rerun leaves nothing", (match) => {
+      const before = all();
+      before.errors.push({
+        match,
+        error: "An error occurred (AccessDenied) when calling the operation: denied",
+      });
+      const failed = run(["--force"], before);
+      expect(failed.status, failed.output).toBe(1);
+      expect(left(failed.account)).toMatchObject({ names: [{}] });
+      failed.account.errors = [];
+      const again = run(["--force"], failed.account);
+      expect(again.status, again.output).toBe(0);
+      expect(left(again.account)).toEqual(NOTHING);
+    });
+
     it("keeps the name when its record cannot be deleted, so that a rerun finds both", () => {
       const before = all();
       before.errors.push({
