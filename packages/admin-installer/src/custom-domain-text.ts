@@ -9,7 +9,7 @@
  * fixed-width font and the terminal prints with the backticks. Free of
  * `node:*` imports, because the section runs in the browser.
  */
-import type { CustomDomainStatus, ValidationRecord } from "./custom-domain";
+import type { ConnectAddressState, CustomDomainStatus, ValidationRecord } from "./custom-domain";
 
 /** One block of the words: a paragraph, or a list of short items. */
 export type DomainTextBlock =
@@ -42,7 +42,7 @@ export function setUpWords(
     return [
       p(
         `The domain's DNS lives in the Route53 zone ${zone} in this AWS account. The cloud ` +
-          `update requests a certificate for ${domain} and its wildcard name, and adds three ` +
+          `update requests a certificate for ${domain} and its wildcard name, and adds four ` +
           "records to that zone:",
       ),
       {
@@ -51,12 +51,13 @@ export function setUpWords(
           `\`A ${domain}\` points the domain at the cloud.`,
           `\`A *.${domain}\` points every name under the domain at the cloud, which gives ` +
             "each app its own address.",
+          `\`A connect.${domain}\` points at the cloud's gateway, for the consent pages.`,
           `\`CNAME _<code>.${domain}\` proves ownership to the certificate authority.`,
         ],
       },
       p(
         `The update changes no other record, and stops if ${domain} or its wildcard name ` +
-          "already has an A, AAAA or CNAME record. Removing the domain later deletes both A " +
+          "already has an A, AAAA or CNAME record. Removing the domain later deletes the A " +
           "records. The CNAME record stays until another domain replaces the certificate or the " +
           "cloud is removed.",
       ),
@@ -90,6 +91,10 @@ export function setUpWords(
         "provider, in these steps:",
     ),
     { kind: "list", items: steps, ordered: true },
+    p(
+      `The consent pages move to \`connect.${domain}\` after one more record, which the last ` +
+        "update shows.",
+    ),
     p("The cloud's cloudfront.net address keeps working throughout."),
   ];
 }
@@ -97,17 +102,21 @@ export function setUpWords(
 /**
  * The words before a removal of `domain`, from where the last install left
  * it: the links that stop working, the records the update deletes or the
- * operator deletes at the provider, and what stays.
+ * operator deletes at the provider, and what stays. `connect` is where the
+ * last update left the consent pages' own address.
  */
 export function removeWords(
   domain: string,
   status: CustomDomainStatus | undefined,
+  connect?: ConnectAddressState,
 ): DomainTextBlock[] {
+  const connectHost = connect?.host === `connect.${domain}` ? connect.host : undefined;
   const blocks: DomainTextBlock[] = [
     p(
       status?.status === "active"
         ? `The cloud stops answering on ${domain}, and every link sent with ${domain} stops ` +
-            "working. Links on the cloud's cloudfront.net address keep working."
+            "working. Programs that members connected on the domain must be connected again. " +
+            "Links on the cloud's cloudfront.net address keep working."
         : `Links never used ${domain}, so no link stops working.`,
     ),
   ];
@@ -129,13 +138,24 @@ export function removeWords(
       },
     );
   } else if (status?.mode === "route53") {
-    const deletes = status.wildcardRecord
-      ? `the A record at ${domain}`
-      : `the A records at ${domain} and *.${domain}`;
+    const names = [
+      domain,
+      ...(status.wildcardRecord ? [] : [`*.${domain}`]),
+      ...(connectHost && connect?.state === "ready" ? [connectHost] : []),
+    ];
+    const deletes =
+      names.length === 1
+        ? `the A record at ${domain}`
+        : `the A records at ${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+    // A setup that waits may have written its record, or met someone else's.
+    const unfinished =
+      connectHost && connect?.state === "waiting"
+        ? ` It also deletes the A record at ${connectHost}, if the cloud created it.`
+        : "";
     blocks.push(
       p(
-        `The cloud update deletes ${deletes} from the domain's Route53 zone in this AWS account. ` +
-          `The CNAME record at _<code>.${domain} stays, so the certificate keeps renewing. The ` +
+        `The cloud update deletes ${deletes} from the domain's Route53 zone in this AWS account.` +
+          `${unfinished} The CNAME record at _<code>.${domain} stays, so the certificate keeps renewing. The ` +
           "update changes no other record.",
       ),
     );
@@ -145,7 +165,18 @@ export function removeWords(
         "The cloud update changes no DNS records. Afterwards, delete these records at your DNS " +
           "provider:",
       ),
-      { kind: "list", records: true, items: [`CNAME ${domain}`, `CNAME *.${domain}`] },
+      {
+        kind: "list",
+        records: true,
+        items: [
+          `CNAME ${domain}`,
+          `CNAME *.${domain}`,
+          // A setup that has not named its record yet has none to delete.
+          ...(connectHost && (connect?.state === "ready" || connect?.record?.name === connectHost)
+            ? [`CNAME ${connectHost}`]
+            : []),
+        ],
+      },
     );
     if (status?.validationRecord) {
       blocks.push(
@@ -173,10 +204,14 @@ export type DnsRecord = ValidationRecord;
 /**
  * The records an external domain needs at the DNS provider: the validation
  * record while the certificate is pending, the domain's CNAME, and the
- * wildcard name's CNAME, which apps' own addresses resolve through. A Route53
+ * wildcard name's CNAME, which apps' own addresses resolve through, and the
+ * record that the consent pages' own address waits for or keeps. A Route53
  * domain needs none, because the update writes them.
  */
-export function recordsToAdd(status: CustomDomainStatus | undefined): DnsRecord[] {
+export function recordsToAdd(
+  status: CustomDomainStatus | undefined,
+  connect?: ConnectAddressState,
+): DnsRecord[] {
   if (status?.mode !== "external") return [];
   return [
     ...(status.status === "pending-validation" && status.validationRecord
@@ -184,6 +219,7 @@ export function recordsToAdd(status: CustomDomainStatus | undefined): DnsRecord[
       : []),
     { name: status.name, type: "CNAME", value: status.aliasTarget },
     { name: `*.${status.name}`, type: "CNAME", value: status.aliasTarget },
+    ...(status.status === "active" && connect?.record ? [connect.record] : []),
   ];
 }
 
@@ -193,6 +229,8 @@ export interface DomainCheckFacts {
   pointsAtDistribution: boolean;
   wildcardPointsAtDistribution?: boolean;
   wildcardCertificateStatus?: string;
+  /** Whether the consent pages' own address leads to the gateway. */
+  connectAnswers?: boolean;
 }
 
 export const certificateSentence = (status: string | undefined): string =>
@@ -224,6 +262,58 @@ export const wildcardCertificateSentence = (domain: string, status: string): str
 export const wildcardRecordSentence = (record: string): string =>
   `Apps use the shared address, because the zone already has \`${record}\`. Remove it and ` +
   "update the cloud to give apps their own addresses.";
+
+/**
+ * Where the consent and connections pages answer, or what keeps them on the
+ * gateway's address (STA-300). `answers` is the check's finding. Null while no
+ * update has worked on an address of their own.
+ */
+export function consentPagesSentence(
+  connect: ConnectAddressState | undefined,
+  answers?: boolean,
+): string | null {
+  if (!connect) return null;
+  const { state, host, message } = connect;
+  if (state === "ready" && host) {
+    if (answers === false) {
+      return (
+        `The consent pages do not open, because \`${host}\` does not answer. ` +
+        (connect.record ? "Restore its record, or update" : "Update") +
+        " the cloud to open them on the gateway's address."
+      );
+    }
+    return `The consent pages answer on \`${host}\`.${message ? ` ${message}` : ""}`;
+  }
+  if (awaitsRecord(connect) && answers) {
+    return `\`${host}\` leads to the gateway. Update the cloud to open the consent pages there.`;
+  }
+  return message ?? null;
+}
+
+/** Whether the address waits only for its CNAME at another DNS provider. */
+const awaitsRecord = ({ state, host, record }: ConnectAddressState): boolean =>
+  state === "waiting" && host !== undefined && record?.name === host;
+
+/** What the consent pages' own address awaits, once the domain is active. */
+function connectNext(
+  connect: ConnectAddressState | undefined,
+  check: DomainCheckFacts | undefined,
+): DomainNext {
+  if (!connect?.host) return { kind: "done" };
+  const { host, state } = connect;
+  if (state === "ready") {
+    return check?.connectAnswers === false
+      ? { kind: "apply", why: "open the consent pages on the gateway's address" }
+      : { kind: "done" };
+  }
+  if (awaitsRecord(connect)) {
+    if (!check) return { kind: "check" };
+    if (!check.connectAnswers) {
+      return { kind: "wait", why: `Waiting for ${host} to point at the gateway.` };
+    }
+  }
+  return { kind: "apply", why: `open the consent pages on ${host}` };
+}
 
 /**
  * The blocks as terminal lines: a blank line between blocks, list items
@@ -260,7 +350,17 @@ export type DomainNext =
   | { kind: "check" }
   | { kind: "done" };
 
-export function customDomainNext(opts: {
+export function customDomainNext(opts: DomainNextFacts): DomainNext {
+  const own = domainNext(opts);
+  const { domain, status } = opts;
+  if (own.kind === "apply" || own.kind === "check") return own;
+  if (!domain || status?.name !== domain || status.status !== "active") return own;
+  // An update that helps the consent pages does not wait for the apps' addresses.
+  const connect = connectNext(opts.connect, opts.check);
+  return connect.kind === "apply" || own.kind === "done" ? connect : own;
+}
+
+interface DomainNextFacts {
   /** The saved domain, `customDomain`. */
   domain?: string;
   /** Where the last install left the domain, `customDomainStatus`. */
@@ -272,7 +372,12 @@ export function customDomainNext(opts: {
    * when omitted, as in Admin's section.
    */
   appsAwaitingOwnAddress?: number;
-}): DomainNext {
+  /** Where the last update left the consent pages' own address, `connectAddress`. */
+  connect?: ConnectAddressState;
+}
+
+/** The step of the domain itself, without the consent pages' own address. */
+function domainNext(opts: DomainNextFacts): DomainNext {
   const { domain, status, check } = opts;
   if (!domain) {
     return status ? { kind: "apply", why: `finish removing ${status.name}` } : { kind: "set-up" };

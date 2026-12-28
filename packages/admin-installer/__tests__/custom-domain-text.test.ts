@@ -4,13 +4,14 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  consentPagesSentence,
   customDomainNext,
   domainTextLines,
   recordsToAdd,
   removeWords,
   setUpWords,
 } from "../src/custom-domain-text";
-import type { CustomDomainStatus } from "../src/custom-domain";
+import type { ConnectAddressState, CustomDomainStatus } from "../src/custom-domain";
 
 const D = "photos.example.com";
 const ALIAS = "d1.cloudfront.net";
@@ -23,14 +24,23 @@ const status = (s: Partial<CustomDomainStatus>): CustomDomainStatus => ({
   wildcard: true,
   ...s,
 });
+const C = `connect.${D}`;
+const RECORD = { name: C, type: "CNAME", value: "d-1.execute-api.us-east-2.amazonaws.com" };
+const connect = (c: Partial<ConnectAddressState>): ConnectAddressState => ({
+  state: "ready",
+  host: C,
+  domains: [D],
+  ...c,
+});
 const text = (blocks: ReturnType<typeof setUpWords>) => domainTextLines(blocks).join("\n");
 
 describe("setUpWords", () => {
-  it("names the three records a Route53 setup adds, and what stops it (CLOUD-SETUP-090)", () => {
+  it("names the records a Route53 setup adds, and what stops it (CLOUD-SETUP-090)", () => {
     const words = text(setUpWords(D, "example.com", "cli"));
     expect(words).toContain("lives in the Route53 zone example.com in this AWS account");
     expect(words).toContain(`- \`A ${D}\` points the domain at the cloud.`);
     expect(words).toContain(`- \`A *.${D}\` points every name under the domain at the cloud`);
+    expect(words).toContain(`- \`A ${C}\` points at the cloud's gateway, for the consent pages.`);
     expect(words).toContain(`- \`CNAME _<code>.${D}\` proves ownership`);
     expect(words).toContain("The update changes no other record, and stops if");
     // Both surfaces show the same words for a Route53 domain.
@@ -52,6 +62,7 @@ describe("setUpWords", () => {
     expect(cli).toContain("4. `starkeep cloud domain apply` runs a second cloud update");
     for (const words of [admin, cli]) {
       expect(words).toContain("The cloud's cloudfront.net address keeps working throughout.");
+      expect(words).toContain(`The consent pages move to \`${C}\` after one more record`);
     }
   });
 });
@@ -59,7 +70,7 @@ describe("setUpWords", () => {
 describe("removeWords", () => {
   it("warns that links on an active domain stop working (CLOUD-SETUP-109)", () => {
     expect(text(removeWords(D, status({ mode: "route53" })))).toContain(
-      `every link sent with ${D} stops working. Links on the cloud's cloudfront.net address keep working.`,
+      `every link sent with ${D} stops working. Programs that members connected on the domain must be connected again. Links on the cloud's cloudfront.net address keep working.`,
     );
   });
 
@@ -92,7 +103,69 @@ describe("removeWords", () => {
   });
 });
 
+describe("removeWords for the consent pages' own address (CLOUD-SETUP-863)", () => {
+  const route53 = (c?: ConnectAddressState) => text(removeWords(D, status({ mode: "route53" }), c));
+  const other = (c?: ConnectAddressState) => text(removeWords(D, status({}), c));
+
+  it("names the record that a Route53 removal deletes", () => {
+    expect(route53(connect({}))).toContain(`deletes the A records at ${D}, *.${D} and ${C} from`);
+  });
+
+  it("promises no more than the cloud's own record while the setup waits", () => {
+    const words = route53(connect({ state: "waiting", message: "Route53 already has A." }));
+    expect(words).toContain(`deletes the A records at ${D} and *.${D} from`);
+    expect(words).toContain(`It also deletes the A record at ${C}, if the cloud created it.`);
+  });
+
+  it("names the CNAME to delete at another provider once the operator was asked for it", () => {
+    for (const c of [connect({}), connect({ state: "waiting", record: RECORD })]) {
+      expect(other(c)).toContain(`- CNAME *.${D}\n  - CNAME ${C}`);
+    }
+    const validating = connect({ state: "waiting", record: VALIDATION });
+    for (const c of [undefined, validating, connect({ host: "connect.old.example.com" })]) {
+      expect(other(c)).not.toContain("connect.");
+    }
+  });
+});
+
+describe("consentPagesSentence", () => {
+  it("names the address once the pages answer there, with what an earlier domain left (CLOUD-SETUP-861)", () => {
+    expect(consentPagesSentence(connect({}))).toBe(`The consent pages answer on \`${C}\`.`);
+    expect(consentPagesSentence(connect({ message: "AWS still holds it." }), true)).toBe(
+      `The consent pages answer on \`${C}\`. AWS still holds it.`,
+    );
+  });
+
+  it("says that a dead address opens no pages, and how to get them back (CLOUD-SETUP-870)", () => {
+    expect(consentPagesSentence(connect({ record: RECORD }), false)).toBe(
+      `The consent pages do not open, because \`${C}\` does not answer. Restore its record, or ` +
+        "update the cloud to open them on the gateway's address.",
+    );
+    expect(consentPagesSentence(connect({}), false)).toContain("Update the cloud to open them");
+  });
+
+  it("gives the obstacle of a setup that waits, until the record exists (CLOUD-SETUP-862)", () => {
+    const waiting = connect({ state: "waiting", message: "Add the record.", record: RECORD });
+    expect(consentPagesSentence(waiting)).toBe("Add the record.");
+    expect(consentPagesSentence(waiting, false)).toBe("Add the record.");
+    expect(consentPagesSentence(waiting, true)).toBe(
+      `\`${C}\` leads to the gateway. Update the cloud to open the consent pages there.`,
+    );
+  });
+
+  it("says nothing on a cloud that never had the address", () => {
+    expect(consentPagesSentence(undefined)).toBeNull();
+  });
+});
+
 describe("recordsToAdd", () => {
+  it("adds the consent pages' record for an active domain hosted elsewhere", () => {
+    for (const c of [connect({ record: RECORD }), connect({ state: "waiting", record: RECORD })]) {
+      expect(recordsToAdd(status({}), c).at(-1)).toEqual(RECORD);
+    }
+    expect(recordsToAdd(status({ mode: "route53" }), connect({ record: RECORD }))).toEqual([]);
+  });
+
   it("lists the validation record only while the certificate is pending", () => {
     expect(
       recordsToAdd(status({ status: "pending-validation", validationRecord: VALIDATION })),
@@ -111,6 +184,67 @@ describe("recordsToAdd", () => {
 
 describe("customDomainNext", () => {
   const checked = { pointsAtDistribution: true, wildcardPointsAtDistribution: true };
+
+  describe("for the consent pages' own address", () => {
+    const next = (c: ConnectAddressState, connectAnswers?: boolean, s = status({})) =>
+      customDomainNext({
+        domain: D,
+        status: s,
+        connect: c,
+        ...(connectAnswers === undefined ? {} : { check: { ...checked, connectAnswers } }),
+      });
+
+    it("applies an update once the record at another provider leads to the gateway (CLOUD-SETUP-862)", () => {
+      const waiting = connect({ state: "waiting", message: "Add it.", record: RECORD });
+      expect(next(waiting)).toEqual({ kind: "check" });
+      expect(next(waiting, false)).toEqual({
+        kind: "wait",
+        why: `Waiting for ${C} to point at the gateway.`,
+      });
+      expect(next(waiting, true)).toEqual({
+        kind: "apply",
+        why: `open the consent pages on ${C}`,
+      });
+    });
+
+    it("applies an update for every other obstacle, because only the update looks again", () => {
+      const waiting = connect({ state: "waiting", message: "Uninstall it." });
+      const route53 = status({ mode: "route53" });
+      expect(next(waiting, undefined, route53)).toMatchObject({ kind: "apply" });
+      expect(next(waiting, false, route53)).toMatchObject({ kind: "apply" });
+    });
+
+    it("applies an update when a live address stopped answering (CLOUD-SETUP-870)", () => {
+      expect(next(connect({}))).toEqual({ kind: "done" });
+      expect(next(connect({}), true)).toEqual({ kind: "done" });
+      expect(next(connect({ record: RECORD }), false)).toEqual({
+        kind: "apply",
+        why: "open the consent pages on the gateway's address",
+      });
+    });
+
+    it("lets the domain's own step go first, but not its wait", () => {
+      const waiting = connect({ state: "waiting", message: "Uninstall it." });
+      expect(next(waiting, true, status({ status: "awaiting-dns" }))).toEqual({
+        kind: "apply",
+        why: `make ${D} the cloud's address`,
+      });
+      const check = { ...checked, wildcardPointsAtDistribution: false, connectAnswers: false };
+      expect(customDomainNext({ domain: D, status: status({}), check, connect: waiting })).toEqual({
+        kind: "apply",
+        why: `open the consent pages on ${C}`,
+      });
+      const ready = connect({});
+      expect(
+        customDomainNext({
+          domain: D,
+          status: status({}),
+          check: { ...check, connectAnswers: true },
+          connect: ready,
+        }),
+      ).toMatchObject({ kind: "wait", why: `Waiting for *.${D} to point at the cloud.` });
+    });
+  });
 
   it("names the setup with no domain, and finishing a removal that did not run", () => {
     expect(customDomainNext({})).toEqual({ kind: "set-up" });

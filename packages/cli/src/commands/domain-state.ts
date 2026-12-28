@@ -15,6 +15,7 @@ export type DomainConfig = CustomDomainConfigFields & {
   userPoolId?: string;
   cloudfrontDomain?: string;
   publicBaseUrl?: string;
+  apiGatewayUrl?: string;
 };
 
 export const readDomainConfig = (): DomainConfig => (readConfig() ?? {}) as DomainConfig;
@@ -61,7 +62,11 @@ export function domainStatusLine(): string {
   if (!domain && !status) return "none";
   const state = stateLine({ domain, status }, config);
   const named = domain ?? status!.name;
-  const next = customDomainNext({ domain: domain ?? undefined, status });
+  const next = customDomainNext({
+    domain: domain ?? undefined,
+    status,
+    connect: config.connectAddress,
+  });
   if (next.kind === "apply")
     return `${named}, ${state}; run \`starkeep cloud domain apply\` to ${next.why}`;
   if (next.kind === "check") return `${named}, ${state}; run \`starkeep cloud domain\` to check it`;

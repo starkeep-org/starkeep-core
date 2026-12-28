@@ -45,6 +45,7 @@ let checkResult: {
   pointsAtDistribution: boolean;
   wildcardPointsAtDistribution?: boolean;
   wildcardCertificateStatus?: string;
+  connectAnswers?: boolean;
 };
 /** The account zone /zone reports for the domain, or null for external DNS. */
 let zone: string | null;
@@ -306,6 +307,86 @@ describe("external mode, active, before the wildcard name points at the cloud (C
     expect((await screen.findByRole("status")).textContent).toContain(
       `*.${DOMAIN} points at the cloud.`,
     );
+  });
+});
+
+describe("the consent pages' own address (STA-300)", () => {
+  const host = `connect.${DOMAIN}`;
+  const record = { name: host, type: "CNAME", value: "d-1.execute-api.us-east-2.amazonaws.com" };
+  const route53 = { ...external("active"), mode: "route53", wildcard: true };
+  const active = { ...external("active"), wildcard: true };
+  const show = async (status: unknown, connectAddress: Record<string, unknown>) => {
+    config = {
+      customDomain: DOMAIN,
+      customDomainStatus: status,
+      connectAddress: { host, domains: [DOMAIN], ...connectAddress },
+    };
+    await open();
+  };
+  const update = () => screen.queryByRole("button", { name: "Update cloud" });
+
+  it("says that the pages answer on connect.<domain> (CLOUD-SETUP-861)", async () => {
+    await show(route53, { state: "ready" });
+    expect(screen.getByText(/The consent pages answer on/).textContent).toContain(host);
+    expect(update()).toBeNull();
+  });
+
+  it("names the obstacle, and offers the update that looks again (CLOUD-SETUP-862)", async () => {
+    await show(route53, { state: "waiting", message: `The installed app "connect" holds it.` });
+    expect(screen.getByText(/The installed app "connect" holds it/)).toBeDefined();
+    await userEvent.click(update()!);
+    expect(runInstallStream).toHaveBeenCalledOnce();
+  });
+
+  it("shows the record for another provider, and offers the update once it exists (CLOUD-SETUP-862)", async () => {
+    checkResult = {
+      pointsAtDistribution: true,
+      wildcardPointsAtDistribution: true,
+      connectAnswers: true,
+    };
+    await show(active, { state: "waiting", message: "Add the record.", record });
+    expect(screen.getByText(record.value)).toBeDefined();
+    expect(update()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect(await screen.findByText(/Update the cloud to open the consent pages/)).toBeDefined();
+    expect(update()).not.toBeNull();
+  });
+
+  it("says that a dead address does not answer, beside the record to restore (CLOUD-SETUP-870)", async () => {
+    checkResult = {
+      pointsAtDistribution: true,
+      wildcardPointsAtDistribution: true,
+      connectAnswers: false,
+    };
+    await show(active, { state: "ready", record });
+    await userEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect((await screen.findByText(/The consent pages do not open/)).textContent).toContain(
+      "Restore its record",
+    );
+    expect(screen.getByText(record.value)).toBeDefined();
+    expect(update()).not.toBeNull();
+  });
+
+  it.each([
+    ["the account's Route53 zone", route53, `*.${DOMAIN} and ${host} from`],
+    ["another provider", active, `CNAME ${host}`],
+  ])(
+    "names the record in %s and the programs to connect again on Remove (CLOUD-SETUP-863)",
+    async (_place, status, words) => {
+      await show(status, { state: "ready", record });
+      await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).toContain(words);
+      expect(dialog.textContent).toContain(
+        "Programs that members connected on the domain must be connected again.",
+      );
+    },
+  );
+
+  it("shows what a removal left for the next update", async () => {
+    config = { connectAddress: { state: "waiting", message: "AWS holds it.", domains: [DOMAIN] } };
+    await open();
+    expect(screen.getByText("AWS holds it.")).toBeDefined();
   });
 });
 

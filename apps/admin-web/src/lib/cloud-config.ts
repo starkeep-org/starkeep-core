@@ -1,5 +1,8 @@
 import type { CognitoConfig } from "./cognito-auth";
-import type { CustomDomainStatus } from "@starkeep/admin-installer/custom-domain";
+import type {
+  ConnectAddressState,
+  CustomDomainStatus,
+} from "@starkeep/admin-installer/custom-domain";
 import { throwIfNotSignedIn } from "./admin-session-client";
 
 /**
@@ -67,6 +70,8 @@ export interface StarkeepConfig {
   customDomain?: string;
   /** Written by the cloud data server install: where the custom domain stands. */
   customDomainStatus?: CustomDomainStatus;
+  /** Written by the same install: where the consent pages' own address stands. */
+  connectAddress?: ConnectAddressState;
   apiGatewayId?: string;
   apiGatewayExecutionArn?: string;
   authorizerId?: string;
