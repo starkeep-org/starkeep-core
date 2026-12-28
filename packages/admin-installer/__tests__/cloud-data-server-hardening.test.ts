@@ -12,6 +12,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 import { buildCloudDataServerProgram } from "../src/builtin-programs/cloud-data-server-program";
 import type { CloudDataServerProgramContext } from "../src/builtin-programs/cloud-data-server-program";
@@ -675,6 +676,19 @@ describe("device sign-in wiring", () => {
       "route-connections-job-revoke": "POST /connections/jobs/{id}/revoke",
     });
     for (const route of routes) expect(route.inputs.authorizerId, route.name).toBeUndefined();
+  });
+
+  // AWS refuses a setting for a route that does not exist yet.
+  it("makes each route with a limit of its own before the stage that names it", async () => {
+    await run(false);
+    const [stage] = byTypeSuffix("apigatewayv2/stage:Stage");
+    const limited = (stage!.inputs.routeSettings as { routeKey: string }[]).map((r) => r.routeKey);
+    const first = optionsByName.get(stage!.name)!.dependsOn as aws.apigatewayv2.Route[];
+    const keys = await Promise.all(
+      first.map((route) => new Promise((resolve) => route.routeKey.apply(resolve))),
+    );
+    expect(limited.length).toBeGreaterThan(0);
+    expect(limited.filter((routeKey) => !keys.includes(routeKey))).toEqual([]);
   });
 
   it("declares GET /auth/config on the gateway with no authorizer", async () => {
