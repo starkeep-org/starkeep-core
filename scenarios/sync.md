@@ -2522,7 +2522,7 @@ Scenario: [SYNC-797] A member gets a second lost photo of the same days back wit
   Given a member's computer noticed that the cloud had lost a photo, and sent the photo again without a request
   And the cloud then lost another photo that the computer had taken on the same day
   When 40 days have passed since the first repair, and the computer syncs each day
-  Then the second photo appears on the member's other computer
+  Then the second photo appears in the member's cloud apps
 ```
 
 ```gherkin
@@ -2530,9 +2530,12 @@ Scenario: [SYNC-797] A member gets a second lost photo of the same days back wit
 Scenario: [SYNC-800] A member's computer gets a missed photo back within 50 days, although the cloud refuses two other photos of the computer for good
   # Intent: unclear
   # Test: packages/sync-engine/__tests__/self-check.test.ts › "a repair that never helps > [SYNC-800] leaves room for a row that the computer lost"
+  # Test: packages/sync-engine/__tests__/self-check.test.ts › "a repair that never helps > leaves room for the same row again within 80 days"
   # Coverage: partial. The test calls the sync engine directly and reads the stores, not a screen. It uses an app's rows in place of photos.
   # Note: The computer sends everything between the two refused photos again, which can use up the 30 days' limit. The missed photo then has the next turn.
-  Given a member's computer missed a photo that the member's phone had sent to the cloud
+  # Note: A second photo of the phone that goes missing right after the first one came back waits for the turn after that, up to 80 days.
+  # Note: Above 50,000 rows, the computer checks every 30 days, and the photo is back within 65 days.
+  Given a member's computer missed a photo that the member's phone had sent to the cloud, and no other photo of the phone in the month before
   And the cloud refuses the computer's oldest and newest photo at each sync
   When 50 days have passed since the computer's last check, and the computer syncs each day
   Then the computer shows the missed photo

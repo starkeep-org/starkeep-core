@@ -971,8 +971,9 @@ describe("the budget of the repairs that nobody asked for", { timeout: 120_000 }
   });
 });
 
-describe("a repair that never helps", () => {
-  it("[SYNC-800] leaves room for a row that the computer lost", { timeout: 60_000 }, async () => {
+describe("a repair that never helps", { timeout: 60_000 }, () => {
+  /** The repair of two refused rows takes the whole budget each time, and one row of another writer is lost here. */
+  async function besideOne() {
     const c = await computer("app");
     const theirs = await write("app", c.w.cloud);
     const mine: string[] = [];
@@ -983,15 +984,32 @@ describe("a repair that never helps", () => {
     const engine = c.start();
     await engine.sync();
     expect(await lost(c.w, "app")).toEqual(nothingLost);
-    // The repair of these two takes the whole budget each time.
     for (const id of [mine[1]!, mine[298]!]) {
       lose("app", c.w.cloud, id);
       cannotStore("app", c.w.cloud, id);
     }
     lose("app", c.w.local, theirs);
+    return { c, engine, theirs };
+  }
+
+  it("[SYNC-800] leaves room for a row that the computer lost", async () => {
+    const { c, engine } = await besideOne();
     await live(c, engine, 50 * DAY, 6 * HOUR);
     expect((await lost(c.w, "app")).here).toEqual([]);
     expect((await lost(c.w, "app")).inCloud).toHaveLength(2);
+  });
+
+  it("leaves room for the same row again within 80 days", async () => {
+    const { c, engine, theirs } = await besideOne();
+    for (let i = 0; i < 200 && (await lost(c.w, "app")).here.length > 0; i += 1) {
+      await live(c, engine, 6 * HOUR, 6 * HOUR);
+    }
+    // The other repair has the next turn, so this one waits for the turn after it.
+    lose("app", c.w.local, theirs);
+    await live(c, engine, 50 * DAY, 6 * HOUR);
+    expect((await lost(c.w, "app")).here).toHaveLength(1);
+    await live(c, engine, 30 * DAY, 6 * HOUR);
+    expect((await lost(c.w, "app")).here).toEqual([]);
   });
 });
 
