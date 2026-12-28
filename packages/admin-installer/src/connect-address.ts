@@ -107,6 +107,8 @@ export interface ConnectAddressInput {
    * `connect.<domain>`, or remove it (null). Safe to repeat.
    */
   setReturnAddress: (url: string | null) => Promise<void>;
+  /** What finishes an unfinished run, as a sentence. The next update by default. */
+  continues?: string;
 }
 
 export interface ConnectAddressOutcome {
@@ -119,8 +121,8 @@ export interface ConnectAddressOutcome {
   message?: string;
   /** The record to add at the domain's DNS provider. */
   record?: ValidationRecord;
-  /** Whether the next run must clean up after an earlier domain. */
-  leftovers: boolean;
+  /** The earlier domains whose address the next run must still clean up. */
+  leftovers: string[];
 }
 
 /** One answer of an address, without following a redirect. */
@@ -162,25 +164,57 @@ export async function reconcileConnectAddress(
   deps: ConnectAddressDeps = { probe: probeHttps, sleep },
 ): Promise<ConnectAddressOutcome> {
   const wanted = input.domain ? connectHostOf(input.domain) : undefined;
-  // Leftovers count until a run saw them gone.
-  const progress = { leftovers: (input.earlierDomains ?? []).length > 0 };
+  // A domain counts until a run saw its address gone.
+  const progress: Progress = {
+    leftovers: new Set((input.earlierDomains ?? []).filter((d) => d !== input.domain)),
+    ready: false,
+  };
   try {
     return await new Phase(input, deps, wanted, progress).run();
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    const message =
-      err instanceof Obstacle
-        ? `The consent pages stay on ${input.gatewayHost}. ${reason}`
-        : `The consent pages' own address is not finished: ${reason} The next update continues.`;
+    const leftovers = [...progress.leftovers];
+    if (!wanted && leftovers.length === 0) {
+      // A cloud without its own domain has no address to report on.
+      console.warn(`Could not look for an earlier address of the consent pages: ${reason}`);
+      return { state: "off", leftovers };
+    }
+    const message = messageFor(err, reason, input, progress);
     console.warn(message);
     return {
-      state: "waiting",
+      state: progress.ready ? "ready" : "waiting",
       ...(wanted ? { host: wanted } : {}),
       message,
       ...(err instanceof Obstacle && err.record ? { record: err.record } : {}),
-      leftovers: progress.leftovers,
+      leftovers,
     };
   }
+}
+
+/** What a run has established so far, for the outcome of a run that fails. */
+interface Progress {
+  leftovers: Set<string>;
+  /** Whether the pages answer on the wanted address. */
+  ready: boolean;
+}
+
+/** What the operator reads after a run that did not finish. */
+function messageFor(
+  err: unknown,
+  reason: string,
+  input: ConnectAddressInput,
+  progress: Progress,
+): string {
+  const continues = input.continues ?? "The next update continues.";
+  const left = [...progress.leftovers].map(connectHostOf).join(" and ");
+  if (progress.ready || !input.domain) {
+    const why = isNamed(err, "ResourceInUseException")
+      ? "AWS still holds its certificate."
+      : reason;
+    return `${left || "An earlier address"} is not removed completely: ${why} ${continues}`;
+  }
+  if (err instanceof Obstacle) return `The consent pages stay on ${input.gatewayHost}. ${reason}`;
+  return `The consent pages' own address is not finished: ${reason} ${continues}`;
 }
 
 class Phase {
@@ -195,7 +229,7 @@ class Phase {
     private readonly input: ConnectAddressInput,
     private readonly deps: ConnectAddressDeps,
     private readonly wanted: string | undefined,
-    private readonly progress: { leftovers: boolean },
+    private readonly progress: Progress,
   ) {
     const { stackPrefix, accountId, region } = input;
     const roleArn = `arn:aws:iam::${accountId}:role/${stackPrefix}-app-cloud-data-server-role`;
@@ -216,18 +250,19 @@ class Phase {
 
   async run(): Promise<ConnectAddressOutcome> {
     const { input, wanted } = this;
+    const { leftovers } = this.progress;
     // A run that stopped may have left its policy on the role.
     await detachTempDomainAddressesPolicy(input.stackPrefix, await input.manager());
 
     const live = await this.liveAddress();
-    const unwanted = new Set((input.earlierDomains ?? []).map(connectHostOf));
-    if (live) unwanted.add(live.connectHost);
-    if (wanted) unwanted.delete(wanted);
-    if (!wanted && unwanted.size === 0) return { state: "off", leftovers: false };
+    if (live && live.connectHost !== wanted) leftovers.add(domainOf(live.connectHost));
+    const unwanted = new Set([...leftovers].map(connectHostOf));
+    if (!wanted && unwanted.size === 0) return { state: "off", leftovers: [] };
 
     if (!input.bootstrapCapabilities.includes("connect")) {
       // The boundary never admitted an address, so an earlier domain left none.
-      if (!wanted && !live) return { state: "off", leftovers: false };
+      if (!live) leftovers.clear();
+      if (!wanted && !live) return { state: "off", leftovers: [] };
       throw new Obstacle(
         "The deployment's bootstrap predates connect.<domain>. Run " +
           "`starkeep update --platform --bootstrap` with the AWS account owner's credentials, " +
@@ -237,8 +272,13 @@ class Phase {
 
     const current =
       live !== null && live.connectHost === wanted && live.gatewayHost === input.gatewayHost;
-    if (current && unwanted.size === 0) {
-      if ((await this.check(RECHECK_WAIT_MS)) === null) return this.ready();
+    const healthy = current && (await this.check(RECHECK_WAIT_MS)) === null;
+    if (healthy) {
+      // An older checkout's install names the gateway's address alone.
+      await input.setReturnAddress(returnAddressOf(wanted!));
+      this.progress.ready = true;
+      if (unwanted.size === 0) return this.ready();
+    } else if (current) {
       console.log(`${wanted} does not pass its check; setting it up again.`);
     }
 
@@ -248,20 +288,22 @@ class Phase {
         { ...input, hosts: [...(wanted ? [wanted] : []), ...unwanted] },
         await input.manager(),
       );
-      if (live) await this.switchOff();
-      // Also without the parameter: a run may have stopped between the two.
-      await input.setReturnAddress(null);
+      if (!healthy) {
+        if (live) await this.switchOff();
+        // Also without the parameter: a run may have stopped between the two.
+        await input.setReturnAddress(null);
+      }
       await this.removeNames(unwanted);
       if (!wanted) {
         await this.removeApis();
         await this.removeCertificates();
-        this.progress.leftovers = false;
+        leftovers.clear();
         console.log("The consent pages' own address is removed.");
-        return { state: "off", leftovers: false };
+        return { state: "off", leftovers: [] };
       }
-      await this.setUp(wanted, input.domain!);
+      if (!healthy) await this.setUp(wanted, input.domain!);
       await this.removeCertificates(input.domain);
-      this.progress.leftovers = false;
+      leftovers.clear();
       return this.ready();
     } finally {
       await this.dropPolicy();
@@ -269,7 +311,7 @@ class Phase {
   }
 
   private ready(): ConnectAddressOutcome {
-    return { state: "ready", host: this.wanted!, leftovers: false };
+    return { state: "ready", host: this.wanted!, leftovers: [] };
   }
 
   /** The role works without the policy, so a failed detach is a warning. */
@@ -309,13 +351,14 @@ class Phase {
 
   private async switchOn(host: string): Promise<void> {
     const { stackPrefix, region, gatewayHost, manager, setReturnAddress } = this.input;
-    await setReturnAddress(`https://${host}${CONNECT_CALLBACK_ROUTE}`);
+    await setReturnAddress(returnAddressOf(host));
     await putConnectAddressParameter({
       stackPrefix,
       region,
       address: { gatewayHost, connectHost: host },
       awsCreds: await manager(),
     });
+    this.progress.ready = true;
     console.log(`The consent pages answer on ${host}.`);
   }
 
@@ -583,7 +626,7 @@ class Phase {
       console.log(`Removing ${host}…`);
       const target = targetOf(name);
       const zone = await this.asBroker("find the domain's zone", (creds) =>
-        findHostedZone(host.replace(/^connect\./, ""), creds),
+        findHostedZone(domainOf(host), creds),
       );
       if (zone && target) await this.removeRecord(zone.id, host, target);
       await this.gateway(`delete ${host}`, async (gateway) => {
@@ -848,6 +891,10 @@ function isRefusedConnection(err: unknown): boolean {
     code.startsWith("ERR_SSL_")
   );
 }
+
+const domainOf = (connectHost: string) => connectHost.replace(/^connect\./, "");
+
+const returnAddressOf = (host: string) => `https://${host}${CONNECT_CALLBACK_ROUTE}`;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

@@ -111,6 +111,7 @@ export function testContext(
         findForeignRecords: async () => [],
         backupClient: fakeBackupClient(fakeBackupWorld()),
         sleep: async () => {},
+        reconcileConnectAddress: async () => ({ state: "off", leftovers: [] }),
         ...overrides,
       },
     },

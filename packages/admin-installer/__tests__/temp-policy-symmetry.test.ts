@@ -15,6 +15,7 @@ import {
   type IamStatement,
 } from "@starkeep/aws-bootstrap";
 import {
+  buildTempDomainAddressesPolicy,
   buildTempInstallDdlPolicy,
   buildTempInstallInfraPolicy,
   buildTempUninstallInfraPolicy,
@@ -113,6 +114,17 @@ describe("temp/runtime policies are subsumed by their boundaries", () => {
       uncovered(
         buildTempInstallCloudDataServerPolicy(STACK_PREFIX, ACCOUNT_ID, REGION, [
           "photos.example.com",
+        ]),
+        foundationalPermissionsBoundaryStatements(STACK_PREFIX),
+      ),
+    ).toEqual([]);
+  });
+
+  it("temp-domain-addresses ⊆ foundational boundary", () => {
+    expect(
+      uncovered(
+        buildTempDomainAddressesPolicy(STACK_PREFIX, ACCOUNT_ID, REGION, [
+          "connect.photos.example.com",
         ]),
         foundationalPermissionsBoundaryStatements(STACK_PREFIX),
       ),
