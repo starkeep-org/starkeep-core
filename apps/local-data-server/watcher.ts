@@ -566,10 +566,9 @@ export function createFileWatchManager(opts: FileWatchManagerOptions): FileWatch
       return "possibly-lost";
     }
 
-    // The symlink, not its target: `delete` unlinks the entry inside the object
-    // store, and the watched file is already gone anyway. Removing the dangling
-    // link rather than leaving it is what lets a later on-demand fetch write a
-    // regular file, and it keeps `resolvePath` from naming a path that is not there.
+    // `delete` removes the entry inside the object store: the link to the watched
+    // file, or the copy that an app added. A link left dangling would make
+    // `resolvePath` name a path that is not there.
     await objectStorageAdapter.delete(record.objectStorageKey);
     // The candidate, not the key: the watcher's bytes arrived by a symlink that
     // never passed through a sync round, so the resident-set row has to be written

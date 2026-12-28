@@ -79,8 +79,8 @@ export class FsObjectStorageAdapter implements ObjectStorageAdapter {
    * a "replica". rename() within a directory is atomic.
    *
    * The sidecar follows the bytes. A reader in between, or a stop, finds whole
-   * bytes without their content type, as at a link. The other order could give
-   * the content type to an object that never arrived.
+   * bytes without a content type, or with the earlier object's. The other order
+   * could give the content type to an object that never arrived.
    */
   private async replaceObject(
     key: string,
