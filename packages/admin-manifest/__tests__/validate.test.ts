@@ -282,11 +282,14 @@ describe("the app id, which becomes the first label of the app's own address", (
     expect(errors[0]).toContain("cannot be an app's address");
   });
 
-  it.each(["www", "auth", "api", "apps"])("refuses the reserved id %s, naming the id", (id) => {
-    const errors = idError(id);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain("is reserved");
-  });
+  it.each(["www", "auth", "api", "apps", "connect"])(
+    "refuses the reserved id %s, naming the id",
+    (id) => {
+      const errors = idError(id);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain("is reserved");
+    },
+  );
 
   it.each(["dice", "d".repeat(63), "starkeep-drive", "a1", "9lives"])("accepts %s", (id) => {
     const result = validateManifest(minimal({ id }));
