@@ -4,7 +4,10 @@ export interface APIGatewayEvent {
   rawPath: string;
   requestContext: {
     http: { method: string };
-    /** The host name the request arrived on: the execute-api hostname, behind CloudFront too. */
+    /**
+     * The host name the request arrived on: the execute-api hostname, behind
+     * CloudFront too, or `connect.<domain>`.
+     */
     domainName?: string;
     authorizer?: {
       jwt?: { claims?: Record<string, string> };
@@ -16,6 +19,8 @@ export interface APIGatewayEvent {
   body?: string;
   isBase64Encoded?: boolean;
   queryStringParameters?: Record<string, string>;
+  /** The query as the caller wrote it, without the question mark. */
+  rawQueryString?: string;
 }
 
 /**

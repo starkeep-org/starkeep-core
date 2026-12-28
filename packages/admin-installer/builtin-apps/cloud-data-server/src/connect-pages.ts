@@ -6,7 +6,7 @@
  * Two flows use these. `connect-routes.ts` serves the pasted-token consent
  * and the connections list. `oauth-authorize.ts` serves an OAuth client's
  * authorization request. Both answer only on the gateway's execute-api
- * hostname; see `connect-routes.ts` for why.
+ * hostname and on `connect.<domain>`; see `connect-routes.ts` for why.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { OWN_HOST_COOKIE_PREFIX, parseCookieHeader } from "@starkeep/app-client/session-cookies";
@@ -43,8 +43,10 @@ export interface ConnectDeps extends Decider {
   pool: PoolConfig | null;
   /** The managed login page's host name. */
   cognitoDomain: string | undefined;
-  /** The execute-api hostname the request arrived on. */
+  /** The hostname the request arrived on: the execute-api hostname, or `connect.<domain>`. */
   host: string;
+  /** The execute-api hostname on both, because a connected program stored it as the issuer. */
+  issuerHost: string;
   signingKey(): Promise<DelegationSigningKey | null>;
   /** A database client as the platform's standing identity, untagged. */
   db(): Promise<DatabaseClient>;

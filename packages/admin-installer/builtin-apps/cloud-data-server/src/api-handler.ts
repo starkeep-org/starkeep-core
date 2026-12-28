@@ -248,6 +248,13 @@ import {
   type LambdaContext,
 } from "./handler-utils.js";
 import { handleConnectRoute, isConnectRoute } from "./connect-routes.js";
+import {
+  answersOnConnectAddress,
+  arrivedOnConnectAddress,
+  consentPlace,
+  readConnectAddress,
+} from "./connect-address.js";
+import { message } from "./connect-pages.js";
 import { handleOAuthMetadata, isOAuthMetadataPath } from "./oauth-metadata.js";
 import { delegatedMayCall, isDelegatedWrite, jobMayCall } from "./delegation-policy.js";
 import { findEnrollment, leaseIsLive, stopEnrollment, type JobRow } from "./job-store.js";
@@ -4056,6 +4063,14 @@ async function handleEvent(
   try {
     let method = event.requestContext.http.method.toUpperCase();
     const rawPath = event.rawPath;
+    const host = event.requestContext.domainName ?? "";
+
+    // connect.<domain> leads here by one route for every path, without an
+    // authorizer, so it answers nothing but the consent pages. See
+    // connect-address.ts.
+    if (arrivedOnConnectAddress(host) && !answersOnConnectAddress(method, rawPath)) {
+      return clientErr("Not found", 404);
+    }
 
     if (method === "OPTIONS") {
       return { statusCode: 200, body: "" };
@@ -4106,7 +4121,7 @@ async function handleEvent(
       const accountId = getAccountId(context.invokedFunctionArn);
       return await handleOAuthMetadata(rawPath, {
         throughCloudFront: carriesOriginHeader(event.headers ?? {}),
-        issuer: `https://${event.requestContext.domainName ?? ""}`,
+        issuer: `https://${host}`,
         viewerBase: async () =>
           viewerBaseUrl(event.headers ?? {}, await loadCloudFrontSigningConfig()),
         connectableApps: async () => loadConnectableApps(await platformClient(accountId, toClose)),
@@ -4115,13 +4130,24 @@ async function handleEvent(
 
     // The consent and connections pages, where a user grants an outside
     // client access and ends it. They issue credentials that leave the
-    // deployment, so they answer only on the gateway's execute-api hostname,
-    // never on the shared CloudFront origin where app script runs. A request
-    // carrying the CloudFront origin header came through CloudFront and is
-    // refused, whatever the header's value. See origin-header.ts.
+    // deployment, so they answer only on the gateway's execute-api hostname
+    // and on connect.<domain>, never on the shared CloudFront origin where app
+    // script runs. A request carrying the CloudFront origin header came
+    // through CloudFront and is refused, whatever the header's value and the
+    // host. See origin-header.ts and connect-address.ts.
     if (isConnectPath(rawPath)) {
       if (carriesOriginHeader(event.headers ?? {})) return clientErr("Not found", 404);
       if (!isConnectRoute(method, rawPath)) return clientErr("Not found", 404);
+      const place = await consentPlace(
+        { host, method, rawPath, rawQuery: event.rawQueryString ?? "" },
+        () => readConnectAddress(getSsmClient(), process.env.CONNECT_ADDRESS_PARAM),
+      );
+      if (place.kind === "not-found") return clientErr("Not found", 404);
+      if (place.kind === "forward") return place.answer;
+      const cognitoDomain = process.env.STARKEEP_COGNITO_DOMAIN;
+      if (place.kind === "unavailable") {
+        return message({ cognitoDomain }, 503, "This page is unavailable right now. Try again.");
+      }
       const accountId = getAccountId(context.invokedFunctionArn);
       return await handleConnectRoute(
         {
@@ -4140,8 +4166,9 @@ async function handleEvent(
         },
         {
           pool: connectorsPoolConfig(),
-          cognitoDomain: process.env.STARKEEP_COGNITO_DOMAIN,
-          host: event.requestContext.domainName ?? "",
+          cognitoDomain,
+          host,
+          issuerHost: place.issuerHost,
           signingKey: loadDelegationSigningKey,
           db: () => platformClient(accountId, toClose),
           connectableApps: async () =>
@@ -4817,7 +4844,7 @@ async function handleEvent(
       }
       const answer = await handleJobRoute(jobRoute, own, {
         db: () => platformClient(accountId, toClose),
-        gatewayHost: event.requestContext.domainName ?? "",
+        gatewayHost: host,
         startManualRun,
       });
       return answer.status < 400
