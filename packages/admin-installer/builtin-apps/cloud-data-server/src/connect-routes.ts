@@ -304,7 +304,10 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
   if (!admission.ok) return admission.page;
 
   const key = await deps.signingKey();
-  if (!key) return message(deps, 503, "Outside access is not set up on this cloud yet.");
+  if (!key) {
+    await revokeAtCognito(deps, tokens.refreshToken);
+    return message(deps, 503, "Outside access is not set up on this cloud yet.", [clearPending()]);
+  }
   const now = (deps.now ?? Date.now)();
   const id = newDelegationId();
   const row: DelegationRow = {

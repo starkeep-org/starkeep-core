@@ -242,7 +242,12 @@ export async function jobCallback(
   const admission = await admitSignIn(deps, tokens, pending.app);
   if (!admission.ok) return admission.page;
   const key = await deps.signingKey();
-  if (!key) return message(deps, 503, "Background jobs are not set up on this cloud yet.");
+  if (!key) {
+    await revokeAtCognito(deps, tokens.refreshToken);
+    return message(deps, 503, "Background jobs are not set up on this cloud yet.", [
+      clearPending(),
+    ]);
+  }
   const now = (deps.now ?? Date.now)();
   const db = await deps.db();
   const id = enrollmentId(tokens.userId, pending.app, pending.job);

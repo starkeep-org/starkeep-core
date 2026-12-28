@@ -280,6 +280,25 @@ describe("the consent flow", () => {
     expect(cognitoCalls.some((c) => c.url.endsWith("/oauth2/revoke"))).toBe(true);
   });
 
+  it("ends the sign-in on a cloud without a signing key, and creates nothing", async () => {
+    const { approve, cookies } = await consent({
+      client: "x",
+      app: "probe",
+      mode: "read",
+      days: "90",
+    });
+    const state = new URL(approve.headers.Location!).searchParams.get("state")!;
+    const res = await handleConnectRoute(
+      req({ rawPath: "/connect/callback", query: { state, code: "c1" }, cookieHeader: cookies }),
+      { ...deps(), signingKey: async () => null },
+    );
+    expect(res.statusCode).toBe(503);
+    expect(db.calls(/insert/)).toHaveLength(0);
+    const revoked = cognitoCalls.filter((c) => c.url.endsWith("/oauth2/revoke"));
+    expect(revoked.map((c) => c.body.get("token"))).toEqual(["refresh-for-c1"]);
+    expect(jar(res, cookies)).not.toContain("__Host-sk_connect=");
+  });
+
   describe("of an account without common data", () => {
     /** The page after the sign-in, for a token of Probe. */
     const afterSignIn = async () => {
