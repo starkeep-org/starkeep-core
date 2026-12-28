@@ -578,6 +578,7 @@ Scenario: [ACCESS-021] A cloud operator enables a disabled member's account agai
   Given a cloud operator disabled a member's account
   When the cloud operator chooses "Enable" for the member
   Then admin-web shows "Enabled <email>. They sign in again on each device."
+  And for an account with a passkey, admin-web adds "This account has a passkey, which still signs in. Reset the password to remove it."
 ```
 
 ```gherkin
@@ -603,7 +604,7 @@ Scenario: [ACCESS-022] A member whom a cloud operator signed out of all devices 
   Then within fifteen minutes the member gets no more data from the cloud on the computer, on the phone, or through the outside client
   And within an hour the member gets no more data from the cloud in the cloud app
   And each device asks the member to sign in again, an offline device when it next reaches the cloud
-  And the member can sign in again at once with the same password
+  And the member can sign in again at once with the same password, or with a passkey that the member added before
 ```
 
 ```gherkin
@@ -613,6 +614,7 @@ Scenario: [ACCESS-184] A cloud operator signs a member out of all devices and le
   Given a cloud operator is signed in to admin-web
   When the cloud operator chooses "Sign out all devices" for a member
   Then admin-web shows "Signed <email> out of every device and app. Each one stops reaching the cloud within 15 minutes, or within an hour in a browser, and asks them to sign in again."
+  And for an account with a passkey, admin-web adds "This account has a passkey, which still signs in. Reset the password to remove it."
   And the account carries no "Disabled" mark
 ```
 
@@ -667,6 +669,42 @@ Scenario: [ACCESS-026] A cloud operator gets a fresh, readable temporary passwor
   Then the two passwords differ
   And each password works for the member's next sign-in
   And neither password contains a 0, O, 1, l, or I that a reader could confuse
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [ACCESS-835] A cloud operator who resets a password also removes the account's passkeys
+  # Intent: unclear
+  # Note: ACCESS-024 still holds: the member's signed-in devices keep syncing. A cloud operator who suspects a thief follows the reset with "Sign out all devices" (ACCESS-022).
+  Given a member with two passkeys lost a device and asked the cloud operator for help
+  When the cloud operator <resets>
+  Then the cloud operator reads the temporary password as in ACCESS-023, and "Removed 2 passkeys."
+  And a sign-in with either passkey fails, also after the member chose a new password
+  And the member signs in with the temporary password, chooses a new password, and can add a passkey again
+  And the reset of an account without a passkey says nothing about passkeys
+
+  Examples:
+    | resets                                                  |
+    | chooses "Reset password" in admin-web                   |
+    | runs "starkeep user reset-password sam@example.com"     |
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [ACCESS-840] A cloud operator whose password reset stops halfway learns what is left and finishes with a second reset
+  # Intent: unclear
+  Given the cloud operator resets the password of a member with two passkeys
+  When the reset stops <where>, because AWS stops answering
+  Then the cloud operator reads that the reset did not finish, that the old password no longer works, and <left>
+  And the terminal exits with status 1
+  When the cloud operator resets the password again
+  Then the cloud operator reads a temporary password, and the account has no passkey
+
+  Examples:
+    | where                                                      | left                                         |
+    | before the first passkey is removed                        | that the passkeys still sign in              |
+    | after one of the two passkeys is removed                   | that one passkey still signs in              |
+    | after both are removed and before the temporary password   | that the member cannot sign in until a reset |
 ```
 
 ### Removing a user
@@ -830,6 +868,7 @@ Scenario: [ACCESS-224] A cloud operator signs a member out of every device from 
   # Note: Coverage before the migration: `packages/cli/__tests__/user-commands.test.ts` › "starkeep user signs a member out of every device and keeps the account" (unit, Cognito stubbed).
   When the cloud operator runs "starkeep user sign-out sam@example.com"
   Then the output says "Signed sam@example.com out of every device. Each one stops syncing within 15 minutes, or within an hour in a browser, and asks them to sign in again."
+  And for an account with a passkey, the output adds "This account has a passkey, which still signs in. Remove it with `starkeep user reset-password sam@example.com`."
   And "starkeep user list" still shows the account as active
 ```
 
@@ -1121,12 +1160,13 @@ Scenario: [ACCESS-274] A member who signed in while the cloud could not read the
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-841] A visitor who types somebody's address on the sign-in page cannot tell whether the address has an account
+Scenario: [ACCESS-841] A visitor who types somebody's address on the sign-in page gets no access to the account
   # Intent: confirmed
+  # Suboptimal: On some clouds with passkeys, the page's choice between a password and a passkey tells the visitor whether the address has an account. AWS offers no setting that hides the difference.
   Given a visitor holds no account on the cloud and knows an email address
   When the visitor enters the address with a guessed password on the sign-in page
-  Then the page gives the same answer for an address with an account and for an address without one
-  And the visitor is not signed in
+  Then the page refuses the sign-in for an address with an account and for an address without one
+  And no message on the page says that the address has an account
 ```
 
 ### Staying signed in
@@ -1193,12 +1233,12 @@ Scenario: [ACCESS-186] An app developer cannot read another app's session cookie
 
 ```gherkin
 @cloud
-Scenario: [ACCESS-045] A member who signs out of a cloud app enters the email and password again at the next sign-in
+Scenario: [ACCESS-045] A member who signs out of a cloud app proves who they are again at the next sign-in
   # Intent: confirmed
   Given a member is signed in to Photos
   When the member signs out of Photos
   Then the member's next visit to Photos lands on the sign-in page
-  And the next sign-in asks the member for the email and password again
+  And the next sign-in asks the member for the email again, and then for the password or the passkey
 ```
 
 ```gherkin
@@ -1613,6 +1653,148 @@ Scenario: [ACCESS-061] An app developer finds the session routes refusing a fore
   And a refresh or sign-out from either of the deployment's own hosts succeeds
 ```
 
+## Passkeys
+
+A member signs in with a passkey instead of the password: a fingerprint, a face or the device's PIN confirms the sign-in. One passkey serves every app of the cloud on each device that holds the passkey, because every sign-in uses the cloud's one sign-in page. The password stays valid. Passkeys exist only for accounts on a cloud, and only on a cloud whose operator applied the update that brings them ([cloud-setup.md](cloud-setup.md), CLOUD-SETUP-833).
+
+### Adding a passkey and signing in with it
+
+```gherkin
+@local @cloud @mobile
+Scenario Outline: [ACCESS-839] A member finds the link to the account's passkeys <where>
+  # Intent: confirmed
+  Given a member's cloud offers passkeys
+  When the member looks <where>
+  Then the member finds a "Passkeys" link
+  And the link opens the cloud's passkeys page in the browser
+
+  Examples:
+    | where                                                                     |
+    | in admin-web's This Machine section, on a computer that is signed in      |
+    | in the settings of Photos on a phone that is signed in                    |
+    | on the connections page                                                   |
+    | on the sign-in page of a cloud app                                        |
+```
+
+```gherkin
+@local @cloud @mobile
+Scenario Outline: [ACCESS-832] A member finds no passkeys link where no passkey can work
+  # Intent: confirmed
+  # Note: An account exists only in a cloud. Apps on a computer or a phone need no sign-in for the member's own data.
+  Given <situation>
+  When the member opens admin-web's This Machine section, or the settings of Photos on a phone
+  Then the member finds no "Passkeys" link
+  And the rest of the page looks the same as on a cloud with passkeys
+
+  Examples:
+    | situation                                                                      |
+    | a member uses Starkeep without a cloud                                         |
+    | the cloud operator has not applied the update that brings passkeys             |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-829] A member adds a passkey after signing in anew
+  # Intent: confirmed
+  # Note: The link asks for a new sign-in even in a browser that the sign-in page remembers, because a passkey outlives the sign-in that added it.
+  Given a member has an account that a cloud operator created, and no passkey
+  When the member opens the passkeys page and chooses "Add a passkey"
+  Then the sign-in page asks for the email and the password, even though the browser signed in a few minutes ago
+  When the member signs in and confirms with a fingerprint, a face or the device's PIN
+  Then the browser returns to the passkeys page, which names the account's email and says that the passkey was added
+  And a member who cancels the confirmation returns to the same page, which says that no passkey was added
+```
+
+```gherkin
+@local @cloud @mobile
+Scenario Outline: [ACCESS-830] A member with a passkey signs in <where> without the password
+  # Intent: confirmed
+  # Note: ACCESS-256 still holds: a browser that the sign-in page remembers asks for neither the password nor the passkey. A phone app from before the update shows the page with the email and password (CLOUD-SETUP-833).
+  Given a member added a passkey, and the browser holds no remembered sign-in
+  When the member starts a sign-in <where>, enters the email, and confirms with the passkey
+  Then the member is signed in <where>
+  And the member never typed the password
+  And on a device without the passkey, "Use password instead" on the same page signs the member in with the password
+
+  Examples:
+    | where                                                             |
+    | to a cloud app on the cloud's shared address                      |
+    | to a cloud app on its own address                                 |
+    | on a computer, from admin-web's "Sign in to sync"                 |
+    | on a computer, with "starkeep login --sync"                       |
+    | in Photos on a phone                                              |
+    | on the consent page, to approve an outside program                |
+    | on the consent page, to approve a scheduled job                   |
+```
+
+### Removing a passkey
+
+```gherkin
+@cloud
+Scenario: [ACCESS-834] A member removes the passkey of a lost device on the passkeys page
+  # Intent: unclear
+  # Note: The passkeys page asks for a new sign-in, which works with the password or with another passkey. Only the cloud data server uses the permission to remove a passkey, and no app, device or browser ever receives it (ACCESS-500).
+  Given a member added one passkey on a phone and one on a computer, and lost the phone
+  When the member opens the passkeys page and signs in anew
+  Then the page lists both passkeys, each with the day when the member added it
+  When the member removes the phone's passkey and confirms
+  Then the page lists the computer's passkey alone
+  And a sign-in with the phone's passkey fails
+  And the password, the computer's passkey and every signed-in device keep working
+```
+
+### Keeping passkeys and the password safe
+
+```gherkin
+@cloud
+Scenario: [ACCESS-828] A member whose unlocked browser another person used finds and removes a passkey that the person added
+  # Intent: unclear
+  # Note: AWS opens its own page for adding a passkey to any browser that signed in within the last hour. Starkeep's link asks for a new sign-in (ACCESS-829), and a person who types the address of AWS's page skips the link.
+  Given a member signed in to a cloud app less than an hour ago and left the browser unlocked
+  And another person at the browser opened AWS's page for adding a passkey and added one
+  When the member opens the passkeys page later
+  Then the page lists the passkey with the day when the person added it
+  And the member can remove the passkey, after which the person's next sign-in with it fails
+```
+
+```gherkin
+@cloud @local @mobile
+Scenario Outline: [ACCESS-837] A member who follows <link> is not signed in, and leaves the cloud's own pages for no other site
+  # Intent: confirmed
+  # Note: ACCESS-039 and ACCESS-249 state the same rule for a cloud app's own part of the sign-in.
+  Given a member received <link>
+  When the member opens it in a browser
+  Then the browser shows a page that says to start the sign-in again, or the cloud's own sign-in page
+  And no app, computer or phone of the member is signed in as another person
+  And the browser opens no address outside the cloud, its sign-in page and the addresses where the member's own apps and tools wait for a sign-in
+
+  Examples:
+    | link                                                                                         |
+    | a sign-in link that names another site as the place to return to                             |
+    | the last address of a sign-in that another person started and finished in another browser    |
+    | the last address of a sign-in that the member already finished once                          |
+    | the last address of a sign-in that the member started more than ten minutes ago              |
+    | a sign-in link from a person whose app also planted cookies under the names that the sign-in uses |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-838] An app developer's app cannot use a member's password or open browser to reach the account or its passkeys
+  # Intent: confirmed
+  # Note: The sign-in client that allows passkeys has a secret, and AWS refuses a password without it. The passkeys page answers beside the consent page, where no app's script runs (ACCESS-134).
+  Given a member with a passkey uses an app developer's cloud app in a browser
+  When the app <attempt>
+  Then the app receives <answer>
+  And the member's email address, password and passkeys stay as they were
+
+  Examples:
+    | attempt                                                                                        | answer                                                       |
+    | sends a member's email and password to AWS for each sign-in client that the cloud makes public | a refusal, and no token                                      |
+    | asks for the passkeys page through the cloud's CloudFront address or the app's own address     | a "not found" page                                           |
+    | shows the passkeys page inside a frame                                                         | an empty frame, because the browser refuses to show the page |
+    | posts the form that removes a passkey from the app's own page                                  | a refusal                                                    |
+```
+
 ## The cloud operator's sign-in on a computer
 
 A cloud operator signs in once on a computer, on the managed login page in the browser. admin-web, the `starkeep` command, and the installer scripts on that computer share the one sign-in. No Starkeep page or command ever asks for the password.
@@ -1689,7 +1871,7 @@ Scenario: [ACCESS-199] A cloud operator who signs out in the terminal is signed 
   Then the output says "Signed out as the admin."
   And admin-web's cloud sections then ask the cloud operator to sign in
   And the old sign-in no longer works anywhere
-  And the next admin sign-in, in the terminal or in admin-web, asks for the password on the sign-in page, even though the page remembers the account
+  And the next admin sign-in, in the terminal or in admin-web, asks for the password or a passkey on the sign-in page, even though the page remembers the account
 ```
 
 ```gherkin
@@ -1839,14 +2021,58 @@ Scenario: [ACCESS-228] A cloud operator who signs in as the admin with another a
 
 ```gherkin
 @local @cloud
-Scenario: [ACCESS-827] A cloud operator signs in as the admin with the password while the cloud data server does not answer
+Scenario Outline: [ACCESS-827] A cloud operator signs in as the admin with the password while <problem>
   # Intent: confirmed
-  # Note: The admin sign-in is the way to repair a cloud, so it depends on the AWS sign-in page alone.
+  # Note: The admin sign-in is the way to repair a cloud, so the password sign-in depends on the AWS sign-in page alone. The choice of the password is always there, because a cloud can answer and still fail each passkey sign-in.
   Given this computer's cloud setup is done through the stack outputs step
-  And the cloud data server is removed, or answers no request
-  When the cloud operator signs in as the admin from admin-web or with "starkeep login --admin", with the email and password
-  Then the sign-in succeeds, and admin-web shows the cloud operator signed in as the admin
+  And <problem>
+  When the cloud operator <signs in> as the admin
+  Then the sign-in page asks for the email and the password
+  And the sign-in succeeds, and admin-web shows the cloud operator signed in as the admin
   And the cloud operator can redeploy the cloud data server
+
+  Examples:
+    | problem                                                         | signs in                                                                                                        |
+    | the cloud data server is removed                                | signs in from admin-web or with "starkeep login --admin"                                                        |
+    | the cloud data server answers no request                        | signs in from admin-web or with "starkeep login --admin"                                                        |
+    | the cloud data server fails each passkey sign-in with an error  | chooses "Sign in with the password instead" in admin-web, or runs "starkeep login --admin --password", to sign in |
+    | the device with the cloud operator's only passkey is lost       | chooses "Sign in with the password instead" in admin-web, or runs "starkeep login --admin --password", to sign in |
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [ACCESS-831] A cloud operator signs in as the admin with a passkey from <tool>, and always anew
+  # Intent: confirmed
+  # Note: The admin session always starts with a sign-in made for it. A sign-in to an app a few minutes earlier does not count.
+  Given the cloud operator added a passkey to an account with cloud operator rights
+  And the browser signed in to a cloud app a few minutes ago, so the sign-in page remembers the account
+  When the cloud operator starts the admin sign-in from <tool>
+  Then the sign-in page asks for the email, and then for the passkey or the password
+  And after the cloud operator confirms with the passkey, <tool> shows the cloud operator signed in as the admin
+  And the cloud operator typed no password
+
+  Examples:
+    | tool                     |
+    | admin-web                |
+    | "starkeep login --admin" |
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [ACCESS-836] A person at a cloud operator's computer gets no admin session out of the browser's remembered sign-in
+  # Intent: confirmed
+  # Note: The scenario covers admin-web and the "starkeep" command. A program on the computer that asks AWS itself, and a person who edits the address of the sign-in page by hand, are outside of it, as before passkeys.
+  Given the cloud operator signed in to a cloud app less than an hour ago and left the computer unlocked
+  And the admin session on the computer ended
+  When another person starts the admin sign-in from admin-web or the terminal and <attempt>
+  Then admin-web and the terminal show no admin session
+  And admin-web or the terminal says that the sign-in did not finish
+
+  Examples:
+    | attempt                                                                                    |
+    | closes the page that asks for the passkey or the password                                  |
+    | signs in on that page with the person's own account, which has no cloud operator rights    |
+    | opens the address of an earlier admin sign-in from the browser's history                   |
 ```
 
 ## Signing in a computer

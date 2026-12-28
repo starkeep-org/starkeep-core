@@ -378,7 +378,7 @@ Scenario: [CLOUD-SETUP-024] A cloud operator deploys the bootstrap stack with th
   # Intent: confirmed
   # Review: The migration could not match packages/aws-bootstrap/__tests__/policies.test.ts › "managed-policy size (AWS 6144-char ceiling) … fits under 6144 at the longest allowed prefix"; packages/aws-bootstrap/__tests__/bootstrap-template.test.ts › "template size fits CloudFormation's inline cap, as the tier-3 suite sends it" to one test; add the test line or correct the coverage. The scenario was graded partial coverage, but the migration found no test it could cite.
   # Note: Coverage before the migration: `packages/aws-bootstrap/__tests__/policies.test.ts` › the five "managed-policy size (AWS 6144-char ceiling) … fits under 6144 at the longest allowed prefix" tests and `packages/aws-bootstrap/__tests__/bootstrap-template.test.ts` › "template size fits CloudFormation's inline cap, as the tier-3 suite sends it" (unit). No test creates a stack at that prefix length.
-  Given the cloud operator chose a 16-character stack prefix
+  Given the cloud operator chose a 16-character stack prefix, in a region with a long name such as ap-southeast-1
   When the cloud operator creates the bootstrap stack from the downloaded template
   Then the CloudFormation console shows the stack as CREATE_COMPLETE
 ```
@@ -1399,6 +1399,26 @@ Scenario: [CLOUD-SETUP-172] A cloud operator updates the bootstrap stack alone
   Then the command previews the bootstrap stack's update and asks "Apply this change set to <prefix>-bootstrap? [y/N]"
   And after a yes, the bootstrap stack matches the checkout's template
   And the checkout, the cloud data server and Drive stay as they were
+```
+
+```gherkin
+@local @cloud @mobile
+Scenario Outline: [CLOUD-SETUP-833] A cloud operator brings passkeys to an existing cloud, and everybody keeps signing in between the steps
+  # Intent: confirmed
+  # Note: The bootstrap stack's update allows passkeys for the cloud's accounts, and the cloud data server's update gives people the way to use them. ACCESS-832 states that no surface shows a passkeys link before then.
+  Given a cloud from before passkeys, with members who use it
+  And the cloud operator has applied <applied>
+  When a member signs in with the email and password, on any device and with any app version
+  Then the sign-in succeeds, and every account, password and signed-in device is as it was
+  And <passkeys>
+
+  Examples:
+    | applied                                                                  | passkeys                                                                                          |
+    | neither update                                                           | nothing about the sign-in changed                                                                 |
+    | the bootstrap stack's update alone                                       | nothing about the sign-in changed                                                                 |
+    | the cloud data server's update alone                                     | the output of the update says that passkeys need "starkeep update --platform --bootstrap"         |
+    | both updates                                                             | the member can add a passkey, and types the email and the password on two pages                   |
+    | both updates, while the member's phone or computer runs an older version | the older version opens the page with email and password, and the member can add a passkey in a browser |
 ```
 
 ```gherkin
