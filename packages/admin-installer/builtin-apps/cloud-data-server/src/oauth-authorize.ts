@@ -18,9 +18,7 @@
  * The client exchanges the code at the token endpoint (`oauth-token.ts`).
  */
 import { createHash, randomBytes } from "node:crypto";
-import { parseCookieHeader } from "@starkeep/app-client/session-cookies";
 import {
-  CONNECT_AUTHORIZE_APPROVE_ROUTE,
   CONNECTIONS_ROUTE,
   DELEGATION_MODES,
   escapeMarkup,
@@ -28,36 +26,30 @@ import {
   type DelegationMode,
 } from "@starkeep/protocol-primitives";
 import {
+  accountOf,
+  admitHeld,
   clearPending,
-  cookie,
   csrfFor,
-  csrfOk,
   DEFAULT_EXPIRY_DAYS,
+  dropSignIn,
   EXPIRY_DAYS,
+  heldForm,
+  heldSignIn,
+  holdSignIn,
   html,
   message,
-  newPendingIds,
-  pageCookieName,
   redirect,
-  admitSignIn,
   revokeAtCognito,
-  sameOriginPost,
-  startSignIn,
+  signedInAs,
+  startConsent,
   type ConnectDeps,
   type ConnectRequest,
   type ConnectResponse,
   type PendingBase,
   type Tokens,
 } from "./connect-pages.js";
-import { openRefreshToken, sealRefreshToken, secretsEqual } from "./delegation-tokens.js";
 import {
   approveAuthorizationRow,
-  AUTHORIZATION_TTL_MS,
-  deleteAuthorization,
-  deleteExpiredAuthorizations,
-  findAuthorization,
-  insertAuthorization,
-  newDelegationId,
   type AuthorizationRow,
   type ConnectableApp,
 } from "./delegation-store.js";
@@ -72,10 +64,7 @@ import { declaresPath, parseResource } from "./oauth-metadata.js";
 
 /** How long an authorization code lives. */
 export const CODE_TTL_MS = 60_000;
-/** Ties the consent page's form to the browser that signed in. */
-const AUTHORIZATION_COOKIE = pageCookieName("sk_oauth_authz");
 const MAX_PARAM = 1024;
-const CLEANUP_INTERVAL_MS = 60_000;
 
 /** The request parameters the authorization endpoint reads. */
 const PARAMS = [
@@ -231,40 +220,6 @@ async function checkRequest(params: AuthorizeParams, deps: ConnectDeps): Promise
 }
 
 // ---------------------------------------------------------------------------
-// Cleanup
-// ---------------------------------------------------------------------------
-
-let lastCleanupMs = 0;
-
-/** Test seam. */
-export function resetAuthorizationCleanup(): void {
-  lastCleanupMs = 0;
-}
-
-/**
- * Delete expired authorization rows, at most once a minute per container,
- * and revoke the Cognito refresh token of each one no code exchange claimed.
- * Best effort: a failure is logged and the request goes on.
- */
-async function cleanUpExpired(deps: ConnectDeps, now: number): Promise<void> {
-  if (now - lastCleanupMs < CLEANUP_INTERVAL_MS) return;
-  lastCleanupMs = now;
-  try {
-    const rows = await deleteExpiredAuthorizations(await deps.db(), now);
-    const unclaimed = rows.filter((r) => r.used_at_ms === null);
-    if (unclaimed.length === 0) return;
-    const key = await deps.signingKey();
-    if (!key) return;
-    for (const row of unclaimed) {
-      const refresh = openRefreshToken(key.refreshKey, row.id, row.cognito_refresh_ciphertext);
-      if (refresh) await revokeAtCognito(deps, refresh);
-    }
-  } catch (err) {
-    console.warn("[oauth] cleaning up expired authorizations failed:", err);
-  }
-}
-
-// ---------------------------------------------------------------------------
 // The authorization endpoint
 // ---------------------------------------------------------------------------
 
@@ -274,8 +229,7 @@ export async function authorize(req: ConnectRequest, deps: ConnectDeps): Promise
   const checked = await checkRequest(params, deps);
   if (checked.kind === "page") return message(deps, checked.status, checked.text);
   if (checked.kind === "redirect") return redirect(checked.location);
-  await cleanUpExpired(deps, (deps.now ?? Date.now)());
-  return startSignIn(deps, { kind: "oauth", ...newPendingIds(), params } as PendingOAuth);
+  return await startConsent<PendingOAuth>(deps, { kind: "oauth", params });
 }
 
 // ---------------------------------------------------------------------------
@@ -311,16 +265,14 @@ function consentPage(
     `<dt>Sends your access to</dt><dd><code>${escapeMarkup(hostOf(row.redirect_uri))}</code>` +
     `${loopback ? " (this computer)" : ""}</dd>` +
     `<dt>App</dt><dd>${escapeMarkup(appName)}</dd>` +
-    `<dt>Signed in as</dt><dd>${escapeMarkup(row.user_email || row.user_id)}</dd>` +
+    signedInAs(accountOf(row)) +
     `</dl>` +
     (loopback
       ? `<p class="warn">This program receives its access on your own computer. Any program ` +
         `running there can claim this name. Allow it only if you just started the connection ` +
         `from a program you trust.</p>`
       : "") +
-    `<form method="post" action="${CONNECT_AUTHORIZE_APPROVE_ROUTE}">` +
-    `<input type="hidden" name="csrf" value="${escapeMarkup(token)}">` +
-    `<input type="hidden" name="authorization" value="${escapeMarkup(row.id)}">` +
+    heldForm(row, token) +
     `<fieldset><legend>Access</legend>` +
     `<label><input type="radio" name="mode" value="read"${readwrite ? "" : " checked"}> ` +
     `Read, and add labels</label>` +
@@ -360,20 +312,8 @@ export async function oauthCallback(
     }
     return redirect(checked.location, [clearPending()]);
   }
-  const admission = await admitSignIn(deps, tokens, checked.request.app.appId);
-  if (!admission.ok) return admission.page;
-  const key = await deps.signingKey();
-  if (!key) {
-    await revokeAtCognito(deps, tokens.refreshToken);
-    return message(deps, 503, "Outside access is not set up on this cloud yet.", [clearPending()]);
-  }
   const r = checked.request;
-  const now = (deps.now ?? Date.now)();
-  const id = newDelegationId();
-  const row: AuthorizationRow = {
-    id,
-    user_id: tokens.userId,
-    user_email: tokens.email ?? "",
+  const held = await holdSignIn(deps, tokens, {
     app_id: r.app.appId,
     resource: r.resource,
     client_id: r.client.clientId,
@@ -382,21 +322,8 @@ export async function oauthCallback(
     state: r.state ?? null,
     code_challenge: r.codeChallenge,
     requested_scope: r.requestedScope,
-    mode: null,
-    days: null,
-    // Sealed under the row's id, which becomes the grant's id.
-    cognito_refresh_ciphertext: sealRefreshToken(key.refreshKey, id, tokens.refreshToken),
-    code_hash: null,
-    code_expires_at_ms: null,
-    created_at_ms: now,
-    expires_at_ms: now + AUTHORIZATION_TTL_MS,
-    used_at_ms: null,
-  };
-  await insertAuthorization(await deps.db(), row);
-  return consentPage(req, deps, row, r.app.name, [
-    clearPending(),
-    cookie(AUTHORIZATION_COOKIE, id, AUTHORIZATION_TTL_MS / 1000),
-  ]);
+  });
+  return held.ok ? consentPage(req, deps, held.row, r.app.name, held.cookies) : held.page;
 }
 
 // ---------------------------------------------------------------------------
@@ -408,55 +335,19 @@ export function hashCode(code: string): string {
   return createHash("sha256").update(code).digest("base64url");
 }
 
-/** Delete a request that gets no code, and end its sign-in at Cognito. */
-async function dropAuthorization(deps: ConnectDeps, id: string): Promise<void> {
-  const deleted = await deleteAuthorization(await deps.db(), id);
-  const key = await deps.signingKey();
-  const refresh =
-    deleted && key
-      ? openRefreshToken(key.refreshKey, deleted.id, deleted.cognito_refresh_ciphertext)
-      : null;
-  if (refresh) await revokeAtCognito(deps, refresh);
-}
-
 /** `POST /connect/authorize/approve`. */
 export async function approveAuthorization(
   req: ConnectRequest,
   deps: ConnectDeps,
 ): Promise<ConnectResponse> {
-  if (!sameOriginPost(req.headers, deps.host)) {
-    return message(deps, 403, "This request did not come from the consent page.");
-  }
-  const form = new URLSearchParams(req.body);
-  if (!csrfOk(req, form)) {
-    return message(deps, 403, "This form has expired. Start the connection again.");
-  }
-  const id = form.get("authorization") ?? "";
-  const bound = parseCookieHeader(req.cookieHeader)[AUTHORIZATION_COOKIE] ?? "";
-  if (!id || !bound || !secretsEqual(id, bound)) {
-    return message(
-      deps,
-      400,
-      "This consent page was replaced by a newer one in this browser. Start the connection again.",
-    );
-  }
-  const clearBound = cookie(AUTHORIZATION_COOKIE, "", 0);
-  const now = (deps.now ?? Date.now)();
-  const db = await deps.db();
-  const row = await findAuthorization(db, id);
-  if (!row || row.expires_at_ms <= now || row.code_hash !== null) {
-    return message(
-      deps,
-      400,
-      "This consent has expired or was already answered. Start the connection again from your program.",
-      [clearBound],
-    );
-  }
+  const posted = await heldSignIn(req, deps, "Start the connection again from your program.");
+  if (!posted.ok) return posted.page;
+  const { form, row, db, clear, answered } = posted.held;
   const issuer = issuerOf(deps);
   const state = row.state ?? undefined;
 
   if (form.get("decision") !== "approve") {
-    await dropAuthorization(deps, id);
+    await dropSignIn(deps, row.id);
     return redirect(
       clientRedirect(row.redirect_uri, {
         error: "access_denied",
@@ -464,7 +355,7 @@ export async function approveAuthorization(
         state,
         iss: issuer,
       }),
-      [clearBound],
+      [clear],
       303,
     );
   }
@@ -474,38 +365,16 @@ export async function approveAuthorization(
   if (!DELEGATION_MODES.includes(mode) || !(EXPIRY_DAYS as readonly number[]).includes(days)) {
     return message(deps, 400, "Pick an access level and an expiry.");
   }
-  const admission = await deps.admit(
-    // The stored request names no groups. The callback read them when it stored
-    // the request, and the first request with the client's token reads them again.
-    { personId: row.user_id, commonData: "unchecked", asks: "app", app: row.app_id },
-    { confirmRefusal: true },
-  );
-  if (!admission.ok) {
-    // The row outlives a check that failed, so the user can approve again.
-    if (admission.reason === "unavailable") {
-      return message(deps, admission.status, admission.message);
-    }
-    await dropAuthorization(deps, id);
-    return message(deps, admission.status, admission.message, [clearBound]);
-  }
+  const admission = await admitHeld(deps, posted.held, row.app_id);
+  if (!admission.ok) return admission.page;
+  const now = (deps.now ?? Date.now)();
   const code = randomBytes(32).toString("base64url");
   const approved = await approveAuthorizationRow(
     db,
-    id,
+    row.id,
     { mode, days, codeHash: hashCode(code), codeExpiresAtMs: now + CODE_TTL_MS },
     now,
   );
-  if (!approved) {
-    return message(
-      deps,
-      400,
-      "This consent has expired or was already answered. Start the connection again from your program.",
-      [clearBound],
-    );
-  }
-  return redirect(
-    clientRedirect(row.redirect_uri, { code, state, iss: issuer }),
-    [clearBound],
-    303,
-  );
+  if (!approved) return answered;
+  return redirect(clientRedirect(row.redirect_uri, { code, state, iss: issuer }), [clear], 303);
 }

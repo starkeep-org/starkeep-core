@@ -1,24 +1,40 @@
 /**
  * What the consent pages share: the request and response shapes, cookies,
- * the CSRF check, page rendering with its security headers, and the managed
- * login round trip.
+ * the CSRF check, page rendering with its security headers, the managed
+ * login round trip, and the sign-in that waits for the person's answer.
  *
- * Two flows use these. `connect-routes.ts` serves the pasted-token consent
- * and the connections list. `oauth-authorize.ts` serves an OAuth client's
- * authorization request. Both answer only on the gateway's execute-api
- * hostname and on `connect.<domain>`; see `connect-routes.ts` for why.
+ * Three flows use these. `connect-routes.ts` serves the pasted-token consent
+ * and the connections list, `job-consent.ts` a background job, and
+ * `oauth-authorize.ts` an OAuth client's authorization request. They answer
+ * only on the gateway's execute-api hostname and on `connect.<domain>`; see
+ * `connect-routes.ts` for why.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { OWN_HOST_COOKIE_PREFIX, parseCookieHeader } from "@starkeep/app-client/session-cookies";
 import {
+  CONNECT_AUTHORIZE_APPROVE_ROUTE,
   CONNECT_CALLBACK_ROUTE,
   CONNECTIONS_ROUTE,
   escapeMarkup,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import { within } from "./account-apps.js";
-import { secretsEqual, type DelegationSigningKey } from "./delegation-tokens.js";
-import type { ConnectableApp } from "./delegation-store.js";
+import {
+  openRefreshToken,
+  sealRefreshToken,
+  secretsEqual,
+  type DelegationSigningKey,
+} from "./delegation-tokens.js";
+import {
+  AUTHORIZATION_TTL_MS,
+  deleteAuthorization,
+  deleteExpiredAuthorizations,
+  findAuthorization,
+  insertAuthorization,
+  newDelegationId,
+  type AuthorizationRow,
+  type ConnectableApp,
+} from "./delegation-store.js";
 import { verifyUserToken, type PoolConfig } from "./verify-user-token.js";
 import type { ClientDeps } from "./oauth-clients.js";
 import { holdsCommonData, type Decider, type OwnScope } from "./request-scope.js";
@@ -33,6 +49,9 @@ export const pageCookieName = (name: string) => OWN_HOST_COOKIE_PREFIX + name;
 const PENDING_COOKIE = pageCookieName("sk_connect");
 const PENDING_MAX_AGE_S = 600;
 const CSRF_COOKIE = pageCookieName("sk_connect_csrf");
+/** Ties a consent form to the browser that signed in. */
+const AUTHORIZATION_COOKIE = pageCookieName("sk_oauth_authz");
+const CLEANUP_INTERVAL_MS = 60_000;
 
 /** The expiries a user may pick for a delegation, in days. */
 export const EXPIRY_DAYS = [7, 30, 90, 365] as const;
@@ -160,30 +179,6 @@ export function message(
     `<p>${escapeMarkup(text)}</p><p><a href="${CONNECTIONS_ROUTE}">Your connections</a></p>`,
     cookies,
   );
-}
-
-/**
- * Decide about a signed-in account and the app that its page names. For a
- * refused account no row keeps the sign-in's refresh token, so the token ends
- * at Cognito, and `page` says why.
- */
-export async function admitSignIn(
-  deps: ConnectDeps,
-  tokens: Tokens,
-  appId: string,
-): Promise<{ ok: true; scope: OwnScope } | { ok: false; page: ConnectResponse }> {
-  const admission = await deps.admit({
-    personId: tokens.userId,
-    commonData: holdsCommonData(tokens.groups),
-    asks: "app",
-    app: appId,
-  });
-  if (admission.ok) return admission;
-  await revokeAtCognito(deps, tokens.refreshToken);
-  return {
-    ok: false,
-    page: message(deps, admission.status, admission.message, [clearPending()]),
-  };
 }
 
 export function redirect(location: string, cookies: string[] = [], status = 302): ConnectResponse {
@@ -360,4 +355,214 @@ export async function revokeAtCognito(
   } catch (err) {
     console.warn("[connect] revoking a refresh token failed:", err);
   }
+}
+
+// ---------------------------------------------------------------------------
+// The sign-in that waits for the person's answer
+// ---------------------------------------------------------------------------
+
+/** The scope of a token's or a job's row whose account holds common data. */
+const COMMON_DATA_SCOPE = "common-data";
+
+let lastCleanupMs = 0;
+
+/** Test seam. */
+export function resetAuthorizationCleanup(): void {
+  lastCleanupMs = 0;
+}
+
+/**
+ * Delete expired authorization rows, at most once a minute per container,
+ * and revoke the Cognito refresh token of each one no code exchange claimed.
+ * Best effort: a failure is logged and the request goes on.
+ */
+async function cleanUpExpired(deps: ConnectDeps, now: number): Promise<void> {
+  if (now - lastCleanupMs < CLEANUP_INTERVAL_MS) return;
+  lastCleanupMs = now;
+  try {
+    const rows = await deleteExpiredAuthorizations(await deps.db(), now);
+    for (const row of rows.filter((r) => r.used_at_ms === null)) await endSignIn(deps, row);
+  } catch (err) {
+    console.warn("[oauth] cleaning up expired authorizations failed:", err);
+  }
+}
+
+/** Send the browser to the managed login. The consent form follows the sign-in. */
+export async function startConsent<T extends PendingBase>(
+  deps: ConnectDeps,
+  request: Omit<T, "state" | "verifier">,
+): Promise<ConnectResponse> {
+  await cleanUpExpired(deps, (deps.now ?? Date.now)());
+  return startSignIn(deps, { ...request, ...newPendingIds() } as T);
+}
+
+/** End the sign-in that a deleted row kept, at Cognito. */
+async function endSignIn(deps: ConnectDeps, row: AuthorizationRow): Promise<void> {
+  const key = await deps.signingKey();
+  const refresh = key && openRefreshToken(key.refreshKey, row.id, row.cognito_refresh_ciphertext);
+  if (refresh) await revokeAtCognito(deps, refresh);
+}
+
+/** Delete a request that the person did not approve, and end its sign-in. */
+export async function dropSignIn(deps: ConnectDeps, id: string): Promise<void> {
+  const deleted = await deleteAuthorization(await deps.db(), id);
+  if (deleted) await endSignIn(deps, deleted);
+}
+
+/** What a consent form asks for. A token and a job name only the route of their form. */
+export type HeldRequest = Pick<AuthorizationRow, "app_id" | "resource"> & Partial<AuthorizationRow>;
+
+/**
+ * Keep a sign-in until the person answers the consent form, for ten minutes.
+ * The return from the managed login proves only that some browser signed in,
+ * so nothing is granted before the person approves on a page that names the
+ * account. Without a row, the sign-in ends at Cognito and `page` says why.
+ *
+ * With an empty `app_id` the person picks the app on the form, and
+ * {@link admitHeld} decides about it.
+ */
+export async function holdSignIn(
+  deps: ConnectDeps,
+  tokens: Tokens,
+  request: HeldRequest,
+): Promise<
+  { ok: true; row: AuthorizationRow; cookies: string[] } | { ok: false; page: ConnectResponse }
+> {
+  const refuse = async (status: number, text: string) => {
+    await revokeAtCognito(deps, tokens.refreshToken);
+    return { ok: false as const, page: message(deps, status, text, [clearPending()]) };
+  };
+  const commonData = holdsCommonData(tokens.groups);
+  if (request.app_id) {
+    const caller = {
+      personId: tokens.userId,
+      commonData,
+      asks: "app",
+      app: request.app_id,
+    } as const;
+    const admission = await deps.admit(caller);
+    if (!admission.ok) return await refuse(admission.status, admission.message);
+  }
+  const key = await deps.signingKey();
+  if (!key) return await refuse(503, "Outside access is not set up on this cloud yet.");
+  const now = (deps.now ?? Date.now)();
+  const id = newDelegationId();
+  const row: AuthorizationRow = {
+    client_id: "",
+    client_name: "",
+    redirect_uri: "",
+    state: null,
+    code_challenge: "",
+    requested_scope: commonData ? COMMON_DATA_SCOPE : "",
+    ...request,
+    id,
+    user_id: tokens.userId,
+    user_email: tokens.email ?? "",
+    mode: null,
+    days: null,
+    cognito_refresh_ciphertext: sealRefreshToken(key.refreshKey, id, tokens.refreshToken),
+    code_hash: null,
+    code_expires_at_ms: null,
+    created_at_ms: now,
+    expires_at_ms: now + AUTHORIZATION_TTL_MS,
+    used_at_ms: null,
+  };
+  await insertAuthorization(await deps.db(), row);
+  return {
+    ok: true,
+    row,
+    cookies: [clearPending(), cookie(AUTHORIZATION_COOKIE, id, AUTHORIZATION_TTL_MS / 1000)],
+  };
+}
+
+/** The account that a page acts for, as an entry of the page's list. */
+export const signedInAs = (account: string) =>
+  `<dt>Signed in as</dt><dd>${escapeMarkup(account)}</dd>`;
+
+/** The account of a consent form. */
+export const accountOf = (row: AuthorizationRow) => row.user_email || row.user_id;
+
+/** The one route that takes the answer to a row's consent form. */
+const formRoute = (row: AuthorizationRow) =>
+  row.client_id ? CONNECT_AUTHORIZE_APPROVE_ROUTE : row.resource;
+
+/** The start of a consent form: the CSRF token and the sign-in that the form answers. */
+export function heldForm(row: AuthorizationRow, csrf: string): string {
+  return (
+    `<form method="post" action="${formRoute(row)}">` +
+    `<input type="hidden" name="csrf" value="${escapeMarkup(csrf)}">` +
+    `<input type="hidden" name="authorization" value="${escapeMarkup(row.id)}">`
+  );
+}
+
+/** A posted consent form that passed every check, with the sign-in that it answers. */
+export interface HeldSignIn {
+  form: URLSearchParams;
+  row: AuthorizationRow;
+  db: DatabaseClient;
+  /** The cookie that ends the form in this browser. */
+  clear: string;
+  /** The page for a form whose row another post took first. */
+  answered: ConnectResponse;
+}
+
+/**
+ * The sign-in that a posted consent form answers. The account comes from the
+ * row, never from a cookie, so it is the one that the page named.
+ */
+export async function heldSignIn(
+  req: ConnectRequest,
+  deps: ConnectDeps,
+  again = "Open the consent page again.",
+): Promise<{ ok: true; held: HeldSignIn } | { ok: false; page: ConnectResponse }> {
+  const refuse = (status: number, text: string, cookies?: string[]) => ({
+    ok: false as const,
+    page: message(deps, status, text, cookies),
+  });
+  if (!sameOriginPost(req.headers, deps.host)) {
+    return refuse(403, "This request did not come from the consent page.");
+  }
+  const form = new URLSearchParams(req.body);
+  const bound = parseCookieHeader(req.cookieHeader)[AUTHORIZATION_COOKIE];
+  if (!csrfOk(req, form) || !bound) return refuse(403, `This form has expired. ${again}`);
+  if (!secretsEqual(form.get("authorization") ?? "", bound)) {
+    return refuse(400, `This consent page was replaced by a newer one in this browser. ${again}`);
+  }
+  const clear = cookie(AUTHORIZATION_COOKIE, "", 0);
+  const answered = refuse(400, `This consent has expired or was already answered. ${again}`, [
+    clear,
+  ]);
+  const db = await deps.db();
+  const row = await findAuthorization(db, bound);
+  if (!row || row.expires_at_ms <= (deps.now ?? Date.now)() || row.code_hash !== null) {
+    return answered;
+  }
+  if (req.rawPath !== formRoute(row)) return answered;
+  return { ok: true, held: { form, row, db, clear, answered: answered.page } };
+}
+
+/**
+ * Decide about the row's account and the app that the person approves. A
+ * refusal ends the sign-in. The row outlives a check that failed, so the
+ * person can approve again.
+ */
+export async function admitHeld(
+  deps: ConnectDeps,
+  { row, clear }: HeldSignIn,
+  app: string,
+): Promise<{ ok: true; scope: OwnScope } | { ok: false; page: ConnectResponse }> {
+  // A program's request keeps the program's own scope. Its callback read the
+  // groups, and the first request with the program's token reads them again.
+  const commonData = row.client_id ? "unchecked" : row.requested_scope === COMMON_DATA_SCOPE;
+  const admission = await deps.admit(
+    { personId: row.user_id, commonData, asks: "app", app },
+    { confirmRefusal: true },
+  );
+  if (admission.ok) return admission;
+  const refused = admission.reason !== "unavailable";
+  if (refused) await dropSignIn(deps, row.id);
+  return {
+    ok: false,
+    page: message(deps, admission.status, admission.message, refused ? [clear] : []),
+  };
 }

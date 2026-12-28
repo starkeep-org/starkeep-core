@@ -38,7 +38,7 @@ import {
 } from "../src/account-apps.js";
 import { __resetLibraryViewsForTests } from "../src/library-views.js";
 import type { PlainRequest } from "../src/library-views.js";
-import type { Caller } from "../src/request-scope.js";
+import { holdsCommonData, type Caller } from "../src/request-scope.js";
 import { delegationSigningKeyFromPem, sealRefreshToken } from "../src/delegation-tokens.js";
 import { delegatedMayCall, jobMayCall } from "../src/delegation-policy.js";
 import { genuinePhone, type PhoneProof } from "../src/genuine-phone.js";
@@ -1703,13 +1703,15 @@ const pendingCookie = (name: string, value: Record<string, unknown>) =>
 const PENDING = { state: "the-state", verifier: "v".repeat(43) };
 
 /** The return from the managed login page to the consent and connections pages. */
-const connectCallback = (pending: Record<string, unknown>) =>
-  send({
+const connectCallback = (pending: Record<string, unknown>) => {
+  db.on(/^insert into "delegation"\."authorizations"/, []);
+  return send({
     method: "GET",
     path: "/connect/callback",
     query: { state: PENDING.state, code: "the-code" },
     cookies: [pendingCookie("__Host-sk_connect", { ...PENDING, ...pending })],
   });
+};
 
 const formPost = (path: string, form: Record<string, string>, cookies: string[] = []) =>
   send({
@@ -1751,6 +1753,26 @@ const authorizationRow = (over: Record<string, unknown>) => {
   };
 };
 
+/** Answer a consent form after the person's sign-in. */
+const answerForm = (path: string, row: Record<string, unknown>, form: Record<string, string>) => {
+  db.on(/^select .* from "delegation"\."authorizations"/, [row])
+    .on(/^update "delegation"\."authorizations"/, [row])
+    .on(/^delete from "delegation"\."authorizations"/, [row]);
+  return formPost(path, { csrf: CSRF, authorization: String(row.id), ...form }, [
+    `__Host-sk_connect_csrf=${CSRF}`,
+    `__Host-sk_oauth_authz=${row.id}`,
+  ]);
+};
+
+/** The sign-in for a token or a job, as the callback stores it. */
+const signInRow = (resource: string) =>
+  authorizationRow({
+    resource,
+    client_id: "",
+    redirect_uri: "",
+    requested_scope: holdsCommonData(account.groups) ? "common-data" : "",
+  });
+
 const linkToken = () => createHash("sha256").update(person).digest("base64url").slice(0, 22);
 
 const openLink = (leaf: string) => () => {
@@ -1777,7 +1799,7 @@ const openLink = (leaf: string) => () => {
 const PAGE_NOT_ALLOWED: PageAnswer = { status: 403, holds: NOT_ALLOWED };
 const PAGE_UNREADABLE: PageAnswer = { status: 503, holds: "check this account&#39;s apps" };
 
-/** The callback's answers for a page that names an app. */
+/** The answers of a page or a form that names an app. */
 const consentAnswers = (done: string): Record<AccountName, PageAnswer> => ({
   member: { status: 200, holds: done },
   "without common data": { ...PAGE_NOT_ALLOWED, lacks: "<textarea" },
@@ -1809,6 +1831,13 @@ const LINK_ANSWERS: Record<AccountName, PageAnswer> = {
   },
 };
 const LINK_PROOF = [/^select .* from "public_sharing"\."(public_shares|app_capabilities)"/];
+
+/** A refusal of a consent form deletes the request, and only an unreadable list keeps it. */
+const ANSWERED = ACCOUNT_NAMES.filter((who) => who !== "with an unreadable list");
+const ANSWER_PROOF = [
+  /^select .* from "delegation"\."authorizations"/,
+  /from "platform"\."app_registry"/,
+];
 
 const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
   "POST /apps/starkeep-drive/mobile/keys": {
@@ -1854,32 +1883,51 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
     },
     goesOn: [],
   },
+  // The person picks the app on the page, so the form's answer decides.
   "GET /connect/callback, for a token": {
     conditions: CONNECT,
-    send: () => {
-      db.on(/^insert into "delegation"\."grants"/, []);
-      return connectCallback({ kind: "consent", app: APP, mode: "read", days: 90, client: "x" });
-    },
-    proof: [/from "platform"\."app_registry"/],
-    answers: consentAnswers("Token created"),
-    goesOn: ["member", "without common data, with the app"],
+    send: () => connectCallback({ kind: "consent", app: APP, client: "x" }),
+    answers: Object.fromEntries(
+      ACCOUNT_NAMES.map((who) => [who, { status: 200, holds: "Signed in as", lacks: "<textarea" }]),
+    ) as Record<AccountName, PageAnswer>,
+    goesOn: ACCOUNT_NAMES,
   },
   "GET /connect/callback, for a job": {
     conditions: CONNECT,
-    send: () => {
-      db.on(/^select .* from "delegation"\."jobs"/, []).on(/^insert into "delegation"\."jobs"/, []);
-      return connectCallback({
+    send: () =>
+      connectCallback({
         kind: "job",
         app: APP,
         job: "digest",
-        timeOfDay: null,
         timeZone: "UTC",
         returnTo: `/apps/${APP}/`,
-      });
-    },
+      }),
     proof: [/from "platform"\."app_registry"/],
-    answers: consentAnswers("Background job on"),
+    answers: consentAnswers("Signed in as"),
     goesOn: ["member", "without common data, with the app"],
+  },
+  "POST /connect/approve": {
+    conditions: CONNECT,
+    send: () => {
+      db.on(/^insert into "delegation"\."grants"/, []);
+      const path = "/connect/approve";
+      const form = { app: APP, mode: "read", days: "90", client: "x" };
+      return answerForm(path, signInRow(path), form);
+    },
+    answers: consentAnswers("Token created"),
+    goesOn: ANSWERED,
+    proof: ANSWER_PROOF,
+  },
+  "POST /connect/job/approve": {
+    conditions: CONNECT,
+    send: () => {
+      db.on(/^select .* from "delegation"\."jobs"/, []).on(/^insert into "delegation"\."jobs"/, []);
+      const path = "/connect/job/approve";
+      return answerForm(path, signInRow(path), { app: APP, job: "digest", when: "manual" });
+    },
+    answers: consentAnswers("Background job on"),
+    goesOn: ANSWERED,
+    proof: ANSWER_PROOF,
   },
   // The page names no app and shows no data, so it opens for every account.
   "GET /connect/callback, for the connections page": {
@@ -1898,15 +1946,8 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
   "POST /connect/authorize/approve": {
     conditions: CONNECT,
     send: () => {
-      const row = authorizationRow({});
-      db.on(/^select .* from "delegation"\."authorizations"/, [row])
-        .on(/^update "delegation"\."authorizations"/, [row])
-        .on(/^delete from "delegation"\."authorizations"/, [row]);
-      return formPost(
-        "/connect/authorize/approve",
-        { csrf: CSRF, authorization: row.id, decision: "approve", mode: "read", days: "90" },
-        [`__Host-sk_connect_csrf=${CSRF}`, `__Host-sk_oauth_authz=${row.id}`],
-      );
+      const form = { decision: "approve", mode: "read", days: "90" };
+      return answerForm("/connect/authorize/approve", authorizationRow({}), form);
     },
     answers: {
       member: { status: 303 },
@@ -1916,15 +1957,8 @@ const DECIDING_REQUESTS: Record<string, DecidingRequest> = {
       "without common data and the app": PAGE_NOT_ALLOWED,
       "with an unreadable list": PAGE_UNREADABLE,
     },
-    // A refusal deletes the request.
-    goesOn: [
-      "member",
-      "without common data",
-      "without common data, with the app",
-      "without the app",
-      "without common data and the app",
-    ],
-    proof: [/^select .* from "delegation"\."authorizations"/],
+    goesOn: ANSWERED,
+    proof: ANSWER_PROOF,
   },
   "POST /connect/token, with a code": {
     conditions: CONNECT,
@@ -2185,10 +2219,8 @@ const PAGES_WITHOUT_A_DECISION: ReadonlyArray<[method: string, path: string, rea
   ["GET", "/auth/sign-out", "Everybody may sign out."],
   ["GET", "/auth/signed-out", "Everybody may sign out."],
   ["GET", "/connect", "Nobody has signed in yet."],
-  ["POST", "/connect/approve", "Nobody has signed in yet."],
   ["GET", "/connect/authorize", "Nobody has signed in yet."],
   ["GET", "/connect/job", "Nobody has signed in yet."],
-  ["POST", "/connect/job/approve", "Nobody has signed in yet."],
   ["GET", "/connect/jwks.json", "The answer is public and the same for everybody."],
 ];
 
