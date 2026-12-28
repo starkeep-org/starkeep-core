@@ -34,6 +34,7 @@
  * `{ isAuthorized: false }` instead.
  */
 import {
+  cookiePairs,
   HOST_MODE_HEADER,
   hostModeOf,
   tokenCookieName,
@@ -71,20 +72,12 @@ interface SimpleResponse {
 const DENY: SimpleResponse = { isAuthorized: false };
 
 /**
- * Pull one cookie out of a `Cookie` header. Written by hand because the value
- * is a JWT — `=` padding and `.` separators — and a careless split on `=`
- * truncates it.
+ * One cookie of a `Cookie` header. The first of several plain cookies with one
+ * name counts, because a browser sends the one with the longest path first.
  */
 export function readCookie(header: string | undefined, name: string): string | null {
-  if (!header) return null;
-  for (const part of header.split(";")) {
-    const trimmed = part.trim();
-    const eq = trimmed.indexOf("=");
-    if (eq < 0) continue;
-    if (trimmed.slice(0, eq) !== name) continue;
-    return decodeURIComponent(trimmed.slice(eq + 1));
-  }
-  return null;
+  const found = cookiePairs(header).find(([n]) => n === name);
+  return found ? decodeURIComponent(found[1]) : null;
 }
 
 export async function handler(event: AuthorizerEvent): Promise<SimpleResponse> {

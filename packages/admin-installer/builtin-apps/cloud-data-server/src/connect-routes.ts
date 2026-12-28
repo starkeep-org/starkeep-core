@@ -34,6 +34,7 @@
  *
  * Every failure answers a page that says what went wrong, never a 500.
  */
+import { parseCookieHeader } from "@starkeep/app-client/session-cookies";
 import {
   CONNECT_APPROVE_ROUTE,
   CONNECT_AUTHORIZE_APPROVE_ROUTE,
@@ -63,7 +64,6 @@ import {
   html,
   message,
   newPendingIds,
-  readCookies,
   readPendingJson,
   redirect,
   admitSignIn,
@@ -381,7 +381,7 @@ async function sessionPerson(
   req: ConnectRequest,
   deps: ConnectDeps,
 ): Promise<Omit<OwnCaller, "app"> | null> {
-  const idToken = readCookies(req.cookieHeader)[SESSION_COOKIE];
+  const idToken = parseCookieHeader(req.cookieHeader)[SESSION_COOKIE];
   if (!idToken) return null;
   const claims = await verifyUserToken(idToken, deps.pool!);
   if (!claims) return null;

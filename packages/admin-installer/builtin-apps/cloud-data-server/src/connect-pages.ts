@@ -9,6 +9,7 @@
  * hostname; see `connect-routes.ts` for why.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { parseCookieHeader } from "@starkeep/app-client/session-cookies";
 import {
   CONNECT_CALLBACK_ROUTE,
   CONNECT_ROUTE,
@@ -81,23 +82,6 @@ export function cookie(name: string, value: string, path: string, maxAge: number
     `${name}=${value}; Path=${path}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax` +
     (maxAge === 0 ? "; Expires=Thu, 01 Jan 1970 00:00:00 GMT" : "")
   );
-}
-
-export function readCookies(header: string | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const part of (header ?? "").split(";")) {
-    const trimmed = part.trim();
-    const eq = trimmed.indexOf("=");
-    if (eq <= 0) continue;
-    const name = trimmed.slice(0, eq);
-    if (out[name] !== undefined) continue;
-    try {
-      out[name] = decodeURIComponent(trimmed.slice(eq + 1));
-    } catch {
-      // A malformed value is ignored rather than trusted.
-    }
-  }
-  return out;
 }
 
 /**
@@ -214,14 +198,14 @@ export function sameOriginPost(headers: Record<string, string | undefined>, host
 }
 
 export function csrfFor(req: ConnectRequest): { token: string; cookies: string[] } {
-  const existing = readCookies(req.cookieHeader)[CSRF_COOKIE];
+  const existing = parseCookieHeader(req.cookieHeader)[CSRF_COOKIE];
   if (existing && /^[A-Za-z0-9_-]{32,}$/.test(existing)) return { token: existing, cookies: [] };
   const token = randomBytes(24).toString("base64url");
   return { token, cookies: [cookie(CSRF_COOKIE, token, "/", 60 * 60 * 24)] };
 }
 
 export function csrfOk(req: ConnectRequest, form: URLSearchParams): boolean {
-  const expected = readCookies(req.cookieHeader)[CSRF_COOKIE];
+  const expected = parseCookieHeader(req.cookieHeader)[CSRF_COOKIE];
   const got = form.get("csrf");
   return !!expected && !!got && secretsEqual(expected, got);
 }
@@ -284,7 +268,7 @@ export function newPendingIds(): { state: string; verifier: string } {
 
 /** The pending cookie's JSON, or null when it is absent or malformed. */
 export function readPendingJson(req: ConnectRequest): Record<string, unknown> | null {
-  const raw = readCookies(req.cookieHeader)[PENDING_COOKIE];
+  const raw = parseCookieHeader(req.cookieHeader)[PENDING_COOKIE];
   if (!raw) return null;
   try {
     const p = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as unknown;

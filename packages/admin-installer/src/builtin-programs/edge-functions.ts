@@ -147,7 +147,8 @@
 //   address), the credential the gateway authorizer verifies. The session
 //   cookie outlives it by weeks, and passing on the session cookie alone puts
 //   a browser into the authorizer's bare 403 an hour after its last load. The
-//   sign-in page reaches the refresh route instead.
+//   sign-in page reaches the refresh route instead. A `__Host-sk_token` that
+//   arrives twice counts as absent, as in app-client's `cookiePairs`.
 //
 // ## The address map
 //
@@ -403,8 +404,8 @@ async function handler(event) {
   if (rest.indexOf("/p/") === 0) return request;
   if (header(request, "sec-fetch-dest") !== "document") return request;
   var tokenName = own ? "__Host-sk_token" : "sk_token";
-  var cookies = request.cookies;
-  if (cookies && cookies[tokenName] && cookies[tokenName].value) return request;
+  var token = request.cookies && request.cookies[tokenName];
+  if (token && token.value && !(own && token.multiValue)) return request;
   var signIn = "/apps/" + appId + "/sign-in";
   if (uri === signIn) return request;
   return {

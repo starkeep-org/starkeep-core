@@ -79,16 +79,49 @@ export function cookiePath(appId: string, mode: HostMode = "shared"): string {
   return mode === "own" ? "/" : `/apps/${appId}`;
 }
 
-export function parseCookieHeader(header: string | null | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!header) return out;
-  for (const part of header.split(";")) {
+/** `text` without the spaces and tabs around it. */
+function stripBlanks(text: string): string {
+  const blank = (at: number) => text[at] === " " || text[at] === "\t";
+  let start = 0;
+  let end = text.length;
+  while (start < end && blank(start)) start++;
+  while (end > start && blank(end - 1)) end--;
+  return text.slice(start, end);
+}
+
+/**
+ * The names and undecoded values of a `Cookie` header, in the header's order.
+ *
+ * A name counts exactly as the browser stored it. Only the spaces and tabs
+ * around it go, because a browser never stores those. `trim()` removes further
+ * characters, which a browser keeps as part of a name.
+ *
+ * A browser holds a `__Host-` name once per host. When one arrives twice,
+ * nothing says which is genuine, so the list holds neither. A plain name may
+ * arrive twice, once for each path that holds it, and the list holds both.
+ */
+export function cookiePairs(header: string | null | undefined): [name: string, value: string][] {
+  const pairs: [name: string, value: string][] = [];
+  const count = new Map<string, number>();
+  for (const part of (header ?? "").split(";")) {
     const eq = part.indexOf("=");
     if (eq < 0) continue;
-    const name = part.slice(0, eq).trim();
+    const name = stripBlanks(part.slice(0, eq));
     if (!name) continue;
+    pairs.push([name, stripBlanks(part.slice(eq + 1))]);
+    count.set(name, (count.get(name) ?? 0) + 1);
+  }
+  return pairs.filter(
+    ([name]) => !name.startsWith(OWN_HOST_COOKIE_PREFIX) || count.get(name) === 1,
+  );
+}
+
+/** The cookies by name, decoded. The last of several plain cookies with one name counts. */
+export function parseCookieHeader(header: string | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of cookiePairs(header)) {
     try {
-      out[name] = decodeURIComponent(part.slice(eq + 1).trim());
+      out[name] = decodeURIComponent(value);
     } catch {
       // A malformed escape in someone else's cookie is not this module's
       // problem, and must not take every other cookie down with it.

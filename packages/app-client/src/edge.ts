@@ -68,10 +68,15 @@ function pathAllowed(pathname: string, publicPaths: string[]): boolean {
   return false;
 }
 
+/**
+ * Whether the request holds the cookie `name`, by the rules of `cookiePairs`
+ * in `auth/cookies.ts`: only spaces and tabs in front of a name go, and a
+ * `__Host-` name that arrives twice counts as absent.
+ */
 function hasCookie(req: Request, name: string): boolean {
-  const header = req.headers.get("cookie");
-  if (!header) return false;
-  return header.split(";").some((part) => part.trim().startsWith(`${name}=`));
+  const parts = (req.headers.get("cookie") ?? "").split(";");
+  const found = parts.filter((part) => part.replace(/^[ \t]+/, "").startsWith(`${name}=`)).length;
+  return name.startsWith("__Host-") ? found === 1 : found > 0;
 }
 
 export function createOriginGate(opts: AuthGateOptions): (req: Request) => Response | undefined {

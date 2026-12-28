@@ -18,6 +18,7 @@
  * The client exchanges the code at the token endpoint (`oauth-token.ts`).
  */
 import { createHash, randomBytes } from "node:crypto";
+import { parseCookieHeader } from "@starkeep/app-client/session-cookies";
 import {
   CONNECT_AUTHORIZE_APPROVE_ROUTE,
   CONNECT_AUTHORIZE_ROUTE,
@@ -37,7 +38,6 @@ import {
   html,
   message,
   newPendingIds,
-  readCookies,
   redirect,
   admitSignIn,
   revokeAtCognito,
@@ -429,7 +429,7 @@ export async function approveAuthorization(
     return message(deps, 403, "This form has expired. Start the connection again.");
   }
   const id = form.get("authorization") ?? "";
-  const bound = readCookies(req.cookieHeader)[AUTHORIZATION_COOKIE] ?? "";
+  const bound = parseCookieHeader(req.cookieHeader)[AUTHORIZATION_COOKIE] ?? "";
   if (!id || !bound || !secretsEqual(id, bound)) {
     return message(
       deps,
