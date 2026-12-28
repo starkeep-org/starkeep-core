@@ -47,6 +47,12 @@ const UNANSWERED_PAUSE_MAX_MS = DAY_MS;
  */
 const MOVING_PAUSE_MAX_MS = 20 * HOUR_MS;
 
+/**
+ * In a small channel, one repair can fill its page with every row. A loss on the
+ * other side, or a second one, still has room.
+ */
+const BUDGET_PAGES_AT_LEAST = 2;
+
 const DIFFERENCES_KEPT = 10;
 /** Above this many repaired spans, one mark covers the whole channel. */
 const SPANS_KEPT = 500;
@@ -101,20 +107,29 @@ export interface CheckRecord {
   readonly repairs: readonly RepairedSpan[];
   /** Stands for the repair of every span. */
   readonly allRepairedAt?: number;
+  /** What the repairs that nobody asked for send again, for their budget. */
+  readonly spent: readonly { readonly at: number; readonly rows: number }[];
   /** Per direction and author. */
   readonly stops: Readonly<Record<Direction, Readonly<Record<string, StoredStop>>>>;
 }
+
+type Spans = Readonly<Record<Direction, readonly DigestBucket[]>>;
 
 /** What a check found once nothing was on its way, and the spans that it repairs. */
 export interface Judged {
   readonly localRows: number;
   readonly peerRows: number;
-  readonly missing: Readonly<Record<Direction, readonly DigestBucket[]>>;
-  readonly repaired: Readonly<Record<Direction, readonly DigestBucket[]>>;
+  readonly missing: Spans;
+  readonly repaired: Spans;
+  /** The rows that count against the budget. */
+  readonly spent: number;
 }
 
-/** Whether a check may repair `span` now. */
-export type MayRepair = (direction: Direction, span: DigestBucket) => boolean;
+/** Which of the `missing` spans a check repairs. `held` has the counts of the side that sends. */
+export type ChooseRepairs = (missing: Spans, held: Spans) => Pick<Judged, "repaired" | "spent">;
+
+/** The choice of "Check now": every span, outside the budget. */
+export const everyRepair: ChooseRepairs = (missing) => ({ repaired: missing, spent: 0 });
 
 /** The record of a channel that never had a check. */
 export function firstRecord(now: number, random: () => number): CheckRecord {
@@ -126,6 +141,7 @@ export function firstRecord(now: number, random: () => number): CheckRecord {
     unanswered: 0,
     differences: [],
     repairs: [],
+    spent: [],
     stops: { up: {}, down: {} },
   };
 }
@@ -183,7 +199,7 @@ const pauseAfter = (before: number, max: number): number => Math.min(PAUSE_MS * 
 export function afterJudged(
   record: CheckRecord,
   now: number,
-  { localRows, peerRows, missing, repaired }: Judged,
+  { localRows, peerRows, missing, repaired, spent }: Judged,
   random: () => number,
 ): CheckRecord {
   const missingLocally = totalRows(missing.down);
@@ -224,12 +240,19 @@ export function afterJudged(
       ...(found ? [{ at: now, missingLocally, missingAtPeer }] : []),
     ].slice(-DIFFERENCES_KEPT),
     repairs: one ? [] : repairs,
+    spent: [
+      ...record.spent.filter(({ at }) => isRecent(at, now)),
+      ...(spent > 0 ? [{ at: now, rows: spent }] : []),
+    ],
     ...(allAt !== undefined && isRecent(allAt, now) ? { allRepairedAt: allAt } : {}),
   };
 }
 
 /** Which spans a check that nobody asked for may repair at `now`. */
-export function repairsDue(record: CheckRecord, now: number): MayRepair {
+export function repairsDue(
+  record: CheckRecord,
+  now: number,
+): (direction: Direction, span: DigestBucket) => boolean {
   if (record.allRepairedAt !== undefined && isRecent(record.allRepairedAt, now)) return () => false;
   const recent = new Set(
     record.repairs
@@ -237,6 +260,60 @@ export function repairsDue(record: CheckRecord, now: number): MayRepair {
       .map((span) => spanKey(span.direction, span)),
   );
   return (direction, span) => !recent.has(spanKey(direction, span));
+}
+
+/**
+ * The repairs that a check may start by itself, one for each writer and direction.
+ *
+ * In any 30 days they send at most as many rows again as the channel holds, or
+ * {@link BUDGET_PAGES_AT_LEAST} pages where that is more. The
+ * largest goes first, and none starts while it does not fit. Otherwise small
+ * repairs could use up the budget for good. An unused budget has room for each.
+ *
+ * A round fills its page of `pageRows` with the rows after the last span, so
+ * these count as well.
+ */
+export function repairsInBudget(record: CheckRecord, now: number, pageRows: number): ChooseRepairs {
+  const isDueSpan = repairsDue(record, now);
+  return (missing, held) => {
+    const repairs = (["up", "down"] as const)
+      .flatMap((direction) => {
+        const spans = spansOfRepair(missing[direction], (span) => isDueSpan(direction, span));
+        return [...new Set(spans.map(({ nodeId }) => nodeId))].map((author) => {
+          const own = spans.filter(({ nodeId }) => nodeId === author);
+          return { direction, spans: own, rows: rowsOfRepair(own, held[direction], pageRows) };
+        });
+      })
+      .sort((a, b) => b.rows - a.rows);
+    const budget = Math.max(
+      totalRows(held.up),
+      totalRows(held.down),
+      BUDGET_PAGES_AT_LEAST * pageRows,
+    );
+    let spent = 0;
+    const before = record.spent
+      .filter(({ at }) => isRecent(at, now))
+      .reduce((sum, { rows }) => sum + rows, 0);
+    const repaired = { up: [] as DigestBucket[], down: [] as DigestBucket[] };
+    for (const { direction, spans, rows } of repairs) {
+      if (before + spent + rows > budget) break;
+      spent += rows;
+      repaired[direction].push(...spans);
+    }
+    return { repaired, spent };
+  };
+}
+
+/** The most rows that the repair of these spans of one writer sends. */
+function rowsOfRepair(
+  spans: readonly DigestBucket[],
+  held: readonly DigestBucket[],
+  pageRows: number,
+): number {
+  const ends = spans.map(({ bucket }) => bucket).sort();
+  const above = held.filter((b) => b.nodeId === spans[0]!.nodeId && b.bucket >= ends[0]!);
+  const inside = above.filter(({ bucket }) => bucket <= ends.at(-1)!);
+  return Math.min(totalRows(above), totalRows(inside) + pageRows);
 }
 
 /**
@@ -310,6 +387,7 @@ function atClock(record: CheckRecord, now: number): CheckRecord {
     ...(record.last ? { last: moved(record.last) } : {}),
     differences: record.differences.map(moved),
     repairs: record.repairs.map(moved),
+    spent: record.spent.map(moved),
     ...(record.allRepairedAt === undefined ? {} : { allRepairedAt: record.allRepairedAt - ahead }),
     stops: { up: movedStops(record.stops.up), down: movedStops(record.stops.down) },
   };
@@ -328,6 +406,7 @@ function parseRecord(text: string | null): CheckRecord | null {
         : []),
       ...record.differences.flatMap((d) => [d.at, d.missingLocally, d.missingAtPeer]),
       ...record.repairs.map(({ at }) => at),
+      ...record.spent.flatMap(({ at, rows }) => [at, rows]),
     ];
     const texts = record.repairs.flatMap((span) => [span.nodeId, span.bucket]);
     for (const direction of ["up", "down"] as const) {

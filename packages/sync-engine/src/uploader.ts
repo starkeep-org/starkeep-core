@@ -428,6 +428,8 @@ export interface UploaderInternals {
    * stop loses none. See {@link createUploader}'s `readAgain`.
    */
   readAgain(floors: Watermarks, peerRows: Watermarks): void;
+  /** Offer the files of these rows again. False when it queued none, because a read failed. */
+  offer(rows: readonly FileRow[]): Promise<boolean>;
 }
 
 /** One presign batch, from its request until every transfer it signed settles. */
@@ -652,6 +654,55 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
     })();
   }
 
+  /** Queue the files of rows whose bytes are here. Null when it could not, and queued none. */
+  async function enqueueHeld(held: readonly FileRow[]): Promise<number | null> {
+    let excluded: ReadonlySet<StarkeepId>;
+    try {
+      excluded =
+        records === null
+          ? new Set()
+          : await cloudExcludedRecords(
+              records,
+              held.flatMap((row) => (row.recordId === null ? [] : [row.recordId])),
+            );
+    } catch (err) {
+      // An unread label might be the one that forbids the upload.
+      console.warn(`[upload] could not read no-cloud labels: ${(err as Error).message}`);
+      return null;
+    }
+
+    let added = 0;
+    for (const row of held) {
+      if (row.recordId !== null && excluded.has(row.recordId)) continue;
+      const manifest = row.manifest!;
+      store.enqueue({
+        key: manifest.objectStorageKey,
+        hlc: row.hlc,
+        recordId: row.recordId,
+        itemId: row.itemId,
+        sizeBytes: manifest.sizeBytes,
+        fileHash: manifest.fileHash,
+        mimeType: manifest.mimeType ?? null,
+        tier: uploadTierOf(row.candidate?.parentId ?? null, manifest.sizeBytes),
+      });
+      added += 1;
+    }
+    return added;
+  }
+
+  async function offer(rows: readonly FileRow[]): Promise<boolean> {
+    const held: FileRow[] = [];
+    for (const row of rows) {
+      if (row.manifest && (await localHas(row.manifest.objectStorageKey))) held.push(row);
+    }
+    const added = await enqueueHeld(held);
+    if (added) {
+      emitChange();
+      kick();
+    }
+    return added !== null;
+  }
+
   /**
    * Read one page of file rows above the discovery cursor and enqueue the
    * files this node holds and may send. True when another page may follow.
@@ -694,38 +745,9 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
       processed.add(row);
     }
 
-    let excluded: ReadonlySet<StarkeepId>;
-    try {
-      excluded =
-        records === null
-          ? new Set()
-          : await cloudExcludedRecords(
-              records,
-              held.flatMap((row) => (row.recordId === null ? [] : [row.recordId])),
-            );
-    } catch (err) {
-      // An unread label might be the one that forbids the upload. Enqueue
-      // nothing and leave the cursor, so the page is read again.
-      console.warn(`[upload] could not read no-cloud labels: ${(err as Error).message}`);
-      return false;
-    }
-
-    let added = 0;
-    for (const row of held) {
-      if (row.recordId !== null && excluded.has(row.recordId)) continue;
-      const manifest = row.manifest!;
-      store.enqueue({
-        key: manifest.objectStorageKey,
-        hlc: row.hlc,
-        recordId: row.recordId,
-        itemId: row.itemId,
-        sizeBytes: manifest.sizeBytes,
-        fileHash: manifest.fileHash,
-        mimeType: manifest.mimeType ?? null,
-        tier: uploadTierOf(row.candidate?.parentId ?? null, manifest.sizeBytes),
-      });
-      added += 1;
-    }
+    const added = await enqueueHeld(held);
+    // Leave the cursor, so the page is read again.
+    if (added === null) return false;
     if (marksMoved()) {
       if (added > 0) emitChange();
       return true;
@@ -1372,6 +1394,7 @@ export function createUploader(options: UploaderOptions): UploaderInternals {
   return {
     uploader,
     readAgain,
+    offer,
     afterExchange(exchangeStartedAt) {
       reconciling = reconciling
         .then(() => reconcile(exchangeStartedAt))

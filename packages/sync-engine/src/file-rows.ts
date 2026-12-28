@@ -101,6 +101,27 @@ export interface FileRowSources {
   }>;
 }
 
+export function fileRowOfRecord(record: AnyRecord): FileRow {
+  return {
+    hlc: record.updatedAt,
+    manifest: manifestForRecord(record),
+    candidate: blobCandidateForRecord(record),
+    recordId: record.id,
+    itemId: record.id,
+  };
+}
+
+/** `entry` is a row of {@link FILE_RECORDS_TABLE}. */
+export function fileRowOfAppRow(entry: AppSyncableRowEntry): FileRow {
+  return {
+    hlc: entry.timestamp,
+    manifest: manifestForAppRow(entry),
+    candidate: candidateForAppRow(entry),
+    recordId: null,
+    itemId: `${entry.appId}.${entry.table}`,
+  };
+}
+
 /** Whether a channel can carry files at all. */
 export function carriesFiles(sources: FileRowSources): boolean {
   return sources.records !== null || sources.fileTables.length > 0;
@@ -124,28 +145,12 @@ export async function scanFileRows(
     if (sources.records) {
       const page = await sources.records.querySince(from, limit);
       truncations.push(page.truncated);
-      for (const record of page.rows) {
-        rows.push({
-          hlc: record.updatedAt,
-          manifest: manifestForRecord(record),
-          candidate: blobCandidateForRecord(record),
-          recordId: record.id,
-          itemId: record.id,
-        });
-      }
+      rows.push(...page.rows.map(fileRowOfRecord));
     }
     for (const table of sources.fileTables) {
       const page = await table.scanSince(from, limit);
       truncations.push(page.truncated);
-      for (const entry of page.rows) {
-        rows.push({
-          hlc: entry.timestamp,
-          manifest: manifestForAppRow(entry),
-          candidate: candidateForAppRow(entry),
-          recordId: null,
-          itemId: `${entry.appId}.${entry.table}`,
-        });
-      }
+      rows.push(...page.rows.map(fileRowOfAppRow));
     }
   } catch (err) {
     // A stream that would not read might hold the oldest owed file of any

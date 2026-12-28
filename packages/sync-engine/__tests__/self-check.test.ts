@@ -21,12 +21,14 @@ import {
   cannotStore,
   fileThatNeverDownloads,
   lose,
+  loseRecord,
   lost,
   world,
   write,
   type Channel,
   type Side,
 } from "./sync-test-harness/repair-world.js";
+import { uploaderClockFor } from "./sync-test-harness/uploader-clock.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -866,6 +868,171 @@ describe("a computer beside somebody who writes once a second", () => {
       }
     },
   );
+});
+
+describe("the budget of the repairs that nobody asked for", () => {
+  /** A computer with ten rows in each of 200 spans, which the cloud holds as well. */
+  async function library() {
+    const c = await computer("app");
+    const ids: string[] = [];
+    for (let s = 0; s < 200; s += 1) {
+      c.pass(SPAN);
+      for (let i = 0; i < 10; i += 1) ids.push(await write("app", c.w.local));
+    }
+    const engine = c.start();
+    await engine.sync();
+    expect(await lost(c.w, "app")).toEqual(nothingLost);
+    c.seen.sent.length = 0;
+    return { ...c, c, ids, engine };
+  }
+
+  it("is one pass in 30 days, although the cloud loses three rows a day", async () => {
+    const { c, ids, engine, seen } = await library();
+    let seed = 7;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const perDay: number[] = [];
+    for (let day = 0; day < 90; day += 1) {
+      for (let i = 0; i < 3; i += 1) lose("app", c.w.cloud, ids[Math.floor(random() * 2000)]!);
+      seen.sent.length = 0;
+      await live(c, engine, DAY, 4 * HOUR);
+      perDay.push(seen.sent.length);
+    }
+    const months = perDay.slice(0, -29).map((_, i) => perDay.slice(i, i + 30));
+    const most = Math.max(...months.map((days) => days.reduce((a, b) => a + b, 0)));
+    expect(most).toBeLessThanOrEqual(2000);
+    expect(most).toBeGreaterThan(1000);
+  });
+
+  it("holds a loss in each of 200 spans", async () => {
+    const { c, w, ids, engine, seen } = await library();
+    for (let i = 4; i < ids.length; i += 10) lose("app", w.cloud, ids[i]!);
+    await live(c, engine, 9 * DAY);
+    expect(await lost(w, "app")).toEqual(nothingLost);
+    expect(seen.sent.length).toBeLessThanOrEqual(2000);
+  });
+
+  it("has room for a small loss after a small repair", async () => {
+    const { c, w, ids, engine } = await library();
+    for (const id of [ids[500]!, ids[1200]!]) {
+      lose("app", w.cloud, id);
+      await live(c, engine, 9 * DAY);
+      expect(await lost(w, "app")).toEqual(nothingLost);
+    }
+  });
+
+  it("does not bind 'Check now', which spends nothing of it", async () => {
+    const { c, w, ids, engine, record } = await library();
+    const everywhere = () => {
+      for (let i = 4; i < ids.length; i += 10) lose("app", w.cloud, ids[i]!);
+    };
+    everywhere();
+    await engine.checkNow();
+    await engine.sync();
+    expect(await lost(w, "app")).toEqual(nothingLost);
+    expect((await record()).spent).toEqual([]);
+
+    c.pass(31 * DAY);
+    everywhere();
+    await live(c, engine, 2 * DAY);
+    expect((await record()).spent).toMatchObject([{ rows: 2000 }]);
+    everywhere();
+    await engine.checkNow();
+    await engine.sync();
+    expect(await lost(w, "app")).toEqual(nothingLost);
+    expect((await record()).spent).toHaveLength(1);
+  });
+});
+
+describe("the files of a repair", () => {
+  /** 1,000 photos in ten spans, rows and files in the cloud, and what the uploader asks. */
+  async function photos() {
+    const c = await computer("drive");
+    const asked: string[] = [];
+    const remoteObjectStorage = new Proxy(c.w.cloud.storage, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (key === "has") asked.push(String(args[0]));
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    const ids: StarkeepId[] = [];
+    for (let i = 0; i < 1000; i += 1) {
+      if (i % 100 === 0) c.pass(SPAN);
+      ids.push(await c.w.record(undefined, true));
+    }
+    const engine = c.start({ remoteObjectStorage });
+    const settle = async (days: number) => {
+      for (let i = 0; i < days * 4; i += 1) {
+        c.pass(6 * HOUR);
+        await engine.sync();
+        await engine.uploader.drain();
+        uploaderClockFor(c.w.local).advance(HOUR);
+      }
+    };
+    await settle(2);
+    asked.length = 0;
+    c.seen.sent.length = 0;
+    return { ...c, ids, asked, engine, settle };
+  }
+  const fileOf = (id: string) => `common-data/image/${id}`;
+
+  it("are the only ones that a check asks the cloud about", async () => {
+    const { w, ids, asked, seen, settle } = await photos();
+    loseRecord(w.cloud, ids[105]!);
+    await w.cloud.storage.delete(fileOf(ids[105]!));
+    await settle(10);
+    expect(await w.cloud.db.get(ids[105]!)).not.toBeNull();
+    expect(await w.cloud.storage.has(fileOf(ids[105]!))).toBe(true);
+    expect(seen.sent).toHaveLength(200);
+    expect(new Set(asked)).toEqual(new Set(seen.sent.map(fileOf)));
+    expect(asked.length).toBeLessThanOrEqual(201);
+  });
+
+  it("go up again for an app as well", async () => {
+    const c = await computer("app");
+    const engine = c.start();
+    const { row, key } = await c.w.appFile();
+    c.pass(SPAN);
+    await c.w.appRow();
+    await engine.sync();
+    await engine.uploader.drain();
+    uploaderClockFor(c.w.local).advance(HOUR);
+    await engine.sync();
+    expect(await c.w.cloud.storage.has(key)).toBe(true);
+    c.w.cloud.appRows.delete(row);
+    await c.w.cloud.storage.delete(key);
+    await live(c, engine, 9 * DAY);
+    await engine.uploader.drain();
+    expect(c.w.cloud.appRows.has(row)).toBe(true);
+    expect(await c.w.cloud.storage.has(key)).toBe(true);
+  });
+
+  it("are all files above it after 'Check now'", async () => {
+    const { w, ids, asked, engine, settle } = await photos();
+    loseRecord(w.cloud, ids[105]!);
+    await w.cloud.storage.delete(fileOf(ids[900]!));
+    await engine.checkNow();
+    await settle(1);
+    expect(new Set(asked).size).toBeGreaterThanOrEqual(900);
+    expect(await w.cloud.storage.has(fileOf(ids[900]!))).toBe(true);
+  });
+
+  it("go up although the labels do not read while the rows leave", async () => {
+    const { w, ids, seen, settle } = await photos();
+    loseRecord(w.cloud, ids[105]!);
+    await w.cloud.storage.delete(fileOf(ids[105]!));
+    const read = w.local.db.getLabelsByRecordIds.bind(w.local.db);
+    vi.spyOn(w.local.db, "getLabelsByRecordIds").mockImplementation((recordIds) =>
+      seen.sent.length === 0 && recordIds.includes(ids[105]!)
+        ? Promise.reject(new Error("disk"))
+        : read(recordIds),
+    );
+    await settle(10);
+    expect(await w.cloud.storage.has(fileOf(ids[105]!))).toBe(true);
+  });
 });
 
 describe("the cost of 60 days with one more refused change a day", () => {
