@@ -3373,7 +3373,10 @@ Scenario: [CLOUD-SETUP-871] A cloud operator who tears down a cloud whose consen
   # Test: packages/admin-installer/__tests__/uninstall-connect-address.test.ts › "uninstallCloudDataServer and the consent pages' address > keeps the role while something is left, and says what"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the uninstall (CLOUD-SETUP-871) > removes the address of every domain that the config names, and forgets it"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the uninstall (CLOUD-SETUP-871) > fails with what is left, and keeps the domains for the next uninstall"
-  # Coverage: partial. The unit tests cover the uninstall. No test covers the teardown scripts yet.
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the consent pages' own address (STA-300, CLOUD-SETUP-871) > leaves nothing after %s"
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the consent pages' own address (STA-300, CLOUD-SETUP-871) > keeps the name when its record cannot be deleted, so that a rerun finds both"
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > leaves nothing of the consent pages' own address, also after a stopped setup (CLOUD-SETUP-871)"
+  # Coverage: partial. The unit tests cover the uninstall and both teardown scripts. No test removes a live address yet.
   # Note: The rule holds for the uninstall and for both teardown scripts, also when a run repeats after a failure.
   Given the consent pages answer on "connect.photos.example.com" through the account's Route53 zone
   When the cloud operator tears the cloud down
