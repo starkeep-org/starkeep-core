@@ -11,6 +11,7 @@ export * from "./device-session/index.js";
 export * from "./markup/index.js";
 export * from "./protocol-version/index.js";
 export * from "./delegation/index.js";
+export * from "./delegation/consent-routes.js";
 export * from "./encoding/index.js";
 export * from "./file-response/index.js";
 export * from "./notices/index.js";

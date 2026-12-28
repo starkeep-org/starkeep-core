@@ -55,16 +55,9 @@ export const CONNECT_JWKS_ROUTE = "/connect/jwks.json";
 /** The user's list of delegations. */
 export const CONNECTIONS_ROUTE = "/connections";
 
-const REVOKE_PATTERN = /^\/connections\/([A-Za-z0-9_-]{1,64})\/revoke$/;
-
 /** The revoke action's path for one delegation. */
 export function connectionRevokePath(delegationId: string): string {
   return `${CONNECTIONS_ROUTE}/${delegationId}/revoke`;
-}
-
-/** The delegation id a revoke path names, or null for any other path. */
-export function parseConnectionRevokePath(path: string): string | null {
-  return REVOKE_PATTERN.exec(path)?.[1] ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -92,8 +85,6 @@ export const JOB_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 export const CONNECT_JOB_ROUTE = "/connect/job";
 export const CONNECT_JOB_APPROVE_ROUTE = "/connect/job/approve";
 
-const JOB_ACTION_PATTERN = /^\/connections\/jobs\/([A-Za-z0-9_-]{1,64})\/(revoke|schedule)$/;
-
 /** The path that turns one job enrollment off. */
 export function jobRevokePath(enrollmentId: string): string {
   return `${CONNECTIONS_ROUTE}/jobs/${enrollmentId}/revoke`;
@@ -102,15 +93,6 @@ export function jobRevokePath(enrollmentId: string): string {
 /** The path that changes one job enrollment's time. */
 export function jobSchedulePath(enrollmentId: string): string {
   return `${CONNECTIONS_ROUTE}/jobs/${enrollmentId}/schedule`;
-}
-
-/** The enrollment and the action a job path names, or null for any other path. */
-export function parseJobActionPath(
-  path: string,
-): { enrollmentId: string; action: "revoke" | "schedule" } | null {
-  const match = JOB_ACTION_PATTERN.exec(path);
-  if (!match) return null;
-  return { enrollmentId: match[1]!, action: match[2] as "revoke" | "schedule" };
 }
 
 /** Whether `path` is one of the consent or connections routes. */

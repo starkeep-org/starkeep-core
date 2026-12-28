@@ -1,34 +1,58 @@
 /**
- * The job enrollment paths on the connections page.
+ * The table of the consent and connections routes.
  */
 import { describe, expect, it } from "vitest";
 import {
+  CONSENT_ROUTES,
+  connectionRevokePath,
+  findConsentRoute,
   jobRevokePath,
   jobSchedulePath,
-  parseConnectionRevokePath,
-  parseJobActionPath,
 } from "../src/index.js";
 
-describe("job action paths", () => {
-  it("round-trips both actions", () => {
-    expect(parseJobActionPath(jobRevokePath("abc_DEF-1"))).toEqual({
-      enrollmentId: "abc_DEF-1",
-      action: "revoke",
-    });
-    expect(parseJobActionPath(jobSchedulePath("abc"))).toEqual({
-      enrollmentId: "abc",
-      action: "schedule",
-    });
+const find = (method: string, path: string) => {
+  const found = findConsentRoute(method, path);
+  return found && [found.route.name, found.id];
+};
+
+describe("findConsentRoute", () => {
+  it("finds each route of the table by its method and path", () => {
+    for (const route of CONSENT_ROUTES) {
+      const named = route.path.includes("{id}");
+      expect(find(route.method, route.path.replace("{id}", "abc_DEF-1")), route.name).toEqual([
+        route.name,
+        named ? "abc_DEF-1" : undefined,
+      ]);
+    }
   });
 
-  it("refuses other paths", () => {
-    expect(parseJobActionPath("/connections/abc/revoke")).toBeNull();
-    expect(parseJobActionPath("/connections/jobs/a.b/revoke")).toBeNull();
-    expect(parseJobActionPath("/connections/jobs/abc/delete")).toBeNull();
-    expect(parseJobActionPath("/connections/jobs//revoke")).toBeNull();
+  it("tells a job's paths from a delegation's", () => {
+    expect(find("POST", connectionRevokePath("abc"))).toEqual(["connections-revoke", "abc"]);
+    expect(find("POST", jobRevokePath("abc"))).toEqual(["connections-job-revoke", "abc"]);
+    expect(find("POST", jobSchedulePath("abc"))).toEqual(["connections-job-schedule", "abc"]);
   });
 
-  it("never reads as a delegation's revoke path", () => {
-    expect(parseConnectionRevokePath(jobRevokePath("abc"))).toBeNull();
+  it("finds nothing for another method or path", () => {
+    for (const [method, path] of [
+      ["DELETE", "/connect"],
+      ["GET", "/connect/token"],
+      ["GET", "/connections/abc/revoke"],
+      ["GET", "/connect/"],
+      ["GET", "/connect/jwksXjson"],
+      ["POST", "/connections/{id}/revoke"],
+      ["POST", `/connections/${"a".repeat(65)}/revoke`],
+      ["POST", "/connections/jobs/a.b/revoke"],
+      ["POST", "/connections/jobs/abc/delete"],
+      ["POST", "/connections/jobs//revoke"],
+    ] as const) {
+      expect(find(method, path), `${method} ${path}`).toBeNull();
+    }
+  });
+
+  it("names the two routes that a program reads", () => {
+    expect(CONSENT_ROUTES.filter((r) => !r.browserPage).map((r) => r.path)).toEqual([
+      "/connect/jwks.json",
+      "/connect/token",
+    ]);
   });
 });

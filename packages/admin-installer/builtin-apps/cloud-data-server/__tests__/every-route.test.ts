@@ -39,7 +39,6 @@ import {
 import { __resetLibraryViewsForTests } from "../src/library-views.js";
 import type { PlainRequest } from "../src/library-views.js";
 import type { Caller } from "../src/request-scope.js";
-import { isConnectRoute } from "../src/connect-routes.js";
 import { delegationSigningKeyFromPem, sealRefreshToken } from "../src/delegation-tokens.js";
 import { delegatedMayCall, jobMayCall } from "../src/delegation-policy.js";
 import { genuinePhone, type PhoneProof } from "../src/genuine-phone.js";
@@ -2286,30 +2285,23 @@ describe("the list of routes (APP-DEV-516)", () => {
     }
   });
 
-  // A page whose path holds an ID has a pattern in place of a constant.
-  it("knows each pattern of the consent pages", () => {
-    const pages = readFileSync(new URL("../src/connect-routes.ts", import.meta.url), "utf8");
-    const patterns = pathUses(pages, "isConnectRoute")
-      .map((use) => use.text)
-      .filter((text) => !/^rawPath === CONNECT_\w+_ROUTE$|\.includes\(rawPath\)$/.test(text));
-    // Their requests stand in `DECIDING_REQUESTS`: revoke, and a job's revoke and schedule.
-    expect(patterns).toEqual(["parseConnectionRevokePath(rawPath)", "parseJobActionPath(rawPath)"]);
-  });
-
-  // A page has its path as a constant of the protocol package.
+  // A sign-in page has its path as a constant of the protocol package, and
+  // the consent pages stand in the package's table.
   it("gives each sign-in and consent page a request or a reason", () => {
-    const pages = Object.entries(protocol)
-      .filter(([name]) => /^(AUTH|CONNECT|CONNECTIONS)_.*ROUTE$/.test(name))
-      .flatMap(([, path]) =>
-        ["GET", "POST"]
-          .filter((m) => isConnectRoute(m, String(path)) || isSignInRoute(m, String(path)))
-          .map((m) => `${m} ${String(path)}`),
-      );
+    const signIn = Object.entries(protocol)
+      .filter(([name]) => /^AUTH_.*ROUTE$/.test(name))
+      .map(([, path]) => String(path))
+      .filter((path) => isSignInRoute("GET", path))
+      .map((path) => `GET ${path}`);
+    expect(signIn).toHaveLength(5);
+    const pages = [
+      ...signIn,
+      ...protocol.CONSENT_ROUTES.map((r) => `${r.method} ${r.path.replace("{id}", "<id>")}`),
+    ];
     const named = [
       ...Object.keys(DECIDING_REQUESTS).map((name) => name.split(", ")[0]!),
       ...PAGES_WITHOUT_A_DECISION.map(([method, path]) => `${method} ${path}`),
     ];
-    expect(pages).toHaveLength(15);
     expect(pages.filter((page) => !named.includes(page))).toEqual([]);
   });
 });

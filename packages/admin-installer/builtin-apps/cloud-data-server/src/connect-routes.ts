@@ -37,20 +37,13 @@
 import { parseCookieHeader } from "@starkeep/app-client/session-cookies";
 import {
   CONNECT_APPROVE_ROUTE,
-  CONNECT_AUTHORIZE_APPROVE_ROUTE,
-  CONNECT_AUTHORIZE_ROUTE,
-  CONNECT_CALLBACK_ROUTE,
-  CONNECT_JWKS_ROUTE,
   CONNECT_ROUTE,
-  CONNECT_TOKEN_ROUTE,
   CONNECTIONS_ROUTE,
-  CONNECT_JOB_APPROVE_ROUTE,
-  CONNECT_JOB_ROUTE,
   DELEGATION_MODES,
   connectionRevokePath,
   escapeMarkup,
-  parseConnectionRevokePath,
-  parseJobActionPath,
+  findConsentRoute,
+  type ConsentRouteName,
   type DelegationMode,
 } from "@starkeep/protocol-primitives";
 import {
@@ -127,27 +120,7 @@ export type { ConnectDeps, ConnectRequest, ConnectResponse } from "./connect-pag
 export { sameOriginPost } from "./connect-pages.js";
 
 export function isConnectRoute(method: string, rawPath: string): boolean {
-  if (method === "GET") {
-    return [
-      CONNECT_ROUTE,
-      CONNECT_AUTHORIZE_ROUTE,
-      CONNECT_CALLBACK_ROUTE,
-      CONNECT_JWKS_ROUTE,
-      CONNECT_JOB_ROUTE,
-      CONNECTIONS_ROUTE,
-    ].includes(rawPath);
-  }
-  if (method === "POST") {
-    return (
-      rawPath === CONNECT_APPROVE_ROUTE ||
-      rawPath === CONNECT_AUTHORIZE_APPROVE_ROUTE ||
-      rawPath === CONNECT_TOKEN_ROUTE ||
-      rawPath === CONNECT_JOB_APPROVE_ROUTE ||
-      parseConnectionRevokePath(rawPath) !== null ||
-      parseJobActionPath(rawPath) !== null
-    );
-  }
-  return false;
+  return findConsentRoute(method, rawPath) !== null;
 }
 
 // ---------------------------------------------------------------------------
@@ -518,7 +491,7 @@ async function revoke(
 async function jobActionRoute(
   req: ConnectRequest,
   deps: ConnectDeps,
-  action: NonNullable<ReturnType<typeof parseJobActionPath>>,
+  action: Parameters<typeof jobAction>[3],
 ): Promise<ConnectResponse> {
   if (!sameOriginPost(req.headers, deps.host)) {
     return message(deps, 403, "This request did not come from the connections page.");
@@ -535,52 +508,50 @@ async function jobActionRoute(
 // Dispatch
 // ---------------------------------------------------------------------------
 
+async function publicKeys(_req: ConnectRequest, deps: ConnectDeps): Promise<ConnectResponse> {
+  const key = await deps.signingKey();
+  if (!key) return { statusCode: 503, headers: { "Content-Type": "application/json" }, body: "{}" };
+  return {
+    statusCode: 200,
+    headers: { "Content-Type": "application/json", "Cache-Control": "max-age=300" },
+    body: JSON.stringify(delegationJwks(key)),
+  };
+}
+
+/** What answers each route. `id` is the one the path names, or empty. */
+const HANDLERS: Record<
+  ConsentRouteName,
+  (req: ConnectRequest, deps: ConnectDeps, id: string) => Promise<ConnectResponse>
+> = {
+  connect: consentPage,
+  "connect-approve": approve,
+  "connect-callback": callback,
+  "connect-jwks": publicKeys,
+  "connect-job": jobConsentPage,
+  "connect-job-approve": approveJob,
+  "connect-authorize": authorize,
+  "connect-authorize-approve": approveAuthorization,
+  "connect-token": handleTokenRequest,
+  connections: connectionsPage,
+  "connections-revoke": revoke,
+  "connections-job-schedule": (req, deps, enrollmentId) =>
+    jobActionRoute(req, deps, { enrollmentId, action: "schedule" }),
+  "connections-job-revoke": (req, deps, enrollmentId) =>
+    jobActionRoute(req, deps, { enrollmentId, action: "revoke" }),
+};
+
 /** Answer one consent or connections route. Call only when {@link isConnectRoute} holds. */
 export async function handleConnectRoute(
   req: ConnectRequest,
   deps: ConnectDeps,
 ): Promise<ConnectResponse> {
   try {
-    if (req.method === "GET" && req.rawPath === CONNECT_JWKS_ROUTE) {
-      const key = await deps.signingKey();
-      if (!key)
-        return { statusCode: 503, headers: { "Content-Type": "application/json" }, body: "{}" };
-      return {
-        statusCode: 200,
-        headers: { "Content-Type": "application/json", "Cache-Control": "max-age=300" },
-        body: JSON.stringify(delegationJwks(key)),
-      };
-    }
-    // A client, not a browser: JSON answers, never a page.
-    if (req.method === "POST" && req.rawPath === CONNECT_TOKEN_ROUTE) {
-      return await handleTokenRequest(req, deps);
-    }
-    if (!deps.pool || !deps.cognitoDomain) {
+    const found = findConsentRoute(req.method, req.rawPath);
+    if (!found) return message(deps, 404, "Not found.");
+    if (found.route.browserPage && (!deps.pool || !deps.cognitoDomain)) {
       return message(deps, 503, "Outside access is not set up on this cloud yet.");
     }
-    if (req.method === "GET" && req.rawPath === CONNECT_ROUTE) return await consentPage(req, deps);
-    if (req.method === "POST" && req.rawPath === CONNECT_APPROVE_ROUTE)
-      return await approve(req, deps);
-    if (req.method === "GET" && req.rawPath === CONNECT_AUTHORIZE_ROUTE)
-      return await authorize(req, deps);
-    if (req.method === "POST" && req.rawPath === CONNECT_AUTHORIZE_APPROVE_ROUTE)
-      return await approveAuthorization(req, deps);
-    if (req.method === "GET" && req.rawPath === CONNECT_CALLBACK_ROUTE)
-      return await callback(req, deps);
-    if (req.method === "GET" && req.rawPath === CONNECTIONS_ROUTE) {
-      return await connectionsPage(req, deps);
-    }
-    if (req.method === "GET" && req.rawPath === CONNECT_JOB_ROUTE) {
-      return await jobConsentPage(req, deps);
-    }
-    if (req.method === "POST" && req.rawPath === CONNECT_JOB_APPROVE_ROUTE) {
-      return await approveJob(req, deps);
-    }
-    const revokeId = req.method === "POST" ? parseConnectionRevokePath(req.rawPath) : null;
-    if (revokeId) return await revoke(req, deps, revokeId);
-    const jobPath = req.method === "POST" ? parseJobActionPath(req.rawPath) : null;
-    if (jobPath) return await jobActionRoute(req, deps, jobPath);
-    return message(deps, 404, "Not found.");
+    return await HANDLERS[found.route.name](req, deps, found.id ?? "");
   } catch (err) {
     console.error("[connect] unexpected failure:", err);
     return message(deps, 503, "This page is unavailable right now. Try again.");
