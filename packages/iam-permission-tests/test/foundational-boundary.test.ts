@@ -1,5 +1,5 @@
 /**
- * The foundational boundary's S3 ceiling, tested on its own.
+ * The foundational boundary's S3 and API Gateway ceilings, tested on their own.
  *
  * The boundary caps the cloud-data-server role. The identity policy here
  * allows everything, so each verdict is the boundary's alone: what any temp
@@ -110,4 +110,32 @@ describe("foundational boundary, S3", () => {
   )("allows %s on %s", async (action, resource) => {
     expect(await verdict(action, resource)).toBe("Allowed");
   });
+});
+
+// The consent pages' address (STA-300): the installer gives connect.<domain>
+// a domain name of API Gateway and one mapping. The boundary caps the grant at
+// that kind of resource, and the installer's temporary policy names the domain.
+describe("foundational boundary, API Gateway", () => {
+  const NAME = "arn:aws:apigateway:us-east-2::/domainnames/connect.photos.example.com";
+
+  // The simulator knows no resource type for a POST on `/apimappings`, so the
+  // cases read and delete a mapping. The statement names no path by its verb.
+  test.each([
+    ["apigateway:POST", "arn:aws:apigateway:us-east-2::/domainnames"],
+    ["apigateway:GET", NAME],
+    ["apigateway:DELETE", NAME],
+    ["apigateway:GET", `${NAME}/apimappings`],
+    ["apigateway:DELETE", `${NAME}/apimappings/abc123`],
+  ])("allows %s on %s", async (action, resource) => {
+    expect(await verdict(action, resource)).toBe("Allowed");
+  });
+
+  test.each(["/vpclinks", "/restapis", "/apikeys", "/usageplans"])(
+    "refuses a write on %s",
+    async (path) => {
+      expect(await verdict("apigateway:POST", `arn:aws:apigateway:us-east-2::${path}`)).toBe(
+        "ImplicitlyDenied",
+      );
+    },
+  );
 });

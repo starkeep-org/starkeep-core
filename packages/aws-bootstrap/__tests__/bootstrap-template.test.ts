@@ -766,10 +766,10 @@ describe("the bootstrap version (STA-295, R25, R44, R63)", () => {
         Properties: {
           Name: { "Fn::Sub": "/${StackPrefix}/platform/bootstrap-capabilities" },
           Type: "String",
-          Value: "push",
+          Value: "push,connect",
         },
       });
-      expect(BOOTSTRAP_CAPABILITIES).toEqual(["push"]);
+      expect(BOOTSTRAP_CAPABILITIES).toEqual(["push", "connect"]);
       expect(bootstrapCapabilitiesParameterName("teststk")).toBe(
         "/teststk/platform/bootstrap-capabilities",
       );

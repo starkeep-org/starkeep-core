@@ -337,6 +337,11 @@ export function foundationalPermissionsBoundaryStatements(stackPrefix: string): 
         "arn:aws:apigateway:*::/apis/*",
         "arn:aws:apigateway:*::/v2/*",
         "arn:aws:apigateway:*::/tags/*",
+        // The domain names and their mappings, for the consent pages'
+        // address, connect.<domain> (STA-300). The boundary cannot know the
+        // domain. The installer's temp policy names it, and only while the
+        // installer sets up, checks or removes the address.
+        "arn:aws:apigateway:*::/domainnames*",
       ],
     },
     {
