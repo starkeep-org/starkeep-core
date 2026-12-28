@@ -4244,6 +4244,7 @@ Scenario: [APP-LIFE-783] A cloud operator uninstalls an app and gets its shared 
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/integration/cloud-app-data.test.ts › "the tables that all users of an app keep together (STA-463) > with files > come back after an uninstall, and go with the app's data (APP-LIFE-783)"
   # Test: packages/admin-installer/__tests__/operations/delete-app-data.test.ts › "deletionSummary > counts the files that all users keep together apart from the members' own ones (APP-LIFE-783)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/app-session-renewal.test.ts › "a cached app session that the database refuses (STA-305) > signs them with a new session also when no refusal shows the end of the old role (STA-463)"
   # Note: The number counts the files that the app confirmed. The deletion also takes uploads that nobody confirmed. A real deployment's storage keeps earlier versions (APP-DATA-775).
   Given the users of an app added shared files, and the cloud operator uninstalled the app and kept its data
   When the cloud operator installs the app again
