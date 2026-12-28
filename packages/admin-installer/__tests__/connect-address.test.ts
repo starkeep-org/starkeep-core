@@ -909,7 +909,7 @@ describe("the update", () => {
   it("goes on after a few minutes when AWS does not answer", async () => {
     vi.useFakeTimers();
     const start = Date.now();
-    // A connection that never opens ends each attempt of the SDK after minutes.
+    // Each attempt ends late, as on a connection that never opens.
     ssm.on(GetParameterCommand, { Name: PARAMETER }).callsFake(async () => {
       await new Promise((r) => setTimeout(r, 200_000));
       throw Object.assign(new Error("connect ETIMEDOUT"), { code: "ETIMEDOUT" });
