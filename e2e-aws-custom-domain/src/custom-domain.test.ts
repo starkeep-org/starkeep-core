@@ -8,7 +8,10 @@
  * that the narrowed temp-policy wildcards admit every call Pulumi makes; that
  * PutRolePolicy takes the two-domain temp policy; that sessions work on both
  * hosts in a real browser; that the preflight reads real ListResourceRecordSets
- * output; and that the teardown script deletes what an attach created.
+ * output; and that the teardown script deletes what an attach created. The
+ * consent pages' own address (STA-300) adds the rights of API Gateway's domain
+ * names, which the IAM simulator does not model, and the browser's own cookie
+ * rules between names under one domain.
  *
  * Every per-run record lands in the operator's dedicated test zone
  * (STARKEEP_AWS_CUSTOM_DOMAIN_ZONE), under names unique to the run. The
@@ -22,6 +25,12 @@ import { get as httpsGet } from "node:https";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  ApiGatewayV2Client,
+  CreateApiCommand,
+  DeleteApiCommand,
+  GetApisCommand,
+} from "@aws-sdk/client-apigatewayv2";
 import { CloudFrontClient, DescribeFunctionCommand } from "@aws-sdk/client-cloudfront";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import {
@@ -31,17 +40,23 @@ import {
   STACK_PREFIX,
   TEARDOWN,
   TEARDOWN_HOOK_TIMEOUT_MS,
+  callMcpTool,
   chromium,
   cloudAppTokens,
+  connectMcpClient,
+  defineOAuthSteps,
   ensureBootstrapStack,
   probeApp,
   readConfig,
   refuseUnlessDisposable,
+  renewMcpClient,
+  revokeMcpClient,
   trackRunOutcome,
   runInstallCli,
   runCliProcess,
   runPaths,
   runTeardownScript,
+  signInAdmin,
   signInTestAdmin,
   signInWithBrowser,
   stackConfigFrom,
@@ -51,16 +66,33 @@ import {
   type AdminCredentials,
   type AdminSession,
   type Browser,
+  type McpClientOptions,
+  type MemoryProvider,
   type Page,
   type TestStackConfig,
 } from "@starkeep/e2e-aws";
 import {
+  attachTempDomainAddressesPolicy,
+  detachTempDomainAddressesPolicy,
+  roleChain,
+} from "@starkeep/admin-installer";
+import { probeHttps } from "@starkeep/admin-installer/connect-probe";
+import { retryOnAccessDenied } from "@starkeep/admin-installer/retry-on-access-denied";
+import {
   findHostedZone,
+  type ConnectAddressState,
   type CustomDomainStatus,
   type KeptCertificate,
 } from "@starkeep/admin-installer/custom-domain";
 import { createRecordWithBytes, solidPng, type LdsApp } from "@starkeep/e2e";
 import { signedFetch, USER_TOKEN_HEADER, type AppCredentials } from "@starkeep/app-client";
+import {
+  NO_CONNECT_ADDRESS,
+  connectResources,
+  connectionsPageHost,
+  plantedCookies,
+  watchConnectionsPage,
+} from "./connect.js";
 import { CUSTOM_DOMAIN_SUITE_ENABLED, CUSTOM_DOMAIN_ZONE } from "./env.js";
 import {
   TestZoneWriter,
@@ -83,6 +115,7 @@ type Config = TestStackConfig & {
   customDomainStatus?: CustomDomainStatus;
   customDomainAttempted?: string;
   customDomainKept?: KeptCertificate;
+  connectAddress?: ConnectAddressState;
   cloudfrontDomain?: string;
 };
 
@@ -290,11 +323,83 @@ const EDGE_STEADY = 10;
       return output;
     }
 
-    /** This deployment's certificates for `domain`. */
+    /** The distribution's certificates for `domain`, without the one of `connect.<domain>`. */
     async function stackCertificates(domain: string) {
       return (await certificatesFor([domain])).filter(
-        (c) => c.tags["starkeep:stackPrefix"] === STACK_PREFIX,
+        (c) =>
+          c.tags["starkeep:stackPrefix"] === STACK_PREFIX &&
+          c.tags["starkeep:appId"] !== "connect-address",
       );
+    }
+
+    // ---- The consent pages' own address (STA-300) ---------------------------
+
+    const gatewayUrl = () => config.apiGatewayUrl!.replace(/\/+$/, "");
+    const gatewayHost = () => new URL(gatewayUrl()).host;
+
+    /**
+     * Run the update again while the last one left something of an earlier
+     * address. AWS holds a certificate for some minutes after its last use, so
+     * one or two more updates are part of the design.
+     */
+    async function finishConnectAddress(): Promise<void> {
+      const wanted = config.customDomainStatus?.name;
+      for (let run = 0; run < 3; run++) {
+        const left = (config.connectAddress?.domains ?? []).filter((d) => d !== wanted);
+        if (left.length === 0) return;
+        console.log(`[custom-domain] ${config.connectAddress?.message}`);
+        await installCloudDataServer();
+      }
+    }
+
+    /** Assert that the consent pages answer on `connect.<domain>`, and nothing older is left. */
+    async function expectConnectReady(domain: string): Promise<void> {
+      const host = `connect.${domain}`;
+      await finishConnectAddress();
+      expect(config.connectAddress).toEqual({ state: "ready", host, domains: [domain] });
+      const held = await connectResources(STACK_PREFIX, REGION);
+      const target = held.names[0]?.target ?? "";
+      const api = held.apis[0]?.id ?? "";
+      expect(target).not.toBe("");
+      expect(held).toEqual({
+        apis: [{ id: api, ownAddress: false }],
+        names: [{ host, target, apis: [api] }],
+        certificates: [{ domain, status: "ISSUED" }],
+        live: { gatewayHost: gatewayHost(), connectHost: host },
+      });
+      const records = recordsAtOrUnder(await recordSets(zone.id), host);
+      expect(records.map((r) => [r.Type, normalizeName(r.AliasTarget?.DNSName ?? "")])).toEqual([
+        ["A", normalizeName(target)],
+      ]);
+      // The broker reads the switch again within a minute.
+      await expect
+        .poll(() => connectionsPageHost(gatewayUrl()), { timeout: 180_000, interval: 5_000 })
+        .toBe(host);
+    }
+
+    /** Assert that the account holds nothing of the address. */
+    async function expectNoConnectAddress(): Promise<void> {
+      expect(await connectResources(STACK_PREFIX, REGION)).toEqual(NO_CONNECT_ADDRESS);
+    }
+
+    /** An MCP client of the probe app on `host`, which the admin approves on `pagesHost`. */
+    const mcpClient = (browser: Browser, host: string, pagesHost: string): McpClientOptions => ({
+      browser,
+      serverUrl: `https://${host}/apps/${probeApp.appId}${probeApp.outsideClient!.mcpPath}`,
+      appUrl: `https://${host}/apps/${probeApp.appId}`,
+      gatewayUrl: gatewayUrl(),
+      pagesHost,
+      admin,
+    });
+
+    /** Run `use` with a headless browser of its own. */
+    async function withBrowser<T>(use: (browser: Browser) => Promise<T>): Promise<T> {
+      const browser = await chromium.launch();
+      try {
+        return await use(browser);
+      } finally {
+        await browser.close();
+      }
     }
 
     /** Assert that nothing of `domain` is left: no record, and no certificate. */
@@ -442,13 +547,110 @@ const EDGE_STEADY = 10;
       expect(signing.hosts).toEqual([FIRST, config.cloudfrontDomain]);
     });
 
+    it("serves the consent and connections pages on connect.<domain> after the same update (CLOUD-SETUP-861)", async () => {
+      await expectConnectReady(FIRST);
+    });
+
+    it("answers no consent path through CloudFront under any name, and no app's path on connect.<domain> (ACCESS-864)", async () => {
+      const paths = ["/connect", "/connect/authorize", "/connections", "/connect/jwks.json"];
+      for (const name of [FIRST, `dice.${FIRST}`, `connect.${FIRST}`, config.cloudfrontDomain!]) {
+        for (const path of paths) {
+          const { status } = await probeHttps(name, path, config.cloudfrontDomain!);
+          expect([403, 404], `${path} under ${name}`).toContain(status);
+        }
+      }
+      for (const path of [`/apps/${probeApp.appId}/`, `/apps/${probeApp.appId}/data/`, "/"]) {
+        const { status } = await probeHttps(`connect.${FIRST}`, path);
+        expect(status, path).toBe(404);
+      }
+    });
+
+    it("leads the gateway's links to connect.<domain> with the query unchanged, and forwards nothing that a program reads (ACCESS-868)", async () => {
+      const query = `?app=${probeApp.appId}&name=a%20b+c&x=%2F`;
+      for (const path of ["/connect", "/connections", "/connect/authorize"]) {
+        const res = await fetch(`${gatewayUrl()}${path}${query}`, { redirect: "manual" });
+        expect(res.status, path).toBe(302);
+        expect(res.headers.get("location")).toBe(`https://connect.${FIRST}${path}${query}`);
+        expect(res.headers.get("cache-control")).toContain("no-store");
+      }
+      for (const path of ["/connect/jwks.json", "/.well-known/oauth-authorization-server"]) {
+        const res = await fetch(`${gatewayUrl()}${path}`, { redirect: "manual" });
+        expect(res.status, path).toBe(200);
+      }
+      const token = await fetch(`${gatewayUrl()}/connect/token`, {
+        method: "POST",
+        redirect: "manual",
+        body: new URLSearchParams({ grant_type: "refresh_token" }),
+      });
+      expect(token.status).toBe(400);
+    });
+
+    it("gives the setup no right to delete another API of the stack", async () => {
+      // The IAM simulator does not model these rights. One API carries the
+      // address's tags and one does not. Both belong to this step alone.
+      const { awsCredentials } = await signInAdmin(config, admin);
+      const chain = {
+        baseCredentials: { ...awsCredentials, expiration: new Date(Date.now() + 3600_000) },
+        region: REGION,
+      };
+      const managerRole = config.managerRoleArn!;
+      const accountId = config.accountId!;
+      const brokerRole = `arn:aws:iam::${accountId}:role/${STACK_PREFIX}-app-cloud-data-server-role`;
+      const manager = await roleChain([managerRole], chain);
+      const operator = new ApiGatewayV2Client({ region: REGION });
+      const created: string[] = [];
+      const create = async (appId: string) => {
+        const { ApiId } = await operator.send(
+          new CreateApiCommand({
+            Name: `${RUN_PREFIX}-rights-${appId}`,
+            ProtocolType: "HTTP",
+            Tags: { "starkeep:stackPrefix": STACK_PREFIX, "starkeep:appId": appId },
+          }),
+        );
+        created.push(ApiId!);
+        return ApiId!;
+      };
+      try {
+        const own = await create("connect-address");
+        const other = await create("suite-decoy");
+        await attachTempDomainAddressesPolicy(
+          { stackPrefix: STACK_PREFIX, accountId, region: REGION, hosts: [`connect.${FIRST}`] },
+          manager,
+        );
+        const credentials = await roleChain([managerRole, brokerRole], chain);
+        const broker = new ApiGatewayV2Client({ region: REGION, credentials });
+        // A new policy takes effect after a while, so a refusal proves the
+        // tag only once the same session may delete the tagged API.
+        await retryOnAccessDenied("list the APIs", () => broker.send(new GetApisCommand({})));
+        await retryOnAccessDenied("delete the tagged API", () =>
+          broker.send(new DeleteApiCommand({ ApiId: own })),
+        );
+        await expect(broker.send(new DeleteApiCommand({ ApiId: other }))).rejects.toMatchObject({
+          name: "AccessDeniedException",
+        });
+      } finally {
+        await detachTempDomainAddressesPolicy(STACK_PREFIX, manager);
+        for (const ApiId of created) {
+          await operator.send(new DeleteApiCommand({ ApiId })).catch((err: { name?: string }) => {
+            if (err.name !== "NotFoundException") throw err;
+          });
+        }
+      }
+    });
+
     it("shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)", async () => {
       // Public DNS may take a moment to answer for the new records.
       let last: Awaited<ReturnType<typeof runStarkeep>> | undefined;
       for (let attempt = 0; attempt < 12; attempt++) {
         last = await runStarkeep(paths.dataDir, ["cloud", "domain", "--json"]);
         const check = last.result?.data?.check;
-        if (check?.pointsAtDistribution && check?.wildcardPointsAtDistribution) break;
+        if (
+          check?.pointsAtDistribution &&
+          check?.wildcardPointsAtDistribution &&
+          check?.connectAnswers
+        ) {
+          break;
+        }
         await new Promise((r) => setTimeout(r, 10_000));
       }
       expect(last!.code, last!.output).toBe(0);
@@ -457,7 +659,12 @@ const EDGE_STEADY = 10;
         data: {
           domain: FIRST,
           status: { name: FIRST, mode: "route53", status: "active", wildcard: true },
-          check: { pointsAtDistribution: true, wildcardPointsAtDistribution: true },
+          check: {
+            pointsAtDistribution: true,
+            wildcardPointsAtDistribution: true,
+            connectAnswers: true,
+          },
+          connectAddress: { state: "ready", host: `connect.${FIRST}` },
           ownAddresses: true,
           records: [],
         },
@@ -611,6 +818,18 @@ const EDGE_STEADY = 10;
         expect(doc.authorization_servers).toEqual([config.apiGatewayUrl!.replace(/\/+$/, "")]);
       });
     }
+
+    // The official MCP SDK connects to the probe app through the domain, and
+    // the member approves on the domain's consent pages.
+    describe("an MCP client on the domain, approved on connect.<domain> (ACCESS-867)", () => {
+      defineOAuthSteps({
+        config: () => config,
+        appId: probeApp.appId,
+        mcpPath: probeApp.outsideClient!.mcpPath,
+        admin: () => admin,
+        pagesHost: () => `connect.${FIRST}`,
+      });
+    });
 
     // ---- 5. Signed bytes on the custom host ---------------------------------
 
@@ -990,6 +1209,37 @@ const EDGE_STEADY = 10;
         }
       });
 
+      it("approves a program beside the cookies that an app's own page planted, in a real browser (ACCESS-865)", async () => {
+        const { plain, prefixed } = plantedCookies(FIRST);
+        await withBrowser(async (browser) => {
+          const options = mcpClient(browser, FIRST, `connect.${FIRST}`);
+          // connectMcpClient checks the account that the page names, and that
+          // nothing is approved before the member's click.
+          const provider = await connectMcpClient({
+            ...options,
+            prepare: async (tab) => {
+              await tab.goto(`https://${own()}${page}/`, { waitUntil: "load" });
+              expect(new URL(tab.url()).host).toBe(own());
+              await tab.evaluate(
+                (cookies) => {
+                  for (const c of cookies) document.cookie = c;
+                },
+                [...plain, ...prefixed],
+              );
+              const names = (await tab.context().cookies())
+                .filter((c) => c.value === "planted")
+                .map((c) => c.name);
+              // The browser refuses the pages' real names from another host.
+              expect(names.sort()).toEqual(plain.map((c) => c.split("=")[0]).sort());
+            },
+          });
+          const { access_token } = provider.saved!;
+          const listed = await callMcpTool(options.serverUrl, access_token, "list_records");
+          expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+          await revokeMcpClient(options, provider);
+        });
+      });
+
       it("returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)", async () => {
         await runInstallCli(
           "cli-set-app-address",
@@ -1158,11 +1408,30 @@ const EDGE_STEADY = 10;
 
     // ---- 6. Change ----------------------------------------------------------
 
+    /** What a member met at the gateway's link to the connections page during the change. */
+    let changeSeen: { failures: string[]; hosts: string[] } | undefined;
+
     it("changes to the second name and deletes everything of the first", async () => {
       writeDomain(SECOND);
-      await installCloudDataServer();
+      const watched = watchConnectionsPage(gatewayUrl());
+      try {
+        await installCloudDataServer();
+      } finally {
+        changeSeen = await watched.stop();
+      }
       await expectAttached(SECOND);
       await expectGone(FIRST);
+    });
+
+    it("moves the consent pages to the second name, and keeps them open during the update (CLOUD-SETUP-869)", async () => {
+      expect(changeSeen!.failures).toEqual([]);
+      // Each copy of the broker reads the switch on its own clock, so the page
+      // may move back and forth for a minute. It never leads anywhere else.
+      const hosts = [`connect.${FIRST}`, gatewayHost(), `connect.${SECOND}`];
+      expect(changeSeen!.hosts[0]).toBe(hosts[0]);
+      expect(changeSeen!.hosts).toContain(hosts[1]);
+      for (const host of changeSeen!.hosts) expect(hosts).toContain(host);
+      await expectConnectReady(SECOND);
     });
 
     it("moves the probe app, which follows the default, to its own address under the second name (APP-LIFE-295)", async () => {
@@ -1202,7 +1471,27 @@ const EDGE_STEADY = 10;
       );
     });
 
+    it("returns the consent pages to the gateway's address, and leaves nothing of connect.<domain> (CLOUD-SETUP-863)", async () => {
+      await finishConnectAddress();
+      expect(config.connectAddress).toBeUndefined();
+      await expectNoConnectAddress();
+      expect(await connectionsPageHost(gatewayUrl())).toBe(gatewayHost());
+    });
+
     // ---- 8. Teardown with a domain attached ---------------------------------
+
+    /** A program that the admin connects while the pages answer on the gateway. */
+    let earlier: MemoryProvider | undefined;
+
+    it("connects a program while the consent pages answer on the gateway's address (ACCESS-866)", async () => {
+      if (TEARDOWN === "none") {
+        console.log("[custom-domain] STARKEEP_AWS_TEARDOWN=none; no later move to test");
+        return;
+      }
+      earlier = await withBrowser((browser) =>
+        connectMcpClient(mcpClient(browser, config.cloudfrontDomain!, gatewayHost())),
+      );
+    });
 
     it(
       "tears the stack down with a domain attached and leaves nothing of it",
@@ -1220,6 +1509,19 @@ const EDGE_STEADY = 10;
         await expectAttached(FIRST);
         await expectGone(SECOND);
         expect(config.customDomainKept).toBeUndefined();
+        await expectConnectReady(FIRST);
+
+        // The program from before the move renews its access without a new
+        // approval, and the member ends it on the new address (ACCESS-866).
+        await withBrowser(async (browser) => {
+          const program = mcpClient(browser, config.cloudfrontDomain!, `connect.${FIRST}`);
+          await renewMcpClient(earlier!, program.serverUrl);
+          const { access_token } = earlier!.saved!;
+          const listed = await callMcpTool(program.serverUrl, access_token, "list_records");
+          expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+          await revokeMcpClient(program, earlier!);
+        });
+
         // The teardown deletes the distribution, which releases its
         // certificate at once, then every certificate of the stack.
         await runTeardownScript(
@@ -1228,6 +1530,8 @@ const EDGE_STEADY = 10;
         );
         await expectGone(FIRST);
         await expectGone(SECOND);
+        // The consent pages' address goes with the stack (CLOUD-SETUP-871).
+        await expectNoConnectAddress();
       },
       // The install's limit, then the teardown's, with the teardown hook's headroom.
       CLI_LIMIT.timeoutMs + TEARDOWN_HOOK_TIMEOUT_MS,

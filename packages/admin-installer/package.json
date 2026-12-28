@@ -14,6 +14,7 @@
     "./app-creds": "./src/app-creds.ts",
     "./aws-env": "./src/aws-env.ts",
     "./cost-report": "./src/cost-report.ts",
+    "./connect-probe": "./src/connect-probe.ts",
     "./custom-domain": "./src/custom-domain.ts",
     "./custom-domain-text": "./src/custom-domain-text.ts",
     "./backups": "./src/backups.ts",
