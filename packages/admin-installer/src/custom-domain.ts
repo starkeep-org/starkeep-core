@@ -586,17 +586,11 @@ function acmClient(creds: AwsCredentials): ACMClient {
 }
 
 /**
- * The public Route53 zone in this account that serves `domain`, or null.
- *
- * The longest zone name that equals the domain or ends it wins. A zone counts
- * only when public DNS delegates to it: a zone nobody delegated to would take
- * the validation record and ACM would never see it, so the install would wait
- * out the validation timeout. Such a domain takes external mode instead. For
- * the same reason, a name between the zone and the domain that public DNS
- * delegates to other name servers hides the zone's records, and the domain
- * takes external mode.
+ * The public Route53 zone in this account that holds the records of `domain`,
+ * or null. The longest zone name that equals the domain or ends it wins,
+ * whether or not public DNS uses the zone.
  */
-export async function findHostedZone(
+export async function findZoneInAccount(
   domain: string,
   creds: AwsCredentials,
 ): Promise<{ id: string; name: string } | null> {
@@ -613,8 +607,27 @@ export async function findHostedZone(
       }
     }
   }
+  return best;
+}
+
+/**
+ * The public Route53 zone in this account that serves `domain`, or null.
+ *
+ * A zone counts only when public DNS delegates to it: a zone nobody delegated
+ * to would take the validation record and ACM would never see it, so the
+ * install would wait out the validation timeout. Such a domain takes external
+ * mode instead. For the same reason, a name between the zone and the domain
+ * that public DNS delegates to other name servers hides the zone's records,
+ * and the domain takes external mode.
+ */
+export async function findHostedZone(
+  domain: string,
+  creds: AwsCredentials,
+): Promise<{ id: string; name: string } | null> {
+  const best = await findZoneInAccount(domain, creds);
   if (!best) return null;
 
+  const route53 = new Route53Client({ region: "us-east-1", credentials: credentialsOf(creds) });
   const zone = await route53.send(new GetHostedZoneCommand({ Id: best.id }));
   const assigned = new Set(
     (zone.DelegationSet?.NameServers ?? []).map((n) => n.toLowerCase().replace(/\.$/, "")),
