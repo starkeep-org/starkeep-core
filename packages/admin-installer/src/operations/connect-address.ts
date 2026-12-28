@@ -8,7 +8,11 @@
  */
 import { deriveInstallerArns } from "../app-cli-config";
 import { setConnectReturnAddress } from "../app-sign-in-clients";
-import { reconcileConnectAddress, type ConnectAddressOutcome } from "../connect-address";
+import {
+  reconcileConnectAddress,
+  sentenceOf,
+  type ConnectAddressOutcome,
+} from "../connect-address";
 import { connectHostOf } from "@starkeep/protocol-primitives";
 import type { ConnectAddressState, ValidationRecord } from "../custom-domain";
 import { renewing, roleChain } from "../session";
@@ -92,12 +96,11 @@ export async function settleConnectAddress(
       ...(opts.continues ? { continues: opts.continues } : {}),
     });
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
     outcome = {
       state: "waiting",
       ...(domain ? { host: connectHostOf(domain) } : {}),
       message:
-        `The consent pages' own address is not finished: ${reason} ` +
+        `The consent pages' own address is not finished: ${sentenceOf(err)} ` +
         (opts.continues ?? "The next update continues."),
       leftovers: earlierDomains,
     };
