@@ -5,8 +5,8 @@
  * The name leads straight to the gateway and never through CloudFront, so no
  * app's page shares its origin. The installer creates the name, checks it on
  * the live cloud, and then writes the parameter below. The broker answers the
- * pages on the name, and forwards the gateway's own links there, only while
- * the parameter names both hosts.
+ * pages on the name only while the parameter names both hosts, and forwards
+ * the gateway's own links there only while the parameter says so.
  */
 
 /** The address of the consent pages on a cloud whose domain is `domain`. */
@@ -14,12 +14,18 @@ export function connectHostOf(domain: string): string {
   return `connect.${domain}`;
 }
 
-/** The parameter's value: the two hosts that serve the consent pages. */
+/** The parameter's value: the two hosts that serve the consent pages, and the forward. */
 export interface ConnectAddress {
   /** The gateway's own execute-api host name: the OAuth issuer. */
   readonly gatewayHost: string;
   /** `connect.<domain>`. */
   readonly connectHost: string;
+  /**
+   * Whether the gateway's own links lead to `connectHost`. A removal sets it to
+   * false first. `connectHost` keeps answering, because a copy of the broker may
+   * still forward for {@link CONNECT_ADDRESS_TTL_MS}.
+   */
+  readonly forwards: boolean;
 }
 
 /** The parameter that names the address while it is live. */
@@ -28,9 +34,9 @@ export function connectAddressParameterName(stackPrefix: string): string {
 }
 
 /**
- * How long the broker keeps the parameter's value. An installer that deletes
- * the parameter waits as long before it deletes the address itself, so no
- * link forwards to an address that is gone.
+ * How long the broker keeps the parameter's value. An installer that ends the
+ * forward waits as long before it deletes the parameter and the address, so
+ * no link leads to an address that is gone.
  */
 export const CONNECT_ADDRESS_TTL_MS = 60_000;
 
@@ -47,8 +53,9 @@ export function parseConnectAddress(raw: string): ConnectAddress | null {
   } catch {
     return null;
   }
-  const { gatewayHost, connectHost } = value ?? {};
+  const { gatewayHost, connectHost, forwards } = value ?? {};
+  if (typeof forwards !== "boolean") return null;
   if (typeof gatewayHost !== "string" || !isGatewayHost(gatewayHost)) return null;
   if (typeof connectHost !== "string" || !/^connect(\.[a-z0-9-]+)+$/.test(connectHost)) return null;
-  return { gatewayHost, connectHost };
+  return { gatewayHost, connectHost, forwards };
 }

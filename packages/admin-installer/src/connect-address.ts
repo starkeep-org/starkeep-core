@@ -8,8 +8,9 @@
  * The installer runs this after a successful install or update. It brings AWS
  * to the wanted state from whatever an earlier run left, so a run that stopped
  * anywhere is finished by the next one. The parameter of `ConnectAddress`
- * switches the broker over. It is written last and deleted first, so the
- * gateway's own address serves the pages at every other moment.
+ * switches the broker over. It is written last. A removal first writes that
+ * the gateway no longer forwards, waits until every copy of the broker knows,
+ * and then deletes it, so a member's link opens a page at every moment.
  *
  * It never throws. The pages work on the gateway's address in any case, so a
  * failure is a line in the outcome and never fails the update.
@@ -281,8 +282,11 @@ class Phase {
       );
     }
 
+    // An address that no longer forwards belongs to a run that stopped.
     const current =
-      live !== null && live.connectHost === wanted && live.gatewayHost === input.gatewayHost;
+      live?.forwards === true &&
+      live.connectHost === wanted &&
+      live.gatewayHost === input.gatewayHost;
     const healthy = current && (await this.check(RECHECK_WAIT_MS)) === null;
     if (healthy) {
       // An older checkout's install names the gateway's address alone.
@@ -300,7 +304,7 @@ class Phase {
         await input.manager(),
       );
       if (!healthy) {
-        if (live) await this.switchOff();
+        if (live) await this.switchOff(live);
         // Also without the parameter: a run may have stopped between the two.
         await input.setReturnAddress(null);
       }
@@ -357,23 +361,25 @@ class Phase {
     });
   }
 
-  private async switchOff(): Promise<void> {
+  private async switchOff(live: ConnectAddress): Promise<void> {
     const { stackPrefix, region, manager } = this.input;
     console.log("Returning the consent pages to the gateway's address…");
-    await deleteConnectAddressParameter({ stackPrefix, region, awsCreds: await manager() });
-    // A broker that read the parameter forwards for this long.
+    await this.writeAddress({ ...live, forwards: false });
+    // A copy of the broker that read the earlier value forwards for this long.
     await this.deps.sleep(CONNECT_ADDRESS_TTL_MS);
+    await deleteConnectAddressParameter({ stackPrefix, region, awsCreds: await manager() });
+  }
+
+  private async writeAddress(address: ConnectAddress): Promise<void> {
+    const { stackPrefix, region, manager } = this.input;
+    const awsCreds = await manager();
+    await putConnectAddressParameter({ stackPrefix, region, address, awsCreds });
   }
 
   private async switchOn(host: string): Promise<void> {
-    const { stackPrefix, region, gatewayHost, manager, setReturnAddress } = this.input;
+    const { gatewayHost, setReturnAddress } = this.input;
     await setReturnAddress(returnAddressOf(host));
-    await putConnectAddressParameter({
-      stackPrefix,
-      region,
-      address: { gatewayHost, connectHost: host },
-      awsCreds: await manager(),
-    });
+    await this.writeAddress({ gatewayHost, connectHost: host, forwards: true });
     this.progress.ready = true;
     console.log(`The consent pages answer on ${host}.`);
   }

@@ -12,7 +12,7 @@ import {
   CONSENT_ROUTES,
   parseConnectAddress,
 } from "@starkeep/protocol-primitives";
-import { __resetConnectAddressForTests } from "../src/connect-address.js";
+import { REFUSAL_MAX_AGE_MS, __resetConnectAddressForTests } from "../src/connect-address.js";
 import type { APIGatewayEvent, APIGatewayResponse, LambdaContext } from "../src/handler-utils.js";
 import { delegationSigningKeyFromPem } from "../src/delegation-tokens.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
@@ -24,7 +24,7 @@ const CONNECT = "connect.cloud.example.com";
 const COGNITO = "teststack.auth.us-east-1.amazoncognito.com";
 const CONNECTORS = "test-connectors-client";
 const PARAMETER = "/teststack/app-creds/_connect-address";
-const LIVE = { gatewayHost: GATEWAY, connectHost: CONNECT };
+const LIVE = { gatewayHost: GATEWAY, connectHost: CONNECT, forwards: true };
 const REDIRECT = "http://127.0.0.1:53124/callback";
 
 const ssm = mockClient(SSMClient);
@@ -226,6 +226,7 @@ describe("a link on the gateway's own address", () => {
       "null",
       { ...LIVE, connectHost: "evil.example" },
       { ...LIVE, connectHost: "connect.example.com/evil" },
+      { ...LIVE, forwards: undefined },
       { ...LIVE, gatewayHost: "cloud.example.com" },
       { ...LIVE, gatewayHost: "other.execute-api.us-east-1.amazonaws.com" },
     ]) {
@@ -307,6 +308,30 @@ describe("connect.<domain>", () => {
         expect(res.statusCode, route.name).toBe(404);
       }
     }
+  });
+
+  it("answers a link that another copy of the function forwarded before this copy knew the address (CLOUD-SETUP-869)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    parameter(null);
+    expect((await send(CONNECT, "/connect")).statusCode).toBe(404);
+    ssm
+      .on(GetParameterCommand, { Name: PARAMETER })
+      .resolves({ Parameter: { Value: JSON.stringify(LIVE) } });
+    vi.advanceTimersByTime(REFUSAL_MAX_AGE_MS);
+    expect(opensOn(await send(CONNECT, "/connect"))).toBe(CONNECT);
+  });
+
+  it("reads the parameter once a second at the most while it refuses", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    parameter(null);
+    for (let i = 0; i < 5; i++) await send(CONNECT, "/connect");
+    expect(reads()).toBe(1);
+  });
+
+  it("still answers after the gateway stopped forwarding, until the parameter goes (CLOUD-SETUP-869)", async () => {
+    parameter({ ...LIVE, forwards: false });
+    expect(opensOn(await send(GATEWAY, "/connect"))).toBe(GATEWAY);
+    expect(opensOn(await send(CONNECT, "/connect"))).toBe(CONNECT);
   });
 
   it("answers no page on another name under the domain", async () => {
@@ -418,7 +443,8 @@ describe("the parameter's value", () => {
       "",
       "[]",
       "3",
-      JSON.stringify({ connectHost: CONNECT }),
+      JSON.stringify({ connectHost: CONNECT, forwards: true }),
+      JSON.stringify({ ...LIVE, forwards: "true" }),
       JSON.stringify({ ...LIVE, connectHost: "connect." }),
       JSON.stringify({ ...LIVE, connectHost: "connect.a.b:443" }),
       JSON.stringify({ ...LIVE, connectHost: "connect.a.b\r\nX: y" }),

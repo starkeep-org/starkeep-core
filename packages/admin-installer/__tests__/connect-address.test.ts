@@ -5,8 +5,9 @@
  * route, integration and stage, and the function's permission.
  *
  * Every change of the account is one step. The account checks after each that
- * the parameter never names an address that does not answer, so a member's
- * link leads to a page at every moment of a run.
+ * the parameter never names an address that does not answer, and that a
+ * member's link leads to a page whichever recent value each copy of the broker
+ * holds, so a link works at every moment of a run.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
@@ -58,6 +59,7 @@ import {
   SSMClient,
 } from "@aws-sdk/client-ssm";
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
+import { CONNECT_ADDRESS_TTL_MS, parseConnectAddress } from "@starkeep/protocol-primitives";
 
 const resolveNs = vi.hoisted(() => vi.fn(async (): Promise<string[]> => []));
 vi.mock("node:dns", () => ({ promises: { resolveNs } }));
@@ -152,6 +154,35 @@ function servesPages(host: string): boolean {
   );
 }
 
+/**
+ * Follow a link on the gateway's address, for each value of the parameter
+ * that the two copies of the broker on the way may hold. The copy behind
+ * `connect.<domain>` reads the parameter again when its value does not name
+ * the address (`builtin-apps/cloud-data-server/src/connect-address.ts`).
+ */
+function expectLinksToWork(after: string): void {
+  if (allowDeadAddress) return;
+  const now = parseConnectAddress(world.parameter ?? "");
+  const kept = parameters
+    .filter((p) => p.endedAt > slept - CONNECT_ADDRESS_TTL_MS)
+    .map((p) => parseConnectAddress(p.value ?? ""));
+  for (const { connectHost } of [...kept, now].filter((a) => a?.forwards) as {
+    connectHost: string;
+  }[]) {
+    for (const held of [...kept, now]) {
+      const answers = held?.connectHost === connectHost || now?.connectHost === connectHost;
+      expect(answers && servesPages(connectHost), `a link to ${connectHost} after ${after}`).toBe(
+        true,
+      );
+    }
+  }
+}
+
+function setParameter(value: string | undefined): void {
+  parameters.push({ value: world.parameter, endedAt: slept });
+  world.parameter = value;
+}
+
 /** One change of the account. */
 function step<T>(name: string, change: () => T): T {
   const number = steps.push(name);
@@ -163,9 +194,12 @@ function step<T>(name: string, change: () => T): T {
     expect(servesPages(connectHost), `${connectHost} answers after ${name}`).toBe(true);
     expect(world.returnAddress).toBe(`https://${connectHost}/connect/callback`);
   }
+  expectLinksToWork(name);
   return result;
 }
 let allowDeadAddress: boolean;
+/** The parameter's earlier values, each with the time of its end. */
+let parameters: { value: string | undefined; endedAt: number }[];
 
 /** A change that only the temporary policy allows. */
 function granted<T>(name: string, change: () => T): T {
@@ -215,6 +249,7 @@ const run = (over: Partial<Input> = {}) =>
     sleep: async (ms) => {
       slept += ms;
       onSleep();
+      expectLinksToWork(`a wait of ${ms} ms`);
     },
   });
 
@@ -238,7 +273,7 @@ const complete = (domain: string) => ({
   records: [`connect.${domain}`],
   permissions: 1,
   policies: [],
-  parameter: { gatewayHost: GATEWAY, connectHost: `connect.${domain}` },
+  parameter: { gatewayHost: GATEWAY, connectHost: `connect.${domain}`, forwards: true },
   returnAddress: `https://connect.${domain}/connect/callback`,
 });
 const NOTHING = {
@@ -278,6 +313,7 @@ beforeEach(() => {
   allowDeadAddress = false;
   ids = 0;
   slept = 0;
+  parameters = [];
   onSleep = NOTHING_HAPPENS;
   for (const client of [acm, gateway, iam, lambda, route53, ssm, sts]) client.reset();
 
@@ -309,16 +345,16 @@ beforeEach(() => {
     }
     return { Parameter: { Value: world.parameter } };
   });
-  ssm.on(PutParameterCommand, { Name: PARAMETER }).callsFake(async (c) =>
-    step("write parameter", () => {
-      world.parameter = c.Value;
-    }),
-  );
-  ssm.on(DeleteParameterCommand, { Name: PARAMETER }).callsFake(async () =>
-    step("delete parameter", () => {
-      world.parameter = undefined;
-    }),
-  );
+  ssm
+    .on(PutParameterCommand, { Name: PARAMETER })
+    .callsFake(async (c) =>
+      step(parseConnectAddress(c.Value)?.forwards ? "write parameter" : "stop forwarding", () =>
+        setParameter(c.Value),
+      ),
+    );
+  ssm
+    .on(DeleteParameterCommand, { Name: PARAMETER })
+    .callsFake(async () => step("delete parameter", () => setParameter(undefined)));
 
   acm.on(ListCertificatesCommand).callsFake(async () => ({
     CertificateSummaryList: world.certificates.map((c) => ({
@@ -583,6 +619,7 @@ async function resumesFromEveryStep(
     for (let at = 1; at <= all.length; at++) {
       const where = `${how} at step ${at}, ${all[at - 1]}`;
       world = structuredClone(start);
+      parameters = [];
       steps = [];
       stopAt(at, how);
       const stopped = await attempt();
@@ -628,7 +665,7 @@ describe("a run that stops anywhere is finished by the next one", () => {
     ]);
   });
 
-  it("in the removal, which deletes the parameter first (CLOUD-SETUP-863)", async () => {
+  it("in the removal, which stops the forward first (CLOUD-SETUP-863)", async () => {
     const all = await resumesFromEveryStep(
       async () => void (await run()),
       () => run({ domain: undefined, earlierDomains: [FIRST] }),
@@ -636,6 +673,7 @@ describe("a run that stops anywhere is finished by the next one", () => {
     );
     expect(all).toEqual([
       "attach policy",
+      "stop forwarding",
       "delete parameter",
       "remove return address",
       "delete record",
@@ -656,6 +694,13 @@ describe("a run that stops anywhere is finished by the next one", () => {
     );
     expect(all).toContain("delete certificate");
     expect(all).not.toContain("create api");
+  });
+
+  it("after a repair that stopped before the pages came back to the address", async () => {
+    await run();
+    setParameter(JSON.stringify({ ...JSON.parse(world.parameter!), forwards: false }));
+    expect((await run()).state).toBe("ready");
+    expect(inventory()).toEqual(complete(FIRST));
   });
 
   it("without taking the new address out of service to finish a change", async () => {
