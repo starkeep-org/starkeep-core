@@ -276,10 +276,8 @@ describe("the exchanges that pass the files", () => {
     const nearTheEnd = await arrival(all.at(-101)!);
     const newest = await arrival(all.at(-1)!);
 
-    // A walk that reads one page of 1,000 rows in each exchange takes as many
-    // requests and questions. It takes 36 statements and 4,418 rows for all
-    // photos, 6 statements and 101 rows for the last 101, and the same as here for
-    // the newest alone.
+    // One request checks 256 files. It reads the first photo alone, then a page of
+    // the photos that it may still check, and one row more for each read.
     const all1500 = { requests: 6, statements: 42, rows: 1_516, questions: 1_500 };
     expect(first.sum).toEqual(all1500);
     expect(oldest).toEqual(all1500);
