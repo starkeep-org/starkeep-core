@@ -33,7 +33,8 @@ export function edgeCookies(header: string): CookieValues {
  * The `event.cookies` that API Gateway hands a function for `cookies` from
  * CloudFront: sorted by name, without blanks, without the closed quotes around a
  * value, and with a changed start of some names.
- * The `Cookie` header that an authorizer gets keeps those two: `trims` is false.
+ * The `Cookie` header that an authorizer gets keeps the start of those names:
+ * `trims` is false.
  */
 export function originCookies(cookies: CookieValues, trims = true): string[] {
   const text = (s: string) => {
