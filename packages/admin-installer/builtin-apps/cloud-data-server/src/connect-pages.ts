@@ -147,6 +147,14 @@ const STYLE =
   "border-bottom:1px solid #ccc}.warn{color:#8a4b00}dt{font-weight:600}dd{margin:0 0 .5rem}" +
   "td form{display:inline-block;margin:.25rem 0}";
 
+/** Characters that change the writing direction of the text after them. */
+const DIRECTION_MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * One page. `title` is plain text and `body` is markup. Names that an app or a
+ * program chose stand in the page's own sentences, so the page drops the
+ * characters with which a name could turn those sentences around.
+ */
 export function html(
   deps: Pick<ConnectDeps, "cognitoDomain">,
   status: number,
@@ -162,7 +170,8 @@ export function html(
     body:
       `<!doctype html><html><head><meta charset="utf-8"><title>${escapeMarkup(title)}</title>` +
       `<meta name="viewport" content="width=device-width,initial-scale=1">` +
-      `<style>${STYLE}</style></head><body><h1>${escapeMarkup(title)}</h1>${body}</body></html>`,
+      `<style>${STYLE}</style></head><body><h1>${escapeMarkup(title)}</h1>` +
+      `${body.replace(DIRECTION_MARKS, "")}</body></html>`,
   };
 }
 

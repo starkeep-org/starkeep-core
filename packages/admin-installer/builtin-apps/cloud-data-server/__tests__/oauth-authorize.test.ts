@@ -292,6 +292,20 @@ describe("the consent page", () => {
     expect(page.body).not.toContain("this computer");
   });
 
+  it("keeps a program's name from turning the page's own words around", async () => {
+    const plain = clientDoc();
+    clientDoc = () => ({
+      ...plain,
+      body: plain.body.replace(
+        "Example Assistant",
+        "Example\\u202e \\u2066Assistant\\u2069\\u200f",
+      ),
+    });
+    const { page } = await toConsent();
+    expect(page.body).toContain("<strong>Example Assistant</strong> asks for access");
+    expect(page.body).not.toMatch(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
+  });
+
   it("lets the redirect's origin, and no other, receive the approval", async () => {
     const { page } = await toConsent();
     const csp = page.headers["Content-Security-Policy"]!;
