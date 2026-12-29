@@ -39,6 +39,11 @@ const ADMIN = "admin@example.com";
 const OTHER_ADMIN = "second@example.com";
 const MEMBER = "member@example.com";
 let pool: FakePool;
+const AWS_PAGE = "fake-pool.auth.us-east-1.amazoncognito.com";
+/** What the cloud names as its sign-in page, or null when the cloud does not answer. */
+let namedPage: string | null = AWS_PAGE;
+/** Whether `auth.<domain>` shows a page. */
+let ownPageAnswers = true;
 /** What the fake managed login page answers at /oauth2/authorize. */
 let authorizeAnswer: "login" | "redirect_mismatch" = "login";
 /** The stand-in local data server's sync state, or null when it does not answer. */
@@ -60,10 +65,18 @@ beforeAll(async () => {
     req.on("end", () => {
       const url = new URL(req.url ?? "/", "http://fake");
       if (url.pathname === "/oauth2/authorize") {
+        if (req.headers["x-page"] && !ownPageAnswers) {
+          res.writeHead(502).end();
+          return;
+        }
         const to =
           authorizeAnswer === "login" ? `/login${url.search}` : `/error?error=${authorizeAnswer}`;
         res.writeHead(302, { Location: to });
         res.end();
+        return;
+      }
+      if (url.pathname === "/auth/config" && !namedPage) {
+        res.writeHead(503).end();
         return;
       }
       if (url.pathname === "/auth/config") {
@@ -73,7 +86,7 @@ beforeAll(async () => {
             region: "us-east-1",
             userPoolId: FAKE_POOL_ID,
             deviceClientId: FAKE_DEVICE_CLIENT_ID,
-            cognitoDomain: "fake-pool.auth.us-east-1.amazoncognito.com",
+            cognitoDomain: namedPage,
           }),
         );
         return;
@@ -237,6 +250,33 @@ describe("starkeep login --admin", () => {
     expect(page.searchParams.get("prompt")).toBe("login");
   });
 
+  it.each([
+    ["on auth.<domain> while the page answers there", "auth.photos.example.com", true, "own"],
+    [
+      "on AWS's address when auth.<domain> does not answer",
+      "auth.photos.example.com",
+      false,
+      "aws",
+    ],
+    ["on AWS's address when the cloud does not answer", null, true, "aws"],
+  ])("opens the page %s (ACCESS-858)", async (_where, named, answers, opens) => {
+    writeConfig({ cognitoDomain: AWS_PAGE, apiGatewayUrl: cloudBase });
+    namedPage = named;
+    ownPageAnswers = answers;
+    try {
+      const run = await runWithBrowser(["login", "--admin"], ADMIN);
+      expect(run.code, run.err).toBe(0);
+      const page = new URL(/https:\/\/\S+\/oauth2\/authorize\S*/.exec(run.out + run.err)![0]);
+      expect(page.host).toBe(opens === "own" ? named : AWS_PAGE);
+      expect(page.searchParams.get("prompt")).toBe("login");
+      expect(session.adminSessionStatus()).toMatchObject({ signedIn: true, email: ADMIN });
+    } finally {
+      writeConfig({ cognitoDomain: AWS_PAGE });
+      namedPage = AWS_PAGE;
+      ownPageAnswers = true;
+    }
+  });
+
   it("says whose session a sign-in with another admin account replaces", async () => {
     const run = await runWithBrowser(["login", "--admin"], OTHER_ADMIN);
     expect(run.code, run.err).toBe(0);
@@ -307,6 +347,8 @@ describe("starkeep login --admin", () => {
     });
     const shown = await run(["status"]);
     expect(shown.out).toContain(`ADMIN     signed in as ${ADMIN} until ${status.expiresAt}`);
+    // The next sign-ins ask the cloud for its sign-in page, and this one does not exist.
+    writeConfig({ cognitoDomain: AWS_PAGE });
   });
 
   it("signs out at the pool and on disk", async () => {

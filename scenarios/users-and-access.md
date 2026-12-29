@@ -1250,6 +1250,12 @@ Scenario: [ACCESS-857] A member who is on the sign-in page at the moment the add
 @cloud @local
 Scenario Outline: [ACCESS-858] A cloud operator can always sign in as the admin, whatever happened to "auth.<domain>"
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/admin-sign-in-domain.test.ts › "the admin's sign-in page (ACCESS-858) > is auth.<domain> when the cloud names the address and the page accepts the admin's client"
+  # Test: packages/admin-installer/__tests__/admin-sign-in-domain.test.ts › "the admin's sign-in page (ACCESS-858) > is AWS's address when auth.<domain> shows no sign-in page of this cloud"
+  # Test: packages/admin-installer/__tests__/admin-sign-in-domain.test.ts › "the admin's sign-in page (ACCESS-858) > is AWS's address when the cloud is gone, does not answer or was never deployed"
+  # Test: apps/admin-web/__tests__/auth-routes.test.ts › "GET /auth/start > opens the admin's sign-in page on auth.<domain> while the page answers there (ACCESS-858)"
+  # Test: apps/admin-web/__tests__/auth-routes.test.ts › "GET /auth/start > opens the admin's sign-in page on AWS's address when auth.<domain> or the cloud does not answer (ACCESS-858)"
+  # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > opens the page %s (ACCESS-858)"
   # Note: The configuration of a second computer names the AWS address, because an earlier version saved it. The AWS address stays valid for the life of the cloud.
   Given the cloud operator set up admin-web on this computer before the sign-in address changed
   And <state>
