@@ -25,6 +25,13 @@ export const RECHECK_WAIT_MS = 60_000;
 const CALL_WAIT_MS = 4 * 60_000;
 /** How long a call waits after AWS throttled it, for a limit of some calls a second. */
 const THROTTLED_WAIT_MS = 10_000;
+/**
+ * How long both parts of a run may wait for AWS together. The longest waits of
+ * each part would add up to about 45 minutes, and an operator watches the
+ * update. When the time is up, each wait ends after one more look, and the next
+ * run continues. The waits for the copies of the broker always last in full.
+ */
+const RUN_WAIT_MS = 25 * 60_000;
 
 /** A reason to leave the pages on AWS's address that the operator can act on. */
 export class Obstacle extends Error {
@@ -64,6 +71,8 @@ export class DomainAddressRun {
   private granted: Set<string> | null = null;
   /** Whether the role may hold the policy. An earlier run may have left it. */
   private mayHoldPolicy = true;
+  /** How long this run has waited for AWS so far, in pauses and in calls. */
+  private waitedMs = 0;
 
   constructor(
     private readonly input: {
@@ -73,6 +82,7 @@ export class DomainAddressRun {
       manager: () => Promise<AwsCredentials>;
       signIn?: { userPoolId: string };
     },
+    private readonly pause: (ms: number) => Promise<void>,
   ) {
     const { stackPrefix, accountId, region } = input;
     const roleArn = `arn:aws:iam::${accountId}:role/${stackPrefix}-app-cloud-data-server-role`;
@@ -83,8 +93,24 @@ export class DomainAddressRun {
         assumeAttempts: 1,
       }),
     );
-    this.asBroker = (label, use, throttledDelayMs = THROTTLED_WAIT_MS) =>
-      call(label, use, { maxElapsedMs: CALL_WAIT_MS, throttledDelayMs });
+    this.asBroker = async (label, use, throttledDelayMs = THROTTLED_WAIT_MS) => {
+      const start = Date.now();
+      try {
+        return await call(label, use, { maxElapsedMs: CALL_WAIT_MS, throttledDelayMs });
+      } finally {
+        this.waitedMs += Date.now() - start;
+      }
+    };
+  }
+
+  async sleep(ms: number): Promise<void> {
+    await this.pause(ms);
+    this.waitedMs += ms;
+  }
+
+  /** Whether a repeated look at AWS must end: its own limit or the run's is reached. */
+  isOver(waitedMs: number, limitMs: number): boolean {
+    return waitedMs >= limitMs || this.waitedMs >= RUN_WAIT_MS;
   }
 
   /** Remove the policy that a run which stopped may have left. */

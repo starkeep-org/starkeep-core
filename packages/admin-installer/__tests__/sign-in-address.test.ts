@@ -6,9 +6,10 @@
  *
  * Every change of the account is one step. The account checks after each that
  * the parameter never names an address that does not show the page, and neither
- * does a copy of the broker that still holds an earlier value.
+ * does a copy of the broker that still holds an earlier value. The account judges
+ * each call by the policy that the installer attached.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import {
   ACMClient,
@@ -38,6 +39,7 @@ import {
 } from "@aws-sdk/client-ssm";
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 import { parseSignInAddress, SIGN_IN_ADDRESS_SWITCH_WAIT_MS } from "@starkeep/protocol-primitives";
+import { named, StrictAws, tagsOf } from "./helpers/strict-aws";
 
 vi.mock("node:dns", () => ({ promises: { resolveNs: async () => ["ns1.example.net"] } }));
 
@@ -56,6 +58,8 @@ const CLOUDFRONT = "d111.cloudfront.net";
 const POOL = "us-east-2_pool";
 const FIRST = "photos.example.com";
 const SECOND = "pics.example.com";
+const NO_CLOUDFRONT_RIGHT =
+  "Insufficient permissions. CloudFront UpdateDistribution permission is required to create a custom domain.";
 const auth = (domain: string) => `auth.${domain}`;
 
 interface Cert {
@@ -93,8 +97,6 @@ let allowDeadAddress: boolean;
 /** The parameter's earlier values, each with the time of its end. */
 let parameters: { value: string | undefined; endedAt: number }[];
 
-const named = (name: string, message = name) => Object.assign(new Error(message), { name });
-
 /** Where public DNS leads a name: its own record, or else the wildcard of its domain. */
 const leadsTo = (host: string) =>
   records.get(host)?.target ?? records.get(host.replace(/^[^.]+/, "*"))?.target;
@@ -128,12 +130,19 @@ function step<T>(name: string, change: () => T): T {
   return result;
 }
 
-/** A change that only the temporary policy allows. */
-function granted<T>(name: string, change: () => T): T {
-  const policy = world.policies.get("temp-domain-addresses");
-  expect(policy, `the policy at ${name}`).toContain(`:userpool/${POOL}"`);
-  return step(name, change);
-}
+const aws = new StrictAws(
+  () => world.policies.get("temp-domain-addresses"),
+  () => Date.now() + slept,
+);
+const need = aws.need.bind(aws);
+/** AWS names no limit for the pool's address, so this one is an assumption. */
+const limit = (call: string) => aws.limit(call, 8_000);
+const POOL_ARN = `arn:aws:cognito-idp:us-east-2:123456789012:userpool/${POOL}`;
+const certificateTags = (arn: string) => ({
+  "starkeep:managed": "true",
+  "starkeep:appId": "cloud-data-server",
+  "starkeep:stackPrefix": world.certificates.find((c) => c.arn === arn)?.prefix ?? "",
+});
 
 function setParameter(value: string | undefined): void {
   parameters.push({ value: world.parameter, endedAt: slept });
@@ -181,6 +190,7 @@ function input(over: Partial<Input> = {}, signIn: Partial<Input["signIn"]> = {})
 }
 
 async function run(over: Partial<Input> = {}, signIn: Partial<Input["signIn"]> = {}) {
+  aws.nextRun();
   const outcome = await reconcileConnectAddress(input(over, signIn), {
     probe,
     leadsTo: async (name, target) => leadsTo(name) === target,
@@ -228,7 +238,13 @@ const complete = (domain: string) => ({
 });
 const NOTHING_HAPPENS = () => {};
 
+afterEach(() => {
+  vi.useRealTimers();
+  expect(aws.lacking, "rights that the temporary policy lacks").toEqual([]);
+});
+
 beforeEach(() => {
+  aws.reset();
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   world = { address: undefined, parameter: undefined, certificates: [], policies: new Map() };
@@ -279,6 +295,7 @@ beforeEach(() => {
   });
 
   cognito.on(DescribeUserPoolDomainCommand).callsFake(async (c) => {
+    need("cognito-idp:DescribeUserPoolDomain", "*");
     const { address } = world;
     if (!address || address.host !== c.Domain) return { DomainDescription: {} };
     return {
@@ -290,9 +307,19 @@ beforeEach(() => {
     };
   });
   cognito.on(CreateUserPoolDomainCommand).callsFake(async (c) => {
+    limit("CreateUserPoolDomain");
+    need("cognito-idp:CreateUserPoolDomain", POOL_ARN);
     const refusal = refusals.shift();
     if (refusal) throw refusal;
-    return granted("create address", () => {
+    try {
+      // AWS makes this call for the role, on a distribution of its own.
+      need("cloudfront:UpdateDistribution", "arn:aws:cloudfront::1:distribution/E1", {
+        "aws:ViaAWSService": "true",
+      });
+    } catch {
+      throw named("InvalidParameterException", NO_CLOUDFRONT_RIGHT);
+    }
+    return step("create address", () => {
       expect(world.address, "a pool has one address").toBeUndefined();
       expect(c.ManagedLoginVersion).toBe(2);
       world.address = {
@@ -305,45 +332,56 @@ beforeEach(() => {
     });
   });
   cognito.on(DeleteUserPoolDomainCommand).callsFake(async (c) => {
+    limit("DeleteUserPoolDomain");
+    need("cognito-idp:DeleteUserPoolDomain", POOL_ARN);
     expect(world.address?.host).toBe(c.Domain);
-    return granted("delete address", () => void (world.address = undefined));
+    return step("delete address", () => void (world.address = undefined));
   });
 
-  acm.on(ListCertificatesCommand).callsFake(async () => ({
-    CertificateSummaryList: world.certificates.map((c) => ({
-      CertificateArn: c.arn,
-      DomainName: c.domain,
-      Status: c.status,
-      SubjectAlternativeNameSummaries: [c.domain, ...(c.wildcard ? [`*.${c.domain}`] : [])],
-    })),
-  }));
-  acm.on(ListTagsForCertificateCommand).callsFake(async (c) => ({
-    Tags: [
-      { Key: "starkeep:managed", Value: "true" },
-      { Key: "starkeep:appId", Value: "cloud-data-server" },
-      {
-        Key: "starkeep:stackPrefix",
-        Value: world.certificates.find((x) => x.arn === c.CertificateArn)?.prefix,
-      },
-    ],
-  }));
+  acm.on(ListCertificatesCommand).callsFake(async () => {
+    need("acm:ListCertificates", "*");
+    return {
+      CertificateSummaryList: world.certificates.map((c) => ({
+        CertificateArn: c.arn,
+        DomainName: c.domain,
+        Status: c.status,
+        SubjectAlternativeNameSummaries: [c.domain, ...(c.wildcard ? [`*.${c.domain}`] : [])],
+      })),
+    };
+  });
+  acm.on(ListTagsForCertificateCommand).callsFake(async (c) => {
+    need("acm:ListTagsForCertificate", c.CertificateArn);
+    return {
+      Tags: Object.entries(certificateTags(c.CertificateArn)).map(([Key, Value]) => ({
+        Key,
+        Value,
+      })),
+    };
+  });
   acm.on(DeleteCertificateCommand).callsFake(async (c) => {
+    need("acm:DeleteCertificate", c.CertificateArn, tagsOf(certificateTags(c.CertificateArn)));
     const inUse = world.address?.certificateArn === c.CertificateArn;
     if (inUse || certificateBusyFor-- > 0) throw named("ResourceInUseException");
-    granted("delete certificate", () => {
+    step("delete certificate", () => {
       world.certificates = world.certificates.filter((x) => x.arn !== c.CertificateArn);
     });
   });
 
-  route53.on(ListHostedZonesCommand).callsFake(async () => ({
-    HostedZones: zoneInAccount
-      ? [{ Id: "/hostedzone/Z1", Name: "example.com.", Config: { PrivateZone: false } }]
-      : [],
-  }));
-  route53
-    .on(GetHostedZoneCommand)
-    .resolves({ DelegationSet: { NameServers: ["ns1.example.net."] } } as never);
+  const zone = "arn:aws:route53:::hostedzone/Z1";
+  route53.on(ListHostedZonesCommand).callsFake(async () => {
+    need("route53:ListHostedZones", "*");
+    return {
+      HostedZones: zoneInAccount
+        ? [{ Id: "/hostedzone/Z1", Name: "example.com.", Config: { PrivateZone: false } }]
+        : [],
+    };
+  });
+  route53.on(GetHostedZoneCommand).callsFake(async () => {
+    need("route53:GetHostedZone", zone);
+    return { DelegationSet: { NameServers: ["ns1.example.net."] } };
+  });
   route53.on(ListResourceRecordSetsCommand).callsFake(async (c) => {
+    need("route53:ListResourceRecordSets", zone);
     const name = c.StartRecordName.replace("\\052", "*").replace(/\.$/, "");
     const record = records.get(name);
     if (!record) return { ResourceRecordSets: [], IsTruncated: false };
@@ -568,11 +606,56 @@ describe("obstacles keep the page on the AWS address (CLOUD-SETUP-844)", () => {
 
   it("a refusal that ends by itself costs only a wait", async () => {
     refusals = [
-      "Insufficient permissions. CloudFront UpdateDistribution permission is required to create a custom domain.",
+      NO_CLOUDFRONT_RIGHT,
       "Custom domain is not a valid subdomain: Was not able to resolve a DNS A record for the parent domain",
     ].map((message) => named("InvalidParameterException", message));
     expect((await run()).state).toBe("ready");
     expect(slept).toBe(20_000);
+  });
+
+  it("a policy that takes effect late, and the limit that the repeated call meets", async () => {
+    vi.useFakeTimers();
+    const effective = Date.now() + 5_000;
+    aws.refuses = (action) =>
+      action === "cognito-idp:CreateUserPoolDomain" && Date.now() < effective;
+    const running = run();
+    await vi.runAllTimersAsync();
+    expect(await running).toEqual({ state: "ready", host: auth(FIRST), leftovers: [] });
+    expect(Date.now() - effective).toBeLessThan(60_000);
+  });
+
+  it.each(["TooManyRequestsException", "ConcurrentModificationException"])(
+    "a removal that AWS answers with %s once",
+    async (refusal) => {
+      await run();
+      vi.useFakeTimers();
+      parameters = [];
+      let refused = false;
+      interrupt = (_n, name, done) => {
+        if (name !== "delete address" || done || refused) return;
+        refused = true;
+        throw named(refusal);
+      };
+      const running = run({ domain: undefined, earlierDomains: [FIRST] });
+      await vi.runAllTimersAsync();
+      expect(await running).toEqual({ state: "off", leftovers: [] });
+      expect([refused, world.address]).toEqual([true, undefined]);
+    },
+  );
+
+  it("a limit that lasts, which ends the run and not the next one", async () => {
+    vi.useFakeTimers();
+    refusals = Array.from({ length: 100 }, () => named("TooManyRequestsException"));
+    const start = Date.now();
+    const running = run();
+    await vi.runAllTimersAsync();
+    expect((await running).message).toMatch(/is not finished: TooManyRequestsException\. The next/);
+    expect(Date.now() - start).toBeGreaterThan(3 * 60_000);
+    expect(Date.now() - start).toBeLessThanOrEqual(4 * 60_000);
+    expect(world.policies.size).toBe(0);
+    vi.useRealTimers();
+    refusals = [];
+    expect((await run()).state).toBe("ready");
   });
 
   it("a certificate that does not cover the name", async () => {

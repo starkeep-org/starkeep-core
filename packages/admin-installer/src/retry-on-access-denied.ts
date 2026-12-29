@@ -68,12 +68,20 @@ export function isAccessDeniedError(err: unknown): boolean {
   return false;
 }
 
-/** Whether AWS refused a call for its rate, after the SDK's own few attempts. */
+/**
+ * Whether AWS refused a call for its rate, after the SDK's own few attempts, or
+ * because Cognito still works on another change to the same user pool.
+ */
 function isThrottledError(err: unknown): boolean {
   const e = err as { name?: string; $metadata?: { httpStatusCode?: number } } | null;
   return (
     e?.$metadata?.httpStatusCode === 429 ||
-    ["TooManyRequestsException", "ThrottlingException", "Throttling"].includes(e?.name ?? "")
+    [
+      "TooManyRequestsException",
+      "ThrottlingException",
+      "Throttling",
+      "ConcurrentModificationException",
+    ].includes(e?.name ?? "")
   );
 }
 
