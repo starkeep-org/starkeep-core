@@ -53,6 +53,15 @@ export interface BrowserSignInOptions {
 }
 
 /**
+ * Whether an address is the managed login page: AWS's own, or `auth.<domain>`
+ * on a cloud with its own domain (STA-300).
+ */
+export function isSignInPage(url: string | URL): boolean {
+  const { hostname } = new URL(url);
+  return hostname.endsWith(".amazoncognito.com") || hostname.startsWith("auth.");
+}
+
+/**
  * Load a cloud-served app in a real browser, sign in on Cognito's managed login
  * page, and wait for the control that proves the app considers the caller
  * signed in.
@@ -84,7 +93,7 @@ export async function signInWithBrowser(options: BrowserSignInOptions): Promise<
   await startSignIn.click();
 
   try {
-    await page.waitForURL(/\.amazoncognito\.com\//, { timeout: 30_000 });
+    await page.waitForURL(isSignInPage, { timeout: 30_000 });
   } catch (err) {
     throw new Error(
       `"Sign in" did not reach the managed login page. Landed on ${page.url()}.${problemReport()}`,

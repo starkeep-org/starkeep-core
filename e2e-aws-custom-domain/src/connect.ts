@@ -168,7 +168,7 @@ export function plantedHeaders(name: string, value: string): Record<string, stri
 /** The status and the target of one GET, without following a redirect. */
 export type Look = (url: string) => Promise<{ status: number; location: string | null }>;
 
-const look: Look = async (url) => {
+export const look: Look = async (url) => {
   const res = await fetch(url, {
     redirect: "manual",
     headers: { connection: "close" },
@@ -201,7 +201,7 @@ export async function connectionsPageHost(gatewayUrl: string, open: Look = look)
   return forward.host;
 }
 
-/** What a member met at the gateway's link to the connections page. */
+/** What a member met at a page during a watch. */
 export interface Seen {
   /** Each look that found no page, with its time. */
   failures: string[];
@@ -218,7 +218,15 @@ export interface Seen {
  */
 export function watchConnectionsPage(
   gatewayUrl: string,
-  { open = look, everyMs = 250, lingerMs = 90_000 }: WatchOptions = {},
+  options: WatchOptions = {},
+): { stop: () => Promise<Seen> } {
+  return watchPage((open) => connectionsPageHost(gatewayUrl, open), options);
+}
+
+/** Repeat `visit`, which returns the host that showed a page, until `stop()`. */
+export function watchPage(
+  visit: (open: Look) => Promise<string>,
+  { open = look, loops = 3, everyMs = 250, lingerMs = 90_000 }: WatchOptions = {},
 ): { stop: () => Promise<Seen> } {
   const seen: Seen = { failures: [], lost: [], hosts: [] };
   let stopped = false;
@@ -227,7 +235,7 @@ export function watchConnectionsPage(
       const at = new Date().toISOString();
       let reached = false;
       try {
-        const host = await connectionsPageHost(gatewayUrl, async (url) => {
+        const host = await visit(async (url) => {
           const answer = await open(url);
           reached = true;
           return answer;
@@ -239,12 +247,12 @@ export function watchConnectionsPage(
       await wait(everyMs);
     }
   };
-  const loops = Promise.all([loop(), loop(), loop()]);
+  const running = Promise.all(Array.from({ length: loops }, loop));
   return {
     stop: async () => {
       await wait(lingerMs);
       stopped = true;
-      await loops;
+      await running;
       return seen;
     },
   };
@@ -252,6 +260,7 @@ export function watchConnectionsPage(
 
 export interface WatchOptions {
   open?: Look;
+  loops?: number;
   everyMs?: number;
   lingerMs?: number;
 }

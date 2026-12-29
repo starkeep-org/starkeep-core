@@ -3124,16 +3124,31 @@ Scenario: [CLOUD-SETUP-176] A cloud operator with a domain hosted elsewhere find
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-108] A cloud operator who changes to a second domain finds the first domain's records and certificate deleted
+Scenario: [CLOUD-SETUP-108] A cloud operator who changes to a second domain finds the first domain's records deleted
   # Intent: confirmed
-  # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "deleteUnusedCertificates > deletes this deployment's certificates of both modes except those kept"
   # Test: packages/admin-installer/__tests__/custom-domain-plan.test.ts › "planCustomDomain with a certificate already on the distribution > swaps the held certificate out when a new domain attaches"
-  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > changes to the second name and deletes everything of the first"
-  # Coverage: partial. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "changes to the second name and deletes everything of the first" (tier-3 AWS, cloud) asserts each clause, but nobody has run the suite to confirm it passes.
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > changes to the second name and deletes the records of the first"
+  # Note: CLOUD-SETUP-903 holds the first domain's certificate.
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
   When the cloud operator sets up "pics.example.com" and waits for the update to finish
   Then "pics.example.com" is the cloud's address
-  And the zone holds no record for "photos.example.com" or "*.photos.example.com", and the account holds no certificate for them
+  And the zone holds no record for "photos.example.com" or "*.photos.example.com"
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-903] A cloud operator who changes to a second domain finds the first domain's certificate deleted after a later platform update
+  # Intent: unclear
+  # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "deleteUnusedCertificates > deletes this deployment's certificates of both modes except those kept"
+  # Test: packages/admin-installer/__tests__/install-earlier-certificates.test.ts › "the certificates of earlier domains in an install > go with the first install after AWS released them, on a cloud without a domain too"
+  # Test: packages/admin-installer/__tests__/install-earlier-certificates.test.ts › "the certificates of earlier domains in an install > stay for the next install while the sign-in page's address holds them"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > deletes the first name's certificate with a later update, once AWS has released it (CLOUD-SETUP-903)"
+  # Note: The sign-in page on "auth.photos.example.com" uses the certificate until the end of the update, and AWS releases the certificate some minutes later.
+  Given "photos.example.com" is the cloud's address, and the sign-in page answers on "auth.photos.example.com"
+  When the cloud operator sets up "pics.example.com" and waits for the update to finish
+  Then "pics.example.com" is the cloud's address, and the account may still hold the certificate of "photos.example.com"
+  When the cloud operator updates the platform again after AWS has released the certificate
+  Then the account holds no certificate for "photos.example.com" or "*.photos.example.com"
 ```
 
 ```gherkin
@@ -3285,6 +3300,7 @@ Scenario: [CLOUD-SETUP-843] A cloud operator who sets up a domain in the account
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > is named before a setup, in both DNS modes (CLOUD-SETUP-843)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > is named in one sentence while the page answers there (CLOUD-SETUP-843)"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the sign-in page's own address (STA-300) > says that the page answers on auth.<domain> (CLOUD-SETUP-843)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > brings the sign-in page to auth.<domain> in the same update, without a record of its own (CLOUD-SETUP-843)"
   # Note: AWS documents up to an hour before a new sign-in address answers. CLOUD-SETUP-844 states what members see until then. The wildcard record of the domain leads to the new address, so the update adds no record.
   Given the deployment's AWS account holds the public Route53 zone "example.com"
   When the cloud operator enters "photos.example.com" and clicks "Set up"
@@ -3431,6 +3447,7 @@ Scenario Outline: [CLOUD-SETUP-849] A cloud operator who removes the domain find
   # Test: packages/admin-installer/__tests__/install-earlier-certificates.test.ts › "the certificates of earlier domains in an install > go with the first install after AWS released them, on a cloud without a domain too"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > goes back to the AWS address with a removal, which names a CNAME only when the operator was asked for one (CLOUD-SETUP-849)"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the sign-in page's own address (STA-300) > says on Remove that the page returns to the AWS address (CLOUD-SETUP-849)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > returns the sign-in page to the AWS address, and leaves nothing of auth.<domain> (CLOUD-SETUP-849)"
   Given the sign-in page answers on "auth.photos.example.com", and the domain's DNS lives <place>
   When the cloud operator clicks "Remove"
   Then the dialog says that the sign-in page returns to the AWS address
@@ -3452,6 +3469,8 @@ Scenario: [CLOUD-SETUP-850] A cloud operator who changes to a second domain find
   # Intent: unclear
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a run that stops anywhere is finished by the next one > in a change of the domain (CLOUD-SETUP-850)"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the sign-in page's address (CLOUD-SETUP-843) > is withdrawn before the install when the domain %s (CLOUD-SETUP-850)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the sign-in page from the first name over the AWS address to the second (CLOUD-SETUP-850)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > kept sign-ins open during the first setup, the change and the removal (CLOUD-SETUP-850)"
   # Note: AWS allows one own sign-in address per cloud, so the first address goes before the second one exists. The AWS address serves sign-ins in between.
   Given the sign-in page answers on "auth.photos.example.com"
   When the cloud operator sets up "pics.example.com" and the update runs
@@ -3486,6 +3505,7 @@ Scenario: [CLOUD-SETUP-852] A cloud operator who tears down a cloud whose sign-i
   # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the sign-in page's own address (STA-300, CLOUD-SETUP-852) > removes the parameter, the address and then the certificate, and touches no other cloud's"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > deletes the sign-in page's own address before the pool, and never another cloud's (CLOUD-SETUP-852)"
   # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > finishes on a rerun after AWS refused to delete the sign-in page's address (CLOUD-SETUP-852)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > tears the stack down with a domain attached and leaves nothing of it"
   # Note: AWS refuses to delete a user pool that still has an own sign-in address, so the address goes first. The rule holds for the uninstall and for both teardown scripts, also when a run repeats after a failure.
   Given the sign-in page answers on "auth.photos.example.com"
   When the cloud operator uninstalls the cloud data server, or runs "scripts/teardown-cloud-data-server.sh" or "scripts/teardown-bootstrap.sh"
@@ -3499,6 +3519,7 @@ Scenario: [CLOUD-SETUP-853] A cloud operator sees in the terminal which address 
   # Intent: confirmed
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain and the sign-in page's own address (STA-300) > names the page's address on the domain, for a script too (CLOUD-SETUP-853)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain and the sign-in page's own address (STA-300) > names the AWS address, what the move awaits, and the next command (CLOUD-SETUP-845, CLOUD-SETUP-853)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179, CLOUD-SETUP-853)"
   # Note: The command's other facts belong to CLOUD-SETUP-179. With `--json`, the result holds the same facts.
   Given "photos.example.com" is the cloud's address
   When the cloud operator runs "starkeep cloud domain"
@@ -3532,7 +3553,7 @@ Scenario: [CLOUD-SETUP-861] A cloud operator with a custom domain finds the cons
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > serves the consent and connections pages on connect.<domain> after the same update (CLOUD-SETUP-861)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "two copies of the function during a switch > opens a page for every link, also with a late Parameter Store (CLOUD-SETUP-869)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > kept the consent pages open during the first setup, the change and the removal (CLOUD-SETUP-869)"
-  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179, CLOUD-SETUP-853)"
   # Note: The unit tests run the installer's phase against an AWS account in memory, and check the section and the terminal. The live suite sets up a real address. Nobody has run the live steps yet.
   # Note: A domain from before this feature gets the address at the next platform update, as CLOUD-SETUP-175 states for the wildcard name.
   Given "photos.example.com" is the cloud's address through the account's Route53 zone
@@ -3674,8 +3695,8 @@ Scenario: [CLOUD-SETUP-179] A cloud operator sees the custom domain's state, the
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain (CLOUD-SETUP-179) > says apps get their own addresses on an active Route53 domain, and gives a script the same facts"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain (CLOUD-SETUP-179) > names the record that keeps apps on the shared address (CLOUD-SETUP-177)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain (CLOUD-SETUP-179) > refuses a word it does not know"
-  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)"
-  # Note: Coverage before the migration: `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain (CLOUD-SETUP-179)" (unit, local) checks each state, the records, the check and the next command; `e2e-aws-custom-domain/src/custom-domain.test.ts` › "shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)" (tier-3 AWS, cloud) runs the command against a real Route53 domain.
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179, CLOUD-SETUP-853)"
+  # Note: Coverage before the migration: `packages/cli/__tests__/cloud-domain.test.ts` › "starkeep cloud domain (CLOUD-SETUP-179)" (unit, local) checks each state, the records, the check and the next command; `e2e-aws-custom-domain/src/custom-domain.test.ts` › "shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179, CLOUD-SETUP-853)" (tier-3 AWS, cloud) runs the command against a real Route53 domain.
   # Note: With no custom domain, the output names the cloud's cloudfront.net address and "starkeep cloud domain set <domain>". With `--json`, the result holds the same facts.
   Given the cloud operator signed in as the admin on the deploying computer
   When the cloud operator runs "starkeep cloud domain"
