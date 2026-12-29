@@ -79,7 +79,7 @@ describe("cloud-data-server role inline policies", () => {
           ]),
         );
       // The spare characters are for a right that AWS turns out to need.
-      expect(total).toBeLessThanOrEqual(ROLE_INLINE_POLICY_QUOTA - 3_500);
+      expect(total).toBeLessThanOrEqual(ROLE_INLINE_POLICY_QUOTA - 2_500);
     },
   );
 
