@@ -723,10 +723,14 @@ describe("the pages' cookies", () => {
   const AUTHORIZATION = "__Host-sk_oauth_authz";
   const csrf = "c".repeat(32);
 
-  /** Every header in which the pages must not find `name`, by what differs. */
+  /**
+   * Every header in which the pages must not find `name`, by what differs, in
+   * the browser's order, which the gateway alone keeps. The names that only the
+   * edge function sees unchanged are not here.
+   */
   const absent = (name: string, value: string): [string, string][] =>
     cookieCases(name, value)
-      .filter((c) => c.reads === null)
+      .filter((c) => c.reads === null && !c.edgeOnly)
       .map((c) => [c.label, c.header]);
 
   const attributes = (res: ConnectResponse, name: string) =>

@@ -14,7 +14,7 @@ import {
   readCookie,
   resetKeySetCache,
 } from "../src/session-authorizer.js";
-import { cookieCases } from "../../../../app-client/__tests__/cookie-cases.js";
+import { behindCloudFront, cookieCases } from "../../../../app-client/__tests__/cookie-cases.js";
 
 // This package compiles against the ES2022 lib, so the WebCrypto types the
 // `crypto` global hands back live under node:crypto rather than in the DOM lib.
@@ -289,7 +289,8 @@ describe("readCookie", () => {
   it("reads both token names by the shared table of headers", () => {
     for (const name of ["__Host-sk_token", "sk_token"]) {
       for (const { label, header, reads } of cookieCases(name, "mine")) {
-        expect(readCookie(header, name), `${name}: ${label}`).toBe(reads);
+        const arrived = readCookie(behindCloudFront(header, false), name);
+        expect(arrived, `${name}: ${label}`).toBe(reads?.replace(/^"(.*)"$/, "$1") ?? null);
       }
     }
   });
