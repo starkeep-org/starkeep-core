@@ -123,6 +123,20 @@
 //   outright, and many callers send no `Sec-Fetch-*` header, which is why the
 //   edge copies them into a header it always sets.
 //
+// ## Protected cookies
+//
+// The names of the session cookies on an own address start with `__Host-`. Only
+// this function sees each name as the browser sent it, its UTF-8 bytes read as
+// Latin-1; the origin gets some names in a changed form. On every own address, a
+// former one included, `scrub` removes:
+//
+// - each cookie with anything in front of `__Host-` in its name, or with
+//   anything but visible ASCII behind it; and
+// - a `__Host-` cookie that arrives twice, as nothing says which is genuine.
+//
+// The rules then hold for every reader behind the edge, also for an app whose
+// own copy of them is older.
+//
 // ## The signed-out redirect
 //
 // A sessionless document load of an app page gets a 302 to the app's sign-in
@@ -147,8 +161,7 @@
 //   address), the credential the gateway authorizer verifies. The session
 //   cookie outlives it by weeks, and passing on the session cookie alone puts
 //   a browser into the authorizer's bare 403 an hour after its last load. The
-//   sign-in page reaches the refresh route instead. A `__Host-sk_token` that
-//   arrives twice counts as absent, as in app-client's `cookiePairs`.
+//   sign-in page reaches the refresh route instead.
 //
 // ## The address map
 //
@@ -172,6 +185,7 @@
 // Teardown deletes the functions by name. The names MUST stay in step with
 // scripts/teardown-cloud-data-server.sh.
 
+import { OWN_HOST_COOKIE_PREFIX, tokenCookieName } from "@starkeep/app-client/session-cookies";
 import { COMMON_DATA_URL_PREFIX } from "@starkeep/protocol-primitives";
 import { ADDRESS_ROUTE, retiredAddressSource } from "./edge-retired-address";
 import { SITE_PATHS_FUNCTION_CODE } from "./site-paths-function";
@@ -358,6 +372,12 @@ ${retiredAddressSource()}`;
  */
 export function edgeRouterFunctionCode(map: AddressMap, opts: EdgeFunctionOptions): string {
   return `${mapPrelude(map, opts)}
+function scrub(cookies) {
+  for (var n in cookies) {
+    var at = n.indexOf("${OWN_HOST_COOKIE_PREFIX}");
+    if (at > 0 || (at === 0 && (/[^!-~]/.test(n) || cookies[n].multiValue))) delete cookies[n];
+  }
+}
 async function handler(event) {
   var request = event.request;
   var headers = request.headers;
@@ -370,6 +390,7 @@ async function handler(event) {
   var m = uri.match(/^\\/apps\\/([^/]+)(\\/.*)?$/);
   if (m && m[2] === "${ADDRESS_ROUTE}" && request.method === "GET") return addressOf(host, m[1]);
   var own = await ownApp(host);
+  if (own !== undefined) scrub(request.cookies);
   if (own === null) return back(request, host);
   headers["${HOST_MODE_HEADER}"] = { value: own ? "own" : "shared" };
   if (own) {
@@ -396,9 +417,8 @@ async function handler(event) {
   if (rest === "/starkeep-runtime-config") return request;
   if (rest.indexOf("/p/") === 0) return request;
   if (header(request, "sec-fetch-dest") !== "document") return request;
-  var tokenName = own ? "__Host-sk_token" : "sk_token";
-  var token = request.cookies && request.cookies[tokenName];
-  if (token && token.value && !(own && token.multiValue)) return request;
+  var token = request.cookies && request.cookies[own ? "${tokenCookieName("own")}" : "${tokenCookieName()}"];
+  if (token && token.value) return request;
   var signIn = "/apps/" + appId + "/sign-in";
   if (uri === signIn) return request;
   return answer(302, "location", signIn);
