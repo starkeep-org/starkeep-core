@@ -568,6 +568,7 @@ On a deployment with an active custom domain, new sign-ins and sign-outs open th
 - **The broker's own calls.** The broker redeems codes, renews access and ends sign-ins at the AWS address, so a lost DNS record ends no connected program's access.
 - **Who sets the address up.** The run that sets up `connect.<domain>` does, under the same temporary policy. The policy creates and deletes an address of this deployment's pool only. AWS also demands `cloudfront:UpdateDistribution` and accepts no single distribution there, so the policy allows the action on every distribution, and only for a call that an AWS service makes.
 - **When the page stays on the AWS address.** The address can have at most 63 characters. A record or an app that already holds `auth.<domain>` also keeps the page on the AWS address. Admin and `starkeep cloud domain` name the reason.
+- **What an older version meets.** A phone app or a computer from before this feature refuses an address whose last part holds a digit or a hyphen, such as `auth.example.xn--p1ai`. It cannot sign in on such a domain until its update, unless a computer's own `config.json` names the AWS address. A device that is signed in stays signed in.
 - **The admin's sign-in.** Admin and the terminal open `auth.<domain>` only for the domain that this computer's own configuration names, and only while the page answers there. Otherwise they open the AWS address.
 - **A page of the domain can disturb a sign-in.** Section "An app's own address" states the limit.
 
