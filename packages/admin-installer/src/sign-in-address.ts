@@ -449,7 +449,7 @@ export class SignInAddressPart {
         if (!isNamed(err, "InvalidParameterException") && !isNamed(err, "LimitExceededException")) {
           throw err;
         }
-        if (waited >= ANSWER_WAIT_MS || !isPassingRefusal(err)) {
+        if (this.run.isOver(waited, ANSWER_WAIT_MS) || !isPassingRefusal(err)) {
           throw new Obstacle(
             `AWS refused to create ${host}: ${sentenceOf(err)} Update the platform again once ` +
               "the cause is gone.",
@@ -479,7 +479,8 @@ export class SignInAddressPart {
           );
           break;
         } catch (err) {
-          if (!isNamed(err, "ResourceInUseException") || waited >= RELEASE_WAIT_MS) throw err;
+          if (!isNamed(err, "ResourceInUseException") || this.run.isOver(waited, RELEASE_WAIT_MS))
+            throw err;
         }
         await this.deps.sleep(POLL_MS);
         waited += POLL_MS;
@@ -494,7 +495,7 @@ export class SignInAddressPart {
     const client = { id: this.own.clientId, returnTo: localCallbackUrls()[0]! };
     for (let waited = 0; ; waited += POLL_MS) {
       if (await showsSignInPage(this.wanted!, client, this.deps.probe)) return true;
-      if (waited >= budgetMs) return false;
+      if (this.run.isOver(waited, budgetMs)) return false;
       await this.deps.sleep(POLL_MS);
     }
   }

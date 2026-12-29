@@ -70,10 +70,11 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import { CONNECT_ADDRESS_SWITCH_WAIT_MS, parseConnectAddress } from "@starkeep/protocol-primitives";
 
+import { named, StrictAws, tagsOf } from "./helpers/strict-aws";
+
 const resolveNs = vi.hoisted(() => vi.fn(async (): Promise<string[]> => []));
 vi.mock("node:dns", () => ({ promises: { resolveNs } }));
 
-const { actionCovers } = await import("../src/policy-subsumption");
 const { reconcileConnectAddress } = await import("../src/connect-address");
 const { attachTempInstallCloudDataServerPolicy, attachTempMoveObjectsPolicy } =
   await import("../src/iam");
@@ -146,10 +147,6 @@ let onSleep: () => void;
 
 const nextId = (kind: string) => `${kind}${++ids}`;
 
-function named(name: string, message = name): Error {
-  return Object.assign(new Error(message), { name });
-}
-
 function servesPages(host: string): boolean {
   const name = world.names.find((n) => n.host === host);
   if (!name || world.records.get(host) !== name.target) return false;
@@ -209,54 +206,13 @@ let parameters: { value: string | undefined; endedAt: number }[];
 
 const AWS_GATEWAY = "arn:aws:apigateway:us-east-2::";
 const BROKER = "arn:aws:lambda:us-east-2:123456789012:function:starkeep-app-cloud-data-server-api";
-type Context = Record<string, string | string[]>;
-type Statement = {
-  Action: string | string[];
-  Resource: string | string[];
-  Condition?: Record<string, Context>;
-};
-const listOf = (value: string | string[] | undefined) => [value ?? []].flat();
-
-/** The rights that the policy lacked, which only a test about refusals may meet. */
-let lacking: string[];
-/** Refuses a right that the policy grants, as AWS does before a policy takes effect. */
-let refuses: (action: string) => boolean;
-
-/** Refuse a call unless the temporary policy grants the right. */
-function need(action: string, resource: string, context: Context = {}): void {
-  const policy = JSON.parse(world.policies.get("temp-domain-addresses") ?? "{}");
-  const granted = ((policy.Statement ?? []) as Statement[]).some(
-    (s) =>
-      listOf(s.Action).includes(action) &&
-      listOf(s.Resource).some((r) => actionCovers(r, resource)) &&
-      Object.entries(s.Condition ?? {}).every(([operator, keys]) =>
-        Object.entries(keys).every(([key, wanted]) => {
-          const held = listOf(context[key]);
-          if (held.length === 0) return operator.startsWith("ForAllValues:");
-          return held.every((value) => listOf(wanted).includes(value));
-        }),
-      ),
-  );
-  if (!granted) lacking.push(`${action} on ${resource}`);
-  if (granted && !refuses(action)) return;
-  throw named(
-    "AccessDeniedException",
-    `User is not authorized to perform: ${action} on resource: ${resource}`,
-  );
-}
-const tagsOf = (tags: Tags | undefined): Context =>
-  Object.fromEntries(Object.entries(tags ?? {}).map(([k, v]) => [`aws:ResourceTag/${k}`, v]));
-
-/** The time of the last call of each limited kind in this run. */
-let limited: Map<string, number>;
-const clock = () => Date.now() + slept;
-
-/** AWS takes one such call in 30 seconds, and a refused call counts too. */
-function limit(call: string): void {
-  const last = limited.get(call) ?? Number.NEGATIVE_INFINITY;
-  limited.set(call, clock());
-  if (clock() - last < 30_000) throw named("TooManyRequestsException", "Too Many Requests");
-}
+const aws = new StrictAws(
+  () => world.policies.get("temp-domain-addresses"),
+  () => Date.now() + slept,
+);
+const need = aws.need.bind(aws);
+/** API Gateway changes one domain name in 30 seconds. */
+const limit = (call: string) => aws.limit(call, 30_000);
 
 async function probe(host: string, path: string, connectTo?: string) {
   const key = `${connectTo === CLOUDFRONT ? "cf:" : ""}${host}${path}`;
@@ -295,8 +251,7 @@ function input(over: Partial<Input> = {}): Input {
 }
 
 const run = (over: Partial<Input> = {}) => {
-  // Minutes lie between two updates.
-  limited = new Map();
+  aws.nextRun();
   return reconcileConnectAddress(input(over), {
     probe,
     sleep: async (ms) => {
@@ -344,7 +299,7 @@ const NOTHING = {
 const NOTHING_HAPPENS = () => {};
 
 afterEach(() => {
-  expect(lacking, "rights that the temporary policy lacks").toEqual([]);
+  expect(aws.lacking, "rights that the temporary policy lacks").toEqual([]);
 });
 
 beforeEach(() => {
@@ -373,8 +328,7 @@ beforeEach(() => {
   slept = 0;
   parameters = [];
   onSleep = NOTHING_HAPPENS;
-  lacking = [];
-  refuses = () => false;
+  aws.reset();
   for (const client of [acm, gateway, iam, lambda, route53, ssm, sts]) client.reset();
 
   sts.on(AssumeRoleCommand).callsFake(async () => ({
@@ -1109,7 +1063,7 @@ describe("the update", () => {
   it("waits out the limit on new names when the policy takes effect late", async () => {
     vi.useFakeTimers();
     const effective = Date.now() + 50_000;
-    refuses = (action) => action === "apigateway:PUT" && Date.now() < effective;
+    aws.refuses = (action) => action === "apigateway:PUT" && Date.now() < effective;
     const outcome = run();
     await vi.runAllTimersAsync();
     expect(await outcome).toMatchObject({ state: "ready", leftovers: [] });
@@ -1120,7 +1074,7 @@ describe("the update", () => {
   it("names the missing right, and not the limit that the repeated call met", async () => {
     vi.useFakeTimers();
     const start = Date.now();
-    refuses = (action) => action === "apigateway:PUT";
+    aws.refuses = (action) => action === "apigateway:PUT";
     const outcome = run();
     await vi.runAllTimersAsync();
     expect(await outcome).toMatchObject({ state: "waiting", leftovers: [] });
@@ -1201,9 +1155,11 @@ describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
   const AWS_HOST = "starkeep-1.auth.us-east-2.amazoncognito.com";
   let page: string | undefined;
   let named: string | undefined;
+  /** Whether AWS shows the page on an address that it created. */
+  let answers: boolean;
 
   const both = (over: Partial<Input> = {}) => {
-    limited = new Map();
+    aws.nextRun();
     return reconcileConnectAddress(
       input({
         bootstrapCapabilities: ["push", "connect", "auth"],
@@ -1219,7 +1175,11 @@ describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
       {
         probe: async (host, path, connectTo) =>
           path.startsWith("/oauth2/authorize")
-            ? { status: host === page ? 302 : 403, body: "", location: `https://${host}/login` }
+            ? {
+                status: answers && host === page ? 302 : 403,
+                body: "",
+                location: `https://${host}/login`,
+              }
             : probe(host, path, connectTo),
         sleep: async (ms) => void (slept += ms),
         leadsTo: async () => true,
@@ -1230,6 +1190,7 @@ describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
   beforeEach(() => {
     page = undefined;
     named = undefined;
+    answers = true;
     cognito.reset();
     for (const domain of [FIRST, SECOND]) {
       world.certificates.push({
@@ -1298,6 +1259,33 @@ describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
     const found = await both({ installedApps: ["connect"] });
     expect(found).toMatchObject({ state: "waiting", signIn: { state: "ready" } });
     expect(world.policies.size).toBe(0);
+  });
+
+  it("waits 25 minutes at most for AWS in one run, and leaves the rest to the next", async () => {
+    await both();
+    const change = { domain: SECOND, earlierDomains: [FIRST] };
+    // The new page, a new certificate and the release of the old ones all hang.
+    answers = false;
+    acm.on(RequestCertificateCommand).callsFake(async (c) => {
+      const arn = nextId("cert");
+      const tags = { ...OWN };
+      world.certificates.push({ arn, domain: c.DomainName, status: "PENDING_VALIDATION", tags });
+      return { CertificateArn: arn };
+    });
+    certificateBusyFor = 1_000;
+    slept = 0;
+    parameters = [];
+    const found = await both(change);
+    expect(found).toMatchObject({ state: "waiting", signIn: { state: "waiting" } });
+    expect(slept).toBeGreaterThanOrEqual(25 * 60_000);
+    expect(slept).toBeLessThan(26 * 60_000);
+    expect(world.policies.size).toBe(0);
+
+    answers = true;
+    certificateBusyFor = 0;
+    for (const c of world.certificates) c.status = "ISSUED";
+    const next = await both({ ...change, earlierDomains: [FIRST] });
+    expect(next).toMatchObject({ state: "ready", leftovers: [], signIn: { state: "ready" } });
   });
 
   it("moves both to a second domain, and removes both", async () => {

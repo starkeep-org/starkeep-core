@@ -171,8 +171,13 @@ export async function reconcileConnectAddress(
   input: ConnectAddressInput,
   deps: Partial<DomainAddressDeps> = {},
 ): Promise<ConnectAddressOutcome> {
-  const world: DomainAddressDeps = { probe: probeHttps, sleep, leadsTo: domainPointsAt, ...deps };
-  const run = new DomainAddressRun(input);
+  const run = new DomainAddressRun(input, deps.sleep ?? sleep);
+  const world: DomainAddressDeps = {
+    probe: probeHttps,
+    leadsTo: domainPointsAt,
+    ...deps,
+    sleep: (ms) => run.sleep(ms),
+  };
   const signIn = input.signIn && new SignInAddressPart(input, input.signIn, world, run);
   try {
     await signIn?.settle();
@@ -499,7 +504,7 @@ class Phase {
       if (shown?.Name && shown.Type && shown.Value) {
         record = { name: shown.Name, type: shown.Type, value: shown.Value };
       }
-      if (waited >= CERTIFICATE_WAIT_MS) break;
+      if (this.shared.isOver(waited, CERTIFICATE_WAIT_MS)) break;
       await this.deps.sleep(POLL_MS);
     }
     throw new Obstacle(
@@ -732,7 +737,11 @@ class Phase {
           );
           break;
         } catch (err) {
-          if (!isNamed(err, "ResourceInUseException") || waited >= RELEASE_WAIT_MS) throw err;
+          if (
+            !isNamed(err, "ResourceInUseException") ||
+            this.shared.isOver(waited, RELEASE_WAIT_MS)
+          )
+            throw err;
         }
         await this.deps.sleep(POLL_MS);
       }
@@ -749,7 +758,7 @@ class Phase {
   private async check(budgetMs: number): Promise<FailedCheck | null> {
     for (let waited = 0; ; waited += POLL_MS) {
       const failed = await this.checkOnce();
-      if (failed === null || waited >= budgetMs) return failed;
+      if (failed === null || this.shared.isOver(waited, budgetMs)) return failed;
       await this.deps.sleep(POLL_MS);
     }
   }
