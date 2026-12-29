@@ -120,8 +120,8 @@ export function ThisMachineSection({
 
   const agree = () =>
     run(async () => {
-      await post("/api/this-machine/confirm", { userId: view?.userId });
-      await refresh();
+      // Also after a refusal, because a later sign-in may wait for its own answer.
+      await post("/api/this-machine/confirm", { userId: view?.userId }).finally(refresh);
     });
 
   const signOut = () =>
