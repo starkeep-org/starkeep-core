@@ -52,7 +52,7 @@ import {
 import { openRefreshToken, sealRefreshToken } from "./delegation-tokens.js";
 import { deleteAuthorization } from "./delegation-store.js";
 import { templateFor } from "./dispatcher.js";
-import { loadJobApp, type JobApp, type JobTemplate } from "./job-manifest.js";
+import { loadJobApp, runMode, type JobApp, type JobTemplate } from "./job-manifest.js";
 import {
   NEEDS_CONSENT_MESSAGE,
   NO_LIBRARY_MESSAGE,
@@ -223,6 +223,7 @@ export async function jobCallback(
     heldForm(held.row, token) +
     `<input type="hidden" name="app" value="${escapeMarkup(appId)}">` +
     `<input type="hidden" name="job" value="${escapeMarkup(job)}">` +
+    `<input type="hidden" name="mode" value="${template.mode}">` +
     `<input type="hidden" name="return" value="${escapeMarkup(pending.returnTo)}">` +
     `<fieldset><legend>When</legend>` +
     `<label><input type="radio" name="when" value="time"${scheduled ? " checked" : ""}> ` +
@@ -246,6 +247,12 @@ export async function approveJob(req: ConnectRequest, deps: ConnectDeps): Promis
   if (!found) {
     await dropSignIn(deps, row.id);
     return message(deps, 404, noSuchJob(app, job), [clear]);
+  }
+  // An update of the app may ask for more than the open page said.
+  if (!runMode(form.get("mode") === "readwrite" ? "readwrite" : "read", found.template)) {
+    await dropSignIn(deps, row.id);
+    const text = "The app changed this job while the page was open. Open the consent page again.";
+    return message(deps, 409, text, [clear]);
   }
   const admission = await admitHeld(deps, posted.held, app);
   if (!admission.ok) return admission.page;

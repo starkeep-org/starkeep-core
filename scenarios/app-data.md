@@ -1746,6 +1746,19 @@ Scenario: [APP-DATA-100] A member cannot turn on a job that the app dropped whil
 
 ```gherkin
 @cloud
+Scenario: [APP-DATA-886] A member turns on no job that asks for more access than the open consent page said
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "turning a job on > refuses a job that asks for more than the open page said, and turns it on from a new page"
+  # Note: APP-DATA-116 states the same rule for a job that is already on.
+  Given a member opened the consent page for "fetch-workouts", which says that each run may read the member's data
+  And a cloud operator updated Planner to a version whose "fetch-workouts" may also change the data
+  When the member chooses "Turn the job on"
+  Then the member sees "The app changed this job while the page was open. Open the consent page again."
+  And the connections page lists no "fetch-workouts" job
+```
+
+```gherkin
+@cloud
 Scenario: [APP-DATA-101] Turning a stopped job on again resumes it with the new choices
   # Intent: confirmed
   # Note: The job's earlier sign-in ends at once, so only the new approval acts for the member. The last run stays listed until the next run.
