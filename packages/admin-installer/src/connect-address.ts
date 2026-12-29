@@ -15,6 +15,10 @@
  *
  * It never throws. The pages work on the gateway's address in any case, so a
  * failure is a line in the outcome and never fails the update.
+ *
+ * The run also brings the sign-in page to `auth.<domain>`, first, because the
+ * domain's certificate exists already (`sign-in-address.ts`). The two parts
+ * share the role's temporary policy, and a failure of one leaves the other.
  */
 import {
   ACMClient,
@@ -66,13 +70,14 @@ import {
   type ConnectAddress,
 } from "@starkeep/protocol-primitives";
 import { deleteConnectAddressParameter, putConnectAddressParameter } from "./app-creds";
-import { leadsToGateway, probeHttps, type Probe } from "./connect-probe";
+import { leadsToGateway, probeHttps } from "./connect-probe";
 import {
   GATEWAY_THROTTLE_BURST_LIMIT,
   GATEWAY_THROTTLE_RATE_LIMIT,
 } from "./builtin-programs/cloud-data-server-program";
 import {
   DEAD_STATUSES,
+  domainPointsAt,
   findForeignRecords,
   findHostedZone,
   findTaggedCertificates,
@@ -81,9 +86,23 @@ import {
   type TaggedCertificate,
   type ValidationRecord,
 } from "./custom-domain";
-import { attachTempDomainAddressesPolicy, detachTempDomainAddressesPolicy } from "./iam";
-import { retryingSession } from "./retry-on-access-denied";
-import { roleChain, type AwsCredentials } from "./session";
+import {
+  ANSWER_WAIT_MS,
+  DomainAddressRun,
+  ignoring,
+  isNamed,
+  Obstacle,
+  POLL_MS,
+  RECHECK_WAIT_MS,
+  sentenceOf,
+} from "./domain-address-run";
+import type { AwsCredentials } from "./session";
+import {
+  SignInAddressPart,
+  type DomainAddressDeps,
+  type SignInAddressInput,
+  type SignInAddressOutcome,
+} from "./sign-in-address";
 import { CONNECT_ADDRESS_TAG } from "./temp-policies";
 
 export interface ConnectAddressInput {
@@ -112,6 +131,8 @@ export interface ConnectAddressInput {
   setReturnAddress: (url: string | null) => Promise<void>;
   /** What finishes an unfinished run, as a sentence. The next update by default. */
   continues?: string;
+  /** The user pool whose sign-in page moves to `auth.<domain>` in the same run. */
+  signIn?: SignInAddressInput;
 }
 
 export interface ConnectAddressOutcome {
@@ -129,52 +150,46 @@ export interface ConnectAddressOutcome {
   record?: ValidationRecord;
   /** The earlier domains whose address the next run must still clean up. */
   leftovers: string[];
+  /** The sign-in page's part of the run, when the run had one. */
+  signIn?: SignInAddressOutcome;
 }
 
-/** The phase's contact with the world beside the AWS SDK. A test replaces it. */
-export interface ConnectAddressDeps {
-  probe: Probe;
-  sleep: (ms: number) => Promise<void>;
-}
-
-const POLL_MS = 10_000;
 const SWITCH_WAIT = `${CONNECT_ADDRESS_SWITCH_WAIT_MS / 1000} seconds`;
 /** How long a run waits for ACM to issue the certificate. */
 const CERTIFICATE_WAIT_MS = 10 * 60_000;
-/** How long a run waits for a record it wrote to reach the gateway. */
-const ANSWER_WAIT_MS = 5 * 60_000;
-/** How long a live address may fail before the run repairs it. */
-const RECHECK_WAIT_MS = 60_000;
 /** How long ACM may take to release a certificate from a deleted name. */
 const RELEASE_WAIT_MS = 3 * 60_000;
 /**
- * How long one call to AWS may repeat, because the update waits for the run.
- * The limit is longer than the retry's own 24 attempts take when AWS answers
- * at once, so a fresh policy keeps its whole time to take effect.
- */
-const CALL_WAIT_MS = 4 * 60_000;
-/** How long a call waits after AWS throttled it, for a limit of some calls a second. */
-const THROTTLED_WAIT_MS = 10_000;
-/**
- * The same for API Gateway. It creates, changes and deletes one domain name in
- * 30 seconds for the whole account, and a refused call seems to count too.
+ * How long a call of API Gateway waits after AWS throttled it. It creates,
+ * changes and deletes one domain name in 30 seconds for the whole account, and
+ * a refused call seems to count too.
  */
 const GATEWAY_THROTTLED_WAIT_MS = 35_000;
 
-/** A reason to leave the pages on the gateway that the operator can act on. */
-class Obstacle extends Error {
-  constructor(
-    message: string,
-    readonly record?: ValidationRecord,
-  ) {
-    super(message);
+/** Bring both addresses to the wanted state. Never throws. */
+export async function reconcileConnectAddress(
+  input: ConnectAddressInput,
+  deps: Partial<DomainAddressDeps> = {},
+): Promise<ConnectAddressOutcome> {
+  const world: DomainAddressDeps = { probe: probeHttps, sleep, leadsTo: domainPointsAt, ...deps };
+  const run = new DomainAddressRun(input);
+  const signIn = input.signIn && new SignInAddressPart(input, input.signIn, world, run);
+  try {
+    await signIn?.settle();
+    const connect = await settleConsentPages(input, world, run);
+    // Last, because AWS holds a certificate for minutes after its address is gone.
+    await signIn?.removeOldCertificates();
+    return signIn ? { ...connect, signIn: signIn.outcome } : connect;
+  } finally {
+    await run.dropPolicy();
   }
 }
 
-/** Bring the address to the wanted state. Never throws. */
-export async function reconcileConnectAddress(
+/** The consent pages' part. Never throws. */
+async function settleConsentPages(
   input: ConnectAddressInput,
-  deps: ConnectAddressDeps = { probe: probeHttps, sleep },
+  deps: DomainAddressDeps,
+  run: DomainAddressRun,
 ): Promise<ConnectAddressOutcome> {
   const wanted = input.domain ? connectHostOf(input.domain) : undefined;
   // A domain counts until a run saw its address gone.
@@ -183,7 +198,7 @@ export async function reconcileConnectAddress(
     ready: false,
   };
   try {
-    return await new Phase(input, deps, wanted, progress).run();
+    return await new Phase(input, deps, run, wanted, progress).run();
   } catch (err) {
     const reason = sentenceOf(err);
     const leftovers = [...progress.leftovers];
@@ -211,12 +226,6 @@ interface Progress {
   ready: boolean;
 }
 
-/** An error's message, ended with a full stop, so another sentence can follow. */
-export function sentenceOf(err: unknown): string {
-  const text = (err instanceof Error ? err.message : String(err)).trim();
-  return /[.!?]$/.test(text) ? text : `${text}.`;
-}
-
 /** What the operator reads after a run that did not finish. */
 function messageFor(
   err: unknown,
@@ -237,32 +246,20 @@ function messageFor(
 }
 
 class Phase {
-  private readonly asBroker: <T>(
-    label: string,
-    use: (creds: AwsCredentials) => Promise<T>,
-    throttledDelayMs?: number,
-  ) => Promise<T>;
+  private readonly asBroker: DomainAddressRun["asBroker"];
   private readonly tags: Record<string, string>;
   private readonly parameterName: string;
   private record?: ValidationRecord;
 
   constructor(
     private readonly input: ConnectAddressInput,
-    private readonly deps: ConnectAddressDeps,
+    private readonly deps: DomainAddressDeps,
+    private readonly shared: DomainAddressRun,
     private readonly wanted: string | undefined,
     private readonly progress: Progress,
   ) {
-    const { stackPrefix, accountId, region } = input;
-    const roleArn = `arn:aws:iam::${accountId}:role/${stackPrefix}-app-cloud-data-server-role`;
-    const call = retryingSession(async () =>
-      roleChain([roleArn], {
-        baseCredentials: await input.manager(),
-        region,
-        assumeAttempts: 1,
-      }),
-    );
-    this.asBroker = (label, use, throttledDelayMs = THROTTLED_WAIT_MS) =>
-      call(label, use, { maxElapsedMs: CALL_WAIT_MS, throttledDelayMs });
+    const { stackPrefix } = input;
+    this.asBroker = shared.asBroker;
     this.tags = {
       "starkeep:managed": "true",
       "starkeep:appId": CONNECT_ADDRESS_TAG,
@@ -274,8 +271,7 @@ class Phase {
   async run(): Promise<ConnectAddressOutcome> {
     const { input, wanted } = this;
     const { leftovers } = this.progress;
-    // A run that stopped may have left its policy on the role.
-    await detachTempDomainAddressesPolicy(input.stackPrefix, await input.manager());
+    await this.shared.startClean();
 
     const live = await this.liveAddress();
     if (live && live.connectHost !== wanted) leftovers.add(domainOf(live.connectHost));
@@ -308,32 +304,24 @@ class Phase {
       console.log(`${wanted} does not pass its check; setting it up again.`);
     }
 
-    try {
-      // Inside the try: an attach that threw may still have reached IAM.
-      await attachTempDomainAddressesPolicy(
-        { ...input, hosts: [...(wanted ? [wanted] : []), ...unwanted] },
-        await input.manager(),
-      );
-      if (!healthy) {
-        if (live) await this.switchOff(live);
-        // Also without the parameter: a run may have stopped between the two.
-        await input.setReturnAddress(null);
-      }
-      await this.removeNames(unwanted);
-      if (!wanted) {
-        await this.removeApis();
-        await this.removeCertificates();
-        leftovers.clear();
-        console.log("The consent pages' own address is removed.");
-        return { state: "off", leftovers: [] };
-      }
-      if (!healthy) this.record = await this.setUp(wanted, input.domain!);
-      await this.removeCertificates(input.domain);
-      leftovers.clear();
-      return this.ready();
-    } finally {
-      await this.dropPolicy();
+    await this.shared.grant([...(wanted ? [wanted] : []), ...unwanted]);
+    if (!healthy) {
+      if (live) await this.switchOff(live);
+      // Also without the parameter: a run may have stopped between the two.
+      await input.setReturnAddress(null);
     }
+    await this.removeNames(unwanted);
+    if (!wanted) {
+      await this.removeApis();
+      await this.removeCertificates();
+      leftovers.clear();
+      console.log("The consent pages' own address is removed.");
+      return { state: "off", leftovers: [] };
+    }
+    if (!healthy) this.record = await this.setUp(wanted, input.domain!);
+    await this.removeCertificates(input.domain);
+    leftovers.clear();
+    return this.ready();
   }
 
   private ready(): ConnectAddressOutcome {
@@ -343,18 +331,6 @@ class Phase {
       ...(this.record ? { record: this.record } : {}),
       leftovers: [],
     };
-  }
-
-  /** The role works without the policy, so a failed detach is a warning. */
-  private async dropPolicy(): Promise<void> {
-    try {
-      await detachTempDomainAddressesPolicy(this.input.stackPrefix, await this.input.manager());
-    } catch (err) {
-      console.warn(
-        `Could not detach temp-domain-addresses: ${sentenceOf(err)} ` +
-          "The next install, update or uninstall removes it.",
-      );
-    }
   }
 
   // ── The switch ───────────────────────────────────────────────────────────
@@ -905,17 +881,6 @@ async function everyPage<T>(
     token = page.NextToken;
   } while (token);
   return items;
-}
-
-function isNamed(err: unknown, name: string): boolean {
-  return (err as { name?: string } | null)?.name === name;
-}
-
-function ignoring(name: string): (err: unknown) => undefined {
-  return (err) => {
-    if (!isNamed(err, name)) throw err;
-    return undefined;
-  };
 }
 
 /** Whether a browser would have shown no page: no connection, or no valid certificate. */

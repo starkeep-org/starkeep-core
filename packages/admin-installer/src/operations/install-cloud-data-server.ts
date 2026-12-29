@@ -55,7 +55,7 @@ import type { SqlRunner } from "../dsql-migrations/state";
 import { addressDeployment, appReadiness, hiddenOwnAddressRecords } from "./install-cloud-app";
 import { CONNECTIONS_ROUTE } from "@starkeep/protocol-primitives";
 import type { ConnectAddressOutcome } from "../connect-address";
-import { settleConnectAddress } from "./connect-address";
+import { settleConnectAddress, withdrawSignInAddress } from "./connect-address";
 import { ensureBackups } from "../backups";
 import { backupAwsFor, ensureResult, type EnsureBackupsOpResult } from "./ensure-backups";
 
@@ -135,7 +135,7 @@ export interface InstallCloudDataServerResult {
   s3Bucket: string;
   auroraEndpoint: string;
   customDomain?: CloudDataServerInstallOutputs["customDomain"];
-  /** Where the consent pages answer (STA-300); absent while an upgrade is still pending. */
+  /** Where the consent pages and the sign-in page answer (STA-300); absent while an upgrade is still pending. */
   connectAddress?: ConnectAddressOutcome;
   /** The database's backups after the install (STA-309); absent when setting them up failed. */
   backups?: EnsureBackupsOpResult;
@@ -540,6 +540,7 @@ export const installCloudDataServerOp: Operation<
     throw new OperationError("REFUSED", err instanceof Error ? err.message : String(err));
   }
   writeInstallerConfig(dir, starting);
+  const signInWithdrawn = await withdrawSignInAddress(ctx, { region, accountId });
 
   emit({ type: "progress", message: "Installing the cloud data server…" });
   // The drain windows still to record in the registry, and whether this
@@ -716,8 +717,9 @@ export const installCloudDataServerOp: Operation<
     backupFailure = err instanceof Error ? err.message : String(err);
   }
 
-  // The consent pages' own address, last, because it can wait minutes for AWS
-  // and never fails the update (CLOUD-SETUP-862). The install after an upgrade
+  // The cloud's own addresses of the sign-in page and the consent pages, last,
+  // because they can wait minutes for AWS and never fail the update
+  // (CLOUD-SETUP-844, CLOUD-SETUP-862). The install after an upgrade
   // follows for the app registry, as for the addresses above.
   let connectAddress: ConnectAddressOutcome | undefined;
   if (!input.stopBeforeBreaking) {
@@ -727,6 +729,12 @@ export const installCloudDataServerOp: Operation<
       ...(outputs.customDomain?.status === "active" ? { domain: outputs.customDomain.name } : {}),
       bootstrapCapabilities: async () => capabilities,
       installedApps: () => installedAppIds(ctx, updated, { region, credentials }),
+      signIn: {
+        withdrawn: signInWithdrawn,
+        keepCertificatesOf: [outputs.customDomain, outputs.keptCertificate].flatMap((held) =>
+          held ? [held.name] : [],
+        ),
+      },
     });
   }
 
@@ -767,6 +775,9 @@ export const installCloudDataServerOp: Operation<
         "distribution, with no alias, until another domain replaces it.",
     );
   }
+  const signIn = connectAddress?.signIn;
+  if (signIn?.state === "ready") lines.push(`  sign-in page   : https://${signIn.host}`);
+  if (signIn?.message) lines.push(`  sign-in page   : ${signIn.message}`);
   if (connectAddress?.state === "ready") {
     lines.push(`  consent pages  : https://${connectAddress.host}${CONNECTIONS_ROUTE}`);
   }

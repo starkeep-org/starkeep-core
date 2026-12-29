@@ -938,6 +938,7 @@ export async function installCloudDataServer(
         ],
         certificates,
         creds: appCreds,
+        ownDistributionId: String(outputs.distributionId),
       });
     }
 

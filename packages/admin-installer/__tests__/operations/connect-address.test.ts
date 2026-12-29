@@ -1,6 +1,6 @@
 /**
- * The consent pages' own address inside the platform's install, update and
- * uninstall (STA-300): what each run hands to the phase, what it stores for the
+ * The consent pages' and the sign-in page's own addresses inside the platform's
+ * install, update and uninstall (STA-300): what each run hands to the phase, what it stores for the
  * next one, and what the operator reads. The phase itself has its own tests
  * (`../connect-address.test.ts`).
  */
@@ -173,6 +173,13 @@ describe("the install and the update", () => {
         "The last run stopped before the consent pages' own address was finished. " +
         "Update the platform again.",
       domains: [FIRST, SECOND],
+      signIn: {
+        state: "waiting",
+        host: `auth.${SECOND}`,
+        message:
+          "The last run stopped before the sign-in page's own address was finished. " +
+          "Update the platform again.",
+      },
     });
   });
 
@@ -180,6 +187,108 @@ describe("the install and the update", () => {
     const { t, runs } = setup({ customDomain: FIRST }, () => READY);
     await installCloudDataServerOp(t.ctx, { stopBeforeBreaking: true }, t.emit);
     expect(runs).toEqual([]);
+  });
+});
+
+describe("the sign-in page's address (CLOUD-SETUP-843)", () => {
+  const record = { name: `auth.${FIRST}`, type: "CNAME", value: "dauth.cloudfront.net" };
+
+  it("moves with the domain, and the update names it", async () => {
+    const { t, runs, stored } = setup({ customDomain: FIRST }, () => ({
+      ...READY,
+      signIn: { state: "ready", host: `auth.${FIRST}`, leftovers: [] },
+    }));
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(runs[0]!.input.signIn).toMatchObject({
+      userPoolId: INSTALLED_CONFIG.userPoolId,
+      clientId: INSTALLED_CONFIG.deviceUserPoolClientId,
+      awsHost: INSTALLED_CONFIG.cognitoDomain,
+      withdrawn: false,
+      keepCertificatesOf: [FIRST],
+    });
+    expect(stored()!.signIn).toEqual({ state: "ready", host: `auth.${FIRST}` });
+    expect(t.progress()).toContain(`sign-in page   : https://auth.${FIRST}`);
+  });
+
+  it("does not fail the update, which says why the page stays (CLOUD-SETUP-844)", async () => {
+    const message = "The sign-in page stays on sktest.auth. AWS refused to create it.";
+    const { t, runs, stored } = setup({ customDomain: FIRST }, () =>
+      runs.length === 1
+        ? {
+            ...READY,
+            signIn: { state: "waiting", host: `auth.${FIRST}`, message, record, leftovers: [] },
+          }
+        : { ...READY, signIn: { state: "ready", host: `auth.${FIRST}`, leftovers: [] } },
+    );
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(stored()!.signIn).toEqual({ state: "waiting", host: `auth.${FIRST}`, message, record });
+    expect(t.progress()).toContain(message);
+    // The record that the operator then added must stay, so the config keeps it.
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(stored()!.signIn).toEqual({ state: "ready", host: `auth.${FIRST}`, record });
+  });
+
+  it.each([
+    ["changes", SECOND],
+    ["is removed", undefined],
+  ])("is withdrawn before the install when the domain %s (CLOUD-SETUP-850)", async (_l, next) => {
+    const order: string[] = [];
+    const { t, runs } = setup(
+      { customDomain: next, customDomainStatus: domainStatus(FIRST) },
+      () => ({ state: "off", leftovers: [] }),
+    );
+    const overrides = t.ctx.overrides!;
+    const install = overrides.installCloudDataServer!;
+    overrides.installCloudDataServer = async (config) => {
+      order.push("install");
+      return install(config);
+    };
+    overrides.deleteSignInAddress = async () => {
+      order.push("withdraw");
+      return true;
+    };
+    overrides.sleep = async (ms) => void order.push(`wait ${ms}`);
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(order).toEqual(["withdraw", "wait 65000", "install"]);
+    expect(runs[0]!.input.signIn!.withdrawn).toBe(true);
+  });
+
+  it("stays named while the domain stays, and a failed withdrawal stops no update", async () => {
+    let asked = 0;
+    const failing = async () => {
+      asked++;
+      throw new Error("no answer");
+    };
+    const same = setup(
+      { customDomain: FIRST, customDomainStatus: domainStatus(FIRST) },
+      () => READY,
+    );
+    same.t.ctx.overrides!.deleteSignInAddress = failing;
+    await installCloudDataServerOp(same.t.ctx, {}, same.t.emit);
+    expect(asked).toBe(0);
+
+    const changed = setup(
+      { customDomain: SECOND, customDomainStatus: domainStatus(FIRST) },
+      () => READY,
+    );
+    changed.t.ctx.overrides!.deleteSignInAddress = failing;
+    await installCloudDataServerOp(changed.t.ctx, {}, changed.t.emit);
+    expect(asked).toBe(1);
+    expect(changed.runs[0]!.input.signIn!.withdrawn).toBe(false);
+  });
+
+  it("keeps an earlier domain in play while its certificate is in use", async () => {
+    const { t, stored } = setup(
+      { customDomain: SECOND, connectAddress: { state: "ready", domains: [FIRST] } },
+      () => ({
+        state: "ready",
+        host: `connect.${SECOND}`,
+        leftovers: [],
+        signIn: { state: "ready", host: `auth.${SECOND}`, leftovers: [FIRST] },
+      }),
+    );
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(stored()!.domains).toEqual([FIRST, SECOND]);
   });
 });
 
@@ -225,5 +334,21 @@ describe("the uninstall (CLOUD-SETUP-871)", () => {
     expect(runs).toHaveLength(2);
     expect(runs[0]!.input.continues).toBe("Run the uninstall again to finish.");
     expect(stored()).toEqual({ state: "waiting", message: LEFT, domains: [FIRST] });
+  });
+
+  it("fails also with what is left of the sign-in page's address (CLOUD-SETUP-852)", async () => {
+    const left = `auth.${FIRST} is not removed completely. Run the uninstall again to finish.`;
+    const { t, runs, stored } = setup({ customDomain: FIRST }, () => ({
+      state: "off",
+      leftovers: [],
+      signIn: { state: "waiting", message: left, leftovers: [FIRST] },
+    }));
+    t.ctx.overrides!.uninstallCloudDataServer = removal as never;
+    t.ctx.overrides!.uninstallDrive = async () => {};
+    await expect(uninstallCloudDataServerOp(t.ctx, { confirm: true }, t.emit)).rejects.toThrow(
+      left,
+    );
+    expect(runs[0]!.input.signIn!.keepCertificatesOf).toBeUndefined();
+    expect(stored()!.domains).toEqual([FIRST]);
   });
 });

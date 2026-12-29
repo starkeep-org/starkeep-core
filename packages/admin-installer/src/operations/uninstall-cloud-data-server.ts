@@ -171,7 +171,10 @@ export const uninstallCloudDataServerOp: Operation<
         installedApps: async () => [],
         continues: "Run the uninstall again to finish.",
       });
-      return outcome.state === "off" ? null : (outcome.message ?? null);
+      const left = [outcome.signIn, outcome].flatMap((part) =>
+        part && part.state !== "off" && part.message ? [part.message] : [],
+      );
+      return left.length > 0 ? left.join(" ") : null;
     },
   });
 

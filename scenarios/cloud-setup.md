@@ -3280,6 +3280,9 @@ A cloud with a custom domain serves its sign-in page at `auth.<domain>`. The AWS
 @cloud
 Scenario: [CLOUD-SETUP-843] A cloud operator who sets up a domain in the account's Route53 zone finds the sign-in page on "auth.<domain>"
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "setup in the account's own zone (CLOUD-SETUP-843) > brings the sign-in page to auth.<domain> in one run, and writes no record"
+  # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the sign-in page's address (CLOUD-SETUP-843) > moves with the domain, and the update names it"
+  # Coverage: partial. No test covers the dialog and the Custom Domain section yet.
   # Note: AWS documents up to an hour before a new sign-in address answers. CLOUD-SETUP-844 states what members see until then. The wildcard record of the domain leads to the new address, so the update adds no record.
   Given the deployment's AWS account holds the public Route53 zone "example.com"
   When the cloud operator enters "photos.example.com" and clicks "Set up"
@@ -3293,6 +3296,13 @@ Scenario: [CLOUD-SETUP-843] A cloud operator who sets up a domain in the account
 @cloud
 Scenario Outline: [CLOUD-SETUP-844] A cloud operator finds sign-in working on the AWS address for as long as "auth.<domain>" does not answer with this cloud's sign-in page
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a page that does not answer within five minutes"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a refusal of AWS that lasts"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a refusal that ends by itself costs only a wait"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a certificate that does not cover the name"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a bootstrap that predates the address, without a try of its rights"
+  # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the sign-in page's address (CLOUD-SETUP-843) > does not fail the update, which says why the page stays (CLOUD-SETUP-844)"
+  # Coverage: partial. No test covers the Custom Domain section yet.
   # Note: The wildcard record "*.<domain>" makes every name under the domain answer before its own record exists, so an answer alone proves nothing. Only an answer from this cloud's sign-in page counts.
   Given the cloud operator set up "photos.example.com", and the domain is the cloud's address
   And <obstacle>
@@ -3315,6 +3325,9 @@ Scenario Outline: [CLOUD-SETUP-844] A cloud operator finds sign-in working on th
 @cloud
 Scenario: [CLOUD-SETUP-845] A cloud operator whose DNS provider holds no wildcard record adds one record before the sign-in page moves to the domain
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain at another DNS provider > shows one CNAME without a wildcard record, and switches once it exists (CLOUD-SETUP-845)"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain at another DNS provider > needs no record beside the wildcard record"
+  # Coverage: partial. No test covers the Custom Domain section yet.
   # Note: With the wildcard record of CLOUD-SETUP-097 in place, the sign-in page needs no record of its own. AWS names the target of the record only after the sign-in address exists, so the record cannot appear beside the first records.
   Given the DNS of "photos.example.org" lives at another provider, and the domain is the cloud's address
   And the provider holds no record for "*.photos.example.org"
@@ -3329,6 +3342,7 @@ Scenario: [CLOUD-SETUP-845] A cloud operator whose DNS provider holds no wildcar
 @cloud
 Scenario: [CLOUD-SETUP-846] A cloud operator whose domain went live before the sign-in page could use it finds the sign-in page on the domain after the next platform update
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "setup in the account's own zone (CLOUD-SETUP-843) > does the same for a domain from before the feature (CLOUD-SETUP-846)"
   # Note: A domain hosted elsewhere needs one more record first (CLOUD-SETUP-845).
   Given "photos.example.com" became the cloud's address through the account's Route53 zone before the sign-in page could use the domain
   When the cloud operator updates the platform, and AWS has finished the new address
@@ -3340,6 +3354,9 @@ Scenario: [CLOUD-SETUP-846] A cloud operator whose domain went live before the s
 @cloud
 Scenario Outline: [CLOUD-SETUP-847] A cloud operator whose "auth.<domain>" is already in use keeps that use, and the sign-in page stays on the AWS address
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a name that is in use (CLOUD-SETUP-847) > keeps a record that the cloud did not create"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a name that is in use (CLOUD-SETUP-847) > keeps an installed app with the id "auth""
+  # Coverage: partial. No test covers the Custom Domain section yet.
   # Note: "auth" is a reserved app id today (APP-LIFE-299), so only an app from before the reservation can hold the name.
   Given <use>
   When the cloud operator sets up "photos.example.com", or updates a cloud that already answers on the domain
@@ -3360,6 +3377,8 @@ Scenario Outline: [CLOUD-SETUP-847] A cloud operator whose "auth.<domain>" is al
 @cloud
 Scenario Outline: [CLOUD-SETUP-848] A cloud operator whose domain cannot carry a sign-in address keeps the domain, and the sign-in page stays on the AWS address
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain that cannot carry the address (CLOUD-SETUP-848) > keeps the page on the AWS address: %s"
+  # Coverage: partial. No test covers the Custom Domain section yet.
   # Note: AWS documents 63 characters as the longest sign-in address. An app version from before this feature refuses a sign-in address whose last label holds a digit or a hyphen, so such a domain would lock older phones out.
   Given the cloud operator owns <domain>
   When the cloud operator sets up the domain
@@ -3377,6 +3396,9 @@ Scenario Outline: [CLOUD-SETUP-848] A cloud operator whose domain cannot carry a
 @cloud
 Scenario Outline: [CLOUD-SETUP-849] A cloud operator who removes the domain finds the sign-in page back on the AWS address, and nobody is signed out
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a run that stops anywhere is finished by the next one > in a removal, which first sends sign-ins to the AWS address (CLOUD-SETUP-849)"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a removal and a change > wait until no broker names the address any more before they delete it"
+  # Coverage: partial. No test covers the removal's dialog yet.
   Given the sign-in page answers on "auth.photos.example.com", and the domain's DNS lives <place>
   When the cloud operator clicks "Remove"
   Then the dialog says that the sign-in page returns to the AWS address
@@ -3396,6 +3418,8 @@ Scenario Outline: [CLOUD-SETUP-849] A cloud operator who removes the domain find
 @cloud
 Scenario: [CLOUD-SETUP-850] A cloud operator who changes to a second domain finds sign-in working throughout, and the sign-in page on the second domain at the end
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a run that stops anywhere is finished by the next one > in a change of the domain (CLOUD-SETUP-850)"
+  # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the sign-in page's address (CLOUD-SETUP-843) > is withdrawn before the install when the domain %s (CLOUD-SETUP-850)"
   # Note: AWS allows one own sign-in address per cloud, so the first address goes before the second one exists. The AWS address serves sign-ins in between.
   Given the sign-in page answers on "auth.photos.example.com"
   When the cloud operator sets up "pics.example.com" and the update runs
@@ -3408,6 +3432,8 @@ Scenario: [CLOUD-SETUP-850] A cloud operator who changes to a second domain find
 @cloud
 Scenario: [CLOUD-SETUP-851] A cloud operator whose "auth.<domain>" stopped answering sees the cause and returns the sign-in page to the AWS address
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain at another DNS provider > returns the page to the AWS address when the record is gone, and keeps the address (CLOUD-SETUP-851)"
+  # Coverage: partial. The test covers the update. No test covers the check that names the cause yet.
   Given the sign-in page answers on "auth.photos.example.org", and somebody deletes the record that leads there at the DNS provider
   When the cloud operator clicks "Check now", or runs "starkeep cloud domain"
   Then the output says that "auth.photos.example.org" does not answer, and shows the record to restore
@@ -3420,6 +3446,8 @@ Scenario: [CLOUD-SETUP-851] A cloud operator whose "auth.<domain>" stopped answe
 @cloud
 Scenario: [CLOUD-SETUP-852] A cloud operator who tears down a cloud whose sign-in page uses the domain finds no sign-in address, record or certificate left behind
   # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the uninstall (CLOUD-SETUP-871) > fails also with what is left of the sign-in page's address (CLOUD-SETUP-852)"
+  # Coverage: partial. No test covers the teardown scripts yet.
   # Note: AWS refuses to delete a user pool that still has an own sign-in address, so the address goes first. The rule holds for the uninstall and for both teardown scripts, also when a run repeats after a failure.
   Given the sign-in page answers on "auth.photos.example.com"
   When the cloud operator uninstalls the cloud data server, or runs "scripts/teardown-cloud-data-server.sh" or "scripts/teardown-bootstrap.sh"

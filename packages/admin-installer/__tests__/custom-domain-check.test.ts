@@ -29,7 +29,11 @@ vi.mock("node:https", () => ({
       end: () => {
         const body = keysOn[options.host];
         if (body === undefined) return req.emit("error", new Error("ECONNREFUSED"));
-        const res = Object.assign(new EventEmitter(), { statusCode: 200, setEncoding() {} });
+        const res = Object.assign(new EventEmitter(), {
+          statusCode: 200,
+          headers: {},
+          setEncoding() {},
+        });
         onAnswer(res);
         res.emit("data", body);
         res.emit("end");

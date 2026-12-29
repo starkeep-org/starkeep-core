@@ -53,8 +53,10 @@ export interface OperationOverrides {
   uninstallApp?: typeof uninstallApp;
   installCloudDataServer?: typeof installCloudDataServer;
   uninstallCloudDataServer?: typeof uninstallCloudDataServer;
-  /** The setup and removal of `connect.<domain>` (`connect-address.ts`). */
+  /** The setup and removal of `connect.<domain>` and `auth.<domain>` (`connect-address.ts`). */
   reconcileConnectAddress?: typeof reconcileConnectAddress;
+  /** Takes back the parameter that names `auth.<domain>`; whether there was one. */
+  deleteSignInAddress?: () => Promise<boolean>;
   installDrive?: typeof installDrive;
   uninstallDrive?: typeof uninstallDrive;
   deleteAppDataCloud?: typeof deleteAppDataCloud;

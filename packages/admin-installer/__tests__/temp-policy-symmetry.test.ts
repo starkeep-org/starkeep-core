@@ -123,9 +123,13 @@ describe("temp/runtime policies are subsumed by their boundaries", () => {
   it("temp-domain-addresses ⊆ foundational boundary", () => {
     expect(
       uncovered(
-        buildTempDomainAddressesPolicy(STACK_PREFIX, ACCOUNT_ID, REGION, [
-          "connect.photos.example.com",
-        ]),
+        buildTempDomainAddressesPolicy(
+          STACK_PREFIX,
+          ACCOUNT_ID,
+          REGION,
+          ["connect.photos.example.com"],
+          `${REGION}_pool`,
+        ),
         foundationalPermissionsBoundaryStatements(STACK_PREFIX),
       ),
     ).toEqual([]);
