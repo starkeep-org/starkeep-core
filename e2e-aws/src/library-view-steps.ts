@@ -50,7 +50,7 @@ import { CLOUD_TABLES } from "@starkeep/protocol-primitives";
 import { compiler } from "../../packages/operator/src/installer-db.js";
 import { signInTestAdmin } from "./admin-user.js";
 import { appHasViews, callLibraryViewsRoute } from "./admin-web-users.js";
-import { chromium, watchPageProblems } from "./browser.js";
+import { chromium, isSignInPage, watchPageProblems } from "./browser.js";
 import { runCliProcess } from "./cli-process.js";
 import { cloudAppTokens, sessionCookieHeader } from "./cloud-app-session.js";
 import { adminSql } from "./cloud-database.js";
@@ -526,7 +526,7 @@ async function steps(
         });
       await page.goto(`${origin}/apps/${APP}/#view=${code as string}`, { waitUntil: "load" });
       await page.getByRole("button", { name: "Sign in" }).click();
-      await page.waitForURL(/\.amazoncognito\.com\//, { timeout: 30_000 });
+      await page.waitForURL(isSignInPage, { timeout: 30_000 });
       const password = page.locator('input[type="password"]').first();
       const submit = page.locator('button[type="submit"], input[type="submit"]').first();
       const email = page.locator('input[name="username"], input[type="email"]').first();

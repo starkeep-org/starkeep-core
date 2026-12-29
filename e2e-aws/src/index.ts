@@ -33,6 +33,7 @@ export {
 } from "./run-state.js";
 export {
   type AdminSession,
+  type InstallerScript,
   CliFailure,
   CliTimeout,
   runInstallCli,
