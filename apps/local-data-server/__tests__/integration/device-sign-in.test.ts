@@ -138,6 +138,9 @@ describe("signing this machine in", () => {
     expect((await post("/auth/confirm", { userId: FAKE_CLOUD_USER_ID })).status).toBe(409);
     const foreign = { Origin: "https://evil.example" };
     expect((await post("/auth/confirm", { userId: "someone-else" }, foreign)).status).toBe(403);
+    // Nor does an app reach the account by itself, with a sync or a call to the cloud.
+    await drive.fetch("/sync/now", { method: "POST" });
+    expect((await drive.fetch("/cloud/data/records")).status).toBe(503);
     await new Promise((r) => setTimeout(r, 500));
     expect(cloud.exchangeLog).toEqual([]);
 
