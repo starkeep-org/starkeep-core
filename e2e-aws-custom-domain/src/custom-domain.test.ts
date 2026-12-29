@@ -451,7 +451,7 @@ const EDGE_STEADY = 10;
       await expectSignInsOpen(host);
     }
 
-    /** Wait until a new sign-in opens the page on `host`. The broker reads the switch again within a minute. */
+    /** Wait until a new sign-in opens `host`. The broker reads the switch again within a minute. */
     async function expectSignInsOpen(host: string): Promise<void> {
       await expect
         .poll(() => signInPageHost(gatewayUrl()), { timeout: 180_000, interval: 5_000 })
@@ -907,7 +907,7 @@ const EDGE_STEADY = 10;
       expect(email === admin.email, "the app opened in the admin's own account").toBe(true);
     }
 
-    /** Whether each POST to the app's session route succeeds from the app's own page. */
+    /** The status of a POST to the app's session route, sent from the app's own page. */
     const sessionStatus = (tab: Page, action: "refresh" | "sign-out") =>
       tab.evaluate(
         async (path) => (await fetch(path, { method: "POST" })).status,
