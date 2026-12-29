@@ -474,6 +474,17 @@ Scenario: [APP-LIFE-780] A cloud operator reads before a cloud install that all 
 ```
 
 ```gherkin
+@cloud @local
+Scenario: [APP-LIFE-1002] A cloud operator reads before an install which shared tables every user's computer may keep
+  # Intent: unclear
+  # Note: The terminal install prints the same lines. An update that marks one more table asks again, as APP-LIFE-641 says for a rule.
+  Given an app's manifest declares the shared tables "todos" and "notes", and marks "todos" alone for computers
+  When the cloud operator starts the app's cloud install
+  Then the consent says that the computers of all users of the app keep a copy of "todos"
+  And the consent says no such thing about "notes"
+```
+
+```gherkin
 @cloud
 Scenario: [APP-LIFE-191] A cloud operator sees the dependency command a cloud web install runs, and its folder
   # Intent: confirmed
@@ -1894,6 +1905,18 @@ Scenario: [APP-LIFE-784] A cloud operator who goes back to a version without sha
   Then no user of the app opens a shared file
   When the cloud operator installs the version with shared files again
   Then every user of the app opens the same files as before
+```
+
+```gherkin
+@cloud @local
+Scenario: [APP-LIFE-1003] A member's computer deletes its copy of a shared table after an update takes the table's mark away
+  # Intent: unclear
+  # Note: A change that still waited on the computer goes with the copy.
+  Given a member's computer holds the shared entries of "todos", which the app's manifest marks for computers
+  And a cloud operator installed an update whose manifest no longer marks "todos"
+  When the computer reaches the cloud
+  Then the app on the computer shows no todo and says that the todos need the app in the cloud
+  And every todo that had reached the cloud is still there
 ```
 
 ### The upgrade script
@@ -3766,6 +3789,19 @@ Scenario: [APP-LIFE-231] A local operator who uninstalls from the terminal keeps
   Then the output says "Uninstalled dice. Its data stays on this computer."
   And "starkeep list" shows "kept data" for "dice"
   And a later "starkeep start" with no names leaves "dice" stopped, even when it was marked to run
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-LIFE-1004] A local operator who uninstalls an app removes the computer's copy of its shared entries
+  # Intent: unclear
+  # Note: An uninstalled app no longer syncs, so the computer would not learn that the member lost the app. The app's personal rows stay, as APP-LIFE-138 says.
+  Given an app on this computer holds shared entries, and two changes to them have not reached the cloud
+  When the local operator chooses Uninstall on the app's card
+  Then the dialog says that 2 changes to shared entries have not reached the cloud and that the uninstall loses them
+  When the local operator confirms the uninstall
+  Then this computer holds no shared entry of the app, and the entries in the cloud stay
+  And after a reinstall and a sync, the app shows the shared entries from the cloud
 ```
 
 ```gherkin
