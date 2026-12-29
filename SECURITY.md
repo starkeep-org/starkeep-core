@@ -300,6 +300,14 @@ Storage grows without bound. Tombstoned common records keep their S3 files, and 
 
 **Assessment: Partial / accepted.** A cookie path is not a security boundary within one origin. On the shared address, script on app A's page can send requests to app B's paths, and the browser attaches app B's cookies, so app A's script can act as the signed-in person inside app B. Every app on the deployment is one the admin chose to install (T8), which bounds the risk today. An own address closes the gap for the apps that use one, and a deployment without a custom domain has none. For 30 days after an app moves to its own address, a script on the shared address can still sync the moved app's data as the signed-in person, because the edge lets the old copy's waiting changes through. A public site (`/sites/<appId>/`) shares the hostname but not the origin, because the `site-headers` function adds a sandbox header to the site's responses. An app's manifest can turn that sandbox off, the install consent says so, and the site's script then has the same reach as an app's.
 
+On a custom domain, the sign-in page answers on `auth.<domain>`, beside the apps. A page of the domain, or a website under a parent of the domain, can make a sign-in fail or end in another person's account, but cannot open the member's own account that way. The start of a sign-in clears what fits into one answer, which makes this less likely and does not exclude it. The design accepts the limit. Three consequences matter:
+
+- **Files of a new device.** The first sign-in ties a device's library to an account. A computer therefore names the account and asks before the first upload.
+- **Other websites.** Host the cloud under a domain whose other websites you trust.
+- **Password managers.** Some offer a saved password on every address under one registered domain. Set the entry to match the exact address `auth.<domain>`.
+
+[`docs/data-roles-and-permissions.md`](docs/data-roles-and-permissions.md) holds the details in section "An app's own address".
+
 ---
 
 # Part 3: posture summary and cross-cutting gaps
