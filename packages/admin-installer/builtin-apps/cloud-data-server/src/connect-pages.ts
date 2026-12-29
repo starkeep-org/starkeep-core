@@ -257,11 +257,61 @@ function callbackUrl(deps: ConnectDeps): string {
   return `https://${deps.host}${CONNECT_CALLBACK_ROUTE}`;
 }
 
+/** The query parameter that counts the answers before this one. */
+export const CLEARED = "cleared";
+
+function pendingCookie(pending: PendingBase & { cleared?: number }): string {
+  return cookie(
+    PENDING_COOKIE,
+    Buffer.from(JSON.stringify(pending)).toString("base64url"),
+    PENDING_MAX_AGE_S,
+  );
+}
+
+/**
+ * Send the browser to the sign-in page, and delete the cookies that pages
+ * beside `auth.<domain>` set for it. When one answer cannot carry every
+ * deletion, the browser first passes through the callback, the one page that
+ * reads the sign-in in flight ({@link continueSignIn}).
+ */
 export function startSignIn(
   deps: ConnectDeps,
   pending: PendingBase,
   cookies: string[] = [],
 ): ConnectResponse {
+  return sendToSignIn(deps, pending, 0, cookies);
+}
+
+/**
+ * The next answer of a sign-in whose deletions need several. The pending
+ * cookie counts them too, so a link with a made-up count skips no deletion, and
+ * a browser that keeps no cookie gets a page and no loop. Null when the request
+ * is not the next step. The caller has checked `state`.
+ */
+export function continueSignIn(req: ConnectRequest, deps: ConnectDeps): ConnectResponse | null {
+  const pending = readPendingJson(req) as (PendingBase & { cleared?: unknown }) | null;
+  const sent = Number(req.query[CLEARED]);
+  if (!pending || !(sent > 0) || pending.cleared !== sent) return null;
+  return sendToSignIn(deps, pending, sent);
+}
+
+function sendToSignIn(
+  deps: ConnectDeps,
+  pending: PendingBase,
+  sent: number,
+  cookies: string[] = [],
+): ConnectResponse {
+  const answers = pageCookieDeletions(deps.signInPage?.host ?? null, deps.host);
+  const deletions = answers[sent] ?? [];
+  if (sent < answers.length - 1) {
+    const cleared = sent + 1;
+    const next = new URLSearchParams({ state: pending.state, [CLEARED]: String(cleared) });
+    return redirect(`${CONNECT_CALLBACK_ROUTE}?${next}`, [
+      ...cookies,
+      pendingCookie({ ...pending, cleared }),
+      ...deletions,
+    ]);
+  }
   const authorize = new URL(
     `https://${deps.signInPage?.host ?? deps.cognitoDomain}/oauth2/authorize`,
   );
@@ -274,15 +324,8 @@ export function startSignIn(
     code_challenge: pkceChallenge(pending.verifier),
     code_challenge_method: "S256",
   }).toString();
-  return redirect(authorize.toString(), [
-    ...cookies,
-    cookie(
-      PENDING_COOKIE,
-      Buffer.from(JSON.stringify(pending)).toString("base64url"),
-      PENDING_MAX_AGE_S,
-    ),
-    ...pageCookieDeletions(deps.signInPage?.host ?? null, deps.host),
-  ]);
+  const own = sent === 0 ? [pendingCookie(pending)] : [];
+  return redirect(authorize.toString(), [...cookies, ...own, ...deletions]);
 }
 
 export function newPendingIds(): { state: string; verifier: string } {

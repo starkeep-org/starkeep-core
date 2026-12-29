@@ -58,6 +58,7 @@ const CLOUDFRONT = "d111.cloudfront.net";
 const POOL = "us-east-2_pool";
 const FIRST = "photos.example.com";
 const SECOND = "pics.example.com";
+const MANY_PARTS = "family.photos.cloud.home.example-name.com";
 const NO_CLOUDFRONT_RIGHT =
   "Insufficient permissions. CloudFront UpdateDistribution permission is required to create a custom domain.";
 const auth = (domain: string) => `auth.${domain}`;
@@ -725,10 +726,19 @@ describe("a domain that cannot carry the address (CLOUD-SETUP-848)", () => {
   it.each([
     [`${"a".repeat(55)}.com`, /longer than the 63 characters that AWS allows/],
     ["photos.example.xn--p1ai", /Older phone apps could not open a sign-in page/],
+    [MANY_PARTS, /has too many parts between its dots, so each sign-in would need too many/],
   ])("keeps the page on the AWS address: %s", async (domain, why) => {
     attach(domain);
     await stays(why, { domain });
     expect(steps).toEqual([]);
+  });
+
+  it("withdraws the live address when a change brings such a domain", async () => {
+    await run();
+    attach(MANY_PARTS);
+    parameters = [];
+    await stays(/too many parts/, { domain: MANY_PARTS, earlierDomains: [FIRST] });
+    expect(world.address).toBeUndefined();
   });
 });
 

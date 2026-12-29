@@ -1286,8 +1286,10 @@ Scenario: [ACCESS-859] A member's connected outside programs and scheduled jobs 
 @cloud
 Scenario Outline: [ACCESS-860] A member whose sign-in another app's pages disturbed signs in to the member's own account after closing those pages
   # Intent: confirmed
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "cookies of other pages for the sign-in page (ACCESS-860) > go at the start of each sign-in, for every path and every scope that reaches the page"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "cookies of other pages for the sign-in page (ACCESS-860) > go with a refused start too, so the next try starts clean"
+  # Test: packages/protocol-primitives/__tests__/sign-in-address.test.ts › "the deletions of planted cookies (ACCESS-860) > reach every name, path, scope and kind, in at most five answers, for each domain with an address"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "cookies of other pages for the sign-in page (ACCESS-860) > all go before the sign-in page opens, on %s"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "cookies of other pages for the sign-in page (ACCESS-860) > are not skipped by a made-up count, and a browser without cookies meets no loop"
   # Coverage: partial. The unit tests cover what the cloud sends. No test signs a person in beside such a page.
   # Note: The owner accepted a limit on 2026-12-28. An app's page can set cookies that the browser also sends to the sign-in page. While such a page is open, a sign-in can end in the account of the person behind the app, or fail. The cloud deletes the cookies at the start of each sign-in, so a closed page has no lasting effect. The AWS address knew no such neighbour.
   Given the sign-in page answers on "auth.photos.example.com", and "dice" answers on its own address under the domain

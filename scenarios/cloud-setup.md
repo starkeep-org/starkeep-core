@@ -3384,6 +3384,8 @@ Scenario Outline: [CLOUD-SETUP-848] A cloud operator whose domain cannot carry a
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain that cannot carry the address (CLOUD-SETUP-848) > keeps the page on the AWS address: %s"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > is not promised for a domain that cannot carry it (CLOUD-SETUP-848)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > for the sign-in page's own address (STA-300) > offers no update that cannot help the domain (CLOUD-SETUP-848)"
+  # Test: packages/protocol-primitives/__tests__/sign-in-address.test.ts › "the sign-in page's address on a domain (STA-300) > fits a domain of many parts only while a sign-in needs at most four redirects"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain that cannot carry the address (CLOUD-SETUP-848) > withdraws the live address when a change brings such a domain"
   # Note: AWS documents 63 characters as the longest sign-in address. An app version from before this feature refuses a sign-in address whose last label holds a digit or a hyphen, so such a domain would lock older phones out.
   Given the cloud operator owns <domain>
   When the cloud operator sets up the domain
@@ -3395,6 +3397,7 @@ Scenario Outline: [CLOUD-SETUP-848] A cloud operator whose domain cannot carry a
     | domain                                                    | reason                                                 |
     | a domain of more than 58 characters                       | the sign-in address would be too long                  |
     | a domain under an international ending such as "xn--p1ai" | older phone apps could not open a sign-in page on it   |
+    | "family.photos.cloud.home.example-name.com"               | a sign-in would need too many redirects                |
 ```
 
 ```gherkin

@@ -14,6 +14,7 @@ import { GetParameterCommand, ParameterNotFound, type SSMClient } from "@aws-sdk
 import {
   parseSignInAddress,
   SIGN_IN_ADDRESS_TTL_MS,
+  signInCookieDeletions,
   signInHostOf,
 } from "@starkeep/protocol-primitives";
 
@@ -74,52 +75,17 @@ export function signInHosts(opts: {
   ];
 }
 
-/** The cookies that AWS's sign-in page reads. */
-const PAGE_COOKIES = [
-  "cognito",
-  "csrf-state",
-  "csrf-state-legacy",
-  "XSRF-TOKEN",
-  "lang",
-  "page-data",
-];
-/** Every cookie path that a browser counts for `/oauth2/authorize` or `/login`. */
-const PAGE_PATHS = ["/", "/oauth2", "/oauth2/", "/oauth2/authorize", "/login"];
-/** As many characters of `Set-Cookie` as a try through the cloud's distribution carried. */
-const MAX_DELETION_LENGTH = 7_000;
-
 /**
- * `Set-Cookie` values that delete the sign-in page's cookies of every page
- * beside it. A page under the domain, or under a parent of the domain, can set
- * cookies that the browser also sends to `auth.<domain>`. They could make a
- * sign-in fail long after the page is closed. AWS's own cookies belong to
- * `auth.<domain>` alone, so no other host can delete them.
- *
- * Only a host under the domain can delete such cookies, so there is nothing to
- * send from the gateway's address, and nothing while sign-ins open AWS's
- * address, which has no such neighbour.
+ * The deletions of planted cookies that a sign-in from `host` sends, one list
+ * for each answer (`signInCookieDeletions`). Only a host under the domain can
+ * delete such cookies, so there is nothing to send from the gateway's address,
+ * and nothing while sign-ins open AWS's address, which has no such neighbour.
  */
-export function pageCookieDeletions(signInHost: string | null, host: string): string[] {
+export function pageCookieDeletions(signInHost: string | null, host: string): string[][] {
   if (!signInHost?.startsWith("auth.")) return [];
   const domain = signInHost.slice("auth.".length);
   if (host !== domain && !host.endsWith(`.${domain}`)) return [];
-  const labels = domain.split(".");
-  // The nearest scope first: the cloud's own apps can write there.
-  const scopes = labels.slice(0, -1).map((_, from) => labels.slice(from).join("."));
-  const deletions: string[] = [];
-  let length = 0;
-  // A browser keeps partitioned cookies apart, and a deletion reaches one kind.
-  for (const kind of ["", "; Secure; Partitioned"]) {
-    for (const scope of scopes) {
-      const ofScope = PAGE_PATHS.flatMap((path) =>
-        PAGE_COOKIES.map((name) => `${name}=; Domain=${scope}; Path=${path}; Max-Age=0${kind}`),
-      );
-      length += ofScope.join("").length;
-      if (length > MAX_DELETION_LENGTH) return deletions;
-      deletions.push(...ofScope);
-    }
-  }
-  return deletions;
+  return signInCookieDeletions(domain);
 }
 
 /** Test seam: forget the address. */

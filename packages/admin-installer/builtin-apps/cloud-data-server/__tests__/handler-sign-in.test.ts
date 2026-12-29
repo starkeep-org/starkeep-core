@@ -139,12 +139,17 @@ beforeEach(async () => {
   };
 });
 
-function get(
+/** The answer that a browser ends at, after the redirects that delete cookies. */
+async function get(
   rawPath: string,
   query: Record<string, string> = {},
   cookieHeader?: string,
 ): Promise<SignInResponse> {
-  return handleSignInRoute({ method: "GET", rawPath, query, cookieHeader }, deps);
+  const res = await handleSignInRoute({ method: "GET", rawPath, query, cookieHeader }, deps);
+  const next = res.headers.Location?.split("?");
+  if (next?.[0] !== rawPath) return res;
+  const cookies = [cookieHeader, jar(res)].filter(Boolean).join("; ");
+  return get(rawPath, Object.fromEntries(new URLSearchParams(next[1])), cookies);
 }
 
 /** `name=value` pairs a browser would send back from a response's cookies. */
@@ -850,16 +855,23 @@ describe("through the broker's handler", () => {
 
     async function redirectUriFor(headers: Record<string, string>): Promise<string | null> {
       const { handler } = await import("../src/api-handler.js");
-      const res = (await handler(
-        {
-          rawPath: "/auth/start",
-          requestContext: { http: { method: "GET" } },
-          queryStringParameters: { app: "photos", return: "/apps/photos/" },
-          headers,
-        },
-        context,
-      )) as SignInResponse;
-      return new URL(res.headers.Location!).searchParams.get("redirect_uri");
+      let location = "/auth/start?app=photos&return=%2Fapps%2Fphotos%2F";
+      const cookies: string[] = [];
+      while (location.startsWith("/")) {
+        const res = (await handler(
+          {
+            rawPath: "/auth/start",
+            requestContext: { http: { method: "GET" } },
+            queryStringParameters: Object.fromEntries(new URLSearchParams(location.split("?")[1])),
+            headers,
+            cookies,
+          },
+          context,
+        )) as SignInResponse;
+        cookies.push(jar(res));
+        location = res.headers.Location!;
+      }
+      return new URL(location).searchParams.get("redirect_uri");
     }
 
     it("returns a sign-in begun on the CloudFront name to the CloudFront name", async () => {
