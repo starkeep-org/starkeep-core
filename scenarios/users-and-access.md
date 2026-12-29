@@ -1277,7 +1277,7 @@ Scenario Outline: [ACCESS-858] A cloud operator can always sign in as the admin,
 ```gherkin
 @cloud @local
 Scenario: [ACCESS-900] A cloud operator signs in as the admin on a computer that does not know the cloud's domain
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/admin-sign-in-domain.test.ts › "the admin's sign-in page (ACCESS-858) > is AWS's address when the cloud names a host that this computer's domain does not"
   # Note: A computer knows the domain once the cloud operator has set it there, in Admin or in the terminal.
   Given the sign-in page answers on "auth.photos.example.com"
