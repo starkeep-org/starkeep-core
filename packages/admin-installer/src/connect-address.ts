@@ -8,9 +8,10 @@
  * The installer runs this after a successful install or update. It brings AWS
  * to the wanted state from whatever an earlier run left, so a run that stopped
  * anywhere is finished by the next one. The parameter of `ConnectAddress`
- * switches the broker over. It is written last. A removal first writes that
- * the gateway no longer forwards, waits until every copy of the broker knows,
- * and then deletes it, so a member's link opens a page at every moment.
+ * switches the broker over. A setup writes it last, first with `forwards`
+ * false, and a removal sets `forwards` to false before anything else. Each then
+ * waits until every copy of the broker knows, so a member's link opens a page
+ * at every moment.
  *
  * It never throws. The pages work on the gateway's address in any case, so a
  * failure is a line in the outcome and never fails the update.
@@ -56,7 +57,7 @@ import {
 } from "@aws-sdk/client-route-53";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import {
-  CONNECT_ADDRESS_TTL_MS,
+  CONNECT_ADDRESS_SWITCH_WAIT_MS,
   CONNECT_CALLBACK_ROUTE,
   CONNECT_JWKS_ROUTE,
   connectAddressParameterName,
@@ -137,6 +138,7 @@ export interface ConnectAddressDeps {
 }
 
 const POLL_MS = 10_000;
+const SWITCH_WAIT = `${CONNECT_ADDRESS_SWITCH_WAIT_MS / 1000} seconds`;
 /** How long a run waits for ACM to issue the certificate. */
 const CERTIFICATE_WAIT_MS = 10 * 60_000;
 /** How long a run waits for a record it wrote to reach the gateway. */
@@ -282,7 +284,7 @@ class Phase {
       );
     }
 
-    // An address that no longer forwards belongs to a run that stopped.
+    // An address that does not forward belongs to a run that stopped.
     const current =
       live?.forwards === true &&
       live.connectHost === wanted &&
@@ -363,11 +365,18 @@ class Phase {
 
   private async switchOff(live: ConnectAddress): Promise<void> {
     const { stackPrefix, region, manager } = this.input;
-    console.log("Returning the consent pages to the gateway's address…");
-    await this.writeAddress({ ...live, forwards: false });
-    // A copy of the broker that read the earlier value forwards for this long.
-    await this.deps.sleep(CONNECT_ADDRESS_TTL_MS);
+    console.log(
+      `Returning the consent pages to the gateway's address. Waiting ${SWITCH_WAIT}, until ` +
+        `no link leads to ${live.connectHost} any more…`,
+    );
+    await this.holdForward(live);
     await deleteConnectAddressParameter({ stackPrefix, region, awsCreds: await manager() });
+  }
+
+  /** Let both addresses answer, without a forward, until every copy of the broker knows. */
+  private async holdForward(address: ConnectAddress): Promise<void> {
+    await this.writeAddress({ ...address, forwards: false });
+    await this.deps.sleep(CONNECT_ADDRESS_SWITCH_WAIT_MS);
   }
 
   private async writeAddress(address: ConnectAddress): Promise<void> {
@@ -379,7 +388,13 @@ class Phase {
   private async switchOn(host: string): Promise<void> {
     const { gatewayHost, setReturnAddress } = this.input;
     await setReturnAddress(returnAddressOf(host));
-    await this.writeAddress({ gatewayHost, connectHost: host, forwards: true });
+    const address = { gatewayHost, connectHost: host, forwards: true };
+    console.log(
+      `${host} passed its check. Waiting ${SWITCH_WAIT}, until the whole cloud answers there, ` +
+        "before links lead to it…",
+    );
+    await this.holdForward(address);
+    await this.writeAddress(address);
     this.progress.ready = true;
     console.log(`The consent pages answer on ${host}.`);
   }

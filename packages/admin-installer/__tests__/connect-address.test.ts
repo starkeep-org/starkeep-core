@@ -59,7 +59,7 @@ import {
   SSMClient,
 } from "@aws-sdk/client-ssm";
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
-import { CONNECT_ADDRESS_TTL_MS, parseConnectAddress } from "@starkeep/protocol-primitives";
+import { CONNECT_ADDRESS_SWITCH_WAIT_MS, parseConnectAddress } from "@starkeep/protocol-primitives";
 
 const resolveNs = vi.hoisted(() => vi.fn(async (): Promise<string[]> => []));
 vi.mock("node:dns", () => ({ promises: { resolveNs } }));
@@ -156,24 +156,20 @@ function servesPages(host: string): boolean {
 
 /**
  * Follow a link on the gateway's address, for each value of the parameter
- * that the two copies of the broker on the way may hold. The copy behind
- * `connect.<domain>` reads the parameter again when its value does not name
- * the address (`builtin-apps/cloud-data-server/src/connect-address.ts`).
+ * that the two copies of the broker on the way may hold.
  */
 function expectLinksToWork(after: string): void {
   if (allowDeadAddress) return;
   const now = parseConnectAddress(world.parameter ?? "");
   const kept = parameters
-    .filter((p) => p.endedAt > slept - CONNECT_ADDRESS_TTL_MS)
+    .filter((p) => p.endedAt > slept - CONNECT_ADDRESS_SWITCH_WAIT_MS)
     .map((p) => parseConnectAddress(p.value ?? ""));
   for (const { connectHost } of [...kept, now].filter((a) => a?.forwards) as {
     connectHost: string;
   }[]) {
     for (const held of [...kept, now]) {
-      const answers = held?.connectHost === connectHost || now?.connectHost === connectHost;
-      expect(answers && servesPages(connectHost), `a link to ${connectHost} after ${after}`).toBe(
-        true,
-      );
+      const answers = held?.connectHost === connectHost && servesPages(connectHost);
+      expect(answers, `a link to ${connectHost} after ${after}`).toBe(true);
     }
   }
 }
@@ -348,7 +344,7 @@ beforeEach(() => {
   ssm
     .on(PutParameterCommand, { Name: PARAMETER })
     .callsFake(async (c) =>
-      step(parseConnectAddress(c.Value)?.forwards ? "write parameter" : "stop forwarding", () =>
+      step(parseConnectAddress(c.Value)?.forwards ? "forward on" : "forward off", () =>
         setParameter(c.Value),
       ),
     );
@@ -549,7 +545,12 @@ describe("setup in the account's own zone (CLOUD-SETUP-861)", () => {
     expect(await run()).toEqual({ state: "ready", host: `connect.${FIRST}`, leftovers: [] });
     expect(inventory()).toEqual(complete(FIRST));
     expect(world.apis[0].routes.map((r) => r.RouteKey)).toEqual(["$default"]);
-    expect(steps.slice(-3)).toEqual(["set return address", "write parameter", "detach policy"]);
+    expect(steps.slice(-4)).toEqual([
+      "set return address",
+      "forward off",
+      "forward on",
+      "detach policy",
+    ]);
   });
 
   it("changes nothing in a later run while the address answers", async () => {
@@ -579,13 +580,31 @@ describe("setup in the account's own zone (CLOUD-SETUP-861)", () => {
     expect(policy).not.toContain(SECOND);
   });
 
+  it("says what the update waits for at each switch", async () => {
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(line));
+    onSleep = () => lines.push(`waits ${slept / 1000}`);
+    await run();
+    slept = 0;
+    parameters = [];
+    await run({ domain: undefined });
+    log.mockRestore();
+    const said = lines.filter((_, i) => lines[i + 1] === "waits 65");
+    expect(said).toEqual([
+      `connect.${FIRST} passed its check. Waiting 65 seconds, until the whole cloud answers there, ` +
+        "before links lead to it…",
+      "Returning the consent pages to the gateway's address. Waiting 65 seconds, until no link " +
+        `leads to connect.${FIRST} any more…`,
+    ]);
+  });
+
   it("finishes the setup when the certificate issues during the run", async () => {
     newCertificateStatus = "PENDING_VALIDATION";
     onSleep = () => {
       if (slept === 60_000) world.certificates[0].status = "ISSUED";
     };
     expect((await run()).state).toBe("ready");
-    expect(slept).toBe(60_000);
+    expect(slept).toBe(60_000 + CONNECT_ADDRESS_SWITCH_WAIT_MS);
   });
 });
 
@@ -626,7 +645,7 @@ async function resumesFromEveryStep(
       expect(["waiting", "ready", "off"], where).toContain(stopped.state);
       if (how !== "the program ends" && all[at - 1] !== "detach policy") {
         // Only the cleanup after a change can fail while the new address answers.
-        const answers = all.indexOf("write parameter") < at - 1 && all.includes("write parameter");
+        const answers = all.indexOf("forward on") < at - 1 && all.includes("forward on");
         expect(stopped.state, where).toBe(answers ? "ready" : "waiting");
         if (answers) expect(stopped.leftovers, where).toEqual([FIRST]);
         expect(stopped.message, where).toBeTruthy();
@@ -660,7 +679,8 @@ describe("a run that stops anywhere is finished by the next one", () => {
       "create mapping",
       "write record",
       "set return address",
-      "write parameter",
+      "forward off",
+      "forward on",
       "detach policy",
     ]);
   });
@@ -673,7 +693,7 @@ describe("a run that stops anywhere is finished by the next one", () => {
     );
     expect(all).toEqual([
       "attach policy",
-      "stop forwarding",
+      "forward off",
       "delete parameter",
       "remove return address",
       "delete record",
@@ -694,6 +714,17 @@ describe("a run that stops anywhere is finished by the next one", () => {
     );
     expect(all).toContain("delete certificate");
     expect(all).not.toContain("create api");
+  });
+
+  it("also a setup that stopped during its wait, whose address does not count as healthy", async () => {
+    onSleep = () => {
+      throw new Error("the program ends");
+    };
+    await run();
+    expect(parseConnectAddress(world.parameter!)).toMatchObject({ forwards: false });
+    onSleep = NOTHING_HAPPENS;
+    expect((await run()).state).toBe("ready");
+    expect(inventory()).toEqual(complete(FIRST));
   });
 
   it("after a repair that stopped before the pages came back to the address", async () => {
@@ -729,13 +760,13 @@ describe("a run that stops anywhere is finished by the next one", () => {
 describe("a removal", () => {
   it("waits until no broker forwards any more before it touches the address", async () => {
     await run();
-    slept = 0;
+    const start = slept;
     let sleptBefore = 0;
     interrupt = (_n, name, done) => {
-      if (name === "remove return address" && !done) sleptBefore = slept;
+      if (name === "remove return address" && !done) sleptBefore = slept - start;
     };
     await run({ domain: undefined, earlierDomains: [FIRST] });
-    expect(sleptBefore).toBe(60_000);
+    expect(sleptBefore).toBe(CONNECT_ADDRESS_SWITCH_WAIT_MS);
   });
 
   it("finds the address by the parameter alone, as an uninstall without its settings does", async () => {
