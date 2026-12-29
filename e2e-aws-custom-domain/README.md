@@ -197,7 +197,9 @@ Each run picks a random six-character id. The two test names are
     run and prints it.
 
 Steps 3, 7, 8 and 9 each wait on a CloudFront deployment, and a new name waits
-on ACM validation, so a run takes roughly 30 to 60 minutes on a warm stack.
+on ACM validation, so a run can take more than an hour on a warm stack. The
+admin's AWS credentials end after an hour, so each installer call signs the admin
+in again.
 
 ## Safety
 
@@ -223,8 +225,10 @@ Several independent layers keep a run away from live resources:
    certificate in use.
 7. **Separate stack, separate prefix.** Step 1 refuses a live deployment's
    prefix.
-8. **The rights check deletes only its own APIs.** It creates two empty APIs,
-   named after the run, and deletes both at its end.
+8. **The suite deletes little itself.** The rights check creates two empty APIs,
+   named after the run, and deletes both at its end. The switch of the sign-in
+   address deletes the test stack's own parameter and writes it again, also after
+   a failure.
 9. **Unique names per run**, so a failed run's leftovers never collide with the
    next run, and CloudFront refuses an alias another distribution holds.
 10. **Snapshot comparison** in steps 1 and 11 reports any change outside the test

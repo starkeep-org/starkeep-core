@@ -107,9 +107,9 @@ export function pageCookieDeletions(setCookies: readonly string[]): {
 const PLANTED = "planted";
 
 /**
- * What a page under `scopes` writes to `document.cookie` to disturb the sign-in
- * page: the session's cookie, which names the account, and the one that stops a
- * sign-in, at each path that a browser sends to the page, plain and partitioned.
+ * Cookies for the sign-in page that a page under `scopes` can write to
+ * `document.cookie`, plain and partitioned. The start of a sign-in must clear
+ * them all.
  */
 export function plantedPageCookies(scopes: readonly string[]): string[] {
   return ["cognito", "csrf-state"].flatMap((name) =>

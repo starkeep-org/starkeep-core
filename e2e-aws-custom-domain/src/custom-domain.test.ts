@@ -68,7 +68,7 @@ import {
   watchPageProblems,
   writeConfig,
   type AdminCredentials,
-  type AdminSession,
+  type InstallerScript,
   type Browser,
   type McpClientOptions,
   type MemoryProvider,
@@ -302,7 +302,6 @@ const EDGE_STEADY = 10;
     let before: string | undefined;
     let config: Config;
     let admin: AdminCredentials;
-    let session: AdminSession;
     const outcome = trackRunOutcome();
 
     beforeAll(() => {
@@ -339,14 +338,17 @@ const EDGE_STEADY = 10;
       writeConfig(paths, config);
     }
 
+    /**
+     * Run an installer CLI as the admin. The admin's AWS credentials end after
+     * an hour, and a run takes longer, so each call signs in again.
+     */
+    async function runInstaller(script: InstallerScript, args: string[] = []): Promise<string> {
+      const { session } = await signInTestAdmin(paths, config);
+      return runInstallCli(script, args, paths, session, CLI_LIMIT);
+    }
+
     async function installCloudDataServer(): Promise<string> {
-      const output = await runInstallCli(
-        "cli-install-cloud-data-server",
-        ["--ephemeral"],
-        paths,
-        session,
-        CLI_LIMIT,
-      );
+      const output = await runInstaller("cli-install-cloud-data-server", ["--ephemeral"]);
       config = readConfig(paths) as Config;
       return output;
     }
@@ -617,7 +619,7 @@ const EDGE_STEADY = 10;
       const { outputs } = await ensureBootstrapStack({ stackPrefix: STACK_PREFIX, region: REGION });
       config = stackConfigFrom(readConfig(paths), STACK_PREFIX, outputs, probeApp.appDir);
       writeConfig(paths, config);
-      ({ admin, session } = await signInTestAdmin(paths, config));
+      ({ admin } = await signInTestAdmin(paths, config));
     });
 
     // ---- 2. Preflight refusal -----------------------------------------------
@@ -649,7 +651,12 @@ const EDGE_STEADY = 10;
     // ---- 3. Attach ----------------------------------------------------------
 
     it("starts the first setup on a cloud whose consent pages members already open", async () => {
-      if (config.apiGatewayUrl) return;
+      // The configuration keeps the gateway's address after an uninstall, so
+      // only an answer shows that the cloud is still there.
+      if (config.apiGatewayUrl) {
+        const answers = await connectionsPageHost(gatewayUrl()).catch(() => null);
+        if (answers) return;
+      }
       writeDomain(undefined);
       await installCloudDataServer();
       expect(await connectionsPageHost(gatewayUrl())).toBe(gatewayHost());
@@ -835,16 +842,10 @@ const EDGE_STEADY = 10;
     it("installs Drive and the probe app in the cloud", async () => {
       // Drive first: the broker reads the app registry and the OAuth metadata
       // as Drive, so a stack no journey run kept warm needs it too.
-      await runInstallCli("cli-install-drive", [], paths, session, CLI_LIMIT);
+      await runInstaller("cli-install-drive");
       // On the shared address, which the sessions below sign in on. The
-      // app's own address comes in step 5 (APP-LIFE-291's --shared-address).
-      await runInstallCli(
-        "cli-install-app",
-        [probeApp.appId, "--shared-address"],
-        paths,
-        session,
-        CLI_LIMIT,
-      );
+      // app's own address comes in step 6 (APP-LIFE-291's --shared-address).
+      await runInstaller("cli-install-app", [probeApp.appId, "--shared-address"]);
       // On a kept stack the probe app may already be installed and following
       // the default, so the domain attach above moved it to its own address.
       // The reinstall writes `shared` back; wait until every edge server reads
@@ -1301,13 +1302,7 @@ const EDGE_STEADY = 10;
 
       it("moves the probe app to its own address, the default on a custom domain (APP-LIFE-288, APP-LIFE-292)", async () => {
         // Back to the default, which is the own address here. Nothing deploys.
-        const output = await runInstallCli(
-          "cli-set-app-address",
-          [probeApp.appId, "default"],
-          paths,
-          session,
-          CLI_LIMIT,
-        );
+        const output = await runInstaller("cli-set-app-address", [probeApp.appId, "default"]);
         expect(output).toContain(`https://${own()}${page}`);
         ({ idToken } = await cloudAppTokens(config, admin.email, admin.password));
         // The address map and the wildcard record take a moment to reach the edge.
@@ -1657,13 +1652,7 @@ const EDGE_STEADY = 10;
       });
 
       it("returns the probe app to the shared address, and the old address forwards a bookmark (APP-LIFE-292)", async () => {
-        await runInstallCli(
-          "cli-set-app-address",
-          [probeApp.appId, "shared"],
-          paths,
-          session,
-          CLI_LIMIT,
-        );
+        await runInstaller("cli-set-app-address", [probeApp.appId, "shared"]);
         const bookmark = `${page}/scores?week=3`;
         await fetchEventually(
           `https://${own()}${bookmark}`,
@@ -1758,13 +1747,7 @@ const EDGE_STEADY = 10;
       });
 
       it("puts the probe app back on the default, so a domain change moves it (APP-LIFE-295)", async () => {
-        await runInstallCli(
-          "cli-set-app-address",
-          [probeApp.appId, "default"],
-          paths,
-          session,
-          CLI_LIMIT,
-        );
+        await runInstaller("cli-set-app-address", [probeApp.appId, "default"]);
         await fetchEventually(
           `https://${own()}${gated}`,
           { headers: { cookie: `__Host-sk_token=${idToken}` } },
@@ -1964,11 +1947,12 @@ const EDGE_STEADY = 10;
         await reconnect(FIRST, earlier!);
 
         // With `apps`, the installer's own uninstall meets the addresses, and
-        // the script finds only what an uninstall leaves (CLOUD-SETUP-852).
+        // the script finds only what an uninstall leaves (CLOUD-SETUP-904).
         if (TEARDOWN === "apps") {
-          await runInstallCli("cli-uninstall-app", [probeApp.appId], paths, session, CLI_LIMIT);
-          await runInstallCli("cli-uninstall-cloud-data-server", [], paths, session, CLI_LIMIT);
+          await runInstaller("cli-uninstall-app", [probeApp.appId]);
+          await runInstaller("cli-uninstall-cloud-data-server");
           await expectNoSignInAddress(FIRST);
+          expect(await namedSignInHost(STACK_PREFIX, REGION)).toBeNull();
           await expectGone(FIRST);
           await expectNoConnectAddress();
         }
@@ -2011,6 +1995,7 @@ const EDGE_STEADY = 10;
     });
 
     it("kept sign-ins open during the first setup, the change and the removal (CLOUD-SETUP-850)", () => {
+      expect(Object.keys(signInSeen)).toEqual(["the first setup", "the change", "the removal"]);
       const ends = [signInHostOf(FIRST), signInHostOf(SECOND), config.cognitoDomain];
       for (const [i, [name, { failures, hosts }]] of Object.entries(signInSeen).entries()) {
         expect(failures, name).toEqual([]);
