@@ -70,6 +70,7 @@ import {
   TICKET_KEY_LABEL,
   PUSH_TICKET_ROUTE,
   connectAddressParameterName,
+  signInAddressParameterName,
 } from "@starkeep/protocol-primitives";
 
 // ---------------------------------------------------------------------------
@@ -656,6 +657,12 @@ export function buildCloudDataServerProgram(
       // there. Name only: it is absent on a cloud without its own domain, and
       // the installer writes and deletes it without a deploy.
       CONNECT_ADDRESS_PARAM: connectAddressParameterName(ctx.stackPrefix),
+      // SSM parameter naming auth.<domain> while the sign-in page answers
+      // there. Name only, as above. Unset on a cloud without its own domain,
+      // which then reads nothing.
+      ...(ctx.customDomain && !ctx.customDomain.detached
+        ? { SIGN_IN_ADDRESS_PARAM: signInAddressParameterName(ctx.stackPrefix) }
+        : {}),
       // CloudFront's origin header (STA-95). A browser key's exchange reads
       // the edge's host-mode header to find the session cookie, and trusts it
       // only on a request that carries this value. Both functions already hold

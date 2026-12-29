@@ -1219,6 +1219,9 @@ Scenario Outline: [ACCESS-855] A member who is signed in stays signed in when th
 @cloud @local @mobile
 Scenario Outline: [ACCESS-856] A member's next sign-in opens the cloud's current sign-in address without an update of the app or a change on the device
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "while auth.<domain> is live > opens the sign-in page there from an app, a device and a consent page (ACCESS-856)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "while auth.<domain> is live > returns to AWS's address once the parameter is gone (ACCESS-856)"
+  # Coverage: partial. The unit tests cover the address that the cloud names. No test signs a person in.
   # Note: The browser holds no session for the new address, so the first sign-in there asks for the password again, also where ACCESS-256 would have skipped it.
   Given the cloud's sign-in address changed while <surface> was in use
   When the member signs in again <how>
@@ -1264,6 +1267,8 @@ Scenario Outline: [ACCESS-858] A cloud operator can always sign in as the admin,
 @cloud
 Scenario: [ACCESS-859] A member's connected outside programs and scheduled jobs keep running when the cloud's sign-in address changes
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "while auth.<domain> is live > still calls AWS's address itself, which needs no DNS record of the domain (ACCESS-859)"
+  # Coverage: partial. No test moves the address of a cloud with a connected program.
   Given a member connected an outside program to Photos, and approved a scheduled job
   When the cloud's sign-in address changes to "auth.<domain>", and later back to the AWS address
   Then the outside program still reaches the member's data

@@ -146,6 +146,8 @@ export interface SignInRouteDeps extends Pick<Decider, "admit"> {
   signingKey(): Promise<DelegationSigningKey | null>;
   /** The platform database, which holds the handoffs. */
   db(): Promise<DatabaseClient>;
+  /** The live `auth.<domain>`, or null while sign-ins open AWS's address. */
+  signInHost?(): Promise<string | null>;
   /** Cognito's token endpoint is reached through this. */
   fetch?: typeof globalThis.fetch;
   /** Test seam. */
@@ -285,6 +287,7 @@ const NOT_SET_UP = "Sign-in is not set up on this cloud yet.";
 const OTHER_APP = "This sign-in link names an app that this address does not serve.";
 
 interface SignInSettings {
+  /** The sign-in page's host name from AWS, which the cloud itself calls. */
   domain: string;
   clientId: string;
   callbackUrl: string;
@@ -334,8 +337,18 @@ function stringFields<K extends string>(
   return out;
 }
 
-function authorizeUrl(cfg: SignInSettings, state: string, verifier: string): string {
-  const authorize = new URL(`https://${cfg.domain}/oauth2/authorize`);
+/** The host of the sign-in page that a browser opens (`sign-in-address.ts`). */
+async function pageHost(cfg: SignInSettings, deps: SignInRouteDeps): Promise<string> {
+  return (await deps.signInHost?.()) ?? cfg.domain;
+}
+
+async function authorizeUrl(
+  cfg: SignInSettings,
+  state: string,
+  verifier: string,
+  deps: SignInRouteDeps,
+): Promise<string> {
+  const authorize = new URL(`https://${await pageHost(cfg, deps)}/oauth2/authorize`);
   authorize.search = new URLSearchParams({
     response_type: "code",
     client_id: cfg.clientId,
@@ -373,7 +386,7 @@ async function start(req: SignInRequest, deps: SignInRouteDeps): Promise<SignInR
     app: appId,
     return: returnPath,
   };
-  return redirect(authorizeUrl(cfg, pending.state, pending.verifier), [
+  return redirect(await authorizeUrl(cfg, pending.state, pending.verifier, deps), [
     setCookie(PENDING_COOKIE, base64Url(Buffer.from(JSON.stringify(pending))), {
       path: AUTH_COOKIE_PATH,
       maxAge: PENDING_MAX_AGE_S,
@@ -413,7 +426,7 @@ async function startOnOwnAddress(
       },
       nowMs(deps) + PENDING_MAX_AGE_S * 1000,
     );
-  return redirect(authorizeUrl(cfg, state, verifier), [
+  return redirect(await authorizeUrl(cfg, state, verifier, deps), [
     setCookie(OWN_PENDING_COOKIE, nonce, { path: "/", maxAge: PENDING_MAX_AGE_S }),
   ]);
 }
@@ -743,11 +756,11 @@ async function signOut(req: SignInRequest, deps: SignInRouteDeps): Promise<SignI
   const cfg = await settings(deps);
   // With no sign-in page to end, clearing the app's cookies is the whole job.
   if (!cfg) return redirect(`${cookiePath(appId)}/`, clearCookies(appId));
-  return redirect(logoutUrl(cfg), cookies);
+  return redirect(await logoutUrl(cfg, deps), cookies);
 }
 
-function logoutUrl(cfg: SignInSettings): string {
-  const logout = new URL(`https://${cfg.domain}/logout`);
+async function logoutUrl(cfg: SignInSettings, deps: SignInRouteDeps): Promise<string> {
+  const logout = new URL(`https://${await pageHost(cfg, deps)}/logout`);
   logout.search = new URLSearchParams({
     client_id: cfg.clientId,
     logout_uri: cfg.signedOutUrl,
@@ -812,7 +825,7 @@ async function signOutReturningToOwnAddress(
   if (!back) return page(400, "This sign-out link names no app.");
   const cfg = await settings(deps);
   if (!cfg) return redirect(`https://${back.host}${appMountPath(back.app)}/`);
-  return redirect(logoutUrl(cfg), [
+  return redirect(await logoutUrl(cfg, deps), [
     setCookie(SIGN_OUT_COOKIE, sealed, { path: AUTH_COOKIE_PATH, maxAge: PENDING_MAX_AGE_S }),
   ]);
 }

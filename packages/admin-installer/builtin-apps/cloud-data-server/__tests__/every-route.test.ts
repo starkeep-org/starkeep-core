@@ -56,6 +56,7 @@ import { ACCOUNT_APPS, FakeDsql, onlyApps, type LoggedQuery } from "./fake-dsql.
 import { PUSH_ENV } from "./notice-harness.js";
 import { pathUses, type PathUse } from "./route-conditions.js";
 import { SYNC_HEADERS } from "./sync-headers.js";
+import { SIGN_IN_PARAMETER, signInPage } from "./sign-in-page.js";
 import { installUserTokenFixture, mintTestUserToken } from "./user-token.js";
 import { signTestToken } from "./test-scope.js";
 
@@ -223,6 +224,7 @@ beforeAll(async () => {
     STARKEEP_COGNITO_DOMAIN: COGNITO,
     CLOUDFRONT_SIGNING_PARAM: "/teststack/platform/cloudfront-signing",
     ...PUSH_ENV,
+    ...(signInPage() ? { SIGN_IN_ADDRESS_PARAM: SIGN_IN_PARAMETER } : {}),
   });
   for (const method of ["error", "warn", "log"] as const) {
     vi.spyOn(console, method).mockImplementation(() => {});
@@ -271,6 +273,9 @@ beforeEach(() => {
       JSON.stringify({ keyPairId: "K1", domain: "cloud.example.com", privateKey: "unused" }),
     ],
   ]);
+  if (signInPage()) {
+    parameters.set(SIGN_IN_PARAMETER, JSON.stringify({ signInHost: signInPage() }));
+  }
   ssmMock.on(GetParameterCommand).callsFake(async ({ Name }: { Name: string }) => {
     const secret = /^\/teststack\/app-creds\/([a-z-]+)$/.exec(Name)?.[1];
     const value = secret
@@ -402,7 +407,7 @@ const parametersOfPerson = () =>
     })
     .filter(
       (name) =>
-        !/^\/teststack\/(app-creds\/[a-z-]+|platform\/(mobile-keys\/\w+|cloudfront-signing))$/.test(
+        !/^\/teststack\/(app-creds\/([a-z-]+|_sign-in-address)|platform\/(mobile-keys\/\w+|cloudfront-signing))$/.test(
           name,
         ),
     );

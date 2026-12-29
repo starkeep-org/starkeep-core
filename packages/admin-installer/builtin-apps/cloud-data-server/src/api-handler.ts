@@ -255,7 +255,8 @@ import {
   issuerHostFor,
   readConnectAddress,
 } from "./connect-address.js";
-import { message } from "./connect-pages.js";
+import { message, type ConnectDeps } from "./connect-pages.js";
+import { readSignInHost, signInHosts } from "./sign-in-address.js";
 import { handleOAuthMetadata, isOAuthMetadataPath } from "./oauth-metadata.js";
 import { delegatedMayCall, isDelegatedWrite, jobMayCall } from "./delegation-policy.js";
 import { findEnrollment, leaseIsLive, stopEnrollment, type JobRow } from "./job-store.js";
@@ -2272,6 +2273,27 @@ async function startManualRun(event: ManualRunEvent): Promise<void> {
 const liveConnectAddress = () =>
   readConnectAddress(getSsmClient(), process.env.CONNECT_ADDRESS_PARAM);
 
+/** The live `auth.<domain>`, or null while sign-ins open AWS's address. */
+function signInHost(): Promise<string | null> {
+  return readSignInHost(getSsmClient(), process.env.SIGN_IN_ADDRESS_PARAM);
+}
+
+/** The sign-in page for a consent page on `host`, on a cloud with its own domain. */
+async function signInPageFor(
+  host: string,
+  awsHost: string | undefined,
+): Promise<ConnectDeps["signInPage"]> {
+  if (!awsHost || !process.env.SIGN_IN_ADDRESS_PARAM) return undefined;
+  const [live, publicHost] = await Promise.all([
+    signInHost(),
+    loadCloudFrontSigningConfig().then(
+      (cfg) => cfg.domain,
+      () => null,
+    ),
+  ]);
+  return { host: live ?? awsHost, hosts: signInHosts({ awsHost, live, host, publicHost }) };
+}
+
 async function loadCloudFrontSigningConfig(): Promise<CloudFrontSigningConfig> {
   if (cloudFrontConfigCache && Date.now() - cloudFrontConfigCache.fetchedAt < HMAC_CACHE_TTL_MS) {
     return cloudFrontConfigCache.config;
@@ -4113,7 +4135,7 @@ async function handleEvent(
         region: pool.region,
         userPoolId: pool.userPoolId,
         deviceClientId: pool.userPoolClientId,
-        ...(cognitoDomain ? { cognitoDomain } : {}),
+        ...(cognitoDomain ? { cognitoDomain: (await signInHost()) ?? cognitoDomain } : {}),
         ...(mobile ? { mobileClientId: mobile.userPoolClientId } : {}),
       });
     }
@@ -4153,6 +4175,7 @@ async function handleEvent(
       if (place.kind === "unavailable") {
         return message({ cognitoDomain }, 503, "This page is unavailable right now. Try again.");
       }
+      const signInPage = await signInPageFor(host, cognitoDomain);
       const accountId = getAccountId(context.invokedFunctionArn);
       return await handleConnectRoute(
         {
@@ -4172,6 +4195,7 @@ async function handleEvent(
         {
           pool: connectorsPoolConfig(),
           cognitoDomain,
+          ...(signInPage ? { signInPage } : {}),
           host,
           gatewayHost: place.gatewayHost,
           signingKey: loadDelegationSigningKey,
@@ -4213,6 +4237,7 @@ async function handleEvent(
           admit: deciderFor(getAccountId(context.invokedFunctionArn), toClose).admit,
           signingKey: loadDelegationSigningKey,
           db: () => platformClient(getAccountId(context.invokedFunctionArn), toClose),
+          signInHost,
         },
       );
     }
