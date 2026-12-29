@@ -1,0 +1,305 @@
+/**
+ * The copy of an app's shared entries on a computer (STA-463): its tables, its
+ * own record, and the changes that the cloud refused.
+ *
+ * A copy belongs to one person and one set. Its random ID tells an answer for
+ * this copy from one that was under way to an earlier copy.
+ */
+import {
+  COPY_SET_COLUMN,
+  COPY_WAITING_COLUMN,
+  LOCAL_TABLES,
+  sharedTableStoredAs,
+} from "@starkeep/protocol-primitives";
+import {
+  sharedTableToCreate,
+  type AppSyncableTableInfo,
+  type DeclaredSharedTable,
+} from "@starkeep/common-data-api";
+import type { RawDatabase } from "@starkeep/storage-adapter";
+import type { CompiledQuery } from "kysely";
+import { compiler as qb } from "../query-builder.js";
+import { toSqliteParam } from "../row-values.js";
+import { appSyncableTableName, getSharedNamespace } from "./namespace.js";
+import { createAppSyncableTables, type SyncableTableDeclaration } from "./tables.js";
+
+/** Whose copy a request means. */
+export interface SharedCopyOwner {
+  readonly appId: string;
+  readonly setId: string;
+  readonly personId: string;
+}
+
+/** What the computer knows about one copy. */
+export interface SharedCopy {
+  readonly personId: string;
+  /** A new one for each new copy. */
+  readonly copyId: string;
+  /** What the cloud's last answer said that the copy has, or null. */
+  readonly mark: string | null;
+  /** The tables of which every entry has arrived once. */
+  readonly loaded: readonly string[];
+  /** Whether the cloud's last answer refused the app to the person. */
+  readonly notAllowed: boolean;
+  /** The last time that a change with a clock too far ahead got, or null. */
+  readonly lastGivenTime: string | null;
+}
+
+export function runAll(db: RawDatabase, query: CompiledQuery): Record<string, unknown>[] {
+  return db.prepare(query.sql).all(...query.parameters.map(toSqliteParam)) as Record<
+    string,
+    unknown
+  >[];
+}
+
+export function run(db: RawDatabase, query: CompiledQuery): void {
+  db.prepare(query.sql).run(...query.parameters.map(toSqliteParam));
+}
+
+/** Run `work` whole or not at all, also inside a transaction of the caller. */
+export function whole<T>(db: RawDatabase, work: () => T): T {
+  db.exec("SAVEPOINT shared_copy");
+  try {
+    const result = work();
+    db.exec("RELEASE shared_copy");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK TO shared_copy");
+    db.exec("RELEASE shared_copy");
+    throw error;
+  }
+}
+
+// ---- The tables ---------------------------------------------------------------
+
+/** The table of a computer behind a shared table's name. */
+export function sharedCopyTableName(appId: string, table: string): string {
+  return appSyncableTableName(appId, sharedTableStoredAs(table));
+}
+
+/**
+ * Create the table of the copy for each shared table that an app marks for
+ * computers. The key starts with the set.
+ */
+export function createSharedCopyTables(
+  db: RawDatabase,
+  appId: string,
+  tables: readonly (DeclaredSharedTable & Pick<SyncableTableDeclaration, "indexes">)[],
+): void {
+  const marked = tables.filter((table) => table.offline === true).map(sharedTableToCreate);
+  createAppSyncableTables(
+    db,
+    appId,
+    marked.map((table) => ({
+      ...table,
+      columns: [
+        { name: COPY_SET_COLUMN, type: "text", notNull: true, primaryKey: true },
+        ...table.columns,
+        { name: COPY_WAITING_COLUMN, type: "text" },
+      ],
+    })),
+  );
+}
+
+/** The shared tables of which the installed version of the app wants a copy here. */
+export function copiedTables(db: RawDatabase, appId: string): AppSyncableTableInfo[] {
+  const tables = getSharedNamespace(db, appId)?.tables ?? [];
+  return tables.filter((table) => table.offline === true);
+}
+
+/** Every table of the copies that exists, also of an earlier version of the app. */
+function storedCopyTables(db: RawDatabase, appId: string): string[] {
+  const query = qb.selectFrom("sqlite_master").select("name").where("type", "=", "table").compile();
+  const prefix = sharedCopyTableName(appId, "");
+  return runAll(db, query)
+    .map((row) => String(row["name"]))
+    .filter((name) => name.startsWith(prefix));
+}
+
+// ---- The record of a copy -------------------------------------------------------
+
+export function readSharedCopy(db: RawDatabase, appId: string, setId: string): SharedCopy | null {
+  const query = qb
+    .selectFrom(LOCAL_TABLES.appSharedCopies)
+    .selectAll()
+    .where("app_id", "=", appId)
+    .where("set_id", "=", setId)
+    .compile();
+  const row = runAll(db, query)[0];
+  if (row === undefined) return null;
+  return {
+    personId: String(row["person_id"]),
+    copyId: String(row["copy_id"]),
+    mark: row["mark"] as string | null,
+    loaded: JSON.parse(String(row["loaded_json"])) as string[],
+    notAllowed: row["not_allowed"] === 1,
+    lastGivenTime: row["last_given_time"] as string | null,
+  };
+}
+
+/** Start an empty copy. The caller has made sure that no other one exists. */
+export function startSharedCopy(
+  db: RawDatabase,
+  { appId, setId, personId }: SharedCopyOwner,
+  notAllowed = false,
+): void {
+  const query = qb
+    .insertInto(LOCAL_TABLES.appSharedCopies)
+    .values({
+      app_id: appId,
+      set_id: setId,
+      person_id: personId,
+      copy_id: globalThis.crypto.randomUUID(),
+      mark: null,
+      loaded_json: "[]",
+      not_allowed: notAllowed ? 1 : 0,
+      last_given_time: null,
+    })
+    .compile();
+  run(db, query);
+}
+
+export function updateSharedCopy(
+  db: RawDatabase,
+  appId: string,
+  setId: string,
+  change: Partial<Pick<SharedCopy, "mark" | "loaded" | "notAllowed" | "lastGivenTime">>,
+): void {
+  const { mark, loaded, notAllowed, lastGivenTime } = change;
+  const query = qb
+    .updateTable(LOCAL_TABLES.appSharedCopies)
+    .set({
+      ...(mark === undefined ? {} : { mark }),
+      ...(loaded === undefined ? {} : { loaded_json: JSON.stringify(loaded) }),
+      ...(notAllowed === undefined ? {} : { not_allowed: notAllowed ? 1 : 0 }),
+      ...(lastGivenTime === undefined ? {} : { last_given_time: lastGivenTime }),
+    })
+    .where("app_id", "=", appId)
+    .where("set_id", "=", setId)
+    .compile();
+  run(db, query);
+}
+
+/**
+ * Remove the copies of one app with their waiting and their refused changes.
+ * With `refusedTo`, the computer remembers that the cloud refused the app to
+ * this person.
+ */
+export function removeSharedCopies(
+  db: RawDatabase,
+  appId: string,
+  refusedTo?: SharedCopyOwner,
+): void {
+  whole(db, () => {
+    for (const table of storedCopyTables(db, appId)) run(db, qb.deleteFrom(table).compile());
+    for (const table of [LOCAL_TABLES.appSharedCopies, LOCAL_TABLES.appSharedRefusals]) {
+      run(db, qb.deleteFrom(table).where("app_id", "=", appId).compile());
+    }
+    if (refusedTo) startSharedCopy(db, refusedTo, true);
+  });
+}
+
+/** Remove the entries and the refused changes of every table but these. */
+export function keepOnlyTables(db: RawDatabase, appId: string, tables: readonly string[]): void {
+  const kept = tables.map((table) => sharedCopyTableName(appId, table));
+  for (const table of storedCopyTables(db, appId)) {
+    if (!kept.includes(table)) run(db, qb.deleteFrom(table).compile());
+  }
+  const refusals = qb
+    .deleteFrom(LOCAL_TABLES.appSharedRefusals)
+    .where("app_id", "=", appId)
+    .$if(tables.length > 0, (query) => query.where("table_name", "not in", [...tables]));
+  run(db, refusals.compile());
+}
+
+/**
+ * Whether the person may read and change the copy of a table here, or why not:
+ *
+ * - `cloud-required`: the app wants no copy of the table on computers.
+ * - `sign-in`: nobody is signed in, or somebody else than the owner of the copy.
+ * - `not-allowed`: the cloud refused the app to the person.
+ * - `not-loaded`: the entries of the table have not arrived yet.
+ */
+export type SharedCopyAccess = "open" | "cloud-required" | "sign-in" | "not-allowed" | "not-loaded";
+
+export function sharedCopyAccess(
+  db: RawDatabase,
+  owner: Omit<SharedCopyOwner, "personId"> & { readonly personId: string | null },
+  table: string,
+): SharedCopyAccess {
+  if (!copiedTables(db, owner.appId).some(({ name }) => name === table)) return "cloud-required";
+  if (owner.personId === null) return "sign-in";
+  const copy = readSharedCopy(db, owner.appId, owner.setId);
+  if (copy === null) return "not-loaded";
+  if (copy.personId !== owner.personId) return "sign-in";
+  if (copy.notAllowed) return "not-allowed";
+  return copy.loaded.includes(table) ? "open" : "not-loaded";
+}
+
+// ---- The refused changes ----------------------------------------------------------
+
+/** A change of the person that the cloud refused. */
+export interface SharedRefusal {
+  readonly id: string;
+  readonly table: string;
+  readonly key: Readonly<Record<string, unknown>>;
+  /** The values that the entry did not take. `deleted_at` stands for a deletion. */
+  readonly changes: Readonly<Record<string, unknown>>;
+  readonly code: string;
+  /** When the refusal arrived, in ISO 8601 and UTC. */
+  readonly refusedAt: string;
+}
+
+export function addSharedRefusal(
+  db: RawDatabase,
+  { appId, setId }: SharedCopyOwner,
+  refusal: Omit<SharedRefusal, "id">,
+): void {
+  const query = qb
+    .insertInto(LOCAL_TABLES.appSharedRefusals)
+    .values({
+      id: globalThis.crypto.randomUUID(),
+      app_id: appId,
+      set_id: setId,
+      table_name: refusal.table,
+      key_json: JSON.stringify(refusal.key),
+      changes_json: JSON.stringify(refusal.changes),
+      code: refusal.code,
+      refused_at: refusal.refusedAt,
+    })
+    .compile();
+  run(db, query);
+}
+
+/** The refused changes of the person's copy, the oldest first. */
+export function listSharedRefusals(db: RawDatabase, owner: SharedCopyOwner): SharedRefusal[] {
+  if (readSharedCopy(db, owner.appId, owner.setId)?.personId !== owner.personId) return [];
+  const query = qb
+    .selectFrom(LOCAL_TABLES.appSharedRefusals)
+    .selectAll()
+    .where("app_id", "=", owner.appId)
+    .where("set_id", "=", owner.setId)
+    .orderBy("refused_at")
+    .orderBy("id")
+    .compile();
+  return runAll(db, query).map((row) => ({
+    id: String(row["id"]),
+    table: String(row["table_name"]),
+    key: JSON.parse(String(row["key_json"])) as Record<string, unknown>,
+    changes: JSON.parse(String(row["changes_json"])) as Record<string, unknown>,
+    code: String(row["code"]),
+    refusedAt: String(row["refused_at"]),
+  }));
+}
+
+/** Forget refused changes that the person has seen. */
+export function deleteSharedRefusals(
+  db: RawDatabase,
+  owner: SharedCopyOwner,
+  ids: readonly string[],
+): void {
+  const mine = new Set(listSharedRefusals(db, owner).map(({ id }) => id));
+  for (const id of ids.filter((candidate) => mine.has(candidate))) {
+    run(db, qb.deleteFrom(LOCAL_TABLES.appSharedRefusals).where("id", "=", id).compile());
+  }
+}

@@ -13,6 +13,7 @@ import {
   type Migration,
   type MigrationStep,
 } from "@starkeep/storage-adapter";
+import { compiler as qb } from "../query-builder.js";
 
 const renameTables = (names: Record<string, string>): MigrationStep[] =>
   Object.entries(names).map(([from, to]) => ({ kind: "renameTable", from, to }));
@@ -128,9 +129,60 @@ const RECORD_LIVE_SINCE: Migration = defineMigration({
   ],
 });
 
+/**
+ * The copies of shared entries on a computer (STA-463): the shared tables that
+ * each app declares, one row for each copy, and the changes that the cloud
+ * refused.
+ */
+const APP_SHARED_COPIES: Migration = defineMigration({
+  id: "0005_app_shared_copies",
+  steps: [
+    {
+      kind: "addColumn",
+      table: "platform_app_syncable_namespaces",
+      column: "shared_tables_json",
+      type: "TEXT",
+    },
+    {
+      kind: "createTable",
+      table: "platform_app_shared_copies",
+      sql: qb.schema
+        .createTable("platform_app_shared_copies")
+        .ifNotExists()
+        .addColumn("app_id", "text", (c) => c.notNull())
+        .addColumn("set_id", "text", (c) => c.notNull())
+        .addColumn("person_id", "text", (c) => c.notNull())
+        .addColumn("copy_id", "text", (c) => c.notNull())
+        .addColumn("mark", "text")
+        .addColumn("loaded_json", "text", (c) => c.notNull())
+        .addColumn("not_allowed", "integer", (c) => c.notNull())
+        .addColumn("last_given_time", "text")
+        .addPrimaryKeyConstraint("pk_platform_app_shared_copies", ["app_id", "set_id"] as never[])
+        .compile().sql,
+    },
+    {
+      kind: "createTable",
+      table: "platform_app_shared_refusals",
+      sql: qb.schema
+        .createTable("platform_app_shared_refusals")
+        .ifNotExists()
+        .addColumn("id", "text", (c) => c.primaryKey())
+        .addColumn("app_id", "text", (c) => c.notNull())
+        .addColumn("set_id", "text", (c) => c.notNull())
+        .addColumn("table_name", "text", (c) => c.notNull())
+        .addColumn("key_json", "text", (c) => c.notNull())
+        .addColumn("changes_json", "text", (c) => c.notNull())
+        .addColumn("code", "text", (c) => c.notNull())
+        .addColumn("refused_at", "text", (c) => c.notNull())
+        .compile().sql,
+    },
+  ],
+});
+
 export const LOCAL_MIGRATIONS: readonly Migration[] = [
   defineMigration({ id: BASELINE_ID, steps: [{ kind: "baseline" }] }),
   COMMON_DATA,
   FIELD_HLCS,
   RECORD_LIVE_SINCE,
+  APP_SHARED_COPIES,
 ];

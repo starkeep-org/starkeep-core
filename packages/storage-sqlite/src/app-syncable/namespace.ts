@@ -40,22 +40,65 @@ export function upsertAppSyncableNamespace(
   appId: string,
   tables: AppSyncableTableInfo[],
   filesEnabled: boolean,
+  sharedTables: readonly AppSyncableTableInfo[] = [],
 ): void {
+  const shared = sharedTables.length > 0 ? JSON.stringify(sharedTables) : null;
+  if (shared !== sharedTablesJson(db, appId)) reloadSharedCopies(db, appId);
   const query = qb
     .insertInto(LOCAL_TABLES.appSyncableNamespaces)
     .values({
       app_id: appId,
       tables_json: JSON.stringify(tables),
       files_enabled: filesEnabled ? 1 : 0,
+      shared_tables_json: shared,
     })
     .onConflict((oc) =>
       oc.column("app_id").doUpdateSet((eb) => ({
         tables_json: eb.ref("excluded.tables_json"),
         files_enabled: eb.ref("excluded.files_enabled"),
+        shared_tables_json: eb.ref("excluded.shared_tables_json"),
       })),
     )
     .compile();
-  db.prepare(query.sql).run(...(query.parameters as (string | number)[]));
+  db.prepare(query.sql).run(...(query.parameters as (string | number | null)[]));
+}
+
+/** What the registry holds about the tables that all users of the app keep together. */
+export function sharedTablesJson(db: RawDatabase, appId: string): string | null {
+  const query = qb
+    .selectFrom(LOCAL_TABLES.appSyncableNamespaces)
+    .select("shared_tables_json")
+    .where("app_id", "=", appId)
+    .compile();
+  const row = db.prepare(query.sql).get(...(query.parameters as string[])) as
+    | { shared_tables_json: string | null }
+    | undefined;
+  return row?.shared_tables_json ?? null;
+}
+
+/**
+ * Let every entry of the app's copies come again. The mark says what a copy has
+ * for the tables and fields of the earlier version of the app alone.
+ */
+function reloadSharedCopies(db: RawDatabase, appId: string): void {
+  const query = qb
+    .updateTable(LOCAL_TABLES.appSharedCopies)
+    .set({ mark: null })
+    .where("app_id", "=", appId)
+    .compile();
+  db.prepare(query.sql).run(...(query.parameters as (string | null)[]));
+}
+
+/**
+ * The tables that all users of one app keep together, or null for an app that
+ * declares none. They come from a column of their own, so a request for a
+ * person's own rows never learns them, and the reverse.
+ */
+export function getSharedNamespace(db: RawDatabase, appId: string): AppSyncableNamespace | null {
+  const json = sharedTablesJson(db, appId);
+  const tables = json === null ? [] : parseAppSyncableTables(appId, json);
+  if (tables.length === 0) return null;
+  return { appId, tables, filesEnabled: false, tableNames: tables.map((t) => t.name) };
 }
 
 /**

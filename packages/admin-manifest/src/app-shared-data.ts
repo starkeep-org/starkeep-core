@@ -63,6 +63,14 @@ export function appSharedDataProblems(manifest: AppManifest): string[] {
     for (const { name } of table.columns.filter((column) => CLOUD_COLUMNS.includes(column.name))) {
       problems.push(`${where}: rename the column "${name}". The cloud has one of its own`);
     }
+    // The copy on a computer has columns of its own.
+    const taken = table.columns.find((column) => column.name.startsWith("_starkeep_"));
+    if (table.offline && taken) {
+      problems.push(
+        `${where}: rename the column "${taken.name}". Names that start with "_starkeep_" ` +
+          `belong to Starkeep`,
+      );
+    }
     // The database driver sets each value on a plain object, which ignores this name.
     if (table.columns.some((column) => column.name === "__proto__")) {
       problems.push(

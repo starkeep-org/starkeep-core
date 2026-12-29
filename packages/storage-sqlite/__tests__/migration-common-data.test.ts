@@ -86,9 +86,11 @@ describe("the move to the common data layout", () => {
     const metadata = CATEGORIES.filter((c) => hasMetadataTable(c.id)).map((c) =>
       sqliteMetadataTableName(c.id),
     );
-    expect(names(db, "table")).toEqual(
-      expect.arrayContaining([...Object.values(LOCAL_TABLES), ...metadata]),
+    // The tables of the copies of shared entries come with a later migration.
+    const platform = Object.values(LOCAL_TABLES).filter(
+      (name) => !name.startsWith("platform_app_shared_"),
     );
+    expect(names(db, "table")).toEqual(expect.arrayContaining([...platform, ...metadata]));
     for (const name of [...names(db, "table"), ...names(db, "index")]) {
       expect(name).not.toMatch(/shared/);
     }
