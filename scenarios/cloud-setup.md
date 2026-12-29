@@ -3299,7 +3299,6 @@ Scenario: [CLOUD-SETUP-843] A cloud operator who sets up a domain in the account
 Scenario Outline: [CLOUD-SETUP-844] A cloud operator finds sign-in working on the AWS address for as long as "auth.<domain>" does not answer with this cloud's sign-in page
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a page that does not answer within five minutes"
-  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a refusal of AWS that lasts"
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a refusal that ends by itself costs only a wait"
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a certificate that does not cover the name"
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a bootstrap that predates the address, without a try of its rights"
@@ -3321,7 +3320,22 @@ Scenario Outline: [CLOUD-SETUP-844] A cloud operator finds sign-in working on th
     | AWS has not finished the new sign-in address                                |
     | public DNS does not lead "auth.photos.example.com" to the new address yet   |
     | the cloud's own CloudFront address answers for "auth.photos.example.com"    |
-    | AWS refused to create the new sign-in address                               |
+```
+
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-902] A cloud operator whose new sign-in address AWS refuses finds the domain in use, and sign-in working on the AWS address
+  # Intent: unclear
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a refusal of AWS that lasts"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a refusal that ends by itself costs only a wait"
+  # Note: AWS refuses the address for some minutes when its view of the domain's record is old. The update waits up to five minutes before it counts the refusal.
+  Given the cloud operator set up "photos.example.com", and the domain is the cloud's address
+  And AWS refused to create the new sign-in address
+  When the update finishes
+  Then members sign in on the AWS address as before
+  And the update succeeds and says that the sign-in page still uses the AWS address, and why
+  When the cause is gone and the cloud operator updates the platform again
+  Then the sign-in page answers on "auth.photos.example.com", and new sign-ins open it
 ```
 
 ```gherkin
