@@ -1,7 +1,8 @@
 /**
- * The uninstall removes the consent pages' own address with the cloud data
- * server's role, so it does so before it deletes the role, and keeps the role
- * while something is left (STA-300, CLOUD-SETUP-871).
+ * The uninstall removes the consent pages' and the sign-in page's own addresses
+ * with the cloud data server's role, so it does so before it deletes the role,
+ * and keeps the role while something is left (STA-300, CLOUD-SETUP-852,
+ * CLOUD-SETUP-871).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,6 +28,10 @@ vi.mock("../src/compute-stack", async (importOriginal) => ({
 vi.mock("../src/custom-domain", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   listDeploymentCertificates: vi.fn(async () => []),
+  deleteUnusedCertificates: vi.fn(
+    async (opts: { release?: { waitMs: number } }) =>
+      void calls.push(`delete certificates, waiting ${opts.release?.waitMs} ms at most`),
+  ),
 }));
 vi.mock("../src/app-creds", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -38,6 +43,7 @@ import {
   type CloudDataServerInstallConfig,
 } from "../src/builtin-installs";
 
+const SWEEP = "delete certificates, waiting 600000 ms at most";
 const uninstall = (left: (string | null)[]) =>
   uninstallCloudDataServer({
     stackPrefix: "sktest",
@@ -58,16 +64,23 @@ beforeEach(() => {
 describe("uninstallCloudDataServer and the consent pages' address", () => {
   it("removes the address first, under a policy that the install's then replaces", async () => {
     await uninstall([null]);
-    expect(calls).toEqual(["remove address", "attach install policy", "destroy", "delete role"]);
+    expect(calls).toEqual([
+      "remove address",
+      "attach install policy",
+      "destroy",
+      SWEEP,
+      "delete role",
+    ]);
   });
 
-  it("tries again after the destroy, when AWS had not released everything", async () => {
+  it("tries again after the destroy, before the certificates that an address may hold", async () => {
     await uninstall(["AWS still holds its certificate.", null]);
     expect(calls).toEqual([
       "remove address",
       "attach install policy",
       "destroy",
       "remove address",
+      SWEEP,
       "delete role",
     ]);
   });
@@ -78,5 +91,7 @@ describe("uninstallCloudDataServer and the consent pages' address", () => {
         "`scripts/teardown-cloud-data-server.sh --prefix sktest --region us-east-2`.",
     );
     expect(calls).not.toContain("delete role");
+    // An address that stays holds its certificate, so a wait for it ends in vain.
+    expect(calls).not.toContain(SWEEP);
   });
 });

@@ -35,6 +35,7 @@ import { deleteSignInAddressParameter, putSignInAddressParameter } from "./app-c
 import { showsSignInPage, type Probe } from "./connect-probe";
 import {
   CERTIFICATE_REGION,
+  CERTIFICATE_RELEASE_WAIT_MS,
   findForeignRecords,
   findHostedZone,
   listDeploymentCertificates,
@@ -107,8 +108,6 @@ export interface SignInAddressOutcome {
 }
 
 const SWITCH_WAIT = `${SIGN_IN_ADDRESS_SWITCH_WAIT_MS / 1000} seconds`;
-/** How long a run tries to delete the certificates that a deleted address held. */
-const RELEASE_WAIT_MS = 10 * 60_000;
 
 /** The pool's address as AWS describes it. */
 interface PoolAddress {
@@ -218,6 +217,9 @@ export class SignInAddressPart {
 
     const live = await this.liveAddress();
     if (live && live !== wanted) leftovers.add(domainOf(live));
+    if (!wanted && !own.keepCertificatesOf && input.bootstrapCapabilities.includes("auth")) {
+      await this.findOwnAddress();
+    }
     if (!wanted && leftovers.size === 0) return;
 
     const refusal = input.domain ? this.refusalOf(input.domain) : undefined;
@@ -258,6 +260,24 @@ export class SignInAddressPart {
       );
     }
     await this.setUp(wanted, input.domain!);
+  }
+
+  /**
+   * In an uninstall, the pool's address on a domain that this computer never
+   * learned. The certificate's tags tell it from one that the operator created.
+   */
+  private async findOwnAddress(): Promise<void> {
+    const held = await this.own.addressOfPool();
+    if (!held || held !== signInHostOf(domainOf(held)) || this.leftovers.has(domainOf(held)))
+      return;
+    const address = await this.cognito(`look up ${held}`, (client) => describe(client, held));
+    const { stackPrefix } = this.input;
+    const certificates = await this.run.asBroker("list the domain's certificates", (creds) =>
+      listDeploymentCertificates({ stackPrefix, domains: [domainOf(held)], creds }),
+    );
+    if (certificates.some((c) => c.arn === address?.certificateArn)) {
+      this.leftovers.add(domainOf(held));
+    }
   }
 
   /** What keeps this domain from carrying the address, whatever AWS says. */
@@ -479,7 +499,10 @@ export class SignInAddressPart {
           );
           break;
         } catch (err) {
-          if (!isNamed(err, "ResourceInUseException") || this.run.isOver(waited, RELEASE_WAIT_MS))
+          if (
+            !isNamed(err, "ResourceInUseException") ||
+            this.run.isOver(waited, CERTIFICATE_RELEASE_WAIT_MS)
+          )
             throw err;
         }
         await this.deps.sleep(POLL_MS);

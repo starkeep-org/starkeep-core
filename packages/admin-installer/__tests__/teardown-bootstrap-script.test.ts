@@ -20,6 +20,7 @@ import {
   identifiersOf,
   isReadCall,
   mergeAccounts,
+  withSignInAddress,
   type Account,
   type Sandbox,
 } from "./helpers/fake-aws";
@@ -87,6 +88,57 @@ describe("teardown-bootstrap.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () => {
       );
       expect(account.hostedZones[1]!.records.map((r) => r.Name)).toEqual(["sktest.example.com."]);
     }
+  });
+
+  it("deletes the sign-in page's own address before the pool, and never another cloud's (CLOUD-SETUP-852)", () => {
+    const others = withSignInAddress(live, "live");
+    const ours = withSignInAddress(target, "sktest");
+    // Under a certificate that the cloud does not know, only this script may
+    // delete the address, because the pool cannot go before it.
+    const operators = structuredClone(ours);
+    operators.userPools[0]!.customDomain = {
+      Domain: "login.example.net",
+      CertificateArn: "arn:own",
+    };
+    for (const cloud of [ours, operators]) {
+      const { status, output, calls, account } = runTeardown(
+        "sktest",
+        mergeAccounts(others, cloud),
+        ["--force", "--delete-backups"],
+      );
+      expect(status, output).toBe(0);
+      expect(identifiersOf(account).sort()).toEqual(identifiersOf(others).sort());
+      const at = (call: string) => calls.findIndex((c) => c.startsWith(call));
+      const address = at("cognito-idp delete-user-pool-domain");
+      expect(address).toBeGreaterThan(-1);
+      expect(address).toBeLessThan(at("cloudformation delete-stack"));
+      expect(address).toBeLessThan(at("cognito-idp delete-user-pool "));
+      for (const call of destructive(calls)) {
+        for (const id of identifiersOf(others)) expect(call).not.toContain(id);
+      }
+    }
+  });
+
+  it("finishes on a rerun after AWS refused to delete the sign-in page's address (CLOUD-SETUP-852)", () => {
+    const before = mergeAccounts(live, withSignInAddress(target, "sktest"));
+    before.errors.push({
+      match: "cognito-idp delete-user-pool-domain",
+      error: "An error occurred (InternalErrorException) when calling the operation: again",
+    });
+    const failed = runTeardown("sktest", before, ["--force", "--delete-backups"]);
+    expect(failed.status, failed.output).toBe(1);
+    expect(failed.account.userPools.map((p) => p.Id)).toContain(TEST_USER_POOL);
+    failed.account.errors = [];
+    const again = runTeardown("sktest", failed.account, ["--force", "--delete-backups"]);
+    expect(again.status, again.output).toBe(0);
+    expect(identifiersOf(again.account).sort()).toEqual(identifiersOf(live).sort());
+  });
+
+  it("lists the sign-in page's own address on --dry-run", () => {
+    const account = mergeAccounts(live, withSignInAddress(target, "sktest"));
+    const { status, output } = runTeardown("sktest", account, ["--dry-run"]);
+    expect(status, output).toBe(0);
+    expect(output).toMatch(/Sign-in address.*auth\.sktest\.example\.com/);
   });
 
   it("lists every layer's resources on --dry-run and deletes nothing", () => {

@@ -559,6 +559,21 @@ describe("a removal and a change", () => {
     expect(steps).toEqual(["attach policy", "delete certificate", "detach policy"]);
   });
 
+  it("find the cloud's own address in an uninstall that knows no domain, and no other (CLOUD-SETUP-852)", async () => {
+    await run();
+    // A run that stopped after the parameter's deletion, on another computer.
+    setParameter(undefined);
+    const uninstall = () =>
+      run({ domain: undefined, earlierDomains: [] }, { keepCertificatesOf: undefined });
+    world.certificates[0]!.prefix = "another-cloud";
+    expect(await uninstall()).toEqual({ state: "off", leftovers: [] });
+    expect(world.address?.host).toBe(auth(FIRST));
+    world.certificates[0]!.prefix = "starkeep";
+    expect(await uninstall()).toEqual({ state: "off", leftovers: [] });
+    expect(world.address).toBeUndefined();
+    expect(world.policies.size).toBe(0);
+  });
+
   it("never delete an address that the operator gave the pool", async () => {
     const own = { host: "login.example.net", pool: POOL, certificateArn: "x", target: "dx" };
     world.address = own;

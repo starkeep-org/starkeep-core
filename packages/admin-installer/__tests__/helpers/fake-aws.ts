@@ -64,6 +64,8 @@ export interface Account {
     Name: string;
     Tags: Record<string, string>;
     DeletionProtection: string;
+    /** The pool's own sign-in address beside the one that AWS gave it. */
+    customDomain?: { Domain: string; CertificateArn: string };
   }[];
   identityPools: { IdentityPoolId: string; IdentityPoolName: string }[];
   lambdas: string[];
@@ -331,6 +333,23 @@ export function connectAddress(prefix: string): Account {
   };
 }
 
+/**
+ * A deployment whose sign-in page answers on `auth.<domain>` (STA-300): the
+ * address hangs on the pool, under the certificate of the domain, and AWS holds
+ * the certificate for a while after the address went.
+ */
+export function withSignInAddress(account: Account, prefix: string): Account {
+  const out = structuredClone(account);
+  const certificate = out.certificates.find((c) => c.Tags["starkeep:stackPrefix"] === prefix)!;
+  certificate.busyFor = 3;
+  out.userPools.find((p) => p.Tags.StackPrefix === prefix)!.customDomain = {
+    Domain: `auth.${certificate.DomainName}`,
+    CertificateArn: certificate.CertificateArn,
+  };
+  out.ssmParameters.push(`/${prefix}/app-creds/_sign-in-address`);
+  return out;
+}
+
 /** Merges copies of the accounts, list by list, so a test can change the result freely. */
 export function mergeAccounts(...accounts: Account[]): Account {
   const out = emptyAccount();
@@ -350,6 +369,7 @@ export function identifiersOf(a: Account): string[] {
     ...Object.keys(a.stacks),
     ...Object.values(a.stacks).flatMap((r) => Object.values(r)),
     ...a.userPools.map((p) => p.Id),
+    ...a.userPools.flatMap((p) => (p.customDomain ? [p.customDomain.Domain] : [])),
     ...a.identityPools.map((p) => p.IdentityPoolId),
     ...a.lambdas,
     ...a.logGroups,
@@ -557,12 +577,27 @@ switch (service + " " + op) {
   case "cognito-idp list-user-pools": out({ UserPools: st.userPools.map((p) => ({ Id: p.Id, Name: p.Name })) });
   case "cognito-idp describe-user-pool": {
     const p = find(st.userPools, (x) => x.Id === opt("--user-pool-id"), "User pool " + opt("--user-pool-id"));
-    out({ UserPool: { Id: p.Id, Name: p.Name, UserPoolTags: p.Tags, DeletionProtection: p.DeletionProtection } });
+    out({ UserPool: { Id: p.Id, Name: p.Name, UserPoolTags: p.Tags, DeletionProtection: p.DeletionProtection, CustomDomain: p.customDomain?.Domain } });
   }
   case "cognito-idp update-user-pool":
     find(st.userPools, (x) => x.Id === opt("--user-pool-id"), "User pool");
     out({});
+  case "cognito-idp describe-user-pool-domain": {
+    // AWS answers for a name that no pool has with an empty description.
+    const p = st.userPools.find((x) => x.customDomain?.Domain === opt("--domain"));
+    out({ DomainDescription: p ? { UserPoolId: p.Id, CustomDomainConfig: { CertificateArn: p.customDomain.CertificateArn } } : {} });
+  }
+  case "cognito-idp delete-user-pool-domain": {
+    const p = st.userPools.find((x) => x.Id === opt("--user-pool-id") && x.customDomain?.Domain === opt("--domain"));
+    if (!p) fail("InvalidParameterException", "No such domain or user pool exists.");
+    delete p.customDomain;
+    fs.writeFileSync(statePath, JSON.stringify(st));
+    out({});
+  }
   case "cognito-idp delete-user-pool":
+    if (st.userPools.find((x) => x.Id === opt("--user-pool-id"))?.customDomain) {
+      fail("InvalidParameterException", "User pool cannot be deleted. It has a domain configured that should be deleted first.");
+    }
     remove(st.userPools, (x) => x.Id === opt("--user-pool-id"), "User pool " + opt("--user-pool-id"));
   case "cognito-identity list-identity-pools": out({ IdentityPools: st.identityPools });
   case "cognito-identity describe-identity-pool":
@@ -699,7 +734,8 @@ switch (service + " " + op) {
   }
   case "acm delete-certificate": {
     const c = st.certificates.find((x) => x.CertificateArn === opt("--certificate-arn"));
-    const used = c && st.domainNames.some((n) => n.CertificateArn === c.CertificateArn);
+    const used = c && [...st.domainNames, ...st.userPools.map((p) => p.customDomain || {})]
+      .some((n) => n.CertificateArn === c.CertificateArn);
     if (c && (used || c.busyFor > 0)) {
       if (!used) c.busyFor -= 1;
       fs.writeFileSync(statePath, JSON.stringify(st));

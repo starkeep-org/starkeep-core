@@ -3455,7 +3455,11 @@ Scenario: [CLOUD-SETUP-851] A cloud operator whose "auth.<domain>" stopped answe
 Scenario: [CLOUD-SETUP-852] A cloud operator who tears down a cloud whose sign-in page uses the domain finds no sign-in address, record or certificate left behind
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the uninstall (CLOUD-SETUP-871) > fails also with what is left of the sign-in page's address (CLOUD-SETUP-852)"
-  # Coverage: partial. No test covers the teardown scripts yet.
+  # Test: packages/admin-installer/__tests__/uninstall-connect-address.test.ts › "uninstallCloudDataServer and the consent pages' address > tries again after the destroy, before the certificates that an address may hold"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a removal and a change > find the cloud's own address in an uninstall that knows no domain, and no other (CLOUD-SETUP-852)"
+  # Test: packages/admin-installer/__tests__/teardown-cloud-data-server-script.test.ts › "teardown-cloud-data-server.sh > the sign-in page's own address (STA-300, CLOUD-SETUP-852) > removes the parameter, the address and then the certificate, and touches no other cloud's"
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > deletes the sign-in page's own address before the pool, and never another cloud's (CLOUD-SETUP-852)"
+  # Test: packages/admin-installer/__tests__/teardown-bootstrap-script.test.ts › "teardown-bootstrap.sh > finishes on a rerun after AWS refused to delete the sign-in page's address (CLOUD-SETUP-852)"
   # Note: AWS refuses to delete a user pool that still has an own sign-in address, so the address goes first. The rule holds for the uninstall and for both teardown scripts, also when a run repeats after a failure.
   Given the sign-in page answers on "auth.photos.example.com"
   When the cloud operator uninstalls the cloud data server, or runs "scripts/teardown-cloud-data-server.sh" or "scripts/teardown-bootstrap.sh"
