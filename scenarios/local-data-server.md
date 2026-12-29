@@ -1548,6 +1548,24 @@ Scenario: [LDS-925] A local operator who removes the subfolder learns that its n
 
 ```gherkin
 @local
+Scenario Outline: [LDS-1020] A local operator who picks an app's folder that overlaps another watched folder is told why Starkeep does not add it
+  # Intent: unclear
+  # Note: Two folders that both go to common data may overlap (LDS-910).
+  Given the local operator watches <watched>, which goes to <first>
+  When the local operator adds <new> in the Local folders dialog and chooses <second> as its destination
+  Then the dialog says that the folder overlaps <watched>, and that a folder that feeds an app cannot overlap another watched folder
+  And the dialog lists the same folders as before
+  And no file of <new> appears at a new place, neither in the library nor in an app
+
+  Examples:
+    | watched                | first           | new                    | second          |
+    | `Pictures`             | common data     | `Pictures/Screenshots` | the example app |
+    | `Pictures`             | the example app | `Pictures/Screenshots` | common data     |
+    | `Pictures/Screenshots` | the example app | `Pictures`             | common data     |
+```
+
+```gherkin
+@local
 Scenario Outline: [LDS-926] A local operator whose folder feeds an app that can no longer take the files sees why, and the files go nowhere else
   # Intent: unclear
   Given the local operator chose the example app for a watched folder
