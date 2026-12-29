@@ -32,6 +32,8 @@ export const MIN_CACHE_MS = 5 * 60 * 1000;
 export const MAX_CACHE_MS = 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 200;
 const MAX_CLIENT_NAME = 64;
+/** Characters that show nothing. A name of these alone counts as no name. */
+const BLANK = /[\s\p{Default_Ignorable_Code_Point}\p{Bidi_Control}\u2800]/gu;
 
 /** What the consent page and the token endpoint need from a client's document. */
 export interface OAuthClient {
@@ -327,7 +329,10 @@ export function checkClientDocument(clientId: string, body: string): ClientResul
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim()
     .slice(0, MAX_CLIENT_NAME);
-  return { ok: true, client: { clientId, clientName: name || null, redirectUris: uris } };
+  return {
+    ok: true,
+    client: { clientId, clientName: name.replace(BLANK, "") ? name : null, redirectUris: uris },
+  };
 }
 
 /** The cache lifetime a `Cache-Control` header asks for, within the bounds. */
