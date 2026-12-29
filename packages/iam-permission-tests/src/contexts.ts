@@ -559,6 +559,13 @@ const CONTEXTS: Record<string, ContextBuilder> = {
         },
         { action: "apigateway:GET", resource: names, why: "Finds the names of this address." },
         { action: "apigateway:POST", resource: names, why: "Creates connect.<domain>." },
+        ...[CUSTOM_DOMAIN, PREVIOUS_CUSTOM_DOMAIN].map((domain) => ({
+          action: "apigateway:PUT",
+          resource:
+            `arn:aws:apigateway:${region}::/tags/` +
+            encodeURIComponent(`${names}/connect.${domain}`),
+          why: "Tags connect.<domain> when it is created.",
+        })),
         ...[CUSTOM_DOMAIN, PREVIOUS_CUSTOM_DOMAIN].flatMap((domain): ExpectedCall[] => [
           {
             action: "apigateway:DELETE",

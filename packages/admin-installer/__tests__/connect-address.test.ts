@@ -8,8 +8,11 @@
  * the parameter never names an address that does not answer, and that a
  * member's link leads to a page whichever recent value each copy of the broker
  * holds, so a link works at every moment of a run.
+ *
+ * The account judges each call by the policy that the installer attached, and
+ * it limits the calls on a domain name as AWS does.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import {
   ACMClient,
@@ -64,6 +67,7 @@ import { CONNECT_ADDRESS_SWITCH_WAIT_MS, parseConnectAddress } from "@starkeep/p
 const resolveNs = vi.hoisted(() => vi.fn(async (): Promise<string[]> => []));
 vi.mock("node:dns", () => ({ promises: { resolveNs } }));
 
+const { actionCovers } = await import("../src/policy-subsumption");
 const { reconcileConnectAddress } = await import("../src/connect-address");
 const { attachTempInstallCloudDataServerPolicy, attachTempMoveObjectsPolicy } =
   await import("../src/iam");
@@ -136,8 +140,8 @@ let onSleep: () => void;
 
 const nextId = (kind: string) => `${kind}${++ids}`;
 
-function named(name: string): Error {
-  return Object.assign(new Error(name), { name });
+function named(name: string, message = name): Error {
+  return Object.assign(new Error(message), { name });
 }
 
 function servesPages(host: string): boolean {
@@ -197,10 +201,55 @@ let allowDeadAddress: boolean;
 /** The parameter's earlier values, each with the time of its end. */
 let parameters: { value: string | undefined; endedAt: number }[];
 
-/** A change that only the temporary policy allows. */
-function granted<T>(name: string, change: () => T): T {
-  expect(world.policies.has("temp-domain-addresses"), `the policy at ${name}`).toBe(true);
-  return step(name, change);
+const AWS_GATEWAY = "arn:aws:apigateway:us-east-2::";
+const BROKER = "arn:aws:lambda:us-east-2:123456789012:function:starkeep-app-cloud-data-server-api";
+type Context = Record<string, string | string[]>;
+type Statement = {
+  Action: string | string[];
+  Resource: string | string[];
+  Condition?: Record<string, Context>;
+};
+const listOf = (value: string | string[] | undefined) => [value ?? []].flat();
+
+/** The rights that the policy lacked, which only a test about refusals may meet. */
+let lacking: string[];
+/** Refuses a right that the policy grants, as AWS does before a policy takes effect. */
+let refuses: (action: string) => boolean;
+
+/** Refuse a call unless the temporary policy grants the right. */
+function need(action: string, resource: string, context: Context = {}): void {
+  const policy = JSON.parse(world.policies.get("temp-domain-addresses") ?? "{}");
+  const granted = ((policy.Statement ?? []) as Statement[]).some(
+    (s) =>
+      listOf(s.Action).includes(action) &&
+      listOf(s.Resource).some((r) => actionCovers(r, resource)) &&
+      Object.entries(s.Condition ?? {}).every(([operator, keys]) =>
+        Object.entries(keys).every(([key, wanted]) => {
+          const held = listOf(context[key]);
+          if (held.length === 0) return operator.startsWith("ForAllValues:");
+          return held.every((value) => listOf(wanted).includes(value));
+        }),
+      ),
+  );
+  if (!granted) lacking.push(`${action} on ${resource}`);
+  if (granted && !refuses(action)) return;
+  throw named(
+    "AccessDeniedException",
+    `User is not authorized to perform: ${action} on resource: ${resource}`,
+  );
+}
+const tagsOf = (tags: Tags | undefined): Context =>
+  Object.fromEntries(Object.entries(tags ?? {}).map(([k, v]) => [`aws:ResourceTag/${k}`, v]));
+
+/** The time of the last call of each limited kind in this run. */
+let limited: Map<string, number>;
+const clock = () => Date.now() + slept;
+
+/** AWS takes one such call in 30 seconds, and a refused call counts too. */
+function limit(call: string): void {
+  const last = limited.get(call) ?? Number.NEGATIVE_INFINITY;
+  limited.set(call, clock());
+  if (clock() - last < 30_000) throw named("TooManyRequestsException", "Too Many Requests");
 }
 
 async function probe(host: string, path: string, connectTo?: string) {
@@ -239,8 +288,10 @@ function input(over: Partial<Input> = {}): Input {
   };
 }
 
-const run = (over: Partial<Input> = {}) =>
-  reconcileConnectAddress(input(over), {
+const run = (over: Partial<Input> = {}) => {
+  // Minutes lie between two updates.
+  limited = new Map();
+  return reconcileConnectAddress(input(over), {
     probe,
     sleep: async (ms) => {
       slept += ms;
@@ -248,6 +299,7 @@ const run = (over: Partial<Input> = {}) =>
       expectLinksToWork(`a wait of ${ms} ms`);
     },
   });
+};
 
 /** Everything of the address that the account holds, for the domains it names. */
 function inventory() {
@@ -285,6 +337,10 @@ const NOTHING = {
 
 const NOTHING_HAPPENS = () => {};
 
+afterEach(() => {
+  expect(lacking, "rights that the temporary policy lacks").toEqual([]);
+});
+
 beforeEach(() => {
   vi.useRealTimers();
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -311,6 +367,8 @@ beforeEach(() => {
   slept = 0;
   parameters = [];
   onSleep = NOTHING_HAPPENS;
+  lacking = [];
+  refuses = () => false;
   for (const client of [acm, gateway, iam, lambda, route53, ssm, sts]) client.reset();
 
   sts.on(AssumeRoleCommand).callsFake(async () => ({
@@ -352,20 +410,30 @@ beforeEach(() => {
     .on(DeleteParameterCommand, { Name: PARAMETER })
     .callsFake(async () => step("delete parameter", () => setParameter(undefined)));
 
-  acm.on(ListCertificatesCommand).callsFake(async () => ({
-    CertificateSummaryList: world.certificates.map((c) => ({
-      CertificateArn: c.arn,
-      DomainName: c.domain,
-      Status: c.status,
-    })),
-  }));
-  acm.on(ListTagsForCertificateCommand).callsFake(async (c) => ({
-    Tags: Object.entries(
-      world.certificates.find((x) => x.arn === c.CertificateArn)?.tags ?? {},
-    ).map(([Key, Value]) => ({ Key, Value })),
-  }));
-  acm.on(RequestCertificateCommand).callsFake(async (c) =>
-    granted("request certificate", () => {
+  const certificateTags = (arn: string) => world.certificates.find((x) => x.arn === arn)?.tags;
+  acm.on(ListCertificatesCommand).callsFake(async () => {
+    need("acm:ListCertificates", "*");
+    return {
+      CertificateSummaryList: world.certificates.map((c) => ({
+        CertificateArn: c.arn,
+        DomainName: c.domain,
+        Status: c.status,
+      })),
+    };
+  });
+  acm.on(ListTagsForCertificateCommand).callsFake(async (c) => {
+    need("acm:ListTagsForCertificate", c.CertificateArn);
+    return {
+      Tags: Object.entries(certificateTags(c.CertificateArn) ?? {}).map(([Key, Value]) => ({
+        Key,
+        Value,
+      })),
+    };
+  });
+  acm.on(RequestCertificateCommand).callsFake(async (c) => {
+    need("acm:RequestCertificate", "*");
+    need("acm:AddTagsToCertificate", "*");
+    return step("request certificate", () => {
       const arn = nextId("cert");
       world.certificates.push({
         arn,
@@ -376,20 +444,24 @@ beforeEach(() => {
         ),
       });
       return { CertificateArn: arn };
-    }),
-  );
-  acm.on(DescribeCertificateCommand).callsFake(async (c) => ({
-    Certificate: {
-      Status: world.certificates.find((x) => x.arn === c.CertificateArn)?.status,
-      DomainValidationOptions: [
-        { ResourceRecord: { Name: "_x.photos.example.com.", Type: "CNAME", Value: "_y.acm." } },
-      ],
-    },
-  }));
+    });
+  });
+  acm.on(DescribeCertificateCommand).callsFake(async (c) => {
+    need("acm:DescribeCertificate", c.CertificateArn);
+    return {
+      Certificate: {
+        Status: world.certificates.find((x) => x.arn === c.CertificateArn)?.status,
+        DomainValidationOptions: [
+          { ResourceRecord: { Name: "_x.photos.example.com.", Type: "CNAME", Value: "_y.acm." } },
+        ],
+      },
+    };
+  });
   acm.on(DeleteCertificateCommand).callsFake(async (c) => {
+    need("acm:DeleteCertificate", c.CertificateArn, tagsOf(certificateTags(c.CertificateArn)));
     const inUse = world.names.some((n) => n.certificateArn === c.CertificateArn);
     if (inUse || certificateBusyFor-- > 0) throw named("ResourceInUseException");
-    return granted("delete certificate", () => {
+    return step("delete certificate", () => {
       world.certificates = world.certificates.filter((x) => x.arn !== c.CertificateArn);
     });
   });
@@ -404,6 +476,9 @@ beforeEach(() => {
     if (!found) throw named("NotFoundException");
     return found;
   };
+  /** One call of API Gateway, whose rights are HTTP verbs on paths. */
+  const rest = (verb: string, path: string, tags?: Tags) =>
+    need(`apigateway:${verb}`, `${AWS_GATEWAY}${path}`, tagsOf(tags));
   const shown = (n: Name) => ({
     DomainName: n.host,
     Tags: n.tags,
@@ -411,56 +486,78 @@ beforeEach(() => {
       { CertificateArn: n.certificateArn, ApiGatewayDomainName: n.target, HostedZoneId: "ZGW" },
     ],
   });
-  gateway.on(GetApisCommand).callsFake(async () => ({
-    // The cloud's own gateway stands beside the address's.
-    Items: [{ ApiId: "abc123", Name: "starkeep-gateway" }].concat(
-      world.apis.map((a) => ({ ApiId: a.id, Name: "starkeep-connect", Tags: a.tags })) as never,
-    ),
-  }));
-  gateway.on(CreateApiCommand).callsFake(async (c) =>
-    granted("create api", () => {
+  gateway.on(GetApisCommand).callsFake(async () => {
+    rest("GET", "/apis");
+    return {
+      // The cloud's own gateway stands beside the address's.
+      Items: [{ ApiId: "abc123", Name: "starkeep-gateway" }].concat(
+        world.apis.map((a) => ({ ApiId: a.id, Name: "starkeep-connect", Tags: a.tags })) as never,
+      ),
+    };
+  });
+  gateway.on(CreateApiCommand).callsFake(async (c) => {
+    rest("POST", "/apis");
+    return step("create api", () => {
       expect(c.DisableExecuteApiEndpoint).toBe(true);
       const id = nextId("api");
       world.apis.push({ id, tags: c.Tags, integrations: [], routes: [], stages: [] });
       return { ApiId: id };
-    }),
-  );
-  gateway.on(DeleteApiCommand).callsFake(async (c) =>
-    granted("delete api", () => {
+    });
+  });
+  gateway.on(DeleteApiCommand).callsFake(async (c) => {
+    rest("DELETE", `/apis/${c.ApiId}`, world.apis.find((a) => a.id === c.ApiId)?.tags);
+    return step("delete api", () => {
       const { id } = api(c.ApiId);
       // AWS refuses to delete an API that a domain name still maps.
       if (world.names.some((n) => n.mappings.some((m) => m.ApiId === id))) {
         throw named("BadRequestException");
       }
       world.apis = world.apis.filter((a) => a.id !== id);
-    }),
-  );
-  gateway.on(GetIntegrationsCommand).callsFake(async (c) => ({ Items: api(c.ApiId).integrations }));
-  gateway.on(CreateIntegrationCommand).callsFake(async (c) =>
-    granted("create integration", () => {
+    });
+  });
+  gateway.on(GetIntegrationsCommand).callsFake(async (c) => {
+    rest("GET", `/apis/${c.ApiId}/integrations`);
+    return { Items: api(c.ApiId).integrations };
+  });
+  gateway.on(CreateIntegrationCommand).callsFake(async (c) => {
+    rest("POST", `/apis/${c.ApiId}/integrations`);
+    return step("create integration", () => {
       const IntegrationId = nextId("int");
       api(c.ApiId).integrations.push({ IntegrationId, IntegrationUri: c.IntegrationUri });
       return { IntegrationId };
-    }),
-  );
-  gateway.on(GetRoutesCommand).callsFake(async (c) => ({ Items: api(c.ApiId).routes }));
-  gateway.on(CreateRouteCommand).callsFake(async (c) =>
-    granted("create route", () => {
+    });
+  });
+  gateway.on(GetRoutesCommand).callsFake(async (c) => {
+    rest("GET", `/apis/${c.ApiId}/routes`);
+    return { Items: api(c.ApiId).routes };
+  });
+  gateway.on(CreateRouteCommand).callsFake(async (c) => {
+    rest("POST", `/apis/${c.ApiId}/routes`);
+    return step("create route", () => {
       api(c.ApiId).routes.push({ RouteKey: c.RouteKey, Target: c.Target });
-    }),
-  );
-  gateway
-    .on(GetStagesCommand)
-    .callsFake(async (c) => ({ Items: api(c.ApiId).stages.map((StageName) => ({ StageName })) }));
-  gateway.on(CreateStageCommand).callsFake(async (c) =>
-    granted("create stage", () => {
+    });
+  });
+  gateway.on(GetStagesCommand).callsFake(async (c) => {
+    rest("GET", `/apis/${c.ApiId}/stages`);
+    return { Items: api(c.ApiId).stages.map((StageName) => ({ StageName })) };
+  });
+  gateway.on(CreateStageCommand).callsFake(async (c) => {
+    rest("POST", `/apis/${c.ApiId}/stages`);
+    return step("create stage", () => {
       expect(c.DefaultRouteSettings.ThrottlingRateLimit).toBeGreaterThan(0);
       api(c.ApiId).stages.push(c.StageName);
-    }),
-  );
-  gateway.on(GetDomainNamesCommand).callsFake(async () => ({ Items: world.names.map(shown) }));
-  gateway.on(CreateDomainNameCommand).callsFake(async (c) =>
-    granted("create name", () => {
+    });
+  });
+  gateway.on(GetDomainNamesCommand).callsFake(async () => {
+    rest("GET", "/domainnames");
+    return { Items: world.names.map(shown) };
+  });
+  gateway.on(CreateDomainNameCommand).callsFake(async (c) => {
+    limit("CreateDomainName");
+    rest("POST", "/domainnames");
+    // Of this phase's creates, AWS checks this one's tags as a PUT of its own.
+    rest("PUT", `/tags/${encodeURIComponent(`${AWS_GATEWAY}/domainnames/${c.DomainName}`)}`);
+    return step("create name", () => {
       const created: Name = {
         host: c.DomainName,
         tags: c.Tags,
@@ -470,53 +567,68 @@ beforeEach(() => {
       };
       world.names.push(created);
       return shown(created);
-    }),
-  );
-  gateway.on(UpdateDomainNameCommand).callsFake(async (c) =>
-    granted("update name", () => {
+    });
+  });
+  gateway.on(UpdateDomainNameCommand).callsFake(async (c) => {
+    limit("UpdateDomainName");
+    rest("PATCH", `/domainnames/${c.DomainName}`);
+    return step("update name", () => {
       name(c.DomainName).certificateArn = c.DomainNameConfigurations[0].CertificateArn;
       return shown(name(c.DomainName));
-    }),
-  );
-  gateway.on(DeleteDomainNameCommand).callsFake(async (c) =>
-    granted("delete name", () => {
+    });
+  });
+  gateway.on(DeleteDomainNameCommand).callsFake(async (c) => {
+    limit("DeleteDomainName");
+    rest("DELETE", `/domainnames/${c.DomainName}`);
+    return step("delete name", () => {
       name(c.DomainName);
       world.names = world.names.filter((n) => n.host !== c.DomainName);
-    }),
-  );
-  gateway
-    .on(GetApiMappingsCommand)
-    .callsFake(async (c) => ({ Items: name(c.DomainName).mappings.map((m) => ({ ...m })) }));
-  gateway.on(CreateApiMappingCommand).callsFake(async (c) =>
-    granted("create mapping", () => {
+    });
+  });
+  gateway.on(GetApiMappingsCommand).callsFake(async (c) => {
+    rest("GET", `/domainnames/${c.DomainName}/apimappings`);
+    return { Items: name(c.DomainName).mappings.map((m) => ({ ...m })) };
+  });
+  gateway.on(CreateApiMappingCommand).callsFake(async (c) => {
+    rest("POST", `/domainnames/${c.DomainName}/apimappings`);
+    return step("create mapping", () => {
       expect(api(c.ApiId).stages).toContain(c.Stage);
       name(c.DomainName).mappings.push({ ApiMappingId: nextId("map"), ApiId: c.ApiId });
-    }),
-  );
-  gateway.on(DeleteApiMappingCommand).callsFake(async (c) =>
-    granted("delete mapping", () => {
+    });
+  });
+  gateway.on(DeleteApiMappingCommand).callsFake(async (c) => {
+    rest("DELETE", `/domainnames/${c.DomainName}/apimappings/${c.ApiMappingId}`);
+    return step("delete mapping", () => {
       const held = name(c.DomainName);
       held.mappings = held.mappings.filter((m) => m.ApiMappingId !== c.ApiMappingId);
-    }),
-  );
+    });
+  });
 
   lambda.on(AddPermissionCommand).callsFake(async (c) => {
+    need("lambda:AddPermission", BROKER);
     if (world.permissions.has(c.StatementId)) throw named("ResourceConflictException");
-    return granted("add permission", () => void world.permissions.add(c.StatementId));
+    return step("add permission", () => void world.permissions.add(c.StatementId));
   });
   lambda.on(RemovePermissionCommand).callsFake(async (c) => {
+    need("lambda:RemovePermission", BROKER);
     if (!world.permissions.has(c.StatementId)) throw named("ResourceNotFoundException");
-    return granted("remove permission", () => void world.permissions.delete(c.StatementId));
+    return step("remove permission", () => void world.permissions.delete(c.StatementId));
   });
 
-  route53.on(ListHostedZonesCommand).callsFake(async () => ({
-    HostedZones: zoneInAccount ? [{ Id: "/hostedzone/Z1", Name: "example.com." }] : [],
-    IsTruncated: false,
-  }));
-  route53
-    .on(GetHostedZoneCommand)
-    .resolves({ DelegationSet: { NameServers: ["ns1.example.net"] } });
+  const zone = "arn:aws:route53:::hostedzone/Z1";
+  route53.on(ListHostedZonesCommand).callsFake(async () => {
+    need("route53:ListHostedZones", "*");
+    return {
+      HostedZones: zoneInAccount ? [{ Id: "/hostedzone/Z1", Name: "example.com." }] : [],
+      IsTruncated: false,
+    };
+  });
+  route53.on(GetHostedZoneCommand).callsFake(async () => {
+    need("route53:GetHostedZone", zone);
+    return { DelegationSet: { NameServers: ["ns1.example.net"] } };
+  });
   route53.on(ListResourceRecordSetsCommand).callsFake(async (c) => {
+    need("route53:ListResourceRecordSets", zone);
     const host = String(c.StartRecordName).replace(/\.$/, "");
     const target = world.records.get(host);
     return {
@@ -528,13 +640,17 @@ beforeEach(() => {
   });
   route53.on(ChangeResourceRecordSetsCommand).callsFake(async (c) => {
     const [{ Action, ResourceRecordSet: record }] = c.ChangeBatch.Changes;
+    need("route53:ChangeResourceRecordSets", zone, {
+      "route53:ChangeResourceRecordSetsNormalizedRecordNames": record.Name,
+      "route53:ChangeResourceRecordSetsRecordTypes": record.Type,
+    });
     if (Action === "DELETE") {
-      return granted("delete record", () => {
+      return step("delete record", () => {
         expect(world.records.get(record.Name)).toBe(record.AliasTarget.DNSName);
         world.records.delete(record.Name);
       });
     }
-    return granted("write record", () => {
+    return step("write record", () => {
       world.records.set(record.Name, record.AliasTarget.DNSName);
     });
   });
@@ -980,6 +1096,40 @@ describe("the update", () => {
     );
     expect(world.policies.size).toBe(0);
     expect(world.parameter).toBeUndefined();
+  });
+
+  it("waits out the limit on new names when the policy takes effect late", async () => {
+    vi.useFakeTimers();
+    const effective = Date.now() + 50_000;
+    refuses = (action) => action === "apigateway:PUT" && Date.now() < effective;
+    const outcome = run();
+    await vi.runAllTimersAsync();
+    expect(await outcome).toMatchObject({ state: "ready", leftovers: [] });
+    expect(inventory()).toEqual(complete(FIRST));
+    expect(Date.now() - effective).toBeLessThan(60_000);
+  });
+
+  it("names the missing right, and not the limit that the repeated call met", async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    refuses = (action) => action === "apigateway:PUT";
+    const outcome = run();
+    await vi.runAllTimersAsync();
+    expect(await outcome).toMatchObject({ state: "waiting", leftovers: [] });
+    expect((await outcome).message).toContain("is not authorized to perform: apigateway:PUT on");
+    expect((await outcome).message).not.toContain("Too Many Requests");
+    expect(Date.now() - start).toBeLessThanOrEqual(4 * 60_000);
+  });
+
+  it("removes the names of two earlier domains in one run", async () => {
+    await run();
+    const [first] = world.names;
+    world.names.push({ ...first, host: `connect.${SECOND}`, mappings: [] });
+    vi.useFakeTimers();
+    const outcome = run({ domain: undefined, earlierDomains: [FIRST, SECOND] });
+    await vi.runAllTimersAsync();
+    expect(await outcome).toEqual({ state: "off", leftovers: [] });
+    expect(inventory()).toEqual(NOTHING);
   });
 
   it("goes on after a few minutes when AWS does not answer", async () => {

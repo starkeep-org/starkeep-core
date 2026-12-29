@@ -153,6 +153,13 @@ const RELEASE_WAIT_MS = 3 * 60_000;
  * at once, so a fresh policy keeps its whole time to take effect.
  */
 const CALL_WAIT_MS = 4 * 60_000;
+/** How long a call waits after AWS throttled it, for a limit of some calls a second. */
+const THROTTLED_WAIT_MS = 10_000;
+/**
+ * The same for API Gateway. It creates, changes and deletes one domain name in
+ * 30 seconds for the whole account, and a refused call seems to count too.
+ */
+const GATEWAY_THROTTLED_WAIT_MS = 35_000;
 
 /** A reason to leave the pages on the gateway that the operator can act on. */
 class Obstacle extends Error {
@@ -233,6 +240,7 @@ class Phase {
   private readonly asBroker: <T>(
     label: string,
     use: (creds: AwsCredentials) => Promise<T>,
+    throttledDelayMs?: number,
   ) => Promise<T>;
   private readonly tags: Record<string, string>;
   private readonly parameterName: string;
@@ -253,7 +261,8 @@ class Phase {
         assumeAttempts: 1,
       }),
     );
-    this.asBroker = (label, use) => call(label, use, { maxElapsedMs: CALL_WAIT_MS });
+    this.asBroker = (label, use, throttledDelayMs = THROTTLED_WAIT_MS) =>
+      call(label, use, { maxElapsedMs: CALL_WAIT_MS, throttledDelayMs });
     this.tags = {
       "starkeep:managed": "true",
       "starkeep:appId": CONNECT_ADDRESS_TAG,
@@ -816,8 +825,10 @@ class Phase {
 
   private gateway<T>(label: string, use: (client: ApiGatewayV2Client) => Promise<T>): Promise<T> {
     const { region } = this.input;
-    return this.asBroker(label, (credentials) =>
-      use(new ApiGatewayV2Client({ region, credentials })),
+    return this.asBroker(
+      label,
+      (credentials) => use(new ApiGatewayV2Client({ region, credentials })),
+      GATEWAY_THROTTLED_WAIT_MS,
     );
   }
 

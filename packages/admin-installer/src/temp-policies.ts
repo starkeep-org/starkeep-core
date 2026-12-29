@@ -1125,6 +1125,14 @@ export function buildTempDomainAddressesPolicy(
               ]),
             },
             {
+              // AWS checks the tags of a new domain name as a PUT on the name's
+              // tag resource, whose path holds the name's ARN in encoded form.
+              Sid: "DomainAddressesTagNames",
+              Effect: "Allow",
+              Action: "apigateway:PUT",
+              Resource: hosts.map((host) => `${gateway}/tags/*domainnames*${host}`),
+            },
+            {
               Sid: "DomainAddressesRecords",
               Effect: "Allow",
               Action: "route53:ChangeResourceRecordSets",
