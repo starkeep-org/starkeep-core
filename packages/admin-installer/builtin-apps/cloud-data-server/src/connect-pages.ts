@@ -390,7 +390,9 @@ async function cleanUpExpired(deps: ConnectDeps, now: number): Promise<void> {
   lastCleanupMs = now;
   try {
     const rows = await deleteExpiredAuthorizations(await deps.db(), now);
-    for (const row of rows.filter((r) => r.used_at_ms === null)) await endSignIn(deps, row);
+    // All at once, because the visitor's page waits for them.
+    const unclaimed = rows.filter((r) => r.used_at_ms === null);
+    await Promise.all(unclaimed.map((row) => endSignIn(deps, row)));
   } catch (err) {
     console.warn("[oauth] cleaning up expired authorizations failed:", err);
   }
