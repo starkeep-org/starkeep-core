@@ -1,12 +1,14 @@
 /**
  * How the package's three readers of a `Cookie` header match a name, by the
- * shared table of headers.
+ * shared table of headers. Each header takes the form that CloudFront and the
+ * gateway give it, sorted by name, without the edge function's work. The tests
+ * of the edge function (edge-router.test.ts) cover the rows that need it.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseCookieHeader, readCookie, type HostMode } from "../src/auth/session.js";
 import { sessionCookieName } from "../src/auth/cookies.js";
 import { createOriginGate } from "../src/edge.js";
-import { cookieCases } from "./cookie-cases.js";
+import { behindCloudFront, cookieCases } from "./cookie-cases.js";
 
 const savedMode = process.env.STARKEEP_APP_CLIENT_MODE;
 
@@ -43,8 +45,9 @@ const READERS: [string, (header: string, mode: HostMode) => boolean][] = [
 
 describe.each(READERS)("%s", (_reader, finds) => {
   describe.each(["own", "shared"] as const)("on the %s address", (mode) => {
-    it.each(cookieCases(sessionCookieName(mode), "v"))("$label: $reads", ({ header, reads }) => {
-      expect(finds(header, mode)).toBe(reads !== null);
+    const cases = cookieCases(sessionCookieName(mode), "v").filter((c) => !c.edgeOnly);
+    it.each(cases)("$label: $reads", ({ header, reads }) => {
+      expect(finds(behindCloudFront(header), mode)).toBe(reads !== null);
     });
   });
 
@@ -55,7 +58,7 @@ describe.each(READERS)("%s", (_reader, finds) => {
 });
 
 describe("the value", () => {
-  it("is the one that the shared table of headers names", () => {
+  it("is the one that the shared table names, also in the browser's order, which the gateway alone keeps", () => {
     for (const { label, header, reads } of cookieCases("__Host-sk_token", "v")) {
       expect(parseCookieHeader(header)["__Host-sk_token"] ?? null, label).toBe(reads);
     }

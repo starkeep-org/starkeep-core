@@ -1472,7 +1472,7 @@ Scenario: [ACCESS-239] A member's session on an app's own address ignores a cook
   # Test: packages/app-client/__tests__/auth-session.test.ts › "an app on its own address > ignores a plain sk_token on the app's own address, as another app's page could plant it"
   # Test: packages/app-client/__tests__/auth-session.test.ts › "an app on its own address > acts as the member, not the planter, when both a planted and a real cookie arrive"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "on an app's own address (STA-95) > refuses a plain sk_token, which another app's page could plant on the parent domain"
-  # Test: packages/app-client/__tests__/cookie-reader.test.ts › "the value > is the one that the shared table of headers names"
+  # Test: packages/app-client/__tests__/cookie-reader.test.ts › "the value > is the one that the shared table names, also in the browser's order, which the gateway alone keeps"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "readCookie > reads both token names by the shared table of headers"
   # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the token cookie of a navigation, by the shared table of headers > passes a navigation only with the name of its address"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)"
