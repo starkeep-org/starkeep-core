@@ -4192,6 +4192,18 @@ Scenario: [ACCESS-887] A member reads the consent page's own sentences unchanged
 
 ```gherkin
 @cloud
+Scenario: [ACCESS-888] A member whose sign-in for a consent page ends with an error reads that the sign-in did not finish
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > shows no sentence that the address of the return brings along"
+  # Note: The cloud data server's log holds the reason. The page shows only Starkeep's own words.
+  Given a member follows an app's link to the consent page
+  When the managed login page sends the member back with an error
+  Then the page reads "Sign-in did not finish. Start again."
+  And no token exists
+```
+
+```gherkin
+@cloud
 Scenario: [ACCESS-155] A member finds read and write preselected only when the MCP client asks for write
   # Intent: confirmed
   Given an MCP client asks for authorization with no write scope, or with one
