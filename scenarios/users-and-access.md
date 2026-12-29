@@ -1474,7 +1474,7 @@ Scenario: [ACCESS-239] A member's session on an app's own address ignores a cook
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "on an app's own address (STA-95) > refuses a plain sk_token, which another app's page could plant on the parent domain"
   # Test: packages/app-client/__tests__/cookie-reader.test.ts › "the value > is the one that the shared table names, also in the browser's order, which the gateway alone keeps"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/session-authorizer.test.ts › "readCookie > reads both token names by the shared table of headers"
-  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the token cookie of a navigation, by the shared table of headers > passes a navigation only with the name of its address"
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the cookies of a request, by the shared table of headers > pass a navigation only with the name of its address"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > ignores a plain sk_token on the own address, as a planted cookie would be (ACCESS-239)"
   # Coverage: partial. The browser's refusal of a planted `__Host-` cookie comes from the spike, not from a test.
   Given "dice" and another app each have their own address, and a member is signed in to "dice"
@@ -1482,6 +1482,19 @@ Scenario: [ACCESS-239] A member's session on an app's own address ignores a cook
   When the member opens "dice"
   Then "dice" shows the member's own data
   And the planted cookie neither signs the member out nor signs the member in as anyone else
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-893] A member who is signed out of an app stays signed out beside a planted cookie with a similar name
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/edge-router.test.ts › "the cookies of a request, by the shared table of headers > reach an app on its own address without a sign-in planted under a similar name, on every path (ACCESS-893)"
+  # Coverage: partial. No test sends the planted cookie through a real cloud.
+  Given "dice" and another app each have their own address, and a member is signed out of "dice"
+  And the other app's pages set a cookie for the whole "cloud.example.com" domain that holds another person's sign-in, under a name that only resembles the name of "dice"'s session cookie
+  When the member opens "dice"
+  Then "dice" does not sign the member in
+  And "dice" shows none of the other person's data
 ```
 
 ```gherkin

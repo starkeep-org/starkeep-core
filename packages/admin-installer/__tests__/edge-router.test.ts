@@ -24,8 +24,20 @@ import {
   type AddressMap,
 } from "../src/builtin-programs/edge-functions";
 import { buildAddressMap } from "../src/edge-address-map";
-import { cookieCases } from "../../app-client/__tests__/cookie-cases";
-import { cfRequest, loadFunction, outcome, type CfResponse } from "./helpers/cf-function";
+import { parseCookieHeader } from "../../app-client/src/auth/cookies";
+import {
+  cookieCases,
+  edgeCookies,
+  originCookies,
+  type CookieValues,
+} from "../../app-client/__tests__/cookie-cases";
+import {
+  cfRequest,
+  loadFunction,
+  outcome,
+  type CfRequest,
+  type CfResponse,
+} from "./helpers/cf-function";
 
 const DOMAIN = "cloud.example.com";
 const DICE = "dice.cloud.example.com";
@@ -253,27 +265,73 @@ describe("on the cloud's main address", () => {
   });
 });
 
-describe("the token cookie of a navigation, by the shared table of headers", () => {
-  /** The cookies of a header in the form a function receives. A part without `=` names none. */
-  function cookiesOf(header: string): Record<string, string | string[]> {
-    const values = new Map<string, string[]>();
-    for (const part of header.split(";").filter((p) => p.includes("="))) {
-      const [name, ...value] = part.split("=");
-      const key = name!.replace(/^[ \t]+|[ \t]+$/g, "");
-      values.set(key, [...(values.get(key) ?? []), value.join("=")]);
-    }
-    return Object.fromEntries([...values].map(([k, v]) => [k, v.length > 1 ? v : v[0]!]));
+describe("the cookies of a request, by the shared table of headers", () => {
+  const values = (r: CfRequest): CookieValues =>
+    Object.fromEntries(
+      Object.entries(r.cookies).map(([n, c]) => [n, c.multiValue?.map((v) => v.value) ?? c.value]),
+    );
+  /** The `event.cookies` of the function behind the edge and the gateway. */
+  async function delivered(uri: string, host: string, header: string, method = "GET") {
+    const headers = { "x-starkeep-browser-key-id": "k" };
+    const request = cfRequest(uri, { host, method, cookies: edgeCookies(header), headers });
+    const moved = { go: Math.floor(Date.now() / 1000) - 60 };
+    const map: AddressMap = { own: ["dice"], shared: ["go"], moved };
+    const result = await loadFunction(edgeRouterFunctionCode(map, opts))({ request });
+    expect(outcome(result)).toBe("origin");
+    return originCookies(values(result as CfRequest)).join("; ");
   }
+  const own = "__Host-sk_token";
+  // CloudFront keeps the blanks in front of an "=". No browser stores such a name.
+  const cases = (name: string) => cookieCases(name, "t").filter((c) => !/[ \t]=/.test(c.header));
+  const OWN_CASES = cases(own);
 
-  it("passes a navigation only with the name of its address", async () => {
-    for (const [host, uri, name] of [
-      [DICE, "/apps/dice/scores", "__Host-sk_token"],
-      [DOMAIN, "/apps/photos/albums", "sk_token"],
+  it("reach an app on its own address without a sign-in planted under a similar name, on every path (ACCESS-893)", async () => {
+    for (const uri of ["/apps/dice/api/session/", "/apps/dice/sign-in", "/auth/complete"]) {
+      for (const { label, header, reads } of OWN_CASES) {
+        const arrived = await delivered(uri, DICE, header);
+        expect(parseCookieHeader(arrived)[own] ?? null, `${uri}: ${label}`).toBe(
+          reads?.replace(/^"(.*)"$/, "$1") ?? null,
+        );
+      }
+    }
+  });
+
+  it("lose the planted sign-in on the drain's requests to an old own address too", async () => {
+    const planted = `a=1; \u00e2\u0080\u0080${own}=other`;
+    expect(await delivered("/apps/go/sync/exchange", `go.${DOMAIN}`, planted, "POST")).toBe("a=1");
+  });
+
+  it("keep the member's own sign-in beside a planted name", async () => {
+    for (const c of ["\u00a0", "\u00c2\u00a0", "\u00e2\u0080\u0080", "\u00ef\u00bb\u00bf", "x"]) {
+      const arrived = await delivered("/apps/dice/", DICE, `${own}=mine; a=1; ${c}${own}=other`);
+      expect(arrived, JSON.stringify(c)).toBe(`${own}=mine; a=1`);
+    }
+  });
+
+  it("lose a protected name with another character behind it, which an older reader may cut off", async () => {
+    for (const c of [" ", "\t", "\u00a0", "\u00e2\u0080\u0080"]) {
+      const arrived = await delivered("/apps/dice/", DICE, `a=1; ${own}${c}=other`);
+      expect(arrived, JSON.stringify(c)).toBe("a=1");
+    }
+  });
+
+  it("stay as they are on the cloud's main address", async () => {
+    const header = `\u00e2\u0080\u0080__Host-x=1; __Host-y=1; __Host-y=2; sk_token=t`;
+    const request = cfRequest("/apps/photos/", { host: DOMAIN, cookies: edgeCookies(header) });
+    const before = structuredClone(request.cookies);
+    expect(((await router({ request })) as CfRequest).cookies).toEqual(before);
+  });
+
+  it("pass a navigation only with the name of its address", async () => {
+    for (const [host, uri, rows] of [
+      [DICE, "/apps/dice/scores", OWN_CASES],
+      [DOMAIN, "/apps/photos/albums", cases("sk_token")],
     ] as const) {
-      for (const { label, header, reads } of cookieCases(name, "t")) {
-        const request = cfRequest(uri, { host, ...navigate, cookies: cookiesOf(header) });
-        const answer = outcome(await router({ request }));
-        expect(answer, `${name}: ${label}`).toBe(reads === null ? 302 : "origin");
+      for (const { label, header, reads } of rows) {
+        const request = cfRequest(uri, { host, ...navigate, cookies: edgeCookies(header) });
+        expect(outcome(await router({ request })), `${uri}: ${label}`).toBe(
+          reads === null ? 302 : "origin",
+        );
       }
     }
   });
