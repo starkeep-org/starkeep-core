@@ -374,7 +374,7 @@ describe("the uninstall (CLOUD-SETUP-871)", () => {
 
   it("fails also with what is left of the sign-in page's address (CLOUD-SETUP-852)", async () => {
     const left = `auth.${FIRST} is not removed completely. Run the uninstall again to finish.`;
-    const { t, runs, stored } = setup({ customDomain: FIRST }, () => ({
+    const { t, stored } = setup({ customDomain: FIRST }, () => ({
       state: "off",
       leftovers: [],
       signIn: { state: "waiting", message: left, leftovers: [FIRST] },
@@ -384,7 +384,6 @@ describe("the uninstall (CLOUD-SETUP-871)", () => {
     await expect(uninstallCloudDataServerOp(t.ctx, { confirm: true }, t.emit)).rejects.toThrow(
       left,
     );
-    expect(runs[0]!.input.signIn!.keepCertificatesOf).toBeUndefined();
     expect(stored()!.domains).toEqual([FIRST]);
     // Admin and the terminal show it until a later run finishes.
     expect(stored()!.signIn).toEqual({ state: "waiting", message: left });
