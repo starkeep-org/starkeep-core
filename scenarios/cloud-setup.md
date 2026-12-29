@@ -3247,6 +3247,8 @@ Scenario: [CLOUD-SETUP-861] A cloud operator with a custom domain finds the cons
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > says that the pages answer on connect.<domain> (CLOUD-SETUP-861)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain and the consent pages' own address (STA-300) > says that the pages answer on connect.<domain> (CLOUD-SETUP-861)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > serves the consent and connections pages on connect.<domain> after the same update (CLOUD-SETUP-861)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "two copies of the function during a switch > opens a page for every link, also with a late Parameter Store (CLOUD-SETUP-869)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > kept the consent pages open during the first setup, the change and the removal (CLOUD-SETUP-869)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)"
   # Note: The unit tests run the installer's phase against an AWS account in memory, and check the section and the terminal. The live suite sets up a real address. Nobody has run the live steps yet.
   # Note: A domain from before this feature gets the address at the next platform update, as CLOUD-SETUP-175 states for the wildcard name.
@@ -3254,6 +3256,7 @@ Scenario: [CLOUD-SETUP-861] A cloud operator with a custom domain finds the cons
   When the update that adds "connect.photos.example.com" has finished, and the new address answers
   Then the Custom Domain section and "starkeep cloud domain" say that the consent pages answer on "connect.photos.example.com"
   And "https://connect.photos.example.com/connections" opens the connections page
+  And members could open the pages through earlier links during the whole update
 ```
 
 ```gherkin
@@ -3291,11 +3294,13 @@ Scenario Outline: [CLOUD-SETUP-862] A cloud operator finds the consent pages wor
 @cloud
 Scenario Outline: [CLOUD-SETUP-863] A cloud operator who removes the domain finds the consent pages back on the gateway's own address, and reads first which programs lose their connection
   # Intent: confirmed
-  # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a run that stops anywhere is finished by the next one > in the removal, which deletes the parameter first (CLOUD-SETUP-863)"
+  # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a run that stops anywhere is finished by the next one > in the removal, which stops the forward first (CLOUD-SETUP-863)"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > names the record in %s and the programs to connect again on Remove (CLOUD-SETUP-863)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain and the consent pages' own address (STA-300) > names the record that a removal deletes, and the programs to connect again (CLOUD-SETUP-863)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "removeWords for the consent pages' own address (CLOUD-SETUP-863) > names the CNAME to delete at another provider once the operator was asked for it"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > returns the consent pages to the gateway's address, and leaves nothing of connect.<domain> (CLOUD-SETUP-863)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "two copies of the function during a switch > opens a page for every link, also with a late Parameter Store (CLOUD-SETUP-869)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > kept the consent pages open during the first setup, the change and the removal (CLOUD-SETUP-869)"
   # Coverage: partial. The unit tests check what the phase removes, in which order, and the words of the dialog. The live suite removes a Route53 domain. Nobody has run the live steps yet. No test removes a domain at another provider.
   # Note: A program that a member connected on the domain reaches the app on the domain, which stops answering.
   Given the consent pages answer on "connect.photos.example.com", and the domain's DNS lives <place>
@@ -3303,6 +3308,7 @@ Scenario Outline: [CLOUD-SETUP-863] A cloud operator who removes the domain find
   Then the dialog says that programs which members connected on the domain must be connected again
   When the cloud operator approves and the update finishes
   Then links to the consent and connections pages open them on the gateway's own address
+  And members could open the pages through those links during the whole update
   And programs that members connected on the cloudfront.net address keep working
   And <record>
 
@@ -3317,11 +3323,13 @@ Scenario Outline: [CLOUD-SETUP-863] A cloud operator who removes the domain find
 Scenario: [CLOUD-SETUP-869] A cloud operator who changes to a second domain finds the consent pages working throughout, and on the second domain at the end
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/connect-address.test.ts › "a run that stops anywhere is finished by the next one > in a change of the domain (CLOUD-SETUP-869)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > answers a link that another copy of the function forwarded before this copy knew the address (CLOUD-SETUP-869)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "two copies of the function during a switch > opens a page for every link, also with a late Parameter Store (CLOUD-SETUP-869)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > still answers after the gateway stopped forwarding, until the parameter goes (CLOUD-SETUP-869)"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the install and the update > clean up after each earlier domain until a run reports nothing left"
-  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the consent pages to the second name, and keeps them open during the update (CLOUD-SETUP-869)"
-  # Note: The installer's unit test follows a link after each step, for each earlier state that a copy of the cloud data server may still hold. The live suite opens the page throughout a real change. Nobody has run the live steps yet.
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the consent pages from the first name over the gateway to the second (CLOUD-SETUP-869)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > kept the consent pages open during the first setup, the change and the removal (CLOUD-SETUP-869)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > reads a changed parameter within the margin of the installer's wait (CLOUD-SETUP-869)"
+  # Note: The installer's unit test follows a link after each step, for each earlier state that a copy of the cloud data server may still hold. The live suite opens the page throughout a real setup, change and removal. Nobody has run the live steps yet.
   # Note: The gateway's own address serves the pages between the two domains.
   Given the consent pages answer on "connect.photos.example.com" through the account's Route53 zone
   When the cloud operator changes the domain to "pics.example.com" and the update finishes
