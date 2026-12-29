@@ -50,6 +50,8 @@ import {
   type DelegationMode,
 } from "@starkeep/protocol-primitives";
 import {
+  CLEARED,
+  continueSignIn,
   accountOf,
   admitHeld,
   clearPending,
@@ -314,6 +316,12 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
     return message(deps, 400, "This sign-in does not match the one this browser started.", [
       clearPending(),
     ]);
+  }
+  if (req.query[CLEARED]) {
+    return (
+      continueSignIn(req, deps) ??
+      message(deps, 400, "This sign-in link is out of order. Start again.", [clearPending()])
+    );
   }
   if (req.query.error) {
     // The address of the return may come from anybody, so its words stay off the page.
