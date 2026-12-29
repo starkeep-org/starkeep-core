@@ -3,6 +3,8 @@
  * tags that select the stack's own resources, the page's host behind the
  * gateway's link, and the watch over a change.
  */
+import { once } from "node:events";
+import { createServer, type AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACMClient } from "@aws-sdk/client-acm";
 import { ApiGatewayV2Client } from "@aws-sdk/client-apigatewayv2";
@@ -144,6 +146,17 @@ describe("connectionsPageHost", () => {
     await expect(connectionsPageHost(GATEWAY, refused)).rejects.toThrow(`${HOST} answered 404`);
     const broken = answers({ [`${GATEWAY}/connections`]: { status: 503 } });
     await expect(connectionsPageHost(GATEWAY, broken)).rejects.toThrow("answered 503");
+  });
+
+  it("names the host and the cause when a connection fails", async () => {
+    const server = createServer().listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+    server.close();
+    await once(server, "close");
+    await expect(connectionsPageHost(`http://127.0.0.1:${port}`)).rejects.toThrow(
+      `127.0.0.1:${port} did not answer: ECONNREFUSED`,
+    );
   });
 });
 

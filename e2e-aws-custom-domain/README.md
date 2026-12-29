@@ -158,8 +158,9 @@ Each run picks a random six-character id. The two test names are
 9. **What the switches showed.** During the first attach, the change and the
    removal, and for 90 seconds after each, three loops open the connections page
    from the gateway's link every quarter of a second. The run prints each look
-   that found no page, with its time, and fails at the end when there was one. The
-   run also measures how late Parameter Store answers after 50 first writes,
+   that found no page, with its time, and fails at the end when there was one, or
+   when the last page came from another host than the switch leads to. The run
+   also measures how late Parameter Store answers after 50 first writes,
    overwrites and deletes of a parameter of its own, and compares the longest
    time with the margin of the installer's wait.
 10. **Postconditions**, whatever happened above: the parent zone and each live
