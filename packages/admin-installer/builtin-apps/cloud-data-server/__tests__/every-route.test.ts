@@ -1626,6 +1626,25 @@ describe("a route of an app, below the address of the set of all users", () => {
     }
   });
 
+  it("reads shared entries in a sync for a signed-in computer alone (ACCESS-635, ACCESS-994)", async () => {
+    const body = JSON.stringify({
+      watermarks: {},
+      appSyncableWatermarks: {},
+      shared: { sets: [{ id: "set-everyone", changes: [] }] },
+    });
+    for (const [name, door] of Object.entries(DOORS) as [DoorName, Door][]) {
+      if (!door.reaches("POST", "/sync/exchange")) continue;
+      actAs("member");
+      // The person's own library is empty. Each door scripts its own proof.
+      db.on(/^(?!.*"(browser_keys|jobs|grants)")/s, []);
+      const res = await door.send({ method: "POST", subPath: "/sync/exchange", body });
+      expect(res.statusCode, `${name}: ${res.body}`).toBe(200);
+      const opens = name === "a computer";
+      expect("shared" in (JSON.parse(res.body) as object), name).toBe(opens);
+      expect(db.calls(SET_READ).length > 0, name).toBe(opens);
+    }
+  });
+
   it("knows no other set, and takes no person's ID for one (ACCESS-634)", async () => {
     for (const set of ["set-somebody", "", "SET-EVERYONE", "{person}", "person-1"]) {
       for (const [method, rest] of [
