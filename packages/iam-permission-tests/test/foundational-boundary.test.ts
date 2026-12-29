@@ -1,5 +1,6 @@
 /**
- * The foundational boundary's S3 and API Gateway ceilings, tested on their own.
+ * The foundational boundary's S3, API Gateway and Cognito ceilings, tested on
+ * their own.
  *
  * The boundary caps the cloud-data-server role. The identity policy here
  * allows everything, so each verdict is the boundary's alone: what any temp
@@ -138,4 +139,31 @@ describe("foundational boundary, API Gateway", () => {
       );
     },
   );
+});
+
+// The sign-in page's address (STA-300): the installer gives the user pool
+// auth.<domain>. The boundary caps the grant at the pool's addresses, and the
+// installer's temporary policy names the pool.
+describe("foundational boundary, Cognito", () => {
+  const POOL = `arn:aws:cognito-idp:us-east-2:${ACCOUNT}:userpool/us-east-2_pool`;
+
+  test.each(["CreateUserPoolDomain", "DescribeUserPoolDomain", "DeleteUserPoolDomain"])(
+    "allows %s",
+    async (action) => {
+      const resource = action === "DescribeUserPoolDomain" ? "*" : POOL;
+      expect(await verdict(`cognito-idp:${action}`, resource)).toBe("Allowed");
+    },
+  );
+
+  test.each([
+    "DeleteUserPool",
+    "DescribeUserPool",
+    "UpdateUserPool",
+    "UpdateUserPoolClient",
+    "AdminCreateUser",
+    "AdminSetUserPassword",
+    "AdminAddUserToGroup",
+  ])("refuses %s, so the role reaches no person and no client", async (action) => {
+    expect(await verdict(`cognito-idp:${action}`, POOL)).toBe("ImplicitlyDenied");
+  });
 });

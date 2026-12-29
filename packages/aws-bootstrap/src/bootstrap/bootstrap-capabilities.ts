@@ -12,8 +12,10 @@
  *   publisher's topics and `iot:DescribeEndpoint`.
  * - `connect`: the foundational boundary admits API Gateway's domain names,
  *   for the consent pages' address `connect.<domain>` (STA-300).
+ * - `auth`: the foundational boundary admits the addresses of a user pool, for
+ *   the sign-in page's address `auth.<domain>` (STA-300).
  */
-export const BOOTSTRAP_CAPABILITIES = ["push", "connect"] as const;
+export const BOOTSTRAP_CAPABILITIES = ["push", "connect", "auth"] as const;
 
 export type BootstrapCapability = (typeof BOOTSTRAP_CAPABILITIES)[number];
 
