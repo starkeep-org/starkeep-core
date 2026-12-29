@@ -8,7 +8,7 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createFakePool,
   FAKE_DEVICE_CLIENT_ID,
@@ -38,6 +38,7 @@ process.env.STARKEEP_DIR = dir;
 const ADMIN = "admin@example.com";
 const OTHER_ADMIN = "second@example.com";
 const MEMBER = "member@example.com";
+const EVE = "eve@example.com";
 let pool: FakePool;
 const AWS_PAGE = "fake-pool.auth.us-east-1.amazoncognito.com";
 /** What the cloud names as its sign-in page, or null when the cloud does not answer. */
@@ -47,8 +48,16 @@ let ownPageAnswers = true;
 /** What the fake managed login page answers at /oauth2/authorize. */
 let authorizeAnswer: "login" | "redirect_mismatch" = "login";
 /** The stand-in local data server's sync state, or null when it does not answer. */
-let sync: { state: string; email: string | null; message?: string } | null = null;
+let sync: {
+  state: string;
+  email: string | null;
+  userId?: string;
+  message?: string;
+} | null = null;
 const syncCalls: string[] = [];
+/** Whether the data server's library belongs to nobody, so a sign-in waits for an answer. */
+let firstSignIn = false;
+const confirmed: unknown[] = [];
 let server: Server;
 let cloudBase = "";
 let main: typeof import("../src/main").main;
@@ -100,8 +109,14 @@ beforeAll(async () => {
           return;
         }
         res.writeHead(200, { "Content-Type": "application/json" });
+        if (sync.state === "confirm-account") {
+          if (route === "/auth/confirm") sync = { ...sync, state: "signed-in" };
+          if (route === "/auth/sign-out") sync = { state: "signed-out", email: null };
+        }
+        if (route === "/auth/confirm") confirmed.push(JSON.parse(body));
         if (route === "/auth/login") {
-          res.end(JSON.stringify({ email: MEMBER }));
+          if (firstSignIn) sync = { state: "confirm-account", email: EVE, userId: "eve-id" };
+          res.end(JSON.stringify({ email: firstSignIn ? EVE : MEMBER }));
         } else {
           res.end(JSON.stringify(route === "/auth/status" ? sync : {}));
         }
@@ -141,13 +156,14 @@ beforeAll(async () => {
 afterAll(() => server.close());
 
 /** Start the CLI. A sign-in listens for its callback on a port of the system's choice. */
-async function start(argv: string[]) {
+async function start(argv: string[], answers?: string[]) {
   const port = await getFreePort();
   process.env.STARKEEP_CLI_CALLBACK_PORT = String(port);
   const io = { out: "", err: "", ended: false };
   const done = main(argv, {
     cwd: dir,
-    interactive: false,
+    interactive: answers !== undefined,
+    ...(answers ? { answers: [...answers] } : {}),
     stdout: (t) => (io.out += t),
     stderr: (t) => (io.err += t),
   }).finally(() => (io.ended = true));
@@ -176,10 +192,10 @@ async function run(argv: string[]) {
  * without ::1, so a request to `localhost` shows who answers there. Both cases
  * take a new port.
  */
-async function runWithBrowser(argv: string[], email: string) {
+async function runWithBrowser(argv: string[], email: string, answers?: string[]) {
   let last = "";
   for (let attempt = 1; attempt <= 10; attempt++) {
-    const { port, io, done } = await start(argv);
+    const { port, io, done } = await start(argv, answers);
     // Wait for the address the CLI prints, then "sign in" there.
     let page: URL | null = null;
     for (let i = 0; i < 200 && !page && !io.ended; i++) {
@@ -442,6 +458,54 @@ describe("starkeep login --sync", () => {
     expect(syncCalls).toContain("/auth/login");
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain(`This computer syncs as ${MEMBER}.`);
+  });
+
+  describe("on a computer whose library belongs to nobody (ACCESS-884)", () => {
+    beforeEach(() => {
+      sync = { state: "signed-out", email: null };
+      firstSignIn = true;
+      confirmed.length = 0;
+      syncCalls.length = 0;
+    });
+    afterEach(() => {
+      firstSignIn = false;
+    });
+    const QUESTION = `Upload this computer's files to the account ${EVE}?`;
+
+    it("names the account and syncs after a yes", async () => {
+      const r = await runWithBrowser(["login", "--sync"], MEMBER, ["y"]);
+      expect(r.code, r.err).toBe(0);
+      expect(r.err).toContain(QUESTION);
+      expect(confirmed).toEqual([{ userId: "eve-id" }]);
+      expect(r.out).toContain(`This computer syncs as ${EVE}.`);
+    });
+
+    it.each(["n", ""])("signs the computer out after the answer %j", async (answer) => {
+      const r = await runWithBrowser(["login", "--sync"], MEMBER, [answer]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("Signed out. This computer uploaded nothing.");
+      expect(confirmed).toEqual([]);
+      expect(syncCalls).toContain("/auth/sign-out");
+    });
+
+    it("leaves the question open without a terminal, and asks it at the next sign-in", async () => {
+      const first = await runWithBrowser(["login", "--sync"], MEMBER);
+      expect(first.code).toBe(3);
+      expect(first.err).toContain("Answer in admin-web, or run `starkeep login --sync`");
+      expect(confirmed).toEqual([]);
+      syncCalls.length = 0;
+      let err = "";
+      const code = await main(["login", "--sync"], {
+        cwd: dir,
+        interactive: true,
+        answers: ["y"],
+        stdout: () => {},
+        stderr: (t) => (err += t),
+      });
+      expect(code, err).toBe(0);
+      expect(err).toContain(QUESTION);
+      expect(syncCalls).not.toContain("/auth/login");
+    });
   });
 
   it("says when the library belongs to another account", async () => {

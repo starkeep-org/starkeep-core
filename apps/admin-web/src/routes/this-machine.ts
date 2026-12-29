@@ -33,6 +33,16 @@ export async function GET(): Promise<Response> {
   return forward("/auth/status");
 }
 
+/** Make this machine's library the account's that the person read. Body: `{ userId }`. */
+export async function POST_CONFIRM(req: Request): Promise<Response> {
+  if (!fromOwnPage(req)) return crossSiteRefusal();
+  return forward("/auth/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: await req.text(),
+  });
+}
+
 /** Sign this machine out, here and at the pool. */
 export async function POST_SIGN_OUT(req: Request): Promise<Response> {
   if (!fromOwnPage(req)) return crossSiteRefusal();

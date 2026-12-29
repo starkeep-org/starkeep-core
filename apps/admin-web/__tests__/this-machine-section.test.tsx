@@ -54,6 +54,10 @@ beforeEach(() => {
         machine = SIGNED_OUT;
         return Response.json({ ok: true, revocation: "revoked" });
       }
+      if (url === "/api/this-machine/confirm") {
+        machine = { ...machine, state: "signed-in" };
+        return Response.json({ ok: true });
+      }
       if (url === "/api/this-machine/cloud") return Response.json({ ok: true });
       if (url === "/api/this-machine") return Response.json(machine);
       return Response.json({ error: `unexpected ${url}` }, { status: 404 });
@@ -85,6 +89,43 @@ describe("a signed-out machine", () => {
     render(<ThisMachineSection />);
     expect(await screen.findByText(/starkeep login/)).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Sign in to sync" })).toBeNull();
+  });
+});
+
+describe("a machine whose first sign-in waits for an answer (ACCESS-884)", () => {
+  const ASKS = {
+    ...SIGNED_IN,
+    state: "confirm-account",
+    email: "eve@example.com",
+    userId: "eve-id",
+  };
+
+  it("names the account and uploads after the person agrees", async () => {
+    machine = ASKS;
+    const user = userEvent.setup();
+    render(<ThisMachineSection />);
+    const question = await screen.findByRole("group", { name: "Confirm the account" });
+    expect(question.textContent).toContain(
+      "Upload this computer's files to the account eve@example.com?",
+    );
+    expect(calls.every((c) => c.method === "GET")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Upload" }));
+    expect(await screen.findByText(/Local apps sync with .* as eve@example\.com\./)).toBeTruthy();
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({
+      url: "/api/this-machine/confirm",
+      body: { userId: "eve-id" },
+    });
+  });
+
+  it("signs the machine out after a no", async () => {
+    machine = ASKS;
+    const user = userEvent.setup();
+    render(<ThisMachineSection administering />);
+    await user.click(await screen.findByRole("button", { name: "No, sign out" }));
+    expect(await screen.findByRole("link", { name: "Sign in to sync" })).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
+      "/api/this-machine/sign-out",
+    ]);
   });
 });
 

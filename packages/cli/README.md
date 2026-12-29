@@ -233,6 +233,8 @@ The frequency is `hourly`, `twice-daily`, `daily`, `weekly` or `monthly`. A rest
 
 `login` opens the sign-in page in your browser. At an account's first sign-in, the page asks for a new password.
 
+The first `login --sync` on a computer names the account and asks before the computer uploads any file. The answer "no" signs the computer out, and its files belong to no account.
+
 ### Users
 
 Each `user` command signs in as the Starkeep admin.
