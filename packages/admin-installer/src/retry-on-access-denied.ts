@@ -45,6 +45,12 @@ export interface RetryOpts {
   maxDelayMs?: number;
   /** Start no attempt later than this, for calls that take long themselves. Default: no limit. */
   maxElapsedMs?: number;
+  /**
+   * Also retry a call that AWS throttled, after this wait. Default: a throttled
+   * call fails. When the budget ends, the last error that was no throttle is
+   * thrown, because the throttle only hid that error.
+   */
+  throttledDelayMs?: number;
 }
 
 export function isAccessDeniedError(err: unknown): boolean {
@@ -60,6 +66,15 @@ export function isAccessDeniedError(err: unknown): boolean {
   if (name === "InvalidAccessKeyId") return true;
   if (message.includes("does not exist in our records")) return true;
   return false;
+}
+
+/** Whether AWS refused a call for its rate, after the SDK's own few attempts. */
+function isThrottledError(err: unknown): boolean {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } } | null;
+  return (
+    e?.$metadata?.httpStatusCode === 429 ||
+    ["TooManyRequestsException", "ThrottlingException", "Throttling"].includes(e?.name ?? "")
+  );
 }
 
 /**
@@ -166,7 +181,9 @@ async function retryWhile<T>(
   const maxAttempts = opts.maxAttempts ?? 24;
   const maxDelayMs = opts.maxDelayMs ?? 10_000;
   const maxElapsedMs = opts.maxElapsedMs ?? Number.POSITIVE_INFINITY;
-  let delay = 1000;
+  const { throttledDelayMs } = opts;
+  let backoff = 1000;
+  let unthrottled: unknown;
   const start = Date.now();
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -184,25 +201,29 @@ async function retryWhile<T>(
         );
         throw err;
       }
-      if (!shouldRetry(err)) {
+      const throttled = throttledDelayMs !== undefined && isThrottledError(err);
+      if (!throttled && !shouldRetry(err)) {
         const name = (err as { name?: string })?.name;
         console.log(
           `[diag] ${label}: attempt ${attempt} non-retryable error after ${elapsed}s: ${name ?? "?"}`,
         );
         throw err;
       }
+      if (!throttled) unthrottled = err;
+      const delay = throttled ? throttledDelayMs : backoff;
       if (attempt === maxAttempts || Date.now() - start + delay > maxElapsedMs) {
         console.log(
           `[diag] ${label}: gave up after ${attempt} attempts / ${elapsed}s (${errorCode(err)})`,
         );
-        if (typeof err === "object" && err !== null) exhausted.add(err);
-        throw err;
+        const last = unthrottled ?? err;
+        if (typeof last === "object" && last !== null) exhausted.add(last);
+        throw last;
       }
       console.log(
-        `[diag] ${label}: attempt ${attempt} ${kind(err)} (${errorCode(err)}) at ${elapsed}s, retrying in ${(delay / 1000).toFixed(1)}s`,
+        `[diag] ${label}: attempt ${attempt} ${throttled ? "throttled" : kind(err)} (${errorCode(err)}) at ${elapsed}s, retrying in ${(delay / 1000).toFixed(1)}s`,
       );
       await new Promise((r) => setTimeout(r, delay));
-      delay = Math.min(delay * 2, maxDelayMs);
+      if (!throttled) backoff = Math.min(backoff * 2, maxDelayMs);
     }
   }
   throw new Error(`unreachable: ${label}`);
