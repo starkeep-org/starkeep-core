@@ -3406,6 +3406,7 @@ Scenario Outline: [CLOUD-SETUP-849] A cloud operator who removes the domain find
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a run that stops anywhere is finished by the next one > in a removal, which first sends sign-ins to the AWS address (CLOUD-SETUP-849)"
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a removal and a change > wait until no broker names the address any more before they delete it"
+  # Test: packages/admin-installer/__tests__/install-earlier-certificates.test.ts › "the certificates of earlier domains in an install > go with the first install after AWS released them, on a cloud without a domain too"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > goes back to the AWS address with a removal, which names a CNAME only when the operator was asked for one (CLOUD-SETUP-849)"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the sign-in page's own address (STA-300) > says on Remove that the page returns to the AWS address (CLOUD-SETUP-849)"
   Given the sign-in page answers on "auth.photos.example.com", and the domain's DNS lives <place>
