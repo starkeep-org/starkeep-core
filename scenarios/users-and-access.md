@@ -3847,6 +3847,7 @@ Scenario: [ACCESS-129] A member signs in on the managed login page, reads the ac
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > signs in first, through the connectors client, with PKCE"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > names the account and creates nothing before the member's click (ACCESS-885)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > creates one row with its own sealed refresh token and shows a token once"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > creates a token and turns a job on at connect.<domain>, each on a page that names the account (ACCESS-129, APP-DATA-093)"
   # Note: A member whose browser is still signed in on the managed login page sees the consent page at once. An MCP client's approval has the same order (ACCESS-154).
   Given a member follows an app's link to the consent page
   When the member signs in on the managed login page
@@ -4389,6 +4390,7 @@ Scenario: [ACCESS-865] A member's approval on the consent page ignores a cookie 
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > sign-in for a token: a planted state alone grants nothing, and the page names the account (ACCESS-865)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "turning a job on > does nothing on a planted sign-in state alone, and names the account (ACCESS-865)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > approves a program beside the cookies that an app's own page planted, in a real browser (ACCESS-865)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > creates nothing on a sign-in that the member did not start, and names the account (ACCESS-865)"
   # Note: The unit tests cover each cookie and each form. The live suite plants the cookies from an app's page in Chromium. Nobody has run the live steps yet.
   # Note: "connect.<domain>" and an app's own address are names under one domain. The gateway's own address had no such neighbour. ACCESS-239 states the same rule for an app's session.
   Given the consent pages answer on "connect.cloud.example.com", and "dice" has its own address

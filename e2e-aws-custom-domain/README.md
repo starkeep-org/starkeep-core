@@ -93,7 +93,9 @@ Each run picks a random six-character id. The two test names are
    which routes nowhere), installs with the first name, and expects the install
    to fail naming the record, with no certificate requested. It then deletes the
    record.
-3. **Attach.** The install attaches the first name: the certificate issues for
+3. **Attach.** On a stack without a cloud, the run first installs the cloud
+   without a domain, so that members have a page to open. The install then
+   attaches the first name: the certificate issues for
    the name and its wildcard name, one A alias for each points at the
    distribution and no AAAA record exists, the distribution answers on both, the
    public base URL names the domain, and the signing config lists both hosts.
@@ -123,15 +125,16 @@ Each run picks a random six-character id. The two test names are
    A page on the probe app's own address plants the consent pages' cookies for
    the whole domain. The browser refuses the `__Host-` names, and an approval
    beside the others names the member's own account and waits for the click.
+   A token and a background job come into being on `connect.<first name>`, each
+   after a click on a page that names the account. A sign-in that the member did
+   not start creates neither.
    The probe app then returns to the shared address, and its old own address
    forwards a bookmark to the main address and answers 404 for anything else.
    Last, the probe app goes back to the default.
 6. **Change** to the second name: it serves, and the first name's alias,
    validation record and certificate are gone. The swap releases the first
    certificate at once, so the same install deletes it. The probe app follows
-   the default to `<probe>.<second name>`. The suite opens the connections page
-   every five seconds during the update, and the page must answer throughout.
-   Afterwards it answers on `connect.<second name>`, and nothing of
+   the default to `<probe>.<second name>`. Afterwards the connections page answers on `connect.<second name>`, and nothing of
    `connect.<first name>` is left. AWS holds a certificate for some minutes
    after its last use, so the suite may run the update once or twice more.
 7. **Removal**: the second name's A records are gone, the distribution no longer
@@ -152,9 +155,16 @@ Each run picks a random six-character id. The two test names are
    name, certificate or parameter of the consent pages' address remains. With
    `STARKEEP_AWS_TEARDOWN=none` the stack stays up, with the second name's
    certificate kept.
-9. **Postconditions**, whatever happened above: the parent zone and each live
-   deployment must match the step 1 snapshot exactly. Any difference fails the
-   run and prints it.
+9. **What the switches showed.** During the first attach, the change and the
+   removal, and for 90 seconds after each, three loops open the connections page
+   from the gateway's link every quarter of a second. The run prints each look
+   that found no page, with its time, and fails at the end when there was one. The
+   run also measures how late Parameter Store answers after 50 first writes,
+   overwrites and deletes of a parameter of its own, and compares the longest
+   time with the margin of the installer's wait.
+10. **Postconditions**, whatever happened above: the parent zone and each live
+    deployment must match the step 1 snapshot exactly. Any difference fails the
+    run and prints it.
 
 Steps 3, 6, 7 and 8 each wait on a CloudFront deployment, and a new name waits
 on ACM validation, so a run takes roughly 30 to 60 minutes on a warm stack.
