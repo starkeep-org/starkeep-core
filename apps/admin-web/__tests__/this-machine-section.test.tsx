@@ -18,6 +18,8 @@ interface Call {
 
 let calls: Call[];
 let machine: Record<string, unknown>;
+/** The account that a later sign-in, in another tab, left waiting for an answer. */
+let newer: Record<string, unknown> | null;
 /** Whether this admin-web can receive the sign-in page's redirect. */
 let browserSignIn: { available: boolean; reason?: string };
 
@@ -31,6 +33,7 @@ const SIGNED_IN = {
 beforeEach(() => {
   calls = [];
   machine = SIGNED_OUT;
+  newer = null;
   browserSignIn = { available: true };
   vi.stubGlobal(
     "fetch",
@@ -53,6 +56,10 @@ beforeEach(() => {
       if (url === "/api/this-machine/sign-out") {
         machine = SIGNED_OUT;
         return Response.json({ ok: true, revocation: "revoked" });
+      }
+      if (url === "/api/this-machine/confirm" && newer) {
+        machine = newer;
+        return Response.json({ error: "This account does not wait." }, { status: 409 });
       }
       if (url === "/api/this-machine/confirm") {
         machine = { ...machine, state: "signed-in" };
@@ -115,6 +122,18 @@ describe("a machine whose first sign-in waits for an answer (ACCESS-884)", () =>
       url: "/api/this-machine/confirm",
       body: { userId: "eve-id" },
     });
+  });
+
+  it("asks about the account of a later sign-in, when a yes comes too late for the first", async () => {
+    machine = ASKS;
+    newer = { ...ASKS, email: "sam@example.com", userId: "sam-id" };
+    const user = userEvent.setup();
+    render(<ThisMachineSection />);
+    await user.click(await screen.findByRole("button", { name: "Upload" }));
+    expect(await screen.findByText("This account does not wait.")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Confirm the account" }).textContent).toContain(
+      "sam@example.com",
+    );
   });
 
   it("signs the machine out after a no", async () => {
