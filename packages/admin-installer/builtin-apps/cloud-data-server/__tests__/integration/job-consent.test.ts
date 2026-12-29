@@ -398,6 +398,23 @@ describe("turning a job on", () => {
     expect(await findEnrollment(client, ID)).toBeNull();
     expect(revoked).toEqual(["cognito-refresh-c2", "cognito-refresh-c1"]);
   });
+
+  it("refuses a job that asks for more than the open page said, and turns it on from a new page", async () => {
+    await installProbe([{ ...TICK, mode: "read" }]);
+    const asked = await open({ app: "probe", job: "tick" });
+    expect(asked.consent.body).toContain("Each run may read your data in Probe.");
+    await installProbe([TICK]);
+    const refused = await click(asked, { when: "manual" });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.body).toContain("The app changed this job while the page was open.");
+    expect(await findEnrollment(client, ID)).toBeNull();
+    expect(revoked).toEqual(["cognito-refresh-c1"]);
+
+    const again = await open({ app: "probe", job: "tick" });
+    expect(again.consent.body).toContain("Each run may read and change your data in Probe.");
+    expect((await click(again, { when: "manual" })).statusCode).toBe(200);
+    expect(await findEnrollment(client, ID)).toMatchObject({ mode: "readwrite" });
+  });
 });
 
 describe("the connections page's background jobs", () => {
