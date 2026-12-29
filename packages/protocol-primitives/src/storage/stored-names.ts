@@ -70,6 +70,16 @@ export function sharedTableStoredAs(table: string): string {
  */
 export const FIELD_HLCS_COLUMN = "_starkeep_field_hlcs";
 
+/** The column of a shared table's copy on a computer that names the set. The key starts with it. */
+export const COPY_SET_COLUMN = "_starkeep_set_id";
+
+/**
+ * The column of a shared table's copy on a computer that holds the changes for
+ * which no answer of the cloud has arrived. `shared-copy.ts` of
+ * `@starkeep/storage-sqlite` owns the format of the value.
+ */
+export const COPY_WAITING_COLUMN = "_starkeep_waiting";
+
 /** What a SQLite table of common data starts with; SQLite has no schemas. */
 export const LOCAL_COMMON_DATA_PREFIX = "common_data_";
 
@@ -84,6 +94,8 @@ export const LOCAL_TABLES = {
   appLabelKeys: "platform_app_label_keys",
   appSyncableNamespaces: "platform_app_syncable_namespaces",
   retainedAppData: "platform_retained_app_data",
+  appSharedCopies: "platform_app_shared_copies",
+  appSharedRefusals: "platform_app_shared_refusals",
 } as const;
 
 /** The SQLite index that refuses a second file with one name and content under one parent. */

@@ -19,6 +19,8 @@ export { LOCAL_MIGRATIONS } from "./migrations/local.js";
 export {
   appSyncableTableName,
   getAppSyncableNamespace,
+  getSharedNamespace,
+  sharedTablesJson,
   upsertAppSyncableNamespace,
   deleteAppSyncableNamespace,
   listAppSyncableNamespaces,
@@ -26,6 +28,18 @@ export {
 } from "./app-syncable/namespace.js";
 export type { AppSyncableNamespace, AppSyncableTableInfo } from "./app-syncable/namespace.js";
 export { SqliteAppSyncableApplier } from "./app-syncable/apply.js";
+export {
+  createSharedCopyTables,
+  deleteSharedRefusals,
+  listSharedRefusals,
+  removeSharedCopies,
+  sharedCopyTableName,
+  sharedCopyAccess,
+  type SharedCopyAccess,
+  type SharedCopyOwner,
+  type SharedRefusal,
+} from "./app-syncable/shared-copy.js";
+export { SqliteSharedEntryApplier } from "./app-syncable/apply-shared.js";
 export {
   createAppSyncableTables,
   createReservedFileRecordsTable,

@@ -1830,6 +1830,22 @@ describe("app shared data", () => {
         "infraRequirements.appSharedData.tables.0.offline: Expected boolean",
       ],
       [
+        "a column with a name of the copy",
+        withShared(
+          {
+            tables: [
+              {
+                ...results,
+                offline: true,
+                columns: [...results.columns, { name: "_starkeep_waiting", type: "text" }],
+              },
+            ],
+          },
+          now,
+        ),
+        'rename the column "_starkeep_waiting"',
+      ],
+      [
         "an app that no computer runs",
         withShared(marked, { ...now, targets: ["cloud"] }),
         `${where} is set but targets omits "local"`,

@@ -215,6 +215,32 @@ export function recordFieldHlcs(change: {
   );
 }
 
+/**
+ * The HLC of each field of a row, for a store that lays one version over
+ * another. A field that nobody has set, or that the row leaves out, has the
+ * lowest one, `""`.
+ */
+export function hlcOfEachField(
+  { row, updatedAt, fieldHlcs }: AppRowVersion,
+  table: AppRowTable,
+  name: string,
+): Map<string, string> {
+  const hlcs = read(fieldHlcs, updatedAt, name);
+  return new Map(
+    appRowFields(table).map((field) => [
+      field,
+      valueOf(row, field) === undefined || neverSet(table.added, field, row, hlcs)
+        ? NEVER
+        : hlcOf(hlcs, field, updatedAt),
+    ]),
+  );
+}
+
+/** The value to store for a row whose fields have these HLCs. None is later than `updatedAt`. */
+export function fieldHlcsOf(byField: ReadonlyMap<string, string>, updatedAt: string) {
+  return write(byField, updatedAt, []);
+}
+
 /** One version of an app's row, as a store holds it or a peer sent it. */
 export interface AppRowVersion {
   readonly row: Readonly<Record<string, unknown>>;

@@ -501,45 +501,23 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
     }
   }
 
-  /**
-   * Run a parsed query. The read half of the app-data plane.
-   *
-   * Compiled by the shared builder rather than here, so the SQL this emits and
-   * the SQL the DSQL applier emits are one piece of code — the two hand-written
-   * read grammars this replaces had already drifted on their limit defaults
-   * alone.
-   */
+  /** Run a parsed query over the person's own rows. */
   async runQuery(
     appId: string,
     table: string,
     query: ParsedQuery,
     options: BuildOptions = {},
   ): Promise<ParsedQueryResult> {
-    const fullName = appSyncableTableName(appId, table);
-    // Joins and subqueries name the app's other tables by manifest name.
-    const build: BuildOptions = {
-      ...options,
-      physicalName: (other) => appSyncableTableName(appId, other),
-    };
-    const booleanColumns = booleanColumnNames(
-      outputColumns(query, (name) => this.columnsOf(appId, name)),
+    return runSqliteAppQuery(
+      this.db,
+      {
+        physicalName: (name) => appSyncableTableName(appId, name),
+        columnsOf: (name) => this.columnsOf(appId, name),
+      },
+      table,
+      query,
+      options,
     );
-
-    if (query.mode === "aggregate") {
-      const compiled = buildAppAggregateQuery(qb, fullName, query, SQLITE_APP_QUERY_DIALECT, build);
-      return collectAggregatePage(query, fromSqliteRows(this.selectRows(compiled), booleanColumns));
-    }
-
-    const compiled = buildAppRowQuery(qb, fullName, query, build);
-    // `node:sqlite` has no streaming cursor, so the fetch budget is applied
-    // over an array rather than over an iterator here. The row limit bounds what
-    // that array can hold, and the response budget engages only on pathological
-    // rows — so what is given up is that a page of 1 MiB text values is
-    // materialized before being cut, on a server running on the operator's own
-    // machine.
-    // Converted before the page is collected rather than after, so the token
-    // and the rows are computed from one representation.
-    return collectRowPage(query, fromSqliteRows(this.selectRows(compiled), booleanColumns));
   }
 
   /** The names of a declared table's `boolean` columns, or null when it has none. */
@@ -559,6 +537,48 @@ export class SqliteAppSyncableApplier implements AppSyncableApplier, ScanCapable
       unknown
     >[];
   }
+}
+
+/**
+ * Run a parsed query over an app's tables, personal or shared. The read half of
+ * the app-data plane.
+ *
+ * Compiled by the shared builder rather than here, so the SQL this emits and
+ * the SQL the DSQL applier emits are one piece of code — the two hand-written
+ * read grammars this replaces had already drifted on their limit defaults
+ * alone.
+ */
+export async function runSqliteAppQuery(
+  db: RawDatabase,
+  tables: {
+    /** Where a table of the manifest lives, also for a joined one. */
+    physicalName(table: string): string;
+    columnsOf(table: string): AppSyncableTableInfo["columns"] | undefined;
+  },
+  table: string,
+  query: ParsedQuery,
+  options: BuildOptions = {},
+): Promise<ParsedQueryResult> {
+  const fullName = tables.physicalName(table);
+  // Joins and subqueries name the app's other tables by manifest name.
+  const build: BuildOptions = { ...options, physicalName: (other) => tables.physicalName(other) };
+  const booleanColumns = booleanColumnNames(outputColumns(query, (name) => tables.columnsOf(name)));
+
+  if (query.mode === "aggregate") {
+    const compiled = buildAppAggregateQuery(qb, fullName, query, SQLITE_APP_QUERY_DIALECT, build);
+    return collectAggregatePage(query, fromSqliteRows(allCompiled(db, compiled), booleanColumns));
+  }
+
+  const compiled = buildAppRowQuery(qb, fullName, query, build);
+  // `node:sqlite` has no streaming cursor, so the fetch budget is applied
+  // over an array rather than over an iterator here. The row limit bounds what
+  // that array can hold, and the response budget engages only on pathological
+  // rows — so what is given up is that a page of 1 MiB text values is
+  // materialized before being cut, on a server running on the operator's own
+  // machine.
+  // Converted before the page is collected rather than after, so the token
+  // and the rows are computed from one representation.
+  return collectRowPage(query, fromSqliteRows(allCompiled(db, compiled), booleanColumns));
 }
 
 /**
