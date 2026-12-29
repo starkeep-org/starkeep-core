@@ -300,11 +300,7 @@ async function back(request, host) {
     return request;
   }
   if (!appId || !isNavigation(request) || (uri !== "/apps/" + appId && uri.indexOf("/apps/" + appId + "/") !== 0)) return notFound();
-  return {
-    statusCode: 301,
-    statusDescription: "Moved Permanently",
-    headers: { location: { value: "https://" + DOMAIN + uri + queryOf(request) }, "cache-control": { value: "no-store" } },
-  };
+  return movedTo(DOMAIN, request);
 }
 function hostOf(request) {
   return request.headers.host ? request.headers.host.value.toLowerCase() : "";
@@ -328,13 +324,14 @@ function queryOf(request) {
   }
   return parts.length ? "?" + parts.join("&") : "";
 }
+function answer(status, name, value, data) {
+  var res = { statusCode: status, headers: { "cache-control": { value: "no-store" } } };
+  res.headers[name] = { value: value };
+  if (data) res.body = { encoding: "text", data: data };
+  return res;
+}
 function notFound() {
-  return {
-    statusCode: 404,
-    statusDescription: "Not Found",
-    headers: { "content-type": { value: "text/plain; charset=utf-8" }, "cache-control": { value: "no-store" } },
-    body: { encoding: "text", data: "Not found" },
-  };
+  return answer(404, "content-type", "text/plain; charset=utf-8", "Not found");
 }
 async function movedApp(appId) {
   try {
@@ -345,11 +342,7 @@ async function movedApp(appId) {
   return ownAddress(appId);
 }
 function movedTo(own, request) {
-  return {
-    statusCode: 301,
-    statusDescription: "Moved Permanently",
-    headers: { location: { value: "https://" + own + request.uri + queryOf(request) }, "cache-control": { value: "no-store" } },
-  };
+  return answer(301, "location", "https://" + own + request.uri + queryOf(request));
 }
 async function forward(request, host, appId) {
   if (!isNavigation(request)) return null;
@@ -408,11 +401,7 @@ async function handler(event) {
   if (token && token.value && !(own && token.multiValue)) return request;
   var signIn = "/apps/" + appId + "/sign-in";
   if (uri === signIn) return request;
-  return {
-    statusCode: 302,
-    statusDescription: "Found",
-    headers: { location: { value: signIn }, "cache-control": { value: "no-store" } },
-  };
+  return answer(302, "location", signIn);
 }`;
 }
 

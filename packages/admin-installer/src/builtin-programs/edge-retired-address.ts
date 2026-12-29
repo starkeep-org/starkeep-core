@@ -3,7 +3,7 @@
 // "Moved apps" section of that module's comment for the reasoning.
 //
 // The text uses the prelude's `MOVED`, `DOMAIN`, `ownAddress`, `ownApp`,
-// `sharedApp`, `header` and `notFound`, and carries no comments, because
+// `sharedApp`, `header`, `answer` and `notFound`, and carries no comments, because
 // CloudFront caps a function at 10 KB.
 
 /** How long after a move the old address's copy may still send its changes: 30 days. */
@@ -57,12 +57,7 @@ async function addressOf(host, appId) {
   else if (own === null && (await sharedApp(host)) === appId) at = DOMAIN;
   else return notFound();
   var until = await drainUntil(appId);
-  return {
-    statusCode: 200,
-    statusDescription: "OK",
-    headers: { "content-type": { value: "application/json" }, "cache-control": { value: "no-store" } },
-    body: { encoding: "text", data: JSON.stringify({ address: "https://" + at, drainUntil: until, map: mapV() }) },
-  };
+  return answer(200, "content-type", "application/json", JSON.stringify({ address: "https://" + at, drainUntil: until, map: mapV() }));
 }
 `;
 }
