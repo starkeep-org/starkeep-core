@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { mockClient } from "aws-sdk-client-mock";
 import { GetParameterCommand, ParameterNotFound, SSMClient } from "@aws-sdk/client-ssm";
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
-import { SIGN_IN_ADDRESS_TTL_MS, signInCookieDeletions } from "@starkeep/protocol-primitives";
+import { SIGN_IN_ADDRESS_TTL_MS } from "@starkeep/protocol-primitives";
 import { __resetConnectAddressForTests } from "../src/connect-address.js";
 import {
   __resetSignInAddressForTests,
@@ -56,32 +56,6 @@ async function send(
     },
     context,
   )) as APIGatewayResponse;
-}
-
-/** A browser that follows the redirects of `path` and keeps the cookies. */
-async function browse(
-  path: string,
-  event: Parameters<typeof send>[1] = {},
-  keepsCookies = true,
-  planted: readonly string[] = [],
-): Promise<APIGatewayResponse[]> {
-  const jar = new Map<string, string>();
-  const answers: APIGatewayResponse[] = [];
-  let next = { path, query: event.queryStringParameters };
-  for (;;) {
-    const cookies = [...planted, ...[...jar].map(([name, value]) => `${name}=${value}`)];
-    const res = await send(next.path, { ...event, queryStringParameters: next.query, cookies });
-    answers.push(res);
-    expect(answers.length, "a loop").toBeLessThan(10);
-    for (const c of keepsCookies ? (res.cookies ?? []) : []) {
-      const [, name, value] = /^([^=]+)=([^;]*)/.exec(c)!;
-      if (!/; Domain=/.test(c)) jar.set(name!, value!);
-    }
-    const location = res.headers?.Location;
-    if (!location?.startsWith("/")) return answers;
-    const url = new URL(location, "https://any.example");
-    next = { path: url.pathname, query: Object.fromEntries(url.searchParams) };
-  }
 }
 
 const opens = (res: APIGatewayResponse) => new URL(res.headers!.Location!).host;
@@ -191,10 +165,10 @@ const signOutQuery = { queryStringParameters: { app: "photos" } };
 /** Where each way into the sign-in page leads. */
 async function ways(): Promise<Record<string, string>> {
   return {
-    app: opens((await browse(START, startQuery)).at(-1)!),
-    "sign-out": opens((await browse("/auth/sign-out", signOutQuery)).at(-1)!),
+    app: opens(await send(START, startQuery)),
+    "sign-out": opens(await send("/auth/sign-out", signOutQuery)),
     device: JSON.parse((await send("/auth/config")).body).cognitoDomain,
-    consent: opens((await browse("/connections", { host: CONNECT })).at(-1)!),
+    consent: opens(await send("/connections", { host: CONNECT })),
   };
 }
 const every = (host: string) => ({ app: host, "sign-out": host, device: host, consent: host });
@@ -205,10 +179,9 @@ describe("while auth.<domain> is live", () => {
   });
 
   it("still calls AWS's address itself, which needs no DNS record of the domain (ACCESS-859)", async () => {
-    const answers = await browse("/connections", { host: CONNECT });
-    const state = new URL(answers.at(-1)!.headers!.Location!).searchParams.get("state")!;
-    const pending = answers.flatMap((r) => r.cookies!).filter((c) => !/Max-Age=0/.test(c));
-    const cookies = [pending.at(-1)!.split(";")[0]!];
+    const start = await send("/connections", { host: CONNECT });
+    const state = new URL(start.headers!.Location!).searchParams.get("state")!;
+    const cookies = start.cookies!.filter((c) => !/Max-Age=0/.test(c)).map((c) => c.split(";")[0]!);
     const back = await send("/connect/callback", {
       host: CONNECT,
       cookies,
@@ -296,6 +269,17 @@ describe("the forms of a consent page", () => {
 });
 
 describe("cookies of other pages for the sign-in page (ACCESS-860)", () => {
+  const PATHS = ["/", "/oauth2", "/oauth2/", "/oauth2/authorize", "/login"];
+  const NAMES = ["cognito", "csrf-state", "XSRF-TOKEN", "csrf-state-legacy", "page-data", "lang"];
+  /** Every deletion for `scopes`, the most useful first. */
+  const all = (...scopes: string[]) =>
+    NAMES.flatMap((name) =>
+      ["", "; Secure; Partitioned"].flatMap((kind) =>
+        scopes.flatMap((scope) =>
+          PATHS.map((path) => `${name}=; Domain=${scope}; Path=${path}; Max-Age=0${kind}`),
+        ),
+      ),
+    );
   const viewer = (host: string) => ({
     ...startQuery,
     headers: { "x-starkeep-origin": "o".repeat(40), "x-starkeep-viewer-host": host },
@@ -307,124 +291,29 @@ describe("cookies of other pages for the sign-in page (ACCESS-860)", () => {
     headers: { ...viewer(host).headers, "x-starkeep-host-mode": "own" },
   });
 
-  /** The ways into the sign-in page that a browser can go. */
-  const entries = (domain: string): Record<string, [string, Parameters<typeof send>[1]]> => ({
-    app: [START, viewer(domain)],
-    "own address": [START, own(`photos.${domain}`)],
-    "sign-out": ["/auth/sign-out", { ...viewer(domain), ...signOutQuery }],
-    consent: ["/connections", { host: `connect.${domain}` }],
-  });
-  let clock = Date.now();
-  /** Give the cloud another domain. */
-  function domainIs(domain: string): void {
-    // The function kept the last domain for some minutes.
-    vi.useFakeTimers({ toFake: ["Date"], now: (clock += 3_600_000) });
-    parameter(JSON.stringify({ signInHost: `auth.${domain}` }));
-    ssm.on(GetParameterCommand, { Name: SIGNING_PARAMETER }).resolves({
-      Parameter: { Value: JSON.stringify({ keyPairId: "K", domain, privateKey: "P" }) },
-    });
-    ssm.on(GetParameterCommand, { Name: CONNECT_PARAMETER }).resolves({
-      Parameter: {
-        Value: JSON.stringify({
-          gatewayHost: GATEWAY,
-          connectHost: `connect.${domain}`,
-          forwards: true,
-        }),
-      },
-    });
-  }
-
-  it("go through redirects that keep the sign-in's own values", async () => {
-    const back = "/apps/photos/album?of=1&and=2";
-    const query = { app: "photos", return: back, drain: "1" };
-    const event = { ...viewer(DOMAIN), queryStringParameters: query };
-    const answers = await browse(START, event);
-    expect(answers).toHaveLength(3);
-    for (const [i, res] of answers.slice(0, -1).entries()) {
-      const location = new URL(res.headers!.Location!, "https://any.example");
-      expect(Object.fromEntries(location.searchParams)).toEqual({ ...query, cleared: `${i + 1}` });
-    }
-    const pending = answers.at(-1)!.cookies!.find((c) => c.startsWith("sk_sign_in="))!;
-    const sealed = decodeURIComponent(/=([^;]*)/.exec(pending)![1]!);
-    expect(JSON.parse(Buffer.from(sealed, "base64url").toString())).toMatchObject({
-      app: "photos",
-      return: back,
-      state: new URL(answers.at(-1)!.headers!.Location!).searchParams.get("state"),
-    });
-  });
-
-  it("are not skipped by a made-up count, and a browser without cookies meets no loop", async () => {
-    for (const [name, [path, event]] of Object.entries(entries(DOMAIN))) {
-      const without = await browse(path, event, false);
-      expect(
-        without.map((r) => r.statusCode),
-        name,
-      ).toEqual([302, 400]);
-      if (name === "consent") continue;
-      for (const cleared of ["1", "2", "3", "-1", "0.5", "x", ""]) {
-        const queryStringParameters = { ...event!.queryStringParameters, cleared };
-        const [res] = await browse(path, { ...event, queryStringParameters });
-        const first = deletions(res!).length > 0;
-        expect([302, 400], `${name} ${cleared}`).toContain(res!.statusCode);
-        if (first) expect(deletions(res!)).toEqual(signInCookieDeletions(DOMAIN)[0]);
-        else expect(res!.statusCode).toBe(400);
-      }
-    }
-    const [begun] = await browse("/connections", { host: CONNECT }, false);
-    const state = new URL(begun!.headers!.Location!, "https://any.example").searchParams.get(
-      "state",
-    )!;
-    const cookies = begun!
-      .cookies!.filter((c) => !/Max-Age=0/.test(c))
-      .map((c) => c.split(";")[0]!);
-    const skipped = await send("/connect/callback", {
-      host: CONNECT,
-      cookies,
-      queryStringParameters: { state, cleared: "2" },
-    });
-    expect(skipped.statusCode).toBe(400);
-  });
-
-  it("go beside a copy of the proving cookie that another app's page set", async () => {
-    // A page of the host can set a partitioned copy, which the browser sends too.
-    const planted = [1, 2].map((answers) => `__Host-sk_cleared_${answers}=0`);
-    for (const [name, [path, event]] of Object.entries(entries(DOMAIN))) {
-      const answers = await browse(path, event, true, planted);
-      expect(answers.map(deletions), name).toEqual(signInCookieDeletions(DOMAIN));
-      expect(opens(answers.at(-1)!), name).toBe(`auth.${DOMAIN}`);
-    }
-  });
-
-  it("leave the newer of two consent pages that open at once", async () => {
-    const open = async (cookies: string[], location?: string) => {
-      const url = new URL(location ?? "/connections", "https://any.example");
-      const res = await send(url.pathname, {
-        host: CONNECT,
-        cookies,
-        queryStringParameters: Object.fromEntries(url.searchParams),
-      });
-      const pending = res.cookies!.find((c) => c.startsWith("__Host-sk_connect="));
-      return { res, cookies: pending ? [pending.split(";")[0]!] : cookies };
+  it("go in the one answer that opens the sign-in page, from each start", async () => {
+    const starts = {
+      app: await send(START, viewer(DOMAIN)),
+      "own address": await send(START, own(`photos.${DOMAIN}`)),
+      "sign-out": await send("/auth/sign-out", { ...viewer(DOMAIN), ...signOutQuery }),
+      consent: await send("/connections", { host: CONNECT }),
     };
-    const older = await open([]);
-    const newer = await open(older.cookies);
-    const refused = await open(newer.cookies, older.res.headers!.Location);
-    expect(refused.res.statusCode).toBe(400);
-    let next = await open(refused.cookies, newer.res.headers!.Location);
-    while (next.res.headers?.Location?.startsWith("/")) {
-      next = await open(next.cookies, next.res.headers.Location);
+    for (const [name, res] of Object.entries(starts)) {
+      expect(res.statusCode, name).toBe(302);
+      expect(new URL(res.headers!.Location!).host, name).toBe(AUTH);
+      expect(deletions(res), name).toEqual(pageCookieDeletions(AUTH, DOMAIN));
+      // The cookie of the sign-in itself stays.
+      expect(
+        res.cookies!.some((c) => !/Max-Age=0/.test(c)),
+        name,
+      ).toBe(true);
     }
-    expect(next.res.statusCode).toBe(302);
-    expect(opens(next.res)).toBe(`auth.${DOMAIN}`);
   });
 
-  it("go with a refused start too, so the next try starts clean", async () => {
-    const answers = await browse(START, {
-      ...viewer(DOMAIN),
-      queryStringParameters: { app: "none" },
-    });
-    expect(answers.at(-1)!.statusCode).toBe(404);
-    expect(answers.map(deletions)).toEqual(signInCookieDeletions(DOMAIN));
+  it("go with a refused start too", async () => {
+    const res = await send(START, { ...viewer(DOMAIN), queryStringParameters: { app: "none" } });
+    expect(res.statusCode).toBe(404);
+    expect(deletions(res)).toEqual(pageCookieDeletions(AUTH, DOMAIN));
   });
 
   it("stay while sign-ins open AWS's address, which has no such neighbour", async () => {
@@ -441,19 +330,32 @@ describe("cookies of other pages for the sign-in page (ACCESS-860)", () => {
     expect(pageCookieDeletions(null, DOMAIN)).toEqual([]);
   });
 
-  // Last, because the function keeps the last domain for some minutes.
-  // Its last domain has the most parts that a sign-in address allows.
-  it.each(["example.com", DOMAIN, "cloud.home.example.com", "a.b.c.example-name.com"])(
-    "all go before the sign-in page opens, on %s",
-    async (domain) => {
-      domainIs(domain);
-      const expected = signInCookieDeletions(domain);
-      for (const [name, [path, event]] of Object.entries(entries(domain))) {
-        const answers = await browse(path, event);
-        expect(answers.map(deletions), name).toEqual(expected);
-        const last = answers.at(-1)!;
-        expect(opens(last), name).toBe(`auth.${domain}`);
-      }
-    },
-  );
+  it("reach every name, path, scope and kind on a domain of two parts", () => {
+    for (const domain of ["example.com", `${"a".repeat(54)}.com`]) {
+      expect(pageCookieDeletions(`auth.${domain}`, domain), domain).toEqual(all(domain));
+    }
+  });
+
+  it("leave out the least useful ones when one answer cannot carry the list", () => {
+    // 58 characters are the longest domain with a sign-in page of its own.
+    const threeParts = `a.${"b".repeat(52)}.com`;
+    const manyParts = `${"a.".repeat(27)}com`;
+    for (const domain of [DOMAIN, "a.b.c.example-name.com", threeParts, manyParts]) {
+      const labels = domain.split(".");
+      const list = all(...labels.slice(0, -1).map((_, i) => labels.slice(i).join(".")));
+      const sent = pageCookieDeletions(`auth.${domain}`, domain);
+      expect(sent, domain).toEqual(list.slice(0, sent.length));
+      const bytes = (deletions: string[]) =>
+        deletions.map((c) => `set-cookie: ${c}\r\n`).join("").length;
+      expect(bytes(sent), domain).toBeLessThanOrEqual(8_000);
+      expect(bytes(list.slice(0, sent.length + 1)), domain).toBeGreaterThan(8_000);
+    }
+    const sent = pageCookieDeletions(`auth.${threeParts}`, threeParts);
+    for (const name of NAMES.slice(0, 3)) {
+      expect(
+        sent.filter((c) => c.startsWith(`${name}=`)),
+        name,
+      ).toHaveLength(20);
+    }
+  });
 });

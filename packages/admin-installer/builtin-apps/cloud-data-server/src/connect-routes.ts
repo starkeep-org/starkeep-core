@@ -50,8 +50,6 @@ import {
   type DelegationMode,
 } from "@starkeep/protocol-primitives";
 import {
-  CLEARED,
-  continueSignIn,
   accountOf,
   admitHeld,
   clearPending,
@@ -313,16 +311,9 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
     return message(deps, 400, "This sign-in has expired or was started elsewhere. Start again.");
   }
   if (!req.query.state || req.query.state !== pending.state) {
-    // On the way to the sign-in page, a newer consent page has replaced this
-    // one, and its sign-in goes on.
-    const over = req.query[CLEARED] ? [] : [clearPending()];
-    return message(deps, 400, "This sign-in does not match the one this browser started.", over);
-  }
-  if (req.query[CLEARED]) {
-    return (
-      continueSignIn(req, deps) ??
-      message(deps, 400, "This sign-in link is out of order. Start again.", [clearPending()])
-    );
+    return message(deps, 400, "This sign-in does not match the one this browser started.", [
+      clearPending(),
+    ]);
   }
   if (req.query.error) {
     // The address of the return may come from anybody, so its words stay off the page.

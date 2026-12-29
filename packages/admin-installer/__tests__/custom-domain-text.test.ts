@@ -31,7 +31,6 @@ const status = (s: Partial<CustomDomainStatus>): CustomDomainStatus => ({
 });
 /** Its `auth.` name passes AWS's 63 characters. */
 const LONG_DOMAIN = `${"a".repeat(55)}.example.com`;
-const MANY_PARTS = "family.photos.cloud.home.example-name.com";
 const C = `connect.${D}`;
 const RECORD = { name: C, type: "CNAME", value: "d-1.execute-api.us-east-2.amazonaws.com" };
 const connect = (c: Partial<ConnectAddressState>): ConnectAddressState => ({
@@ -181,7 +180,7 @@ describe("the sign-in page's own address (STA-300)", () => {
   });
 
   it("is not promised for a domain that cannot carry it (CLOUD-SETUP-848)", () => {
-    for (const domain of [LONG_DOMAIN, MANY_PARTS, "example.xn--p1ai"]) {
+    for (const domain of [LONG_DOMAIN, "example.xn--p1ai"]) {
       for (const zone of ["example.com", null]) {
         expect(text(setUpWords(domain, zone, "cli"))).not.toContain("auth.");
       }
@@ -374,7 +373,7 @@ describe("customDomainNext", () => {
     });
 
     it("offers no update that cannot help the domain (CLOUD-SETUP-848)", () => {
-      for (const name of [LONG_DOMAIN, MANY_PARTS, "example.xn--p1ai"]) {
+      for (const name of [LONG_DOMAIN, "example.xn--p1ai"]) {
         const refused = connect({
           signIn: { state: "waiting", host: `auth.${name}`, message: "It stays." },
         });

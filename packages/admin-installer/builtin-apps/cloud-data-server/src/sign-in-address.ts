@@ -14,7 +14,6 @@ import { GetParameterCommand, ParameterNotFound, type SSMClient } from "@aws-sdk
 import {
   parseSignInAddress,
   SIGN_IN_ADDRESS_TTL_MS,
-  signInCookieDeletions,
   signInHostOf,
 } from "@starkeep/protocol-primitives";
 
@@ -75,17 +74,64 @@ export function signInHosts(opts: {
   ];
 }
 
+/** The cookies that AWS's sign-in page reads, those that matter most first. */
+const PAGE_COOKIES = [
+  "cognito",
+  "csrf-state",
+  "XSRF-TOKEN",
+  "csrf-state-legacy",
+  "page-data",
+  "lang",
+];
+/** Every cookie path that a browser counts for `/oauth2/authorize` or `/login`. */
+const PAGE_PATHS = ["/", "/oauth2", "/oauth2/", "/oauth2/authorize", "/login"];
 /**
- * The deletions of planted cookies that a sign-in from `host` sends, one list
- * for each answer (`signInCookieDeletions`). Only a host under the domain can
- * delete such cookies, so there is nothing to send from the gateway's address,
- * and nothing while sign-ins open AWS's address, which has no such neighbour.
+ * What the deletions may take of one answer, header names included. API Gateway
+ * documents 10,240 bytes for the headers of a request and nothing for an
+ * answer, and CloudFront 32,768 bytes for an answer. The rest is for the
+ * redirect's address and the cookie of the sign-in itself.
  */
-export function pageCookieDeletions(signInHost: string | null, host: string): string[][] {
+const MAX_DELETION_BYTES = 8_000;
+/** The name of the header, its colon, its space and the line's end. */
+const SET_COOKIE_BYTES = "set-cookie: \r\n".length;
+
+/**
+ * `Set-Cookie` values that delete the sign-in page's cookies of every page
+ * beside it. A page under the domain, or under a parent of the domain, can set
+ * cookies that the browser also sends to `auth.<domain>`. They could make a
+ * sign-in fail long after the page is closed. AWS's own cookies belong to
+ * `auth.<domain>` alone, so no other host can delete them.
+ *
+ * The most useful deletions come first, and the list ends at
+ * {@link MAX_DELETION_BYTES}. A list that is cut stops no sign-in (ACCESS-860).
+ *
+ * Only a host under the domain can delete such cookies, so there is nothing to
+ * send from the gateway's address, and nothing while sign-ins open AWS's
+ * address, which has no such neighbour.
+ */
+export function pageCookieDeletions(signInHost: string | null, host: string): string[] {
   if (!signInHost?.startsWith("auth.")) return [];
   const domain = signInHost.slice("auth.".length);
   if (host !== domain && !host.endsWith(`.${domain}`)) return [];
-  return signInCookieDeletions(domain);
+  const labels = domain.split(".");
+  // The nearest scope first: the cloud's own apps can write there.
+  const scopes = labels.slice(0, -1).map((_, from) => labels.slice(from).join("."));
+  const deletions: string[] = [];
+  let bytes = 0;
+  for (const name of PAGE_COOKIES) {
+    // A browser keeps partitioned cookies apart, and a deletion reaches one kind.
+    for (const kind of ["", "; Secure; Partitioned"]) {
+      for (const scope of scopes) {
+        for (const path of PAGE_PATHS) {
+          const deletion = `${name}=; Domain=${scope}; Path=${path}; Max-Age=0${kind}`;
+          bytes += SET_COOKIE_BYTES + deletion.length;
+          if (bytes > MAX_DELETION_BYTES) return deletions;
+          deletions.push(deletion);
+        }
+      }
+    }
+  }
+  return deletions;
 }
 
 /** Test seam: forget the address. */

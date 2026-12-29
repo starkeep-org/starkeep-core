@@ -264,11 +264,6 @@ export class SignInAddressPart {
         );
       case "ending":
         return new Obstacle(`Older phone apps could not open a sign-in page on ${host}.`);
-      case "too-many-parts":
-        return new Obstacle(
-          `${domain} has too many parts between its dots, so each sign-in would need too many ` +
-            "redirects.",
-        );
     }
     if (this.input.installedApps.includes("auth")) {
       return new Obstacle(
