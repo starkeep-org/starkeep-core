@@ -509,7 +509,7 @@ const CONTEXTS: Record<string, ContextBuilder> = {
 
   "domain-addresses": {
     description:
-      "cloud-data-server app role while the installer sets up the consent pages' address " +
+      "cloud-data-server app role while the installer sets up the consent and sign-in pages' addresses " +
       "(STA-300) — broker-power + temp-domain-addresses, foundational boundary.",
     build({ stackPrefix, accountId, region }) {
       const roleName = `${stackPrefix}-app-cloud-data-server-role`;
@@ -521,10 +521,13 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           {
             name: "temp-domain-addresses",
             policy: JSON.parse(
-              buildTempDomainAddressesPolicy(stackPrefix, accountId, region, [
-                `connect.${CUSTOM_DOMAIN}`,
-                `connect.${PREVIOUS_CUSTOM_DOMAIN}`,
-              ]),
+              buildTempDomainAddressesPolicy(
+                stackPrefix,
+                accountId,
+                region,
+                [`connect.${CUSTOM_DOMAIN}`, `connect.${PREVIOUS_CUSTOM_DOMAIN}`],
+                `${region}_pool`,
+              ),
             ),
           },
         ],
@@ -592,6 +595,30 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           resource: broker,
           why: "Lets the address's API call the broker.",
         })),
+        {
+          action: "cognito-idp:DescribeUserPoolDomain",
+          resource: "*",
+          why: "Finds auth.<domain>, its pool and its certificate.",
+        },
+        ...["cognito-idp:CreateUserPoolDomain", "cognito-idp:DeleteUserPoolDomain"].map(
+          (action) => ({
+            action,
+            resource: `arn:aws:cognito-idp:${region}:${accountId}:userpool/${region}_pool`,
+            why: "Creates and deletes auth.<domain>.",
+          }),
+        ),
+        {
+          action: "cloudfront:UpdateDistribution",
+          resource: `arn:aws:cloudfront::${accountId}:distribution/E1`,
+          contextVariables: { "aws:ViaAWSService": "true" },
+          why: "AWS asks for it when it creates auth.<domain>, and calls it itself.",
+        },
+        {
+          action: "acm:DeleteCertificate",
+          resource: certificate,
+          contextVariables: { ...ownTags, "aws:ResourceTag/starkeep:appId": "cloud-data-server" },
+          why: "Deletes an earlier domain's certificate, which auth.<domain> held.",
+        },
       ];
     },
   },

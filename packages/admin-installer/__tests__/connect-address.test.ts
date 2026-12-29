@@ -62,6 +62,12 @@ import {
   SSMClient,
 } from "@aws-sdk/client-ssm";
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
+import {
+  CognitoIdentityProviderClient,
+  CreateUserPoolDomainCommand,
+  DeleteUserPoolDomainCommand,
+  DescribeUserPoolDomainCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
 import { CONNECT_ADDRESS_SWITCH_WAIT_MS, parseConnectAddress } from "@starkeep/protocol-primitives";
 
 const resolveNs = vi.hoisted(() => vi.fn(async (): Promise<string[]> => []));
@@ -418,6 +424,8 @@ beforeEach(() => {
         CertificateArn: c.arn,
         DomainName: c.domain,
         Status: c.status,
+        // The domain's own certificate covers its wildcard name.
+        SubjectAlternativeNameSummaries: [c.domain, `*.${c.domain}`],
       })),
     };
   });
@@ -1181,5 +1189,135 @@ describe("the update", () => {
     world.policies.set("temp-domain-addresses", "{}");
     await run({ domain: undefined });
     expect(steps).toEqual(["detach policy"]);
+  });
+});
+
+/**
+ * Both addresses in one run. The sign-in page's account is small here, because
+ * `sign-in-address.test.ts` tests its part. It shares the certificates' list.
+ */
+describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
+  const cognito = mockClient(CognitoIdentityProviderClient);
+  const AWS_HOST = "starkeep-1.auth.us-east-2.amazoncognito.com";
+  let page: string | undefined;
+  let named: string | undefined;
+
+  const both = (over: Partial<Input> = {}) => {
+    limited = new Map();
+    return reconcileConnectAddress(
+      input({
+        bootstrapCapabilities: ["push", "connect", "auth"],
+        signIn: {
+          userPoolId: "us-east-2_pool",
+          clientId: "device",
+          awsHost: AWS_HOST,
+          addressOfPool: async () => page,
+          keepCertificatesOf: [],
+        },
+        ...over,
+      }),
+      {
+        probe: async (host, path, connectTo) =>
+          path.startsWith("/oauth2/authorize")
+            ? { status: host === page ? 302 : 403, body: "", location: `https://${host}/login` }
+            : probe(host, path, connectTo),
+        sleep: async (ms) => void (slept += ms),
+        leadsTo: async () => true,
+      },
+    );
+  };
+
+  beforeEach(() => {
+    page = undefined;
+    named = undefined;
+    cognito.reset();
+    for (const domain of [FIRST, SECOND]) {
+      world.certificates.push({
+        arn: `domain-${domain}`,
+        domain,
+        status: "ISSUED",
+        tags: { ...OWN, "starkeep:appId": "cloud-data-server", "starkeep:managed": "true" },
+      });
+    }
+    const pool = "arn:aws:cognito-idp:us-east-2:123456789012:userpool/us-east-2_pool";
+    cognito.on(DescribeUserPoolDomainCommand).callsFake(async (c) => {
+      need("cognito-idp:DescribeUserPoolDomain", "*");
+      return c.Domain === page
+        ? { DomainDescription: { UserPoolId: "us-east-2_pool", CloudFrontDistribution: "dx" } }
+        : { DomainDescription: {} };
+    });
+    cognito.on(CreateUserPoolDomainCommand).callsFake(async (c) => {
+      need("cognito-idp:CreateUserPoolDomain", pool);
+      return step("create page", () => {
+        page = c.Domain;
+        return { CloudFrontDomain: "dx" };
+      });
+    });
+    cognito.on(DeleteUserPoolDomainCommand).callsFake(async () => {
+      need("cognito-idp:DeleteUserPoolDomain", pool);
+      return step("delete page", () => void (page = undefined));
+    });
+    const parameter = "/starkeep/app-creds/_sign-in-address";
+    ssm.on(GetParameterCommand, { Name: parameter }).callsFake(async () => {
+      if (!named) throw new ParameterNotFound({ message: "none", $metadata: {} });
+      return { Parameter: { Value: named } };
+    });
+    ssm
+      .on(PutParameterCommand, { Name: parameter })
+      .callsFake(async (c) => step("name page", () => void (named = c.Value)));
+    ssm
+      .on(DeleteParameterCommand, { Name: parameter })
+      .callsFake(async () => step("withdraw page", () => void (named = undefined)));
+  });
+
+  it("brings both in one run under one policy, the sign-in page first", async () => {
+    const found = await both();
+    expect(found).toMatchObject({
+      state: "ready",
+      host: `connect.${FIRST}`,
+      signIn: { state: "ready", host: `auth.${FIRST}`, leftovers: [] },
+    });
+    expect(steps.slice(0, 3)).toEqual(["attach policy", "create page", "name page"]);
+    expect(steps.filter((s) => s.endsWith("policy"))).toEqual(["attach policy", "detach policy"]);
+
+    steps = [];
+    expect((await both()).signIn!.state).toBe("ready");
+    expect(steps).toEqual([]);
+  });
+
+  it("finishes the consent pages when AWS refuses the sign-in page's address", async () => {
+    cognito
+      .on(CreateUserPoolDomainCommand)
+      .rejects(Object.assign(new Error("Too many domains"), { name: "LimitExceededException" }));
+    const found = await both();
+    expect(found).toMatchObject({ state: "ready", signIn: { state: "waiting" } });
+    expect(found.signIn!.message).toContain("Too many domains. Update the platform again");
+  });
+
+  it("finishes the sign-in page when the consent pages meet an obstacle", async () => {
+    const found = await both({ installedApps: ["connect"] });
+    expect(found).toMatchObject({ state: "waiting", signIn: { state: "ready" } });
+    expect(world.policies.size).toBe(0);
+  });
+
+  it("moves both to a second domain, and removes both", async () => {
+    await both();
+    const changed = await both({ domain: SECOND, earlierDomains: [FIRST] });
+    expect(changed).toMatchObject({ state: "ready", leftovers: [], signIn: { leftovers: [] } });
+    expect(page).toBe(`auth.${SECOND}`);
+    expect(world.names.map((n) => n.host)).toEqual([`connect.${SECOND}`]);
+
+    const removed = await both({ domain: undefined, earlierDomains: [SECOND] });
+    expect(removed).toEqual({
+      state: "off",
+      leftovers: [],
+      signIn: { state: "off", leftovers: [] },
+    });
+    expect([page, named, world.names.length, world.policies.size]).toEqual([
+      undefined,
+      undefined,
+      0,
+      0,
+    ]);
   });
 });

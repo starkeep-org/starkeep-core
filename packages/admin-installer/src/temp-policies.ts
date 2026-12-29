@@ -1039,20 +1039,26 @@ export const CONNECT_ADDRESS_TAG = "connect-address";
 
 /**
  * The cloud data server's grants while the installer sets up, repairs or
- * removes the consent pages' addresses (STA-300): `connect.<domain>` for each
- * of `hosts`, the wanted name and any earlier one.
+ * removes the cloud's own addresses (STA-300): `connect.<domain>` for each of
+ * `hosts`, the wanted name and any earlier one, and with `userPoolId` also the
+ * sign-in page's `auth.<domain>`.
  *
  * The policy names each host for the domain name, its mapping and its record.
  * A delete of an API or a certificate needs the tag of this address, so the
  * cloud's own gateway and the distribution's certificate stay out of reach.
  * The foundational boundary is the ceiling, and it admits `/domainnames` since
- * the bootstrap capability `connect`.
+ * the bootstrap capability `connect`, and a pool's addresses since `auth`.
+ *
+ * AWS gives the sign-in page a distribution of its own and asks the caller for
+ * `cloudfront:UpdateDistribution`. AWS refuses the grant on one distribution,
+ * so the condition holds it to calls that an AWS service makes for the role.
  */
 export function buildTempDomainAddressesPolicy(
   stackPrefix: string,
   accountId: string,
   region: string,
   hosts: readonly string[],
+  userPoolId?: string,
 ): string {
   const gateway = `arn:aws:apigateway:${region}::`;
   const ownTags = {
@@ -1078,16 +1084,43 @@ export function buildTempDomainAddressesPolicy(
           "route53:ListHostedZones",
           "route53:GetHostedZone",
           "route53:ListResourceRecordSets",
+          ...(userPoolId ? ["cognito-idp:DescribeUserPoolDomain"] : []),
         ],
         Resource: "*",
       },
       {
+        // The sign-in page's address holds the domain's own certificate, which
+        // the distribution shares. ACM deletes no certificate in use.
         Sid: "DomainAddressesDeleteCertificate",
         Effect: "Allow",
         Action: "acm:DeleteCertificate",
         Resource: "*",
-        Condition: ownTags,
+        Condition: userPoolId
+          ? {
+              StringEquals: {
+                ...ownTags.StringEquals,
+                "aws:ResourceTag/starkeep:appId": [CONNECT_ADDRESS_TAG, "cloud-data-server"],
+              },
+            }
+          : ownTags,
       },
+      ...(userPoolId
+        ? [
+            {
+              Sid: "DomainAddressesSignIn",
+              Effect: "Allow",
+              Action: ["cognito-idp:CreateUserPoolDomain", "cognito-idp:DeleteUserPoolDomain"],
+              Resource: `arn:aws:cognito-idp:${region}:${accountId}:userpool/${userPoolId}`,
+            },
+            {
+              Sid: "DomainAddressesSignInDistribution",
+              Effect: "Allow",
+              Action: "cloudfront:UpdateDistribution",
+              Resource: "*",
+              Condition: { Bool: { "aws:ViaAWSService": "true" } },
+            },
+          ]
+        : []),
       {
         // A POST on `/apis/*` adds the route, the integration and the stage.
         Sid: "DomainAddressesGateway",

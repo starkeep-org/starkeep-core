@@ -65,7 +65,7 @@ describe("cloud-data-server role inline policies", () => {
 
   // `connect.` takes 8 of the 253 characters a DNS name may have.
   it.each([8, 16])(
-    "fit with the consent pages' policy for two of the longest domains, prefix of %i",
+    "fit with the policy of the cloud's own addresses for two of the longest domains, prefix of %i",
     (length) => {
       const size = (doc: string) => doc.replace(/\s/g, "").length;
       const prefix = "x".repeat(length);
@@ -73,13 +73,17 @@ describe("cloud-data-server role inline policies", () => {
         size(buildRuntimePolicy(prefix, "cloud-data-server", [], false, false)) +
         size(buildBrokerPowerPolicy(prefix, "000000000000")) +
         size(
-          buildTempDomainAddressesPolicy(prefix, "000000000000", LONGEST_REGION, [
-            `connect.${domainOf(245, "a")}`,
-            `connect.${domainOf(245, "b")}`,
-          ]),
+          buildTempDomainAddressesPolicy(
+            prefix,
+            "000000000000",
+            LONGEST_REGION,
+            [`connect.${domainOf(245, "a")}`, `connect.${domainOf(245, "b")}`],
+            // The longest id that Cognito gives a pool.
+            `${LONGEST_REGION}_${"x".repeat(55 - LONGEST_REGION.length - 1)}`,
+          ),
         );
       // The spare characters are for a right that AWS turns out to need.
-      expect(total).toBeLessThanOrEqual(ROLE_INLINE_POLICY_QUOTA - 2_500);
+      expect(total).toBeLessThanOrEqual(ROLE_INLINE_POLICY_QUOTA - 2_000);
     },
   );
 

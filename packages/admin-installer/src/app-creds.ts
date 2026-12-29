@@ -29,7 +29,9 @@ import {
 import {
   checkDeploymentSettings,
   connectAddressParameterName,
+  formatSignInAddress,
   serializeDeploymentSettings,
+  signInAddressParameterName,
   withDeploymentSettingsChange,
   type ConnectAddress,
   type DeploymentSettings,
@@ -372,6 +374,41 @@ export async function putConnectAddressParameter(opts: {
       Overwrite: true,
     }),
   );
+}
+
+/** Name the live address of the sign-in page, `auth.<domain>`. A plain string, as above. */
+export async function putSignInAddressParameter(opts: {
+  stackPrefix: string;
+  signInHost: string;
+  region: string;
+  awsCreds: AwsCredentials;
+}): Promise<void> {
+  await makeSsmClient(opts.region, opts.awsCreds).send(
+    new PutParameterCommand({
+      Name: signInAddressParameterName(opts.stackPrefix),
+      Type: "String",
+      Value: formatSignInAddress(opts.signInHost),
+      Description: "The address of the sign-in page. Created by admin-installer.",
+      Overwrite: true,
+    }),
+  );
+}
+
+/** Return the sign-in page to the AWS address. Whether a parameter named another one. */
+export async function deleteSignInAddressParameter(opts: {
+  stackPrefix: string;
+  region: string;
+  awsCreds: AwsCredentials;
+}): Promise<boolean> {
+  try {
+    await makeSsmClient(opts.region, opts.awsCreds).send(
+      new DeleteParameterCommand({ Name: signInAddressParameterName(opts.stackPrefix) }),
+    );
+    return true;
+  } catch (err) {
+    if (!(err instanceof ParameterNotFound)) throw err;
+    return false;
+  }
 }
 
 /** Return the consent pages to the gateway's address. Idempotent. */

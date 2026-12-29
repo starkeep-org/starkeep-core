@@ -112,6 +112,7 @@ export function testContext(
         backupClient: fakeBackupClient(fakeBackupWorld()),
         sleep: async () => {},
         reconcileConnectAddress: async () => ({ state: "off", leftovers: [] }),
+        deleteSignInAddress: async () => false,
         ...overrides,
       },
     },

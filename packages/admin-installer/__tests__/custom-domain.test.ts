@@ -528,6 +528,33 @@ describe("deleteUnusedCertificates", () => {
     expect(acm.commandCalls(DeleteCertificateCommand)).toHaveLength(1);
   });
 
+  // The sign-in page's address on the earlier domain holds the certificate until
+  // the run after the install deletes that address (CLOUD-SETUP-850).
+  it("leaves a certificate that another address than the cloud's distribution holds", async () => {
+    const certificates = await listing();
+    acm
+      .on(DeleteCertificateCommand, { CertificateArn: "arn:old" })
+      .rejects(Object.assign(new Error("in use"), { name: "ResourceInUseException" }));
+    const sweep = () =>
+      deleteUnusedCertificates({
+        keepArns: ["arn:keep", "arn:stack"],
+        certificates,
+        creds: CREDS,
+        ownDistributionId: "E1",
+      });
+    const heldBy = (id: string) =>
+      acm.on(DescribeCertificateCommand, { CertificateArn: "arn:old" }).resolves({
+        Certificate: { InUseBy: [`arn:aws:cloudfront::1:distribution/${id}`] },
+      });
+    heldBy("EAUTH");
+    await sweep();
+    expect(acm.commandCalls(DeleteCertificateCommand).at(-1)!.args[0].input).toEqual({
+      CertificateArn: "arn:stack-old",
+    });
+    heldBy("E1");
+    await expect(sweep()).rejects.toThrow(/arn:old for old\.example\.com/);
+  });
+
   it("lists every certificate of the deployment when no domains are given", async () => {
     acm.on(ListCertificatesCommand).resolves({
       CertificateSummaryList: [

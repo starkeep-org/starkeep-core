@@ -1,7 +1,8 @@
 /**
- * The temporary policy for the consent pages' address (STA-300) reaches this
- * address and nothing beside it: no other domain name of API Gateway, no other
- * record, no certificate without the address's tag, and no other function.
+ * The temporary policy for the cloud's own addresses (STA-300) reaches these
+ * addresses and nothing beside them: no other domain name of API Gateway, no
+ * other record, no certificate of another cloud, no other function, no other
+ * user pool, and no distribution by a call of the role's own.
  */
 import { describe, expect, test } from "vitest";
 import { CUSTOM_DOMAIN, buildContext } from "../src/contexts";
@@ -48,8 +49,9 @@ describe("domain-addresses", () => {
   });
 
   test.each([
-    ["the distribution's certificate", "starkeep", "cloud-data-server"],
+    ["an app's certificate", "starkeep", "photos"],
     ["another deployment's certificate", "other", "connect-address"],
+    ["another deployment's distribution certificate", "other", "cloud-data-server"],
   ])("does not delete %s", async (_label, prefix, appId) => {
     expect(
       await verdict("acm:DeleteCertificate", "arn:aws:acm:us-east-2:000000000000:certificate/x", {
@@ -57,6 +59,33 @@ describe("domain-addresses", () => {
         "aws:ResourceTag/starkeep:appId": appId,
       }),
     ).toBe("ImplicitlyDenied");
+  });
+
+  // The policy may delete a certificate with the cloud's own tags, and ACM
+  // refuses while the distribution holds it. The same tags open no gateway.
+  test("does not delete the cloud's own gateway", async () => {
+    expect(
+      await verdict("apigateway:DELETE", "arn:aws:apigateway:us-east-2::/apis/abc123", {
+        "aws:ResourceTag/starkeep:stackPrefix": "starkeep",
+        "aws:ResourceTag/starkeep:appId": "cloud-data-server",
+      }),
+    ).not.toBe("Allowed");
+  });
+
+  test("gives no address to another user pool", async () => {
+    const pool = "arn:aws:cognito-idp:us-east-2:000000000000:userpool/us-east-2_other";
+    for (const action of ["CreateUserPoolDomain", "DeleteUserPoolDomain"]) {
+      expect(await verdict(`cognito-idp:${action}`, pool)).toBe("ImplicitlyDenied");
+    }
+  });
+
+  test("changes no distribution by the role's own call", async () => {
+    const distribution = "arn:aws:cloudfront::000000000000:distribution/E1";
+    for (const variables of [undefined, { "aws:ViaAWSService": "false" }]) {
+      expect(await verdict("cloudfront:UpdateDistribution", distribution, variables)).toBe(
+        "ImplicitlyDenied",
+      );
+    }
   });
 
   test("opens no other function to a caller", async () => {

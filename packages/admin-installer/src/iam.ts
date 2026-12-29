@@ -833,7 +833,14 @@ export async function detachTempMoveObjectsPolicy(
  * path.
  */
 export async function attachTempDomainAddressesPolicy(
-  opts: { stackPrefix: string; accountId: string; region: string; hosts: readonly string[] },
+  opts: {
+    stackPrefix: string;
+    accountId: string;
+    region: string;
+    hosts: readonly string[];
+    /** The pool whose own address the run may create and delete. */
+    userPoolId?: string;
+  },
   managerCreds: AwsCredentials,
 ): Promise<void> {
   const iam = makeIamClient(managerCreds);
@@ -848,6 +855,7 @@ export async function attachTempDomainAddressesPolicy(
         opts.accountId,
         opts.region,
         opts.hosts,
+        opts.userPoolId,
       ),
     }),
   );

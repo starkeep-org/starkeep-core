@@ -107,7 +107,7 @@ export interface KeptCertificate {
 }
 
 /** CloudFront takes certificates only from us-east-1. */
-const CERTIFICATE_REGION = "us-east-1";
+export const CERTIFICATE_REGION = "us-east-1";
 
 const TAG_MANAGED = "starkeep:managed";
 const TAG_APP_ID = "starkeep:appId";
@@ -388,9 +388,20 @@ export function signingHosts(
   ];
 }
 
+/** Where the last update left the sign-in page's own address, `auth.<domain>` (STA-300). */
+export interface SignInAddressState {
+  /** `ready`: new sign-ins open `host`. `waiting`: they open the AWS address. */
+  state: "ready" | "waiting";
+  host: string;
+  /** What is left to do, and why. */
+  message?: string;
+  /** The CNAME that the operator adds, or keeps, at the domain's DNS provider. */
+  record?: ValidationRecord;
+}
+
 /**
  * Where the last update left the consent pages' own address, `connect.<domain>`
- * (STA-300; `connect-address.ts`).
+ * (STA-300; `connect-address.ts`), and the sign-in page's beside it.
  */
 export interface ConnectAddressState {
   /** `ready`: the pages answer on `host`. `waiting`: they stay on the gateway. */
@@ -400,8 +411,10 @@ export interface ConnectAddressState {
   message?: string;
   /** The record that the operator adds, or keeps, at the domain's DNS provider. */
   record?: ValidationRecord;
-  /** The domains whose address may exist in AWS, which the next run looks at. */
+  /** The domains whose addresses may exist in AWS, which the next run looks at. */
   domains: string[];
+  /** Absent before the first update that looked for `auth.<domain>`. */
+  signIn?: SignInAddressState;
 }
 
 /** The custom-domain fields of `~/.starkeep/config.json`. */
@@ -691,6 +704,8 @@ export async function findForeignRecords(opts: {
   name: string;
   hostedZoneId: string;
   ownedAliasTargets: readonly string[];
+  /** Where a CNAME that the operator added for this cloud leads. */
+  expectedCname?: string;
   creds: Omit<AwsCredentials, "expiration">;
 }): Promise<string[]> {
   const route53 = new Route53Client({
@@ -728,6 +743,10 @@ export async function findForeignRecords(opts: {
   return atName
     .filter((r) => CONFLICTING_TYPES.has(r.Type ?? ""))
     .filter((r) => {
+      const cname = r.Type === "CNAME" ? r.ResourceRecords?.[0]?.Value : undefined;
+      if (cname && opts.expectedCname) {
+        return normalizeRecordName(cname) !== normalizeRecordName(opts.expectedCname);
+      }
       const target = r.AliasTarget?.DNSName;
       return !(r.Type !== "CNAME" && target && owned.has(normalizeRecordName(target)));
     })
@@ -978,12 +997,19 @@ function toValidationRecord(record: ResourceRecord | undefined): ValidationRecor
  * the distribution keeps it with no alias. A delete that fails therefore means
  * an assumption broke, and the run stops with an error that names the
  * certificate and what ACM says still uses it. A rerun deletes it.
+ *
+ * One other holder is expected after an install: the sign-in page's address on
+ * the earlier domain (STA-300), which AWS serves from a distribution of its
+ * own. The run after the install deletes that address and then the certificate
+ * (`sign-in-address.ts`), so with `ownDistributionId` the sweep leaves a
+ * certificate that this cloud's distribution does not hold.
  */
 export async function deleteUnusedCertificates(opts: {
   keepArns: readonly (string | undefined)[];
   /** This run's listing, from listDeploymentCertificates. */
   certificates: readonly TaggedCertificate[];
   creds: AwsCredentials;
+  ownDistributionId?: string;
 }): Promise<void> {
   const acm = acmClient(opts.creds);
   for (const cert of opts.certificates) {
@@ -995,12 +1021,22 @@ export async function deleteUnusedCertificates(opts: {
       // ensureExternalCertificate already deleted a dead certificate from the
       // same listing.
       if ((err as { name?: string }).name === "ResourceNotFoundException") continue;
+      const { ownDistributionId } = opts;
+      const inUse = (err as { name?: string }).name === "ResourceInUseException";
       let inUseBy: string[] = [];
       try {
         const described = await acm.send(
           new DescribeCertificateCommand({ CertificateArn: cert.arn }),
         );
         inUseBy = described.Certificate?.InUseBy ?? [];
+        if (
+          inUse &&
+          ownDistributionId &&
+          !inUseBy.some((arn) => arn.endsWith(`/${ownDistributionId}`))
+        ) {
+          console.log(`Leaving certificate ${cert.arn}, which another address still holds.`);
+          continue;
+        }
       } catch {
         // The error below names the certificate either way.
       }

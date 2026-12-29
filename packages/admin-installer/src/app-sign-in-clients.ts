@@ -21,6 +21,7 @@ import {
   CreateUserPoolClientCommand,
   DescribeManagedLoginBrandingByClientCommand,
   DescribeUserPoolClientCommand,
+  DescribeUserPoolCommand,
   ListUserPoolClientsCommand,
   ResourceNotFoundException,
   UpdateManagedLoginBrandingCommand,
@@ -511,6 +512,17 @@ export async function setConnectReturnAddress(pool: PoolRef, url: string | null)
   await client.send(
     new UpdateUserPoolClientCommand(updateInputFrom(current, { CallbackURLs: next })),
   );
+}
+
+/** The user pool's own sign-in address, whoever gave it one, or undefined (STA-300). */
+export async function signInAddressOfPool(pool: {
+  region: string;
+  userPoolId: string;
+}): Promise<string | undefined> {
+  const { UserPool } = await cognito(pool.region).send(
+    new DescribeUserPoolCommand({ UserPoolId: pool.userPoolId }),
+  );
+  return UserPool?.CustomDomain;
 }
 
 /**
