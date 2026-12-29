@@ -8,11 +8,12 @@ import { mockClient } from "aws-sdk-client-mock";
 import { GetParameterCommand, ParameterNotFound, SSMClient } from "@aws-sdk/client-ssm";
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 import {
+  CONNECT_ADDRESS_SWITCH_WAIT_MS,
   CONNECT_ADDRESS_TTL_MS,
   CONSENT_ROUTES,
   parseConnectAddress,
 } from "@starkeep/protocol-primitives";
-import { REFUSAL_MAX_AGE_MS, __resetConnectAddressForTests } from "../src/connect-address.js";
+import { __resetConnectAddressForTests } from "../src/connect-address.js";
 import type { APIGatewayEvent, APIGatewayResponse, LambdaContext } from "../src/handler-utils.js";
 import { delegationSigningKeyFromPem } from "../src/delegation-tokens.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
@@ -310,24 +311,6 @@ describe("connect.<domain>", () => {
     }
   });
 
-  it("answers a link that another copy of the function forwarded before this copy knew the address (CLOUD-SETUP-869)", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    parameter(null);
-    expect((await send(CONNECT, "/connect")).statusCode).toBe(404);
-    ssm
-      .on(GetParameterCommand, { Name: PARAMETER })
-      .resolves({ Parameter: { Value: JSON.stringify(LIVE) } });
-    vi.advanceTimersByTime(REFUSAL_MAX_AGE_MS);
-    expect(opensOn(await send(CONNECT, "/connect"))).toBe(CONNECT);
-  });
-
-  it("reads the parameter once a second at the most while it refuses", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    parameter(null);
-    for (let i = 0; i < 5; i++) await send(CONNECT, "/connect");
-    expect(reads()).toBe(1);
-  });
-
   it("still answers after the gateway stopped forwarding, until the parameter goes (CLOUD-SETUP-869)", async () => {
     parameter({ ...LIVE, forwards: false });
     expect(opensOn(await send(GATEWAY, "/connect"))).toBe(GATEWAY);
@@ -461,6 +444,86 @@ describe("the parameter's value", () => {
       JSON.stringify({ ...LIVE, gatewayHost: "" }),
     ]) {
       expect(parseConnectAddress(bad), bad).toBeNull();
+    }
+  });
+});
+
+describe("two copies of the function during a switch", () => {
+  /** A copy of the module with a memory of its own. */
+  const copy = async () => {
+    vi.resetModules();
+    return import("../src/connect-address.js");
+  };
+  type Copy = Awaited<ReturnType<typeof copy>>;
+  type Write = { at: number; value: object | null };
+  const START = Date.UTC(2026, 0, 1);
+
+  /** Follow the gateway's link at `at`, on two copies that last read the parameter earlier. */
+  async function follow(
+    copies: [Copy, Copy],
+    writes: Write[],
+    { at, late, ages }: { at: number; late: number; ages: [number, number] },
+  ): Promise<string> {
+    // Parameter Store answers with the value that it held `late` ms ago.
+    const store = {
+      send: async () => {
+        const value = writes.filter((w) => w.at <= Date.now() - START - late).at(-1)!.value;
+        if (!value) throw new ParameterNotFound({ message: "not found", $metadata: {} });
+        return { Parameter: { Value: JSON.stringify(value) } };
+      },
+    } as unknown as SSMClient;
+    for (const [i, one] of copies.entries()) {
+      one.__resetConnectAddressForTests();
+      vi.setSystemTime(START + at - ages[i]!);
+      await one.readConnectAddress(store, PARAMETER);
+    }
+    vi.setSystemTime(START + at);
+    const place = (i: 0 | 1, host: string) =>
+      copies[i].consentPlace({ host, method: "GET", rawPath: "/connections", rawQuery: "" }, () =>
+        copies[i].readConnectAddress(store, PARAMETER),
+      );
+    const first = await place(0, GATEWAY);
+    return first.kind === "forward" ? `forward, ${(await place(1, CONNECT)).kind}` : first.kind;
+  }
+
+  const OFF = { ...LIVE, forwards: false };
+  const AGES = [0, 200, 999, 5_000, 30_000, CONNECT_ADDRESS_TTL_MS - 1];
+
+  it("opens a page for every link, also with a late Parameter Store (CLOUD-SETUP-869)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const copies: [Copy, Copy] = [await copy(), await copy()];
+    const wait = CONNECT_ADDRESS_SWITCH_WAIT_MS;
+    const before = -10 * wait;
+    const setup: Write[] = [
+      { at: before, value: null },
+      { at: 0, value: OFF },
+      { at: wait, value: LIVE },
+    ];
+    const removal: Write[] = [
+      { at: before, value: LIVE },
+      { at: 0, value: OFF },
+      { at: wait, value: null },
+    ];
+    for (const [name, writes] of Object.entries({ setup, removal })) {
+      const seen = new Set<string>();
+      for (const late of [0, 5_000]) {
+        for (const since of [0, wait]) {
+          for (const after of [0, 200, 999, 1_000, 5_000, 30_000, 64_999]) {
+            for (const first of AGES) {
+              for (const second of AGES) {
+                const at = since + after;
+                const answer = await follow(copies, writes, { at, late, ages: [first, second] });
+                const where = `${name}, ${at} ms, ${late} ms late, read ${first} and ${second} ms ago`;
+                expect(["here", "forward, here"], where).toContain(answer);
+                // The address itself goes right after the parameter.
+                if (name === "removal" && at >= wait) expect(answer, where).toBe("here");
+                seen.add(answer);
+              }
+            }
+          }
+        }
+      }
+      expect([...seen].sort(), name).toEqual(["forward, here", "here"]);
     }
   });
 });

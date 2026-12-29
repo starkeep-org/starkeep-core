@@ -21,9 +21,10 @@ export interface ConnectAddress {
   /** `connect.<domain>`. */
   readonly connectHost: string;
   /**
-   * Whether the gateway's own links lead to `connectHost`. A removal sets it to
-   * false first. `connectHost` keeps answering, because a copy of the broker may
-   * still forward for {@link CONNECT_ADDRESS_TTL_MS}.
+   * Whether the gateway's own links lead to `connectHost`, which answers in
+   * both states. The installer writes false for
+   * {@link CONNECT_ADDRESS_SWITCH_WAIT_MS} before the first true and after the
+   * last one, because each copy of the broker learns of a change by itself.
    */
   readonly forwards: boolean;
 }
@@ -33,12 +34,15 @@ export function connectAddressParameterName(stackPrefix: string): string {
   return `/${stackPrefix}/app-creds/_connect-address`;
 }
 
-/**
- * How long the broker keeps the parameter's value. An installer that ends the
- * forward waits as long before it deletes the parameter and the address, so
- * no link leads to an address that is gone.
- */
+/** How long the broker keeps the parameter's value, or its absence. */
 export const CONNECT_ADDRESS_TTL_MS = 60_000;
+
+/**
+ * How long after a write of the parameter every copy of the broker knows the
+ * new value: the time that a copy keeps the earlier one, and five seconds for
+ * a late answer of Parameter Store and a redirect under way.
+ */
+export const CONNECT_ADDRESS_SWITCH_WAIT_MS = CONNECT_ADDRESS_TTL_MS + 5_000;
 
 /** Whether `host` is the name that AWS gave a gateway. */
 export function isGatewayHost(host: string): boolean {

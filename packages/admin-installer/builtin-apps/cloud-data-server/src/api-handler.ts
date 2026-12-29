@@ -4140,8 +4140,7 @@ async function handleEvent(
       if (!isConnectRoute(method, rawPath)) return clientErr("Not found", 404);
       const place = await consentPlace(
         { host, method, rawPath, rawQuery: event.rawQueryString ?? "" },
-        (maxAgeMs) =>
-          readConnectAddress(getSsmClient(), process.env.CONNECT_ADDRESS_PARAM, maxAgeMs),
+        () => readConnectAddress(getSsmClient(), process.env.CONNECT_ADDRESS_PARAM),
       );
       if (place.kind === "not-found") return clientErr("Not found", 404);
       if (place.kind === "forward") return place.answer;
