@@ -949,6 +949,16 @@ Scenario: [LDS-041] A local operator who watches a folder finds the data folder 
   And opening one of the items in an app shows the file from the folder
 ```
 
+```gherkin
+@local
+Scenario: [LDS-910] A local operator who also adds a subfolder of a watched folder finds each file once in the library
+  # Intent: confirmed
+  Given the local operator watches a folder with a subfolder that holds `beach.jpg`
+  When the local operator adds the subfolder in the Local folders dialog too
+  Then the dialog lists both folders
+  And the library holds one item named `beach.jpg`
+```
+
 ### Which files join the library
 
 ```gherkin
