@@ -11,7 +11,9 @@ import {
   NO_CONNECT_ADDRESS,
   connectResources,
   connectionsPageHost,
+  lateness,
   plantedCookies,
+  plantedHeaders,
   watchConnectionsPage,
   type Look,
 } from "./connect.js";
@@ -146,32 +148,82 @@ describe("connectionsPageHost", () => {
 });
 
 describe("watchConnectionsPage", () => {
-  const page = { status: 200, location: null };
-
-  /** Serve `script` in order, true for an answer, and then answer every time. */
-  async function watch(script: boolean[]) {
+  it("reports each single look that found no page, with its time", async () => {
     let asked = 0;
-    let done = () => {};
-    const served = new Promise<void>((resolve) => (done = resolve));
-    const watched = watchConnectionsPage(
-      GATEWAY,
-      async () => {
-        const good = script[asked++] ?? true;
-        if (asked > script.length) done();
-        if (!good) throw new Error("refused");
-        return page;
+    const forward = { status: 302, location: `https://${HOST}/connections` };
+    const answers: Record<number, () => { status: number; location: string | null }> = {
+      4: () => ({ status: 404, location: null }),
+      6: () => {
+        throw new Error("no way to the gateway");
       },
-      1,
+    };
+    let done = () => {};
+    const enough = new Promise<void>((resolve) => (done = resolve));
+    const watched = watchConnectionsPage(GATEWAY, {
+      open: async (url) => {
+        if (url.startsWith(`https://${HOST}`)) return { status: 200, location: null };
+        if (++asked === 12) done();
+        return answers[asked]?.() ?? forward;
+      },
+      everyMs: 1,
+      lingerMs: 5,
+    });
+    await enough;
+    const { failures, lost, hosts } = await watched.stop();
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z Error: .* answered 404$/);
+    expect(lost).toHaveLength(1);
+    expect(lost[0]).toContain("no way to the gateway");
+    expect(hosts).toEqual([HOST]);
+  });
+
+  it("counts a forward to an address that does not answer as a failure", async () => {
+    const watched = watchConnectionsPage(GATEWAY, {
+      open: async (url) => {
+        if (url.startsWith(`https://${HOST}`)) throw new Error("no such name");
+        return { status: 302, location: `https://${HOST}/connections` };
+      },
+      everyMs: 1,
+      lingerMs: 5,
+    });
+    const { failures, lost } = await watched.stop();
+    expect(failures.length).toBeGreaterThan(0);
+    expect(lost).toEqual([]);
+  });
+});
+
+describe("lateness", () => {
+  /** A store whose reads return a write only `lateMs` after its answer. */
+  async function measure(lateMs: number) {
+    let writtenAt = 0;
+    return lateness(
+      async () => (writtenAt = Date.now()),
+      "new",
+      async () => (Date.now() - writtenAt < lateMs ? "old" : "new"),
+      { quietMs: 60, everyMs: 5 },
     );
-    await served;
-    return watched.stop();
   }
 
-  it("reports a page that stays closed, and forgives one failed try", async () => {
-    expect(await watch([true, false, true])).toEqual({ failures: [], hosts: [GATEWAY_HOST] });
-    const { failures } = await watch([true, false, false, true]);
-    expect(failures).toHaveLength(1);
-    expect(failures[0]).toContain("refused");
+  it("is 0 when every read gets the new value", async () => {
+    expect(await measure(0)).toBe(0);
+  });
+
+  it("is the time of the last read that got the earlier value", async () => {
+    const late = await measure(40);
+    expect(late).toBeGreaterThan(10);
+    expect(late).toBeLessThanOrEqual(40);
+  });
+});
+
+describe("plantedHeaders", () => {
+  it("writes each form as the bytes that a browser sends", () => {
+    const forms = plantedHeaders("__Host-x", "v");
+    expect(forms.exact).toBe("__Host-x=v");
+    expect(Buffer.from(forms["after U+2000"]!, "latin1").toString("utf8")).toBe("\u2000__Host-x=v");
+    expect(Buffer.from(forms["after U+00A0"]!, "latin1").toString("utf8")).toBe("\u00a0__Host-x=v");
+    expect(forms["in quotes"]).toBe('a="1; __Host-x=v; b="');
+    // Node refuses a header with a character above one byte.
+    for (const h of Object.values(forms)) expect(new Headers({ cookie: h }).get("cookie")).toBe(h);
   });
 });
 

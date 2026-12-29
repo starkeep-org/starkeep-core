@@ -44,8 +44,10 @@ import {
   chromium,
   cloudAppTokens,
   connectMcpClient,
+  createDelegationToken,
   defineOAuthSteps,
   ensureBootstrapStack,
+  openConsentPage,
   probeApp,
   readConfig,
   refuseUnlessDisposable,
@@ -72,6 +74,10 @@ import {
   type TestStackConfig,
 } from "@starkeep/e2e-aws";
 import {
+  CONNECT_ADDRESS_SWITCH_WAIT_MS,
+  CONNECT_ADDRESS_TTL_MS,
+} from "@starkeep/protocol-primitives";
+import {
   attachTempDomainAddressesPolicy,
   detachTempDomainAddressesPolicy,
   roleChain,
@@ -90,8 +96,11 @@ import {
   NO_CONNECT_ADDRESS,
   connectResources,
   connectionsPageHost,
+  parameterStoreLateness,
   plantedCookies,
+  plantedHeaders,
   watchConnectionsPage,
+  type Seen,
 } from "./connect.js";
 import { CUSTOM_DOMAIN_SUITE_ENABLED, CUSTOM_DOMAIN_ZONE } from "./env.js";
 import {
@@ -377,6 +386,23 @@ const EDGE_STEADY = 10;
         .toBe(host);
     }
 
+    /** What a member met at the gateway's link to the connections page during each switch. */
+    const seen: Record<string, Seen> = {};
+
+    /** Run `update` while three loops open the connections page. */
+    async function watched(name: string, update: () => Promise<unknown>): Promise<void> {
+      const watch = watchConnectionsPage(gatewayUrl());
+      try {
+        await update();
+      } finally {
+        seen[name] = await watch.stop();
+        const { failures, lost, hosts } = seen[name];
+        console.log(`[custom-domain] the pages during ${name}: ${hosts.join(" → ")}`);
+        for (const f of failures) console.log(`[custom-domain]   no page: ${f}`);
+        for (const l of lost) console.log(`[custom-domain]   no answer of the gateway: ${l}`);
+      }
+    }
+
     /** Assert that the account holds nothing of the address. */
     async function expectNoConnectAddress(): Promise<void> {
       expect(await connectResources(STACK_PREFIX, REGION)).toEqual(NO_CONNECT_ADDRESS);
@@ -528,9 +554,16 @@ const EDGE_STEADY = 10;
 
     // ---- 3. Attach ----------------------------------------------------------
 
+    it("starts the first setup on a cloud whose consent pages members already open", async () => {
+      if (config.apiGatewayUrl) return;
+      writeDomain(undefined);
+      await installCloudDataServer();
+      expect(await connectionsPageHost(gatewayUrl())).toBe(gatewayHost());
+    });
+
     it("attaches the first name: certificate issued, one A alias, canonical", async () => {
       writeDomain(FIRST);
-      await installCloudDataServer();
+      await watched("the first setup", installCloudDataServer);
       await expectAttached(FIRST);
 
       const parameter = await new SSMClient({ region: REGION }).send(
@@ -1209,6 +1242,97 @@ const EDGE_STEADY = 10;
         }
       });
 
+      it("creates a token and turns a job on at connect.<domain>, each on a page that names the account (ACCESS-129, APP-DATA-093)", async () => {
+        const client = `domain-${RUN_ID}`;
+        const pagesHost = `connect.${FIRST}`;
+        await withBrowser(async (browser) => {
+          const tab = await browser.newPage();
+          const token = await createDelegationToken(tab, {
+            gatewayUrl: gatewayUrl(),
+            appId: probeApp.appId,
+            client,
+            mode: "read",
+            ...admin,
+          });
+          expect(new URL(tab.url()).host).toBe(pagesHost);
+          const { serverUrl } = mcpClient(browser, FIRST, pagesHost);
+          const listed = await callMcpTool(serverUrl, token, "list_records");
+          expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+
+          const query = new URLSearchParams({ app: probeApp.appId, job: probeApp.job!, tz: "UTC" });
+          const link = `${gatewayUrl()}/connect/job?${query}`;
+          await openConsentPage(tab, link, admin.email, admin.password);
+          const turnOn = tab.getByRole("button", { name: "Turn the job on" });
+          await turnOn.waitFor();
+          expect(new URL(tab.url()).host).toBe(pagesHost);
+          expect(await tab.content()).toContain(admin.email);
+          await tab.locator('input[name="when"][value="manual"]').check();
+          await turnOn.click();
+          await tab.getByRole("heading", { name: "Background job on" }).waitFor();
+
+          // Both stand in the member's list, which ends them.
+          for (const [name, end] of [
+            [probeApp.job!, "Turn off"],
+            [client, "Revoke"],
+          ]) {
+            await openConsentPage(tab, `${gatewayUrl()}/connections`, admin.email, admin.password);
+            const row = tab
+              .getByRole("row")
+              .filter({ hasText: name })
+              .filter({ has: tab.getByRole("button", { name: end }) });
+            await row.getByRole("button", { name: end }).click();
+            await expect.poll(() => row.count(), { timeout: 30_000 }).toBe(0);
+          }
+        });
+      });
+
+      it("creates nothing on a sign-in that the member did not start, and names the account (ACCESS-865)", async () => {
+        const pages = `https://connect.${FIRST}`;
+        const token = { path: `/connect?app=${probeApp.appId}`, button: "Create the token" };
+        const job = {
+          path: `/connect/job?app=${probeApp.appId}&job=${probeApp.job}&tz=UTC`,
+          button: "Turn the job on",
+        };
+        await withBrowser(async (browser) => {
+          const tab = await browser.newPage();
+          const list = async () => {
+            const { email, password } = admin;
+            await openConsentPage(tab, `${pages}/connections`, email, password);
+            await tab.getByText("Signed in as").waitFor();
+            return tab.getByRole("row").allInnerTexts();
+          };
+          const before = await list();
+          for (const { path, button } of [token, job]) {
+            for (const form of Object.keys(plantedHeaders("", ""))) {
+              const where = `${path}, ${form}`;
+              // Somebody else starts the sign-in and keeps its cookie.
+              const started = await fetch(`${pages}${path}`, { redirect: "manual" });
+              const [name, value] = started.headers
+                .getSetCookie()
+                .map((c) => c.split(";", 1)[0]!.split("="))
+                .find(([n]) => n === "__Host-sk_connect")!;
+              // The member's browser is signed in at the managed login page, so
+              // it returns with a code at once, and holds no such cookie.
+              await tab.goto(started.headers.get("location")!);
+              const back = new URL(tab.url());
+              expect(back.searchParams.get("code"), `${where}: ${back.pathname}`).toBeTruthy();
+
+              const answer = await fetch(back, {
+                redirect: "manual",
+                headers: { cookie: plantedHeaders(name!, value!)[form]! },
+              });
+              const html = await answer.text();
+              const asks = html.includes(button);
+              console.log(`[custom-domain] ${where}: ${asks ? "asks" : "starts again"}`);
+              if (form === "exact") expect(asks, where).toBe(true);
+              expect(html, where).toContain(asks ? admin.email : "Start again");
+              expect(html, where).not.toMatch(/skd_|Background job on/);
+            }
+          }
+          expect(await list()).toEqual(before);
+        });
+      });
+
       it("approves a program beside the cookies that an app's own page planted, in a real browser (ACCESS-865)", async () => {
         const { plain, prefixed } = plantedCookies(FIRST);
         await withBrowser(async (browser) => {
@@ -1408,29 +1532,21 @@ const EDGE_STEADY = 10;
 
     // ---- 6. Change ----------------------------------------------------------
 
-    /** What a member met at the gateway's link to the connections page during the change. */
-    let changeSeen: { failures: string[]; hosts: string[] } | undefined;
-
     it("changes to the second name and deletes everything of the first", async () => {
       writeDomain(SECOND);
-      const watched = watchConnectionsPage(gatewayUrl());
-      try {
-        await installCloudDataServer();
-      } finally {
-        changeSeen = await watched.stop();
-      }
+      await watched("the change", installCloudDataServer);
       await expectAttached(SECOND);
       await expectGone(FIRST);
     });
 
-    it("moves the consent pages to the second name, and keeps them open during the update (CLOUD-SETUP-869)", async () => {
-      expect(changeSeen!.failures).toEqual([]);
+    it("moves the consent pages from the first name over the gateway to the second (CLOUD-SETUP-869)", async () => {
+      const { hosts: met } = seen["the change"]!;
       // Each copy of the broker reads the switch on its own clock, so the page
       // may move back and forth for a minute. It never leads anywhere else.
       const hosts = [`connect.${FIRST}`, gatewayHost(), `connect.${SECOND}`];
-      expect(changeSeen!.hosts[0]).toBe(hosts[0]);
-      expect(changeSeen!.hosts).toContain(hosts[1]);
-      for (const host of changeSeen!.hosts) expect(hosts).toContain(host);
+      expect(met[0]).toBe(hosts[0]);
+      expect(met).toContain(hosts[1]);
+      for (const host of met) expect(hosts).toContain(host);
       await expectConnectReady(SECOND);
     });
 
@@ -1449,7 +1565,7 @@ const EDGE_STEADY = 10;
 
     it("removes the domain and returns to the cloudfront.net name", async () => {
       writeDomain(undefined);
-      await installCloudDataServer();
+      await watched("the removal", installCloudDataServer);
       expect(config.customDomainStatus).toBeUndefined();
       expect(config.publicBaseUrl).toBe(`https://${config.cloudfrontDomain}`);
       await expectKept(SECOND);
@@ -1536,5 +1652,20 @@ const EDGE_STEADY = 10;
       // The install's limit, then the teardown's, with the teardown hook's headroom.
       CLI_LIMIT.timeoutMs + TEARDOWN_HOOK_TIMEOUT_MS,
     );
+
+    // ---- 9. What the switches showed ----------------------------------------
+
+    // The suite stops at its first failure, so these steps come last.
+    it("reads a changed parameter within the margin of the installer's wait (CLOUD-SETUP-869)", async () => {
+      const late = await parameterStoreLateness(`/${RUN_PREFIX}/lateness`, REGION, 50);
+      console.log(`[custom-domain] Parameter Store was late by ${JSON.stringify(late)} ms`);
+      const margin = CONNECT_ADDRESS_SWITCH_WAIT_MS - CONNECT_ADDRESS_TTL_MS;
+      expect(Math.max(...Object.values(late))).toBeLessThan(margin);
+    });
+
+    it("kept the consent pages open during the first setup, the change and the removal (CLOUD-SETUP-869)", () => {
+      expect(Object.keys(seen)).toEqual(["the first setup", "the change", "the removal"]);
+      for (const [name, { failures }] of Object.entries(seen)) expect(failures, name).toEqual([]);
+    });
   },
 );
