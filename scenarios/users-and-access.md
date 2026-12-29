@@ -1311,6 +1311,9 @@ Scenario Outline: [ACCESS-860] A member whose sign-in another app's pages distur
 @cloud @local
 Scenario: [ACCESS-883] A cloud operator whose browser holds another app's planted cookies reads which account signed in as the admin, and no other account gains admin rights
   # Intent: confirmed
+  # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > refuses an account without admin rights, and opens no session (ACCESS-200)"
+  # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > says whose session a sign-in with another admin account replaces"
+  # Coverage: partial. The tests sign other accounts in. No test plants cookies in a browser, and none opens a private window.
   # Note: ACCESS-860 states the accepted limit. A private browser window holds none of the planted cookies.
   Given the sign-in page answers on "auth.photos.example.com", and "dice"'s pages set cookies for the whole "photos.example.com" domain
   When the cloud operator signs in as the admin from admin-web or with "starkeep login --admin"
@@ -1323,6 +1326,13 @@ Scenario: [ACCESS-883] A cloud operator whose browser holds another app's plante
 @local @mobile
 Scenario Outline: [ACCESS-884] A member who signs <device> in for the first time reads which account receives the files before any file leaves the device
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/device-sign-in.test.ts › "signing this machine in > names the account and sends nothing before the member agrees (ACCESS-884)"
+  # Test: apps/local-data-server/__tests__/integration/device-sign-in.test.ts › "signing this machine in > asks no question on a computer whose library already belongs to the account"
+  # Test: apps/admin-web/__tests__/this-machine-section.test.tsx › "a machine whose first sign-in waits for an answer (ACCESS-884) > names the account and uploads after the person agrees"
+  # Test: apps/admin-web/__tests__/this-machine-section.test.tsx › "a machine whose first sign-in waits for an answer (ACCESS-884) > signs the machine out after a no"
+  # Test: packages/cli/__tests__/login.test.ts › "starkeep login --sync > on a computer whose library belongs to nobody (ACCESS-884) > names the account and syncs after a yes"
+  # Test: packages/cli/__tests__/login.test.ts › "starkeep login --sync > on a computer whose library belongs to nobody (ACCESS-884) > signs the computer out after the answer %j"
+  # Coverage: partial. The tests cover a computer. Photos on a phone does not ask yet.
   # Note: A first sign-in ties the whole library of the device to the account (ACCESS-077). On a cloud whose sign-in page uses the domain, another app's page can make the sign-in end in somebody else's account (ACCESS-860).
   Given the sign-in page answers on "auth.photos.example.com", and <device> belongs to no account yet
   When the member signs <device> in, and the sign-in ends in the account "eve@example.com"
@@ -2268,7 +2278,7 @@ Scenario: [ACCESS-076] A local operator who signs out during a sign-in refresh s
 Scenario: [ACCESS-077] A local operator who signs a computer in for the first time makes its library the account's
   # Intent: confirmed
   Given a member added photos to a computer's library before anyone signed the computer in
-  When the local operator signs the computer in for the first time with the member's account
+  When the local operator signs the computer in for the first time with the member's account, and agrees to upload its files
   Then the photos added earlier reach that account's cloud library
   And the computer's library belongs to that account from then on
 ```

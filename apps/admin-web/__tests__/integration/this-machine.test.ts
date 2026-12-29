@@ -42,6 +42,20 @@ describe("this machine's sign-in", () => {
     expect(daemon.seen.map((r) => `${r.method} ${r.url}`)).toEqual(["POST /auth/sign-out"]);
   });
 
+  it("passes the person's yes to the daemon, and none from another site's page (ACCESS-884)", async () => {
+    reply = { status: 200, body: JSON.stringify({ ok: true }) };
+    const agree = (origin?: string) =>
+      route.POST_CONFIRM(
+        jsonRequest("/api/this-machine/confirm", { userId: "u1" }, "POST", origin),
+      );
+    expect((await agree("https://evil.example")).status).toBe(403);
+    expect(daemon.seen).toEqual([]);
+    expect((await agree()).status).toBe(200);
+    expect(daemon.seen.map((r) => `${r.method} ${r.url} ${r.body}`)).toEqual([
+      'POST /auth/confirm {"userId":"u1"}',
+    ]);
+  });
+
   it("refuses a sign-out from another site's page", async () => {
     const res = await route.POST_SIGN_OUT(
       jsonRequest("/api/this-machine/sign-out", {}, "POST", "https://evil.example"),

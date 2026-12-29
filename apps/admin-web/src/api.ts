@@ -120,6 +120,7 @@ api.post("/users/views/end", (c) => libraryViews.END(c.req.raw));
 api.get("/admin-session", (c) => auth.SESSION(c.req.raw));
 api.post("/admin-session/sign-out", (c) => auth.SIGN_OUT(c.req.raw));
 api.get("/this-machine", () => thisMachine.GET());
+api.post("/this-machine/confirm", (c) => thisMachine.POST_CONFIRM(c.req.raw));
 api.post("/this-machine/sign-out", (c) => thisMachine.POST_SIGN_OUT(c.req.raw));
 api.post("/this-machine/cloud", (c) => thisMachine.POST_CLOUD(c.req.raw));
 

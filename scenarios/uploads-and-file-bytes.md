@@ -55,11 +55,11 @@ Scenario: [BYTES-004] A member's originals reach the cloud oldest first
 
 ```gherkin
 @local @mobile
-Scenario: [BYTES-005] A member's library already on the computer reaches the cloud after the first sign-in without the member doing anything
+Scenario: [BYTES-005] A member's library already on the computer reaches the cloud after the member agrees to the account of the first sign-in
   # Intent: confirmed
   # Note: The computer reads its library in pages of 1,000 files, so a large library starts uploading at once rather than after a full scan.
   Given a member's computer holds 5,000 photos and documents that were added before the computer was ever signed in
-  When the member signs the computer in and leaves it running
+  When the member signs the computer in, agrees to upload its files to the account, and leaves it running
   Then Drive in the cloud eventually lists every one of the files
   And each file opens in Drive in the cloud
 ```

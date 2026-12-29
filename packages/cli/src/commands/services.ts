@@ -276,6 +276,10 @@ export const statusCommand: Command = {
     else if (updateRequired) io.print(`SYNC      ${WAITING[updateRequired]}`);
     else if (sync.state === "signed-in") io.print(`SYNC      signed in as ${sync.email}`);
     else if (sync.state === "connecting") io.print(`SYNC      connecting as ${sync.email}`);
+    else if (sync.state === "confirm-account")
+      io.print(
+        `SYNC      waits for your answer to the account ${sync.email}: starkeep login --sync`,
+      );
     else if (sync.state === "bound-elsewhere")
       io.print(`SYNC      this library belongs to another account (${sync.email})`);
     else io.print("SYNC      signed out");

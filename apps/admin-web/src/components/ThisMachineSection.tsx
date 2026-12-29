@@ -7,6 +7,9 @@
  * `/auth/callback`, and the local data server redeems the code and keeps the
  * session. No page here ever handles a password.
  *
+ * The first sign-in of a machine whose library belongs to nobody names the
+ * account and asks, before the machine uploads anything (ACCESS-884).
+ *
  * A machine that does not run the cloud joins one first, by its address. The
  * owner's second computer joins this way too: only the machine that deployed
  * the cloud administers it. The dashboard opens the join form from a button
@@ -27,8 +30,9 @@ import { readAdminSession, syncSignInUrl } from "@/lib/admin-session-client";
 
 interface MachineView {
   cloudUrl: string | null;
-  state: "signed-out" | "connecting" | "signed-in" | "bound-elsewhere";
+  state: "signed-out" | "confirm-account" | "connecting" | "signed-in" | "bound-elsewhere";
   email: string | null;
+  userId?: string | null;
   message?: string;
 }
 
@@ -114,6 +118,12 @@ export function ThisMachineSection({
       }, 3_000);
     });
 
+  const agree = () =>
+    run(async () => {
+      await post("/api/this-machine/confirm", { userId: view?.userId });
+      await refresh();
+    });
+
   const signOut = () =>
     run(async () => {
       await post("/api/this-machine/sign-out");
@@ -185,6 +195,20 @@ export function ThisMachineSection({
             </Button>
           </div>
         </>
+      ) : v.state === "confirm-account" ? (
+        <div className="space-y-2" role="group" aria-label="Confirm the account">
+          <p className="text-sm">
+            Upload this computer&apos;s files to the account <strong>{v.email}</strong>?
+          </p>
+          <div className="flex gap-2">
+            <Button onClick={() => void agree()} disabled={busy}>
+              Upload
+            </Button>
+            <Button variant="outline" onClick={() => void signOut()} disabled={busy}>
+              No, sign out
+            </Button>
+          </div>
+        </div>
       ) : v.state === "bound-elsewhere" ? (
         <>
           <Alert variant="destructive">

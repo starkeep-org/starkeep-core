@@ -809,6 +809,9 @@ async function main() {
    * Where this machine stands with its sign-in.
    *
    * - `signed-out`: no session.
+   * - `confirm-account`: a first sign-in in the browser ended in this account,
+   *   and the person has not agreed to it yet. The library belongs to nobody,
+   *   and nothing uses the account's token (ACCESS-884).
    * - `signed-in`: a session; `bound` once the library is bound to its user,
    *   which is when sync may start.
    * - `bound-elsewhere`: the session's user is not the user this library
@@ -816,6 +819,11 @@ async function main() {
    */
   type SessionState =
     | { readonly state: "signed-out" }
+    | {
+        readonly state: "confirm-account";
+        readonly email: string | null;
+        readonly userId: string | null;
+      }
     | {
         readonly state: "signed-in";
         readonly email: string | null;
@@ -865,12 +873,10 @@ async function main() {
     if (auth) useSessionPool(auth);
     const stored = await deviceSession.store.read();
     if (stored && auth) {
-      sessionState = {
-        state: "signed-in",
-        email: stored.email,
-        userId: deviceSession.userId(),
-        bound: false,
-      };
+      const account = { email: stored.email, userId: deviceSession.userId() };
+      sessionState = deviceSession.confirmAccount()
+        ? { state: "confirm-account", ...account }
+        : { state: "signed-in", ...account, bound: false };
     }
     // A sign-out that could not reach its pool finishes now, in the background.
     void revokePendingSignOut(cognitoClientFor, deviceSession.store).catch(() => undefined);
@@ -1318,6 +1324,28 @@ async function main() {
     return sessionState;
   }
 
+  /** Make the library the account's, start sync, and answer the sign-in. */
+  async function finishSignIn(
+    res: import("node:http").ServerResponse,
+    email: string,
+    userId: string,
+  ): Promise<void> {
+    sessionState = { state: "signed-in", email, userId, bound: false };
+    console.log(`[auth] this machine signed in as ${email}`);
+    const state = await checkSession();
+    if (state.state === "bound-elsewhere") {
+      res.writeHead(409);
+      json(res, { error: state.message });
+      return;
+    }
+    // The settings read at startup failed while the machine was signed
+    // out, and the next periodic read is up to a minute away. Read them
+    // now, so this node stamps with the deployment's values from its first
+    // write after sign-in. A failed read keeps the cached value.
+    await librarySettings.refresh();
+    json(res, { ok: true, email, userId });
+  }
+
   await checkSession();
 
   // Re-read the deployment's settings once a minute, so a change made in
@@ -1612,9 +1640,14 @@ async function main() {
       if (path === "/auth/status" && req.method === "GET") {
         json(res, {
           cloudUrl: CLOUD_URL ?? null,
-          ...(sessionState.state === "signed-in"
+          ...(sessionState.state === "signed-in" || sessionState.state === "confirm-account"
             ? {
-                state: sessionState.bound ? "signed-in" : "connecting",
+                state:
+                  sessionState.state === "confirm-account"
+                    ? "confirm-account"
+                    : sessionState.bound
+                      ? "signed-in"
+                      : "connecting",
                 email: sessionState.email,
                 userId: sessionState.userId,
               }
@@ -1642,6 +1675,13 @@ async function main() {
       //   proves it, and the refresh works only for this pool's device client.
       //
       // No body carries a password: people sign in on the managed login page.
+      //
+      // A code comes from a browser, where another app's page can make the
+      // sign-in end in somebody else's account (ACCESS-860). So a library that
+      // belongs to nobody waits: the answer holds `confirmAccount`, and the tool
+      // names the account and asks. `POST /auth/confirm` agrees, and
+      // `POST /auth/sign-out` refuses. Whoever sends a refresh token got it with
+      // the account's password, and gets no question.
       if (path === "/auth/login" && req.method === "POST") {
         if (!CLOUD_URL) {
           res.writeHead(503);
@@ -1751,25 +1791,45 @@ async function main() {
         // session on this machine is replaced and ended at its own pool.
         await endReplacedSession(cognitoClientFor, deviceSession.store, deviceSession.auth());
         const signedInEmail = claims.email ?? "";
-        deviceSession.writeSignIn(auth, userId, {
-          refreshToken: tokens.refreshToken,
-          email: signedInEmail,
-        });
+        const confirmAccount = byCode && libraryUser === LOCAL_USER_SEGMENT;
+        deviceSession.writeSignIn(
+          auth,
+          userId,
+          { refreshToken: tokens.refreshToken, email: signedInEmail },
+          confirmAccount,
+        );
         useSessionPool(auth);
-        sessionState = { state: "signed-in", email: signedInEmail, userId, bound: false };
-        console.log(`[auth] this machine signed in as ${signedInEmail}`);
-        const state = await checkSession();
-        if (state.state === "bound-elsewhere") {
-          res.writeHead(409);
-          json(res, { error: state.message });
+        if (confirmAccount) {
+          sessionState = { state: "confirm-account", email: signedInEmail, userId };
+          console.log(`[auth] ${signedInEmail} waits for the person's answer`);
+          json(res, { ok: true, email: signedInEmail, userId, confirmAccount: true });
           return;
         }
-        // The settings read at startup failed while the machine was signed
-        // out, and the next periodic read is up to a minute away. Read them
-        // now, so this node stamps with the deployment's values from its first
-        // write after sign-in. A failed read keeps the cached value.
-        await librarySettings.refresh();
-        json(res, { ok: true, email: signedInEmail, userId });
+        await finishSignIn(res, signedInEmail, userId);
+        return;
+      }
+
+      // POST /auth/confirm — the person agreed that this machine's library
+      // becomes the account's. `userId` names the account that the person read,
+      // so an answer never counts for a later sign-in.
+      if (path === "/auth/confirm" && req.method === "POST") {
+        let userId: unknown;
+        try {
+          ({ userId } = JSON.parse(await readBody(req)) as { userId?: unknown });
+        } catch {
+          res.writeHead(400);
+          json(res, { error: "Body is not valid JSON" });
+          return;
+        }
+        if (sessionState.state !== "confirm-account" || sessionState.userId !== userId) {
+          res.writeHead(409);
+          json(res, {
+            error: "This account does not wait for an answer. Check the sign-in again.",
+          });
+          return;
+        }
+        deviceSession.accountConfirmed();
+        await finishSignIn(res, sessionState.email ?? "", sessionState.userId as string);
         return;
       }
 

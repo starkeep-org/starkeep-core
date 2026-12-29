@@ -28,7 +28,7 @@ import {
 import { localDataServerUrlFromEnv } from "@starkeep/operator/urls";
 import { fetchDeviceAuthConfig, redeemAuthorizationCode } from "@starkeep/protocol-primitives";
 import { flag, type Command, type ParsedArgs } from "../command";
-import { CliError, usageError } from "../errors";
+import { CliError, EXIT_NEEDS_INPUT, usageError } from "../errors";
 import type { Io } from "../io";
 
 function which(args: ParsedArgs, verb: string): "admin" | "sync" {
@@ -129,7 +129,8 @@ export async function loginSync(io: Io): Promise<{ email: string | null }> {
       "This computer has joined no cloud. Join one with `starkeep setup --join <address>` or in admin-web.",
     );
   // The data server keeps the sync session, so check it before the browser opens.
-  await syncState();
+  const waiting = await syncState();
+  if (waiting.state === "confirm-account") return confirmAccount(io, waiting);
   let auth;
   try {
     auth = await fetchDeviceAuthConfig(cloudUrl);
@@ -156,22 +157,68 @@ export async function loginSync(io: Io): Promise<{ email: string | null }> {
   }
   const body = (await res.json().catch(() => ({}))) as { error?: string; email?: string };
   if (!res.ok) throw new CliError(`The sign-in did not finish: ${body.error ?? res.status}`);
+  return syncs(io, body.email ?? null);
+}
+
+/** The outcome of a sign-in, after the question that a first one asks. */
+async function syncs(io: Io, email: string | null): Promise<{ email: string | null }> {
   const after = await syncState();
   if (after.state === "bound-elsewhere") {
     throw new CliError(
       `Signed in as ${after.email ?? "this account"}, but this computer's library belongs to another account, so it does not sync.${after.message ? ` ${after.message}` : ""}`,
     );
   }
-  io.event({ type: "progress", message: `This computer syncs as ${body.email ?? "you"}.` });
-  return { email: body.email ?? null };
+  if (after.state === "confirm-account") return confirmAccount(io, after);
+  io.event({ type: "progress", message: `This computer syncs as ${email ?? "you"}.` });
+  return { email };
+}
+
+/**
+ * Ask before this computer's files go to the account of its first sign-in
+ * (ACCESS-884). A refusal signs the computer out, and its library stays free.
+ */
+async function confirmAccount(io: Io, account: SyncState): Promise<{ email: string | null }> {
+  if (!io.interactive()) {
+    throw new CliError(
+      `This computer uploads nothing to the account ${account.email} before you agree. ` +
+        "Answer in admin-web, or run `starkeep login --sync` in a terminal.",
+      EXIT_NEEDS_INPUT,
+      "NEEDS_INPUT",
+    );
+  }
+  const agreed = await io.confirm(`Upload this computer's files to the account ${account.email}?`, {
+    yes: false,
+  });
+  const res = await fetch(
+    `${localDataServerUrlFromEnv()}${agreed ? "/auth/confirm" : "/auth/sign-out"}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(agreed ? { userId: account.userId } : {}),
+    },
+  ).catch(() => null);
+  if (!res?.ok) {
+    const body = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+    throw new CliError(
+      `The answer did not reach the local data server: ${body?.error ?? "it does not answer"}`,
+    );
+  }
+  if (!agreed) throw new CliError("Signed out. This computer uploaded nothing.");
+  return syncs(io, account.email);
+}
+
+interface SyncState {
+  state: string;
+  email: string | null;
+  userId?: string | null;
+  message?: string;
 }
 
 /** The data server's sync state, or a refusal naming the fix when it does not answer. */
-async function syncState(): Promise<{ state: string; email: string | null; message?: string }> {
+async function syncState(): Promise<SyncState> {
   try {
     const res = await fetch(`${localDataServerUrlFromEnv()}/auth/status`);
-    if (res.ok)
-      return (await res.json()) as { state: string; email: string | null; message?: string };
+    if (res.ok) return (await res.json()) as SyncState;
   } catch {
     /* reported below */
   }

@@ -13,7 +13,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHash, randomBytes } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   adminPasswordSignIn,
@@ -37,6 +38,7 @@ const REDIRECT = "http://localhost:3000/auth/callback";
 let cloud: FakeCloud;
 let server: LocalDataServer;
 let drive: InstalledApp;
+let starkeepDir: string;
 
 async function post(path: string, body: unknown, headers: Record<string, string> = {}) {
   const res = await fetch(`${server.url}${path}`, {
@@ -61,13 +63,9 @@ async function status(): Promise<Record<string, unknown>> {
   return (await (await fetch(`${server.url}/auth/status`)).json()) as Record<string, unknown>;
 }
 
-beforeAll(async () => {
-  cloud = await startFakeCloud();
-  // The member's account, as an admin created it: a temporary password the
-  // first sign-in must replace.
-  cloud.pool.addUser(EMAIL, TEMPORARY, { sub: FAKE_CLOUD_USER_ID, temporary: true });
-  cloud.pool.addUser("other@example.com", "Other-password-3", { sub: "someone-else" });
+async function start(): Promise<void> {
   server = await startLocalDataServer({
+    starkeepDir,
     config: { apiGatewayUrl: cloud.url, pullIntervalMs: 600_000, pushDebounceMs: 50 },
     signIn: false,
     env: {
@@ -76,11 +74,22 @@ beforeAll(async () => {
     },
   });
   drive = await builtinAppCreds(server, "starkeep-drive");
+}
+
+beforeAll(async () => {
+  cloud = await startFakeCloud();
+  // The member's account, as an admin created it: a temporary password the
+  // first sign-in must replace.
+  cloud.pool.addUser(EMAIL, TEMPORARY, { sub: FAKE_CLOUD_USER_ID, temporary: true });
+  cloud.pool.addUser("other@example.com", "Other-password-3", { sub: "someone-else" });
+  starkeepDir = await mkdtemp(join(tmpdir(), "device-sign-in-"));
+  await start();
 }, 60_000);
 
 afterAll(async () => {
   await server?.stop();
   await cloud?.close();
+  await rm(starkeepDir, { recursive: true, force: true });
 });
 
 describe("signing this machine in", () => {
@@ -107,10 +116,45 @@ describe("signing this machine in", () => {
     expect(await status()).toMatchObject({ state: "signed-out" });
   });
 
-  it("signs in with a code from the managed login page", async () => {
+  it("names the account and sends nothing before the member agrees (ACCESS-884)", async () => {
+    const { record } = await createRecordWithBytes(drive, {
+      bytes: "added-before-the-sign-in",
+      fileName: "earlier.jpg",
+    });
+    cloud.clearExchangeLog();
+    const res = await post("/auth/login", pageSignIn("other@example.com"));
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ email: "other@example.com", confirmAccount: true });
+    const asks = {
+      state: "confirm-account",
+      email: "other@example.com",
+      userId: "someone-else",
+      libraryUserId: null,
+    };
+    expect(await status()).toMatchObject(asks);
+    await server.stopKeepData();
+    await start();
+    expect(await status()).toMatchObject(asks);
+    expect((await post("/auth/confirm", { userId: FAKE_CLOUD_USER_ID })).status).toBe(409);
+    const foreign = { Origin: "https://evil.example" };
+    expect((await post("/auth/confirm", { userId: "someone-else" }, foreign)).status).toBe(403);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(cloud.exchangeLog).toEqual([]);
+
+    // The member refuses: the computer is signed out, and the library stays free.
+    expect((await post("/auth/sign-out", {})).body).toEqual({ ok: true, revocation: "revoked" });
+    expect(await status()).toMatchObject({ state: "signed-out", libraryUserId: null });
+    expect((await post("/auth/confirm", { userId: "someone-else" })).status).toBe(409);
+    expect((await cloud.commonRecords()).map((r) => r.id)).not.toContain(record.id);
+  });
+
+  it("signs in with a code from the managed login page, once the member agrees", async () => {
     const res = await post("/auth/login", pageSignIn(EMAIL));
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body).toMatchObject({ ok: true, email: EMAIL, userId: FAKE_CLOUD_USER_ID });
+    const agreed = await post("/auth/confirm", { userId: FAKE_CLOUD_USER_ID });
+    expect(agreed.status, JSON.stringify(agreed.body)).toBe(200);
+    expect(agreed.body).toMatchObject({ ok: true, email: EMAIL, userId: FAKE_CLOUD_USER_ID });
 
     expect(await status()).toMatchObject({
       state: "signed-in",
@@ -157,6 +201,14 @@ describe("signing this machine in", () => {
     const res = await post("/auth/login", { refreshToken: revoked });
     expect(res.status).toBe(401);
     expect(await status()).toMatchObject({ state: "signed-out" });
+  });
+
+  it("asks no question on a computer whose library already belongs to the account", async () => {
+    const res = await post("/auth/login", pageSignIn(EMAIL));
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).not.toHaveProperty("confirmAccount");
+    expect(await status()).toMatchObject({ state: "signed-in", email: EMAIL });
+    await post("/auth/sign-out", {});
   });
 
   it("signs in again with the harness's refresh token, and the library stays bound to the same user", async () => {
