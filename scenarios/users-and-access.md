@@ -4180,6 +4180,18 @@ Scenario: [ACCESS-154] A member sees the client, its document's host, the access
 
 ```gherkin
 @cloud
+Scenario: [ACCESS-887] A member reads the consent page's own sentences unchanged, whatever name an MCP client chose
+  # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-authorize.test.ts › "the consent page > keeps a program's name from turning the page's own words around"
+  # Note: Some characters change the writing direction of the text after them. The consent and connections pages leave them out.
+  Given an MCP client's name ends with a character that turns the writing direction around
+  When the member reaches the consent page
+  Then the page shows the name without that character
+  And the page reads "The program chose this name; Starkeep has not checked it." from left to right
+```
+
+```gherkin
+@cloud
 Scenario: [ACCESS-155] A member finds read and write preselected only when the MCP client asks for write
   # Intent: confirmed
   Given an MCP client asks for authorization with no write scope, or with one
