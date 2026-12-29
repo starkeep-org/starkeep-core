@@ -313,9 +313,10 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
     return message(deps, 400, "This sign-in has expired or was started elsewhere. Start again.");
   }
   if (!req.query.state || req.query.state !== pending.state) {
-    return message(deps, 400, "This sign-in does not match the one this browser started.", [
-      clearPending(),
-    ]);
+    // On the way to the sign-in page, a newer consent page has replaced this
+    // one, and its sign-in goes on.
+    const over = req.query[CLEARED] ? [] : [clearPending()];
+    return message(deps, 400, "This sign-in does not match the one this browser started.", over);
   }
   if (req.query[CLEARED]) {
     return (
