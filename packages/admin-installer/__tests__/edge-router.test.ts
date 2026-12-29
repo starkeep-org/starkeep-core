@@ -315,6 +315,11 @@ describe("the cookies of a request, by the shared table of headers", () => {
     }
   });
 
+  it("keep every cookie with another name on an own address, also one that arrives twice", async () => {
+    const header = "Host-b=1; __Host-theme=dark; __host-c=2; a=1; a=2; sk_token=t; sk_token=u";
+    expect(await delivered("/apps/dice/", DICE, header)).toBe(header);
+  });
+
   it("stay as they are on the cloud's main address", async () => {
     const header = `\u00e2\u0080\u0080__Host-x=1; __Host-y=1; __Host-y=2; sk_token=t`;
     const request = cfRequest("/apps/photos/", { host: DOMAIN, cookies: edgeCookies(header) });
