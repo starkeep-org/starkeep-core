@@ -104,6 +104,7 @@ beforeAll(async () => {
     identityPoolId: "us-east-2:pool",
     cognitoDomain: DOMAIN,
     apiGatewayUrl: base,
+    customDomain: "photos.example.com",
   });
   route = await import("../src/routes/auth");
   session = await import("@starkeep/operator/admin-session");

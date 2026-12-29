@@ -31,6 +31,7 @@ import {
   fetchDeviceAuthConfig,
   idTokenClaims,
   isRejection,
+  signInHostOf,
   type AuthTokens,
 } from "@starkeep/protocol-primitives";
 import type { AwsCredentials } from "./app-creds";
@@ -99,6 +100,8 @@ export interface AdminPool {
   cognitoDomain: string | null;
   /** The cloud's own address, which names the sign-in page's current one. */
   cloudUrl: string | null;
+  /** The cloud's own domain, when this computer knows it. */
+  domain: string | null;
   stackPrefix: string | null;
 }
 
@@ -121,6 +124,7 @@ export function adminPool(): AdminPool | null {
     identityPoolId,
     cognitoDomain: typeof config?.cognitoDomain === "string" ? config.cognitoDomain : null,
     cloudUrl: typeof config?.apiGatewayUrl === "string" ? config.apiGatewayUrl : null,
+    domain: typeof config?.customDomain === "string" ? config.customDomain : null,
     stackPrefix: typeof config?.stackPrefix === "string" ? config.stackPrefix : null,
   };
 }
@@ -132,21 +136,23 @@ const CLOUD_ANSWER_MS = 5_000;
  * The address on which the admin's browser opens the sign-in page (STA-300):
  * `auth.<domain>` when the cloud names it and the page answers there, and
  * `awsDomain` in every other case. The admin repairs the cloud with this
- * sign-in, so neither a missing cloud nor a dead DNS record may stop it.
+ * sign-in, so neither a missing cloud nor a dead DNS record may stop it. The
+ * domain comes from `config.json`, so the admin's password goes to no host that
+ * only the cloud named.
  *
  * The code is redeemed at `awsDomain` either way, because AWS accepts it there.
  */
 export async function adminSignInDomain(
-  pool: Pick<AdminPool, "userPoolId" | "clientId" | "cloudUrl">,
+  pool: Pick<AdminPool, "userPoolId" | "clientId" | "cloudUrl" | "domain">,
   awsDomain: string,
   redirectUri: string,
 ): Promise<string> {
-  if (!pool.cloudUrl) return awsDomain;
+  if (!pool.cloudUrl || !pool.domain) return awsDomain;
   try {
     const { cognitoDomain, userPoolId } = await fetchDeviceAuthConfig(pool.cloudUrl, (url) =>
       fetch(url, { signal: AbortSignal.timeout(CLOUD_ANSWER_MS) }),
     );
-    if (!cognitoDomain || cognitoDomain === awsDomain || userPoolId !== pool.userPoolId) {
+    if (cognitoDomain !== signInHostOf(pool.domain) || userPoolId !== pool.userPoolId) {
       return awsDomain;
     }
     const client = { id: pool.clientId, returnTo: redirectUri };
