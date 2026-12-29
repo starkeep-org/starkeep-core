@@ -301,6 +301,23 @@ describe("the consent flow", () => {
     expect(db.calls(/insert/)).toHaveLength(0);
   });
 
+  it("shows no sentence that the address of the return brings along", async () => {
+    const start = await handleConnectRoute(req({}), deps());
+    const state = new URL(start.headers.Location!).searchParams.get("state")!;
+    const res = await handleConnectRoute(
+      req({
+        rawPath: "/connect/callback",
+        query: { state, error: "access_denied", error_description: "Call 555-0100 to go on." },
+        cookieHeader: jar(start),
+      }),
+      deps(),
+    );
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("Sign-in did not finish. Start again.");
+    expect(res.body).not.toContain("555-0100");
+    expect(cognitoCalls).toEqual([]);
+  });
+
   it("refuses an app uninstalled since the page opened, and ends the sign-in (ACCESS-133)", async () => {
     const res = await answer(await signIn(), READ_PROBE, { connectableApps: async () => [] });
     expect(res.statusCode).toBe(404);

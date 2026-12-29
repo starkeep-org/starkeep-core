@@ -316,12 +316,12 @@ async function callback(req: ConnectRequest, deps: ConnectDeps): Promise<Connect
     ]);
   }
   if (req.query.error) {
-    return message(
-      deps,
-      400,
-      `Sign-in did not finish: ${req.query.error_description ?? req.query.error}`,
-      [clearPending()],
-    );
+    // The address of the return may come from anybody, so its words stay off the page.
+    console.warn("[connect] the managed login answered:", {
+      error: req.query.error,
+      description: req.query.error_description,
+    });
+    return message(deps, 400, "Sign-in did not finish. Start again.", [clearPending()]);
   }
   const code = req.query.code;
   if (!code) return message(deps, 400, "Sign-in returned no code.", [clearPending()]);
