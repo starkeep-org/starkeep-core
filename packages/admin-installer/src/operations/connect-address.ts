@@ -204,11 +204,11 @@ function signInStateOf(
   { state, host, message, record }: SignInAddressOutcome,
   earlierRecord: ValidationRecord | undefined,
 ): SignInAddressState | undefined {
-  if (state === "off" || !host) return undefined;
+  if (state === "off") return undefined;
   const kept = record ?? (state === "ready" ? earlierRecord : undefined);
   return {
     state,
-    host,
+    ...(host ? { host } : {}),
     ...(message ? { message } : {}),
     ...(kept ? { record: kept } : {}),
   };

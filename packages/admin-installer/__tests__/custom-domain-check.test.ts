@@ -23,15 +23,20 @@ vi.mock("node:dns", () => ({ promises: dns }));
 
 /** What each host answers for its public keys. A host without an entry refuses the connection. */
 let keysOn: Record<string, string>;
+/** Where each host sends a sign-in, for a host that shows a sign-in page. */
+let signInOn: Record<string, string>;
+let asked: string[];
 vi.mock("node:https", () => ({
-  request: (options: { host: string }, onAnswer: (res: EventEmitter) => void) => {
+  request: (options: { host: string; path: string }, onAnswer: (res: EventEmitter) => void) => {
     const req = Object.assign(new EventEmitter(), {
       end: () => {
-        const body = keysOn[options.host];
+        asked.push(`https://${options.host}${options.path}`);
+        const location = options.path.startsWith("/oauth2/") ? signInOn[options.host] : undefined;
+        const body = location ? "" : keysOn[options.host];
         if (body === undefined) return req.emit("error", new Error("ECONNREFUSED"));
         const res = Object.assign(new EventEmitter(), {
-          statusCode: 200,
-          headers: {},
+          statusCode: location ? 302 : 200,
+          headers: location ? { location } : {},
           setEncoding() {},
         });
         onAnswer(res);
@@ -63,6 +68,8 @@ beforeEach(() => {
   dns.resolve4.mockReset().mockRejectedValue(new Error("ENOTFOUND"));
   dns.reverse.mockReset();
   keysOn = {};
+  signInOn = {};
+  asked = [];
 });
 
 describe("customDomainSetRefusal (CLOUD-SETUP-182)", () => {
@@ -253,6 +260,44 @@ describe("checkCustomDomain", () => {
     acm.on(DescribeCertificateCommand).resolves({ Certificate: { Status: "ISSUED" } });
     await checkCustomDomain({ ...external, status: "active", wildcard: true }, CREDS);
     expect(acm.commandCalls(ListCertificatesCommand)).toHaveLength(0);
+  });
+
+  describe("the sign-in page's own address (CLOUD-SETUP-851)", () => {
+    const host = "auth.photos.example.org";
+    const check = async (config: { deviceUserPoolClientId?: string } = {}) =>
+      (
+        await checkCustomDomain({ ...external, certificateArn: undefined }, CREDS, {
+          deviceUserPoolClientId: "device-client",
+          connectAddress: {
+            state: "off",
+            domains: [external.name],
+            signIn: { state: "ready", host },
+          },
+          ...config,
+        })
+      ).signInAnswers;
+
+    it("answers when the page accepts this cloud's client", async () => {
+      signInOn = { [host]: `https://${host}/login?client_id=device-client` };
+      expect(await check()).toBe(true);
+      expect(new URL(asked[0]!).searchParams.get("client_id")).toBe("device-client");
+    });
+
+    it("does not answer when the name is gone, or shows another page", async () => {
+      expect(await check()).toBe(false);
+      signInOn = { [host]: `https://${host}/error?error=invalid_client` };
+      expect(await check()).toBe(false);
+      signInOn = { [host]: "https://photos.example.org/login" };
+      expect(await check()).toBe(false);
+    });
+
+    it("is not asked on a cloud whose update never worked on it", async () => {
+      const found = await checkCustomDomain({ ...external, certificateArn: undefined }, CREDS, {
+        deviceUserPoolClientId: "device-client",
+      });
+      expect(found).not.toHaveProperty("signInAnswers");
+      expect(asked).toEqual([]);
+    });
   });
 
   describe("the consent pages' own address (CLOUD-SETUP-870)", () => {

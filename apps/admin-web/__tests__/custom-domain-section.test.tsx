@@ -46,6 +46,7 @@ let checkResult: {
   wildcardPointsAtDistribution?: boolean;
   wildcardCertificateStatus?: string;
   connectAnswers?: boolean;
+  signInAnswers?: boolean;
 };
 /** The account zone /zone reports for the domain, or null for external DNS. */
 let zone: string | null;
@@ -390,6 +391,67 @@ describe("the consent pages' own address (STA-300)", () => {
   });
 });
 
+describe("the sign-in page's own address (STA-300)", () => {
+  const host = `auth.${DOMAIN}`;
+  const record = { name: host, type: "CNAME", value: "d9.cloudfront.net" };
+  const active = { ...external("active"), wildcard: true };
+  const show = async (signIn: Record<string, unknown>) => {
+    config = {
+      customDomain: DOMAIN,
+      customDomainStatus: active,
+      connectAddress: { state: "off", domains: [DOMAIN], signIn },
+    };
+    await open();
+  };
+  const update = () => screen.queryByRole("button", { name: "Update cloud" });
+  const checkFinds = (signInAnswers: boolean) => {
+    checkResult = { pointsAtDistribution: true, wildcardPointsAtDistribution: true, signInAnswers };
+  };
+
+  it("says that the page answers on auth.<domain> (CLOUD-SETUP-843)", async () => {
+    await show({ state: "ready", host });
+    expect(screen.getByText(/The sign-in page answers on/).textContent).toContain(host);
+    expect(update()).toBeNull();
+  });
+
+  it("names the obstacle, and offers the update that looks again (CLOUD-SETUP-844, CLOUD-SETUP-847)", async () => {
+    await show({ state: "waiting", host, message: `The installed app "auth" holds it.` });
+    expect(screen.getByText(/The installed app "auth" holds it/)).toBeDefined();
+    await userEvent.click(update()!);
+    expect(runInstallStream).toHaveBeenCalledOnce();
+  });
+
+  it("shows the record for another provider, and offers the update once it exists (CLOUD-SETUP-845)", async () => {
+    checkFinds(true);
+    await show({ state: "waiting", host, message: "The page stays. Add the record.", record });
+    expect(screen.getByText(record.value)).toBeDefined();
+    expect(screen.getByText(/The page stays/)).toBeDefined();
+    expect(update()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect(await screen.findByText(/Update the cloud to open sign-ins there/)).toBeDefined();
+    expect(update()).not.toBeNull();
+  });
+
+  it("says that a dead page does not answer, beside the record to restore (CLOUD-SETUP-851)", async () => {
+    checkFinds(false);
+    await show({ state: "ready", host, record });
+    await userEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect((await screen.findByText(/The sign-in page does not open/)).textContent).toContain(
+      "return it to the AWS address",
+    );
+    expect(screen.getByText(record.value)).toBeDefined();
+    expect(update()).not.toBeNull();
+  });
+
+  it("says on Remove that the page returns to the AWS address (CLOUD-SETUP-849)", async () => {
+    await show({ state: "ready", host, record });
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("The sign-in page returns to the AWS address.");
+    expect(dialog.textContent).toContain(`CNAME ${host}`);
+  });
+});
+
 describe("Set up", () => {
   const saves = () => requests.filter((r) => r.method === "PUT");
 
@@ -414,6 +476,7 @@ describe("Set up", () => {
     await pressSetUp();
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("Route53 zone example.com");
+    expect(dialog.textContent).toContain(`The sign-in page moves to auth.${DOMAIN}.`);
     expect(within(dialog).getByText(`A ${DOMAIN}`)).toBeDefined();
     expect(within(dialog).getByText(`CNAME _<code>.${DOMAIN}`)).toBeDefined();
     expect(saves()).toEqual([]);

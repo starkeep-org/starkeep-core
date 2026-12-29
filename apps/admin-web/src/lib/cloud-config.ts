@@ -70,7 +70,7 @@ export interface StarkeepConfig {
   customDomain?: string;
   /** Written by the cloud data server install: where the custom domain stands. */
   customDomainStatus?: CustomDomainStatus;
-  /** Written by the same install: where the consent pages' own address stands. */
+  /** Written by the same install: where the consent and sign-in pages' own addresses stand. */
   connectAddress?: ConnectAddressState;
   apiGatewayId?: string;
   apiGatewayExecutionArn?: string;

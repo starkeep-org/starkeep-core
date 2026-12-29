@@ -36,6 +36,7 @@ import {
   recordsToAdd,
   removeWords,
   setUpWords,
+  signInPageSentence,
   wildcardCertificateSentence,
   wildcardPointsSentence,
   wildcardRecordSentence,
@@ -50,7 +51,7 @@ import { flag, type Command } from "../command";
 import { CliError, usageError } from "../errors";
 import type { Io } from "../io";
 import { cloudUpdateNote, runCloudUpdate } from "./cloud-update";
-import { cloudAddress, readDomainConfig, stateLine } from "./domain-state";
+import { cloudAddress, readDomainConfig, signInPageHost, stateLine } from "./domain-state";
 
 function requireCloud(): void {
   if (!cloudInstalled()) {
@@ -110,8 +111,10 @@ export interface DomainReport {
   records: ReturnType<typeof recordsToAdd>;
   ownAddresses: boolean;
   sharedAddressReason: string | null;
-  /** Where the last update left the consent pages' own address. */
+  /** Where the last update left the consent and sign-in pages' own addresses. */
   connectAddress: ConnectAddressState | null;
+  /** Where new sign-ins open; null while the cloud does not answer on its own domain. */
+  signInPage: string | null;
   next: DomainNext;
   /** The command for the next step, for a script; null when nothing is left to do. */
   nextCommand: string | null;
@@ -176,6 +179,7 @@ async function readReport(io: Io, { afterUpdate = false } = {}): Promise<DomainR
     ownAddresses: servesOwnAddresses(status, check),
     sharedAddressReason: applied || !status ? sharedAddressReason(status, check) : null,
     connectAddress: config.connectAddress ?? null,
+    signInPage: signInPageHost(config),
     next,
     nextCommand: nextCommandOf(next),
     ...(checkError !== undefined ? { checkError } : {}),
@@ -231,6 +235,7 @@ function printReport(io: Io, report: DomainReport): void {
       `APPS    ${report.ownAddresses ? `own addresses by default, such as <app>.${status.name}` : "the shared address"}`,
     );
   }
+  if (report.signInPage) io.print(`SIGN-IN ${report.signInPage}`);
   if (config.customDomainKept) {
     io.print(
       `KEPT    the certificate for ${config.customDomainKept.name} stays on the distribution, unused, until another domain replaces it`,
@@ -255,6 +260,15 @@ function printReport(io: Io, report: DomainReport): void {
   if (report.sharedAddressReason && status) {
     io.print();
     io.print(report.sharedAddressReason);
+  }
+  const signInPage = signInPageSentence(
+    status ?? undefined,
+    report.connectAddress ?? undefined,
+    report.check?.signInAnswers,
+  );
+  if (signInPage) {
+    io.print();
+    io.print(signInPage);
   }
   const consentPages = consentPagesSentence(
     report.connectAddress ?? undefined,

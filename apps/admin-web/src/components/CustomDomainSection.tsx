@@ -40,6 +40,7 @@ import {
   recordsToAdd,
   removeWords,
   setUpWords,
+  signInPageSentence,
   wildcardCertificateSentence,
   wildcardPointsSentence,
   wildcardRecordSentence,
@@ -58,6 +59,8 @@ interface Check {
   wildcardRecordNow?: string | null;
   /** Whether the consent pages' own address leads to the gateway. */
   connectAnswers?: boolean;
+  /** Whether `auth.<domain>` shows this cloud's sign-in page. */
+  signInAnswers?: boolean;
 }
 
 /** Text with names in backticks, the names shown in a fixed-width font. */
@@ -370,15 +373,18 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
   const records = recordsToAdd(applied ? status : undefined, config.connectAddress).map((r) => (
     <RecordLine key={r.name} name={r.name} type={r.type} value={r.value} />
   ));
-  // An active domain whose apps or consent pages wait only on an update for
-  // their own addresses (CLOUD-SETUP-178): the section offers the update.
+  // An active domain whose apps, sign-in page or consent pages wait only on an
+  // update for their own addresses (CLOUD-SETUP-178): the section offers the update.
   const next = customDomainNext({
     domain,
     status,
     check: check ?? undefined,
     connect: config.connectAddress,
   });
-  const consentPages = consentPagesSentence(config.connectAddress, check?.connectAnswers);
+  const pages = [
+    signInPageSentence(status, config.connectAddress, check?.signInAnswers),
+    consentPagesSentence(config.connectAddress, check?.connectAnswers),
+  ].filter((sentence) => sentence !== null);
   const updateForAddresses = status?.status === "active" && next.kind === "apply" && (
     <Button className={ACTION_OCCASIONAL} disabled={busy} onClick={() => void act(async () => {})}>
       Update cloud
@@ -445,12 +451,15 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
             Set up
           </Button>
         </div>
-        {!domain && consentPages && (
+        {
           // What a removal left for the next update.
-          <p className="text-xs text-muted-foreground">
-            <Marked text={consentPages} />
-          </p>
-        )}
+          !domain &&
+            pages.map((sentence) => (
+              <p key={sentence} className="text-xs text-muted-foreground">
+                <Marked text={sentence} />
+              </p>
+            ))
+        }
         {domain && !applied && (
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs text-muted-foreground">
@@ -546,11 +555,11 @@ export function CustomDomainSection({ onChanged }: { onChanged: () => void }) {
         <p className="text-sm">
           The cloud answers on <span className="font-mono">{domain}</span>.
         </p>
-        {consentPages && (
-          <p className="text-sm">
-            <Marked text={consentPages} />
+        {pages.map((sentence) => (
+          <p key={sentence} className="text-sm">
+            <Marked text={sentence} />
           </p>
-        )}
+        ))}
         {status?.mode === "route53" && status.wildcardRecord && (
           // CLOUD-SETUP-177: a record someone else made keeps the wildcard
           // name, and with it every app's own address, out.

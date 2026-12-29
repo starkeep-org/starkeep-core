@@ -16,6 +16,8 @@ export type DomainConfig = CustomDomainConfigFields & {
   cloudfrontDomain?: string;
   publicBaseUrl?: string;
   apiGatewayUrl?: string;
+  deviceUserPoolClientId?: string;
+  cognitoDomain?: string;
 };
 
 export const readDomainConfig = (): DomainConfig => (readConfig() ?? {}) as DomainConfig;
@@ -26,6 +28,16 @@ export function cloudAddress(config: DomainConfig): string {
     config.publicBaseUrl ??
     (config.cloudfrontDomain ? `https://${config.cloudfrontDomain}` : "its cloudfront.net address")
   );
+}
+
+/**
+ * Where new sign-ins open on a cloud that answers on its own domain, or null.
+ * Without a domain the page has one address, which nobody chose.
+ */
+export function signInPageHost(config: DomainConfig): string | null {
+  if (config.customDomainStatus?.status !== "active") return null;
+  const own = config.connectAddress?.signIn;
+  return (own?.state === "ready" ? own.host : config.cognitoDomain) ?? null;
 }
 
 /** The state line for the domain, as Admin's section words it. */
