@@ -350,5 +350,7 @@ describe("the uninstall (CLOUD-SETUP-871)", () => {
     );
     expect(runs[0]!.input.signIn!.keepCertificatesOf).toBeUndefined();
     expect(stored()!.domains).toEqual([FIRST]);
+    // Admin and the terminal show it until a later run finishes.
+    expect(stored()!.signIn).toEqual({ state: "waiting", message: left });
   });
 });

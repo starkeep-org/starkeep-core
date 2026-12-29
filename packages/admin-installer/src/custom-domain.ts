@@ -29,7 +29,8 @@ import {
   paginateListHostedZones,
   type ResourceRecordSet,
 } from "@aws-sdk/client-route-53";
-import { leadsToGateway } from "./connect-probe";
+import { localCallbackUrls } from "@starkeep/protocol-primitives";
+import { leadsToGateway, showsSignInPage } from "./connect-probe";
 import type { AwsCredentials } from "./session";
 import type { CloudDataServerCustomDomain } from "./builtin-programs/cloud-data-server-program";
 
@@ -392,7 +393,8 @@ export function signingHosts(
 export interface SignInAddressState {
   /** `ready`: new sign-ins open `host`. `waiting`: they open the AWS address. */
   state: "ready" | "waiting";
-  host: string;
+  /** Absent when only an earlier domain's address is left to remove. */
+  host?: string;
   /** What is left to do, and why. */
   message?: string;
   /** The CNAME that the operator adds, or keeps, at the domain's DNS provider. */
@@ -1132,6 +1134,11 @@ export interface CustomDomainCheck {
    * update has worked on that address.
    */
   connectAnswers?: boolean;
+  /**
+   * Whether `auth.<domain>` shows this cloud's sign-in page. Absent when no
+   * update has worked on that address.
+   */
+  signInAnswers?: boolean;
 }
 
 /** A name under the domain that no app owns, which only a wildcard record answers. */
@@ -1145,25 +1152,38 @@ const STATUS_RANK = ["ISSUED", "PENDING_VALIDATION"];
  * external certificate's state in ACM, whether public DNS sends the domain
  * and its wildcard name to the distribution, and what still keeps apps off
  * their own addresses. With `config`, also whether the consent pages' own
- * address leads to the gateway. Throws when ACM cannot be read.
+ * address leads to the gateway, and the sign-in page's shows the page. Throws
+ * when ACM cannot be read.
  */
 export async function checkCustomDomain(
   status: CustomDomainStatus,
   creds: AwsCredentials,
-  config: Pick<CustomDomainConfigFields, "connectAddress"> & { apiGatewayUrl?: string } = {},
+  config: Pick<CustomDomainConfigFields, "connectAddress"> & {
+    apiGatewayUrl?: string;
+    deviceUserPoolClientId?: string;
+  } = {},
 ): Promise<CustomDomainCheck> {
   const connectHost = config.connectAddress?.host;
-  const [pointsAtDistribution, wildcardPointsAtDistribution, connectAnswers] = await Promise.all([
-    domainPointsAt(status.name, status.aliasTarget),
-    domainPointsAt(`${WILDCARD_PROBE_LABEL}.${status.name}`, status.aliasTarget),
-    connectHost && config.apiGatewayUrl
-      ? leadsToGateway(connectHost, new URL(config.apiGatewayUrl).host)
-      : undefined,
-  ]);
+  const signInHost = config.connectAddress?.signIn?.host;
+  const [pointsAtDistribution, wildcardPointsAtDistribution, connectAnswers, signInAnswers] =
+    await Promise.all([
+      domainPointsAt(status.name, status.aliasTarget),
+      domainPointsAt(`${WILDCARD_PROBE_LABEL}.${status.name}`, status.aliasTarget),
+      connectHost && config.apiGatewayUrl
+        ? leadsToGateway(connectHost, new URL(config.apiGatewayUrl).host)
+        : undefined,
+      signInHost && config.deviceUserPoolClientId
+        ? showsSignInPage(signInHost, {
+            id: config.deviceUserPoolClientId,
+            returnTo: localCallbackUrls()[0]!,
+          })
+        : undefined,
+    ]);
   const result: CustomDomainCheck = {
     pointsAtDistribution,
     wildcardPointsAtDistribution,
     ...(connectAnswers === undefined ? {} : { connectAnswers }),
+    ...(signInAnswers === undefined ? {} : { signInAnswers }),
   };
   const acm = acmClient(creds);
   if (status.certificateArn) {

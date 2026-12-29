@@ -275,6 +275,80 @@ describe("starkeep cloud domain and the consent pages' own address (STA-300)", (
   });
 });
 
+describe("starkeep cloud domain and the sign-in page's own address (STA-300)", () => {
+  const host = `auth.${D}`;
+  const AWS_HOST = "sk-1.auth.us-east-2.amazoncognito.com";
+  const record = { name: host, type: "CNAME", value: "d9.cloudfront.net" };
+  const show = async (signIn: Record<string, unknown> | undefined, argv: string[] = []) => {
+    writeConfig({
+      customDomain: D,
+      customDomainStatus: external("active"),
+      cognitoDomain: AWS_HOST,
+      deviceUserPoolClientId: "device",
+      connectAddress: { state: "ready", host: `connect.${D}`, domains: [D], signIn },
+    });
+    return run(["cloud", "domain", ...argv]);
+  };
+
+  it("names the page's address on the domain, for a script too (CLOUD-SETUP-853)", async () => {
+    state.check.signInAnswers = true;
+    const { code, out } = await show({ state: "ready", host });
+    expect(code).toBe(0);
+    expect(out).toContain(`SIGN-IN ${host}\n`);
+    expect(out).toContain(`The sign-in page answers on \`${host}\`.`);
+    expect(out).toContain("Nothing is left to do.");
+    expect(state.checkedConfig).toMatchObject({ deviceUserPoolClientId: "device" });
+    const { result } = await show({ state: "ready", host }, ["--json"]);
+    expect(result!.data).toMatchObject({ signInPage: host, connectAddress: { signIn: { host } } });
+  });
+
+  it("names the AWS address, what the move awaits, and the next command (CLOUD-SETUP-845, CLOUD-SETUP-853)", async () => {
+    const message = `The sign-in page stays on ${AWS_HOST}. ${host} does not show it yet.`;
+    state.check.signInAnswers = false;
+    const { out } = await show({ state: "waiting", host, message, record });
+    expect(out).toContain(`SIGN-IN ${AWS_HOST}\n`);
+    expect(out).toContain(message);
+    expect(out).toMatch(new RegExp(`CNAME {2}${host.replace(/\./g, "\\.")} +d9\\.cloudfront`));
+    expect(out).toContain(
+      `Waiting for ${host} to show the sign-in page. Then run \`starkeep cloud domain apply\`.`,
+    );
+    state.check.signInAnswers = true;
+    const applied = await run(["cloud", "domain", "apply", "--yes"]);
+    expect(applied.out).toContain(`The update will open the sign-in page on ${host}.`);
+    expect(state.runs).toHaveLength(1);
+  });
+
+  it("says that a dead page does not answer, and offers the way back (CLOUD-SETUP-851)", async () => {
+    state.check.signInAnswers = false;
+    const { out } = await show({ state: "ready", host, record });
+    expect(out).toContain(`\`${host}\` does not answer. Restore the record of \`${host}\``);
+    expect(out).toContain(
+      "Next: run `starkeep cloud domain apply` to return the sign-in page to the AWS address.",
+    );
+  });
+
+  it("names the AWS address before the first update that looks for the page's own", async () => {
+    const { out } = await show(undefined);
+    expect(out).toContain(`SIGN-IN ${AWS_HOST}\n`);
+    expect(out).not.toContain(host);
+  });
+
+  it("names no sign-in page on a cloud without a domain", async () => {
+    writeConfig({ cognitoDomain: AWS_HOST });
+    expect((await run(["cloud", "domain"])).out).not.toMatch(/sign-in/i);
+  });
+
+  it("says before a setup and a removal where the page goes (CLOUD-SETUP-843, CLOUD-SETUP-849)", async () => {
+    await show({ state: "ready", host });
+    const removal = await run(["cloud", "domain", "remove"], ["n"]);
+    expect(removal.out).toContain("The sign-in page returns to the AWS address.");
+    writeConfig({});
+    const setup = await run(["cloud", "domain", "set", D], ["n"]);
+    expect(setup.out).toContain(`The sign-in page moves to \`${host}\`.`);
+    expect(state.runs).toEqual([]);
+  });
+});
+
 describe("starkeep cloud domain set (CLOUD-SETUP-180)", () => {
   it("shows the Route53 records it adds, asks, and saves and updates only on yes", async () => {
     state.zone = { id: "Z1", name: "example.com" };

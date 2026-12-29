@@ -9,6 +9,7 @@
  * fixed-width font and the terminal prints with the backticks. Free of
  * `node:*` imports, because the section runs in the browser.
  */
+import { signInAddressProblem, signInHostOf } from "@starkeep/protocol-primitives";
 import type { ConnectAddressState, CustomDomainStatus, ValidationRecord } from "./custom-domain";
 
 /** One block of the words: a paragraph, or a list of short items. */
@@ -38,6 +39,10 @@ export function setUpWords(
   zone: string | null,
   surface: DomainSurface,
 ): DomainTextBlock[] {
+  // A domain that cannot carry the address keeps the page where it is.
+  const signInPage = signInAddressProblem(domain)
+    ? ""
+    : `The sign-in page moves to \`${signInHostOf(domain)}\`.`;
   if (zone) {
     return [
       p(
@@ -61,6 +66,7 @@ export function setUpWords(
           "records. The CNAME record stays until another domain replaces the certificate or the " +
           "cloud is removed.",
       ),
+      ...(signInPage ? [p(signInPage)] : []),
     ];
   }
   const records =
@@ -92,8 +98,8 @@ export function setUpWords(
     ),
     { kind: "list", items: steps, ordered: true },
     p(
-      `The consent pages move to \`connect.${domain}\` after one more record, which the last ` +
-        "update shows.",
+      `${signInPage && `${signInPage} `}The consent pages move to \`connect.${domain}\` after ` +
+        "one more record, which the last update shows.",
     ),
     p("The cloud's cloudfront.net address keeps working throughout."),
   ];
@@ -103,7 +109,7 @@ export function setUpWords(
  * The words before a removal of `domain`, from where the last install left
  * it: the links that stop working, the records the update deletes or the
  * operator deletes at the provider, and what stays. `connect` is where the
- * last update left the consent pages' own address.
+ * last update left the consent pages' and the sign-in page's own addresses.
  */
 export function removeWords(
   domain: string,
@@ -111,6 +117,7 @@ export function removeWords(
   connect?: ConnectAddressState,
 ): DomainTextBlock[] {
   const connectHost = connect?.host === `connect.${domain}` ? connect.host : undefined;
+  const signIn = connect?.signIn?.host === signInHostOf(domain) ? connect.signIn : undefined;
   const blocks: DomainTextBlock[] = [
     p(
       status?.status === "active"
@@ -119,6 +126,7 @@ export function removeWords(
             "Links on the cloud's cloudfront.net address keep working."
         : `Links never used ${domain}, so no link stops working.`,
     ),
+    ...(signIn?.state === "ready" ? [p("The sign-in page returns to the AWS address.")] : []),
   ];
   if (status?.status === "pending-validation") {
     blocks.push(
@@ -175,6 +183,7 @@ export function removeWords(
           ...(connectHost && (connect?.state === "ready" || connect?.record?.name === connectHost)
             ? [`CNAME ${connectHost}`]
             : []),
+          ...(signIn?.record ? [`CNAME ${signIn.record.name}`] : []),
         ],
       },
     );
@@ -205,8 +214,8 @@ export type DnsRecord = ValidationRecord;
  * The records an external domain needs at the DNS provider: the validation
  * record while the certificate is pending, the domain's CNAME, and the
  * wildcard name's CNAME, which apps' own addresses resolve through, and the
- * record that the consent pages' own address waits for or keeps. A Route53
- * domain needs none, because the update writes them.
+ * records that the consent pages' and the sign-in page's own addresses wait for
+ * or keep. A Route53 domain needs none, because the update writes them.
  */
 export function recordsToAdd(
   status: CustomDomainStatus | undefined,
@@ -220,6 +229,7 @@ export function recordsToAdd(
     { name: status.name, type: "CNAME", value: status.aliasTarget },
     { name: `*.${status.name}`, type: "CNAME", value: status.aliasTarget },
     ...(status.status === "active" && connect?.record ? [connect.record] : []),
+    ...(status.status === "active" && connect?.signIn?.record ? [connect.signIn.record] : []),
   ];
 }
 
@@ -231,6 +241,8 @@ export interface DomainCheckFacts {
   wildcardCertificateStatus?: string;
   /** Whether the consent pages' own address leads to the gateway. */
   connectAnswers?: boolean;
+  /** Whether `auth.<domain>` shows this cloud's sign-in page. */
+  signInAnswers?: boolean;
 }
 
 export const certificateSentence = (status: string | undefined): string =>
@@ -290,9 +302,79 @@ export function consentPagesSentence(
   return message ?? null;
 }
 
-/** Whether the address waits only for its CNAME at another DNS provider. */
-const awaitsRecord = ({ state, host, record }: ConnectAddressState): boolean =>
+/**
+ * Where the sign-in page answers, or what keeps it on the AWS address
+ * (STA-300). `answers` is the check's finding. Null while no update has worked
+ * on an address of its own.
+ */
+export function signInPageSentence(
+  status: CustomDomainStatus | undefined,
+  connect: ConnectAddressState | undefined,
+  answers?: boolean,
+): string | null {
+  const signIn = connect?.signIn;
+  if (!signIn) return null;
+  const { state, host, message, record } = signIn;
+  if (state === "ready" && host) {
+    if (answers === false) {
+      // Without a record of its own, the wildcard record leads to the page.
+      const lost = status?.mode === "external" ? (record?.name ?? `*.${status.name}`) : null;
+      return (
+        `The sign-in page does not open, because \`${host}\` does not answer. ` +
+        (lost ? `Restore the record of \`${lost}\`, or update` : "Update") +
+        " the cloud to return it to the AWS address."
+      );
+    }
+    return `The sign-in page answers on \`${host}\`.${message ? ` ${message}` : ""}`;
+  }
+  if (awaitsRecord(signIn) && answers) {
+    return `\`${host}\` shows the sign-in page. Update the cloud to open sign-ins there.`;
+  }
+  return message ?? null;
+}
+
+/** Whether an address waits only for its CNAME at another DNS provider. */
+const awaitsRecord = ({
+  state,
+  host,
+  record,
+}: Pick<ConnectAddressState, "state" | "host" | "record">): boolean =>
   state === "waiting" && host !== undefined && record?.name === host;
+
+/** What the sign-in page's own address awaits, once the domain is active. */
+function signInNext(
+  { name }: CustomDomainStatus,
+  connect: ConnectAddressState | undefined,
+  check: DomainCheckFacts | undefined,
+): DomainNext {
+  const signIn = connect?.signIn;
+  if (!signIn?.host) return { kind: "done" };
+  const { host, state } = signIn;
+  if (state === "ready") {
+    return check?.signInAnswers === false
+      ? { kind: "apply", why: "return the sign-in page to the AWS address" }
+      : { kind: "done" };
+  }
+  // No update changes what the domain cannot carry.
+  if (signInAddressProblem(name)) return { kind: "done" };
+  if (awaitsRecord(signIn)) {
+    if (!check) return { kind: "check" };
+    if (!check.signInAnswers) {
+      return { kind: "wait", why: `Waiting for ${host} to show the sign-in page.` };
+    }
+  }
+  return { kind: "apply", why: `open the sign-in page on ${host}` };
+}
+
+/** One step for both addresses. An update that helps one does not wait for the other. */
+function bothNext(signIn: DomainNext, connect: DomainNext): DomainNext {
+  const steps = [signIn, connect];
+  const applies = steps.flatMap((s) => (s.kind === "apply" ? [s.why] : []));
+  if (applies.length > 0) return { kind: "apply", why: applies.join(" and ") };
+  if (steps.some((s) => s.kind === "check")) return { kind: "check" };
+  const waits = steps.flatMap((s) => (s.kind === "wait" ? [s.why] : []));
+  return waits.length > 0 ? { kind: "wait", why: waits.join(" ") } : { kind: "done" };
+}
 
 /** What the consent pages' own address awaits, once the domain is active. */
 function connectNext(
@@ -355,9 +437,12 @@ export function customDomainNext(opts: DomainNextFacts): DomainNext {
   const { domain, status } = opts;
   if (own.kind === "apply" || own.kind === "check") return own;
   if (!domain || status?.name !== domain || status.status !== "active") return own;
-  // An update that helps the consent pages does not wait for the apps' addresses.
-  const connect = connectNext(opts.connect, opts.check);
-  return connect.kind === "apply" || own.kind === "done" ? connect : own;
+  // An update that helps the cloud's own pages does not wait for the apps' addresses.
+  const pages = bothNext(
+    signInNext(status, opts.connect, opts.check),
+    connectNext(opts.connect, opts.check),
+  );
+  return pages.kind === "apply" || own.kind === "done" ? pages : own;
 }
 
 interface DomainNextFacts {
@@ -372,11 +457,11 @@ interface DomainNextFacts {
    * when omitted, as in Admin's section.
    */
   appsAwaitingOwnAddress?: number;
-  /** Where the last update left the consent pages' own address, `connectAddress`. */
+  /** Where the last update left the consent and sign-in pages' own addresses, `connectAddress`. */
   connect?: ConnectAddressState;
 }
 
-/** The step of the domain itself, without the consent pages' own address. */
+/** The step of the domain itself, without the cloud's own pages. */
 function domainNext(opts: DomainNextFacts): DomainNext {
   const { domain, status, check } = opts;
   if (!domain) {

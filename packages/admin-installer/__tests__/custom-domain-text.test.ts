@@ -10,8 +10,13 @@ import {
   recordsToAdd,
   removeWords,
   setUpWords,
+  signInPageSentence,
 } from "../src/custom-domain-text";
-import type { ConnectAddressState, CustomDomainStatus } from "../src/custom-domain";
+import type {
+  ConnectAddressState,
+  CustomDomainStatus,
+  SignInAddressState,
+} from "../src/custom-domain";
 
 const D = "photos.example.com";
 const ALIAS = "d1.cloudfront.net";
@@ -24,6 +29,8 @@ const status = (s: Partial<CustomDomainStatus>): CustomDomainStatus => ({
   wildcard: true,
   ...s,
 });
+/** Its `auth.` name passes AWS's 63 characters. */
+const LONG_DOMAIN = `${"a".repeat(55)}.example.com`;
 const C = `connect.${D}`;
 const RECORD = { name: C, type: "CNAME", value: "d-1.execute-api.us-east-2.amazonaws.com" };
 const connect = (c: Partial<ConnectAddressState>): ConnectAddressState => ({
@@ -32,6 +39,11 @@ const connect = (c: Partial<ConnectAddressState>): ConnectAddressState => ({
   domains: [D],
   ...c,
 });
+const A = `auth.${D}`;
+const SIGN_IN_RECORD = { name: A, type: "CNAME", value: "d9.cloudfront.net" };
+/** Both addresses, with the consent pages' one finished. */
+const signIn = (s: Partial<SignInAddressState>): ConnectAddressState =>
+  connect({ signIn: { state: "ready", host: A, ...s } });
 const text = (blocks: ReturnType<typeof setUpWords>) => domainTextLines(blocks).join("\n");
 
 describe("setUpWords", () => {
@@ -158,6 +170,92 @@ describe("consentPagesSentence", () => {
   });
 });
 
+describe("the sign-in page's own address (STA-300)", () => {
+  it("is named before a setup, in both DNS modes (CLOUD-SETUP-843)", () => {
+    for (const zone of ["example.com", null]) {
+      for (const surface of ["admin", "cli"] as const) {
+        expect(text(setUpWords(D, zone, surface))).toContain(`The sign-in page moves to \`${A}\``);
+      }
+    }
+  });
+
+  it("is not promised for a domain that cannot carry it (CLOUD-SETUP-848)", () => {
+    for (const domain of [LONG_DOMAIN, "example.xn--p1ai"]) {
+      for (const zone of ["example.com", null]) {
+        expect(text(setUpWords(domain, zone, "cli"))).not.toContain("auth.");
+      }
+    }
+  });
+
+  it("goes back to the AWS address with a removal, which names a CNAME only when the operator was asked for one (CLOUD-SETUP-849)", () => {
+    const back = "The sign-in page returns to the AWS address.";
+    const route53 = text(removeWords(D, status({ mode: "route53" }), signIn({})));
+    expect(route53).toContain(back);
+    expect(route53).not.toContain(A);
+    const other = (s: Partial<SignInAddressState>) => text(removeWords(D, status({}), signIn(s)));
+    expect(other({})).toContain(back);
+    expect(other({})).not.toContain(A);
+    expect(other({ record: SIGN_IN_RECORD })).toContain(`- CNAME ${A}`);
+    const waiting = other({ state: "waiting", record: SIGN_IN_RECORD });
+    expect(waiting).toContain(`- CNAME ${A}`);
+    expect(waiting).not.toContain(back);
+    expect(
+      text(removeWords(D, status({}), signIn({ host: "auth.old.example.com" }))),
+    ).not.toContain("sign-in page");
+  });
+
+  it("is named in one sentence while the page answers there (CLOUD-SETUP-843)", () => {
+    const sentence = `The sign-in page answers on \`${A}\`.`;
+    expect(signInPageSentence(status({}), signIn({}))).toBe(sentence);
+    expect(signInPageSentence(status({}), signIn({ message: "AWS still holds it." }), true)).toBe(
+      `${sentence} AWS still holds it.`,
+    );
+    expect(signInPageSentence(status({}), undefined)).toBeNull();
+    expect(signInPageSentence(status({}), connect({}))).toBeNull();
+  });
+
+  it("names the record to restore when the page stopped answering (CLOUD-SETUP-851)", () => {
+    const dead = `The sign-in page does not open, because \`${A}\` does not answer.`;
+    const update = "update the cloud to return it to the AWS address.";
+    expect(signInPageSentence(status({}), signIn({ record: SIGN_IN_RECORD }), false)).toBe(
+      `${dead} Restore the record of \`${A}\`, or ${update}`,
+    );
+    // The wildcard record led there, so the operator never added one for the page.
+    expect(signInPageSentence(status({}), signIn({}), false)).toBe(
+      `${dead} Restore the record of \`*.${D}\`, or ${update}`,
+    );
+    expect(signInPageSentence(status({ mode: "route53" }), signIn({}), false)).toBe(
+      `${dead} Update the cloud to return it to the AWS address.`,
+    );
+  });
+
+  it("gives the obstacle while the page waits, until the record exists (CLOUD-SETUP-844, CLOUD-SETUP-845)", () => {
+    const waiting = signIn({ state: "waiting", message: "Add it.", record: SIGN_IN_RECORD });
+    expect(signInPageSentence(status({}), waiting)).toBe("Add it.");
+    expect(signInPageSentence(status({}), waiting, false)).toBe("Add it.");
+    expect(signInPageSentence(status({}), waiting, true)).toBe(
+      `\`${A}\` shows the sign-in page. Update the cloud to open sign-ins there.`,
+    );
+  });
+
+  it("gives what a removal left, without an address (CLOUD-SETUP-849)", () => {
+    const left: ConnectAddressState = {
+      state: "off",
+      domains: [D],
+      signIn: { state: "waiting", message: "AWS still holds it." },
+    };
+    expect(signInPageSentence(undefined, left)).toBe("AWS still holds it.");
+  });
+
+  it("adds its CNAME for an active domain hosted elsewhere (CLOUD-SETUP-845)", () => {
+    for (const state of ["ready", "waiting"] as const) {
+      const c = signIn({ state, record: SIGN_IN_RECORD });
+      expect(recordsToAdd(status({}), c).at(-1)).toEqual(SIGN_IN_RECORD);
+      expect(recordsToAdd(status({ mode: "route53" }), c)).toEqual([]);
+    }
+  });
+});
+
 describe("recordsToAdd", () => {
   it("adds the consent pages' record for an active domain hosted elsewhere", () => {
     for (const c of [connect({ record: RECORD }), connect({ state: "waiting", record: RECORD })]) {
@@ -243,6 +341,70 @@ describe("customDomainNext", () => {
           connect: ready,
         }),
       ).toMatchObject({ kind: "wait", why: `Waiting for *.${D} to point at the cloud.` });
+    });
+  });
+
+  describe("for the sign-in page's own address (STA-300)", () => {
+    const next = (c: ConnectAddressState, check?: Record<string, boolean>, s = status({})) =>
+      customDomainNext({
+        domain: s.name,
+        status: s,
+        connect: c,
+        ...(check ? { check: { ...checked, ...check } } : {}),
+      });
+    const waiting = { state: "waiting", message: "Add it.", record: SIGN_IN_RECORD } as const;
+
+    it("applies an update once the record leads to the page (CLOUD-SETUP-845)", () => {
+      expect(next(signIn(waiting))).toEqual({ kind: "check" });
+      expect(next(signIn(waiting), { signInAnswers: false })).toEqual({
+        kind: "wait",
+        why: `Waiting for ${A} to show the sign-in page.`,
+      });
+      expect(next(signIn(waiting), { signInAnswers: true })).toEqual({
+        kind: "apply",
+        why: `open the sign-in page on ${A}`,
+      });
+    });
+
+    it("applies an update for every other obstacle that an update can end (CLOUD-SETUP-844, CLOUD-SETUP-847)", () => {
+      const other = signIn({ state: "waiting", message: "Uninstall it." });
+      expect(next(other)).toMatchObject({ kind: "apply" });
+      expect(next(other, { signInAnswers: false })).toMatchObject({ kind: "apply" });
+    });
+
+    it("offers no update that cannot help the domain (CLOUD-SETUP-848)", () => {
+      for (const name of [LONG_DOMAIN, "example.xn--p1ai"]) {
+        const refused = connect({
+          signIn: { state: "waiting", host: `auth.${name}`, message: "It stays." },
+        });
+        expect(next(refused, undefined, status({ name }))).toEqual({ kind: "done" });
+      }
+    });
+
+    it("applies an update when the live page stopped answering (CLOUD-SETUP-851)", () => {
+      expect(next(signIn({}))).toEqual({ kind: "done" });
+      expect(next(signIn({}), { signInAnswers: true })).toEqual({ kind: "done" });
+      expect(next(signIn({}), { signInAnswers: false })).toEqual({
+        kind: "apply",
+        why: "return the sign-in page to the AWS address",
+      });
+    });
+
+    it("names both pages when one update helps both, and one wait never holds the other page", () => {
+      const both = connect({ state: "waiting", message: "Add it.", record: RECORD });
+      both.signIn = { ...waiting, host: A };
+      expect(next(both, { signInAnswers: true, connectAnswers: true })).toEqual({
+        kind: "apply",
+        why: `open the sign-in page on ${A} and open the consent pages on ${C}`,
+      });
+      expect(next(both, { signInAnswers: false, connectAnswers: true })).toEqual({
+        kind: "apply",
+        why: `open the consent pages on ${C}`,
+      });
+      expect(next(both, { signInAnswers: false, connectAnswers: false })).toEqual({
+        kind: "wait",
+        why: `Waiting for ${A} to show the sign-in page. Waiting for ${C} to point at the gateway.`,
+      });
     });
   });
 

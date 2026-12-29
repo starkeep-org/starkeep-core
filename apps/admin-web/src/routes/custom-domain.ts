@@ -79,6 +79,7 @@ type DomainConfig = CustomDomainConfigFields & {
   userPoolId?: string;
   cloudfrontDomain?: string;
   apiGatewayUrl?: string;
+  deviceUserPoolClientId?: string;
 };
 
 /**
