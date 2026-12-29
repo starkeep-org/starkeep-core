@@ -512,7 +512,8 @@ describe("on an app's own address", () => {
       get("/auth/start", { app: "probe", return: "/apps/probe/" }),
     );
     expect(res.statusCode).toBe(400);
-    expect(res.cookies ?? []).toEqual([]);
+    // Beside the deletions for the sign-in page, which name a domain (ACCESS-860).
+    expect((res.cookies ?? []).filter((c) => !c.includes("; Domain="))).toEqual([]);
   });
 
   it("answers 503 on a host the broker cannot place", async () => {
