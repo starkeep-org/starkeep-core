@@ -1817,6 +1817,36 @@ describe("app shared data", () => {
     }
   });
 
+  it("accepts the mark for computers, and refuses one that breaks a rule", () => {
+    const where = 'infraRequirements.appSharedData.tables["results"].offline';
+    const now = { protocolMinVersion: "1.7.0", targets: ["local", "cloud"] };
+    const marked = { tables: [todos, { ...results, offline: true }] };
+    expect(errorsOf(withShared(marked, now))).toEqual([]);
+    expect(errorsOf(withShared({ tables: [{ ...results, offline: false }] }))).toEqual([]);
+    const rows: Array<[string, unknown, string]> = [
+      [
+        "text in place of true",
+        withShared({ tables: [{ ...results, offline: "true" }] }, now),
+        "infraRequirements.appSharedData.tables.0.offline: Expected boolean",
+      ],
+      [
+        "an app that no computer runs",
+        withShared(marked, { ...now, targets: ["cloud"] }),
+        `${where} is set but targets omits "local"`,
+      ],
+      [
+        "a protocol version from before copies, with files beside",
+        withShared({ ...marked, files: "everyone" }, { ...now, protocolMinVersion: "1.6.0" }),
+        `${where} needs protocolMinVersion "1.7.0" or later (got "1.6.0")`,
+      ],
+    ];
+    for (const [what, raw, message] of rows) {
+      const errors = errorsOf(raw);
+      expect(errors, what).toHaveLength(1);
+      expect(errors[0], what).toContain(message);
+    }
+  });
+
   it("holds a shared table to the rules of every table", () => {
     const rows: Array<[string, unknown, string]> = [
       ["no key", { ...results, columns: [results.columns[1]] }, '"primaryKey": true'],

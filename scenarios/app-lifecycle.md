@@ -477,6 +477,8 @@ Scenario: [APP-LIFE-780] A cloud operator reads before a cloud install that all 
 @cloud @local
 Scenario: [APP-LIFE-1002] A cloud operator reads before an install which shared tables every user's computer may keep
   # Intent: unclear
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > names the tables that every user's computer keeps, and no other one (APP-LIFE-1002)"
+  # Test: packages/admin-installer/__tests__/consent-text.test.ts › "the consent to app shared data > asks again for an update that marks another table for computers (APP-LIFE-1002)"
   # Note: The terminal install prints the same lines. An update that marks one more table asks again, as APP-LIFE-641 says for a rule.
   Given an app's manifest declares the shared tables "todos" and "notes", and marks "todos" alone for computers
   When the cloud operator starts the app's cloud install

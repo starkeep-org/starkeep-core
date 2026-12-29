@@ -11,6 +11,7 @@ export interface DeclaredSharedTable<C extends DeclaredColumn = DeclaredColumn> 
   readonly name: string;
   readonly columns: readonly C[];
   readonly changeBy: string;
+  readonly offline?: boolean | undefined;
 }
 
 /** The author's column, as an installer creates it beside the declared ones. */
@@ -42,5 +43,6 @@ export function sharedTableInfo(table: DeclaredSharedTable): AppSyncableTableInf
     ...appSyncableTableInfo(table.name, [...table.columns, AUTHOR]),
     fieldHlcs: true,
     changeBy: table.changeBy,
+    ...(table.offline === true ? { offline: true as const } : {}),
   };
 }

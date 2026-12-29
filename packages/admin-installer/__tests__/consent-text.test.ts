@@ -357,7 +357,7 @@ describe("consentDiffers on views of a library", () => {
 });
 
 describe("the consent to app shared data", () => {
-  type Table = { name: string; changeBy: "author" | "everyone" };
+  type Table = { name: string; changeBy: "author" | "everyone"; offline?: boolean };
   const RESULTS: Table = { name: "results", changeBy: "author" };
   const TODOS: Table = { name: "todos", changeBy: "everyone" };
   const league = (...tables: Table[]): ConsentManifest => ({
@@ -412,6 +412,25 @@ describe("the consent to app shared data", () => {
   it("counts as a permission that only a cloud install creates (APP-LIFE-311)", () => {
     expect(cloudOnlyPermissions(league(TODOS))).toEqual(["app-shared-data"]);
     expect(cloudOnlyPermissions(league())).toEqual([]);
+  });
+
+  it("names the tables that every user's computer keeps, and no other one (APP-LIFE-1002)", () => {
+    const copied = league({ ...TODOS, offline: true }, { ...RESULTS, name: "notes" });
+    const line = "  - The computers of all users of League keep a copy of: todos.";
+    const printed = consentLines(copied, skip, { target: "cloud" });
+    expect(printed.filter((l) => l.includes("computers"))).toEqual([line]);
+    const none = league({ ...TODOS, offline: false }, RESULTS);
+    expect(consentLines(none, skip, { target: "cloud" }).join()).not.toContain("computers");
+  });
+
+  it("asks again for an update that marks another table for computers (APP-LIFE-1002)", () => {
+    const now = league({ ...TODOS, offline: true }, RESULTS);
+    expect(
+      consentDiffers(now, league({ ...TODOS, offline: true }, { ...RESULTS, offline: true })),
+    ).toBe(true);
+    expect(consentDiffers(league(TODOS, RESULTS), now)).toBe(true);
+    expect(consentDiffers(now, league(RESULTS, { ...TODOS, offline: true }))).toBe(false);
+    expect(consentDiffers(league(TODOS), league({ ...TODOS, offline: false }))).toBe(false);
   });
 
   it("asks again for another table or another rule, and not for another order (APP-LIFE-641)", () => {
