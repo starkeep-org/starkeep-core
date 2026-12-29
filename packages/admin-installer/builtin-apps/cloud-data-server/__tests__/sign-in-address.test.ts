@@ -395,6 +395,29 @@ describe("cookies of other pages for the sign-in page (ACCESS-860)", () => {
     }
   });
 
+  it("leave the newer of two consent pages that open at once", async () => {
+    const open = async (cookies: string[], location?: string) => {
+      const url = new URL(location ?? "/connections", "https://any.example");
+      const res = await send(url.pathname, {
+        host: CONNECT,
+        cookies,
+        queryStringParameters: Object.fromEntries(url.searchParams),
+      });
+      const pending = res.cookies!.find((c) => c.startsWith("__Host-sk_connect="));
+      return { res, cookies: pending ? [pending.split(";")[0]!] : cookies };
+    };
+    const older = await open([]);
+    const newer = await open(older.cookies);
+    const refused = await open(newer.cookies, older.res.headers!.Location);
+    expect(refused.res.statusCode).toBe(400);
+    let next = await open(refused.cookies, newer.res.headers!.Location);
+    while (next.res.headers?.Location?.startsWith("/")) {
+      next = await open(next.cookies, next.res.headers.Location);
+    }
+    expect(next.res.statusCode).toBe(302);
+    expect(opens(next.res)).toBe(`auth.${DOMAIN}`);
+  });
+
   it("go with a refused start too, so the next try starts clean", async () => {
     const answers = await browse(START, {
       ...viewer(DOMAIN),
