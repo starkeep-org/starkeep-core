@@ -3279,7 +3279,7 @@ A cloud with a custom domain serves its sign-in page at `auth.<domain>`. The AWS
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-843] A cloud operator who sets up a domain in the account's Route53 zone finds the sign-in page on "auth.<domain>"
-  # Intent: confirmed
+  # Intent: unclear
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "setup in the account's own zone (CLOUD-SETUP-843) > brings the sign-in page to auth.<domain> in one run, and writes no record"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the sign-in page's address (CLOUD-SETUP-843) > moves with the domain, and the update names it"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > is named before a setup, in both DNS modes (CLOUD-SETUP-843)"
@@ -3379,29 +3379,39 @@ Scenario Outline: [CLOUD-SETUP-847] A cloud operator whose "auth.<domain>" is al
 
 ```gherkin
 @cloud
-Scenario Outline: [CLOUD-SETUP-848] A cloud operator whose domain cannot carry a sign-in address keeps the domain, and the sign-in page stays on the AWS address
+Scenario: [CLOUD-SETUP-848] A cloud operator whose domain is too long for a sign-in address keeps the domain, and the sign-in page stays on the AWS address
   # Intent: confirmed
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain that cannot carry the address (CLOUD-SETUP-848) > keeps the page on the AWS address: %s"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > is not promised for a domain that cannot carry it (CLOUD-SETUP-848)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > for the sign-in page's own address (STA-300) > offers no update that cannot help the domain (CLOUD-SETUP-848)"
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain that cannot carry the address (CLOUD-SETUP-848) > withdraws the live address when a change brings such a domain"
-  # Note: AWS documents 63 characters as the longest sign-in address. An app version from before this feature refuses a sign-in address whose last label holds a digit or a hyphen, so such a domain would lock older phones out.
-  Given the cloud operator owns <domain>
+  # Note: AWS documents 63 characters as the longest sign-in address.
+  Given the cloud operator owns a domain of more than 58 characters
   When the cloud operator sets up the domain
   Then the domain becomes the cloud's address
   And members sign in on the AWS address
-  And the Custom Domain section says that the sign-in page stays on the AWS address, because <reason>
+  And the Custom Domain section says that the sign-in page stays on the AWS address, because the sign-in address would be too long
+```
 
-  Examples:
-    | domain                                                    | reason                                               |
-    | a domain of more than 58 characters                       | the sign-in address would be too long                |
-    | a domain under an international ending such as "xn--p1ai" | older phone apps could not open a sign-in page on it |
+```gherkin
+@cloud
+Scenario: [CLOUD-SETUP-901] A cloud operator whose domain has an international ending keeps the domain, and the sign-in page stays on the AWS address
+  # Intent: unclear
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain that cannot carry the address (CLOUD-SETUP-848) > keeps the page on the AWS address: %s"
+  # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > is not promised for a domain that cannot carry it (CLOUD-SETUP-848)"
+  # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > for the sign-in page's own address (STA-300) > offers no update that cannot help the domain (CLOUD-SETUP-848)"
+  # Note: A phone app or a computer with a version from before this feature refuses a sign-in address whose last label holds a digit or a hyphen, so nobody could sign in there until an update.
+  Given the cloud operator owns a domain under an international ending such as "xn--p1ai"
+  When the cloud operator sets up the domain
+  Then the domain becomes the cloud's address
+  And members sign in on the AWS address
+  And the Custom Domain section says that the sign-in page stays on the AWS address, because older phone apps could not open a sign-in page on the domain
 ```
 
 ```gherkin
 @cloud
 Scenario Outline: [CLOUD-SETUP-849] A cloud operator who removes the domain finds the sign-in page back on the AWS address, and nobody is signed out
-  # Intent: confirmed
+  # Intent: unclear
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a run that stops anywhere is finished by the next one > in a removal, which first sends sign-ins to the AWS address (CLOUD-SETUP-849)"
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a removal and a change > wait until no broker names the address any more before they delete it"
   # Test: packages/admin-installer/__tests__/install-earlier-certificates.test.ts › "the certificates of earlier domains in an install > go with the first install after AWS released them, on a cloud without a domain too"
@@ -3425,7 +3435,7 @@ Scenario Outline: [CLOUD-SETUP-849] A cloud operator who removes the domain find
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-850] A cloud operator who changes to a second domain finds sign-in working throughout, and the sign-in page on the second domain at the end
-  # Intent: confirmed
+  # Intent: unclear
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a run that stops anywhere is finished by the next one > in a change of the domain (CLOUD-SETUP-850)"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the sign-in page's address (CLOUD-SETUP-843) > is withdrawn before the install when the domain %s (CLOUD-SETUP-850)"
   # Note: AWS allows one own sign-in address per cloud, so the first address goes before the second one exists. The AWS address serves sign-ins in between.
@@ -3485,7 +3495,7 @@ Scenario: [CLOUD-SETUP-853] A cloud operator sees in the terminal which address 
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-854] A cloud operator of a cloud where people hold passkeys reads a warning before the sign-in address changes, and no update changes the address without approval
-  # Intent: confirmed
+  # Intent: unclear
   # Note: AWS ties a passkey to one sign-in address. Passwords keep working on every address. The scenario applies once people can add passkeys.
   Given members of the cloud hold passkeys
   When the cloud operator starts a domain setup, a domain change, a domain removal or a platform update that would change the sign-in address
