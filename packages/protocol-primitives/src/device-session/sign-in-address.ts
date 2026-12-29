@@ -41,12 +41,12 @@ const PAGE_PATHS = ["/", "/oauth2", "/oauth2/", "/oauth2/authorize", "/login"];
  * try through the cloud's distribution carried 60 deletions of 4,818 bytes.
  * AWS documents no limit for the headers of an answer.
  */
-export const COOKIE_DELETIONS_PER_ANSWER = { count: 60, bytes: 4_800 } as const;
+const COOKIE_DELETIONS_PER_ANSWER = { count: 60, bytes: 4_800 } as const;
 /** The name of the header, its colon, its space and the line's end. */
 const SET_COOKIE_BYTES = "set-cookie: \r\n".length;
 
 /** A sign-in redirects to itself at most four times to send all deletions. */
-export const MAX_DELETION_ANSWERS = 5;
+const MAX_DELETION_ANSWERS = 5;
 
 /**
  * `Set-Cookie` values that delete the sign-in page's cookies of every page
