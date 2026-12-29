@@ -1,0 +1,437 @@
+/**
+ * The cloud's half of a sync of shared entries. It judges the changes that a
+ * computer sends, and answers what the computer lacks.
+ *
+ * Nothing here trusts the computer. The person comes from the sign-in, the
+ * author from the stored entry, and the tables from the app's installed version.
+ * One change that fails holds back no other one.
+ */
+import {
+  AUTHOR_COLUMN,
+  FIELD_HLCS_COLUMN,
+  INVALID_SHARED_CHANGE,
+  NO_SHARED_COPY,
+  SHARED_CHANGE_MAX_AHEAD_MS,
+  SHARED_ENTRY_MISSING,
+  SHARED_EXCHANGE_MAX_CHANGES,
+  SHARED_EXCHANGE_MAX_NEWS,
+  SHARED_EXCHANGE_MAX_NEWS_BYTES,
+  deserializeHLC,
+  serializeHLC,
+  type HLCClock,
+  type SharedAnswer,
+  type SharedEntry,
+  type SharedExchangeAnswer,
+} from "@starkeep/protocol-primitives";
+import { checkValue, type AppSyncableTableInfo } from "@starkeep/common-data-api";
+import {
+  EntryTooLarge,
+  NotTheAuthor,
+  appRowFields,
+  buildStoredRowRead,
+  mayWriteAnyEntry,
+  mergeAppRows,
+  requireEntryFits,
+  storedRowOf,
+  storedVersionOf,
+  travellingVersion,
+  type SharedEntryWriter,
+} from "@starkeep/storage-adapter";
+import type { CompiledQuery } from "kysely";
+import type { DatabaseClient } from "../types.js";
+import { withOccRetry } from "../occ-retry.js";
+import { fromPgRows, pgConvertersFor } from "../pg-timestamps.js";
+import { ownerScopedCompiler, type PostgresCompiler } from "../query-builder.js";
+import { sharedTableName, storeSharedEntry } from "./apply-shared.js";
+import { loadSharedNamespace } from "./namespace.js";
+import { nextMark, parseMark, serializeMark, type SharedMark } from "./shared-mark.js";
+
+export interface SharedExchangeInput {
+  readonly appId: string;
+  /** The one set of the person. A request for any other one gets no answer about it. */
+  readonly setId: string;
+  readonly writer: SharedEntryWriter;
+  /** A connection of the app's role. */
+  readonly client: DatabaseClient;
+  /** The clock of the set. */
+  readonly clock: HLCClock;
+  /** How many bytes of news still fit into the answer. */
+  readonly roomBytes: number;
+  readonly now?: () => number;
+}
+
+type Row = Record<string, unknown>;
+type JsonObject = Readonly<Record<string, unknown>>;
+
+const isObject = (value: unknown): value is JsonObject =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Answer the field `shared` of a sync request. It throws when the database
+ * fails, and the computer then keeps everything as it is.
+ */
+export async function answerSharedExchange(
+  request: unknown,
+  input: SharedExchangeInput,
+): Promise<Exclude<SharedExchangeAnswer, { error: string }>> {
+  const { client, appId, setId } = input;
+  const sets = isObject(request) && Array.isArray(request["sets"]) ? request["sets"] : [];
+  const named = sets.filter((set) => isObject(set) && set["id"] === setId) as JsonObject[];
+  const member = [{ id: setId, kind: "everyone" }];
+  // A set that comes twice has two marks, and nobody knows which one is true.
+  if (named.length !== 1) {
+    return { member: (await tablesWithCopy(client, appId)).length > 0 ? member : [], sets: [] };
+  }
+
+  const sent = Array.isArray(named[0]!["changes"]) ? (named[0]!["changes"] as unknown[]) : [];
+  const answers: SharedAnswer[] = [];
+  if (sent.length > 0) {
+    const tables = await tablesWithCopy(client, appId);
+    // The computer sends the rest again, because no answer names it.
+    for (const change of sent.slice(0, SHARED_EXCHANGE_MAX_CHANGES)) {
+      answers.push(await judge(change, tables, input));
+    }
+  }
+  const news = await readNews(named[0]!["mark"], input);
+  if (news.tables.length === 0) return { member: [], sets: [] };
+  return { member, sets: [{ id: setId, answers, ...news }] };
+}
+
+/** The shared tables of which computers keep a copy. Only the mark `true` counts. */
+async function tablesWithCopy(
+  client: DatabaseClient,
+  appId: string,
+): Promise<AppSyncableTableInfo[]> {
+  const namespace = await loadSharedNamespace(client, appId);
+  return (namespace?.tables ?? []).filter((table) => table.offline === true);
+}
+
+// ---- The changes ------------------------------------------------------------
+
+/** A change that has the form of one, with each value as its column takes it. */
+interface CheckedChange {
+  readonly table: AppSyncableTableInfo;
+  readonly key: JsonObject;
+  readonly added: boolean;
+  readonly values: ReadonlyMap<string, { readonly value: unknown; readonly at: string }>;
+}
+
+/** The change has no form that its table could take. */
+class InvalidChange extends Error {
+  constructor(readonly code: string = INVALID_SHARED_CHANGE) {
+    super(code);
+  }
+}
+
+/** The longest HLC that a change may name. The stored entry keeps the text. */
+const MAX_HLC_LENGTH = 200;
+
+/**
+ * The highest counter of an HLC that the cloud follows. One more digit would
+ * sort below, and the cloud's own next times still have to fit above it.
+ */
+const MAX_COUNTER = 0xefff;
+
+function checkHlc(at: unknown): string {
+  if (typeof at !== "string" || at.length > MAX_HLC_LENGTH) throw new InvalidChange();
+  if (!/^[0-9a-f]{12}:[0-9a-f]{4,}:[^:]+$/.test(at)) throw new InvalidChange();
+  if (serializeHLC(deserializeHLC(at)) !== at) throw new InvalidChange();
+  return at;
+}
+
+function checkChange(change: unknown, tables: readonly AppSyncableTableInfo[]): CheckedChange {
+  if (!isObject(change)) throw new InvalidChange();
+  const table = tables.find((t) => t.name === change["table"]);
+  if (!table) throw new InvalidChange(NO_SHARED_COPY);
+  const { key, fields, added } = change;
+  if (!isObject(key) || !isObject(fields) || typeof added !== "boolean") throw new InvalidChange();
+
+  const valueFor = (name: string, value: unknown): unknown => {
+    const checked = checkValue(table.columns.find((c) => c.name === name)!, value);
+    if (!checked.ok) throw new InvalidChange();
+    return checked.value;
+  };
+  const { pkColumns } = table;
+  if (Object.keys(key).length !== pkColumns.length) throw new InvalidChange();
+  const wholeKey = pkColumns.map((name) => {
+    if (!Object.hasOwn(key, name) || key[name] === null) throw new InvalidChange();
+    return [name, valueFor(name, key[name])] as const;
+  });
+
+  // The author, the platform's own columns and the key are none of them.
+  const known = new Set(appRowFields(table));
+  const values = Object.entries(fields).map(([name, field]) => {
+    if (!known.has(name) || !isObject(field)) throw new InvalidChange();
+    const at = checkHlc(field["at"]);
+    if (name !== "deleted_at")
+      return [name, { value: valueFor(name, field["value"]), at }] as const;
+    const deletes = field["value"] !== null;
+    if (deletes && typeof field["value"] !== "string") throw new InvalidChange();
+    return [name, { value: deletes ? at : null, at }] as const;
+  });
+  if (values.length === 0) throw new InvalidChange();
+  return { table, key: Object.fromEntries(wholeKey), added, values: new Map(values) };
+}
+
+/** Judge one change in a transaction of its own. It never throws. */
+async function judge(
+  change: unknown,
+  tables: readonly AppSyncableTableInfo[],
+  input: SharedExchangeInput,
+): Promise<SharedAnswer> {
+  const sent = isObject(change) ? change : {};
+  const named = {
+    table: typeof sent["table"] === "string" ? sent["table"] : "",
+    key: isObject(sent["key"]) ? sent["key"] : {},
+  };
+  let checked: CheckedChange;
+  try {
+    checked = checkChange(change, tables);
+  } catch (error) {
+    if (!(error instanceof InvalidChange)) throw error;
+    return { ...named, result: "refused", code: error.code, entry: null };
+  }
+  const now = (input.now ?? Date.now)();
+  const tooFar = [...checked.values.values()].some(({ at }) => {
+    const { wallTime, counter } = deserializeHLC(at);
+    return wallTime > now + SHARED_CHANGE_MAX_AHEAD_MS || counter > MAX_COUNTER;
+  });
+  if (tooFar) return { ...named, result: "clock", now };
+  try {
+    return { ...named, ...(await landChange(checked, input)) };
+  } catch (error) {
+    if (!isValueError(error)) {
+      console.error("[shared-exchange] a change could not be judged and goes on waiting:", error);
+      return { ...named, result: "later" };
+    }
+    try {
+      const entry = await readEntry(checked, input);
+      return { ...named, result: "refused", code: INVALID_SHARED_CHANGE, entry };
+    } catch (again) {
+      // A key that no entry can have names none.
+      if (isValueError(again)) {
+        return { ...named, result: "refused", code: INVALID_SHARED_CHANGE, entry: null };
+      }
+      return { ...named, result: "later" };
+    }
+  }
+}
+
+/** Whether the database refused a value: one of the wrong type, a missing one, or one above a limit. */
+function isValueError(error: unknown): boolean {
+  const { code } = error as { code?: unknown };
+  return typeof code === "string" && /^(2[23]...|42703|54000)$/.test(code);
+}
+
+const runWith = (client: DatabaseClient) => async (compiled: CompiledQuery) =>
+  (await client.query(compiled.sql, [...compiled.parameters])) as { rows: Row[] };
+
+async function readEntry(
+  { table, key }: CheckedChange,
+  { client, appId, setId }: SharedExchangeInput,
+): Promise<SharedEntry | null> {
+  const query = buildStoredRowRead(
+    ownerScopedCompiler(setId),
+    sharedTableName(appId, table.name),
+    key,
+  );
+  const { row } = storedRowOf((await runWith(client)(query)).rows[0]);
+  return row === undefined ? null : entryOf(appId, table, row);
+}
+
+/** Merge the fields that the person may change into the stored entry, each by its time. */
+function landChange(
+  change: CheckedChange,
+  input: SharedExchangeInput,
+): Promise<Pick<SharedAnswer, "result" | "refused" | "code" | "entry">> {
+  const { client, appId, setId } = input;
+  const qb = ownerScopedCompiler(setId);
+  return withOccRetry("shared.judge", async () => {
+    await client.query("BEGIN");
+    try {
+      const { wrote, ...answer } = await judgeStored(change, qb, input);
+      await client.query(wrote ? "COMMIT" : "ROLLBACK");
+      return { ...answer, entry: answer.entry && entryOf(appId, change.table, answer.entry) };
+    } catch (error) {
+      // The caller and the retry need the first error, also when the
+      // connection is gone and the ROLLBACK fails as well.
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  });
+}
+
+async function judgeStored(
+  { table, key, added, values }: CheckedChange,
+  qb: PostgresCompiler,
+  { client, appId, writer, clock }: SharedExchangeInput,
+): Promise<{
+  readonly result: "kept" | "refused";
+  readonly refused?: readonly string[];
+  readonly code?: string;
+  readonly entry: Row | null;
+  readonly wrote: boolean;
+}> {
+  const run = runWith(client);
+  const name = sharedTableName(appId, table.name);
+  const stored = storedRowOf((await run(buildStoredRowRead(qb, name, key))).rows[0]);
+  const held = stored.row;
+  const all = [...values.keys()];
+  if (!held && !added) {
+    return {
+      result: "refused",
+      refused: all,
+      code: SHARED_ENTRY_MISSING,
+      entry: null,
+      wrote: false,
+    };
+  }
+
+  const deletes = (field: string) =>
+    field === "deleted_at" && values.get("deleted_at")!.value !== null;
+  // Asked for each field, because a rule that changed meanwhile can leave an
+  // admin with a deletion that stands beside a change that does not.
+  const mine = !held || held[AUTHOR_COLUMN] === writer.personId;
+  let taken = all.filter(
+    (field) => mayWriteAnyEntry(table, deletes(field) ? "delete" : "update", writer) || mine,
+  );
+  let code = taken.length < all.length ? new NotTheAuthor().code : undefined;
+
+  /** The merged entry with these fields, or null when it holds them already. */
+  const mergedWith = (fields: readonly string[]) => {
+    if (fields.length === 0) return null;
+    const latest = fields
+      .map((field) => values.get(field)!.at)
+      .sort()
+      .at(-1)!;
+    const sentHlcs = (at: string) =>
+      JSON.stringify({
+        at,
+        rest: "",
+        fields: Object.fromEntries(fields.map((field) => [field, values.get(field)!.at])),
+      });
+    const row = Object.fromEntries(fields.map((field) => [field, values.get(field)!.value]));
+    if (!held) {
+      const time = clock.receive(deserializeHLC(latest));
+      const updatedAt = serializeHLC(time);
+      const columns = { ...row, updated_at: updatedAt, [FIELD_HLCS_COLUMN]: sentHlcs(updatedAt) };
+      return { time, columns };
+    }
+    const incoming = { row, updatedAt: latest, fieldHlcs: sentHlcs(latest) };
+    const context = { info: table, clock, table: name, ownChange: true };
+    const merge = mergeAppRows(storedVersionOf(held), incoming, context);
+    if (merge.outcome !== "merged") return null;
+    const columns = { ...merge.changes, [FIELD_HLCS_COLUMN]: merge.fieldHlcs };
+    return { time: merge.timestamp, columns };
+  };
+
+  let merged = mergedWith(taken);
+  if (merged && taken.some((field) => !deletes(field))) {
+    try {
+      requireEntryFits(table, stored.columns, { ...held, ...key, ...merged.columns });
+    } catch (error) {
+      if (!(error instanceof EntryTooLarge)) throw error;
+      code = error.code;
+      // A deletion of an entry that the cloud holds never needs room.
+      taken = held ? taken.filter(deletes) : [];
+      merged = mergedWith(taken);
+    }
+  }
+  const refused = all.filter((field) => !taken.includes(field));
+  const entry = merged
+    ? await storeSharedEntry(qb, run, {
+        appId,
+        table,
+        key,
+        held,
+        columns: merged.columns,
+        time: merged.time,
+        personId: writer.personId,
+        // The condition on `updated_at` holds the author that this function read.
+        anyAuthor: true,
+      })
+    : (held ?? null);
+  return {
+    ...(refused.length > 0
+      ? { result: "refused", refused, ...(code === undefined ? {} : { code }) }
+      : { result: "kept" }),
+    entry,
+    wrote: merged !== null,
+  };
+}
+
+/** A stored entry as it travels. */
+function entryOf(appId: string, table: AppSyncableTableInfo, stored: Row): SharedEntry {
+  const [whole] = fromPgRows([stored], pgConvertersFor(table.columns));
+  const { [FIELD_HLCS_COLUMN]: hlcs, ...row } = whole!;
+  const version = { row, updatedAt: String(row["updated_at"]), fieldHlcs: hlcs };
+  return { table: table.name, ...travellingVersion(version, table, `${appId}.${table.name}`) };
+}
+
+// ---- The news ---------------------------------------------------------------
+
+/**
+ * The entries that the computer lacks by its mark. One transaction reads the
+ * installed version and the entries, so no entry leaves a table that has just
+ * lost its mark for computers.
+ */
+async function readNews(
+  mark: unknown,
+  { client, appId, setId, roomBytes, now = Date.now }: SharedExchangeInput,
+): Promise<{ tables: string[]; news: SharedEntry[]; mark: string; more: boolean }> {
+  const qb = ownerScopedCompiler(setId);
+  return withOccRetry("shared.news", async () => {
+    await client.query("BEGIN");
+    try {
+      const tables = await tablesWithCopy(client, appId);
+      const wall = now();
+      const known = parseMark(mark, wall);
+      const next = new Map<string, SharedMark>();
+      const news: SharedEntry[] = [];
+      let room = Math.min(roomBytes, SHARED_EXCHANGE_MAX_NEWS_BYTES);
+      let more = false;
+      for (const table of tables) {
+        const seen = known.get(table.name) ?? { f: "", n: [] };
+        const limit = SHARED_EXCHANGE_MAX_NEWS - news.length;
+        if (more || room <= 0 || limit <= 0) {
+          next.set(table.name, seen);
+          more = true;
+          continue;
+        }
+        let query = qb
+          .selectFrom(sharedTableName(appId, table.name))
+          .selectAll()
+          .where("updated_at", ">", seen.f);
+        for (const time of seen.n) {
+          const { nodeId } = deserializeHLC(time);
+          query = query.where((eb) =>
+            eb.or([eb("node_id", "!=", nodeId), eb("updated_at", ">", time)]),
+          );
+        }
+        const { rows } = await runWith(client)(
+          query
+            .orderBy("updated_at")
+            .limit(limit + 1)
+            .compile(),
+        );
+        const sent: string[] = [];
+        for (const row of rows.slice(0, limit)) {
+          const entry = entryOf(appId, table, row);
+          const bytes = Buffer.byteLength(JSON.stringify(entry));
+          if (bytes > room && news.length > 0) break;
+          room -= bytes;
+          news.push(entry);
+          sent.push(String(entry.row["updated_at"]));
+        }
+        const cut = sent.length < rows.length;
+        next.set(table.name, nextMark(seen, sent, cut, wall));
+        more ||= cut;
+      }
+      await client.query("COMMIT");
+      return { tables: tables.map((t) => t.name), news, mark: serializeMark(next), more };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  });
+}

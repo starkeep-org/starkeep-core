@@ -1,0 +1,493 @@
+/**
+ * The cloud's half of a sync of shared entries (STA-463): what a changed program
+ * on a member's computer can reach, what happens to each change, and which news
+ * leaves the cloud.
+ */
+import type { PGlite } from "@electric-sql/pglite";
+import type { DeclaredSharedTable } from "@starkeep/common-data-api";
+import {
+  SHARED_ENTRY_MAX_BYTES,
+  createHLCClock,
+  serializeHLC,
+  type SharedChange,
+} from "@starkeep/protocol-primitives";
+import type { SharedEntryWriter } from "@starkeep/storage-adapter";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { answerSharedExchange } from "../../src/app-syncable/shared-exchange.js";
+import type { DatabaseClient } from "../../src/types.js";
+import { createDatabasePool } from "../pglite-pool.js";
+import {
+  guardedClient,
+  installSharedTables,
+  registerSharedTables,
+} from "../shared-entries-cloud.js";
+
+const { takeDatabase, releaseAll, closeAll } = createDatabasePool();
+afterEach(releaseAll);
+afterAll(closeAll);
+
+const SET = "set-everyone";
+const ANNA: SharedEntryWriter = { personId: "anna", mayDeleteAny: false };
+const BEN: SharedEntryWriter = { personId: "ben", mayDeleteAny: false };
+const ADMIN: SharedEntryWriter = { personId: "carla", mayDeleteAny: true };
+const MINUTE = 60_000;
+
+const table = (name: string, changeBy: string, offline?: boolean): DeclaredSharedTable => ({
+  name,
+  changeBy,
+  ...(offline === undefined ? {} : { offline }),
+  columns: [
+    { name: "id", type: "text", primaryKey: true, notNull: true },
+    { name: "title", type: "text", notNull: true },
+    { name: "done", type: "boolean" },
+    { name: "size", type: "bigint" },
+  ],
+});
+const RESULTS = table("results", "author", true);
+const TODOS = table("todos", "everyone", true);
+const NOTES = table("notes", "everyone");
+const stored = (name: string) => `app_data.app___starkeep_set_${name}`;
+
+let pg: PGlite;
+let client: DatabaseClient;
+let before: (sql: string) => Promise<void> | void;
+let now: number;
+
+beforeEach(async () => {
+  pg = await takeDatabase();
+  now = 1_800_000_000_000;
+  before = () => {};
+  await installSharedTables(pg, "app", [RESULTS, TODOS, NOTES]);
+  client = guardedClient(pg, (sql) => before(sql));
+});
+
+const clock = createHLCClock({ nodeId: "cloud-1", wallClockFunction: () => now });
+const at = (wallTime = now, nodeId = "computer", counter = 0) =>
+  serializeHLC({ wallTime, counter, nodeId });
+
+const exchange = (request: unknown, writer = BEN, roomBytes = Infinity) =>
+  answerSharedExchange(request, {
+    appId: "app",
+    setId: SET,
+    writer,
+    client,
+    clock,
+    roomBytes,
+    now: () => now,
+  });
+/** One exchange of the set, whose part of the answer comes back. */
+async function sync(
+  changes: readonly unknown[] = [],
+  { writer = BEN, mark = null as unknown, roomBytes = Infinity } = {},
+) {
+  const { sets } = await exchange({ sets: [{ id: SET, mark, changes }] }, writer, roomBytes);
+  expect(sets).toHaveLength(1);
+  return sets[0]!;
+}
+const change = (
+  name: string,
+  id: string,
+  values: Record<string, unknown>,
+  when = at(),
+  added = false,
+): SharedChange => ({
+  table: name,
+  key: { id },
+  added,
+  fields: Object.fromEntries(Object.entries(values).map(([f, value]) => [f, { value, at: when }])),
+});
+const fresh = (name: string, id: string, values: Record<string, unknown>, when = at()) =>
+  change(name, id, { title: "", done: null, size: null, deleted_at: null, ...values }, when, true);
+async function add(name: string, id: string, title: string, writer = ANNA) {
+  const { answers } = await sync([fresh(name, id, { title })], { writer });
+  expect(answers[0]).toMatchObject({ result: "kept" });
+  now += 1000;
+}
+async function rowOf(name: string, id: string) {
+  const { rows } = await pg.query<Record<string, unknown>>(
+    `SELECT * FROM ${stored(name)} WHERE id = $1`,
+    [id],
+  );
+  return rows[0] ?? null;
+}
+
+describe("what leaves the cloud", () => {
+  it("is nothing about a table without the mark, not even that it exists (ACCESS-1000)", async () => {
+    await pg.exec(`INSERT INTO ${stored("notes")}
+      (user_id, id, title, updated_at, node_id, created_by) VALUES ('${SET}', '1', 'secret', '${at()}', 'c', 'anna')`);
+    const forged = JSON.stringify({ v: 1, tables: { notes: { f: "", n: [] } } });
+    const answer = await sync(
+      [
+        change("notes", "1", { title: "mine" }),
+        change("nowhere", "1", { title: "mine" }),
+        fresh("notes", "2", { title: "new" }),
+      ],
+      { mark: forged },
+    );
+    expect(answer.tables).toEqual(["results", "todos"]);
+    expect(answer.news).toEqual([]);
+    expect(JSON.stringify(answer)).not.toContain("secret");
+    const refused = { result: "refused", code: "no-copy", entry: null };
+    expect(answer.answers).toEqual([
+      { table: "notes", key: { id: "1" }, ...refused },
+      { table: "nowhere", key: { id: "1" }, ...refused },
+      { table: "notes", key: { id: "2" }, ...refused },
+    ]);
+    expect(await rowOf("notes", "1")).toMatchObject({ title: "secret" });
+    expect(await rowOf("notes", "2")).toBeNull();
+  });
+
+  it("is nothing at all for an app that marks no table, whatever the mark holds", async () => {
+    await add("todos", "1", "Milk");
+    for (const tables of [
+      [{ ...TODOS, offline: "true" as never }, NOTES],
+      [{ ...TODOS, offline: false }],
+      [],
+    ]) {
+      await registerSharedTables(pg, "app", tables);
+      expect(await exchange({ sets: [{ id: SET, mark: null, changes: [] }] })).toEqual({
+        member: [],
+        sets: [],
+      });
+      expect(await exchange({ sets: [] })).toEqual({ member: [], sets: [] });
+      expect(await rowOf("todos", "1")).toMatchObject({ title: "Milk" });
+    }
+    // A registry that holds another value than `true` counts as without the mark.
+    await pg.query(`UPDATE platform.app_syncable_namespaces SET shared_tables_json = $1`, [
+      JSON.stringify([
+        {
+          name: "todos",
+          pkColumns: ["id"],
+          columns: [{ name: "id", type: "text" }],
+          offline: "true",
+        },
+      ]),
+    ]);
+    expect(await exchange({ sets: [{ id: SET, mark: null, changes: [] }] })).toEqual({
+      member: [],
+      sets: [],
+    });
+  });
+
+  it("is nothing of a table that loses its mark while the cloud answers", async () => {
+    await add("todos", "1", "Milk");
+    let begins = 0;
+    before = async (sql) => {
+      if (sql === "BEGIN" && ++begins === 2) await registerSharedTables(pg, "app", [RESULTS]);
+    };
+    const answer = await sync([change("todos", "1", { title: "Bread" })]);
+    expect(answer.tables).toEqual(["results"]);
+    expect(answer.news).toEqual([]);
+  });
+
+  it("is nothing about another set, and a set that comes twice changes nothing", async () => {
+    await add("todos", "1", "Milk");
+    const rename = [change("todos", "1", { title: "Bread" })];
+    const one = (id: unknown) => ({ id, mark: null, changes: rename });
+    const member = [{ id: SET, kind: "everyone" }];
+    for (const sets of [
+      [one("set-other")],
+      [one("anna")],
+      [one(null)],
+      [one(SET), one(SET)],
+      [null, 5, "x"],
+      "all",
+      undefined,
+    ]) {
+      expect(await exchange({ sets })).toEqual({ member, sets: [] });
+    }
+    for (const request of [null, 5, "x", [], {}]) {
+      expect(await exchange(request)).toEqual({ member, sets: [] });
+    }
+    expect(await rowOf("todos", "1")).toMatchObject({ title: "Milk" });
+  });
+
+  it("holds no value of the owner column, and each value as its column declares it", async () => {
+    await sync([fresh("todos", "1", { title: "Milk", done: 1, size: 5_000_000_000 })]);
+    const { news } = await sync();
+    expect(news[0]!.row).toMatchObject({
+      id: "1",
+      title: "Milk",
+      done: true,
+      size: 5_000_000_000,
+      created_by: "ben",
+      deleted_at: null,
+    });
+    expect(Object.keys(news[0]!.row)).not.toContain("user_id");
+    expect(Object.keys(news[0]!.row)).not.toContain("_starkeep_field_hlcs");
+  });
+});
+
+describe("a change", () => {
+  it('of another person\'s entry is refused under "author", and the others go on (APP-DATA-983)', async () => {
+    await add("results", "1", "42 points");
+    await add("todos", "1", "Milk");
+    const { answers } = await sync([
+      change("results", "1", { title: "7 points" }),
+      change("todos", "1", { title: "Bread" }),
+      change("results", "1", { deleted_at: at() }),
+      fresh("results", "1", { title: "7 points" }),
+      fresh("results", "2", { title: "3 points" }),
+    ]);
+    expect(answers.map((a) => [a.result, a.code])).toEqual([
+      ["refused", "not-author"],
+      ["kept", undefined],
+      ["refused", "not-author"],
+      ["refused", "not-author"],
+      ["kept", undefined],
+    ]);
+    expect(answers[0]).toMatchObject({
+      refused: ["title"],
+      entry: { row: { title: "42 points" } },
+    });
+    expect(await rowOf("results", "1")).toMatchObject({ title: "42 points", deleted_at: null });
+    expect(await rowOf("results", "2")).toMatchObject({ created_by: "ben" });
+  });
+
+  it("of an admin deletes another person's entry, and changes no other field of it (APP-DATA-993)", async () => {
+    await add("results", "1", "42 points");
+    const mixed = change("results", "1", { title: "0", deleted_at: at() });
+    const { answers } = await sync([mixed], { writer: ADMIN });
+    expect(answers[0]).toMatchObject({
+      result: "refused",
+      refused: ["title"],
+      code: "not-author",
+      entry: { row: { title: "42 points", created_by: "anna" } },
+    });
+    expect((await rowOf("results", "1"))!["deleted_at"]).not.toBeNull();
+    now += 1000;
+    const back = change("results", "1", { deleted_at: null });
+    const again = await sync([back], { writer: ADMIN });
+    expect(again.answers[0]).toMatchObject({ result: "refused", refused: ["deleted_at"] });
+    expect((await rowOf("results", "1"))!["deleted_at"]).not.toBeNull();
+  });
+
+  it("that cannot be one is refused with a code, and the others go on", async () => {
+    await add("todos", "1", "Milk");
+    const wrong: unknown[] = [
+      null,
+      "x",
+      { table: "todos" },
+      { ...change("todos", "1", { title: "x" }), key: {} },
+      { ...change("todos", "1", { title: "x" }), key: { id: null } },
+      { ...change("todos", "1", { title: "x" }), key: { id: 1 } },
+      { ...change("todos", "1", { title: "x" }), key: { id: "1", title: "Milk" } },
+      { ...change("todos", "1", { title: "x" }), key: { id: "1\0" } },
+      { ...change("todos", "1", { title: "x" }), added: "yes" },
+      { ...change("todos", "1", {}) },
+      ...[
+        "id",
+        "created_by",
+        "user_id",
+        "updated_at",
+        "node_id",
+        "_starkeep_field_hlcs",
+        "due",
+      ].map((name) => change("todos", "1", { title: "x", [name]: "anna" })),
+      change("todos", "1", { title: 5 }),
+      change("todos", "1", { title: null }),
+      change("todos", "1", { title: "a\0b" }),
+      change("todos", "1", { deleted_at: true }),
+      change("todos", "1", { deleted_at: 7 }),
+      ...[
+        "",
+        "now",
+        "1",
+        `${at()}:x`,
+        at().toUpperCase(),
+        `0${at()}`,
+        at(now, "n".repeat(300)),
+      ].map((when) => change("todos", "1", { title: "x" }, when)),
+      { ...change("todos", "1", {}), fields: { title: { value: "x" } } },
+      { ...change("todos", "1", {}), fields: { title: "x" } },
+      // A new entry without a required field, which the database refuses.
+      change("todos", "9", { done: true }, at(), true),
+    ];
+    const { answers } = await sync([...wrong, change("todos", "1", { done: true })]);
+    expect(answers).toHaveLength(wrong.length + 1);
+    for (const [i, answer] of answers.slice(0, -1).entries()) {
+      expect(answer, JSON.stringify(wrong[i])?.slice(0, 200)).toMatchObject({
+        result: "refused",
+        code: "invalid",
+      });
+    }
+    expect(answers.at(-1)).toMatchObject({ result: "kept" });
+    expect(await rowOf("todos", "1")).toMatchObject({
+      title: "Milk",
+      done: true,
+      created_by: "anna",
+      user_id: SET,
+    });
+    expect(await rowOf("todos", "9")).toBeNull();
+  });
+
+  it("of an entry that the cloud lacks never brings the entry back", async () => {
+    const { answers } = await sync([change("todos", "gone", { title: "x" })]);
+    expect(answers[0]).toMatchObject({ result: "refused", code: "missing", entry: null });
+    expect(await rowOf("todos", "gone")).toBeNull();
+  });
+
+  it("above the size of an entry is refused, also when two changes together are too large", async () => {
+    const half = "x".repeat(SHARED_ENTRY_MAX_BYTES - 100);
+    await add("todos", "1", half);
+    const { answers } = await sync([
+      change("todos", "1", { title: half + "y".repeat(200) }),
+      fresh("todos", "2", { title: "x".repeat(SHARED_ENTRY_MAX_BYTES + 1) }),
+      change("todos", "1", { title: half + "y".repeat(200), deleted_at: at() }),
+    ]);
+    expect(answers[0]).toMatchObject({ result: "refused", code: "entry-too-large" });
+    expect(answers[1]).toMatchObject({ result: "refused", code: "entry-too-large", entry: null });
+    // The deletion beside it lands.
+    expect(answers[2]).toMatchObject({ result: "refused", refused: ["title"] });
+    expect(await rowOf("todos", "1")).toMatchObject({ title: half });
+    expect((await rowOf("todos", "1"))!["deleted_at"]).not.toBeNull();
+    expect(await rowOf("todos", "2")).toBeNull();
+  });
+
+  it("beyond the hundredth of one request gets no answer", async () => {
+    const many = Array.from({ length: 103 }, (_, i) => fresh("todos", `n${i}`, { title: "x" }));
+    const { answers } = await sync(many);
+    expect(answers).toHaveLength(100);
+    expect(await rowOf("todos", "n99")).not.toBeNull();
+    expect(await rowOf("todos", "n100")).toBeNull();
+  });
+
+  it("merges by field, and a repeated send changes nothing", async () => {
+    await add("todos", "1", "Milk");
+    const early = at(now);
+    now += MINUTE;
+    const late = change("todos", "1", { title: "Bread" });
+    await sync([late], { writer: ANNA });
+    now += 1000;
+    const { answers } = await sync([change("todos", "1", { title: "Salt", done: true }, early)]);
+    expect(answers[0]).toMatchObject({
+      result: "kept",
+      entry: { row: { title: "Bread", done: true } },
+    });
+    const first = await rowOf("todos", "1");
+    now += 1000;
+    const again = await sync([change("todos", "1", { title: "Salt", done: true }, early), late]);
+    expect(again.answers.map((a) => a.result)).toEqual(["kept", "kept"]);
+    expect(await rowOf("todos", "1")).toEqual(first);
+    // The time of a delivery is the cloud's own.
+    expect(first!["node_id"]).toBe("cloud-1");
+  });
+
+  it("with a time too far ahead changes nothing and gets the cloud's time (APP-DATA-988)", async () => {
+    await add("todos", "1", "Milk");
+    for (const when of [at(now + 5 * MINUTE + 1), at(now, "computer", 0xf000)]) {
+      const { answers } = await sync([change("todos", "1", { title: "Later" }, when)]);
+      expect(answers).toEqual([{ table: "todos", key: { id: "1" }, result: "clock", now }]);
+    }
+    expect(await rowOf("todos", "1")).toMatchObject({ title: "Milk" });
+    const { answers } = await sync([change("todos", "1", { title: "x" }, at(now + 5 * MINUTE))]);
+    expect(answers[0]).toMatchObject({ result: "kept" });
+  });
+
+  it("goes on waiting while the database fails for it alone (ACCESS-998)", async () => {
+    await add("todos", "1", "Milk");
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    before = (sql) => {
+      if (/^update .*todos/i.test(sql)) throw new Error("the connection dropped");
+    };
+    const { answers } = await sync([
+      change("todos", "1", { title: "Bread" }),
+      fresh("todos", "2", { title: "Salt" }),
+    ]);
+    expect(answers[0]).toEqual({ table: "todos", key: { id: "1" }, result: "later" });
+    expect(answers[1]).toMatchObject({ result: "kept" });
+    quiet.mockRestore();
+  });
+
+  it("goes on waiting under a rule that the cloud does not know", async () => {
+    await add("todos", "1", "Milk");
+    await registerSharedTables(pg, "app", [table("todos", "app", true)]);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { answers, news } = await sync([change("todos", "1", { title: "Bread" })]);
+    expect(answers[0]).toMatchObject({ result: "later" });
+    expect(news).toHaveLength(1);
+    quiet.mockRestore();
+  });
+
+  it("meets another one at the same moment, and both fields stay", async () => {
+    await add("todos", "1", "Milk");
+    let tries = 0;
+    before = async (sql) => {
+      if (sql !== "COMMIT" || ++tries !== 1) return;
+      await pg.exec("ROLLBACK");
+      before = () => {};
+      await pg.query(`UPDATE ${stored("todos")} SET done = true, updated_at = $1`, [
+        at(now + 5, "cloud-2"),
+      ]);
+      throw Object.assign(new Error("change conflicts with another transaction"), {
+        code: "OC000",
+      });
+    };
+    const { answers } = await sync([change("todos", "1", { title: "Bread" }, at(now + 10))]);
+    expect(answers[0]).toMatchObject({ entry: { row: { title: "Bread", done: true } } });
+  });
+});
+
+describe("the news", () => {
+  /** Every entry, from as many answers as it takes. */
+  async function all(roomBytes = Infinity, first: unknown = null) {
+    const ids: string[] = [];
+    const sizes: number[] = [];
+    let mark = first;
+    for (let more = true; more; ) {
+      const answer = await sync([], { mark, roomBytes });
+      ids.push(...answer.news.map((e) => `${e.table} ${String(e.row["id"])}`));
+      sizes.push(answer.news.length);
+      ({ mark, more } = answer);
+      expect(sizes.length).toBeLessThan(100);
+    }
+    return { ids, sizes, mark };
+  }
+  const fill = (name: string, count: number, title = "'x'") =>
+    pg.exec(`INSERT INTO ${stored(name)} (user_id, id, title, updated_at, node_id, created_by)
+      SELECT '${SET}', 'e' || i, ${title}, lpad(to_hex(${now - 100_000} + i), 12, '0') || ':0000:cloud-9',
+        'cloud-9', 'anna' FROM generate_series(1, ${count}) i`);
+
+  it("comes in parts, cut inside a table and between two, with nothing twice", async () => {
+    await fill("results", 1000);
+    await fill("todos", 1500);
+    const { ids, sizes, mark } = await all();
+    expect(sizes).toEqual([1000, 1000, 500]);
+    expect(new Set(ids).size).toBe(2500);
+    expect((await all(Infinity, mark)).ids).toEqual([]);
+    await add("todos", "new", "Milk");
+    expect((await all(Infinity, mark)).ids).toEqual(["todos new"]);
+  });
+
+  it("ends an answer at its room, and still sends one entry above it", async () => {
+    await fill("todos", 30, "repeat('x', 16000)");
+    const { ids, sizes } = await all(100_000);
+    expect(ids).toHaveLength(30);
+    expect(Math.max(...sizes)).toBe(6);
+    expect((await all(10)).sizes).toEqual(Array.from({ length: 30 }, () => 1));
+    const full = await sync([], { roomBytes: 0 });
+    expect(full).toMatchObject({ news: [], more: true });
+    // An answer holds at most 1 MB of news.
+    await fill("results", 200, "repeat('x', 16000)");
+    expect((await sync()).news.length).toBeLessThan(70);
+  });
+
+  it("holds deleted entries, and starts again with a mark that nobody made", async () => {
+    await add("todos", "1", "Milk");
+    await sync([change("todos", "1", { deleted_at: at() })]);
+    for (const mark of [null, 5, "x", '{"v":9}']) {
+      const { news } = await sync([], { mark });
+      expect(news).toHaveLength(1);
+      expect(news[0]!.row["deleted_at"]).not.toBeNull();
+    }
+  });
+
+  it("fails as a whole when the database fails, and leaves no transaction open (ACCESS-998)", async () => {
+    before = (sql) => {
+      if (/from "app_data"/.test(sql)) throw new Error("the connection dropped");
+    };
+    await expect(sync()).rejects.toThrow("the connection dropped");
+    before = () => {};
+    await expect(pg.query("SAVEPOINT open")).rejects.toThrow("transaction block");
+  });
+});
