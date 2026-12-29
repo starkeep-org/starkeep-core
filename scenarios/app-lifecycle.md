@@ -3805,6 +3805,18 @@ Scenario: [APP-LIFE-1004] A local operator who uninstalls an app removes the com
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [APP-LIFE-1011] A member's computer drops the old shared entries after a cloud operator deleted the app's data and installed the app again
+  # Intent: confirmed
+  # Note: The cloud holds the true entries, so deleted entries never come back from a computer's copy. A waiting change to a deleted entry goes to the app's list of refused changes (APP-DATA-984). An entry that the member added and that still waited goes to the cloud.
+  Given a member's computer holds the shared entries of an app
+  And a cloud operator uninstalled the app from the cloud, deleted its data and installed it again
+  When the computer reaches the cloud
+  Then the app on the computer shows the entries that the cloud holds now, and none of the deleted ones
+  And no other user of the app sees a deleted entry again
+```
+
+```gherkin
 @local
 Scenario: [APP-LIFE-232] A local operator who uninstalls an app that is not installed here is told so
   # Intent: confirmed
