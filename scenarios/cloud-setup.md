@@ -3138,7 +3138,7 @@ Scenario: [CLOUD-SETUP-108] A cloud operator who changes to a second domain find
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-903] A cloud operator who changes to a second domain finds the first domain's certificate deleted after a later platform update
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/custom-domain.test.ts › "deleteUnusedCertificates > deletes this deployment's certificates of both modes except those kept"
   # Test: packages/admin-installer/__tests__/install-earlier-certificates.test.ts › "the certificates of earlier domains in an install > go with the first install after AWS released them, on a cloud without a domain too"
   # Test: packages/admin-installer/__tests__/install-earlier-certificates.test.ts › "the certificates of earlier domains in an install > stay for the next install while the sign-in page's address holds them"
@@ -3294,7 +3294,7 @@ A cloud with a custom domain serves its sign-in page at `auth.<domain>`. The AWS
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-843] A cloud operator who sets up a domain in the account's Route53 zone finds the sign-in page on "auth.<domain>"
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "setup in the account's own zone (CLOUD-SETUP-843) > brings the sign-in page to auth.<domain> in one run, and writes no record"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the sign-in page's address (CLOUD-SETUP-843) > moves with the domain, and the update names it"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > is named before a setup, in both DNS modes (CLOUD-SETUP-843)"
@@ -3341,7 +3341,7 @@ Scenario Outline: [CLOUD-SETUP-844] A cloud operator finds sign-in working on th
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-902] A cloud operator whose new sign-in address AWS refuses finds the domain in use, and sign-in working on the AWS address
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a refusal of AWS that lasts"
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "obstacles keep the page on the AWS address (CLOUD-SETUP-844) > a refusal that ends by itself costs only a wait"
   # Note: AWS refuses the address for some minutes when its view of the domain's record is old. The update waits up to five minutes before it counts the refusal.
@@ -3443,7 +3443,7 @@ Scenario: [CLOUD-SETUP-901] A cloud operator whose domain has an international e
 ```gherkin
 @cloud
 Scenario Outline: [CLOUD-SETUP-849] A cloud operator who removes the domain finds the sign-in page back on the AWS address, and nobody is signed out
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a run that stops anywhere is finished by the next one > in a removal, which first sends sign-ins to the AWS address (CLOUD-SETUP-849)"
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a removal and a change > wait until no broker names the address any more before they delete it"
   # Test: packages/admin-installer/__tests__/install-earlier-certificates.test.ts › "the certificates of earlier domains in an install > go with the first install after AWS released them, on a cloud without a domain too"
@@ -3468,7 +3468,7 @@ Scenario Outline: [CLOUD-SETUP-849] A cloud operator who removes the domain find
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-850] A cloud operator who changes to a second domain finds sign-in working throughout, and the sign-in page on the second domain at the end
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a run that stops anywhere is finished by the next one > in a change of the domain (CLOUD-SETUP-850)"
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the sign-in page's address (CLOUD-SETUP-843) > is withdrawn before the install when the domain %s (CLOUD-SETUP-850)"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > moves the sign-in page from the first name over the AWS address to the second (CLOUD-SETUP-850)"
@@ -3514,7 +3514,7 @@ Scenario: [CLOUD-SETUP-852] A cloud operator who tears down a cloud whose sign-i
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-904] A cloud operator who uninstalls only the cloud data server finds no sign-in address, record or certificate of the domain left behind
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/__tests__/operations/connect-address.test.ts › "the uninstall (CLOUD-SETUP-871) > fails also with what is left of the sign-in page's address (CLOUD-SETUP-852)"
   # Test: packages/admin-installer/__tests__/uninstall-connect-address.test.ts › "uninstallCloudDataServer and the consent pages' address > tries again after the destroy, before the certificates that an address may hold"
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a removal and a change > find the cloud's own address in an uninstall that knows no domain, and no other (CLOUD-SETUP-852)"
@@ -3543,7 +3543,7 @@ Scenario: [CLOUD-SETUP-853] A cloud operator sees in the terminal which address 
 ```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-854] A cloud operator of a cloud where people hold passkeys reads a warning before the sign-in address changes, and no update changes the address without approval
-  # Intent: unclear
+  # Intent: confirmed
   # Note: AWS ties a passkey to one sign-in address. Passwords keep working on every address. The scenario applies once people can add passkeys.
   Given members of the cloud hold passkeys
   When the cloud operator starts a domain setup, a domain change, a domain removal or a platform update that would change the sign-in address
