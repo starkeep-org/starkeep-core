@@ -14,8 +14,9 @@ describe("the sign-in page's address on a domain (STA-300)", () => {
   });
 
   it("reads back what the installer writes", () => {
-    const host = "auth.photos.example.com";
-    expect(parseSignInAddress(formatSignInAddress(host))).toBe(host);
+    for (const host of ["auth.photos.example.com", "auth.example.xn--p1ai"]) {
+      expect(parseSignInAddress(formatSignInAddress(host))).toBe(host);
+    }
   });
 
   it.each([
@@ -25,7 +26,7 @@ describe("the sign-in page's address on a domain (STA-300)", () => {
     ["another label", JSON.stringify({ signInHost: "photos.example.com" })],
     ["an address with a path", JSON.stringify({ signInHost: "auth.example.com/login" })],
     ["a port", JSON.stringify({ signInHost: "auth.example.com:8443" })],
-    ["an ending that older phone apps refuse", JSON.stringify({ signInHost: "auth.x.xn--p1ai" })],
+    ["an IP address", JSON.stringify({ signInHost: "auth.10.0.0.1" })],
   ])("names no address for %s", (_label, raw) => {
     expect(parseSignInAddress(raw)).toBeNull();
   });
@@ -37,8 +38,7 @@ describe("the sign-in page's address on a domain (STA-300)", () => {
     expect(signInAddressProblem(domain(59))).toBe("too-long");
   });
 
-  it.each(["example.xn--p1ai", "example.a1"])(
-    "fits no domain whose ending older phone apps refuse: %s",
-    (domain) => expect(signInAddressProblem(domain)).toBe("ending"),
-  );
+  it("fits a domain with an international ending (CLOUD-SETUP-901)", () => {
+    expect(signInAddressProblem("example.xn--p1ai")).toBeNull();
+  });
 });

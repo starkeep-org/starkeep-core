@@ -180,10 +180,16 @@ describe("the sign-in page's own address (STA-300)", () => {
   });
 
   it("is not promised for a domain that cannot carry it (CLOUD-SETUP-848)", () => {
-    for (const domain of [LONG_DOMAIN, "example.xn--p1ai"]) {
-      for (const zone of ["example.com", null]) {
-        expect(text(setUpWords(domain, zone, "cli"))).not.toContain("auth.");
-      }
+    for (const zone of ["example.com", null]) {
+      expect(text(setUpWords(LONG_DOMAIN, zone, "cli"))).not.toContain("auth.");
+    }
+  });
+
+  it("is named before a setup for a domain with an international ending too (CLOUD-SETUP-901)", () => {
+    for (const zone of ["example.xn--p1ai", null]) {
+      expect(text(setUpWords("example.xn--p1ai", zone, "cli"))).toContain(
+        "The sign-in page moves to `auth.example.xn--p1ai`",
+      );
     }
   });
 
@@ -373,12 +379,10 @@ describe("customDomainNext", () => {
     });
 
     it("offers no update that cannot help the domain (CLOUD-SETUP-848)", () => {
-      for (const name of [LONG_DOMAIN, "example.xn--p1ai"]) {
-        const refused = connect({
-          signIn: { state: "waiting", host: `auth.${name}`, message: "It stays." },
-        });
-        expect(next(refused, undefined, status({ name }))).toEqual({ kind: "done" });
-      }
+      const refused = connect({
+        signIn: { state: "waiting", host: `auth.${LONG_DOMAIN}`, message: "It stays." },
+      });
+      expect(next(refused, undefined, status({ name: LONG_DOMAIN }))).toEqual({ kind: "done" });
     });
 
     it("applies an update when the live page stopped answering (CLOUD-SETUP-851)", () => {

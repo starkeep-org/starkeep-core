@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   AUTH_CONFIG_ROUTE,
   fetchDeviceAuthConfig,
+  isCognitoDomain,
   parseDeviceAuthConfig,
   parseMobileAuthConfig,
 } from "../src/index.js";
@@ -39,6 +40,54 @@ describe("parseDeviceAuthConfig", () => {
   it("refuses anything that is not an object", () => {
     expect(parseDeviceAuthConfig(null)).toBeNull();
     expect(parseDeviceAuthConfig("us-east-2")).toBeNull();
+  });
+});
+
+describe("isCognitoDomain", () => {
+  it("takes every host name, whatever its ending", () => {
+    for (const host of [
+      "starkeep-123456789012.auth.us-east-2.amazoncognito.com",
+      "auth.photos.example.com",
+      "auth.example.xn--p1ai",
+      "auth.xn--e1afmkfd.xn--80akhbyknj4f",
+      "auth.example.a1",
+      `${"a".repeat(63)}.example`,
+    ]) {
+      expect(isCognitoDomain(host), host).toBe(true);
+    }
+  });
+
+  it("refuses everything that is more, less or other than a host name", () => {
+    for (const value of [
+      undefined,
+      "",
+      "localhost",
+      "https://auth.example.com",
+      "//auth.example.com",
+      "auth.example.com/login",
+      "auth.example.com?x=1",
+      "auth.example.com#x",
+      "auth.example.com:8443",
+      "person@auth.example.com",
+      "auth.example.com ",
+      "auth.example.com\n",
+      "auth.example.com.",
+      "auth..example.com",
+      "-auth.example.com",
+      "auth-.example.com",
+      "AUTH.example.com",
+      "auth.example.\u0440\u0444",
+      "10.0.0.1",
+      "auth.10.0.0.1",
+      "auth.0x7f",
+      "auth.0x",
+      "[::1]",
+      "::1",
+      `${"a".repeat(64)}.example`,
+      `${"a.".repeat(127)}com`,
+    ]) {
+      expect(isCognitoDomain(value), String(value)).toBe(false);
+    }
   });
 });
 
@@ -77,6 +126,12 @@ describe("parseMobileAuthConfig", () => {
       mobileClientId: MOBILE.mobileClientId,
       cognitoDomain: MOBILE.cognitoDomain,
     });
+  });
+
+  it("reads a sign-in page on a domain with an international ending (CLOUD-SETUP-901)", () => {
+    const cognitoDomain = "auth.example.xn--p1ai";
+    expect(parseMobileAuthConfig({ ...MOBILE, cognitoDomain })).toMatchObject({ cognitoDomain });
+    expect(parseDeviceAuthConfig({ ...GOOD, cognitoDomain })).toEqual({ ...GOOD, cognitoDomain });
   });
 
   it("answers null for a cloud with no mobile-apps client yet", () => {

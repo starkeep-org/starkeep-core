@@ -406,6 +406,13 @@ describe("setup in the account's own zone (CLOUD-SETUP-843)", () => {
     expect((await run({ earlierDomains: [] })).state).toBe("ready");
   });
 
+  it("does the same for a domain with an international ending (CLOUD-SETUP-901)", async () => {
+    const domain = "photos.example.xn--p1ai";
+    attach(domain);
+    expect(await run({ domain })).toMatchObject({ state: "ready", host: auth(domain) });
+    expect(parseSignInAddress(world.parameter ?? "")).toBe(auth(domain));
+  });
+
   it("changes nothing in a later run while the page answers", async () => {
     await run();
     steps = [];
@@ -774,12 +781,9 @@ describe("a name that is in use (CLOUD-SETUP-847)", () => {
 });
 
 describe("a domain that cannot carry the address (CLOUD-SETUP-848)", () => {
-  it.each([
-    [LONG_DOMAIN, /longer than the 63 characters that AWS allows/],
-    ["photos.example.xn--p1ai", /Older phone apps could not open a sign-in page/],
-  ])("keeps the page on the AWS address: %s", async (domain, why) => {
-    attach(domain);
-    await stays(why, { domain });
+  it("keeps the page on the AWS address", async () => {
+    attach(LONG_DOMAIN);
+    await stays(/longer than the 63 characters that AWS allows/, { domain: LONG_DOMAIN });
     expect(steps).toEqual([]);
   });
 
