@@ -60,8 +60,14 @@ export const DEFAULT_EXPIRY_DAYS = 90;
 export interface ConnectDeps extends Decider {
   /** The connectors client, or null when the deployment predates it. */
   pool: PoolConfig | null;
-  /** The managed login page's host name. */
+  /** The managed login page's host name from AWS, which the cloud itself calls. */
   cognitoDomain: string | undefined;
+  /**
+   * On a cloud with its own domain, the host that a sign-in opens now, and
+   * every host that one may open from a form (`sign-in-address.ts`). Absent
+   * elsewhere, where both are `cognitoDomain`.
+   */
+  signInPage?: { host: string; hosts: readonly string[] };
   /** The hostname the request arrived on: the execute-api hostname, or `connect.<domain>`. */
   host: string;
   /** The execute-api hostname, also when the request arrived on `connect.<domain>`. */
@@ -119,14 +125,12 @@ export function cookie(name: string, value: string, maxAge: number): string {
  * `form-action` to the redirect that follows the approval.
  */
 export function securityHeaders(
-  cognitoDomain: string | undefined,
+  signInHosts: readonly string[],
   formTargets: readonly string[] = [],
 ): Record<string, string> {
-  const targets = [
-    "'self'",
-    ...(cognitoDomain ? [`https://${cognitoDomain}`] : []),
-    ...formTargets,
-  ].join(" ");
+  const targets = ["'self'", ...signInHosts.map((host) => `https://${host}`), ...formTargets].join(
+    " ",
+  );
   return {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
@@ -138,6 +142,9 @@ export function securityHeaders(
     "Cross-Origin-Opener-Policy": "same-origin",
   };
 }
+
+/** What a page needs to name the sign-in page's hosts. */
+type PageDeps = Pick<ConnectDeps, "cognitoDomain" | "signInPage">;
 
 const STYLE =
   "body{font-family:system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;" +
@@ -156,7 +163,7 @@ const DIRECTION_MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
  * characters with which a name could turn those sentences around.
  */
 export function html(
-  deps: Pick<ConnectDeps, "cognitoDomain">,
+  deps: PageDeps,
   status: number,
   title: string,
   body: string,
@@ -165,7 +172,10 @@ export function html(
 ): ConnectResponse {
   return {
     statusCode: status,
-    headers: securityHeaders(deps.cognitoDomain, formTargets),
+    headers: securityHeaders(
+      deps.signInPage?.hosts ?? (deps.cognitoDomain ? [deps.cognitoDomain] : []),
+      formTargets,
+    ),
     cookies,
     body:
       `<!doctype html><html><head><meta charset="utf-8"><title>${escapeMarkup(title)}</title>` +
@@ -176,7 +186,7 @@ export function html(
 }
 
 export function message(
-  deps: Pick<ConnectDeps, "cognitoDomain">,
+  deps: PageDeps,
   status: number,
   text: string,
   cookies: string[] = [],
@@ -251,7 +261,9 @@ export function startSignIn(
   pending: PendingBase,
   cookies: string[] = [],
 ): ConnectResponse {
-  const authorize = new URL(`https://${deps.cognitoDomain}/oauth2/authorize`);
+  const authorize = new URL(
+    `https://${deps.signInPage?.host ?? deps.cognitoDomain}/oauth2/authorize`,
+  );
   authorize.search = new URLSearchParams({
     response_type: "code",
     client_id: deps.pool!.userPoolClientId,

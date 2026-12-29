@@ -40,10 +40,13 @@ import type { DatabaseClient } from "@starkeep/storage-aurora-dsql";
 import { delegationSigningKeyFromPem } from "../src/delegation-tokens.js";
 import { __resetHandoffSweepForTests } from "../src/sign-in-routes.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
+import { SIGN_IN_PARAMETER, signInPage } from "./sign-in-page.js";
 import { behindCloudFront, cookieCases } from "../../../../app-client/__tests__/cookie-cases.js";
 
 const ssmMock = mockClient(SSMClient);
 const DOMAIN = "teststack-123.auth.us-east-1.amazoncognito.com";
+/** Where a browser signs in. The cloud itself always calls `DOMAIN`. */
+const PAGE = signInPage() ?? DOMAIN;
 const BASE = "https://d1.cloudfront.net";
 
 const SIGNING_KEY = delegationSigningKeyFromPem(makeDelegationKeyPem().privateKeyPem);
@@ -128,6 +131,7 @@ beforeEach(async () => {
     admit: accountAppDeps(() => choices.createClient({} as never)).admit,
     signingKey: async () => SIGNING_KEY,
     db: async () => handoffDb(),
+    signInHost: async () => signInPage(),
     fetch: (async (url: string, init?: RequestInit) => {
       tokenRequests.push({ url, body: new URLSearchParams(String(init?.body)) });
       return tokenAnswer();
@@ -161,7 +165,7 @@ async function started(app = "photos", ret = "/apps/photos/") {
 describe("/auth/start", () => {
   it("sends the browser to the managed login page with PKCE, on the cloud-apps client", async () => {
     const { res, location } = await started();
-    expect(location.origin).toBe(`https://${DOMAIN}`);
+    expect(location.origin).toBe(`https://${PAGE}`);
     expect(location.pathname).toBe("/oauth2/authorize");
     expect(Object.fromEntries(location.searchParams)).toMatchObject({
       response_type: "code",
@@ -449,7 +453,7 @@ describe("/auth/sign-out and /auth/signed-out", () => {
     const res = await get("/auth/sign-out", { app: "probe" });
     expect(res.statusCode).toBe(302);
     const location = new URL(res.headers.Location!);
-    expect(`${location.origin}${location.pathname}`).toBe(`https://${DOMAIN}/logout`);
+    expect(`${location.origin}${location.pathname}`).toBe(`https://${PAGE}/logout`);
     expect(location.searchParams.get("client_id")).toBe(TEST_CLIENT_ID);
     expect(location.searchParams.get("logout_uri")).toBe(`${BASE}/auth/signed-out`);
     const cleared = res.cookies!.filter((c) => c.includes("Path=/apps/probe;"));
@@ -722,7 +726,7 @@ describe("on an app's own address", () => {
 
     const main = await get("/auth/sign-out", Object.fromEntries(hop.searchParams));
     const logout = new URL(main.headers.Location!);
-    expect(`${logout.origin}${logout.pathname}`).toBe(`https://${DOMAIN}/logout`);
+    expect(`${logout.origin}${logout.pathname}`).toBe(`https://${PAGE}/logout`);
     expect(logout.searchParams.get("logout_uri")).toBe(`${BASE}/auth/signed-out`);
 
     const back = await get("/auth/signed-out", {}, jar(main));
@@ -763,6 +767,7 @@ describe("through the broker's handler", () => {
     process.env.CLOUDFRONT_SIGNING_PARAM = "/teststack/app-creds/cloudfront-signing";
     process.env.HMAC_CACHE_TTL_MS = "0";
     process.env.STARKEEP_ORIGIN_SECRET = "o".repeat(40);
+    if (signInPage()) process.env.SIGN_IN_ADDRESS_PARAM = SIGN_IN_PARAMETER;
   });
 
   beforeEach(() => {
@@ -770,6 +775,11 @@ describe("through the broker's handler", () => {
     ssmMock
       .on(GetParameterCommand)
       .rejects(new ParameterNotFound({ message: "not found", $metadata: {} }));
+    if (signInPage()) {
+      ssmMock.on(GetParameterCommand, { Name: SIGN_IN_PARAMETER }).resolves({
+        Parameter: { Value: JSON.stringify({ signInHost: signInPage() }) },
+      });
+    }
     ssmMock
       .on(GetParameterCommand, { Name: "/teststack/app-creds/photos" })
       .resolves({ Parameter: { Value: JSON.stringify({ hmacSecret: "s" }) } });
@@ -789,6 +799,7 @@ describe("through the broker's handler", () => {
     };
     const res = (await handler(event, context)) as SignInResponse;
     expect(res.statusCode).toBe(302);
+    expect(new URL(res.headers.Location!).host).toBe(PAGE);
     expect(new URL(res.headers.Location!).searchParams.get("redirect_uri")).toBe(
       "https://d1.cloudfront.net/auth/callback",
     );

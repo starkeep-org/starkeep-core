@@ -127,6 +127,16 @@ async function run(customDomain?: CloudDataServerCustomDomain): Promise<Run> {
   return { created: [...created], outputs, distribution };
 }
 
+/** The parameter in which the broker looks for auth.<domain> (STA-300). */
+const signInParameter = (r: Run) =>
+  ofType(r, "lambda/function:Function")
+    .map(
+      (f) =>
+        (f.inputs.environment as { variables?: Record<string, string> } | undefined)?.variables
+          ?.SIGN_IN_ADDRESS_PARAM,
+    )
+    .find((name) => name !== undefined);
+
 const ofType = (r: Run, suffix: string) => r.created.filter((c) => c.type.endsWith(suffix));
 
 describe("no custom domain", () => {
@@ -168,6 +178,10 @@ describe("Route53 mode", () => {
       subjectAlternativeNames: ["*.aaron.starkeep.app"],
     });
     expect(cert!.inputs.tags).toMatchObject({ "starkeep:stackPrefix": "starkeep" });
+  });
+
+  it("tells the broker where auth.<domain> is named once it is live", () => {
+    expect(signInParameter(r)).toBe("/starkeep/app-creds/_sign-in-address");
   });
 
   it("exports the certificate's ARN, which the installer's cleanup keeps", () => {
@@ -339,6 +353,7 @@ describe("a kept certificate after a removal", () => {
       expect(r.outputs.publicBaseUrl).toBe("https://d1.cloudfront.net");
       expect(r.outputs.cloudfrontSigningDomain).toBe("d1.cloudfront.net");
       expect(r.outputs.ownAddressDomain).toBe("");
+      expect(signInParameter(r)).toBeUndefined();
     }
   });
 });

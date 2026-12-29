@@ -634,6 +634,8 @@ describe("device sign-in wiring", () => {
     expect(env.STARKEEP_COGNITO_DOMAIN).toBe("teststack-123.auth.us-east-1.amazoncognito.com");
     // Where the broker finds out that the consent pages answer on the domain.
     expect(env.CONNECT_ADDRESS_PARAM).toBe("/starkeep/app-creds/_connect-address");
+    // A cloud without its own domain looks for no other address of the sign-in page.
+    expect(env).not.toHaveProperty("SIGN_IN_ADDRESS_PARAM");
   });
 
   it("declares the sign-in pages and the key registration on the gateway with no authorizer", async () => {
