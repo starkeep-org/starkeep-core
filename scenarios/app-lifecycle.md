@@ -3741,6 +3741,18 @@ Scenario: [APP-LIFE-232] A local operator who uninstalls an app that is not inst
   And the command exits with status 1
 ```
 
+```gherkin
+@local
+Scenario: [APP-LIFE-934] A local operator learns from the uninstall dialog which watched folders feed the app
+  # Intent: unclear
+  Given the example app is installed on the computer and stopped
+  And the local operator chose the example app for the watched folder `~/Screenshots`
+  When the local operator chooses Uninstall on its card
+  Then the dialog names `~/Screenshots` as a folder that feeds the app
+  And the dialog says that the app gets no new files from the folder until a new install
+  And the dialog says that the app's own data stays on this machine
+```
+
 ### Deleting kept data on this computer
 
 ```gherkin
@@ -3843,6 +3855,18 @@ Scenario: [APP-LIFE-234] A local operator who types a different id changes nothi
   Then the output says "Nothing changed: the typed id did not match, so dice stays installed with its data."
   And the command exits with status 1
   And "starkeep list" still shows "dice" installed
+```
+
+```gherkin
+@local
+Scenario: [APP-LIFE-935] A local operator who deletes an app's kept data still has the files in the watched folder, and a new install brings them back into the app
+  # Intent: unclear
+  Given the local operator chose the example app for a watched folder that holds `notes.txt`
+  And the local operator uninstalled the example app, which kept its data
+  When the local operator deletes the app's data on this computer
+  Then `notes.txt` stays in the folder
+  When the local operator installs and starts the example app again
+  Then the example app lists `notes.txt` and opens it
 ```
 
 ### In the cloud

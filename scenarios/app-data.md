@@ -1453,6 +1453,35 @@ Scenario Outline: [APP-DATA-156] A malformed batch of file URLs is refused
     | 201 sub-keys                   | subKeys must contain at most 200 entries          |
 ```
 
+```gherkin
+@local @cloud
+Scenario: [APP-DATA-936] An app reads where each file from a watched folder came from
+  # Intent: unclear
+  Given an app developer's app says in its manifest that it accepts files from folders
+  And a person chose the app for the folder `Screenshots`, which holds `2026/march.png`
+  And the app also stored a file of its own
+  When the app lists its files
+  Then the app receives for `march.png` the folder, the path `2026/march.png` inside the folder, the name, the size, and the file's own created and modified dates
+  And the app can tell that its own file came from no folder
+```
+
+```gherkin
+@local
+Scenario Outline: [APP-DATA-937] An app hears that a file from a watched folder changed, and finds out which one by listing its files
+  # Intent: unclear
+  # Note: The events stream says only that something changed (LDS-088).
+  Given an app developer's app says in its manifest that it accepts files from folders
+  And a person chose the app for a folder, and the app holds the events stream open
+  When a person <change>, and the app lists its files after the next event
+  Then the app finds <result>
+
+  Examples:
+    | change                                                 | result                                                                    |
+    | saves a new file into the folder                       | the new file in the listing                                               |
+    | saves new content into a file of the folder            | the file once, with facts that show new content since the last listing    |
+    | deletes a file of the folder in the app on another computer | the file gone from the listing                                       |
+```
+
 ## Rows when a member trashes or restores a record
 
 ```gherkin

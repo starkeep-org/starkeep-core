@@ -1367,6 +1367,273 @@ Scenario: [LDS-069] A local operator finds a left-out item back on the computer 
   And the item opens on the computer from the file in the folder, with no restart of the data server
 ```
 
+### Folders that feed an app
+
+A local operator chooses a destination for each watched folder: common data or one app. The files of a folder that feeds an app are the app's own files (section "App-private files" of [app-data.md](app-data.md)), and no common record exists for them. The other sections about watched folders describe folders that go to common data.
+
+```gherkin
+@local
+Scenario: [LDS-911] A local operator who chooses an app for a new folder finds the files in that app alone
+  # Intent: confirmed
+  Given the example app, Drive and Photos are installed on the computer
+  And a folder on the computer holds `screen.png` and `notes.txt`
+  When the local operator adds the folder in the Local folders dialog and chooses the example app as its destination
+  Then the folder's row names the example app as the destination
+  And the example app lists `screen.png` and `notes.txt`, and opens both
+  And neither Drive nor Photos shows either file
+```
+
+```gherkin
+@local
+Scenario Outline: [LDS-912] A local operator who chooses no app finds a folder's files in the library, as before
+  # Intent: confirmed
+  Given an app that can be a folder's destination is installed on the computer
+  And the local operator <situation>
+  When the local operator saves `beach.jpg` into the folder
+  Then the folder's row in the Local folders dialog names common data as the destination
+  And `beach.jpg` appears in the library, for example in Drive
+
+  Examples:
+    | situation                                                                  |
+    | added a folder in the Local folders dialog and left the destination as it was |
+    | added a folder before the update that brought the choice of a destination  |
+```
+
+```gherkin
+@local
+Scenario: [LDS-913] A local operator can choose only apps that work with files from folders
+  # Intent: unclear
+  Given the example app is installed on the computer and accepts files from folders
+  And Photos is installed on the computer and does not accept files from folders
+  And "dice" accepts files from folders and is installed in the cloud, but not on the computer
+  When the local operator adds a folder in the Local folders dialog and opens the choice of a destination
+  Then the choice lists common data and the example app
+  And the choice lists neither Photos nor "dice"
+```
+
+```gherkin
+@local
+Scenario: [LDS-914] A local operator without an app for folders adds a folder as before
+  # Intent: unclear
+  Given no app on the computer accepts files from folders
+  When the local operator opens the Local folders dialog and adds a folder
+  Then the dialog offers no choice of a destination
+  And the folder's files appear in the library
+```
+
+```gherkin
+@local
+Scenario: [LDS-915] A local operator who installs an app for folders finds every folder's destination unchanged
+  # Intent: unclear
+  Given the local operator watches a folder whose files are in the library
+  When the local operator installs the example app, which accepts files from folders
+  Then the install dialog asks nothing about folders
+  And the folder's row still names common data as the destination
+  And the example app lists none of the folder's files as its own
+```
+
+```gherkin
+@local
+Scenario: [LDS-916] A local operator finds files of every type, from subfolders too, in the folder's app
+  # Intent: confirmed
+  Given the local operator chose the example app for a watched folder
+  When the local operator saves a `.jpg` file, a file with an extension Starkeep does not know, and a 150 MB video into a subfolder of the folder
+  Then the example app lists all three files within a few minutes, without a restart
+  And Drive shows none of them
+```
+
+```gherkin
+@local
+Scenario: [LDS-917] A local operator finds the files that Starkeep cannot take left out of the folder's app, and unchanged on disk
+  # Intent: confirmed
+  # Note: The same files stay out of common data (LDS-043, LDS-044, BYTES-351).
+  Given the local operator chose the example app for a watched folder
+  When the local operator saves an empty file, a `.DS_Store` file and a file larger than 3 GiB into the folder
+  Then the example app lists none of the three files
+  And the Local folders dialog counts the empty file as skipped
+  And all three files stay in the folder
+```
+
+```gherkin
+@local
+Scenario: [LDS-918] A local operator who deletes a file from the folder still opens it in the app
+  # Intent: unclear
+  Given the local operator chose the example app for a watched folder, and the app lists `notes.txt` from it
+  And no cloud holds a copy of `notes.txt`
+  When the local operator deletes `notes.txt` from the folder
+  Then the example app still lists `notes.txt` and opens it
+  And the Local folders dialog reports no file as possibly lost
+```
+
+```gherkin
+@local
+Scenario: [LDS-919] A local operator who renames a file in the folder finds one file with the new name in the app
+  # Intent: unclear
+  # Note: The same holds for a file that moves to another subfolder of the folder. LDS-052 states the rule for common data.
+  Given the local operator chose the example app for a watched folder, and the app lists `IMG_1.jpg` from it
+  When the local operator renames the file to `Beach.jpg`
+  Then the example app lists `Beach.jpg` and opens it
+  And the example app no longer lists `IMG_1.jpg`
+```
+
+```gherkin
+@local
+Scenario: [LDS-920] A local operator who deletes one of two identical files still opens both in the app
+  # Intent: unclear
+  # Note: Common data shows one item for these two files (LDS-059). An app shows a file for each place in the folder.
+  Given the local operator chose the example app for a watched folder
+  And the subfolders `2024` and `backup` each hold `beach.jpg` with the same content, and the app lists both files
+  When the local operator deletes `backup/beach.jpg` from the folder
+  Then the example app still lists both files and opens each of them
+```
+
+```gherkin
+@local
+Scenario: [LDS-921] A local operator who removes a folder that feeds an app keeps its files in the app
+  # Intent: unclear
+  Given the local operator chose the example app for a watched folder, and the app lists the folder's files
+  When the local operator presses "Remove" on the folder's row in the Local folders dialog
+  Then the dialog no longer lists the folder
+  And the example app still lists the folder's files and opens them
+  And a file that the local operator adds to the folder afterwards does not appear in the app
+  When the local operator adds the folder again and chooses the example app
+  Then the example app lists every file of the folder once
+```
+
+```gherkin
+@local
+Scenario: [LDS-922] A local operator who unplugs the disk of a folder that feeds an app finds every file still listed in the app
+  # Intent: confirmed
+  # Note: LDS-792 states the rule for common data.
+  Given the local operator chose the example app for a watched folder on an external disk, and the app lists the folder's files
+  When the local operator unplugs the disk and leaves the data server running for an hour
+  Then the example app still lists every file of the folder
+  And the Local folders dialog reports none of the files as possibly lost
+```
+
+```gherkin
+@local
+Scenario: [LDS-923] A local operator who edits a file in the folder finds one file with the new content in the app, on every computer
+  # Intent: unclear
+  Given the example app is installed in the cloud and on two computers of one member
+  And the local operator chose the example app for a watched folder on the first computer, and the app lists `notes.txt` on both computers
+  When the local operator saves new content into `notes.txt`
+  Then the example app on the first computer lists one `notes.txt`, which opens with the new content
+  And the example app on the second computer does the same after the next sync
+```
+
+```gherkin
+@local
+Scenario: [LDS-924] A local operator who chooses an app for a subfolder of a watched folder finds the subfolder's new files in that app alone
+  # Intent: unclear
+  # Note: The order in which the local operator adds the two folders makes no difference for new files.
+  Given the local operator watches `Pictures`, which goes to common data, and Photos shows `old.png` from its subfolder `Screenshots`
+  When the local operator adds `Pictures/Screenshots` and chooses the example app as its destination
+  And the local operator saves `new.png` into `Pictures/Screenshots` and `beach.jpg` into `Pictures`
+  Then the example app lists `old.png` and `new.png`, and not `beach.jpg`
+  And Photos shows `beach.jpg`, and not `new.png`
+  And Photos still shows `old.png`
+```
+
+```gherkin
+@local
+Scenario: [LDS-925] A local operator who removes the subfolder learns that its new files go where the outer folder's files go
+  # Intent: unclear
+  Given the local operator watches `Pictures`, which goes to common data, and `Pictures/Screenshots`, which feeds the example app
+  When the local operator presses "Remove" on the row of `Pictures/Screenshots`
+  Then the Local folders dialog says that new files in `Pictures/Screenshots` go to common data from now on, because `Pictures` stays watched
+  And a file that the local operator then saves into `Pictures/Screenshots` appears in Photos and not in the example app
+  And the files that the example app already listed do not appear in Photos
+```
+
+```gherkin
+@local
+Scenario Outline: [LDS-926] A local operator whose folder feeds an app that can no longer take the files sees why, and the files go nowhere else
+  # Intent: unclear
+  Given the local operator chose the example app for a watched folder
+  And the local operator <change>
+  When the local operator saves `new.txt` into the folder and opens the Local folders dialog
+  Then the folder's row says that <reason>
+  And Drive does not show `new.txt`
+  And `new.txt` stays in the folder
+
+  Examples:
+    | change                                                                          | reason                                            |
+    | uninstalled the example app from the computer                                    | the example app is not installed                  |
+    | updated the example app to a version that no longer accepts files from folders   | the example app does not accept files from folders |
+```
+
+```gherkin
+@local
+Scenario: [LDS-927] A local operator who installs the folder's app again finds the files from the time between in the app
+  # Intent: unclear
+  Given the local operator chose the example app for a watched folder and then uninstalled the app
+  And the local operator saved `new.txt` into the folder while the app was not installed
+  When the local operator installs the example app again and opens it
+  Then the example app lists `new.txt` and the files that it listed before the uninstall, each once
+  And the folder's row names the example app as the destination, and the local operator did not add the folder again
+```
+
+```gherkin
+@local
+Scenario Outline: [LDS-928] A local operator finds a file that a member deleted in the app left out, and unchanged on disk
+  # Intent: unclear
+  # Note: LDS-062 and LDS-068 state the rule for common data.
+  Given the local operator chose the example app for a watched folder that holds `old.txt`
+  And a member deleted `old.txt` in the example app on <device>
+  When the local operator re-saves `old.txt` unchanged, restarts the data server, and opens the Local folders dialog
+  Then the example app does not list `old.txt`
+  And the dialog names `old.txt` under "1 file left out on purpose"
+  And `old.txt` stays in the folder
+
+  Examples:
+    | device                                      |
+    | the same computer                           |
+    | another computer, and both have synced since |
+```
+
+```gherkin
+@local
+Scenario: [LDS-929] A local operator who presses Add back finds the file in the app again
+  # Intent: unclear
+  # Note: Starkeep brings back the file. Notes or other work that the app deleted with the file belong to the app.
+  Given the local operator chose the example app for a watched folder
+  And the Local folders dialog lists `old.txt` of the folder under "left out on purpose"
+  When the local operator presses "Add back" beside `old.txt`
+  Then the example app lists `old.txt` and opens it
+  And the dialog no longer lists `old.txt` as left out
+  And Drive does not show `old.txt`
+```
+
+```gherkin
+@local
+Scenario: [LDS-930] A local operator who saves new content into a left-out file finds the file in the app again
+  # Intent: unclear
+  # Note: LDS-066 states the rule for common data.
+  Given the local operator chose the example app for a watched folder
+  And the Local folders dialog lists `old.txt` of the folder under "left out on purpose"
+  When the local operator saves new content into `old.txt`
+  Then the example app lists `old.txt`, which opens with the new content
+  And the dialog no longer lists `old.txt` as left out
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [LDS-931] A local operator learns that a folder's files exist on this computer alone while the cloud cannot take them
+  # Intent: unclear
+  # Note: The files reach the cloud without another step once the cause is gone, as an app's other data does (SYNC-024).
+  Given the computer is signed in to a cloud
+  And <cause>
+  When the local operator adds a folder in the Local folders dialog and chooses the example app as its destination
+  Then the example app on the computer lists the folder's files
+  And the folder's row says that <reason>, and that the files exist on this computer alone
+
+  Examples:
+    | cause                                                                        | reason                                                |
+    | the example app is not installed in the cloud                                | the example app is not installed in the cloud         |
+    | the computer's account may not use the example app in the cloud              | the account may not use the example app in the cloud  |
+```
+
 ### The Local folders dialog
 
 ```gherkin
@@ -1525,6 +1792,34 @@ Scenario: [LDS-141] A local operator who runs a folder command while the data se
   When the local operator runs "starkeep folder add <dir>", "starkeep folder list" or "starkeep folder remove <dir>"
   Then the output says "The local data server at <address> is not answering. Run `starkeep start data-server`, then try again."
   And the command exits with status 1
+```
+
+```gherkin
+@local
+Scenario: [LDS-932] A local operator who names an app in "starkeep folder add" feeds that app, and "starkeep folder list" shows each destination
+  # Intent: unclear
+  # Note: Without the option, the command adds to common data (LDS-134).
+  Given the example app is installed on the computer and accepts files from folders
+  And the local operator watches a folder that goes to common data
+  When the local operator runs "starkeep folder add" with another folder's path and the example app as the destination
+  Then the example app lists the second folder's files, and Drive shows none of them
+  And "starkeep folder list" shows common data as the destination of the first folder and the example app as the destination of the second
+```
+
+```gherkin
+@local
+Scenario Outline: [LDS-933] A local operator who names an app that cannot take a folder's files in "starkeep folder add" is told why
+  # Intent: unclear
+  Given the data server runs
+  When the local operator runs "starkeep folder add" with a folder's path and names <app> as the destination
+  Then the output says that <reason>, and the command exits with status 1
+  And "starkeep folder list" shows the same folders as before
+  And the folder's files do not appear in the library
+
+  Examples:
+    | app                                                                | reason                                       |
+    | an app that is not installed on the computer                       | the app is not installed on this computer    |
+    | an installed app that does not accept files from folders           | the app does not accept files from folders   |
 ```
 
 ### The command line

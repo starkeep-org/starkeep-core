@@ -1109,6 +1109,31 @@ Scenario: [SYNC-025] A member still receives photos on a computer where the loca
   Then Drive on the second computer lists the photo after the next sync
 ```
 
+```gherkin
+@local @cloud
+Scenario: [SYNC-938] A member finds the files of a folder that feeds an app in the cloud, and on another computer once the app is installed there
+  # Intent: confirmed
+  # Note: Every computer with the app holds the files in full and opens them offline (RESIDENCY-003).
+  Given the example app is installed in the cloud and on a member's first computer, where a watched folder feeds the app
+  And the member's second computer runs Drive and Photos and does not have the example app
+  When the member saves `screen.png` into the folder, and both computers sync
+  Then the example app in the cloud lists `screen.png` and opens it
+  And neither Drive nor Photos shows `screen.png` on the second computer
+  When the member installs the example app on the second computer and opens it after the next sync
+  Then the example app on the second computer lists `screen.png` and opens it
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-939] A member whose two computers feed one app from folders of the same name finds the files of both
+  # Intent: confirmed
+  Given the example app is installed in the cloud and on two computers of one member
+  And each computer has a watched folder `Screenshots` that feeds the example app
+  When the member saves a different picture as `screen.png` into the folder on each computer, and both computers sync
+  Then the example app lists two files named `screen.png` on each computer
+  And one opens with the first picture and the other with the second picture
+```
+
 Behaviors owned elsewhere:
 
 - A computer acting for an app installed in the cloud, and refused for one that is not: ACCESS-080 and ACCESS-081 in [users-and-access.md](users-and-access.md).
