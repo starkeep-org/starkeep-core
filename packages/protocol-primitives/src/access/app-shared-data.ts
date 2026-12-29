@@ -36,6 +36,105 @@ export function sharedEntryBytes(values: readonly unknown[]): number {
   }, 0);
 }
 
+// The part of a sync that carries the shared entries of one app. A computer
+// holds a copy of the entries, sends its waiting changes, and gets the cloud's
+// judgment and the news of the others.
+
+/** How many changes one request may hold. */
+export const SHARED_EXCHANGE_MAX_CHANGES = 100;
+
+/** How many entries one answer holds at most as news. */
+export const SHARED_EXCHANGE_MAX_NEWS = 1000;
+
+/** How many bytes of news one answer holds at most. One entry always fits. */
+export const SHARED_EXCHANGE_MAX_NEWS_BYTES = 1024 * 1024;
+
+/**
+ * How far the time of a change may lie ahead of the cloud's clock. A change
+ * further ahead counts as made at its arrival.
+ */
+export const SHARED_CHANGE_MAX_AHEAD_MS = 5 * 60 * 1000;
+
+/** The code of a refused change to an entry that the cloud does not hold. */
+export const SHARED_ENTRY_MISSING = "missing";
+
+/**
+ * The code of a refused change to a table that computers keep no copy of. An
+ * unknown table gets the same one, so the answer tells nothing about a table
+ * without a copy.
+ */
+export const NO_SHARED_COPY = "no-copy";
+
+/** The code of a refused change that the entry's table cannot hold. */
+export const INVALID_SHARED_CHANGE = "invalid";
+
+/** The fields of one entry that changed on a computer and that no answer has named. */
+export interface SharedChange {
+  readonly table: string;
+  readonly key: Readonly<Record<string, unknown>>;
+  /** Whether the entry is new here and the cloud has not answered yet. */
+  readonly added: boolean;
+  /** Each value with the serialized HLC of its change. A deletion is a change of `deleted_at`. */
+  readonly fields: Readonly<Record<string, { readonly value: unknown; readonly at: string }>>;
+}
+
+/** An entry as the cloud holds it. */
+export interface SharedEntry {
+  readonly table: string;
+  readonly row: Readonly<Record<string, unknown>>;
+  /** The HLC of each field, or null when each one changed at the entry's `updated_at`. */
+  readonly fieldHlcs: string | null;
+}
+
+/** The cloud's judgment about one change. */
+export interface SharedAnswer {
+  readonly table: string;
+  readonly key: Readonly<Record<string, unknown>>;
+  /**
+   * - `kept`: the entry holds the change, or a later one of the same field.
+   * - `refused`: the fields in `refused` changed nothing, for the reason `code`.
+   * - `later`: the cloud could not judge the change, which goes on waiting.
+   * - `clock`: the change claims a time too far ahead. It counts from `now`,
+   *   once the computer sends it again with this time.
+   */
+  readonly result: "kept" | "refused" | "later" | "clock";
+  readonly refused?: readonly string[];
+  readonly code?: string;
+  /** The cloud's clock in milliseconds, with `clock` alone. */
+  readonly now?: number;
+  /** The entry after the judgment, or null when the cloud holds none. Missing with `later` and `clock`. */
+  readonly entry?: SharedEntry | null;
+}
+
+/** The field `shared` of a sync request: the sets of which the computer holds a copy. */
+export interface SharedExchangeRequest {
+  readonly sets: readonly {
+    readonly id: string;
+    /** What the last answer for the set held in `mark`, or null for a new copy. */
+    readonly mark: string | null;
+    readonly changes: readonly SharedChange[];
+  }[];
+}
+
+/** The field `shared` of the answer. After an `error`, the computer changes nothing. */
+export type SharedExchangeAnswer =
+  | { readonly error: string }
+  | {
+      /** Every set of the person. A copy of any other set leaves the computer. */
+      readonly member: readonly { readonly id: string; readonly kind: string }[];
+      readonly sets: readonly {
+        readonly id: string;
+        /** The tables of which computers keep a copy. Any other one leaves the computer. */
+        readonly tables: readonly string[];
+        readonly answers: readonly SharedAnswer[];
+        readonly news: readonly SharedEntry[];
+        /** What the computer has after this answer. It keeps the text and never reads it. */
+        readonly mark: string;
+        /** Whether the cloud holds more news than this answer. */
+        readonly more: boolean;
+      }[];
+    };
+
 // The limits of shared files, the files that all users of an app keep together.
 // Each one stands here alone.
 
