@@ -380,12 +380,15 @@ export function foundationalPermissionsBoundaryStatements(stackPrefix: string): 
       // The distribution's custom domain: its us-east-1 certificate and, when
       // the domain's zone sits in this account, the validation and alias
       // records. A wildcard ceiling for the same reason as CloudFront above,
-      // and because the policy has under 150 characters to spare. The
-      // temp-install policy grants the specific verbs, and only while an
-      // install runs, with record writes held to the domain's own names.
+      // and because the policy has under 20 characters to spare at the longest
+      // prefix. The temp-install policy grants the specific verbs, and only
+      // while an install runs, with record writes held to the domain's own
+      // names. The Cognito verbs cover the address of the sign-in page,
+      // auth.<domain> (STA-300), and no person, group or client. The
+      // temp-domain-addresses policy names the pool.
       Sid: "CustomDomain",
       Effect: "Allow",
-      Action: ["acm:*", "route53:*"],
+      Action: ["acm:*", "route53:*", "cognito-idp:*UserPoolDomain"],
       Resource: "*",
     },
     {
