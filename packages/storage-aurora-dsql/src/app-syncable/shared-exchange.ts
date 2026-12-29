@@ -55,7 +55,7 @@ export interface SharedExchangeInput {
   readonly client: DatabaseClient;
   /** The clock of the set. */
   readonly clock: HLCClock;
-  /** How many bytes of news still fit into the answer. */
+  /** How many bytes the answers and the news may take. Changes without room go on waiting. */
   readonly roomBytes: number;
   readonly now?: () => number;
 }
@@ -85,14 +85,18 @@ export async function answerSharedExchange(
 
   const sent = Array.isArray(named[0]!["changes"]) ? (named[0]!["changes"] as unknown[]) : [];
   const answers: SharedAnswer[] = [];
+  let roomBytes = input.roomBytes;
   if (sent.length > 0) {
     const tables = await tablesWithCopy(client, appId);
     // The computer sends the rest again, because no answer names it.
     for (const change of sent.slice(0, SHARED_EXCHANGE_MAX_CHANGES)) {
-      answers.push(await judge(change, tables, input));
+      if (roomBytes <= 0) break;
+      const answer = await judge(change, tables, input);
+      roomBytes -= Buffer.byteLength(JSON.stringify(answer));
+      answers.push(answer);
     }
   }
-  const news = await readNews(named[0]!["mark"], input);
+  const news = await readNews(named[0]!["mark"], { ...input, roomBytes });
   if (news.tables.length === 0) return { member: [], sets: [] };
   return { member, sets: [{ id: setId, answers, ...news }] };
 }

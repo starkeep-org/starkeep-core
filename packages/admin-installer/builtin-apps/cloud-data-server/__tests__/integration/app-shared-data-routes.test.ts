@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { mockClient } from "aws-sdk-client-mock";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
+import { IoTDataPlaneClient } from "@aws-sdk/client-iot-data-plane";
 import { S3Client } from "@aws-sdk/client-s3";
 import { PGlite } from "@electric-sql/pglite";
 import {
@@ -30,6 +31,7 @@ import {
   deserializeHLC,
   serializeHLC,
   sharedEntryBytes,
+  type SharedExchangeAnswer,
 } from "@starkeep/protocol-primitives";
 import { dropAllUserSchemas } from "../../../../../storage-aurora-dsql/__tests__/pglite-reset.js";
 import type { APIGatewayEvent, LambdaContext } from "../../src/handler-utils.js";
@@ -94,6 +96,7 @@ import { initializeCloudSchema } from "../../../../src/dsql-schema-init";
 const ssmMock = mockClient(SSMClient);
 const stsMock = mockClient(STSClient);
 const s3Mock = mockClient(S3Client);
+mockClient(IoTDataPlaneClient);
 const context: LambdaContext = {
   invokedFunctionArn: "arn:aws:lambda:us-east-1:123456789012:function:teststack-cds",
 };
@@ -106,6 +109,7 @@ const cluster = {
 };
 
 const APP = "league";
+const DEVICE_CLIENT = "test-device-client";
 const CLOUD = "https://cloud.execute-api.test";
 /** Sam and Kim use the app, and Ada administers the cloud and uses the app, too. */
 const PEOPLE = {
@@ -126,7 +130,11 @@ const personal = (name: string): SyncableTable => ({
   columns: [text("id", true), text("title")],
   indexes: [],
 });
-const shared = (name: string, changeBy: AppSharedTable["changeBy"]): AppSharedTable => ({
+const shared = (
+  name: string,
+  changeBy: AppSharedTable["changeBy"],
+  offline?: boolean,
+): AppSharedTable => ({
   name,
   columns: [
     text("id", true),
@@ -135,6 +143,7 @@ const shared = (name: string, changeBy: AppSharedTable["changeBy"]): AppSharedTa
   ],
   indexes: [],
   changeBy,
+  ...(offline === undefined ? {} : { offline }),
 });
 
 type HandlerModule = typeof import("../../src/api-handler.js");
@@ -180,6 +189,7 @@ beforeAll(async () => {
     S3_BUCKET: "fake-bucket",
     AWS_REGION: "us-east-1",
     STARKEEP_APP_CLIENT_MODE: "cloud",
+    STARKEEP_DEVICE_USER_POOL_CLIENT_ID: DEVICE_CLIENT,
     ...PUSH_ENV,
   });
   for (const method of ["error", "warn", "log"] as const) {
@@ -674,6 +684,229 @@ describe("the way to an app's shared entries", () => {
       value: [{ id: "leo", name: null }],
     });
     expect((await everything())["league__drafts"]).toEqual([]);
+  });
+});
+
+describe("the sync of a signed-in computer", () => {
+  const at = (ms = 0) =>
+    serializeHLC({ wallTime: Date.now() + ms, counter: 0, nodeId: "computer" });
+  const change = (table: string, id: string, fields: Record<string, unknown>, added = false) => ({
+    table,
+    key: { id },
+    added,
+    fields: Object.fromEntries(
+      Object.entries(fields).map(([name, value]) => [name, { value, at: at() }]),
+    ),
+  });
+  const draft = (id: PersonName) => ({
+    appId: APP,
+    table: "drafts",
+    op: "insert",
+    timestamp: { wallTime: Date.now(), counter: 0, nodeId: "computer" },
+    row: {
+      id: `draft-${id}`,
+      title: "mine",
+      updated_at: at(),
+      node_id: "computer",
+      deleted_at: null,
+    },
+  });
+  const part = (...changes: unknown[]) => ({
+    sets: [{ id: EVERYONE_SET_ID, mark: null, changes }],
+  });
+  type Answer = SharedExchangeAnswer & { error?: string; sets?: { news: { row: object }[] }[] };
+
+  /** One exchange, as a computer sends it, unless `headers` name another door. */
+  async function sync(
+    id: PersonName,
+    sent: unknown,
+    { headers = null as Record<string, string> | null, appId = APP, rows = [] as unknown[] } = {},
+  ) {
+    const body = JSON.stringify({
+      watermarks: {},
+      appSyncableWatermarks: {},
+      appSyncableRows: rows,
+      ...(sent === undefined ? {} : { shared: sent }),
+    });
+    const res = await fetch(`${CLOUD}/apps/${appId}/sync/exchange`, {
+      method: "POST",
+      headers: headers ?? { "X-Starkeep-User-Token": await deviceToken(id) },
+      body,
+    });
+    const answer = (await res.json()) as Record<string, unknown> & { shared?: Answer };
+    return { status: res.status, ...answer };
+  }
+  const deviceToken = (id: PersonName, over = {}) =>
+    mintTestUserToken({
+      sub: id,
+      aud: DEVICE_CLIENT,
+      "cognito:groups": PEOPLE[id].groups,
+      ...over,
+    });
+  const logged = () =>
+    vi
+      .mocked(console.log)
+      .mock.calls.map(([line]) => String(line))
+      .filter((line) => line.includes("sync-exchange"))
+      .map((line) => JSON.parse(line) as { shared?: object });
+
+  beforeEach(async () => {
+    vi.mocked(console.log).mockClear();
+    await install(
+      APP,
+      [personal("drafts")],
+      [shared("results", "author", true), shared("todos", "everyone", true)],
+    );
+  });
+
+  it("takes changes and brings the entries of the other members", async () => {
+    await add("kim", "todos", { id: "1", title: "Buy milk" });
+    const { status, shared: answer } = await sync(
+      "sam",
+      part(change("todos", "2", { title: "Buy salt", place: null, deleted_at: null }, true)),
+      { rows: [draft("sam")] },
+    );
+    expect(status).toBe(200);
+    expect(answer).toMatchObject({
+      member: [{ id: EVERYONE_SET_ID, kind: "everyone" }],
+      sets: [{ tables: ["results", "todos"], answers: [{ result: "kept" }], more: false }],
+    });
+    expect(answer!.sets![0]!.news.map(({ row }) => row)).toMatchObject([
+      { id: "1", created_by: "kim" },
+      { id: "2", created_by: "sam" },
+    ]);
+    expect(await seen("kim", "todos")).toEqual(["1 Buy milk (kim)", "2 Buy salt (sam)"]);
+    expect((await everything())["league__drafts"]).toMatchObject([{ user_id: "sam" }]);
+    // The log counts, and names no entry.
+    const [line] = logged();
+    expect(line!.shared).toEqual({ kept: 1, refused: 0, waiting: 0, news: 2, more: false });
+    expect(JSON.stringify(line)).not.toMatch(/Buy|todos|kim/);
+  });
+
+  it("gets no shared part that it did not ask for", async () => {
+    await add("kim", "todos", { id: "1", title: "Buy milk" });
+    const answer = await sync("sam", undefined);
+    expect(answer.status).toBe(200);
+    expect(answer).not.toHaveProperty("shared");
+    expect(logged()[0]).not.toHaveProperty("shared");
+  });
+
+  it("lets an admin delete another person's entry, and nobody else (APP-DATA-993)", async () => {
+    await add("kim", "results", { id: "1", title: "42 points" });
+    const deletes = part(change("results", "1", { deleted_at: at() }));
+    expect((await sync("sam", deletes)).shared).toMatchObject({
+      sets: [{ answers: [{ result: "refused", code: "not-author" }] }],
+    });
+    expect(await seen("kim", "results")).toHaveLength(1);
+    expect((await sync("ada", deletes)).shared).toMatchObject({
+      sets: [{ answers: [{ result: "kept" }] }],
+    });
+    expect(await seen("kim", "results")).toEqual([]);
+  });
+
+  it("opens for no other door, and for no person without the app (ACCESS-994)", async () => {
+    await add("kim", "todos", { id: "1", title: "Buy milk" });
+    const before = await everything();
+    const sent = part(change("todos", "1", { title: "changed" }));
+    // Zoe and Max may not use the app, and Max holds no common data either.
+    for (const [id, over, status] of [
+      ["zoe", {}, 403],
+      ["max", {}, 403],
+      ["sam", { "cognito:groups": [] }, 403],
+      ["sam", { aud: "another-client" }, 401],
+      ["sam", { exp: Math.floor(Date.now() / 1000) - 60 }, 401],
+    ] as const) {
+      const headers = { "X-Starkeep-User-Token": await deviceToken(id, over) };
+      const answer = await sync(id, sent, { headers });
+      expect(answer.status, JSON.stringify({ id, over })).toBe(status);
+      expect(answer).not.toHaveProperty("shared");
+    }
+    expect((await sync("sam", sent, { headers: {} })).status).toBe(401);
+    // The app's server signs a request of its own, and gets the personal part alone.
+    const asServer = await signedFetch(credsOf(APP), "/sync/exchange", {
+      method: "POST",
+      headers: { "X-Starkeep-User-Token": callers.sam.userToken },
+      body: JSON.stringify({ watermarks: {}, appSyncableWatermarks: {}, shared: sent }),
+    });
+    expect(asServer.status).toBe(200);
+    expect(await asServer.json()).not.toHaveProperty("shared");
+    // Drive's channel carries common data, and no app's entries.
+    const drive = await sync("sam", sent, { appId: "starkeep-drive" });
+    expect(drive.status).toBe(200);
+    expect(drive).not.toHaveProperty("shared");
+    // Another app that the person may use reaches its own tables alone.
+    expect((await sync("sam", sent, { appId: "planner" })).shared).toEqual({
+      member: [],
+      sets: [],
+    });
+    expect(await everything()).toEqual(before);
+  });
+
+  it("keeps the personal rows when the shared part fails (ACCESS-998)", async () => {
+    await add("kim", "todos", { id: "1", title: "Buy milk" });
+    const sent = part(change("todos", "1", { title: "Buy bread" }));
+    for (const pattern of [
+      /^select "shared_tables_json"/,
+      /^select \* from "app_data"\."league___starkeep_set_todos".*"updated_at" >/,
+    ]) {
+      failing = pattern;
+      const answer = await sync("sam", sent, { rows: [draft("sam")] });
+      failing = null;
+      expect(answer.status, String(pattern)).toBe(200);
+      expect(answer.shared, String(pattern)).toEqual({ error: "unavailable" });
+      expect((await everything())["league__drafts"], String(pattern)).toMatchObject([
+        { id: "draft-sam" },
+      ]);
+    }
+  });
+
+  it("answers an error when the person loses the app between the two parts (ACCESS-998)", async () => {
+    await add("kim", "todos", { id: "1", title: "Buy milk" });
+    const answers = state.answer;
+    let gone = false;
+    state.answer = async (sql, values) => {
+      const result = await answers(sql, values);
+      // The personal part has just written the person's row.
+      if (!gone && /^insert into "app_data"\."league__drafts"/.test(sql)) {
+        gone = true;
+        await state.pg.exec("RESET ROLE");
+        state.role = null;
+        await allow("sam", ["planner"]);
+      }
+      return result;
+    };
+    try {
+      const { status, shared: answer } = await sync(
+        "sam",
+        part(change("todos", "1", { title: "Buy bread" })),
+        { rows: [draft("sam")] },
+      );
+      expect({ gone, status, answer }).toEqual({
+        gone: true,
+        status: 200,
+        answer: { error: "app-not-allowed" },
+      });
+    } finally {
+      state.answer = answers;
+    }
+    expect(await seen("kim", "todos")).toEqual(["1 Buy milk (kim)"]);
+    // The next contact refuses the whole sync, with the code that ends the copy.
+    expect(await sync("sam", part())).toMatchObject({ status: 403, code: "APP_NOT_ALLOWED" });
+  });
+
+  it("ends an answer below the limit of the function, with the rest in the next one", async () => {
+    await state.pg.query(
+      `INSERT INTO app_data.league___starkeep_set_todos (user_id, id, title, created_by, updated_at, node_id)
+       SELECT $1, n::text, repeat('x', 16000), 'kim', lpad(to_hex(n), 12, '0') || ':0000:c', 'c'
+       FROM generate_series(1, 200) n`,
+      [EVERYONE_SET_ID],
+    );
+    const changes = Array.from({ length: 100 }, (_, i) =>
+      change("todos", String(i + 1), { place: "here" }),
+    );
+    const { shared: answer } = await sync("sam", part(...changes));
+    expect(answer).toMatchObject({ sets: [{ more: true }] });
+    expect(JSON.stringify(answer).length).toBeLessThan(3 * 1024 * 1024);
   });
 });
 
