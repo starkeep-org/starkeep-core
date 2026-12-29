@@ -528,11 +528,21 @@ const changeBySchema = z.enum(CHANGE_RULES, {
 
 /** A table whose entries all users of the app keep together. */
 export const appSharedTableSchema = withTableRules(
-  z.strictObject({ ...syncableTableFields, changeBy: changeBySchema }),
+  z.strictObject({
+    ...syncableTableFields,
+    changeBy: changeBySchema,
+    /**
+     * Whether the computer of every user of the app keeps a copy of the table.
+     * Without the mark, the entries stay in the cloud, because an app may hide
+     * some of them from some of its users.
+     */
+    offline: z.boolean().optional(),
+  }),
 );
 
 /**
- * Data that all users of the app read and write together, in the cloud alone.
+ * Data that all users of the app read and write together. The cloud holds it,
+ * and computers keep a copy of the tables with the mark `offline`.
  * `app-shared-data.ts` checks the entry against the rest of the manifest.
  */
 export const appSharedDataSchema = z.strictObject({
