@@ -4184,7 +4184,9 @@ Scenario: [ACCESS-154] A member sees the client, its document's host, the access
 Scenario: [ACCESS-887] A member reads the consent page's own sentences unchanged, whatever name an MCP client chose
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-authorize.test.ts › "the consent page > keeps a program's name from turning the page's own words around"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-authorize.test.ts › "the consent page > names the document's host when the program's name shows nothing"
   # Note: Some characters change the writing direction of the text after them. The consent and connections pages leave them out.
+  # Note: A name that shows no character at all counts as no name, and the page names the client by the host of its document.
   Given an MCP client's name ends with a character that turns the writing direction around
   When the member reaches the consent page
   Then the page shows the name without that character
