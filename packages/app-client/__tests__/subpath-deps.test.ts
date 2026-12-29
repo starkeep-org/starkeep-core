@@ -77,6 +77,18 @@ describe("the session-cookies subpath imports nothing", () => {
   });
 });
 
+describe("the edge subpath imports only the session cookies", () => {
+  // The origin gate has to load in an edge runtime without Node's built-ins.
+  it("reaches src/auth/cookies.ts and nothing else from src/edge.ts", () => {
+    const { files, external } = sourceGraph(resolve(PKG_DIR, "src", "edge.ts"));
+    expect(files.map((f) => f.slice(PKG_DIR.length + 1))).toEqual([
+      "src/edge.ts",
+      "src/auth/cookies.ts",
+    ]);
+    expect(external).toEqual([]);
+  });
+});
+
 describe("the content-disposition subpath imports nothing", () => {
   // The broker bundles it to name a public link's file, and must not pull the
   // rest of app-client into its Lambda.

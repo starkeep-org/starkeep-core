@@ -6,10 +6,10 @@
  * name — a Hono middleware via `honoOriginGate`, or an `if` at the top of a
  * hand-written server — so the gate itself names none of them.
  *
- * Dependency-free by construction: this module imports nothing at all, because
- * it has run in an edge runtime where `node:crypto` and the AWS SDK are
- * unavailable, and because keeping it that way is what lets every surface mount
- * the same copy.
+ * Dependency-free by construction: this module imports only `auth/cookies.ts`,
+ * which imports nothing, because it has run in an edge runtime where
+ * `node:crypto` and the AWS SDK are unavailable, and because keeping it that way
+ * is what lets every surface mount the same copy.
  *
  * It is deny-by-default. A path the app has not declared public is refused,
  * which inverts the shape that produced the 2026-08 exposure — there, a public
@@ -27,6 +27,8 @@
  * wider than intended, and because an app served outside the gateway has
  * nothing else.
  */
+
+import { cookiePairs, HOST_MODE_HEADER, hostModeOf, sessionCookieName } from "./auth/cookies.js";
 
 export interface AuthGateOptions {
   /** From the app's manifest — never a hand-maintained second copy. */
@@ -47,13 +49,9 @@ export interface AuthGateOptions {
   cookieName?: string;
 }
 
-/**
- * The session cookie's name for the request's host. The names and the header
- * mirror `auth/cookies.ts`, copied rather than imported to keep this module
- * free of imports.
- */
+/** The session cookie's name for the request's host. */
 function defaultCookieName(req: Request): string {
-  return req.headers.get("x-starkeep-host-mode") === "own" ? "__Host-sk_session" : "sk_session";
+  return sessionCookieName(hostModeOf(req.headers.get(HOST_MODE_HEADER)));
 }
 
 function pathAllowed(pathname: string, publicPaths: string[]): boolean {
@@ -68,18 +66,9 @@ function pathAllowed(pathname: string, publicPaths: string[]): boolean {
   return false;
 }
 
-/**
- * Whether the request holds the cookie `name`, by the rules of `cookiePairs`
- * in `auth/cookies.ts`: only the spaces and tabs around a name go, and a
- * `__Host-` name that arrives twice counts as absent.
- */
+/** Whether the request holds the cookie `name`. */
 function hasCookie(req: Request, name: string): boolean {
-  const parts = (req.headers.get("cookie") ?? "").split(";");
-  const found = parts.filter((part) => {
-    const pair = part.replace(/^[ \t]+/, "");
-    return pair.startsWith(name) && /^[ \t]*=/.test(pair.slice(name.length));
-  }).length;
-  return name.startsWith("__Host-") ? found === 1 : found > 0;
+  return cookiePairs(req.headers.get("cookie")).some(([n]) => n === name);
 }
 
 export function createOriginGate(opts: AuthGateOptions): (req: Request) => Response | undefined {
