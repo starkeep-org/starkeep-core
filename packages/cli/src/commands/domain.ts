@@ -348,8 +348,9 @@ export const cloudDomainSetCommand: Command = {
   details:
     "Shows the records the update adds to the domain's Route53 zone in this AWS account, or\n" +
     "the steps at your DNS provider for a domain hosted elsewhere, and asks first. Then saves\n" +
-    "the domain and updates the cloud, which takes 10 to 20 minutes. A domain hosted elsewhere\n" +
-    "takes a second update, `starkeep cloud domain apply`, once its records are in place.\n" +
+    "the domain and updates the cloud, which takes 10 to 20 minutes, and up to 30 more for the\n" +
+    "addresses of the sign-in page and the consent pages. A domain hosted elsewhere takes a\n" +
+    "second update, `starkeep cloud domain apply`, once its records are in place.\n" +
     "The update deploys this checkout's cloud data server.",
   async run(io, args) {
     requireCloud();

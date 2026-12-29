@@ -1676,12 +1676,12 @@ async function main() {
       //
       // No body carries a password: people sign in on the managed login page.
       //
-      // A code comes from a browser, where another app's page can make the
-      // sign-in end in somebody else's account (ACCESS-860). So a library that
-      // belongs to nobody waits: the answer holds `confirmAccount`, and the tool
-      // names the account and asks. `POST /auth/confirm` agrees, and
-      // `POST /auth/sign-out` refuses. Whoever sends a refresh token got it with
-      // the account's password, and gets no question.
+      // A code comes from a browser, which can hold another account's session
+      // (ACCESS-860). So a library that belongs to nobody waits: the answer
+      // holds `confirmAccount`, and the tool names the account and asks.
+      // `POST /auth/confirm` agrees, and `POST /auth/sign-out` refuses. Whoever
+      // sends a refresh token got it with the account's password, and gets no
+      // question.
       if (path === "/auth/login" && req.method === "POST") {
         if (!CLOUD_URL) {
           res.writeHead(503);

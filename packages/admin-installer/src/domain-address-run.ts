@@ -27,7 +27,7 @@ const CALL_WAIT_MS = 4 * 60_000;
 const THROTTLED_WAIT_MS = 10_000;
 /**
  * How long a run may take before its waits for AWS end. The longest waits of
- * both parts would add up to about 33 minutes, and an operator watches the
+ * both parts would add up to about 34 minutes, and an operator watches the
  * update. When the time is up, each wait ends after one more look, and the next
  * run continues. The waits for the copies of the broker always last in full.
  */
@@ -117,6 +117,12 @@ export class DomainAddressRun {
   async grant(connectHosts: readonly string[]): Promise<void> {
     if (this.granted && connectHosts.every((h) => this.granted!.has(h))) return;
     const hosts = [...new Set([...(this.granted ?? []), ...connectHosts])];
+    if (!this.granted) {
+      console.log(
+        "Changing the addresses of the sign-in page and the consent pages. " +
+          "This can take up to 30 minutes.",
+      );
+    }
     // First, because an attach that threw may still have reached IAM.
     this.mayHoldPolicy = true;
     const { stackPrefix, accountId, region, signIn, manager } = this.input;
