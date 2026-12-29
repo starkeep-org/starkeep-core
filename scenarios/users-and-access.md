@@ -4382,7 +4382,7 @@ Scenario Outline: [ACCESS-864] An app developer's page cannot reach the consent 
 Scenario: [ACCESS-865] A member's approval on the consent page ignores a cookie that another app's pages planted
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > starts and ends a sign-in there, beside planted cookies (ACCESS-865)"
-  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > refuses each form that another name under the domain sends, with a valid form token (ACCESS-865)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "connect.<domain> > refuses each form that does not come from its own page, on both hosts, with a valid form token (ACCESS-865)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > form token: a page sets a new one when none arrives under the exact name"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > list session: the page asks for a sign-in when none arrives under the exact name"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the pages' cookies > request: an answer without it under the exact name grants nothing"
