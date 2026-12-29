@@ -90,6 +90,8 @@ export interface AppSyncableTableInfo {
    * because a later installer may have stored a rule that this code does not know.
    */
   readonly changeBy?: string;
+  /** Set for a shared table of which the computers of the app's users keep a copy. */
+  readonly offline?: true;
 }
 
 /**

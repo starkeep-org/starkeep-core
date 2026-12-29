@@ -32,6 +32,7 @@ export interface ConsentManifest {
 export interface ConsentSharedTable {
   name: string;
   changeBy: "author" | "everyone";
+  offline?: boolean;
 }
 
 /** What a member may show another member in the app, as the manifest lists it. */
@@ -273,13 +274,14 @@ export function libraryViewsConsent(
 /**
  * What the cloud install's consent says about the data that all users of the
  * app keep together (APP-LIFE-638): the tables, who changes an entry in each,
- * the files (APP-LIFE-780), and who counts as a user. Empty for an app without such tables, which exist
- * only in the cloud.
+ * the tables that computers keep (APP-LIFE-1002), the files (APP-LIFE-780), and
+ * who counts as a user. Empty for an app without such tables.
  */
 export function sharedDataConsent(manifest: ConsentManifest): string[] {
   const tables = manifest.infraRequirements?.appSharedData?.tables ?? [];
   if (tables.length === 0) return [];
   const app = manifest.name ?? manifest.id ?? "this app";
+  const copied = tables.filter((t) => t.offline === true).map((t) => t.name);
   return [
     `All users of ${app} read together: ${tables.map((t) => t.name).join(", ")}.`,
     ...tables.map(({ name, changeBy }) =>
@@ -287,6 +289,9 @@ export function sharedDataConsent(manifest: ConsentManifest): string[] {
         ? `${name}: only the person who added an entry can change it. An admin can delete it.`
         : `${name}: every user can change and delete every entry.`,
     ),
+    ...(copied.length > 0
+      ? [`The computers of all users of ${app} keep a copy of: ${copied.join(", ")}.`]
+      : []),
     ...(manifest.infraRequirements?.appSharedData?.files === "everyone"
       ? [
           `All users of ${app} keep files together. ${app} decides who can open, add and remove a file.`,
@@ -420,8 +425,8 @@ function categoryNamesOf(types: readonly string[]): string[] {
  * Whether `next` asks for anything the consent dialog shows that `current`
  * does not — different file access, public links, a public website, a public
  * website without its sandbox, an offline copy, another list for views, or
- * other shared tables or rules, or shared files — so updating an installed app to it needs the
- * user's approval again.
+ * other shared tables, rules or copies on computers, or shared files — so
+ * updating an installed app to it needs the user's approval again.
  */
 export function consentDiffers(current: ConsentManifest, next: ConsentManifest): boolean {
   const grants = (m: ConsentManifest) => ({
@@ -432,7 +437,7 @@ export function consentDiffers(current: ConsentManifest, next: ConsentManifest):
     offlineCopy: m.infraRequirements?.offline?.replica === true,
     libraryViews: comparableViews(m.infraRequirements?.libraryViews),
     sharedTables: (m.infraRequirements?.appSharedData?.tables ?? [])
-      .map((t) => `${t.name} by ${t.changeBy}`)
+      .map((t) => `${t.name} by ${t.changeBy}${t.offline === true ? " on computers" : ""}`)
       .sort(),
     sharedFiles: m.infraRequirements?.appSharedData?.files === "everyone",
     fileAccess: (m.infraRequirements?.fileAccess ?? [])
