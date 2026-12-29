@@ -306,6 +306,16 @@ describe("the consent page", () => {
     expect(page.body).not.toMatch(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
   });
 
+  it("names the document's host when the program's name shows nothing", async () => {
+    const plain = clientDoc();
+    for (const name of ["\\u202e", "\\u200b \\u2060", "\\u3164", "\\u2800"]) {
+      clientDoc = () => ({ ...plain, body: plain.body.replace("Example Assistant", name) });
+      resetClientCache();
+      const { page } = await toConsent();
+      expect(page.body, name).toContain("<strong>client.example</strong> asks for access");
+    }
+  });
+
   it("lets the redirect's origin, and no other, receive the approval", async () => {
     const { page } = await toConsent();
     const csp = page.headers["Content-Security-Policy"]!;
