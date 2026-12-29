@@ -37,10 +37,12 @@ export interface SettleConnectAddressOptions {
   bootstrapCapabilities: () => Promise<ReadonlySet<string>>;
   /** The ids of the installed cloud apps. */
   installedApps: () => Promise<readonly string[]>;
+  /** Domains to keep for the next install, which deletes their certificates. */
+  certificatesLeft?: readonly string[];
   /** What finishes an unfinished run, as a sentence. */
   continues?: string;
   /** What an install knows about the sign-in page's address (`../sign-in-address.ts`). */
-  signIn?: Pick<SignInAddressInput, "withdrawn" | "keepCertificatesOf">;
+  signIn?: Pick<SignInAddressInput, "withdrawn" | "uninstall">;
 }
 
 /**
@@ -97,7 +99,8 @@ export async function settleConnectAddress(
     earlierDomains = [
       ...new Set([...(config.connectAddress?.domains ?? []), ...(opts.alsoEarlier ?? [])]),
     ].filter((d): d is string => !!d && d !== domain);
-    // A run that finds the address healthy does not read its record again.
+    // Only the run that sets an address up reads its record, and the operator
+    // must keep that record in every state.
     const { host, record } = config.connectAddress ?? {};
     if (domain && record && host === connectHostOf(domain) && record.name === host) {
       kept = { record };
@@ -180,9 +183,14 @@ export async function settleConnectAddress(
   }
   try {
     const { leftovers, signIn, ...found } = outcome;
-    const shown = found.state === "ready" ? { ...kept, ...found } : found;
+    const shown = found.state === "off" ? found : { ...kept, ...found };
     const domains = [
-      ...new Set([...leftovers, ...(signIn?.leftovers ?? []), ...(domain ? [domain] : [])]),
+      ...new Set([
+        ...leftovers,
+        ...(signIn?.leftovers ?? []),
+        ...(opts.certificatesLeft ?? []),
+        ...(domain ? [domain] : []),
+      ]),
     ];
     const signInState = signIn && signInStateOf(signIn, signInRecord);
     store(
@@ -205,7 +213,7 @@ function signInStateOf(
   earlierRecord: ValidationRecord | undefined,
 ): SignInAddressState | undefined {
   if (state === "off") return undefined;
-  const kept = record ?? (state === "ready" ? earlierRecord : undefined);
+  const kept = record ?? earlierRecord;
   return {
     state,
     ...(host ? { host } : {}),

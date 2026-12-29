@@ -51,7 +51,7 @@ describe("domain-addresses", () => {
   test.each([
     ["an app's certificate", "starkeep", "photos"],
     ["another deployment's certificate", "other", "connect-address"],
-    ["another deployment's distribution certificate", "other", "cloud-data-server"],
+    ["the distribution's certificate", "starkeep", "cloud-data-server"],
   ])("does not delete %s", async (_label, prefix, appId) => {
     expect(
       await verdict("acm:DeleteCertificate", "arn:aws:acm:us-east-2:000000000000:certificate/x", {
@@ -61,8 +61,7 @@ describe("domain-addresses", () => {
     ).toBe("ImplicitlyDenied");
   });
 
-  // The policy may delete a certificate with the cloud's own tags, and ACM
-  // refuses while the distribution holds it. The same tags open no gateway.
+  // The distribution's tags open neither its certificate nor the gateway.
   test("does not delete the cloud's own gateway", async () => {
     expect(
       await verdict("apigateway:DELETE", "arn:aws:apigateway:us-east-2::/apis/abc123", {

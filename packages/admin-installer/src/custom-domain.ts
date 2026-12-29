@@ -1006,9 +1006,10 @@ const RELEASE_POLL_MS = 10_000;
  *
  * One other holder is expected after an install: the sign-in page's address on
  * the earlier domain (STA-300), which AWS serves from a distribution of its
- * own. The run after the install deletes that address and then the certificate
- * (`sign-in-address.ts`), so with `ownDistributionId` the sweep leaves a
- * certificate that this cloud's distribution does not hold.
+ * own. The run after the install deletes that address (`sign-in-address.ts`), so
+ * with `ownDistributionId` the sweep leaves a certificate that this cloud's
+ * distribution does not hold. The answer names its domain, and the next
+ * install's sweep deletes the certificate.
  *
  * An uninstall has deleted that address minutes before, and AWS releases the
  * certificate only some minutes after the deletion. With `release`, a delete
@@ -1021,7 +1022,8 @@ export async function deleteUnusedCertificates(opts: {
   creds: AwsCredentials;
   ownDistributionId?: string;
   release?: { waitMs: number; sleep?: (ms: number) => Promise<void> };
-}): Promise<void> {
+}): Promise<string[]> {
+  const left = new Set<string>();
   const acm = acmClient(opts.creds);
   const { waitMs = 0, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) } =
     opts.release ?? {};
@@ -1066,7 +1068,11 @@ export async function deleteUnusedCertificates(opts: {
           ownDistributionId &&
           !inUseBy.some((arn) => arn.endsWith(`/${ownDistributionId}`))
         ) {
-          console.log(`Leaving certificate ${cert.arn}, which another address still holds.`);
+          console.log(
+            `Leaving certificate ${cert.arn}, which another address still holds. ` +
+              "The next update deletes it.",
+          );
+          left.add(cert.domain);
           continue;
         }
       } catch {
@@ -1079,6 +1085,7 @@ export async function deleteUnusedCertificates(opts: {
       );
     }
   }
+  return [...left];
 }
 
 /** A refusal from IAM, as when the admin's role predates a grant. */

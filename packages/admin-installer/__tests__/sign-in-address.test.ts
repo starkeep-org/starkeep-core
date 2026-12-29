@@ -13,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockClient } from "aws-sdk-client-mock";
 import {
   ACMClient,
-  DeleteCertificateCommand,
   ListCertificatesCommand,
   ListTagsForCertificateCommand,
 } from "@aws-sdk/client-acm";
@@ -75,6 +74,7 @@ interface Address {
   pool: string;
   certificateArn: string;
   target: string;
+  status?: string;
 }
 
 let world: {
@@ -86,8 +86,6 @@ let world: {
 /** Records at the zone or at another provider: a name to its CNAME's or alias's target. */
 let records: Map<string, { type: "A" | "CNAME"; target: string }>;
 let zoneInAccount: boolean;
-/** AWS holds a certificate for so many delete attempts after its address went. */
-let certificateBusyFor: number;
 /** Answers of CreateUserPoolDomain before it succeeds. */
 let refusals: Error[];
 let steps: string[];
@@ -131,10 +129,8 @@ function step<T>(name: string, change: () => T): T {
   return result;
 }
 
-const aws = new StrictAws(
-  () => world.policies.get("temp-domain-addresses"),
-  () => Date.now() + slept,
-);
+const now = () => Date.now() + slept;
+const aws = new StrictAws(() => world.policies.get("temp-domain-addresses"), now);
 const need = aws.need.bind(aws);
 /** AWS names no limit for the pool's address, so this one is an assumption. */
 const limit = (call: string) => aws.limit(call, 8_000);
@@ -183,18 +179,25 @@ function input(over: Partial<Input> = {}, signIn: Partial<Input["signIn"]> = {})
       clientId: "deviceclient",
       awsHost: AWS_HOST,
       addressOfPool: async () => (world.address?.pool === POOL ? world.address.host : undefined),
-      keepCertificatesOf: [],
       ...signIn,
     },
     ...over,
   };
 }
 
-async function run(over: Partial<Input> = {}, signIn: Partial<Input["signIn"]> = {}) {
+/** What the operator reads during a run. */
+const said = () => vi.mocked(console.log).mock.calls.map(([line]) => String(line));
+
+async function run(
+  over: Partial<Input> = {},
+  signIn: Partial<Input["signIn"]> = {},
+  look: typeof probe = probe,
+) {
   aws.nextRun();
   const outcome = await reconcileConnectAddress(input(over, signIn), {
-    probe,
+    probe: look,
     leadsTo: async (name, target) => leadsTo(name) === target,
+    now,
     sleep: async (ms) => {
       slept += ms;
       expectSignInsToWork(`a wait of ${ms} ms`);
@@ -251,7 +254,6 @@ beforeEach(() => {
   world = { address: undefined, parameter: undefined, certificates: [], policies: new Map() };
   records = new Map();
   zoneInAccount = true;
-  certificateBusyFor = 0;
   refusals = [];
   steps = [];
   interrupt = NOTHING_HAPPENS;
@@ -303,6 +305,7 @@ beforeEach(() => {
       DomainDescription: {
         UserPoolId: address.pool,
         CloudFrontDistribution: address.target,
+        Status: address.status ?? "ACTIVE",
         CustomDomainConfig: { CertificateArn: address.certificateArn },
       },
     };
@@ -359,15 +362,6 @@ beforeEach(() => {
       })),
     };
   });
-  acm.on(DeleteCertificateCommand).callsFake(async (c) => {
-    need("acm:DeleteCertificate", c.CertificateArn, tagsOf(certificateTags(c.CertificateArn)));
-    const inUse = world.address?.certificateArn === c.CertificateArn;
-    if (inUse || certificateBusyFor-- > 0) throw named("ResourceInUseException");
-    step("delete certificate", () => {
-      world.certificates = world.certificates.filter((x) => x.arn !== c.CertificateArn);
-    });
-  });
-
   const zone = "arn:aws:route53:::hostedzone/Z1";
   route53.on(ListHostedZonesCommand).callsFake(async () => {
     need("route53:ListHostedZones", "*");
@@ -470,7 +464,7 @@ describe("a run that stops anywhere is finished by the next one", () => {
   it("in a removal, which first sends sign-ins to the AWS address (CLOUD-SETUP-849)", async () => {
     await run();
     const all = await resumesFromEveryStep(
-      () => run({ domain: undefined, earlierDomains: [FIRST] }, { keepCertificatesOf: undefined }),
+      () => run({ domain: undefined, earlierDomains: [FIRST] }, { uninstall: true }),
       { address: null, parameter: null, certificates: [FIRST], policies: [] },
     );
     expect(all).toEqual([
@@ -484,17 +478,16 @@ describe("a run that stops anywhere is finished by the next one", () => {
   it("in a change of the domain (CLOUD-SETUP-850)", async () => {
     await run();
     attach(SECOND);
-    const all = await resumesFromEveryStep(
-      () => run({ domain: SECOND, earlierDomains: [FIRST] }),
-      complete(SECOND),
-    );
+    const all = await resumesFromEveryStep(() => run({ domain: SECOND, earlierDomains: [FIRST] }), {
+      ...complete(SECOND),
+      certificates: [FIRST, SECOND],
+    });
     expect(all).toEqual([
       "withdraw the address",
       "attach policy",
       "delete address",
       "create address",
       "name the address",
-      "delete certificate",
       "detach policy",
     ]);
   });
@@ -530,42 +523,22 @@ describe("a removal and a change", () => {
     expect(world.address).toBeUndefined();
   });
 
-  it("keep the certificates that the distribution holds, and those of another cloud", async () => {
-    await run();
-    world.certificates.push(certificate(FIRST, { arn: "other-cloud", prefix: "other" }));
-    await run({ domain: undefined, earlierDomains: [FIRST] }, { keepCertificatesOf: [FIRST] });
-    expect(inventory()).toMatchObject({ address: null, certificates: [FIRST, FIRST] });
-    expect(slept).toBe(65_000);
-
-    await run({ domain: undefined, earlierDomains: [FIRST] });
-    expect(world.certificates.map((c) => c.arn)).toEqual(["other-cloud"]);
-  });
-
-  it("leave a certificate that stays in use to the next run, with the new page live", async () => {
+  it("leave the certificates to the sweep of the next install", async () => {
     await run();
     attach(SECOND);
+    parameters = [];
     slept = 0;
-    certificateBusyFor = 1_000;
-    const change = { domain: SECOND, earlierDomains: [FIRST] };
-    const changed = await run(change);
-    expect(changed).toMatchObject({ state: "ready", host: auth(SECOND), leftovers: [FIRST] });
-    expect(changed.message).toBe(
-      `The certificate of ${FIRST} is not deleted yet: AWS still holds it. The next update continues.`,
-    );
-    expect(slept).toBe(65_000 + 10 * 60_000);
-
-    certificateBusyFor = 0;
-    steps = [];
-    expect(await run(change)).toEqual({ state: "ready", host: auth(SECOND), leftovers: [] });
-    expect(steps).toEqual(["attach policy", "delete certificate", "detach policy"]);
+    const changed = await run({ domain: SECOND, earlierDomains: [FIRST] });
+    expect(changed).toEqual({ state: "ready", host: auth(SECOND), leftovers: [] });
+    expect(world.certificates.map((c) => c.domain)).toEqual([FIRST, SECOND]);
+    expect(slept).toBe(65_000);
   });
 
   it("find the cloud's own address in an uninstall that knows no domain, and no other (CLOUD-SETUP-852)", async () => {
     await run();
     // A run that stopped after the parameter's deletion, on another computer.
     setParameter(undefined);
-    const uninstall = () =>
-      run({ domain: undefined, earlierDomains: [] }, { keepCertificatesOf: undefined });
+    const uninstall = () => run({ domain: undefined, earlierDomains: [] }, { uninstall: true });
     world.certificates[0]!.prefix = "another-cloud";
     expect(await uninstall()).toEqual({ state: "off", leftovers: [] });
     expect(world.address?.host).toBe(auth(FIRST));
@@ -608,6 +581,9 @@ describe("obstacles keep the page on the AWS address (CLOUD-SETUP-844)", () => {
     const found = await stays(/does not show the sign-in page yet\. Update again/);
     expect(found.record).toBeUndefined();
     expect(slept).toBe(5 * 60_000);
+    expect(said()).toContainEqual(
+      expect.stringMatching(/does not show the sign-in page yet\. Waiting for up to 5 minutes/),
+    );
 
     show.status = "ISSUED";
     interrupt = NOTHING_HAPPENS;
@@ -621,12 +597,80 @@ describe("obstacles keep the page on the AWS address (CLOUD-SETUP-844)", () => {
   });
 
   it("a refusal that ends by itself costs only a wait", async () => {
-    refusals = [
-      NO_CLOUDFRONT_RIGHT,
-      "Custom domain is not a valid subdomain: Was not able to resolve a DNS A record for the parent domain",
-    ].map((message) => named("InvalidParameterException", message));
+    const noRecord =
+      "Custom domain is not a valid subdomain: Was not able to resolve a DNS A record for the parent domain";
+    refusals = [noRecord, noRecord].map((m) => named("InvalidParameterException", m));
     expect((await run()).state).toBe("ready");
     expect(slept).toBe(20_000);
+    expect(said()).toContainEqual(
+      expect.stringMatching(/AWS does not accept auth\.photos.* yet\. Trying for up to 5 minutes/),
+    );
+  });
+
+  it("CloudFront's missing right, with a new session for each try", async () => {
+    vi.useFakeTimers();
+    refusals = [1, 2, 3].map(() => named("InvalidParameterException", NO_CLOUDFRONT_RIGHT));
+    const late = run();
+    await vi.runAllTimersAsync();
+    expect((await late).state).toBe("ready");
+    expect(sts.commandCalls(AssumeRoleCommand).length).toBeGreaterThanOrEqual(4);
+
+    world.address = undefined;
+    world.parameter = undefined;
+    refusals = Array.from({ length: 100 }, () =>
+      named("InvalidParameterException", NO_CLOUDFRONT_RIGHT),
+    );
+    const start = Date.now();
+    const lasting = stays(/AWS refused to create auth\.photos.*: Insufficient permissions/);
+    await vi.runAllTimersAsync();
+    await lasting;
+    expect(Date.now() - start).toBeLessThanOrEqual(4 * 60_000);
+  });
+
+  it("an address that AWS failed to set up, which the run creates again", async () => {
+    await run();
+    world.address!.status = "FAILED";
+    allowDeadAddress = true;
+    const show = world.certificates[0]!;
+    show.status = "INACTIVE";
+    interrupt = (_n, name, done) => {
+      if (name === "delete address" && done) show.status = "ISSUED";
+    };
+    acm.on(ListCertificatesCommand).callsFake(async () => ({
+      CertificateSummaryList: [
+        {
+          CertificateArn: show.arn,
+          DomainName: FIRST,
+          Status: "ISSUED",
+          SubjectAlternativeNameSummaries: [FIRST, `*.${FIRST}`],
+        },
+      ],
+    }));
+    steps = [];
+    expect((await run()).state).toBe("ready");
+    expect(steps).toEqual([
+      "withdraw the address",
+      "attach policy",
+      "delete address",
+      "create address",
+      "name the address",
+      "detach policy",
+    ]);
+  });
+
+  it("a page that answers no look counts the time of each look", async () => {
+    await run();
+    parameters = [];
+    allowDeadAddress = true;
+    world.parameter = undefined;
+    slept = 0;
+    const silent: typeof probe = async (host, path) => {
+      slept += 10_000;
+      return { ...(await probe(host, path)), status: 504 };
+    };
+    await run({}, {}, silent);
+    expect(slept).toBeGreaterThanOrEqual(5 * 60_000);
+    expect(slept).toBeLessThanOrEqual(5 * 60_000 + 20_000);
   });
 
   it("a policy that takes effect late, and the limit that the repeated call meets", async () => {
@@ -685,6 +729,12 @@ describe("obstacles keep the page on the AWS address (CLOUD-SETUP-844)", () => {
   it("a bootstrap that predates the address, without a try of its rights", async () => {
     await stays(/starkeep update --platform --bootstrap/, { bootstrapCapabilities: ["push"] });
     expect(steps).toEqual([]);
+  });
+
+  it("a bootstrap that lost the capability, with a live address that the run withdraws", async () => {
+    await run();
+    await stays(/starkeep update --platform --bootstrap/, { bootstrapCapabilities: ["push"] });
+    expect(world.address?.host).toBe(auth(FIRST));
   });
 
   it("another cloud's page at the name", async () => {
@@ -792,7 +842,8 @@ describe("the live check", () => {
     const found = await reconcileConnectAddress(input({}, { clientId: "unknown" }), {
       probe,
       leadsTo: async () => false,
-      sleep: async () => {},
+      now,
+      sleep: async (ms) => void (slept += ms),
     });
     expect(found.signIn!.state).toBe("waiting");
   });

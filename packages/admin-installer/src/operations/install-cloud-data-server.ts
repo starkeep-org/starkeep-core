@@ -573,6 +573,7 @@ export const installCloudDataServerOp: Operation<
       // The domain to attach, and the earlier ones whose records and
       // certificate this run may need to delete.
       ...customDomainInstallInput(config),
+      ...(config.connectAddress ? { earlierDomains: config.connectAddress.domains } : {}),
       ...(input.costReport ? { costReport: input.costReport } : {}),
       ...(config.auroraEndpoint ? { existingAuroraHostname: config.auroraEndpoint } : {}),
       ...(config.auroraEndpoint
@@ -729,12 +730,8 @@ export const installCloudDataServerOp: Operation<
       ...(outputs.customDomain?.status === "active" ? { domain: outputs.customDomain.name } : {}),
       bootstrapCapabilities: async () => capabilities,
       installedApps: () => installedAppIds(ctx, updated, { region, credentials }),
-      signIn: {
-        withdrawn: signInWithdrawn,
-        keepCertificatesOf: [outputs.customDomain, outputs.keptCertificate].flatMap((held) =>
-          held ? [held.name] : [],
-        ),
-      },
+      certificatesLeft: outputs.certificatesLeft,
+      signIn: { withdrawn: signInWithdrawn },
     });
   }
 

@@ -13,7 +13,7 @@
  *
  * It never throws. The page works on the AWS address in any case.
  */
-import { ACMClient, CertificateStatus, DeleteCertificateCommand } from "@aws-sdk/client-acm";
+import { CertificateStatus } from "@aws-sdk/client-acm";
 import {
   CognitoIdentityProviderClient,
   CreateUserPoolDomainCommand,
@@ -34,8 +34,6 @@ import {
 import { deleteSignInAddressParameter, putSignInAddressParameter } from "./app-creds";
 import { showsSignInPage, type Probe } from "./connect-probe";
 import {
-  CERTIFICATE_REGION,
-  CERTIFICATE_RELEASE_WAIT_MS,
   findForeignRecords,
   findHostedZone,
   listDeploymentCertificates,
@@ -51,12 +49,13 @@ import {
   RECHECK_WAIT_MS,
   sentenceOf,
 } from "./domain-address-run";
-import type { AwsCredentials } from "./session";
+import type { ConnectAddressInput } from "./connect-address";
 
 /** The run's contact with the world beside the AWS SDK. A test replaces it. */
 export interface DomainAddressDeps {
   probe: Probe;
   sleep: (ms: number) => Promise<void>;
+  now: () => number;
   /** Whether public DNS leads a name to a CloudFront address. */
   leadsTo: (name: string, target: string) => Promise<boolean>;
 }
@@ -71,27 +70,23 @@ export interface SignInAddressInput {
   addressOfPool: () => Promise<string | undefined>;
   /** Whether the update withdrew the parameter before the install, and waited. */
   withdrawn?: boolean;
-  /**
-   * After an install, the domains whose certificates stay: the one that the
-   * install worked on, also while it is not active, and the one whose
-   * certificate the distribution keeps with no alias. Absent in an uninstall,
-   * whose own sweep deletes every certificate once the distribution is gone.
-   */
-  keepCertificatesOf?: readonly string[];
+  /** Whether the whole cloud goes, so the pool's address goes on any domain. */
+  uninstall?: boolean;
 }
 
 /** What this part reads of the run's input. */
-interface RunInput {
-  stackPrefix: string;
-  region: string;
-  manager: () => Promise<AwsCredentials>;
-  domain?: string;
-  earlierDomains?: readonly string[];
-  cloudfrontDomain: string;
-  bootstrapCapabilities: readonly string[];
-  installedApps: readonly string[];
-  continues?: string;
-}
+type RunInput = Pick<
+  ConnectAddressInput,
+  | "stackPrefix"
+  | "region"
+  | "manager"
+  | "domain"
+  | "earlierDomains"
+  | "cloudfrontDomain"
+  | "bootstrapCapabilities"
+  | "installedApps"
+  | "continues"
+>;
 
 export interface SignInAddressOutcome {
   /**
@@ -103,7 +98,7 @@ export interface SignInAddressOutcome {
   message?: string;
   /** The record to add at the domain's DNS provider when the wildcard record does not lead there. */
   record?: ValidationRecord;
-  /** The earlier domains whose address or certificate the next run must still clean up. */
+  /** The earlier domains whose address the next run must still clean up. */
   leftovers: string[];
 }
 
@@ -115,17 +110,16 @@ interface PoolAddress {
   certificateArn?: string;
   /** The name of the distribution that serves the address. */
   target?: string;
+  status?: string;
 }
 
 export class SignInAddressPart {
   outcome: SignInAddressOutcome = { state: "off", leftovers: [] };
   private readonly wanted: string | undefined;
-  /** A domain counts until a run saw its address and its certificate gone. */
+  /** A domain counts until a run saw its address gone. */
   private readonly leftovers: Set<string>;
   /** Whether new sign-ins open the wanted address. */
   private ready = false;
-  /** Whether AWS holds no address of an earlier domain. */
-  private onlyWanted = false;
   /**
    * Whether every copy of the broker has forgotten the parameter. A run that
    * finds no parameter cannot know, because an earlier one may have stopped
@@ -144,7 +138,7 @@ export class SignInAddressPart {
     this.leftovers = new Set((input.earlierDomains ?? []).filter((d) => d !== input.domain));
   }
 
-  /** Bring the address to the wanted state, except for the certificates of earlier ones. */
+  /** Bring the address to the wanted state. */
   async settle(): Promise<void> {
     try {
       await this.settleAddress();
@@ -155,29 +149,6 @@ export class SignInAddressPart {
       };
     } catch (err) {
       this.fail(err);
-    }
-  }
-
-  /** Delete the certificates of earlier domains, which AWS releases some minutes late. */
-  async removeOldCertificates(): Promise<void> {
-    if (!this.onlyWanted || this.leftovers.size === 0) return;
-    try {
-      const kept = this.own.keepCertificatesOf;
-      if (kept) await this.deleteCertificates([...this.leftovers].filter((d) => !kept.includes(d)));
-      this.leftovers.clear();
-      this.outcome = { ...this.outcome, leftovers: [] };
-    } catch (err) {
-      const reason = isNamed(err, "ResourceInUseException")
-        ? "AWS still holds it."
-        : sentenceOf(err);
-      const left =
-        `The certificate of ${[...this.leftovers].join(" and ")} is not deleted yet: ${reason} ` +
-        this.continues();
-      console.warn(left);
-      this.outcome = {
-        ...this.outcome,
-        message: [this.outcome.message, left].filter(Boolean).join(" "),
-      };
     }
   }
 
@@ -217,7 +188,7 @@ export class SignInAddressPart {
 
     const live = await this.liveAddress();
     if (live && live !== wanted) leftovers.add(domainOf(live));
-    if (!wanted && !own.keepCertificatesOf && input.bootstrapCapabilities.includes("auth")) {
+    if (!wanted && own.uninstall && input.bootstrapCapabilities.includes("auth")) {
       await this.findOwnAddress();
     }
     if (!wanted && leftovers.size === 0) return;
@@ -227,6 +198,8 @@ export class SignInAddressPart {
       // The boundary never admitted an address, so an earlier domain left none.
       if (!live) leftovers.clear();
       if (!wanted && !live) return;
+      // Manager deletes the parameter, and needs no right of the boundary.
+      if (live) await this.withdraw(live);
       throw (
         refusal ??
         new Obstacle(
@@ -241,21 +214,22 @@ export class SignInAddressPart {
     const held = await own.addressOfPool();
     if (!refusal && live === wanted && held === wanted && (await this.answers(RECHECK_WAIT_MS))) {
       this.ready = true;
-      this.onlyWanted = true;
+      leftovers.clear();
       return;
     }
 
     if (live) await this.withdraw(live);
     if (held && held !== wanted && leftovers.has(domainOf(held))) await this.deleteAddress(held);
-    this.onlyWanted = true;
+    const unknown = held && held !== wanted && !leftovers.has(domainOf(held)) ? held : undefined;
+    leftovers.clear();
     if (refusal) throw refusal;
     if (!wanted) {
       console.log(`The sign-in page answers on ${own.awsHost} alone.`);
       return;
     }
-    if (held && held !== wanted && !leftovers.has(domainOf(held))) {
+    if (unknown) {
       throw new Obstacle(
-        `The user pool already has the address ${held}, which the cloud did not create. ` +
+        `The user pool already has the address ${unknown}, which the cloud did not create. ` +
           "Delete it, then update the platform again.",
       );
     }
@@ -320,7 +294,6 @@ export class SignInAddressPart {
   private async withdraw(live: string): Promise<void> {
     const { region, stackPrefix, manager } = this.input;
     console.log(`Returning the sign-in page from ${live} to ${this.own.awsHost}…`);
-    this.forgotten = false;
     await deleteSignInAddressParameter({ stackPrefix, region, awsCreds: await manager() });
   }
 
@@ -397,7 +370,9 @@ export class SignInAddressPart {
           `AWS has issued the certificate for *.${domain}.`,
       );
     }
-    if (address && !certificates.includes(address.certificateArn ?? "")) {
+    const usable = (a: PoolAddress) =>
+      a.status !== "FAILED" && certificates.includes(a.certificateArn ?? "");
+    if (address && !usable(address)) {
       await this.deleteAddress(host);
       address = undefined;
     }
@@ -454,65 +429,44 @@ export class SignInAddressPart {
   private async create(host: string, certificateArn: string): Promise<PoolAddress> {
     const { userPoolId } = this.own;
     console.log(`Creating ${host}…`);
-    for (let waited = 0; ; waited += POLL_MS) {
+    const isOver = this.run.limit(ANSWER_WAIT_MS);
+    for (let first = true; ; first = false) {
       try {
         return await this.cognito(`create ${host}`, async (client) => {
           const held = await describe(client, host);
           if (held?.userPoolId === userPoolId) return held;
-          const created = await client.send(
-            new CreateUserPoolDomainCommand({
-              Domain: host,
-              UserPoolId: userPoolId,
-              // The page that the AWS address shows, with Starkeep's style.
-              ManagedLoginVersion: 2,
-              CustomDomainConfig: { CertificateArn: certificateArn },
-            }),
-          );
+          const created = await client
+            .send(
+              new CreateUserPoolDomainCommand({
+                Domain: host,
+                UserPoolId: userPoolId,
+                // The page that the AWS address shows, with Starkeep's style.
+                ManagedLoginVersion: 2,
+                CustomDomainConfig: { CertificateArn: certificateArn },
+              }),
+            )
+            .catch(asDenial);
           return { userPoolId, certificateArn, target: created.CloudFrontDomain };
         });
       } catch (err) {
-        if (!isNamed(err, "InvalidParameterException") && !isNamed(err, "LimitExceededException")) {
-          throw err;
-        }
-        if (this.run.isOver(waited, ANSWER_WAIT_MS) || !isPassingRefusal(err)) {
+        const denied = isMissingRight(err);
+        const refused =
+          isNamed(err, "InvalidParameterException") || isNamed(err, "LimitExceededException");
+        if (!denied && !refused) throw err;
+        // The call itself repeated a denial for minutes.
+        if (denied || isOver() || !isPassingRefusal(err)) {
           throw new Obstacle(
             `AWS refused to create ${host}: ${sentenceOf(err)} Update the platform again once ` +
               "the cause is gone.",
           );
         }
       }
-      await this.deps.sleep(POLL_MS);
-    }
-  }
-
-  private async deleteCertificates(domains: readonly string[]): Promise<void> {
-    const { stackPrefix } = this.input;
-    if (domains.length === 0) return;
-    await this.grant();
-    const listed = await this.run.asBroker("list the earlier certificates", (creds) =>
-      listDeploymentCertificates({ stackPrefix, domains, creds }),
-    );
-    let waited = 0;
-    for (const { arn, domain } of listed) {
-      console.log(`Deleting the certificate ${arn} for ${domain}…`);
-      for (;;) {
-        try {
-          await this.run.asBroker("delete the certificate", (credentials) =>
-            new ACMClient({ region: CERTIFICATE_REGION, credentials })
-              .send(new DeleteCertificateCommand({ CertificateArn: arn }))
-              .catch(ignoring("ResourceNotFoundException")),
-          );
-          break;
-        } catch (err) {
-          if (
-            !isNamed(err, "ResourceInUseException") ||
-            this.run.isOver(waited, CERTIFICATE_RELEASE_WAIT_MS)
-          )
-            throw err;
-        }
-        await this.deps.sleep(POLL_MS);
-        waited += POLL_MS;
+      if (first) {
+        console.log(
+          `AWS does not accept ${host} yet. Trying for up to ${minutes(ANSWER_WAIT_MS)}…`,
+        );
       }
+      await this.deps.sleep(POLL_MS);
     }
   }
 
@@ -521,9 +475,16 @@ export class SignInAddressPart {
   /** Whether `auth.<domain>` shows this cloud's page, repeated until `budgetMs` has passed. */
   private async answers(budgetMs: number): Promise<boolean> {
     const client = { id: this.own.clientId, returnTo: localCallbackUrls()[0]! };
-    for (let waited = 0; ; waited += POLL_MS) {
+    const isOver = this.run.limit(budgetMs);
+    for (let first = true; ; first = false) {
       if (await showsSignInPage(this.wanted!, client, this.deps.probe)) return true;
-      if (this.run.isOver(waited, budgetMs)) return false;
+      if (isOver()) return false;
+      if (first) {
+        console.log(
+          `${this.wanted} does not show the sign-in page yet. ` +
+            `Waiting for up to ${minutes(budgetMs)}…`,
+        );
+      }
       await this.deps.sleep(POLL_MS);
     }
   }
@@ -542,13 +503,31 @@ async function describe(
     userPoolId: found.UserPoolId,
     certificateArn: found.CustomDomainConfig?.CertificateArn,
     target: found.CloudFrontDistribution,
+    status: found.Status,
   };
 }
 
-/** A refusal that ends by itself: old DNS, a policy under way, or an address that just went. */
+/** A refusal that ends by itself: old DNS, or an address that just went. */
 function isPassingRefusal(err: unknown): boolean {
   const text = err instanceof Error ? err.message : "";
-  return /DNS A record|Insufficient permissions|already (has|have|been|associated)/i.test(text);
+  return /DNS A record|already (has|have|been|associated)/i.test(text);
 }
+
+/** CloudFront's denial inside Cognito's answer: the policy is under way, or lacks the right. */
+function isMissingRight(err: unknown): boolean {
+  return err instanceof Error && /Insufficient permissions/i.test(err.message);
+}
+
+/**
+ * Cognito reports {@link isMissingRight} as a wrong parameter. As a denial, it
+ * makes the retry open a new session, because one that met a denial right after
+ * a grant can go on meeting it (`retryingSession`).
+ */
+function asDenial(err: unknown): never {
+  if (!isMissingRight(err)) throw err;
+  throw Object.assign(new Error((err as Error).message), { name: "AccessDeniedException" });
+}
+
+const minutes = (ms: number) => (ms === 60_000 ? "1 minute" : `${ms / 60_000} minutes`);
 
 const domainOf = (signInHost: string) => signInHost.replace(/^auth\./, "");
