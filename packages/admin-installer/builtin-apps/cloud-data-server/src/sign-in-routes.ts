@@ -850,6 +850,13 @@ async function signedOut(req: SignInRequest, deps: SignInRouteDeps): Promise<Sig
 const CLEARED = "cleared";
 /** Shows that this browser received the first `answers` answers of the deletion. */
 const clearedCookie = (answers: number) => `${OWN_HOST_COOKIE_PREFIX}sk_cleared_${answers}`;
+/**
+ * Whether the browser sent that cookie, also beside a copy with another value.
+ * An app's page on this host can set a lasting copy with `Partitioned`, and
+ * `parseCookieHeader` would then read neither.
+ */
+const hasCleared = (cookieHeader: string | undefined, answers: number) =>
+  (cookieHeader ?? "").split(/;[ \t]*/).includes(`${clearedCookie(answers)}=1`);
 const CLEARED_MAX_AGE_S = 60;
 
 /**
@@ -879,8 +886,7 @@ async function withPageCookieDeletions(
 
   const sent = answers.length > 1 && count !== undefined ? Number(count) : 0;
   if (sent !== 0) {
-    const received = parseCookieHeader(req.cookieHeader)[clearedCookie(sent)] === "1";
-    if (!answers[sent] || !received) {
+    if (!answers[sent] || !hasCleared(req.cookieHeader, sent)) {
       return page(
         400,
         "This browser did not keep a cookie of the cloud.",

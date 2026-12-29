@@ -63,12 +63,13 @@ async function browse(
   path: string,
   event: Parameters<typeof send>[1] = {},
   keepsCookies = true,
+  planted: readonly string[] = [],
 ): Promise<APIGatewayResponse[]> {
   const jar = new Map<string, string>();
   const answers: APIGatewayResponse[] = [];
   let next = { path, query: event.queryStringParameters };
   for (;;) {
-    const cookies = [...jar].map(([name, value]) => `${name}=${value}`);
+    const cookies = [...planted, ...[...jar].map(([name, value]) => `${name}=${value}`)];
     const res = await send(next.path, { ...event, queryStringParameters: next.query, cookies });
     answers.push(res);
     expect(answers.length, "a loop").toBeLessThan(10);
@@ -382,6 +383,16 @@ describe("cookies of other pages for the sign-in page (ACCESS-860)", () => {
       queryStringParameters: { state, cleared: "2" },
     });
     expect(skipped.statusCode).toBe(400);
+  });
+
+  it("go beside a copy of the proving cookie that another app's page set", async () => {
+    // A page of the host can set a partitioned copy, which the browser sends too.
+    const planted = [1, 2].map((answers) => `__Host-sk_cleared_${answers}=0`);
+    for (const [name, [path, event]] of Object.entries(entries(DOMAIN))) {
+      const answers = await browse(path, event, true, planted);
+      expect(answers.map(deletions), name).toEqual(signInCookieDeletions(DOMAIN));
+      expect(opens(answers.at(-1)!), name).toBe(`auth.${DOMAIN}`);
+    }
   });
 
   it("go with a refused start too, so the next try starts clean", async () => {
