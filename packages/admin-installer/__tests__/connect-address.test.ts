@@ -675,6 +675,20 @@ describe("setup in the account's own zone (CLOUD-SETUP-861)", () => {
     ]);
   });
 
+  it("says once how long the change can take, and nothing when nothing changes", async () => {
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(line));
+    const said = () => lines.filter((line) => line.includes("up to 30 minutes"));
+    await run();
+    expect(said()).toEqual([
+      "Changing the addresses of the sign-in page and the consent pages. This can take up to 30 minutes.",
+    ]);
+    lines.length = 0;
+    await run();
+    log.mockRestore();
+    expect(said()).toEqual([]);
+  });
+
   it("finishes the setup when the certificate issues during the run", async () => {
     newCertificateStatus = "PENDING_VALIDATION";
     onSleep = () => {
