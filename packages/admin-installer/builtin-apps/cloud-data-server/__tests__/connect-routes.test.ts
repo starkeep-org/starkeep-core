@@ -335,6 +335,33 @@ describe("the consent flow", () => {
     expect(revoked()).toEqual(["refresh-for-c1"]);
   });
 
+  it("ends many unanswered sign-ins without a longer wait for the next visitor", async () => {
+    const { page } = await signIn();
+    const id = /name="authorization" value="([^"]+)"/.exec(page.body)![1]!;
+    const expired = Array.from({ length: 12 }, () => held.get(id)!);
+    db = new FakeDsql().on(/delete .* where "expires_at_ms" <=/, expired);
+    resetAuthorizationCleanup();
+    let asked = 0;
+    const silent: Partial<ConnectDeps> = {
+      fetch: () => {
+        asked++;
+        return new Promise(() => {});
+      },
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let answered: ConnectResponse | undefined;
+      const visit = handleConnectRoute(req({}), { ...deps(), ...silent });
+      void visit.then((res) => (answered = res));
+      await vi.waitFor(() => expect(asked).toBeGreaterThan(0));
+      await vi.advanceTimersByTimeAsync(REVOKE_WAIT_MS);
+      expect(answered?.statusCode).toBe(302);
+      expect(asked).toBe(expired.length);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("ends the sign-in on a cloud without a signing key, and keeps nothing", async () => {
     const { page, cookies } = await signIn({ signingKey: async () => null });
     expect(page.statusCode).toBe(503);
