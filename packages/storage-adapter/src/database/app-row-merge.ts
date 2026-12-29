@@ -317,9 +317,14 @@ export function mergeAppRows(
     readonly info: AppRowTable;
     readonly clock: HLCClock;
     readonly table: string;
+    /**
+     * Whether a row that takes something from the arriving one always counts as
+     * a new change of this node, so the answer is never "take".
+     */
+    readonly ownChange?: boolean;
   },
 ): AppRowMerge {
-  const { info, clock, table } = context;
+  const { info, clock, table, ownChange } = context;
   // An app can declare a field before its table has the column. Such a field
   // has no value here, and a time for it would make each row win over the other.
   const fields = appRowFields(info, Object.keys(held.row)).filter(
@@ -346,8 +351,10 @@ export function mergeAppRows(
     }
     byField.set(field, their > our ? their : our);
   }
-  if (heldHasAll && held.updatedAt >= incoming.updatedAt) return { outcome: "keep" };
-  if (incomingHasAll && incoming.updatedAt > held.updatedAt) return { outcome: "take" };
+  if (heldHasAll && (ownChange || held.updatedAt >= incoming.updatedAt)) return { outcome: "keep" };
+  if (incomingHasAll && !ownChange && incoming.updatedAt > held.updatedAt) {
+    return { outcome: "take" };
+  }
 
   clock.receive(deserializeHLC(held.updatedAt));
   clock.receive(deserializeHLC(incoming.updatedAt));

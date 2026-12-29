@@ -16,6 +16,7 @@ import {
   serializeHLC,
   sharedTableStoredAs,
   type HLCClock,
+  type HLCTimestamp,
 } from "@starkeep/protocol-primitives";
 import type {
   AppSyncableApplier,
@@ -38,7 +39,7 @@ import {
   type SharedEntryWriter,
   type StoredRow,
 } from "@starkeep/storage-adapter";
-import { sql, type CompiledQuery } from "kysely";
+import type { CompiledQuery } from "kysely";
 import type { DatabaseClient } from "../types.js";
 import { withOccRetry } from "../occ-retry.js";
 import { ownerScopedCompiler, type PostgresCompiler } from "../query-builder.js";
@@ -60,7 +61,50 @@ class ChangedSinceTheRead extends Error {
   readonly code = "OC000";
 }
 
-const WRITTEN = sql<number>`1`.as("written");
+/**
+ * Write one entry inside the caller's transaction, on the condition that it is
+ * still the one that the caller read, and raise the marks of its table. Answers
+ * the entry as the table now holds it.
+ */
+export async function storeSharedEntry(
+  qb: PostgresCompiler,
+  run: (compiled: CompiledQuery) => Promise<{ rows: Record<string, unknown>[] }>,
+  entry: {
+    readonly appId: string;
+    readonly table: AppSyncableTableInfo;
+    readonly key: Readonly<Record<string, unknown>>;
+    /** The entry that the caller read, or undefined for a new one. */
+    readonly held: Readonly<Record<string, unknown>> | undefined;
+    /** Every other column that the write sets, `updated_at` with the value of `time` included. */
+    readonly columns: Readonly<Record<string, unknown>>;
+    readonly time: HLCTimestamp;
+    readonly personId: string;
+    readonly anyAuthor: boolean;
+  },
+): Promise<Record<string, unknown>> {
+  const { appId, table, key, held, columns, time, personId, anyAuthor } = entry;
+  const schemaTable = sharedTableName(appId, table.name);
+  const written = held
+    ? qb
+        .updateTable(schemaTable)
+        .set({ ...columns, node_id: time.nodeId })
+        .where((eb) => eb.and(key))
+        .where("updated_at", "=", held["updated_at"])
+        .$if(!anyAuthor, (update) => update.where(AUTHOR_COLUMN, "=", personId))
+        .returningAll()
+        .compile()
+    : qb
+        .insertInto(schemaTable)
+        .values({ ...key, ...columns, node_id: time.nodeId, [AUTHOR_COLUMN]: personId })
+        .onConflict((oc) => oc.columns(table.pkColumns as never[]).doNothing())
+        .returningAll()
+        .compile();
+  const row = (await run(written)).rows[0];
+  if (row === undefined) throw new ChangedSinceTheRead("The entry changed since the read");
+  const source = appSource(appId, sharedTableStoredAs(table.name));
+  for (const raise of buildWatermarkRaises(qb, source, [writtenStamp(time)])) await run(raise);
+  return row;
+}
 
 export class DsqlSharedEntryApplier implements AppSyncableApplier {
   private readonly qb: PostgresCompiler;
@@ -114,7 +158,7 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
   ): Promise<AppSyncableApplyOutcome> {
     const { appId, op } = entry;
     const { personId } = this.writer;
-    const schemaTable = physicalName(appId, table.name);
+    const schemaTable = sharedTableName(appId, table.name);
     const stored = storedRowOf(
       (await this.run(buildStoredRowRead(this.qb, schemaTable, key))).rows[0],
     );
@@ -129,29 +173,17 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
       : this.clock.now();
     const columns = this.columnsOf(table, entry, key, serializeHLC(time), stored);
 
-    const written = held
-      ? this.qb
-          .updateTable(schemaTable)
-          .set({ ...columns, node_id: time.nodeId })
-          .where((eb) => eb.and(key))
-          .where("updated_at", "=", held["updated_at"])
-          .$if(!anyAuthor, (update) => update.where(AUTHOR_COLUMN, "=", personId))
-          .returning(WRITTEN)
-          .compile()
-      : this.qb
-          .insertInto(schemaTable)
-          .values({ ...key, ...columns, node_id: time.nodeId, [AUTHOR_COLUMN]: personId })
-          .onConflict((oc) => oc.columns(table.pkColumns as never[]).doNothing())
-          .returning(WRITTEN)
-          .compile();
-    const changes = (await this.run(written)).rows.length;
-    if (changes === 0) throw new ChangedSinceTheRead("The entry changed since the read");
-
-    const source = appSource(appId, sharedTableStoredAs(table.name));
-    for (const raise of buildWatermarkRaises(this.qb, source, [writtenStamp(time)])) {
-      await this.run(raise);
-    }
-    return { changes };
+    await storeSharedEntry(this.qb, (compiled) => this.run(compiled), {
+      appId,
+      table,
+      key,
+      held,
+      columns,
+      time,
+      personId,
+      anyAuthor,
+    });
+    return { changes: 1 };
   }
 
   /** What the write sets beside the key, the device and the author, which no update sets. */
@@ -175,7 +207,7 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
       {
         qb: this.qb,
         run: (compiled) => withOccRetry("shared.read", () => this.run(compiled)),
-        physicalName: (name) => physicalName(appId, name),
+        physicalName: (name) => sharedTableName(appId, name),
         columnsOf: (name) => this.namespace.tables.find((t) => t.name === name)?.columns,
       },
       table,
@@ -199,6 +231,6 @@ export class DsqlSharedEntryApplier implements AppSyncableApplier {
 }
 
 /** The table behind a shared table's name. No personal table can have it. */
-function physicalName(appId: string, table: string): string {
+export function sharedTableName(appId: string, table: string): string {
   return cloudAppTable(appId, sharedTableStoredAs(table));
 }
