@@ -1256,8 +1256,7 @@ Scenario Outline: [ACCESS-858] A cloud operator can always sign in as the admin,
   # Test: apps/admin-web/__tests__/auth-routes.test.ts › "GET /auth/start > opens the admin's sign-in page on auth.<domain> while the page answers there (ACCESS-858)"
   # Test: apps/admin-web/__tests__/auth-routes.test.ts › "GET /auth/start > opens the admin's sign-in page on AWS's address when auth.<domain> or the cloud does not answer (ACCESS-858)"
   # Test: packages/cli/__tests__/login.test.ts › "starkeep login --admin > opens the page %s (ACCESS-858)"
-  # Test: packages/admin-installer/__tests__/admin-sign-in-domain.test.ts › "the admin's sign-in page (ACCESS-858) > is AWS's address when the cloud names a host that this computer's domain does not"
-  # Note: The configuration of a second computer names the AWS address, because an earlier version saved it. The AWS address stays valid for the life of the cloud. The admin's password goes to no host that only the cloud named, so a computer that does not know the cloud's domain opens the AWS address.
+  # Note: The configuration of a second computer names the AWS address, because an earlier version saved it. The AWS address stays valid for the life of the cloud.
   Given the cloud operator set up admin-web on this computer before the sign-in address changed
   And <state>
   When the cloud operator signs in as the admin from admin-web or with "starkeep login --admin"
@@ -1267,8 +1266,19 @@ Scenario Outline: [ACCESS-858] A cloud operator can always sign in as the admin,
     | state                                                          | address              |
     | "auth.photos.example.com" answers                              | the domain's address |
     | "auth.photos.example.com" no longer answers                    | the AWS address      |
-    | this computer does not know the cloud's domain                 | the AWS address      |
     | the cloud data server is removed, or does not answer           | the AWS address      |
+```
+
+```gherkin
+@cloud @local
+Scenario: [ACCESS-900] A cloud operator signs in as the admin on a computer that does not know the cloud's domain
+  # Intent: unclear
+  # Test: packages/admin-installer/__tests__/admin-sign-in-domain.test.ts › "the admin's sign-in page (ACCESS-858) > is AWS's address when the cloud names a host that this computer's domain does not"
+  # Note: A computer knows the domain once the cloud operator has set it there, in Admin or in the terminal.
+  Given the sign-in page answers on "auth.photos.example.com"
+  And the cloud operator set up the domain on another computer, and this computer's settings do not name it
+  When the cloud operator signs in as the admin from admin-web or with "starkeep login --admin" on this computer
+  Then the browser opens the sign-in page on the AWS address, and the sign-in succeeds
 ```
 
 ```gherkin
