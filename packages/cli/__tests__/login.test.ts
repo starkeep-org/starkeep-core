@@ -260,7 +260,11 @@ describe("starkeep login --admin", () => {
     ],
     ["on AWS's address when the cloud does not answer", null, true, "aws"],
   ])("opens the page %s (ACCESS-858)", async (_where, named, answers, opens) => {
-    writeConfig({ cognitoDomain: AWS_PAGE, apiGatewayUrl: cloudBase });
+    writeConfig({
+      cognitoDomain: AWS_PAGE,
+      apiGatewayUrl: cloudBase,
+      customDomain: "photos.example.com",
+    });
     namedPage = named;
     ownPageAnswers = answers;
     try {

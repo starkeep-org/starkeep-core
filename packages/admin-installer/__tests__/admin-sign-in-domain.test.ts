@@ -48,8 +48,12 @@ beforeEach(() => {
   asked = [];
 });
 
-const opens = (cloudUrl: string | null = base) =>
-  adminSignInDomain({ userPoolId: "us-east-2_POOL", clientId: "admin", cloudUrl }, AWS, RETURN);
+const opens = (cloudUrl: string | null = base, domain: string | null = "photos.example.com") =>
+  adminSignInDomain(
+    { userPoolId: "us-east-2_POOL", clientId: "admin", cloudUrl, domain },
+    AWS,
+    RETURN,
+  );
 
 describe("the admin's sign-in page (ACCESS-858)", () => {
   it("is auth.<domain> when the cloud names the address and the page accepts the admin's client", async () => {
@@ -68,6 +72,17 @@ describe("the admin's sign-in page (ACCESS-858)", () => {
       location = answer;
       expect(await opens(), String(answer)).toBe(AWS);
     }
+  });
+
+  it("is AWS's address when the cloud names a host that this computer's domain does not", async () => {
+    const foreign = "auth.evil.example";
+    location = `https://${foreign}/login?client_id=admin`;
+    config = { ...NAMES_OWN, cognitoDomain: foreign };
+    expect(await opens()).toBe(AWS);
+    config = NAMES_OWN;
+    location = `https://${OWN}/login?client_id=admin`;
+    expect(await opens(base, null)).toBe(AWS);
+    expect(asked).toEqual([]);
   });
 
   it("is AWS's address when the cloud is gone, does not answer or was never deployed", async () => {
