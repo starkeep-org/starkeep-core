@@ -244,6 +244,8 @@ export {
   arrivedFieldHlcs,
   mergeAppRows,
   recordFieldHlcs,
+  fieldHlcsOf,
+  hlcOfEachField,
   travellingVersion,
   validFieldHlcs,
   type AppRowMerge,

@@ -30,11 +30,15 @@ import {
   appSyncableNamespaceTables,
   appSyncableTableName,
   createAppSyncableTables,
+  createSharedCopyTables,
   createReservedFileRecordsTable,
   deleteAppSyncableNamespace,
   getAppSyncableNamespace,
+  sharedCopyTableName,
+  sharedTablesJson,
   upsertAppSyncableNamespace,
 } from "@starkeep/storage-sqlite";
+import { sharedTableInfo } from "@starkeep/common-data-api";
 
 export interface InstallLocalResult {
   appId: string;
@@ -121,11 +125,12 @@ export function installLocal(
   // manifest adds and changes in no other way, so a manifest that its tables
   // cannot follow stops here, before the first change.
   const stored = storedTables(
-    [registeredTables(db, appId)],
-    ({ name }) => {
+    [registeredTables(db, appId), sharedTablesJson(db, appId)],
+    ({ name, changeBy }) => {
+      const table = changeBy === undefined ? appSyncableTableName : sharedCopyTableName;
       const columns = db
         .prepare("SELECT name, type FROM pragma_table_info(?)")
-        .all(appSyncableTableName(appId, name)) as { name: string; type: string }[];
+        .all(table(appId, name)) as { name: string; type: string }[];
       return new Map(columns.map((c) => [c.name, c.type]));
     },
     sqliteColumnType,
@@ -186,6 +191,7 @@ export function installLocal(
   );
 
   const syncable = manifest.infraRequirements.appSpecificSyncable;
+  const sharedTables = manifest.infraRequirements.appSharedData?.tables ?? [];
   runStep(
     db,
     appId,
@@ -197,6 +203,7 @@ export function installLocal(
       if (syncable.files) {
         createReservedFileRecordsTable(db, appId);
       }
+      createSharedCopyTables(db, appId, sharedTables);
     },
     alwaysRun,
   );
@@ -223,6 +230,7 @@ export function installLocal(
           appId,
           appSyncableNamespaceTables(db, appId, syncable),
           syncable.files,
+          sharedTables.map(sharedTableInfo),
         );
         deleteRetainedAppData(db, appId);
       });
