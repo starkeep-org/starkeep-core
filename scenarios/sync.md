@@ -502,6 +502,18 @@ Scenario: [SYNC-401] A cloud operator finds an idle computer with change notices
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [SYNC-1010] A cloud operator finds the computers of an app's members fetching a burst of shared changes in a few spread requests
+  # Intent: confirmed
+  # Note: At most ten cloud functions run at once, so ten computers that ask in the same moment would fill the cloud. Personal rows sync as SYNC-402 says.
+  Given ten members' computers get change notices for an app and hold its shared entries
+  When one member ticks 20 todos within a minute, and the cloud operator reads the cloud data server's logs
+  Then the first requests of the other nine computers lie spread over about five seconds
+  And no computer asks more often than once in ten seconds because of the notices
+  And after the last change, each of the nine computers asks once more
+```
+
+```gherkin
 @cloud
 Scenario: [SYNC-424] A cloud operator finds an idle computer whose clock runs an hour ahead renewing its change notices only once every fifteen minutes
   # Intent: confirmed
@@ -1559,6 +1571,18 @@ Scenario: [SYNC-033] A local operator who clears local data with changes not yet
 ```
 
 ```gherkin
+@local
+Scenario: [SYNC-1007] A local operator who clears local data is warned about shared changes that are not in the cloud
+  # Intent: confirmed
+  # Note: SYNC-033 states the warning for the member's own data. Entries that reached the cloud come back with the next sync after the app's reinstall.
+  Given the local operator's computer has no connection
+  And a member changed two shared entries of an app on it
+  When the local operator chooses "Clear local data"
+  Then the confirmation counts the 2 changes among those that have not reached the cloud and says that clearing loses them
+  And the local operator can cancel and keep them
+```
+
+```gherkin
 @local @cloud
 Scenario: [SYNC-034] A member finds an app's data again once the app is reinstalled after a clear
   # Intent: confirmed
@@ -1765,6 +1789,40 @@ Scenario: [SYNC-749] A member who opens the new version of an app beside a tab w
   And Alex sets a due date in the second tab
   Then the due date is saved
   And the first tab still shows and saves tasks
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [SYNC-1005] A member's app on a computer waits for its shared entries while the cloud is on an earlier version
+  # Intent: confirmed
+  # Note: Personal rows and files sync meanwhile, as they do today.
+  Given a member's computer has the version of an app that offers shared entries on computers
+  And the cloud has <earlier version>
+  When the member opens the app on the computer
+  Then the app says that the shared entries are not loaded yet, and offers no way to add one
+  And the member's personal rows in the app sync as before
+  When the cloud operator updates the cloud
+  Then the app shows the shared entries within fifteen minutes, without a restart
+
+  Examples:
+    | earlier version                                                    |
+    | an earlier version of the app, without shared entries on computers |
+    | an earlier version of Starkeep                                     |
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1006] A member whose computer has an older version of an app gets the shared entries that need the newer version after the update
+  # Intent: confirmed
+  # Note: SYNC-745 to SYNC-748 state the same for an app's personal rows.
+  Given the cloud has the version of a todo app with due dates, and a member's computer has the version without
+  And the member renamed the shared todo "Buy milk" on the computer without a connection
+  And another member added the shared todo "Call Alex" with a due date in the cloud
+  When the member's computer syncs
+  Then the computer shows the new name of the first todo and does not show "Call Alex"
+  And no value that another member stored gets lost
+  When the member's computer gets the version with due dates and syncs
+  Then the computer shows "Call Alex" with its due date
 ```
 
 ```gherkin
@@ -2048,6 +2106,17 @@ Scenario: [SYNC-045] A local operator sees each sync channel's row counts here a
   When the local operator clicks "Check now" in "Check sync integrity"
   Then the section lists "starkeep-drive — 120 rows here, 120 in the cloud — agreed"
   And the section lists "example-app — 40 rows here, 40 in the cloud — agreed"
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1008] A local operator reads no loss in the sync check because of an app's shared entries
+  # Intent: confirmed
+  # Note: The check compares the member's own rows. The computer holds shared entries as a copy of the cloud's.
+  Given a local operator's computer and the cloud hold the same 40 personal rows of an app
+  And all users of the app keep 120 shared entries, and one changed entry still waits on the computer
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then the app's line says "40 rows here, 40 in the cloud — agreed"
 ```
 
 ```gherkin
