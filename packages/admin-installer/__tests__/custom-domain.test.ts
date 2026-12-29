@@ -528,6 +528,36 @@ describe("deleteUnusedCertificates", () => {
     expect(acm.commandCalls(DeleteCertificateCommand)).toHaveLength(1);
   });
 
+  // The sign-in page's address held the certificate until the uninstall deleted
+  // the address, and AWS releases it some minutes later (CLOUD-SETUP-852).
+  it("waits for a certificate that AWS has not released yet, for as long as the caller allows", async () => {
+    acm.on(ListCertificatesCommand).resolves({
+      CertificateSummaryList: [{ CertificateArn: "arn:busy", DomainName: "old.example.com" }],
+    });
+    acm.on(ListTagsForCertificateCommand).resolves({ Tags: EXTERNAL_TAGS });
+    acm.on(DescribeCertificateCommand).resolves({
+      Certificate: { InUseBy: ["arn:aws:cloudfront::1:distribution/EAUTH"] },
+    });
+    const certificates = await listDeploymentCertificates({ stackPrefix: "sk", creds: CREDS });
+    const busy = Object.assign(new Error("in use"), { name: "ResourceInUseException" });
+    let waited = 0;
+    const sweep = () =>
+      deleteUnusedCertificates({
+        keepArns: [],
+        certificates,
+        creds: CREDS,
+        release: { waitMs: 60_000, sleep: async (ms) => void (waited += ms) },
+      });
+    acm.on(DeleteCertificateCommand).rejectsOnce(busy).rejectsOnce(busy).resolves({});
+    await sweep();
+    expect(waited).toBe(20_000);
+
+    waited = 0;
+    acm.on(DeleteCertificateCommand).rejects(busy);
+    await expect(sweep()).rejects.toThrow(/arn:busy for old\.example\.com.*in use by .*EAUTH/);
+    expect(waited).toBe(60_000);
+  });
+
   // The sign-in page's address on the earlier domain holds the certificate until
   // the run after the install deletes that address (CLOUD-SETUP-850).
   it("leaves a certificate that another address than the cloud's distribution holds", async () => {

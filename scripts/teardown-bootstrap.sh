@@ -212,6 +212,15 @@ user_pool_is_ours() {  # user_pool_is_ours <user-pool-id>
   [[ "$tag" == "$STACK_PREFIX" ]]
 }
 
+# sign_in_address <user-pool-id>: the pool's address beside the one that AWS
+# gave it, such as auth.<domain> (STA-300), or nothing.
+sign_in_address() {
+  local host
+  host=$(aws_call cognito-idp describe-user-pool --user-pool-id "$1" \
+    --query 'UserPool.CustomDomain' --output text) || return 1
+  [[ "$host" == "None" ]] || printf '%s' "$host"
+}
+
 # failures_recorded: how many failures the run has recorded so far.
 failures_recorded() { wc -l < "$TEARDOWN_FAILURES" | tr -d ' '; }
 # empty_mark <failures before the lookup>: the dry-run mark for a lookup that
@@ -416,7 +425,11 @@ for boundary in app foundational install-ddl install-infra; do
   item "IAM policy" "${STACK_PREFIX}-${boundary}-permissions-boundary" iam get-policy \
     --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/${STACK_PREFIX}-${boundary}-permissions-boundary"
 done
-for id in $USER_POOL_IDS; do item "Cognito User Pool" "$id"; done
+for id in $USER_POOL_IDS; do
+  item "Cognito User Pool" "$id"
+  host=$(sign_in_address "$id") || continue
+  if [[ -n "$host" ]]; then item "Sign-in address" "$host (of $id)"; fi
+done
 [[ -n "$USER_POOL_IDS" ]] || none "Cognito User Pool" "${STACK_PREFIX}-auth" "$USER_POOLS_EMPTY_MARK"
 for id in $IDENTITY_POOL_IDS; do item "Cognito Identity Pool" "$id"; done
 [[ -n "$IDENTITY_POOL_IDS" ]] || none "Cognito Identity Pool" "${STACK_PREFIX}_admin" \
@@ -670,6 +683,18 @@ if [[ -n "$PLATFORM_NAMES" ]]; then
 else
   skip
 fi
+
+# ── Step 2b2: Delete the user pools' own sign-in addresses ───────────────────
+# AWS refuses to delete a pool that has one, and with it the stack.
+# teardown-cloud-data-server.sh above deleted the address that the cloud
+# created. One under any other certificate goes here, with its pool.
+step "Deleting the sign-in addresses of the user pools"
+for id in $USER_POOL_IDS; do
+  host=$(sign_in_address "$id") || continue
+  [[ -n "$host" ]] || continue
+  try_delete "sign-in address $host" cognito-idp delete-user-pool-domain \
+    --domain "$host" --user-pool-id "$id" --region "$REGION"
+done
 
 # ── Step 2c: Delete custom-domain certificates ───────────────────────────────
 # teardown-cloud-data-server.sh above deletes every certificate tagged with the

@@ -3,9 +3,10 @@
 #
 # Order of operations:
 #   1. Per-app installs (teardown-cloud-apps.sh)
-#   2. cloud-data-server: the consent pages' own address (connect.<domain>), the notice
-#      authorizer, Lambdas, log groups, the jobs tick rule, API Gateway, DSQL cluster,
-#      files bucket, billing bucket, CUR report, IAM role
+#   2. cloud-data-server: the consent pages' own address (connect.<domain>), the sign-in
+#      page's own address (auth.<domain>), the notice authorizer, Lambdas, log groups,
+#      the jobs tick rule, API Gateway, DSQL cluster, files bucket, billing bucket, CUR
+#      report, CloudFront distribution, certificates, IAM role
 #
 # The database's backups and their schedule stay: they belong to the
 # bootstrap layer, and the backups outlive the cluster until each expires.
@@ -437,6 +438,28 @@ for arn in $CERT_CANDIDATES; do
   fi
 done
 
+# The sign-in page's own address, auth.<domain> (STA-300): a custom domain of
+# the user pool, which the installer creates outside Pulumi. Only a pool whose
+# tag names the prefix is asked, and only an address under one of the
+# certificates above is the cloud's. Each entry is "<pool id>=<host>".
+SIGN_IN_PARAMETER="/${STACK_PREFIX}/app-creds/_sign-in-address"
+SIGN_IN_ADDRESSES=""
+for pool in $(aws_call cognito-idp list-user-pools --max-results 60 \
+    --query "UserPools[?Name=='${STACK_PREFIX}-auth'].Id" --output text || true); do
+  [[ "$pool" == "None" ]] && continue
+  owner_host=$(aws_call cognito-idp describe-user-pool --user-pool-id "$pool" \
+    --query '[UserPool.UserPoolTags.StackPrefix, UserPool.CustomDomain]' --output text) || continue
+  read -r owner host <<< "$owner_host"
+  [[ "$owner" == "$STACK_PREFIX" && -n "${host:-}" && "$host" != "None" ]] || continue
+  arn=$(aws_call cognito-idp describe-user-pool-domain --domain "$host" \
+    --query 'DomainDescription.CustomDomainConfig.CertificateArn' --output text) || continue
+  if [[ -n "$arn" && " $CERT_ARNS " == *" $arn "* ]]; then
+    SIGN_IN_ADDRESSES="${SIGN_IN_ADDRESSES:+$SIGN_IN_ADDRESSES }$pool=$host"
+  fi
+done
+SIGN_IN_HOSTS=""
+for entry in $SIGN_IN_ADDRESSES; do SIGN_IN_HOSTS="${SIGN_IN_HOSTS:+$SIGN_IN_HOSTS }${entry#*=}"; done
+
 # The consent pages' own address, connect.<domain> (STA-300): an HTTP API, a
 # domain name and a certificate in $REGION, which the installer creates outside
 # Pulumi. Its tags alone select it. The name's record is found by its target.
@@ -477,6 +500,7 @@ echo ""
 echo "  Stack prefix : $STACK_PREFIX  (region: $REGION, account: $ACCOUNT_ID)"
 echo "  API Gateway  : $GATEWAY_NAME ($(list_or_none "$API_IDS"))"
 echo "  Consent pages: name $(list_or_none "$CONNECT_NAMES") with its Route53 record, API $(list_or_none "$CONNECT_API_IDS"), certificate $(list_or_none "$CONNECT_CERT_ARNS"), SSM $CONNECT_PARAMETER"
+echo "  Sign-in page : address $(list_or_none "$SIGN_IN_HOSTS"), SSM $SIGN_IN_PARAMETER"
 echo "  Lambdas      : $(list_or_none "$CDS_LAMBDAS")"
 echo "  Log groups   : $(list_or_none "$CDS_LOG_GROUPS")"
 echo "  Jobs tick    : $(list_or_none "$JOBS_TICK_RULES")"
@@ -594,6 +618,18 @@ for host in $CONNECT_NAMES; do
 done
 for api_id in $CONNECT_API_IDS; do
   try_delete "API Gateway $api_id (${STACK_PREFIX}-connect)" apigatewayv2 delete-api --api-id "$api_id"
+done
+
+# ── Step 1d: the sign-in page's own address ───────────────────────────────────
+# AWS serves it from a distribution of its own, which holds the domain's
+# certificate. AWS releases the certificate some minutes after the deletion, so
+# the address goes before the cloud's distribution, whose deletion takes minutes.
+
+step "Deleting the sign-in page's own address"
+try_delete "$SIGN_IN_PARAMETER" ssm delete-parameter --name "$SIGN_IN_PARAMETER"
+for entry in $SIGN_IN_ADDRESSES; do
+  try_delete "sign-in address ${entry#*=}" cognito-idp delete-user-pool-domain \
+    --domain "${entry#*=}" --user-pool-id "${entry%%=*}"
 done
 
 # ── Step 2: API Gateway v2 ────────────────────────────────────────────────────
@@ -1077,8 +1113,9 @@ for attempt in range(6 if holds_store else 0):
 # stack certificate, first delete its validation record and the A alias records
 # the stack wrote for the domain and its wildcard name. External-mode records live at the operator's DNS provider.
 # The distribution is gone by now, and ACM releases a certificate at once when
-# its distribution is deleted, so a delete that still fails is recorded and
-# fails the script at the end.
+# its distribution is deleted. A certificate that the sign-in page's address
+# held comes free some minutes after step 1d, so its delete repeats. A delete
+# that still fails is recorded and fails the script at the end.
 
 
 def aws_json(*args):
@@ -1090,6 +1127,29 @@ def aws_json(*args):
 
 def acm(*args):
     return aws_json("acm", *args, "--region", "us-east-1")
+
+
+RELEASE_TRIES = 60  # Every 10 seconds, for all certificates together.
+release_tries = RELEASE_TRIES
+
+
+def delete_certificate(arn):
+    """Delete, and wait while a distribution that AWS manages still holds the certificate."""
+    global release_tries
+    while True:
+        try:
+            return acm("delete-certificate", "--certificate-arn", arn)
+        except RuntimeError as e:
+            if "ResourceInUse" not in str(e) or release_tries == 0:
+                raise
+        holders = acm("describe-certificate", "--certificate-arn", arn)["Certificate"].get("InUseBy", [])
+        own = [h for h in holders if h.split("/")[-1] in dist_ids]
+        if own:
+            raise RuntimeError(f"the cloud's distribution still exists: {', '.join(own)}")
+        if release_tries == RELEASE_TRIES:
+            print(f"  AWS still holds {arn}; trying again for up to 10 minutes.", flush=True)
+        release_tries -= 1
+        subprocess.run(["sleep", "10"])
 
 
 def zone_for(domain):
@@ -1140,14 +1200,14 @@ try:
             for name in (domain, "\\052." + domain):
                 delete_record(zone[0], name, "A", ours)
         try:
-            acm("delete-certificate", "--certificate-arn", arn)
+            delete_certificate(arn)
             print(f"  Certificate: deleted {arn} ({domain})")
         except Exception as e:  # noqa: BLE001
             in_use = acm("describe-certificate", "--certificate-arn", arn)["Certificate"].get(
                 "InUseBy", [])
             record_failure(f"certificate {arn} ({domain})"
                            + (f", which ACM reports in use by {', '.join(in_use)}" if in_use else "")
-                           + f": {e}")
+                           + f": {e} Run this script again in a few minutes.")
 except Exception as e:  # noqa: BLE001
     record_failure(f"custom domain cleanup: {e}")
 PYEOF

@@ -23,6 +23,7 @@ import {
   identifiersOf,
   isReadCall,
   mergeAccounts,
+  withSignInAddress,
   type Account,
   type Sandbox,
 } from "./helpers/fake-aws";
@@ -424,6 +425,103 @@ describe("teardown-cloud-data-server.sh", { timeout: SCRIPT_TEST_TIMEOUT }, () =
       const { status, output } = run(["--force"]);
       expect(status, output).toBe(0);
       expect(output).toMatch(/Notice auth\s*: <none>/);
+    });
+  });
+
+  describe("the sign-in page's own address (STA-300, CLOUD-SETUP-852)", () => {
+    const others = withSignInAddress(live, "live");
+    const all = () => mergeAccounts(others, withSignInAddress(target, "sktest"));
+    const PARAMETER = "/sktest/app-creds/_sign-in-address";
+    const [certificate] = target.certificates;
+    const poolOf = (account: Account) => account.userPools.find((p) => p.Name === "sktest-auth");
+    /** What of the target's address the account still holds. */
+    const left = (account: Account) => [
+      ...(poolOf(account)?.customDomain ? ["address"] : []),
+      ...(account.ssmParameters.includes(PARAMETER) ? ["parameter"] : []),
+      ...(account.certificates.some((c) => c.CertificateArn === certificate!.CertificateArn)
+        ? ["certificate"]
+        : []),
+    ];
+
+    it("removes the parameter, the address and then the certificate, and touches no other cloud's", () => {
+      const { status, output, calls, account } = run(["--force"], all());
+      expect(status, output).toBe(0);
+      expect(left(account)).toEqual([]);
+      // The pool belongs to the bootstrap.
+      expect(poolOf(account)).toBeDefined();
+      const order = [
+        `ssm delete-parameter --name ${PARAMETER}`,
+        "cognito-idp delete-user-pool-domain --domain auth.sktest.example.com",
+        "cloudfront delete-distribution",
+        "acm delete-certificate --certificate-arn " + certificate!.CertificateArn,
+      ].map((call) => calls.findIndex((c) => c.startsWith(call)));
+      expect(order, calls.join("\n")).not.toContain(-1);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+
+      const after = identifiersOf(account);
+      for (const id of identifiersOf(others)) expect(after).toContain(id);
+      for (const call of calls.filter((c) => !isReadCall(c))) {
+        for (const id of identifiersOf(others)) expect(call).not.toContain(id);
+      }
+    });
+
+    it("keeps an address of a pool with this name that another deployment's tag names", () => {
+      const before = all();
+      poolOf(before)!.Tags = { StackPrefix: "live" };
+      const { calls } = run(["--force"], before);
+      expect(calls.filter((c) => c.includes("delete-user-pool-domain"))).toEqual([]);
+    });
+
+    it("keeps an address that the operator gave the pool, under another certificate", () => {
+      const before = all();
+      const own = { Domain: "login.example.net", CertificateArn: "arn:own" };
+      poolOf(before)!.customDomain = own;
+      const { status, output, account } = run(["--force"], before);
+      expect(status, output).toBe(0);
+      expect(poolOf(account)!.customDomain).toEqual(own);
+    });
+
+    it("lists the address on --dry-run, and deletes nothing", () => {
+      const before = all();
+      const { status, output, account } = run(["--dry-run", "--force"], before);
+      expect(status, output).toBe(0);
+      expect(output).toContain(`Sign-in page : address auth.sktest.example.com, SSM ${PARAMETER}`);
+      expect(account).toEqual(before);
+    });
+
+    it.each([
+      ["cognito-idp list-user-pools", ["address"]],
+      ["cognito-idp describe-user-pool ", ["address"]],
+      ["cognito-idp describe-user-pool-domain", ["address"]],
+      ["cognito-idp delete-user-pool-domain", ["address"]],
+      [`ssm delete-parameter --name ${PARAMETER}`, ["parameter"]],
+    ])("reports a failed %s, and a rerun leaves nothing", (match, stays) => {
+      const before = all();
+      before.errors.push({
+        match,
+        error: "An error occurred (AccessDenied) when calling the operation: denied",
+      });
+      const failed = run(["--force"], before);
+      expect(failed.status, failed.output).toBe(1);
+      expect(left(failed.account)).toEqual(expect.arrayContaining(stays));
+      failed.account.errors = [];
+      const again = run(["--force"], failed.account);
+      expect(again.status, again.output).toBe(0);
+      expect(left(again.account)).toEqual([]);
+    });
+
+    it("deletes a certificate that AWS still held when the earlier run ended", () => {
+      const before = all();
+      before.certificates.find((c) => c.CertificateArn === certificate!.CertificateArn)!.busyFor =
+        1_000;
+      const failed = run(["--force"], before);
+      expect(failed.status, failed.output).toBe(1);
+      expect(left(failed.account)).toEqual(["certificate"]);
+      expect(failed.output).toContain("Run this script again in a few minutes.");
+      failed.account.certificates.at(-1)!.busyFor = 2;
+      const again = run(["--force"], failed.account);
+      expect(again.status, again.output).toBe(0);
+      expect(left(again.account)).toEqual([]);
     });
   });
 

@@ -990,6 +990,10 @@ function toValidationRecord(record: ResourceRecord | undefined): ValidationRecor
   return { name: record.Name, type: record.Type, value: record.Value };
 }
 
+/** How long a sweep waits for AWS to release a certificate of a deleted sign-in address. */
+export const CERTIFICATE_RELEASE_WAIT_MS = 10 * 60_000;
+const RELEASE_POLL_MS = 10_000;
+
 /**
  * Delete every certificate in the listing except those in `keepArns`.
  *
@@ -1005,6 +1009,10 @@ function toValidationRecord(record: ResourceRecord | undefined): ValidationRecor
  * own. The run after the install deletes that address and then the certificate
  * (`sign-in-address.ts`), so with `ownDistributionId` the sweep leaves a
  * certificate that this cloud's distribution does not hold.
+ *
+ * An uninstall has deleted that address minutes before, and AWS releases the
+ * certificate only some minutes after the deletion. With `release`, a delete
+ * that AWS refuses for that reason repeats for as long as `waitMs`.
  */
 export async function deleteUnusedCertificates(opts: {
   keepArns: readonly (string | undefined)[];
@@ -1012,13 +1020,35 @@ export async function deleteUnusedCertificates(opts: {
   certificates: readonly TaggedCertificate[];
   creds: AwsCredentials;
   ownDistributionId?: string;
+  release?: { waitMs: number; sleep?: (ms: number) => Promise<void> };
 }): Promise<void> {
   const acm = acmClient(opts.creds);
+  const { waitMs = 0, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) } =
+    opts.release ?? {};
+  // One limit for the whole sweep, because AWS releases every certificate at once.
+  let waited = 0;
+  const deleteCertificate = async (arn: string): Promise<void> => {
+    for (;;) {
+      try {
+        await acm.send(new DeleteCertificateCommand({ CertificateArn: arn }));
+        return;
+      } catch (err) {
+        if ((err as { name?: string }).name !== "ResourceInUseException" || waited >= waitMs) {
+          throw err;
+        }
+      }
+      if (waited === 0) {
+        console.log(`AWS still holds ${arn}. Trying again for up to ${waitMs / 60_000} minutes…`);
+      }
+      await sleep(RELEASE_POLL_MS);
+      waited += RELEASE_POLL_MS;
+    }
+  };
   for (const cert of opts.certificates) {
     if (opts.keepArns.includes(cert.arn)) continue;
     console.log(`Deleting unused certificate ${cert.arn} for ${cert.domain}.`);
     try {
-      await acm.send(new DeleteCertificateCommand({ CertificateArn: cert.arn }));
+      await deleteCertificate(cert.arn);
     } catch (err) {
       // ensureExternalCertificate already deleted a dead certificate from the
       // same listing.

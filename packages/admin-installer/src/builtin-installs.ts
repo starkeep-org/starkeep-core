@@ -52,6 +52,7 @@ import { configureAppSignInClients, findOrCreateAppSignInClients } from "./app-s
 import {
   assertNoForeignRecords,
   findForeignRecords,
+  CERTIFICATE_RELEASE_WAIT_MS,
   deleteUnusedCertificates,
   domainPointsAt,
   ensureExternalCertificate,
@@ -235,9 +236,9 @@ export interface CloudDataServerInstallConfig {
    */
   costReport?: "on" | "off";
   /**
-   * The uninstall's removal of the consent pages' own address (STA-300), which
-   * lives outside Pulumi and needs the cloud data server's role. Returns what
-   * is still left, as a sentence, or null.
+   * The uninstall's removal of the consent pages' and the sign-in page's own
+   * addresses (STA-300), which live outside Pulumi and need the cloud data
+   * server's role. Returns what is still left, as a sentence, or null.
    */
   removeConnectAddress?: () => Promise<string | null>;
 }
@@ -1018,15 +1019,17 @@ export function withBootstrapHint(err: unknown): unknown {
  *
  * Steps:
  *   1. Verify the app role exists — if not, there is nothing to do.
- *   1.5. Remove the consent pages' own address, which only this role can.
+ *   1.5. Remove the consent pages' and the sign-in page's own addresses, which
+ *        only this role can.
  *   2. Attach the temp-install-cloud-data-server policy (it covers all
  *      delete-side actions: dsql:DeleteCluster, s3:DeleteBucket, etc.).
  *   3. Role-chain to the app session.
  *   4. Run `pulumi destroy` to remove all Pulumi-managed resources (DSQL
  *      cluster, files bucket, Lambda, API Gateway, CUR report).
- *   5. Delete the two signing SecureStrings the install wrote outside Pulumi.
- *   5.5. Try the address again if step 1.5 left something, such as a certificate
+ *   4.5. Try the addresses again if step 1.5 left something, such as a certificate
  *        that AWS had not released. What still stays stops the run here.
+ *   4.6. Delete the certificates of the custom domains.
+ *   5. Delete the two signing SecureStrings the install wrote outside Pulumi.
  *   6. Delete all inline policies on the app role, then delete the role.
  *
  * Idempotent — safe to re-run if a previous attempt was interrupted.
@@ -1081,11 +1084,26 @@ export async function uninstallCloudDataServer(
     awsCreds: appCreds,
   });
 
+  if (connectAddressLeft !== null) {
+    // Before the certificates, because an address that is left holds its own.
+    connectAddressLeft = (await config.removeConnectAddress?.()) ?? null;
+    // Without the role, only the teardown script could remove the rest.
+    if (connectAddressLeft !== null) {
+      throw new Error(
+        `${connectAddressLeft} If this message returns, delete the rest with ` +
+          `\`scripts/teardown-cloud-data-server.sh --prefix ${config.stackPrefix} ` +
+          `--region ${config.region}\`.`,
+      );
+    }
+  }
+
   // The program retains its certificate on delete, and an external-mode
   // certificate was never in the stack. Pulumi has deleted the distribution,
-  // which releases every certificate it held. Every certificate tagged with
+  // which releases every certificate it held. AWS releases one that the sign-in
+  // page's address held some minutes late. Every certificate tagged with
   // the prefix goes, whatever domain it names.
   await deleteUnusedCertificates({
+    release: { waitMs: CERTIFICATE_RELEASE_WAIT_MS },
     keepArns: [],
     certificates: await listDeploymentCertificates({
       stackPrefix: config.stackPrefix,
@@ -1103,18 +1121,6 @@ export async function uninstallCloudDataServer(
     region: config.region,
     awsCreds: managerCreds,
   });
-
-  if (connectAddressLeft !== null) {
-    connectAddressLeft = (await config.removeConnectAddress?.()) ?? null;
-    // Without the role, only the teardown script could remove the rest.
-    if (connectAddressLeft !== null) {
-      throw new Error(
-        `${connectAddressLeft} If this message returns, delete the rest with ` +
-          `\`scripts/teardown-cloud-data-server.sh --prefix ${config.stackPrefix} ` +
-          `--region ${config.region}\`.`,
-      );
-    }
-  }
 
   console.log("Deleting app role…");
   await deleteAppRoleWithPolicies(config.stackPrefix, appId, managerCreds);
