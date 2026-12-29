@@ -65,9 +65,21 @@ export function localCallbackUrls(): string[] {
   ];
 }
 
-/** A bare host name: the page's address is built from it, so no scheme, path or port. */
+const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * A bare host name: the page's address is built from it, so no scheme, path,
+ * port or IP address. A URL parser takes every name whose last label is a
+ * number, such as `7` or `0x7f`, for an IPv4 address.
+ */
 export function isCognitoDomain(value: unknown): value is string {
-  return typeof value === "string" && /^[a-z0-9.-]+\.[a-z]{2,}$/.test(value);
+  if (typeof value !== "string" || value.length > 253) return false;
+  const labels = value.split(".");
+  return (
+    labels.length > 1 &&
+    labels.every((label) => HOST_LABEL.test(label)) &&
+    !/\.(\d+|0x[0-9a-f]*)$/.test(value)
+  );
 }
 
 /**

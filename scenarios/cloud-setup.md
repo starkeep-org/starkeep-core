@@ -3411,7 +3411,7 @@ Scenario Outline: [CLOUD-SETUP-847] A cloud operator whose "auth.<domain>" is al
 @cloud
 Scenario: [CLOUD-SETUP-848] A cloud operator whose domain is too long for a sign-in address keeps the domain, and the sign-in page stays on the AWS address
   # Intent: confirmed
-  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain that cannot carry the address (CLOUD-SETUP-848) > keeps the page on the AWS address: %s"
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain that cannot carry the address (CLOUD-SETUP-848) > keeps the page on the AWS address"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > is not promised for a domain that cannot carry it (CLOUD-SETUP-848)"
   # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > for the sign-in page's own address (STA-300) > offers no update that cannot help the domain (CLOUD-SETUP-848)"
   # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain that cannot carry the address (CLOUD-SETUP-848) > withdraws the live address when a change brings such a domain"
@@ -3425,17 +3425,19 @@ Scenario: [CLOUD-SETUP-848] A cloud operator whose domain is too long for a sign
 
 ```gherkin
 @cloud
-Scenario: [CLOUD-SETUP-901] A cloud operator whose domain has an international ending keeps the domain, and the sign-in page stays on the AWS address
-  # Intent: unclear
-  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "a domain that cannot carry the address (CLOUD-SETUP-848) > keeps the page on the AWS address: %s"
-  # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > is not promised for a domain that cannot carry it (CLOUD-SETUP-848)"
-  # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "customDomainNext > for the sign-in page's own address (STA-300) > offers no update that cannot help the domain (CLOUD-SETUP-848)"
-  # Note: A phone app or a computer with a version from before this feature refuses a sign-in address whose last label holds a digit or a hyphen, so nobody could sign in there until an update.
+Scenario: [CLOUD-SETUP-901] A cloud operator whose domain has an international ending finds the sign-in page on "auth.<domain>", and an older app signs in there only after its update
+  # Intent: confirmed
+  # Test: packages/admin-installer/__tests__/sign-in-address.test.ts › "setup in the account's own zone (CLOUD-SETUP-843) > does the same for a domain with an international ending (CLOUD-SETUP-901)"
+  # Test: packages/admin-installer/__tests__/custom-domain-text.test.ts › "the sign-in page's own address (STA-300) > is named before a setup for a domain with an international ending too (CLOUD-SETUP-901)"
+  # Test: packages/protocol-primitives/__tests__/device-session-config.test.ts › "parseMobileAuthConfig > reads a sign-in page on a domain with an international ending (CLOUD-SETUP-901)"
+  # Coverage: partial. No test runs a phone app or a computer with an older version.
+  # Note: A version from before the sign-in page could use the domain refuses a sign-in address whose last label holds a digit or a hyphen. A computer whose own settings name the AWS address, such as the one that set up the cloud, signs in there.
   Given the cloud operator owns a domain under an international ending such as "xn--p1ai"
-  When the cloud operator sets up the domain
-  Then the domain becomes the cloud's address
-  And members sign in on the AWS address
-  And the Custom Domain section says that the sign-in page stays on the AWS address, because older phone apps could not open a sign-in page on the domain
+  And members are signed in on phones and computers, some with a version from before the sign-in page could use the domain
+  When the cloud operator sets up the domain, and the update and AWS have finished the new address
+  Then the sign-in page answers on "auth.<domain>", and new sign-ins open it
+  And every phone and computer that is signed in stays signed in
+  And a phone or a computer with an older version cannot sign in until its update
 ```
 
 ```gherkin

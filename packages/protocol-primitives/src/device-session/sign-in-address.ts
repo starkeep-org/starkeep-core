@@ -24,15 +24,9 @@ export function signInHostOf(domain: string): string {
 /** AWS's limit on the length of a user pool's own address. */
 export const MAX_SIGN_IN_HOST_LENGTH = 63;
 
-/**
- * Why `domain` can carry no sign-in address, or null when it can. A phone app
- * from before this feature opens no address whose last label holds a digit or
- * a hyphen (`isCognitoDomain`), so such a domain would lock the phone out.
- */
-export function signInAddressProblem(domain: string): "too-long" | "ending" | null {
-  const host = signInHostOf(domain);
-  if (host.length > MAX_SIGN_IN_HOST_LENGTH) return "too-long";
-  return isCognitoDomain(host) ? null : "ending";
+/** Why `domain` can carry no sign-in address, or null when it can. */
+export function signInAddressProblem(domain: string): "too-long" | null {
+  return signInHostOf(domain).length > MAX_SIGN_IN_HOST_LENGTH ? "too-long" : null;
 }
 
 /** The parameter that names the address while it is live. */
@@ -54,7 +48,7 @@ export function parseSignInAddress(raw: string): string | null {
     return null;
   }
   const host = value?.signInHost;
-  return isCognitoDomain(host) && /^auth(\.[a-z0-9-]+)+$/.test(host) ? host : null;
+  return isCognitoDomain(host) && host.startsWith("auth.") ? host : null;
 }
 
 /** How long the broker keeps the parameter's value, or its absence. */

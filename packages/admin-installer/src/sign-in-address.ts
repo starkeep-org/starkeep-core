@@ -257,13 +257,10 @@ export class SignInAddressPart {
   /** What keeps this domain from carrying the address, whatever AWS says. */
   private refusalOf(domain: string): Obstacle | undefined {
     const host = signInHostOf(domain);
-    switch (signInAddressProblem(domain)) {
-      case "too-long":
-        return new Obstacle(
-          `${host} is longer than the ${MAX_SIGN_IN_HOST_LENGTH} characters that AWS allows.`,
-        );
-      case "ending":
-        return new Obstacle(`Older phone apps could not open a sign-in page on ${host}.`);
+    if (signInAddressProblem(domain)) {
+      return new Obstacle(
+        `${host} is longer than the ${MAX_SIGN_IN_HOST_LENGTH} characters that AWS allows.`,
+      );
     }
     if (this.input.installedApps.includes("auth")) {
       return new Obstacle(
