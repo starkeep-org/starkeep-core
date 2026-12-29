@@ -10,7 +10,11 @@ import { GetParameterCommand, ParameterNotFound, SSMClient } from "@aws-sdk/clie
 import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 import { SIGN_IN_ADDRESS_TTL_MS } from "@starkeep/protocol-primitives";
 import { __resetConnectAddressForTests } from "../src/connect-address.js";
-import { __resetSignInAddressForTests, signInHosts } from "../src/sign-in-address.js";
+import {
+  __resetSignInAddressForTests,
+  pageCookieDeletions,
+  signInHosts,
+} from "../src/sign-in-address.js";
 import type { APIGatewayEvent, APIGatewayResponse, LambdaContext } from "../src/handler-utils.js";
 import { delegationSigningKeyFromPem } from "../src/delegation-tokens.js";
 import { makeDelegationKeyPem } from "./delegation-key.js";
@@ -261,5 +265,81 @@ describe("the forms of a consent page", () => {
     expect(named(GATEWAY, null, AUTH)).toEqual([COGNITO, AUTH]);
     // The page's own host decides, because a change of the domain is under way.
     expect(named(CONNECT, "second.example.com")).toEqual([COGNITO, AUTH]);
+  });
+});
+
+describe("cookies of other pages for the sign-in page (ACCESS-860)", () => {
+  const PATHS = ["/", "/oauth2", "/oauth2/", "/oauth2/authorize", "/login"];
+  const NAMES = ["cognito", "csrf-state", "csrf-state-legacy", "XSRF-TOKEN", "lang", "page-data"];
+  const viewer = (host: string) => ({
+    ...startQuery,
+    headers: { "x-starkeep-origin": "o".repeat(40), "x-starkeep-viewer-host": host },
+  });
+  const deletions = (res: APIGatewayResponse) =>
+    (res.cookies ?? []).filter((c) => /; Domain=/.test(c));
+  const own = (host: string) => ({
+    ...viewer(host),
+    headers: { ...viewer(host).headers, "x-starkeep-host-mode": "own" },
+  });
+
+  it("go at the start of each sign-in, for every path and every scope that reaches the page", async () => {
+    const ofScope = (scope: string, kind = "") =>
+      PATHS.flatMap((path) =>
+        NAMES.map((name) => `${name}=; Domain=${scope}; Path=${path}; Max-Age=0${kind}`),
+      );
+    const expected = [
+      ...ofScope(DOMAIN),
+      ...ofScope("example.com"),
+      ...ofScope(DOMAIN, "; Secure; Partitioned"),
+    ];
+    const starts = {
+      app: await send(START, viewer(DOMAIN)),
+      "own address": await send(START, own(`photos.${DOMAIN}`)),
+      "sign-out": await send("/auth/sign-out", { ...viewer(DOMAIN), ...signOutQuery }),
+      consent: await send("/connections", { host: CONNECT }),
+    };
+    for (const [name, res] of Object.entries(starts)) {
+      expect(res.statusCode, name).toBe(302);
+      expect(deletions(res), name).toEqual(expected);
+      // The cookie of the sign-in itself stays.
+      expect(
+        res.cookies!.some((c) => !/Max-Age=0/.test(c)),
+        name,
+      ).toBe(true);
+    }
+  });
+
+  it("go with a refused start too, so the next try starts clean", async () => {
+    const res = await send(START, { ...viewer(DOMAIN), queryStringParameters: { app: "none" } });
+    expect(res.statusCode).toBe(404);
+    expect(deletions(res)).toHaveLength(90);
+  });
+
+  it("stay while sign-ins open AWS's address, which has no such neighbour", async () => {
+    parameter(null);
+    expect(deletions(await send(START, viewer(DOMAIN)))).toEqual([]);
+    expect(deletions(await send("/connections", { host: CONNECT }))).toEqual([]);
+  });
+
+  it("stay on a host that no browser lets delete them", () => {
+    for (const host of [GATEWAY, "d1.cloudfront.net", "example.com", `x${DOMAIN}`]) {
+      expect(pageCookieDeletions(AUTH, host), host).toEqual([]);
+    }
+    expect(pageCookieDeletions(COGNITO, DOMAIN)).toEqual([]);
+    expect(pageCookieDeletions(null, DOMAIN)).toEqual([]);
+  });
+
+  it("take at most the length that the cloud's distribution is known to carry", () => {
+    // 58 characters are the longest domain with an own sign-in page.
+    for (const domain of [
+      "example.com",
+      `${"a".repeat(50)}.b.com`,
+      `${"a.".repeat(27)}com`,
+      `${"abcdefgh.".repeat(6)}com`,
+    ]) {
+      const sent = pageCookieDeletions(`auth.${domain}`, domain);
+      expect(sent.join("").length, domain).toBeLessThanOrEqual(7_000);
+      expect(sent[0], domain).toContain(`Domain=${domain};`);
+    }
   });
 });

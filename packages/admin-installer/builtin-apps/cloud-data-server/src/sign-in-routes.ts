@@ -85,6 +85,7 @@ import {
   newHandoffCode,
   takeHandoff,
 } from "./sign-in-handoffs.js";
+import { pageCookieDeletions } from "./sign-in-address.js";
 import { openValue, sealValue, signInSealKey } from "./sign-in-seal.js";
 import { userPoolConfig, verifyUserToken } from "./verify-user-token.js";
 
@@ -845,6 +846,25 @@ async function signedOut(req: SignInRequest, deps: SignInRouteDeps): Promise<Sig
   return redirect(`${cookiePath(remembered)}/`, [clear]);
 }
 
+/**
+ * The answer that starts a sign-in or a sign-out, with the deletion of cookies
+ * that pages beside `auth.<domain>` set for the sign-in page. Every such answer
+ * carries the deletion, a refusal too, so the next try starts clean.
+ */
+async function withPageCookieDeletions(
+  answer: SignInResponse,
+  deps: SignInRouteDeps,
+): Promise<SignInResponse> {
+  const page = await deps.signInHost?.();
+  if (!page) return answer;
+  const own = await deps.ownAddress();
+  const host = own && own !== "unknown" ? own.host : new URL(await deps.publicBaseUrl()).hostname;
+  return {
+    ...answer,
+    cookies: [...(answer.cookies ?? []), ...pageCookieDeletions(page, host)],
+  };
+}
+
 /** Answer one of the sign-in routes. Call only when {@link isSignInRoute} holds. */
 export async function handleSignInRoute(
   req: SignInRequest,
@@ -853,13 +873,13 @@ export async function handleSignInRoute(
   try {
     switch (req.rawPath) {
       case AUTH_START_ROUTE:
-        return await start(req, deps);
+        return await withPageCookieDeletions(await start(req, deps), deps);
       case AUTH_CALLBACK_ROUTE:
         return await callback(req, deps);
       case AUTH_COMPLETE_ROUTE:
         return await complete(req, deps);
       case AUTH_SIGN_OUT_ROUTE:
-        return await signOut(req, deps);
+        return await withPageCookieDeletions(await signOut(req, deps), deps);
       default:
         return await signedOut(req, deps);
     }

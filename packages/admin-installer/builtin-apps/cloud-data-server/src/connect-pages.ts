@@ -35,6 +35,7 @@ import {
   type AuthorizationRow,
   type ConnectableApp,
 } from "./delegation-store.js";
+import { pageCookieDeletions } from "./sign-in-address.js";
 import { verifyUserToken, type PoolConfig } from "./verify-user-token.js";
 import type { ClientDeps } from "./oauth-clients.js";
 import { holdsCommonData, type Decider, type OwnScope } from "./request-scope.js";
@@ -280,6 +281,7 @@ export function startSignIn(
       Buffer.from(JSON.stringify(pending)).toString("base64url"),
       PENDING_MAX_AGE_S,
     ),
+    ...pageCookieDeletions(deps.signInPage?.host ?? null, deps.host),
   ]);
 }
 
