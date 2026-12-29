@@ -86,6 +86,7 @@ export type InstallerScript =
   | "cli-install-drive"
   | "cli-install-app"
   | "cli-uninstall-app"
+  | "cli-uninstall-cloud-data-server"
   | "cli-delete-app-data"
   | "cli-set-app-address";
 
@@ -102,6 +103,7 @@ export const INSTALLER_TIMEOUT_MS: Readonly<Record<InstallerScript, number>> = {
   "cli-install-cloud-data-server": 25 * MINUTE,
   "cli-install-app": 20 * MINUTE,
   "cli-uninstall-app": 20 * MINUTE,
+  "cli-uninstall-cloud-data-server": 50 * MINUTE,
   "cli-set-app-address": 20 * MINUTE,
   "cli-install-drive": 15 * MINUTE,
   "cli-delete-app-data": 10 * MINUTE,

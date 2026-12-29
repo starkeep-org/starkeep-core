@@ -33,7 +33,7 @@ import {
   AdminUserGlobalSignOutCommand,
   CognitoIdentityProviderClient,
 } from "@aws-sdk/client-cognito-identity-provider";
-import { chromium, type Browser, type Page } from "./browser.js";
+import { chromium, isSignInPage, type Browser, type Page } from "./browser.js";
 import { REGION } from "./env.js";
 import type { TestStackConfig } from "./run-state.js";
 
@@ -269,7 +269,7 @@ export function defineDelegationSteps(d: DelegationStepsContext): void {
 /** Sign in on the managed login page, when it asks. A live Cognito session skips it. */
 export async function signInIfAsked(page: Page, email: string, password: string): Promise<void> {
   const onCognito = await page
-    .waitForURL(/\.amazoncognito\.com\//, { timeout: 15_000 })
+    .waitForURL(isSignInPage, { timeout: 15_000 })
     .then(() => true)
     .catch(() => false);
   if (!onCognito) return;
@@ -300,7 +300,7 @@ export async function openConsentPage(
 ): Promise<void> {
   await page.goto(url);
   // A remembered session ends on the consent page itself.
-  if (page.url().includes(".amazoncognito.com/")) await signInIfAsked(page, email, password);
+  if (isSignInPage(page.url())) await signInIfAsked(page, email, password);
 }
 
 export interface DelegationTokenRequest {

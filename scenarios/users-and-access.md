@@ -1202,6 +1202,8 @@ A cloud's sign-in page moves when the cloud operator sets up, changes or removes
 @cloud @local @mobile
 Scenario Outline: [ACCESS-855] A member who is signed in stays signed in when the cloud's sign-in address changes
   # Intent: confirmed
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > keeps a browser's session and a connected program through a switch of the sign-in address (ACCESS-855, ACCESS-859)"
+  # Coverage: partial. The live test covers a browser. No test moves the address under a computer that syncs, a phone or the terminal.
   Given a member is signed in <where>
   When the cloud's sign-in address changes to "auth.<domain>", or back to the AWS address
   Then the member keeps working <where> without signing in again, for as long as the session would have lasted
@@ -1221,7 +1223,10 @@ Scenario Outline: [ACCESS-856] A member's next sign-in opens the cloud's current
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "while auth.<domain> is live > opens the sign-in page there from an app, a device and a consent page (ACCESS-856)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "while auth.<domain> is live > returns to AWS's address once the parameter is gone (ACCESS-856)"
-  # Coverage: partial. The unit tests cover the address that the cloud names. No test signs a person in.
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > the sign-in page on auth.<domain> > signs in from /auth/start in a real browser and lands on the page it asked for (ACCESS-856)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > the sign-in page on auth.<domain> > signs in from the connections page in a real browser and lands on it (ACCESS-856)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > keeps a browser's session and a connected program through a switch of the sign-in address (ACCESS-855, ACCESS-859)"
+  # Coverage: partial. The live tests sign in on a cloud app and on the connections page. No test signs in on a computer or a phone after a move.
   # Note: The browser holds no session for the new address, so the first sign-in there asks for the password again, also where ACCESS-256 would have skipped it.
   Given the cloud's sign-in address changed while <surface> was in use
   When the member signs in again <how>
@@ -1286,7 +1291,8 @@ Scenario: [ACCESS-900] A cloud operator signs in as the admin on a computer that
 Scenario: [ACCESS-859] A member's connected outside programs and scheduled jobs keep running when the cloud's sign-in address changes
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "while auth.<domain> is live > still calls AWS's address itself, which needs no DNS record of the domain (ACCESS-859)"
-  # Coverage: partial. No test moves the address of a cloud with a connected program.
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > keeps a browser's session and a connected program through a switch of the sign-in address (ACCESS-855, ACCESS-859)"
+  # Coverage: partial. The live test moves the address under a connected program, and no test under a scheduled job.
   Given a member connected an outside program to Photos, and approved a scheduled job
   When the cloud's sign-in address changes to "auth.<domain>", and later back to the AWS address
   Then the outside program still reaches the member's data
@@ -1302,7 +1308,9 @@ Scenario Outline: [ACCESS-860] A member whose sign-in another app's pages distur
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "cookies of other pages for the sign-in page (ACCESS-860) > go with a refused start too"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "cookies of other pages for the sign-in page (ACCESS-860) > reach every name, path, scope and kind on a domain of two parts"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/sign-in-address.test.ts › "cookies of other pages for the sign-in page (ACCESS-860) > leave out the least useful ones when one answer cannot carry the list"
-  # Coverage: partial. The unit tests cover what the cloud sends. No test signs a person in beside such a page.
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > the sign-in page on auth.<domain> > starts a sign-in with one whole answer that clears other pages' cookies (ACCESS-860)"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > the sign-in page on auth.<domain> > clears the cookies that a closed page planted for the sign-in page, and keeps AWS's own (ACCESS-860)"
+  # Coverage: partial. The live test plants the cookies from a page of the cloud's main address, with values that name no account.
   # Note: The owner accepted a limit on 2026-12-28. An app's page can set cookies that the browser also sends to the sign-in page. A sign-in can then end in the account of the person behind the app, or fail. The cloud clears what it can at each start of a sign-in, which makes the effect of a closed page less likely and does not exclude it. The AWS address knew no such neighbour.
   Given the sign-in page answers on "auth.photos.example.com", and "dice" answers on its own address under the domain
   And "dice"'s pages set cookies for the whole "photos.example.com" domain, all of which the start of a sign-in clears, and <effect>

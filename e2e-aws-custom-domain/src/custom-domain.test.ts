@@ -11,7 +11,9 @@
  * output; and that the teardown script deletes what an attach created. The
  * consent pages' own address (STA-300) adds the rights of API Gateway's domain
  * names, which the IAM simulator does not model, and the browser's own cookie
- * rules between names under one domain.
+ * rules between names under one domain. The sign-in page's own address adds the
+ * rights that AWS checks inside Cognito's calls, and the one long answer that
+ * starts a sign-in in a real browser.
  *
  * Every per-run record lands in the operator's dedicated test zone
  * (STARKEEP_AWS_CUSTOM_DOMAIN_ZONE), under names unique to the run. The
@@ -76,12 +78,20 @@ import {
 import {
   CONNECT_ADDRESS_SWITCH_WAIT_MS,
   CONNECT_ADDRESS_TTL_MS,
+  idTokenClaims,
+  SIGN_IN_ADDRESS_SWITCH_WAIT_MS,
+  signInAddressProblem,
+  signInHostOf,
 } from "@starkeep/protocol-primitives";
 import {
   attachTempDomainAddressesPolicy,
   detachTempDomainAddressesPolicy,
   roleChain,
 } from "@starkeep/admin-installer";
+import {
+  deleteSignInAddressParameter,
+  putSignInAddressParameter,
+} from "@starkeep/admin-installer/app-creds";
 import { probeHttps } from "@starkeep/admin-installer/connect-probe";
 import { retryOnAccessDenied } from "@starkeep/admin-installer/retry-on-access-denied";
 import {
@@ -103,6 +113,15 @@ import {
   type Seen,
 } from "./connect.js";
 import { CUSTOM_DOMAIN_SUITE_ENABLED, CUSTOM_DOMAIN_ZONE } from "./env.js";
+import {
+  namedSignInHost,
+  pageCookieDeletions,
+  plantedLeft,
+  plantedPageCookies,
+  signInAddress,
+  signInPageHost,
+  watchSignInPage,
+} from "./sign-in.js";
 import {
   TestZoneWriter,
   ambientCredentials,
@@ -365,7 +384,7 @@ const EDGE_STEADY = 10;
     async function expectConnectReady(domain: string): Promise<void> {
       const host = `connect.${domain}`;
       await finishConnectAddress();
-      expect(config.connectAddress).toEqual({ state: "ready", host, domains: [domain] });
+      expect(config.connectAddress).toMatchObject({ state: "ready", host, domains: [domain] });
       const held = await connectResources(STACK_PREFIX, REGION);
       const target = held.names[0]?.target ?? "";
       const api = held.apis[0]?.id ?? "";
@@ -390,19 +409,58 @@ const EDGE_STEADY = 10;
 
     /** What a member met at the gateway's link to the connections page during each switch. */
     const seen: Record<string, Seen> = {};
+    /** What a member met who started a sign-in during each switch. */
+    const signInSeen: Record<string, Seen> = {};
 
-    /** Run `update` while three loops open the connections page. */
+    /** Run `update` while loops open the connections page and start sign-ins. */
     async function watched(name: string, update: () => Promise<unknown>): Promise<void> {
-      const watch = watchConnectionsPage(gatewayUrl());
+      const pages = watchConnectionsPage(gatewayUrl());
+      const signIns = watchSignInPage(gatewayUrl());
       try {
         await update();
       } finally {
-        seen[name] = await watch.stop();
-        const { failures, lost, hosts } = seen[name];
-        console.log(`[custom-domain] the pages during ${name}: ${hosts.join(" → ")}`);
-        for (const f of failures) console.log(`[custom-domain]   no page: ${f}`);
-        for (const l of lost) console.log(`[custom-domain]   no answer of the gateway: ${l}`);
+        [seen[name], signInSeen[name]] = await Promise.all([pages.stop(), signIns.stop()]);
+        for (const [what, { failures, lost, hosts }] of [
+          ["the pages", seen[name]],
+          ["the sign-ins", signInSeen[name]],
+        ] as const) {
+          console.log(`[custom-domain] ${what} during ${name}: ${hosts.join(" → ")}`);
+          for (const f of failures) console.log(`[custom-domain]   no page: ${f}`);
+          for (const l of lost) console.log(`[custom-domain]   no answer of the gateway: ${l}`);
+        }
       }
+    }
+
+    // ---- The sign-in page's own address (STA-300) ----------------------------
+
+    /**
+     * Assert that new sign-ins open `auth.<domain>`. The installer's outcome
+     * comes first, because a failed setup names AWS's own words there.
+     */
+    async function expectSignInReady(domain: string): Promise<void> {
+      const host = signInHostOf(domain);
+      expect(config.connectAddress?.signIn).toEqual({ state: "ready", host });
+      const [certificate] = await stackCertificates(domain);
+      expect(await signInAddress(host, REGION)).toEqual({
+        userPoolId: config.userPoolId,
+        certificateArn: certificate?.arn,
+      });
+      expect(await namedSignInHost(STACK_PREFIX, REGION)).toBe(host);
+      // The wildcard record leads there, so the zone holds no record of its own.
+      expect(recordsAtOrUnder(await recordSets(zone.id), host)).toEqual([]);
+      await expectSignInsOpen(host);
+    }
+
+    /** Wait until a new sign-in opens the page on `host`. The broker reads the switch again within a minute. */
+    async function expectSignInsOpen(host: string): Promise<void> {
+      await expect
+        .poll(() => signInPageHost(gatewayUrl()), { timeout: 180_000, interval: 5_000 })
+        .toBe(host);
+    }
+
+    /** Assert that AWS holds no address `auth.<domain>`. */
+    async function expectNoSignInAddress(domain: string): Promise<void> {
+      expect(await signInAddress(signInHostOf(domain), REGION)).toBeNull();
     }
 
     /** Assert that the account holds nothing of the address. */
@@ -545,6 +603,9 @@ const EDGE_STEADY = 10;
       const creds = await ambientCredentials(REGION);
       for (const name of [FIRST, SECOND]) {
         expect((await findHostedZone(name, creds))?.id).toBe(zone.id);
+        // A name too long for auth.<name> keeps the sign-in page on the AWS
+        // address, and every step on it would fail an hour later.
+        expect(signInAddressProblem(name), `auth.${name}`).toBeNull();
       }
 
       writer = new TestZoneWriter(zone, RUN_PREFIX);
@@ -611,6 +672,10 @@ const EDGE_STEADY = 10;
       };
       expect(signing.domain).toBe(FIRST);
       expect(signing.hosts).toEqual([FIRST, config.cloudfrontDomain]);
+    });
+
+    it("brings the sign-in page to auth.<domain> in the same update, without a record of its own (CLOUD-SETUP-843)", async () => {
+      await expectSignInReady(FIRST);
     });
 
     it("serves the consent and connections pages on connect.<domain> after the same update (CLOUD-SETUP-861)", async () => {
@@ -706,7 +771,7 @@ const EDGE_STEADY = 10;
       }
     });
 
-    it("shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179)", async () => {
+    it("shows the attached domain and a passing check through the CLI (CLOUD-SETUP-179, CLOUD-SETUP-853)", async () => {
       // Public DNS may take a moment to answer for the new records.
       let last: Awaited<ReturnType<typeof runStarkeep>> | undefined;
       for (let attempt = 0; attempt < 12; attempt++) {
@@ -715,7 +780,8 @@ const EDGE_STEADY = 10;
         if (
           check?.pointsAtDistribution &&
           check?.wildcardPointsAtDistribution &&
-          check?.connectAnswers
+          check?.connectAnswers &&
+          check?.signInAnswers
         ) {
           break;
         }
@@ -731,8 +797,10 @@ const EDGE_STEADY = 10;
             pointsAtDistribution: true,
             wildcardPointsAtDistribution: true,
             connectAnswers: true,
+            signInAnswers: true,
           },
           connectAddress: { state: "ready", host: `connect.${FIRST}` },
+          signInPage: signInHostOf(FIRST),
           ownAddresses: true,
           records: [],
         },
@@ -799,7 +867,141 @@ const EDGE_STEADY = 10;
       }
     });
 
-    // ---- 4. Sessions on both hosts ------------------------------------------
+    // ---- 4. The sign-in page on auth.<domain> --------------------------------
+
+    /** The path that starts a sign-in to the probe app, and the page it returns to. */
+    const returnTo = `/apps/${probeApp.appId}/?from=sign-in`;
+    const startPath = `/auth/start?${new URLSearchParams({ app: probeApp.appId, return: returnTo })}`;
+
+    /** The host and the path of a tab's address, without its query, which can carry a code. */
+    const placeOf = (tab: Page) => {
+      const { host, pathname } = new URL(tab.url());
+      return `${host}${pathname}`;
+    };
+
+    /** The hosts whose sign-in form the tab opened, from now on. */
+    function signInFormsOf(tab: Page): Set<string> {
+      const hosts = new Set<string>();
+      tab.on("request", (r) => {
+        const { host, pathname } = new URL(r.url());
+        if (r.isNavigationRequest() && pathname === "/login") hosts.add(host);
+      });
+      return hosts;
+    }
+
+    /** Start a sign-in on the main address, and end it as the admin on the page it returns to. */
+    async function signInFromStart(tab: Page): Promise<void> {
+      await openConsentPage(tab, `https://${FIRST}${startPath}`, admin.email, admin.password);
+      const signedIn = tab.getByRole("button", { name: probeApp.browser!.signedInControl });
+      const shown = await signedIn.waitFor({ timeout: 60_000 }).then(
+        () => true,
+        () => false,
+      );
+      expect(shown, `the sign-in ended on ${placeOf(tab)}`).toBe(true);
+      expect(placeOf(tab)).toBe(`${FIRST}/apps/${probeApp.appId}/`);
+      expect(new URL(tab.url()).search).toBe("?from=sign-in");
+      const session = (await tab.context().cookies(`https://${FIRST}${returnTo}`)).find(
+        (c) => c.name === "sk_token",
+      );
+      const { email } = idTokenClaims(session?.value ?? "");
+      expect(email === admin.email, "the app opened in the admin's own account").toBe(true);
+    }
+
+    /** Whether each POST to the app's session route succeeds from the app's own page. */
+    const sessionStatus = (tab: Page, action: "refresh" | "sign-out") =>
+      tab.evaluate(
+        async (path) => (await fetch(path, { method: "POST" })).status,
+        `/apps/${probeApp.appId}/api/session/${action}`,
+      );
+
+    describe("the sign-in page on auth.<domain>", () => {
+      let browser: Browser;
+      /** One member's browser, which AWS's page remembers from step to step. */
+      let member: Awaited<ReturnType<Browser["newContext"]>>;
+      beforeAll(async () => {
+        browser = await chromium.launch();
+        member = await browser.newContext();
+      });
+      afterAll(async () => {
+        await browser?.close();
+      });
+
+      it("starts a sign-in with one whole answer that clears other pages' cookies (ACCESS-860)", async () => {
+        // Without a browser, so a red step names AWS or the broker.
+        for (const start of [`${FIRST}${startPath}`, `connect.${FIRST}/connections`]) {
+          const from = start.split("?", 1)[0]!;
+          const res = await fetch(`https://${start}`, { redirect: "manual" });
+          const cookies = res.headers.getSetCookie();
+          const { count, bytes } = pageCookieDeletions(cookies);
+          console.log(
+            `[custom-domain] ${from} answered ${res.status}, ${count} deletions, ${bytes} bytes`,
+          );
+          expect(res.status, from).toBe(302);
+          expect(new URL(res.headers.get("location")!).host, from).toBe(signInHostOf(FIRST));
+          // The test domain has parents enough to fill the broker's 8,000 bytes.
+          expect(bytes, from).toBeGreaterThan(7_800);
+          expect(bytes, from).toBeLessThanOrEqual(8_000);
+          expect(cookies.length, `${from} keeps the sign-in's own cookie`).toBeGreaterThan(count);
+        }
+      });
+
+      it("signs in from /auth/start in a real browser and lands on the page it asked for (ACCESS-856)", async () => {
+        const tab = await member.newPage();
+        const forms = signInFormsOf(tab);
+        await signInFromStart(tab);
+        expect([...forms]).toEqual([signInHostOf(FIRST)]);
+        await tab.close();
+      });
+
+      it("signs in from the connections page in a real browser and lands on it (ACCESS-856)", async () => {
+        const context = await browser.newContext();
+        const tab = await context.newPage();
+        const forms = signInFormsOf(tab);
+        await openConsentPage(
+          tab,
+          `https://connect.${FIRST}/connections`,
+          admin.email,
+          admin.password,
+        );
+        const shown = await tab
+          .getByText("Signed in as")
+          .waitFor({ timeout: 60_000 })
+          .then(
+            () => true,
+            () => false,
+          );
+        expect(shown, `the sign-in ended on ${placeOf(tab)}`).toBe(true);
+        expect(placeOf(tab)).toBe(`connect.${FIRST}/connections`);
+        expect((await tab.content()).includes(admin.email), "the page names the admin").toBe(true);
+        expect([...forms]).toEqual([signInHostOf(FIRST)]);
+        await context.close();
+      });
+
+      it("clears the cookies that a closed page planted for the sign-in page, and keeps AWS's own (ACCESS-860)", async () => {
+        const page = await member.newPage();
+        await page.goto(`https://${FIRST}/apps/${probeApp.appId}/`, { waitUntil: "load" });
+        // The cloud's domain, where its apps can write, and the parent above it.
+        const planted = plantedPageCookies([FIRST, ZONE]);
+        await page.evaluate((cookies) => {
+          for (const c of cookies) document.cookie = c;
+        }, planted);
+        const before = plantedLeft(await member.cookies());
+        expect(before).toHaveLength(planted.length);
+        expect(before.filter((c) => c.endsWith("partitioned"))).toHaveLength(planted.length / 2);
+        await page.close();
+
+        const tab = await member.newPage();
+        await signInFromStart(tab);
+        await tab.close();
+        const cookies = await member.cookies();
+        expect(plantedLeft(cookies)).toEqual([]);
+        // The first sign-in left it there, so this one could go on without the password.
+        const own = cookies.filter((c) => c.domain === signInHostOf(FIRST)).map((c) => c.name);
+        expect(own).toContain("cognito");
+      });
+    });
+
+    // ---- 5. Sessions on both hosts ------------------------------------------
 
     describe("sessions on both hosts, in a real browser", () => {
       let browser: Browser;
@@ -901,7 +1103,51 @@ const EDGE_STEADY = 10;
       });
     });
 
-    // ---- 5. Signed bytes on the custom host ---------------------------------
+    it("keeps a browser's session and a connected program through a switch of the sign-in address (ACCESS-855, ACCESS-859)", async () => {
+      // The switch alone, as the installer makes it before it changes a domain.
+      const target = {
+        stackPrefix: STACK_PREFIX,
+        region: REGION,
+        awsCreds: await ambientCredentials(REGION),
+      };
+      const aws = config.cognitoDomain!;
+      const settled = () => new Promise((r) => setTimeout(r, SIGN_IN_ADDRESS_SWITCH_WAIT_MS));
+      await withBrowser(async (browser) => {
+        const context = await browser.newContext();
+        const tab = await context.newPage();
+        await signInFromStart(tab);
+        const options = mcpClient(browser, FIRST, `connect.${FIRST}`);
+        const program = await connectMcpClient(options);
+        const works = async (when: string) => {
+          await context.clearCookies({ name: "sk_token" });
+          expect(await sessionStatus(tab, "refresh"), when).toBe(200);
+          await renewMcpClient(program, options.serverUrl);
+          const { access_token } = program.saved!;
+          const listed = await callMcpTool(options.serverUrl, access_token, "list_records");
+          expect(listed.status, when).toBe(200);
+        };
+
+        expect(await deleteSignInAddressParameter(target)).toBe(true);
+        try {
+          await settled();
+          await expectSignInsOpen(aws);
+          await works("on the AWS address");
+          const fresh = await (await browser.newContext()).newPage();
+          const forms = signInFormsOf(fresh);
+          await signInFromStart(fresh);
+          expect([...forms]).toEqual([aws]);
+        } finally {
+          await putSignInAddressParameter({ ...target, signInHost: signInHostOf(FIRST) });
+        }
+        await settled();
+        await expectSignInsOpen(signInHostOf(FIRST));
+        await works("back on auth.<domain>");
+        expect(await sessionStatus(tab, "sign-out")).toBe(200);
+        await revokeMcpClient(options, program);
+      });
+    });
+
+    // ---- 6. Signed bytes on the custom host ---------------------------------
 
     // A signed file link from the main address, which the own-address steps
     // move onto the app's own address (CLOUD-RUN-080).
@@ -951,7 +1197,7 @@ const EDGE_STEADY = 10;
       expect((await fetch(`https://${FIRST}${signed.pathname}`)).status).toBe(403);
     });
 
-    // ---- 5b. An app's own address (STA-95) ---------------------------------
+    // ---- 6b. An app's own address (STA-95) ---------------------------------
     //
     // The probe app moves to its own address for these steps and back to the
     // shared address after them, so the steps above and below keep running
@@ -1561,7 +1807,7 @@ const EDGE_STEADY = 10;
           expect.arrayContaining([
             `${own()}/auth/sign-out`,
             `${FIRST}/auth/sign-out`,
-            expect.stringMatching(/\.amazoncognito\.com\/logout$/),
+            `${signInHostOf(FIRST)}/logout`,
             `${FIRST}/auth/signed-out`,
           ]),
         );
@@ -1576,12 +1822,31 @@ const EDGE_STEADY = 10;
       });
     });
 
-    // ---- 6. Change ----------------------------------------------------------
+    // ---- 7. Change ----------------------------------------------------------
 
-    it("changes to the second name and deletes everything of the first", async () => {
+    it("changes to the second name and deletes the records of the first", async () => {
       writeDomain(SECOND);
       await watched("the change", installCloudDataServer);
       await expectAttached(SECOND);
+      expect(recordsAtOrUnder(await recordSets(zone.id), FIRST)).toEqual([]);
+    });
+
+    it("moves the sign-in page from the first name over the AWS address to the second (CLOUD-SETUP-850)", async () => {
+      await expectSignInReady(SECOND);
+      await expectNoSignInAddress(FIRST);
+      const { hosts: met } = signInSeen["the change"]!;
+      const hosts = [signInHostOf(FIRST), config.cognitoDomain!, signInHostOf(SECOND)];
+      expect(met[0]).toBe(hosts[0]);
+      expect(met).toContain(hosts[1]);
+      for (const host of met) expect(hosts).toContain(host);
+    });
+
+    it("deletes the first name's certificate with a later update, once AWS has released it (CLOUD-SETUP-903)", async () => {
+      // The sign-in page's old address held the certificate until the update's last phase.
+      if ((await stackCertificates(FIRST)).length > 0) {
+        expect(config.connectAddress?.domains).toContain(FIRST);
+      }
+      await finishConnectAddress();
       await expectGone(FIRST);
     });
 
@@ -1611,7 +1876,7 @@ const EDGE_STEADY = 10;
       await reconnect(SECOND, onFirst!);
     });
 
-    // ---- 7. Removal ---------------------------------------------------------
+    // ---- 8. Removal ---------------------------------------------------------
 
     it("removes the domain and returns to the cloudfront.net name", async () => {
       writeDomain(undefined);
@@ -1644,7 +1909,13 @@ const EDGE_STEADY = 10;
       expect(await connectionsPageHost(gatewayUrl())).toBe(gatewayHost());
     });
 
-    // ---- 8. Teardown with a domain attached ---------------------------------
+    it("returns the sign-in page to the AWS address, and leaves nothing of auth.<domain> (CLOUD-SETUP-849)", async () => {
+      await expectNoSignInAddress(SECOND);
+      expect(await namedSignInHost(STACK_PREFIX, REGION)).toBeNull();
+      await expectSignInsOpen(config.cognitoDomain!);
+    });
+
+    // ---- 9. Teardown with a domain attached ---------------------------------
 
     /** A program that the admin connects while the pages answer on the gateway. */
     let earlier: MemoryProvider | undefined;
@@ -1668,14 +1939,15 @@ const EDGE_STEADY = 10;
           );
           return;
         }
-        // The attach swaps the kept certificate out, and the same install
-        // deletes it with its validation record.
+        // The attach swaps the kept certificate out. The same install deletes
+        // it with its validation record, or the next one while AWS holds it.
         writeDomain(FIRST);
         await installCloudDataServer();
         await expectAttached(FIRST);
-        await expectGone(SECOND);
+        await expectSignInReady(FIRST);
         expect(config.customDomainKept).toBeUndefined();
         await expectConnectReady(FIRST);
+        await expectGone(SECOND);
 
         // The program from before the move renews its access without a new
         // approval, and the member ends it on the new address (ACCESS-866).
@@ -1691,22 +1963,34 @@ const EDGE_STEADY = 10;
         // member made there before connect.<domain> existed (ACCESS-889).
         await reconnect(FIRST, earlier!);
 
-        // The teardown deletes the distribution, which releases its
-        // certificate at once, then every certificate of the stack.
+        // With `apps`, the installer's own uninstall meets the addresses, and
+        // the script finds only what an uninstall leaves (CLOUD-SETUP-852).
+        if (TEARDOWN === "apps") {
+          await runInstallCli("cli-uninstall-app", [probeApp.appId], paths, session, CLI_LIMIT);
+          await runInstallCli("cli-uninstall-cloud-data-server", [], paths, session, CLI_LIMIT);
+          await expectNoSignInAddress(FIRST);
+          await expectGone(FIRST);
+          await expectNoConnectAddress();
+        }
+        // The teardown deletes the sign-in page's address and the distribution,
+        // then every certificate of the stack.
         await runTeardownScript(
           TEARDOWN === "all" ? "teardown-bootstrap.sh" : "teardown-cloud-data-server.sh",
           paths,
         );
+        await expectNoSignInAddress(FIRST);
+        expect(await namedSignInHost(STACK_PREFIX, REGION)).toBeNull();
         await expectGone(FIRST);
         await expectGone(SECOND);
         // The consent pages' address goes with the stack (CLOUD-SETUP-871).
         await expectNoConnectAddress();
       },
-      // The install's limit, then the teardown's, with the teardown hook's headroom.
-      CLI_LIMIT.timeoutMs + TEARDOWN_HOOK_TIMEOUT_MS,
+      // The limits of an install and of the two uninstalls, then the teardown's,
+      // with the teardown hook's headroom.
+      3 * CLI_LIMIT.timeoutMs + TEARDOWN_HOOK_TIMEOUT_MS,
     );
 
-    // ---- 9. What the switches showed ----------------------------------------
+    // ---- 10. What the switches showed ----------------------------------------
 
     // The suite stops at its first failure, so these steps come last.
     it("reads a changed parameter within the margin of the installer's wait (CLOUD-SETUP-869)", async () => {
@@ -1722,6 +2006,14 @@ const EDGE_STEADY = 10;
       for (const [i, [name, { failures, hosts }]] of Object.entries(seen).entries()) {
         expect(failures, name).toEqual([]);
         // Without this, a watch that never reached the gateway would pass.
+        expect(hosts.at(-1), name).toBe(ends[i]);
+      }
+    });
+
+    it("kept sign-ins open during the first setup, the change and the removal (CLOUD-SETUP-850)", () => {
+      const ends = [signInHostOf(FIRST), signInHostOf(SECOND), config.cognitoDomain];
+      for (const [i, [name, { failures, hosts }]] of Object.entries(signInSeen).entries()) {
+        expect(failures, name).toEqual([]);
         expect(hosts.at(-1), name).toBe(ends[i]);
       }
     });

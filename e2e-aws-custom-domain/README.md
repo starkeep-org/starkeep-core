@@ -21,6 +21,11 @@ simulation can:
   IAM simulator does not model these rights.
 - `connect.<domain>` leads to the broker and not through CloudFront, and a
   browser keeps the cookies of an app's page away from the consent pages.
+- Cognito accepts the address `auth.<domain>` under the installer's temporary
+  policy, and gives it up again. AWS checks some of these rights only inside its
+  own calls.
+- A real browser signs in on `auth.<domain>` through the one long answer that
+  starts a sign-in, and that answer clears the cookies that another page set.
 
 Custom domains are optional, and the suite needs a domain you control, so the
 suite lives apart from the platform journey in `e2e-aws`. `pnpm test:aws` never
@@ -86,8 +91,9 @@ Each run picks a random six-character id. The two test names are
    from every live deployment's prefix in `~/.starkeep/config.json` (and in
    `$STARKEEP_DIR`), the zone exists and public DNS delegates to it, the zone
    holds nothing besides its NS and SOA records and earlier runs' records, and
-   the installer's zone lookup resolves both test names to the test zone. The
-   run then snapshots the parent zone, when it sits in the account, and each
+   the installer's zone lookup resolves both test names to the test zone. A test
+   name of more than 58 characters is too long for `auth.<name>`, so the run
+   refuses it. The run then snapshots the parent zone, when it sits in the account, and each
    live deployment's custom domain, records and certificate.
 2. **Preflight refusal.** The run writes `<first name> A 192.0.2.1` (TEST-NET-1,
    which routes nowhere), installs with the first name, and expects the install
@@ -99,20 +105,34 @@ Each run picks a random six-character id. The two test names are
    the name and its wildcard name, one A alias for each points at the
    distribution and no AAAA record exists, the distribution answers on both, the
    public base URL names the domain, and the signing config lists both hosts.
-   The same install brings the consent pages to `connect.<first name>`: one API,
+   The same install brings the sign-in page to `auth.<first name>`: the user
+   pool has the address under the domain's certificate, new sign-ins open it, and
+   the zone holds no record for it.
+   The install also brings the consent pages to `connect.<first name>`: one API,
    one name, one regional certificate and one A record carry the stack's tags or
    name, and the gateway's links forward there. CloudFront serves no consent
    page under any name, and the name serves no app. With the setup's temporary
    policy, the broker's role deletes an API that carries the address's tags, and
    IAM refuses the delete of an API without them.
-4. **Sessions on both hosts**, in Chromium: an anonymous page lands on the app's
+4. **The sign-in page on `auth.<first name>`**, in Chromium. First, without a
+   browser, the answers of `/auth/start` and of the connections page arrive
+   whole, with close to 8,000 bytes of cookie deletions. A browser then signs in
+   from each of the two and lands on the page that it asked for. Last, a page on
+   the first name plants cookies for the sign-in page, plain and partitioned, for
+   the domain and for its parent. After the next start of a sign-in, the planted
+   cookies are gone and AWS's own cookie is still there. The steps print no
+   token, no cookie value and no page.
+5. **Sessions on both hosts**, in Chromium: an anonymous page lands on the app's
    sign-in page on the same host; a sign-in finishes on the host it began on; a
    session refresh and a sign-out succeed on each host; a refresh with a foreign
    `Origin` returns 403.
    The official MCP SDK then connects to the probe app through the domain. Its
    link, its token address and its issuer all name `connect.<first name>`, where
    the member approves.
-5. **Signed bytes.** A signed URL names the custom host, serves the bytes, and
+   The run then returns new sign-ins to the AWS address for some minutes, as the
+   installer does before a change of the domain. A browser's session and a
+   connected program keep working through both switches.
+6. **Signed bytes.** A signed URL names the custom host, serves the bytes, and
    CloudFront refuses a tampered or missing signature.
    Then **an app's own address**: the probe app, installed with
    `--shared-address`, returns to the default and moves to
@@ -132,45 +152,51 @@ Each run picks a random six-character id. The two test names are
    The probe app then returns to the shared address, and its old own address
    forwards a bookmark to the main address and answers 404 for anything else.
    Last, the probe app goes back to the default.
-6. **Change** to the second name: it serves, and the first name's alias,
-   validation record and certificate are gone. The swap releases the first
-   certificate at once, so the same install deletes it. The probe app follows
+7. **Change** to the second name: it serves, and the first name's records are
+   gone. The sign-in page moves from `auth.<first name>` over the AWS address to
+   `auth.<second name>`. The first address holds the first certificate until the
+   end of the install, so a later update deletes the certificate. The probe app follows
    the default to `<probe>.<second name>`. Afterwards the connections page answers on `connect.<second name>`, and nothing of
    `connect.<first name>` is left. AWS holds a certificate for some minutes
    after its last use, so the suite may run the update once or twice more.
    A program from the first name asks for one new approval on the second.
-7. **Removal**: the second name's A records are gone, the distribution no longer
+8. **Removal**: the second name's A records are gone, the distribution no longer
    answers on the name, and the public base URL returns to the
    `cloudfront.net` name. The distribution keeps the certificate with no
    alias, and the validation record stays so the certificate keeps renewing.
    The probe app follows the default back to the shared address. The consent
    pages answer on the gateway's address again, and nothing of
-   `connect.<second name>` is left. A program connects at this point.
+   `connect.<second name>` is left. New sign-ins open the AWS address, and AWS
+   holds no `auth.<second name>`. A program connects at this point.
    ACM holds a certificate for up to an hour after CloudFront falls back to its
    default certificate, so a removal never takes that path.
-8. **Teardown with a domain attached**: the run reattaches the first name,
+9. **Teardown with a domain attached**: the run reattaches the first name,
    which swaps the kept certificate out and deletes it with its validation
-   record. The program from step 7 renews its access without a new approval, and
+   record. The program from step 8 renews its access without a new approval, and
    the member ends it on `connect.<first name>`. Pointed at the first name, the
-   same program asks for one new approval there. The run then runs the teardown `STARKEEP_AWS_TEARDOWN` asks for.
+   same program asks for one new approval there. The run then runs the teardown `STARKEEP_AWS_TEARDOWN` asks for:
+   `all` runs both teardown scripts, and `apps` runs the installer's uninstall
+   before `scripts/teardown-cloud-data-server.sh`.
    Afterwards no record and no certificate of this stack remains at either test
    name: deleting the distribution releases its certificate at once. No API,
-   name, certificate or parameter of the consent pages' address remains. With
+   name, certificate or parameter of the consent pages' address remains, and no
+   address or parameter of the sign-in page. With
    `STARKEEP_AWS_TEARDOWN=none` the stack stays up, with the second name's
    certificate kept.
-9. **What the switches showed.** During the first attach, the change and the
-   removal, and for 90 seconds after each, three loops open the connections page
-   from the gateway's link every quarter of a second. The run prints each look
-   that found no page, with its time, and fails at the end when there was one, or
-   when the last page came from another host than the switch leads to. The run
-   also measures how late Parameter Store answers after 50 first writes,
-   overwrites and deletes of a parameter of its own, and compares the longest
-   time with the margin of the installer's wait.
-10. **Postconditions**, whatever happened above: the parent zone and each live
+10. **What the switches showed.** During the first attach, the change and the
+    removal, and for 90 seconds after each, three loops open the connections page
+    from the gateway's link every quarter of a second, and one loop starts a
+    sign-in every five seconds. The run prints each look
+    that found no page, with its time, and fails at the end when there was one, or
+    when the last page came from another host than the switch leads to. The run
+    also measures how late Parameter Store answers after 50 first writes,
+    overwrites and deletes of a parameter of its own, and compares the longest
+    time with the margin of the installer's wait.
+11. **Postconditions**, whatever happened above: the parent zone and each live
     deployment must match the step 1 snapshot exactly. Any difference fails the
     run and prints it.
 
-Steps 3, 6, 7 and 8 each wait on a CloudFront deployment, and a new name waits
+Steps 3, 7, 8 and 9 each wait on a CloudFront deployment, and a new name waits
 on ACM validation, so a run takes roughly 30 to 60 minutes on a warm stack.
 
 ## Safety
@@ -201,7 +227,7 @@ Several independent layers keep a run away from live resources:
    named after the run, and deletes both at its end.
 9. **Unique names per run**, so a failed run's leftovers never collide with the
    next run, and CloudFront refuses an alias another distribution holds.
-10. **Snapshot comparison** in steps 1 and 9 reports any change outside the test
+10. **Snapshot comparison** in steps 1 and 11 reports any change outside the test
     zone. It detects a failure of the layers above after the fact rather than
     preventing it.
 
