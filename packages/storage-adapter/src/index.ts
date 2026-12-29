@@ -249,6 +249,18 @@ export {
   type AppRowTable,
   type AppRowVersion,
 } from "./database/app-row-merge.js";
+export {
+  EntryTooLarge,
+  NotTheAuthor,
+  UnknownChangeRule,
+  judgeSharedWrite,
+  mayWriteAnyEntry,
+  requireEntryFits,
+  sharedEntryKey,
+  sharedEntryValues,
+  type SharedEntryWrite,
+  type SharedEntryWriter,
+} from "./database/shared-entry-rules.js";
 
 export type { RawDatabase, RawStatement } from "./database/raw-database.js";
 export type { ObjectStorageAdapter } from "./object-storage/adapter.js";
