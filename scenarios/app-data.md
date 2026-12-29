@@ -1108,7 +1108,7 @@ Scenario: [APP-DATA-745] An app developer's app cannot store a shared entry of m
 
 ### Shared entries on a computer
 
-An app that runs on a member's computer keeps a copy of its shared entries there, so the member reads and changes them without a connection. The cloud holds the true entries. A change that a member makes on a computer shows there at once and waits until the cloud has accepted or refused it. Files are no part of the copy (APP-DATA-774). ACCESS-994 to ACCESS-1001 in [users-and-access.md](users-and-access.md) state when a computer keeps, closes and deletes the copy, APP-LIFE-1002 to APP-LIFE-1004 in [app-lifecycle.md](app-lifecycle.md) state what the install, an update and an uninstall do, and SYNC-1005 to SYNC-1008 and SYNC-1010 in [sync.md](sync.md) cover different versions, a clear, the sync check and the load.
+An app that runs on a member's computer keeps a copy of its shared entries there, so the member reads and changes them without a connection. The cloud holds the true entries. A change that a member makes on a computer shows there at once and waits until the cloud has accepted or refused it. Files are no part of the copy (APP-DATA-774). ACCESS-994 to ACCESS-1001 in [users-and-access.md](users-and-access.md) state when a computer keeps, closes and deletes the copy, APP-LIFE-1002 to APP-LIFE-1004 and APP-LIFE-1011 in [app-lifecycle.md](app-lifecycle.md) state what the install, an update and an uninstall do, and SYNC-1005 to SYNC-1008 and SYNC-1010 in [sync.md](sync.md) cover different versions, a clear, the sync check and the load.
 
 ```gherkin
 @local
