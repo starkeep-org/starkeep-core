@@ -368,23 +368,32 @@ describe("connect.<domain>", () => {
     expect(list.body).toContain("No outside program has access to your data.");
   });
 
-  it("refuses each form that another name under the domain sends, with a valid form token (ACCESS-865)", async () => {
+  it("refuses each form that does not come from its own page, on both hosts, with a valid form token (ACCESS-865)", async () => {
     expect(FORMS).toHaveLength(6);
     const csrf = "c".repeat(32);
-    for (const route of FORMS) {
-      for (const headers of [
-        { "sec-fetch-site": "same-site", origin: "https://dice.cloud.example.com" },
-        { origin: "https://dice.cloud.example.com" },
-        { origin: `https://${GATEWAY}` },
-      ] as Record<string, string>[]) {
-        const res = await send(CONNECT, pathOf(route), {
-          method: "POST",
-          headers,
-          cookies: [`__Host-sk_connect_csrf=${csrf}`],
-          body: new URLSearchParams({ csrf }).toString(),
-        });
-        expect(res.statusCode, `${route.name} ${JSON.stringify(headers)}`).toBe(403);
-        expect(res.body, route.name).toContain("did not come from");
+    for (const [host, other] of [
+      [CONNECT, GATEWAY],
+      [GATEWAY, CONNECT],
+    ] as const) {
+      for (const route of FORMS) {
+        for (const headers of [
+          { "sec-fetch-site": "same-site", origin: "https://dice.cloud.example.com" },
+          { "sec-fetch-site": "same-site", origin: `https://${host}` },
+          { origin: "https://dice.cloud.example.com" },
+          { origin: `https://${other}` },
+          { origin: "null" },
+          {},
+        ] as Record<string, string>[]) {
+          const res = await send(host, pathOf(route), {
+            method: "POST",
+            headers,
+            cookies: [`__Host-sk_connect_csrf=${csrf}`],
+            body: new URLSearchParams({ csrf }).toString(),
+          });
+          const label = `${host} ${route.name} ${JSON.stringify(headers)}`;
+          expect(res.statusCode, label).toBe(403);
+          expect(res.body, label).toContain("did not come from");
+        }
       }
     }
     expect(db.calls(/insert|update|delete/)).toEqual([]);
