@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { readConfig } from "@starkeep/operator/config";
 import {
   adminPool,
+  adminSignInDomain,
   adminSessionStatus,
   hasAdminSessionFile,
   type AdminSessionStatus,
@@ -86,7 +87,7 @@ export async function loginAdmin(io: Io): Promise<AdminSessionStatus> {
   }
   const before = adminSessionStatus();
   const { code, codeVerifier, redirectUri } = await browserSignIn(io, {
-    domain: pool.cognitoDomain,
+    domain: await adminSignInDomain(pool, pool.cognitoDomain, cliRedirectUri()),
     clientId: pool.clientId,
     askPassword: true,
   });

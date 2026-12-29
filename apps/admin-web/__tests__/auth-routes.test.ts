@@ -18,6 +18,11 @@ vi.mock("@starkeep/operator/admin-session", async (original) =>
 );
 
 const DOMAIN = "sk-123456789012.auth.us-east-2.amazoncognito.com";
+const OWN_PAGE = "auth.photos.example.com";
+/** What the cloud names as its sign-in page, or null when the cloud does not answer. */
+let namedPage: string | null = DOMAIN;
+/** The page addresses that do not answer. */
+let deadPages: string[] = [];
 const dataDir = makeDataDir("adminweb-auth-routes-");
 process.env.STARKEEP_DIR = dataDir;
 
@@ -39,6 +44,10 @@ beforeAll(async () => {
     req.on("data", (c: Buffer) => (body += c.toString("utf8")));
     req.on("end", () => {
       if (req.url?.startsWith("/oauth2/authorize")) {
+        if (deadPages.includes(String(req.headers["x-page"]))) {
+          res.writeHead(502).end();
+          return;
+        }
         res.writeHead(302, {
           Location: authorizeRefusal ? `/error?error=${authorizeRefusal}` : "/login",
         });
@@ -63,6 +72,10 @@ beforeAll(async () => {
         );
         return;
       }
+      if (req.url === "/auth/config" && !namedPage) {
+        res.writeHead(503).end();
+        return;
+      }
       if (req.url === "/auth/config") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
@@ -70,7 +83,7 @@ beforeAll(async () => {
             region: "us-east-2",
             userPoolId: "us-east-2_POOL",
             deviceClientId: "deviceclient",
-            cognitoDomain: DOMAIN,
+            cognitoDomain: namedPage,
           }),
         );
         return;
@@ -101,6 +114,8 @@ afterEach(() => {
   tokenRequests = [];
   loginBodies = [];
   loginStatus = 200;
+  namedPage = DOMAIN;
+  deadPages = [];
   vi.mocked(session.saveAdminSignIn).mockClear();
 });
 
@@ -135,6 +150,24 @@ describe("GET /auth/start", () => {
     expect(page.searchParams.get("scope")).toBe("openid email");
     // An admin sign-in always asks for the password (ACCESS-199).
     expect(page.searchParams.get("prompt")).toBe("login");
+  });
+
+  it("opens the admin's sign-in page on auth.<domain> while the page answers there (ACCESS-858)", async () => {
+    namedPage = OWN_PAGE;
+    const { page, state } = await begin("admin");
+    expect(page.origin).toBe(`https://${OWN_PAGE}`);
+    expect(page.searchParams.get("client_id")).toBe("adminclient");
+    expect(location(await callback(`code=abc&state=${state}`)).searchParams.get("signedIn")).toBe(
+      "admin",
+    );
+  });
+
+  it("opens the admin's sign-in page on AWS's address when auth.<domain> or the cloud does not answer (ACCESS-858)", async () => {
+    namedPage = OWN_PAGE;
+    deadPages = [OWN_PAGE];
+    expect((await begin("admin")).page.origin).toBe(`https://${DOMAIN}`);
+    namedPage = null;
+    expect((await begin("admin")).page.origin).toBe(`https://${DOMAIN}`);
   });
 
   it("names the old bootstrap stack when the login page refuses the sign-in", async () => {

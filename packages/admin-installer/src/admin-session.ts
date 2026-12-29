@@ -28,12 +28,14 @@ import {
 import { starkeepDir } from "@starkeep/app-client";
 import {
   createCognitoClient,
+  fetchDeviceAuthConfig,
   idTokenClaims,
   isRejection,
   type AuthTokens,
 } from "@starkeep/protocol-primitives";
 import type { AwsCredentials } from "./app-creds";
 import { regionFromUserPoolId } from "./cognito-auth";
+import { probeHttps, showsSignInPage, type Probe } from "./connect-probe";
 
 /** `~/.starkeep/config.json`, or null when it is missing or unreadable. */
 function readConfig(): Record<string, unknown> | null {
@@ -93,7 +95,10 @@ export interface AdminPool {
   userPoolId: string;
   clientId: string;
   identityPoolId: string;
+  /** The sign-in page's address from AWS, which stays valid for the life of the cloud. */
   cognitoDomain: string | null;
+  /** The cloud's own address, which names the sign-in page's current one. */
+  cloudUrl: string | null;
   stackPrefix: string | null;
 }
 
@@ -115,7 +120,51 @@ export function adminPool(): AdminPool | null {
     clientId,
     identityPoolId,
     cognitoDomain: typeof config?.cognitoDomain === "string" ? config.cognitoDomain : null,
+    cloudUrl: typeof config?.apiGatewayUrl === "string" ? config.apiGatewayUrl : null,
     stackPrefix: typeof config?.stackPrefix === "string" ? config.stackPrefix : null,
+  };
+}
+
+/** How long the admin's sign-in waits for the cloud to name the sign-in page. */
+const CLOUD_ANSWER_MS = 5_000;
+
+/**
+ * The address on which the admin's browser opens the sign-in page (STA-300):
+ * `auth.<domain>` when the cloud names it and the page answers there, and
+ * `awsDomain` in every other case. The admin repairs the cloud with this
+ * sign-in, so neither a missing cloud nor a dead DNS record may stop it.
+ *
+ * The code is redeemed at `awsDomain` either way, because AWS accepts it there.
+ */
+export async function adminSignInDomain(
+  pool: Pick<AdminPool, "userPoolId" | "clientId" | "cloudUrl">,
+  awsDomain: string,
+  redirectUri: string,
+): Promise<string> {
+  if (!pool.cloudUrl) return awsDomain;
+  try {
+    const { cognitoDomain, userPoolId } = await fetchDeviceAuthConfig(pool.cloudUrl, (url) =>
+      fetch(url, { signal: AbortSignal.timeout(CLOUD_ANSWER_MS) }),
+    );
+    if (!cognitoDomain || cognitoDomain === awsDomain || userPoolId !== pool.userPoolId) {
+      return awsDomain;
+    }
+    const client = { id: pool.clientId, returnTo: redirectUri };
+    return (await showsSignInPage(cognitoDomain, client, signInProbe()))
+      ? cognitoDomain
+      : awsDomain;
+  } catch {
+    return awsDomain;
+  }
+}
+
+/** Asks the page itself, or a test's stand-in for every sign-in page. */
+function signInProbe(): Probe {
+  const base = process.env.STARKEEP_COGNITO_LOGIN_BASE;
+  if (!base) return probeHttps;
+  return async (host, path) => {
+    const res = await fetch(`${base}${path}`, { redirect: "manual", headers: { "x-page": host } });
+    return { status: res.status, body: "", location: res.headers.get("location") ?? undefined };
   };
 }
 

@@ -17,6 +17,8 @@
  */
 import { readConfig } from "@starkeep/operator/config";
 import {
+  adminPool,
+  adminSignInDomain,
   saveAdminSignIn,
   signOutAdmin,
   adminSessionStatus,
@@ -39,6 +41,7 @@ type Client = "admin" | "device";
 
 interface Pending {
   client: Client;
+  /** Where the code is redeemed: AWS's own address of the page for the admin. */
   domain: string;
   clientId: string;
   codeVerifier: string;
@@ -81,7 +84,7 @@ export function browserSignInUnavailable(requestUrl: string): string | null {
 
 async function signInTarget(
   client: Client,
-): Promise<{ domain: string; clientId: string } | string> {
+): Promise<{ page: string; domain: string; clientId: string } | string> {
   const config = readConfig() ?? {};
   const configDomain = typeof config.cognitoDomain === "string" ? config.cognitoDomain : null;
   if (client === "admin") {
@@ -89,7 +92,9 @@ async function signInTarget(
     if (!clientId || !configDomain) {
       return "Finish the cloud setup's Stack outputs step first: the admin sign-in needs the user pool client and the CognitoDomain output. A bootstrap stack from before the managed sign-in page has no CognitoDomain output: update it first with `starkeep update --platform --bootstrap`.";
     }
-    return { domain: configDomain, clientId };
+    const pool = adminPool();
+    const page = pool ? await adminSignInDomain(pool, configDomain, REDIRECT_URI) : configDomain;
+    return { page, domain: configDomain, clientId };
   }
   // A machine that joined a cloud knows only its address; the cloud names the
   // device client and the sign-in page.
@@ -99,7 +104,7 @@ async function signInTarget(
     const auth = await fetchDeviceAuthConfig(cloudUrl);
     const domain = auth.cognitoDomain ?? configDomain;
     if (!domain) return "This cloud names no sign-in page yet. Redeploy the cloud data server.";
-    return { domain, clientId: auth.deviceClientId };
+    return { page: domain, domain, clientId: auth.deviceClientId };
   } catch (err) {
     return `Could not ask the cloud how to sign in: ${err instanceof Error ? err.message : String(err)}`;
   }
@@ -132,13 +137,15 @@ export async function START(req: Request): Promise<Response> {
   }
   const unavailable = browserSignInUnavailable(req.url);
   if (unavailable) return back(returnTo, { signInError: unavailable });
-  const target = await signInTarget(client);
-  if (typeof target === "string") return back(returnTo, { signInError: target });
+  const found = await signInTarget(client);
+  if (typeof found === "string") return back(returnTo, { signInError: found });
+  const { page, ...target } = found;
 
   const now = Date.now();
   for (const [state, p] of pending) if (now - p.createdAt > PENDING_TTL_MS) pending.delete(state);
   const start = startAuthorization({
     ...target,
+    domain: page,
     redirectUri: REDIRECT_URI,
     askPassword: client === "admin",
   });
