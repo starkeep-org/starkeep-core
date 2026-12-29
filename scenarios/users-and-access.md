@@ -2385,6 +2385,7 @@ Scenario: [ACCESS-267] A member's computer keeps an app's changes while the memb
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/handler-device-token.test.ts › "a device whose member may not use every app > syncs the member's files and each allowed app, and no other app"
   # Test: apps/local-data-server/__tests__/integration/app-not-allowed.test.ts › "a computer whose member may not use every app > [ACCESS-267] keeps the refused app's changes, syncs the rest, and delivers them once the app is back"
   # Coverage: partial. The tests run with short waits. No test proves the fifteen minutes.
+  # Note: The scenario speaks of the member's own rows. Shared entries of the app leave the computer (ACCESS-994).
   Given a member's computer is signed in and syncs Planner's tasks and the member's photos
   And a cloud operator removed Planner from the member's apps
   When the member adds a task in Planner on the computer fifteen minutes later
@@ -3371,11 +3372,12 @@ Scenario Outline: [ACCESS-634] An app developer's app gets a not-found answer fo
 
 ```gherkin
 @cloud @local @mobile
-Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything except the app's own signed-in page in the cloud
+Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything except the app's own signed-in page in the cloud and the member's computers
   # Intent: confirmed
-  # Suboptimal: Computers, phones, offline copies, jobs and outside clients gain access in later versions.
+  # Suboptimal: Phones, offline copies, jobs and outside clients gain access in later versions.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
+  # Note: ACCESS-994 to ACCESS-1001 state what a member's computer may keep.
   Given an app developer's app keeps shared entries that a member may read
   When <caller> asks for the shared entries or tries to change one
   Then the answer refuses the caller or says that no such address exists
@@ -3383,7 +3385,6 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
 
   Examples:
     | caller                                                |
-    | the member's computer, signed in to the account       |
     | the member's phone app                                |
     | an offline copy in the member's browser               |
     | a scheduled job that runs for the member              |
@@ -3499,6 +3500,114 @@ Scenario: [ACCESS-779] A cloud operator who deletes a member's account leaves th
   When the cloud operator deletes the member's account and cloud library
   Then the other users of the app still open the shared files
   And the member's personal files are gone
+```
+
+### App shared data on a computer
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-994] A member who lost an app finds its shared entries gone from the computer after the next contact with the cloud
+  # Intent: confirmed
+  # Note: The cloud refuses the member after about two minutes. A connected computer learns of it within about 17 minutes. ACCESS-267 states what happens to the member's personal rows.
+  Given a member's computer holds the shared entries of an app, with a todo that waits for the cloud and personal rows of the member
+  And a cloud operator removed the app from the member's apps more than two minutes ago
+  When the computer reaches the cloud
+  Then the app on the computer shows no shared entry and says that the account may not use the app
+  And the waiting todo reaches nobody
+  And the app still shows the member's personal rows
+  And the other users of the app still see every entry that the member added before
+```
+
+```gherkin
+@local
+Scenario: [ACCESS-995] A member who lost an app goes on reading its shared entries on a computer that stays offline
+  # Intent: confirmed
+  # Note: Nobody can take back what a member has seen. The copy has no time limit without contact.
+  Given a member's computer holds the shared entries of an app and has no connection
+  And a cloud operator removed the app from the member's apps 40 days ago
+  When the member opens the app on the computer
+  Then the app shows the shared entries as they were at the last contact
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [ACCESS-996] A member whose computer's sign-in ended finds the shared entries closed
+  # Intent: confirmed
+  # Note: The member's personal data stays readable on the computer, as ACCESS-017 says.
+  Given a member's computer holds the shared entries of an app, and <waiting>
+  When <event>
+  Then the app on the computer shows no shared entry and asks the member to sign in
+  And after the same member signs in again, the app shows <result>
+
+  Examples:
+    | waiting                             | event                                                                                  | result                                                     |
+    | no change waits for the cloud       | the member signs the computer out                                                      | the entries, once the computer has loaded them again       |
+    | no change waits for the cloud       | a cloud operator signed the member out of all devices, and 15 minutes with a connection passed | the entries, once the computer has loaded them again |
+    | a new todo waits for the cloud      | the member signs the computer out without a connection                                 | the entries with the new todo, which then reaches everybody |
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-997] A member who gets an app back finds its shared entries on the computer again
+  # Intent: confirmed
+  Given a member lost an app, and the shared entries left the member's computer
+  And other members changed entries meanwhile
+  When a cloud operator gives the member the app again
+  Then within fifteen minutes the app on the computer shows the entries as they are now
+  And the member can change the results that the member added before the loss
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [ACCESS-998] A member keeps the shared entries and every waiting change while the cloud cannot answer
+  # Intent: confirmed
+  Given a member's computer holds the shared entries of an app, and a renamed todo waits for the cloud
+  And <failure>
+  When the computer tries to sync
+  Then the app on the computer still shows every entry and the new name
+  And after the cloud answers again, every user of the app sees the new name
+
+  Examples:
+    | failure                                                              |
+    | the cloud answers that it is too busy                                |
+    | the cloud cannot read which apps the member may use                  |
+    | the cloud cannot read the shared entries, while personal rows sync   |
+    | the connection drops in the middle of the answer                     |
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-999] An app developer's device learns from a notice about shared entries nothing except that something changed
+  # Intent: confirmed
+  # Note: A member who loses the app can hear such notices for at most 17 more minutes.
+  Given an app developer's app keeps shared entries, and two members' computers get change notices for the app
+  When one member changes an entry
+  Then the notice that the other member's computer receives names the app and neither the member, the computer, the table nor the entry
+  And no computer of a person who may not use the app gets a ticket for these notices
+  And no ticket for one app lets a computer hear the shared entries of another app
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1000] An app developer's shared table without an offline copy never leaves the cloud through a computer's sign-in
+  # Intent: unclear
+  # Note: A member can change the program on the own computer. An app may hide some entries from some of its users, and only the app's server in the cloud does so.
+  Given an app developer's app keeps shared entries in a table that the manifest does not mark for computers
+  And a member who may use the app runs a changed Starkeep on a signed-in computer
+  When this computer asks the cloud for the entries of the table, or sends a change to one
+  Then the computer receives no entry and no hint how many there are
+  And no entry changes
+```
+
+```gherkin
+@local @cloud
+Scenario: [ACCESS-1001] A member without common data uses an app's shared entries in the browser and not on a computer
+  # Intent: unclear
+  # Note: A computer keeps a copy of the whole library, so the cloud refuses each sync of a computer whose account has no common data.
+  Given a member's account has no common data and may use an app that offers shared entries on computers
+  When the member opens the app on a computer that is signed in with this account
+  Then the app shows no shared entry and says that the account needs the app in the browser
+  And in a browser, the member reads and changes the shared entries
 ```
 
 ## Viewing another member's library
