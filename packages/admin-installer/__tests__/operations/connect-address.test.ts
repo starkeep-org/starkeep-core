@@ -204,7 +204,6 @@ describe("the sign-in page's address (CLOUD-SETUP-843)", () => {
       clientId: INSTALLED_CONFIG.deviceUserPoolClientId,
       awsHost: INSTALLED_CONFIG.cognitoDomain,
       withdrawn: false,
-      keepCertificatesOf: [FIRST],
     });
     expect(stored()!.signIn).toEqual({ state: "ready", host: `auth.${FIRST}` });
     expect(t.progress()).toContain(`sign-in page   : https://auth.${FIRST}`);
@@ -277,18 +276,55 @@ describe("the sign-in page's address (CLOUD-SETUP-843)", () => {
     expect(changed.runs[0]!.input.signIn!.withdrawn).toBe(false);
   });
 
-  it("keeps an earlier domain in play while its certificate is in use", async () => {
+  it("keeps an earlier domain in play until an install has deleted its certificate", async () => {
     const { t, stored } = setup(
       { customDomain: SECOND, connectAddress: { state: "ready", domains: [FIRST] } },
       () => ({
         state: "ready",
         host: `connect.${SECOND}`,
         leftovers: [],
-        signIn: { state: "ready", host: `auth.${SECOND}`, leftovers: [FIRST] },
+        signIn: { state: "ready", host: `auth.${SECOND}`, leftovers: [] },
       }),
     );
+    const overrides = t.ctx.overrides!;
+    const install = overrides.installCloudDataServer!;
+    const swept: unknown[] = [];
+    // The address of the earlier domain held the certificate during the first sweep.
+    let left = [FIRST];
+    overrides.installCloudDataServer = async (config) => {
+      swept.push(config.earlierDomains);
+      return { ...(await install(config)), certificatesLeft: left };
+    };
     await installCloudDataServerOp(t.ctx, {}, t.emit);
     expect(stored()!.domains).toEqual([FIRST, SECOND]);
+    left = [];
+    await installCloudDataServerOp(t.ctx, {}, t.emit);
+    expect(stored()!.domains).toEqual([SECOND]);
+    expect(swept).toEqual([[FIRST], [FIRST, SECOND]]);
+  });
+
+  it("keeps the CNAMEs that the operator added through a run that fails", async () => {
+    const consent = { name: `connect.${FIRST}`, type: "CNAME", value: "d-1.execute-api" };
+    const failed = { state: "waiting", message: "AWS did not answer.", leftovers: [] };
+    const { t, runs, stored } = setup({ customDomain: FIRST }, () =>
+      runs.length === 1
+        ? {
+            ...READY,
+            record: consent,
+            signIn: { state: "ready", host: `auth.${FIRST}`, record, leftovers: [] },
+          }
+        : runs.length === 2
+          ? {
+              ...failed,
+              host: `connect.${FIRST}`,
+              signIn: { ...failed, host: `auth.${FIRST}` },
+            }
+          : { ...READY, signIn: { state: "ready", host: `auth.${FIRST}`, leftovers: [] } },
+    );
+    for (let i = 0; i < 3; i++) {
+      await installCloudDataServerOp(t.ctx, {}, t.emit);
+      expect(stored(), `run ${i + 1}`).toMatchObject({ record: consent, signIn: { record } });
+    }
   });
 });
 

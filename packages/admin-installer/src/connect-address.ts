@@ -171,19 +171,18 @@ export async function reconcileConnectAddress(
   input: ConnectAddressInput,
   deps: Partial<DomainAddressDeps> = {},
 ): Promise<ConnectAddressOutcome> {
-  const run = new DomainAddressRun(input, deps.sleep ?? sleep);
+  const run = new DomainAddressRun(input, deps.now ?? Date.now);
   const world: DomainAddressDeps = {
     probe: probeHttps,
     leadsTo: domainPointsAt,
+    sleep,
+    now: Date.now,
     ...deps,
-    sleep: (ms) => run.sleep(ms),
   };
   const signIn = input.signIn && new SignInAddressPart(input, input.signIn, world, run);
   try {
     await signIn?.settle();
     const connect = await settleConsentPages(input, world, run);
-    // Last, because AWS holds a certificate for minutes after its address is gone.
-    await signIn?.removeOldCertificates();
     return signIn ? { ...connect, signIn: signIn.outcome } : connect;
   } finally {
     await run.dropPolicy();
@@ -493,7 +492,8 @@ class Phase {
       }));
 
     let record: ValidationRecord | undefined;
-    for (let waited = 0; ; waited += POLL_MS) {
+    const isOver = this.shared.limit(CERTIFICATE_WAIT_MS);
+    for (;;) {
       const described = await this.asBroker("read the certificate", (credentials) =>
         new ACMClient({ region, credentials }).send(
           new DescribeCertificateCommand({ CertificateArn: arn }),
@@ -504,7 +504,7 @@ class Phase {
       if (shown?.Name && shown.Type && shown.Value) {
         record = { name: shown.Name, type: shown.Type, value: shown.Value };
       }
-      if (this.shared.isOver(waited, CERTIFICATE_WAIT_MS)) break;
+      if (isOver()) break;
       await this.deps.sleep(POLL_MS);
     }
     throw new Obstacle(
@@ -728,7 +728,8 @@ class Phase {
     );
     for (const { arn, domain } of unused) {
       console.log(`Deleting the certificate ${arn} for ${domain}…`);
-      for (let waited = 0; ; waited += POLL_MS) {
+      const isOver = this.shared.limit(RELEASE_WAIT_MS);
+      for (;;) {
         try {
           await this.asBroker("delete the certificate", (credentials) =>
             new ACMClient({ region: this.input.region, credentials })
@@ -737,11 +738,7 @@ class Phase {
           );
           break;
         } catch (err) {
-          if (
-            !isNamed(err, "ResourceInUseException") ||
-            this.shared.isOver(waited, RELEASE_WAIT_MS)
-          )
-            throw err;
+          if (!isNamed(err, "ResourceInUseException") || isOver()) throw err;
         }
         await this.deps.sleep(POLL_MS);
       }
@@ -756,9 +753,10 @@ class Phase {
    * until `budgetMs` has passed, because DNS and the gateway settle in minutes.
    */
   private async check(budgetMs: number): Promise<FailedCheck | null> {
-    for (let waited = 0; ; waited += POLL_MS) {
+    const isOver = this.shared.limit(budgetMs);
+    for (;;) {
       const failed = await this.checkOnce();
-      if (failed === null || this.shared.isOver(waited, budgetMs)) return failed;
+      if (failed === null || isOver()) return failed;
       await this.deps.sleep(POLL_MS);
     }
   }

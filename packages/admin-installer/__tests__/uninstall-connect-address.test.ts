@@ -27,10 +27,16 @@ vi.mock("../src/compute-stack", async (importOriginal) => ({
 }));
 vi.mock("../src/custom-domain", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  listDeploymentCertificates: vi.fn(async () => []),
+  // Without a list of domains, AWS's every certificate of the cloud.
+  listDeploymentCertificates: vi.fn(async (opts: { domains?: string[] }) =>
+    opts.domains ? [] : ["earlier.example.com", "photos.example.com"],
+  ),
   deleteUnusedCertificates: vi.fn(
-    async (opts: { release?: { waitMs: number } }) =>
-      void calls.push(`delete certificates, waiting ${opts.release?.waitMs} ms at most`),
+    async (opts: { release?: { waitMs: number }; keepArns: []; certificates: string[] }) =>
+      void calls.push(
+        `delete the certificates of ${opts.certificates.join(" and ")} except ` +
+          `${opts.keepArns.length}, waiting ${opts.release?.waitMs} ms at most`,
+      ),
   ),
 }));
 vi.mock("../src/app-creds", async (importOriginal) => ({
@@ -43,7 +49,9 @@ import {
   type CloudDataServerInstallConfig,
 } from "../src/builtin-installs";
 
-const SWEEP = "delete certificates, waiting 600000 ms at most";
+const SWEEP =
+  "delete the certificates of earlier.example.com and photos.example.com except 0, " +
+  "waiting 600000 ms at most";
 const uninstall = (left: (string | null)[]) =>
   uninstallCloudDataServer({
     stackPrefix: "sktest",

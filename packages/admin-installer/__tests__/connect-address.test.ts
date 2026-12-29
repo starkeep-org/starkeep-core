@@ -206,10 +206,8 @@ let parameters: { value: string | undefined; endedAt: number }[];
 
 const AWS_GATEWAY = "arn:aws:apigateway:us-east-2::";
 const BROKER = "arn:aws:lambda:us-east-2:123456789012:function:starkeep-app-cloud-data-server-api";
-const aws = new StrictAws(
-  () => world.policies.get("temp-domain-addresses"),
-  () => Date.now() + slept,
-);
+const now = () => Date.now() + slept;
+const aws = new StrictAws(() => world.policies.get("temp-domain-addresses"), now);
 const need = aws.need.bind(aws);
 /** API Gateway changes one domain name in 30 seconds. */
 const limit = (call: string) => aws.limit(call, 30_000);
@@ -254,6 +252,7 @@ const run = (over: Partial<Input> = {}) => {
   aws.nextRun();
   return reconcileConnectAddress(input(over), {
     probe,
+    now,
     sleep: async (ms) => {
       slept += ms;
       onSleep();
@@ -1157,6 +1156,7 @@ describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
   let named: string | undefined;
   /** Whether AWS shows the page on an address that it created. */
   let answers: boolean;
+  let gatewayAnswers: boolean;
 
   const both = (over: Partial<Input> = {}) => {
     aws.nextRun();
@@ -1168,7 +1168,6 @@ describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
           clientId: "device",
           awsHost: AWS_HOST,
           addressOfPool: async () => page,
-          keepCertificatesOf: [],
         },
         ...over,
       }),
@@ -1180,8 +1179,14 @@ describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
                 body: "",
                 location: `https://${host}/login`,
               }
-            : probe(host, path, connectTo),
-        sleep: async (ms) => void (slept += ms),
+            : gatewayAnswers
+              ? probe(host, path, connectTo)
+              : { status: 504, body: "" },
+        now,
+        sleep: async (ms) => {
+          slept += ms;
+          onSleep();
+        },
         leadsTo: async () => true,
       },
     );
@@ -1191,6 +1196,7 @@ describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
     page = undefined;
     named = undefined;
     answers = true;
+    gatewayAnswers = true;
     cognito.reset();
     for (const domain of [FIRST, SECOND]) {
       world.certificates.push({
@@ -1264,15 +1270,28 @@ describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
   it("waits 25 minutes at most for AWS in one run, and leaves the rest to the next", async () => {
     await both();
     const change = { domain: SECOND, earlierDomains: [FIRST] };
-    // The new page, a new certificate and the release of the old ones all hang.
+    // Each wait ends just before its own limit, or not at all.
     answers = false;
+    gatewayAnswers = false;
+    const create = "Was not able to resolve a DNS A record for the parent domain";
+    let refusals = 29;
+    cognito.on(CreateUserPoolDomainCommand).callsFake(async (c) => {
+      if (refusals-- > 0) {
+        throw Object.assign(new Error(create), { name: "InvalidParameterException" });
+      }
+      page = c.Domain;
+      return { CloudFrontDomain: "dx" };
+    });
     acm.on(RequestCertificateCommand).callsFake(async (c) => {
       const arn = nextId("cert");
-      const tags = { ...OWN };
-      world.certificates.push({ arn, domain: c.DomainName, status: "PENDING_VALIDATION", tags });
+      const cert = { arn, domain: c.DomainName, status: "PENDING_VALIDATION", tags: { ...OWN } };
+      world.certificates.push(cert);
+      const issuedAt = slept + 590_000;
+      onSleep = () => {
+        if (slept >= issuedAt) cert.status = "ISSUED";
+      };
       return { CertificateArn: arn };
     });
-    certificateBusyFor = 1_000;
     slept = 0;
     parameters = [];
     const found = await both(change);
@@ -1282,10 +1301,51 @@ describe("together with the sign-in page's address (CLOUD-SETUP-843)", () => {
     expect(world.policies.size).toBe(0);
 
     answers = true;
-    certificateBusyFor = 0;
-    for (const c of world.certificates) c.status = "ISSUED";
+    gatewayAnswers = true;
     const next = await both({ ...change, earlierDomains: [FIRST] });
     expect(next).toMatchObject({ state: "ready", leftovers: [], signIn: { state: "ready" } });
+  });
+
+  it("counts the time that throttled calls repeat, too", async () => {
+    vi.useFakeTimers();
+    try {
+      await both();
+      parameters = [];
+      let calls = 0;
+      cognito.on(DescribeUserPoolDomainCommand).callsFake(async () => {
+        // Every call succeeds after 3.5 minutes of refusals by AWS's limit.
+        if (++calls % 21 !== 0) {
+          throw Object.assign(new Error("limit"), { name: "TooManyRequestsException" });
+        }
+        return { DomainDescription: {} };
+      });
+      const noRecord = "Was not able to resolve a DNS A record for the parent domain";
+      cognito
+        .on(CreateUserPoolDomainCommand)
+        .rejects(Object.assign(new Error(noRecord), { name: "InvalidParameterException" }));
+      certificateBusyFor = 1_000;
+      answers = false;
+      acm.on(RequestCertificateCommand).callsFake(async (c) => {
+        const arn = nextId("cert");
+        world.certificates.push({
+          arn,
+          domain: c.DomainName,
+          status: "PENDING_VALIDATION",
+          tags: { ...OWN },
+        });
+        return { CertificateArn: arn };
+      });
+      slept = 0;
+      const start = Date.now();
+      const running = both({ domain: SECOND, earlierDomains: [FIRST] });
+      await vi.runAllTimersAsync();
+      await running;
+      const throttled = Date.now() - start;
+      expect(throttled).toBeGreaterThan(8 * 60_000);
+      expect(throttled + slept).toBeLessThan(25 * 60_000 + 2 * 60_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("moves both to a second domain, and removes both", async () => {

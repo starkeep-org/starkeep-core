@@ -613,12 +613,6 @@ const CONTEXTS: Record<string, ContextBuilder> = {
           contextVariables: { "aws:ViaAWSService": "true" },
           why: "AWS asks for it when it creates auth.<domain>, and calls it itself.",
         },
-        {
-          action: "acm:DeleteCertificate",
-          resource: certificate,
-          contextVariables: { ...ownTags, "aws:ResourceTag/starkeep:appId": "cloud-data-server" },
-          why: "Deletes an earlier domain's certificate, which auth.<domain> held.",
-        },
       ];
     },
   },

@@ -1089,20 +1089,11 @@ export function buildTempDomainAddressesPolicy(
         Resource: "*",
       },
       {
-        // The sign-in page's address holds the domain's own certificate, which
-        // the distribution shares. ACM deletes no certificate in use.
         Sid: "DomainAddressesDeleteCertificate",
         Effect: "Allow",
         Action: "acm:DeleteCertificate",
         Resource: "*",
-        Condition: userPoolId
-          ? {
-              StringEquals: {
-                ...ownTags.StringEquals,
-                "aws:ResourceTag/starkeep:appId": [CONNECT_ADDRESS_TAG, "cloud-data-server"],
-              },
-            }
-          : ownTags,
+        Condition: ownTags,
       },
       ...(userPoolId
         ? [

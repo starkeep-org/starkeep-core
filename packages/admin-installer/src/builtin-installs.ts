@@ -204,6 +204,11 @@ export interface CloudDataServerInstallConfig {
    */
   attemptedCustomDomain?: string;
   /**
+   * More domains whose unused certificates the install deletes. The sign-in
+   * page's address held them while the earlier installs ran.
+   */
+  earlierDomains?: readonly string[];
+  /**
    * The certificate the distribution held after the last install: the attached
    * domain's, or one kept with no alias. A run that attaches no domain keeps
    * it; a run that attaches one swaps it out and deletes it.
@@ -283,6 +288,8 @@ export interface CloudDataServerInstallOutputs {
   customDomain?: CustomDomainStatus;
   /** The certificate the distribution keeps with no alias, if any. */
   keptCertificate?: KeptCertificate;
+  /** The domains whose certificate the sign-in page's address still held. */
+  certificatesLeft?: string[];
   /** The platform distribution, whose two functions carry the edge's address map (STA-409). */
   distributionId: string;
   apiGatewayId: string;
@@ -519,6 +526,7 @@ export async function installCloudDataServer(
     : undefined;
   const customDomains = customDomainsInPlay(config);
   assertCustomDomainPolicyFits(config, customDomains);
+  const certificateDomains = [...new Set([...customDomains, ...(config.earlierDomains ?? [])])];
 
   // The migrations and `pulumi up` can outlast Manager's one-hour session, so
   // each use asks for a live one.
@@ -607,6 +615,7 @@ export async function installCloudDataServer(
     config.region,
     await manager(),
     customDomains,
+    { sweepCertificates: certificateDomains.length > 0 },
   );
 
   if (policyUpdated) {
@@ -645,10 +654,10 @@ export async function installCloudDataServer(
     // One certificate listing serves the whole run, scoped to the domains in
     // play: ACM's tag lookup costs one call per certificate it reads.
     const certificates =
-      customDomains.length > 0
+      certificateDomains.length > 0
         ? await listDeploymentCertificates({
             stackPrefix: config.stackPrefix,
-            domains: customDomains,
+            domains: certificateDomains,
             creds: appCreds,
           })
         : [];
@@ -927,8 +936,9 @@ export async function installCloudDataServer(
     // certificate after a removal. The swap released each one at once. Last,
     // so a failure here stops a run that has done everything else, and a
     // rerun only repeats the delete.
-    if (customDomains.length > 0) {
-      await deleteUnusedCertificates({
+    let certificatesLeft: string[] = [];
+    if (certificateDomains.length > 0) {
+      certificatesLeft = await deleteUnusedCertificates({
         keepArns: [
           externalCertificate?.certificateArn,
           // The certificate without the wildcard name, still attached while
@@ -972,6 +982,7 @@ export async function installCloudDataServer(
       cloudfrontDomain,
       customDomain: plan.status ? { ...plan.status, aliasTarget: cloudfrontDomain } : undefined,
       keptCertificate: plan.kept,
+      certificatesLeft,
       distributionId,
       apiGatewayId,
       apiGatewayExecutionArn,

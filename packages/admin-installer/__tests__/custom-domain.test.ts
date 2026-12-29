@@ -577,7 +577,7 @@ describe("deleteUnusedCertificates", () => {
         Certificate: { InUseBy: [`arn:aws:cloudfront::1:distribution/${id}`] },
       });
     heldBy("EAUTH");
-    await sweep();
+    expect(await sweep()).toEqual(["old.example.com"]);
     expect(acm.commandCalls(DeleteCertificateCommand).at(-1)!.args[0].input).toEqual({
       CertificateArn: "arn:stack-old",
     });
