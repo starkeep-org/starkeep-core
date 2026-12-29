@@ -326,6 +326,9 @@ export async function createDelegationToken(
   const link = `${gateway}/connect?app=${r.appId}&client=${encodeURIComponent(r.client)}`;
   await openConsentPage(page, link, r.email, r.password);
   await page.locator(`input[name="mode"][value="${r.mode}"]`).check();
+  if (!(await page.content()).includes(r.email)) {
+    throw new Error(`the consent page does not name ${r.email}`);
+  }
   await page.getByRole("button", { name: "Create the token" }).click();
   const shown = page.locator("textarea[readonly]");
   await shown.waitFor({ state: "visible", timeout: 60_000 });

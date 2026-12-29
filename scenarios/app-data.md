@@ -1643,6 +1643,7 @@ Scenario: [APP-DATA-093] A member turns a job on at a daily time in their own zo
   # Intent: unclear
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "the job consent page > shows the account, the job, its default time and the browser's zone (ACCESS-885)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "turning a job on > writes the enrollment with the user's time and zone, and links back to the app"
+  # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > creates a token and turns a job on at connect.<domain>, each on a page that names the account (ACCESS-129, APP-DATA-093)"
   # Note: The member signs in before the page asks, as for a token (ACCESS-129).
   # Note: The page also links to "Your connections". The consent and connections pages answer only on the gateway's own host or on "connect.<domain>" (ACCESS-134 in users-and-access.md).
   Given a member opens Planner's link to turn on "fetch-workouts" from a browser in the Europe/London zone

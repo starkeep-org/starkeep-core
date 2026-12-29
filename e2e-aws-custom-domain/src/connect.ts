@@ -2,7 +2,8 @@
  * The suite's view of the consent pages' own address, `connect.<domain>`
  * (STA-300): what the account holds of it, whether a member can open the
  * pages, and the cookies that a hostile app would plant. Everything here only
- * reads, on the operator's ambient credentials.
+ * reads, on the operator's ambient credentials, but `parameterStoreLateness`,
+ * which writes and deletes one parameter of its own.
  */
 import {
   ApiGatewayV2Client,
@@ -17,7 +18,12 @@ import {
   ListTagsForCertificateCommand,
   paginateListCertificates,
 } from "@aws-sdk/client-acm";
-import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
+import {
+  DeleteParameterCommand,
+  GetParameterCommand,
+  PutParameterCommand,
+  SSMClient,
+} from "@aws-sdk/client-ssm";
 import {
   connectAddressParameterName,
   parseConnectAddress,
@@ -142,6 +148,23 @@ export function plantedCookies(domain: string): { plain: string[]; prefixed: str
   };
 }
 
+/**
+ * `Cookie` headers with one cookie in several spellings of the readers' table
+ * (`packages/app-client/__tests__/cookie-cases.ts`), as the bytes on the wire:
+ * UTF-8, one Latin-1 character for each byte.
+ */
+export function plantedHeaders(name: string, value: string): Record<string, string> {
+  const forms = {
+    exact: `${name}=${value}`,
+    "after U+2000": `\u2000${name}=${value}`,
+    "after U+00A0": `\u00a0${name}=${value}`,
+    "in quotes": `a="1; ${name}=${value}; b="`,
+  };
+  return Object.fromEntries(
+    Object.entries(forms).map(([form, h]) => [form, Buffer.from(h, "utf8").toString("latin1")]),
+  );
+}
+
 /** The status and the target of one GET, without following a redirect. */
 export type Look = (url: string) => Promise<{ status: number; location: string | null }>;
 
@@ -173,38 +196,126 @@ export async function connectionsPageHost(gatewayUrl: string, open: Look = look)
   return forward.host;
 }
 
+/** What a member met at the gateway's link to the connections page. */
+export interface Seen {
+  /** Each look that found no page, with its time. */
+  failures: string[];
+  /** Each look that reached no gateway, which says nothing about the address. */
+  lost: string[];
+  /** The hosts that showed the page, in their order. */
+  hosts: string[];
+}
+
 /**
- * Open the connections page again and again until `stop()`, which returns each
- * failure. One failed try counts only when the next one, a moment later, fails
- * too, so a lost packet of this computer is no failure of the cloud.
+ * Open the connections page from three loops until `stop()`. The loops go on
+ * for `lingerMs` after it, because a copy of the broker may hold an earlier
+ * value of the parameter for a minute.
  */
 export function watchConnectionsPage(
   gatewayUrl: string,
-  open: Look = look,
-  everyMs = 5_000,
-): { stop: () => Promise<{ failures: string[]; hosts: string[] }> } {
-  const failures: string[] = [];
-  const hosts: string[] = [];
+  { open = look, everyMs = 250, lingerMs = 90_000 }: WatchOptions = {},
+): { stop: () => Promise<Seen> } {
+  const seen: Seen = { failures: [], lost: [], hosts: [] };
   let stopped = false;
-  const run = (async () => {
-    let failed = false;
+  const loop = async () => {
     while (!stopped) {
+      const at = new Date().toISOString();
+      let reached = false;
       try {
-        const host = await connectionsPageHost(gatewayUrl, open);
-        if (hosts.at(-1) !== host) hosts.push(host);
-        failed = false;
+        const host = await connectionsPageHost(gatewayUrl, async (url) => {
+          const answer = await open(url);
+          reached = true;
+          return answer;
+        });
+        if (seen.hosts.at(-1) !== host) seen.hosts.push(host);
       } catch (err) {
-        if (failed) failures.push(`${new Date().toISOString()} ${String(err)}`);
-        failed = true;
+        (reached ? seen.failures : seen.lost).push(`${at} ${String(err)}`);
       }
-      await new Promise((r) => setTimeout(r, failed ? Math.min(2_000, everyMs) : everyMs));
+      await wait(everyMs);
     }
-  })();
+  };
+  const loops = Promise.all([loop(), loop(), loop()]);
   return {
     stop: async () => {
+      await wait(lingerMs);
       stopped = true;
-      await run;
-      return { failures, hosts };
+      await loops;
+      return seen;
     },
   };
+}
+
+export interface WatchOptions {
+  open?: Look;
+  everyMs?: number;
+  lingerMs?: number;
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Write once, and read from three loops until no earlier value came back for
+ * `quietMs`. Returns how long after the write's answer the last read began
+ * that still got an earlier value, or 0 when every read got the new one.
+ */
+export async function lateness<T>(
+  write: () => Promise<unknown>,
+  expected: T,
+  read: () => Promise<T>,
+  { quietMs = 1_000, everyMs = 100, limitMs = 60_000 } = {},
+): Promise<number> {
+  await write();
+  const written = Date.now();
+  let last = 0;
+  const loop = async () => {
+    for (;;) {
+      const since = Date.now() - written;
+      if (since > last + quietMs || since > limitMs) return;
+      if ((await read()) !== expected) last = Math.max(last, since, 1);
+      await wait(everyMs);
+    }
+  };
+  await Promise.all([loop(), loop(), loop()]);
+  return last;
+}
+
+/**
+ * How late Parameter Store answers after a first write, an overwrite and a
+ * delete, in milliseconds: the longest of `rounds` tries each, on a parameter
+ * of its own. The loops pause, because AWS limits an account's reads.
+ */
+export async function parameterStoreLateness(
+  name: string,
+  region: string,
+  rounds: number,
+): Promise<{ firstWrite: number; overwrite: number; delete: number }> {
+  const ssm = new SSMClient({ region });
+  const put = (Value: string) => () =>
+    ssm.send(new PutParameterCommand({ Name: name, Type: "String", Value, Overwrite: true }));
+  const remove = () => ssm.send(new DeleteParameterCommand({ Name: name }));
+  const read = async () => {
+    try {
+      return (await ssm.send(new GetParameterCommand({ Name: name }))).Parameter?.Value ?? null;
+    } catch (err) {
+      if ((err as { name?: string }).name === "ParameterNotFound") return null;
+      throw err;
+    }
+  };
+  const longest = { firstWrite: 0, overwrite: 0, delete: 0 };
+  try {
+    for (let i = 0; i < rounds; i++) {
+      const values = [`${i} first`, `${i} second`] as const;
+      const late = {
+        firstWrite: await lateness(put(values[0]), values[0], read),
+        overwrite: await lateness(put(values[1]), values[1], read),
+        delete: await lateness(remove, null, read),
+      };
+      for (const kind of Object.keys(longest) as (keyof typeof longest)[]) {
+        longest[kind] = Math.max(longest[kind], late[kind]);
+      }
+    }
+  } finally {
+    await remove().catch(() => {});
+  }
+  return longest;
 }

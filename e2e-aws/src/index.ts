@@ -68,6 +68,8 @@ export {
 export { ensureAdminUser, signInTestAdmin } from "./admin-user.js";
 export { cloudAppTokens, sessionCookieHeader, type CloudAppTokens } from "./cloud-app-session.js";
 export { probeApp } from "./probe-app.js";
+/** The consent pages, opened as a person does. */
+export { createDelegationToken, openConsentPage } from "./delegation-steps.js";
 /** An MCP client that signs in with OAuth, for a suite that moves the consent pages. */
 export {
   callMcpTool,
