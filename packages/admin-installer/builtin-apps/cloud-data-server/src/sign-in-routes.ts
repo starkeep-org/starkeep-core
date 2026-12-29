@@ -846,65 +846,23 @@ async function signedOut(req: SignInRequest, deps: SignInRouteDeps): Promise<Sig
   return redirect(`${cookiePath(remembered)}/`, [clear]);
 }
 
-/** The query parameter that counts the answers before this one. */
-const CLEARED = "cleared";
-/** Shows that this browser received the first `answers` answers of the deletion. */
-const clearedCookie = (answers: number) => `${OWN_HOST_COOKIE_PREFIX}sk_cleared_${answers}`;
 /**
- * Whether the browser sent that cookie, also beside a copy with another value.
- * An app's page on this host can set a lasting copy with `Partitioned`, and
- * `parseCookieHeader` would then read neither.
- */
-const hasCleared = (cookieHeader: string | undefined, answers: number) =>
-  (cookieHeader ?? "").split(/;[ \t]*/).includes(`${clearedCookie(answers)}=1`);
-const CLEARED_MAX_AGE_S = 60;
-
-/**
- * Answer the start of a sign-in or a sign-out, and delete the cookies that
- * pages beside `auth.<domain>` set for the sign-in page. When one answer cannot
- * carry every deletion, the route first redirects to itself with the others.
- * The last answer is `answer`'s own, a refusal too, so the next try starts
- * clean.
- *
- * Each redirect leaves a cookie that the next request must show. A link with a
- * made-up count therefore skips no deletion, and a browser that keeps no cookie
- * gets a page and no loop.
+ * The answer that starts a sign-in or a sign-out, with the deletion of cookies
+ * that pages beside `auth.<domain>` set for the sign-in page. Every such answer
+ * carries the deletion, a refusal too.
  */
 async function withPageCookieDeletions(
-  req: SignInRequest,
+  answer: SignInResponse,
   deps: SignInRouteDeps,
-  answer: (req: SignInRequest, deps: SignInRouteDeps) => Promise<SignInResponse>,
 ): Promise<SignInResponse> {
-  const signInPage = await deps.signInHost?.();
-  if (!signInPage) return answer(req, deps);
+  const page = await deps.signInHost?.();
+  if (!page) return answer;
   const own = await deps.ownAddress();
   const host = own && own !== "unknown" ? own.host : new URL(await deps.publicBaseUrl()).hostname;
-  const answers = pageCookieDeletions(signInPage, host);
-  const { [CLEARED]: count, ...query } = req.query;
-  const link = (more: Record<string, string>) =>
-    `${req.rawPath}?${new URLSearchParams({ ...(query as Record<string, string>), ...more })}`;
-
-  const sent = answers.length > 1 && count !== undefined ? Number(count) : 0;
-  if (sent !== 0) {
-    if (!answers[sent] || !hasCleared(req.cookieHeader, sent)) {
-      return page(
-        400,
-        "This browser did not keep a cookie of the cloud.",
-        link({}),
-        [],
-        "Try again",
-      );
-    }
-  }
-  if (sent < answers.length - 1) {
-    const next = sent + 1;
-    return redirect(link({ [CLEARED]: String(next) }), [
-      setCookie(clearedCookie(next), "1", { path: "/", maxAge: CLEARED_MAX_AGE_S }),
-      ...answers[sent]!,
-    ]);
-  }
-  const last = await answer(req, deps);
-  return { ...last, cookies: [...(last.cookies ?? []), ...(answers[sent] ?? [])] };
+  return {
+    ...answer,
+    cookies: [...(answer.cookies ?? []), ...pageCookieDeletions(page, host)],
+  };
 }
 
 /** Answer one of the sign-in routes. Call only when {@link isSignInRoute} holds. */
@@ -915,16 +873,13 @@ export async function handleSignInRoute(
   try {
     switch (req.rawPath) {
       case AUTH_START_ROUTE:
-        return await withPageCookieDeletions(req, deps, start);
+        return await withPageCookieDeletions(await start(req, deps), deps);
       case AUTH_CALLBACK_ROUTE:
         return await callback(req, deps);
       case AUTH_COMPLETE_ROUTE:
         return await complete(req, deps);
       case AUTH_SIGN_OUT_ROUTE:
-        // An app's own address opens no page of AWS here. It passes on to the
-        // main host, whose answers carry the deletions.
-        if (await deps.ownAddress()) return await signOut(req, deps);
-        return await withPageCookieDeletions(req, deps, signOut);
+        return await withPageCookieDeletions(await signOut(req, deps), deps);
       default:
         return await signedOut(req, deps);
     }
