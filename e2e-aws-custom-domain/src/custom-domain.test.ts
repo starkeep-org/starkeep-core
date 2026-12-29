@@ -1281,7 +1281,11 @@ const EDGE_STEADY = 10;
               .filter({ hasText: name })
               .filter({ has: tab.getByRole("button", { name: end }) });
             await row.getByRole("button", { name: end }).click();
-            await expect.poll(() => row.count(), { timeout: 30_000 }).toBe(0);
+            // An error page has no such row either, so the list itself must show.
+            const list = tab.getByText("Signed in as");
+            await expect
+              .poll(async () => [await list.count(), await row.count()], { timeout: 30_000 })
+              .toEqual([1, 0]);
           }
         });
       });
@@ -1323,10 +1327,14 @@ const EDGE_STEADY = 10;
               });
               const html = await answer.text();
               const asks = html.includes(button);
-              console.log(`[custom-domain] ${where}: ${asks ? "asks" : "starts again"}`);
-              if (form === "exact") expect(asks, where).toBe(true);
-              expect(html, where).toContain(asks ? admin.email : "Start again");
-              expect(html, where).not.toMatch(/skd_|Background job on/);
+              // The page may hold a form's secrets or a token, so a failure prints
+              // its first sentence alone.
+              const told = `${where}: ${answer.status} ${/<p>(.*?)<\/p>/.exec(html)?.[1]}`;
+              console.log(`[custom-domain] ${told}`);
+              if (form === "exact") expect(asks, told).toBe(true);
+              const expected = asks ? admin.email : "was started elsewhere. Start again.";
+              expect(html.includes(expected), told).toBe(true);
+              expect(/skd_|Background job on/.test(html), told).toBe(false);
             }
           }
           expect(await list()).toEqual(before);
@@ -1665,7 +1673,12 @@ const EDGE_STEADY = 10;
 
     it("kept the consent pages open during the first setup, the change and the removal (CLOUD-SETUP-869)", () => {
       expect(Object.keys(seen)).toEqual(["the first setup", "the change", "the removal"]);
-      for (const [name, { failures }] of Object.entries(seen)) expect(failures, name).toEqual([]);
+      const ends = [`connect.${FIRST}`, `connect.${SECOND}`, gatewayHost()];
+      for (const [i, [name, { failures, hosts }]] of Object.entries(seen).entries()) {
+        expect(failures, name).toEqual([]);
+        // Without this, a watch that never reached the gateway would pass.
+        expect(hosts.at(-1), name).toBe(ends[i]);
+      }
     });
   },
 );

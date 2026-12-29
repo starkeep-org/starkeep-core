@@ -173,6 +173,11 @@ const look: Look = async (url) => {
     redirect: "manual",
     headers: { connection: "close" },
     signal: AbortSignal.timeout(10_000),
+  }).catch((err: Error) => {
+    // Node's own message is "fetch failed" for a missing name and a dead host alike.
+    const cause = err.cause as { code?: string; message?: string } | undefined;
+    const why = cause?.code ?? cause?.message ?? err.message;
+    throw new Error(`${new URL(url).host} did not answer: ${why}`, { cause: err });
   });
   await res.body?.cancel();
   return { status: res.status, location: res.headers.get("location") };
