@@ -29,13 +29,16 @@ export {
 export type { AppSyncableNamespace, AppSyncableTableInfo } from "./app-syncable/namespace.js";
 export { SqliteAppSyncableApplier } from "./app-syncable/apply.js";
 export {
+  countSharedCopies,
   createSharedCopyTables,
+  dropSharedCopies,
   listSharedRefusals,
   removeSharedCopies,
   sharedCopyTableName,
   copiedTables,
   sharedCopyAccess,
   type SharedCopyAccess,
+  type SharedCopyCounts,
   type SharedCopyOwner,
   type SharedRefusal,
 } from "./app-syncable/shared-copy.js";
