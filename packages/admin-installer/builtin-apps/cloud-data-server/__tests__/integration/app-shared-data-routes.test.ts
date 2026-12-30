@@ -1454,3 +1454,28 @@ describe("a write that the cloud cannot store", () => {
     expect(await seen("sam", "todos")).toEqual(["1 Buy milk (sam)"]);
   });
 });
+
+// The last tests, because these computers push the clock that this cloud function
+// keeps for the app, as they do for every later change of the next five minutes.
+describe("computers whose clocks run minutes ahead", () => {
+  beforeEach(() => installMarked());
+
+  it("asks the cloud twice at most when the clocks of two members run ahead", async () => {
+    await add("ada", "todos", { id: "1", title: "Milk" });
+    const [sam, kim] = [computerOf("sam", 4.5), computerOf("kim", 6)];
+    for (const one of [sam, kim]) await one.sync();
+    await sam.entries.updateRow("todos", { id: "1" }, { title: "Bread" });
+    await sam.sync();
+    await kim.entries.updateRow("todos", { id: "1" }, { title: "Rice" });
+    let requests = 0;
+    kim.network.request = async () => {
+      requests += 1;
+      if (requests > 20) throw new Error("the computer asks without an end");
+      return null;
+    };
+    await kim.sync();
+    expect(requests).toBe(2);
+    expect(kim.waits()).toBe(0);
+    expect(await seen("ada", "todos")).toEqual(["1 Rice (ada)"]);
+  });
+});
