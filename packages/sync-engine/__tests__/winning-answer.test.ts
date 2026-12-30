@@ -13,7 +13,7 @@ import {
   type RecordLabel,
   type StarkeepId,
 } from "@starkeep/protocol-primitives";
-import { MAX_ANSWER_BYTES, bytesInReply } from "../src/transports/winning-versions.js";
+import { MAX_ANSWER_BYTES, bytesInReply } from "../src/answer-size.js";
 import type { SyncExchangeResponse, SyncTransport } from "../src/types.js";
 import { FILE_RECORDS_TABLE } from "./sync-test-harness/mock-app-source.js";
 import { toOlderCloud } from "./sync-test-harness/older-cloud.js";

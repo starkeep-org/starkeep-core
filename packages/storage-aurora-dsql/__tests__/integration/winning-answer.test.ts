@@ -23,7 +23,7 @@ import {
   type SyncExchangeResponse,
   type SyncRecordItem,
 } from "@starkeep/sync-engine";
-import { MAX_ANSWER_BYTES } from "../../../sync-engine/src/transports/winning-versions.js";
+import { MAX_ANSWER_BYTES } from "../../../sync-engine/src/answer-size.js";
 import { AuroraDsqlDatabaseAdapter } from "../../src/adapter.js";
 import { DsqlAppSyncableApplier } from "../../src/app-syncable/apply.js";
 import type { DatabaseClient } from "../../src/types.js";

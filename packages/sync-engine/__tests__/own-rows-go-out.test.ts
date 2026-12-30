@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
-import { MAX_ANSWER_BYTES } from "../src/transports/winning-versions.js";
+import { MAX_ANSWER_BYTES } from "../src/answer-size.js";
 import type { SyncExchangeResponse } from "../src/types.js";
 import {
   APP_ID,
