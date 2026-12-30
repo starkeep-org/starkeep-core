@@ -4,7 +4,8 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { starkeepDir } from "@starkeep/app-client";
 import {
   expandHome,
   readFolderManifest,
@@ -19,9 +20,12 @@ import {
 import { installLocalApp } from "@starkeep/admin-installer/local-app-install";
 import { appParentDirs, appSource, scanApps } from "@starkeep/operator/apps";
 import { patchConfig, readConfigSeeded } from "@starkeep/operator/config";
+import { liveDaemon, PIDS_DIR } from "@starkeep/operator/daemons";
+import { readDataServerState } from "@starkeep/operator/data-server-state";
 import { localDataServerUp } from "@starkeep/operator/local-apps";
 import { localDataServerUrlFromEnv } from "@starkeep/operator/urls";
-import { CliError } from "./errors";
+import { startOne } from "./commands/services";
+import { CliError, EXIT_FAILED } from "./errors";
 import { openOperationLog, type Io } from "./io";
 
 /** Whether a typed reference names a folder rather than an app id. */
@@ -101,6 +105,40 @@ export async function requireDataServer(): Promise<void> {
     throw new CliError(
       `The local data server at ${localDataServerUrlFromEnv()} is not answering. Run \`starkeep start data-server\`, then try again.`,
     );
+  }
+}
+
+const DATA_SERVER = "local-data-server";
+
+/** How long a data server that started, or that another terminal is starting, gets to answer. */
+const ANSWER_WAIT_MS = 10_000;
+
+/** Wait for the data server's answer. An upgrade of its data takes as long as it takes. */
+async function dataServerAnswers(waitMs: number): Promise<boolean> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    if (await localDataServerUp()) return true;
+    const upgrading =
+      readDataServerState(starkeepDir())?.state === "upgrading" && liveDaemon(DATA_SERVER) !== null;
+    if (!upgrading && Date.now() >= deadline) return false;
+    await new Promise((next) => setTimeout(next, 250));
+  }
+}
+
+/**
+ * Start the local data server when it is stopped, and leave it running, as
+ * `starkeep start data-server` does (LDS-1040). A server that another terminal
+ * is starting gets time to answer first, so no second one starts beside it.
+ */
+export async function ensureDataServer(io: Io, waitMs = ANSWER_WAIT_MS): Promise<void> {
+  if (await localDataServerUp()) return;
+  if (liveDaemon(DATA_SERVER) !== null && (await dataServerAnswers(waitMs))) return;
+  const log = join(PIDS_DIR, `${DATA_SERVER}.log`);
+  const stopped = (why: string) =>
+    new CliError(`${why}, so the update stopped. Its log: ${log}`, EXIT_FAILED, undefined, log);
+  if (!(await startOne(io, DATA_SERVER))) throw stopped("The data server did not start");
+  if (!(await dataServerAnswers(waitMs))) {
+    throw stopped(`The data server at ${localDataServerUrlFromEnv()} does not answer`);
   }
 }
 
