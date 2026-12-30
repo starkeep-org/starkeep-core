@@ -1361,7 +1361,7 @@ Scenario Outline: [CLOUD-SETUP-1046] A cloud operator who asks for the bootstrap
 ```gherkin
 @local @cloud
 Scenario: [CLOUD-SETUP-1047] A cloud operator's script without an admin sign-in stops before the checkout or the cloud changes
-  # Intent: confirmed
+  # Intent: unclear
   # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > from a script without a terminal > stops with status 3 before the pull without an admin sign-in (CLOUD-SETUP-1047)"
   # Note: At a terminal, the update signs the cloud operator in when the cloud's part begins.
   Given no admin session is open on this computer, and the script runs with no terminal attached

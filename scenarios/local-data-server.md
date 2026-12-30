@@ -537,6 +537,7 @@ Scenario: [LDS-1041] A local operator whose data server does not start finds the
 Scenario: [LDS-1042] A local operator whose update pulls new platform code finds a stopped data server started once, on the new code
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with a stopped data server > starts it once after a pull, in the process that runs the new code (LDS-1042)"
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with a stopped data server > leaves a folder that only the server knows to the process after the pull (LDS-1042)"
   # Coverage: partial. The services and the cloud are stand-ins, and no test runs the second process itself.
   Given the data server is stopped, and the platform checkout's upstream holds new commits
   When the local operator runs "starkeep update --all"
