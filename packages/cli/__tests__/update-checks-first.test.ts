@@ -511,6 +511,23 @@ describe("an update of the platform and the apps", () => {
       );
     });
 
+    it("names every app whose move to another address is still due (CLI-1048)", async () => {
+      state.cloudApps = [cloudRow("dice", dice), cloudRow("notes", notes)];
+      state.fail = "notes (web)";
+      const inUpdate = await run(["update", "dice", "notes", "--own-address", "--yes"]);
+      expect(inUpdate.err).toContain(
+        "Finished before that: dice.\n" +
+          "To update the rest, run `starkeep update dice notes --own-address --redeploy-apps`.",
+      );
+
+      state.fail = "notes (address)";
+      const inMove = await run(["update", "dice", "notes", "--own-address", "--yes"]);
+      expect(inMove.err).toContain(
+        "Finished before that: dice, notes.\n" +
+          "To update the rest, run `starkeep update dice notes --own-address`.",
+      );
+    });
+
     it("adds nothing when no part finished", async () => {
       state.fail = PLATFORM_RUN;
       const { code, err } = await run(["update", "--all", "--yes"]);
