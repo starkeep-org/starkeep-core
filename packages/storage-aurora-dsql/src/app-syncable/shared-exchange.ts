@@ -404,6 +404,12 @@ function entryOf(appId: string, table: AppSyncableTableInfo, stored: Row): Share
 // ---- The news ---------------------------------------------------------------
 
 /**
+ * How many entries one query loads. The function has 256 MB, and 500 entries at
+ * the size limit take it to 225 MB.
+ */
+const NEWS_AT_ONCE = 100;
+
+/**
  * The entries that the computer lacks by its mark, or null while the registry
  * has no entry for the app. One transaction reads the installed version and the
  * entries, so no entry leaves a table that has just lost its mark for computers.
@@ -435,32 +441,38 @@ async function readNews(
           more = true;
           continue;
         }
-        let query = qb
-          .selectFrom(sharedTableName(appId, table.name))
-          .selectAll()
-          .where("updated_at", ">", seen.f);
-        for (const time of seen.n) {
-          const { nodeId } = deserializeHLC(time);
-          query = query.where((eb) =>
-            eb.or([eb("node_id", "!=", nodeId), eb("updated_at", ">", time)]),
-          );
-        }
-        const { rows } = await runWith(client)(
-          query
-            .orderBy("updated_at")
-            .limit(limit + 1)
-            .compile(),
-        );
         const sent: string[] = [];
-        for (const row of rows.slice(0, limit)) {
-          const entry = entryOf(appId, table, row);
-          const bytes = bytesInReply(entry);
-          if (bytes > room && news.length > 0) break;
-          room -= bytes;
-          news.push(entry);
-          sent.push(String(entry.row["updated_at"]));
+        let cut = false;
+        for (let ended = false; !ended && !cut; ) {
+          let query = qb
+            .selectFrom(sharedTableName(appId, table.name))
+            .selectAll()
+            .where("updated_at", ">", sent.at(-1) ?? seen.f);
+          for (const time of seen.n) {
+            const { nodeId } = deserializeHLC(time);
+            query = query.where((eb) =>
+              eb.or([eb("node_id", "!=", nodeId), eb("updated_at", ">", time)]),
+            );
+          }
+          const count = Math.min(limit - sent.length, NEWS_AT_ONCE);
+          const { rows } = await runWith(client)(
+            query
+              .orderBy("updated_at")
+              .limit(count + 1)
+              .compile(),
+          );
+          for (const row of rows.slice(0, count)) {
+            const entry = entryOf(appId, table, row);
+            const bytes = bytesInReply(entry);
+            cut = bytes > room && news.length > 0;
+            if (cut) break;
+            room -= bytes;
+            news.push(entry);
+            sent.push(String(entry.row["updated_at"]));
+          }
+          ended = rows.length <= count;
+          cut ||= !ended && sent.length === limit;
         }
-        const cut = sent.length < rows.length;
         next.set(table.name, nextMark(seen, sent, cut, wall));
         more ||= cut;
       }

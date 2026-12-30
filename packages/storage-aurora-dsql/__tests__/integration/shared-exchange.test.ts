@@ -504,6 +504,24 @@ describe("the news", () => {
     expect((await sync()).news.length).toBeLessThan(70);
   });
 
+  it("loads few entries at once, because 500 large ones nearly fill the function's memory", async () => {
+    await fill("todos", 1200, "repeat('x', 16000)");
+    const loaded: number[] = [];
+    const inner = client;
+    client = {
+      async query(text, values) {
+        const result = await inner.query(text, values);
+        loaded.push(result.rows.length);
+        return result;
+      },
+      end: () => inner.end(),
+    };
+    const { news, more } = await sync();
+    expect(more).toBe(true);
+    expect(news.length).toBeGreaterThan(50);
+    expect(Math.max(...loaded)).toBeLessThanOrEqual(101);
+  });
+
   it("holds deleted entries, and starts again with a mark that nobody made", async () => {
     await add("todos", "1", "Milk");
     await sync([change("todos", "1", { deleted_at: at() })]);
