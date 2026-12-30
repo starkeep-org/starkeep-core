@@ -277,6 +277,9 @@ describe("an update of the platform and the apps", () => {
       expect(state.timeline.slice(0, 2)).toEqual(["start local-data-server", "bootstrap"]);
       expect(state.timeline.filter((s) => s.startsWith("start"))).toHaveLength(1);
       expect(out).toContain("Started data-server on http://localhost:19820.");
+      expect(out).toContain(
+        "The data server keeps running after this update. To stop it, run `starkeep stop data-server`.",
+      );
       expect(out).toContain("dice is up to date.");
       expect(state.running.has("local-data-server")).toBe(true);
     });

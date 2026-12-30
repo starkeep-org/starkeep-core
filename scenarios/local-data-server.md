@@ -514,6 +514,7 @@ Scenario: [LDS-1040] A local operator whose data server is stopped updates every
   Given the data server is stopped, and "dice" is installed on this computer
   When the local operator runs "starkeep update --all --bootstrap"
   Then the output says "Started data-server on http://localhost:<port>." before the bootstrap stack, the cloud data server or an app in the cloud changes
+  And the output says "The data server keeps running after this update. To stop it, run `starkeep stop data-server`."
   And the update goes on to the apps
   And the local operator finds the data server running afterwards
 ```
