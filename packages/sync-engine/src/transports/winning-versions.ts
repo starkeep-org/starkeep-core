@@ -60,8 +60,8 @@ export function claimedBy(positions: Watermarks): (at: HLCTimestamp) => boolean 
 }
 
 /**
- * Adds the versions that won over `lost` to `page`, as far as the answer has
- * room. Answers, per writer of the pushed rows, the time of the first one whose
+ * Adds the versions that won over `lost` to `page`, whose rows take `used`
+ * bytes, as far as the answer has room. Answers, per writer of the pushed rows, the time of the first one whose
  * version found no place. The version comes when the caller pushes that row
  * again.
  *
@@ -71,6 +71,7 @@ export function claimedBy(positions: Watermarks): (at: HLCTimestamp) => boolean 
  */
 export async function addWinningVersions(
   page: AnswerRows,
+  used: number,
   lost: LostRows,
   claimed: (at: HLCTimestamp) => boolean,
   from: {
@@ -80,17 +81,15 @@ export async function addWinningVersions(
   },
 ): Promise<Watermarks> {
   const leftOut: Watermarks = {};
-  let left: number | undefined;
-  const room = () =>
-    (left ??= MAX_ANSWER_BYTES - bytesInReply([page.records, page.labels, page.appSyncableRows]));
+  let left = MAX_ANSWER_BYTES - used;
   const fits = (row: unknown, pushed: HLCTimestamp): boolean => {
     const bytes = bytesInReply(row);
-    if (bytes > room()) {
+    if (bytes > left) {
       // A version above the whole limit never fits. Only the check brings it.
       if (bytes <= MAX_ANSWER_BYTES) leaveOut(pushed);
       return false;
     }
-    left = room() - bytes;
+    left -= bytes;
     return true;
   };
   const leaveOut = (pushed: HLCTimestamp) => {
@@ -119,7 +118,11 @@ export async function addWinningVersions(
         if (won) waiting.add(pushed);
         return won;
       };
-      for await (const { pushed, stored } of from.applier.readRows(lost.appRows, wanted, room)) {
+      for await (const { pushed, stored } of from.applier.readRows(
+        lost.appRows,
+        wanted,
+        () => left,
+      )) {
         if (fits(stored, pushed.timestamp)) page.appSyncableRows.push(stored);
         else if (leftOut[pushed.timestamp.nodeId]) {
           // The rows after this one can be as large, and each costs memory.

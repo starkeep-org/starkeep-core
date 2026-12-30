@@ -63,13 +63,21 @@ import {
   storeChange,
 } from "../store-change.js";
 import { addWinningVersions, claimedBy, labelsNotStored } from "./winning-versions.js";
-import { DEFAULT_RESPONDER_MAX_ITEMS, DEFAULT_RESPONDER_MAX_BYTES } from "../exchange-request.js";
+import { MAX_ANSWER_BYTES, bytesInReply } from "../answer-size.js";
+import { DEFAULT_RESPONDER_MAX_ITEMS } from "../exchange-request.js";
 
 /** One row eligible to ship back, tagged with which stream it came from. */
 type OutboundRow =
   | { kind: "record"; record: SyncRecordItem }
   | { kind: "label"; label: RecordLabel }
   | { kind: "appRow"; entry: AppSyncableRowEntry };
+
+/** A table whose waiting rows are measured, and the last time per author to load. */
+interface MeasuredTable {
+  readonly appId: string;
+  readonly table: string;
+  readonly through: Watermarks;
+}
 
 export interface InProcessTransportOptions {
   readonly databaseAdapter: DatabaseAdapter;
@@ -825,11 +833,13 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       //    The three streams share one `limit` budget so no stream can starve
       //    another, and `hasMore` reports that something was left behind — the
       //    caller's cue to come back immediately rather than wait for a tick.
+      //
+      //    The rows also share one limit in bytes, because this side's function
+      //    can neither hold nor send a page of large rows. The answer takes
+      //    rows in the order of their times until the limit is full. App rows
+      //    are measured first, and only what the answer takes is loaded.
       const limit = request.limit ?? DEFAULT_RESPONDER_MAX_ITEMS;
-      // The caller's byte budget bounds what we hand back, so an inbound round
-      // costs the caller no more than an outbound one. An older caller that
-      // omits it gets our default rather than an unbounded pull.
-      const maxBytes = request.maxBytes ?? DEFAULT_RESPONDER_MAX_BYTES;
+      const budget = { maxBytes: MAX_ANSWER_BYTES, maxItems: limit };
 
       // Assembled exactly the way the requester assembles its own shipment, via
       // the same module. A sequence of per-stream budgets — records trimmed to
@@ -840,7 +850,8 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
       // both, advance its watermark to the label, and never see those records
       // again.
       const truncations: StreamTruncation[] = [];
-      const candidates: RoundItem<OutboundRow>[] = [];
+      const candidates: RoundItem<OutboundRow | { kind: "measured"; of: MeasuredTable }>[] = [];
+      const measuredTables: MeasuredTable[] = [];
       let unreadableStream = false;
 
       // The marks of every table, before the first scan: rows that other
@@ -876,16 +887,10 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         const page = await databaseAdapter.querySince(request.watermarks, limit);
         truncations.push(page.truncated);
         for (const record of page.rows) {
-          candidates.push({
-            value: { kind: "record", record },
-            hlc: record.updatedAt,
-            // Rows travel ahead of their files, so a row costs the caller no
-            // byte budget here: the caller's download pass budgets the files.
-            bytes: 0,
-          });
+          // A row that is loaded already spends its bytes in the second cut.
+          candidates.push({ value: { kind: "record", record }, hlc: record.updatedAt, bytes: 0 });
         }
 
-        // Labels carry no blobs, so they spend no byte budget — only the item cap.
         const labelPage = await databaseAdapter.queryLabelsSince(request.watermarks, limit);
         truncations.push(labelPage.truncated);
         for (const label of labelPage.rows) {
@@ -902,13 +907,19 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         if (typeof scanCapable.scanSince === "function") {
           for (const ns of appSyncableSource.namespaces.list()) {
             for (const tableInfo of ns.tables) {
+              const scan = [ns.appId, tableInfo.name, request.watermarks, limit] as const;
               try {
-                const page = await scanCapable.scanSince(
-                  ns.appId,
-                  tableInfo.name,
-                  request.watermarks,
-                  limit,
-                );
+                if (scanCapable.measureSince && scanCapable.readThrough) {
+                  const page = await scanCapable.measureSince(...scan, budget.maxBytes);
+                  truncations.push(page.truncated);
+                  const of = { appId: ns.appId, table: tableInfo.name, through: {} };
+                  measuredTables.push(of);
+                  for (const { at, bytes } of page.rows) {
+                    candidates.push({ value: { kind: "measured", of }, hlc: at, bytes });
+                  }
+                  continue;
+                }
+                const page = await scanCapable.scanSince(...scan);
                 truncations.push(page.truncated);
                 for (const entry of page.rows) {
                   candidates.push({
@@ -919,29 +930,13 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
                 }
               } catch (err) {
                 console.warn(
-                  `[sync] in-process transport scanSince failed for ${ns.appId}.${tableInfo.name}: ${(err as Error).message}`,
+                  `[sync] in-process transport could not scan ${ns.appId}.${tableInfo.name}: ${(err as Error).message}`,
                 );
                 unreadableStream = true;
               }
             }
           }
         }
-      }
-
-      const cut = unreadableStream
-        ? { taken: [] as RoundItem<OutboundRow>[], hasMore: true }
-        : cutRound(candidates, computeCeilings(truncations), scanBound(marks), {
-            maxBytes,
-            maxItems: limit,
-          });
-
-      const scanned: DataRecord[] = [];
-      const labels: RecordLabel[] = [];
-      const appSyncableRows: AppSyncableRowEntry[] = [];
-      for (const item of cut.taken) {
-        if (item.value.kind === "record") scanned.push(item.value.record);
-        else if (item.value.kind === "label") labels.push(item.value.label);
-        else appSyncableRows.push(item.value.entry);
       }
 
       // Each shipping record's metadata row rides with it, read once for the
@@ -963,11 +958,64 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
           return [...rows];
         }
       };
-      const records = await withMetadata(scanned);
+
+      const bound = scanBound(marks);
+      const chosen = unreadableStream
+        ? { taken: [], hasMore: true }
+        : cutRound(candidates, computeCeilings(truncations), bound, budget);
+
+      // Load what the cut chose, and count each row as the reply holds it. The
+      // size from the store lacks the escapes of the reply and what travels
+      // beside a row, so a second cut keeps the limit.
+      const loaded: RoundItem<OutboundRow>[] = [];
+      const unread: StreamTruncation[] = [];
+      const chosenRecords: DataRecord[] = [];
+      for (const { value, hlc } of chosen.taken) {
+        if (value.kind === "measured") advanceWatermark(value.of.through, hlc);
+        else if (value.kind === "record") chosenRecords.push(value.record);
+        else {
+          const row = value.kind === "label" ? value.label : value.entry;
+          loaded.push({ value, hlc, bytes: bytesInReply(row) });
+        }
+      }
+      for (const record of await withMetadata(chosenRecords)) {
+        const value = { kind: "record", record } as const;
+        loaded.push({ value, hlc: record.updatedAt, bytes: bytesInReply(record) });
+      }
+      for (const { appId, table, through } of measuredTables) {
+        try {
+          const rows = await scanCapableApplier!.readThrough!(
+            appId,
+            table,
+            request.watermarks,
+            through,
+          );
+          for (const entry of rows) {
+            const value = { kind: "appRow", entry } as const;
+            loaded.push({ value, hlc: entry.timestamp, bytes: bytesInReply(entry) });
+          }
+        } catch (err) {
+          console.warn(
+            `[sync] in-process transport could not load ${appId}.${table}: ${(err as Error).message}`,
+          );
+          unread.push(Object.fromEntries(Object.keys(through).map((nodeId) => [nodeId, null])));
+        }
+      }
+      const cut = cutRound(loaded, computeCeilings(unread), bound, budget);
+
+      const records: SyncRecordItem[] = [];
+      const labels: RecordLabel[] = [];
+      const appSyncableRows: AppSyncableRowEntry[] = [];
+      for (const { value } of cut.taken) {
+        if (value.kind === "record") records.push(value.record);
+        else if (value.kind === "label") labels.push(value.label);
+        else appSyncableRows.push(value.entry);
+      }
       const leftOut = !request.takesWinningVersions
         ? {}
         : await addWinningVersions(
             { records, labels, appSyncableRows },
+            cut.bytes,
             {
               records: lostRecords,
               labels: labelsNotStored(
@@ -1150,7 +1198,7 @@ export function createInProcessSyncTransport(options: InProcessTransportOptions)
         // Omitted when this side cannot say which files it holds, which tells
         // the requester to stop pushing. See `walkByteCoverage`.
         ...(responderByteWatermarks ? { responderByteWatermarks } : {}),
-        hasMore: cut.hasMore || Object.keys(leftOut).length > 0,
+        hasMore: chosen.hasMore || cut.hasMore || Object.keys(leftOut).length > 0,
         // Omitted when the report is whole, so the common response has no
         // field that an older requester does not know. A single boolean is
         // the honest granularity: the watermarks are a per-node union *across*
