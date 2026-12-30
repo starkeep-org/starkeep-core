@@ -968,12 +968,7 @@ function computerOf(id: PersonName, minutesAhead = 0) {
   const owner = { appId: APP, setId: EVERYONE_SET_ID, personId: id };
   const entries = createAppSpecificFactory({
     namespace: { get: (appId) => getSharedNamespace(db, appId), list: () => [] },
-    applier: new SqliteSharedEntryApplier(
-      db,
-      EVERYONE_SET_ID,
-      { personId: id, mayDeleteAny: PEOPLE[id].groups.includes("starkeep-admins") },
-      clock,
-    ),
+    applier: new SqliteSharedEntryApplier(db, EVERYONE_SET_ID, { personId: id }, clock),
     clock,
     userId: () => EVERYONE_SET_ID,
   })({ subjectType: "app", subjectId: APP })!;

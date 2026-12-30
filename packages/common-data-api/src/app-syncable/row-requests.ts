@@ -3,13 +3,13 @@
  * own rows and of shared entries answer them alike. The caller decides which
  * tables `rows` knows, and what a thrown error means.
  */
+import { queryParamsFrom } from "../query/params.js";
+import type { AppSpecificOperations } from "../types.js";
 import {
-  queryParamsFrom,
   refuseMisplacedConditions,
   rowWriteResponse,
-  type AppSpecificOperations,
   type RowWriteResponse,
-} from "@starkeep/common-data-api";
+} from "./row-write-response.js";
 
 type Row = Record<string, unknown>;
 
@@ -51,8 +51,8 @@ export async function answerRowRequest(
   // The query grammar.
   //
   // Every top-level parameter name is reserved, which is what lets the filters
-  // live under `where` with no sigil. The parser is shared with the local
-  // handler, so the two cannot drift, for example on the default and the cap of
+  // live under `where` with no sigil. The computer and the cloud share the
+  // parser, so the two cannot drift, for example on the default and the cap of
   // `limit`.
   if (method === "GET") {
     const result = await rows.query(table, queryParamsFrom(request.query));

@@ -156,6 +156,7 @@ const APP_SHARED_COPIES: Migration = defineMigration({
         .addColumn("mark", "text")
         .addColumn("loaded_json", "text", (c) => c.notNull())
         .addColumn("not_allowed", "integer", (c) => c.notNull())
+        .addColumn("may_delete_any", "integer", (c) => c.notNull())
         .addColumn("last_given_time", "text")
         .addPrimaryKeyConstraint("pk_platform_app_shared_copies", ["app_id", "set_id"] as never[])
         .compile().sql,

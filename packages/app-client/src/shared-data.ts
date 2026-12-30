@@ -8,11 +8,24 @@
  * cannot get around it.
  *
  * Call these functions on your app's server, with the token of the signed-in
- * person. The entries live in the cloud only. On a computer, every call reports
- * `cloudRequired`. A call throws when no answer arrives, as `fetch` does.
+ * person. A call throws when no answer arrives, as `fetch` does.
+ *
+ * On a computer, the calls about entries work on a copy when the manifest marks
+ * the table with `"offline": true`, also without a connection. The person is the
+ * one who signed the computer in, so `userToken` is null. A change reaches the
+ * other people with the next sync. The cloud checks it again then, and
+ * {@link listRefusedChanges} names each change that it did not take. The names of
+ * people, and a table without the mark, report `cloudRequired`.
  */
 
-import { ENTRY_TOO_LARGE, EVERYONE_SET_ID, NOT_AUTHOR } from "@starkeep/protocol-primitives";
+import {
+  APP_NOT_ALLOWED,
+  ENTRY_TOO_LARGE,
+  EVERYONE_SET_ID,
+  NOT_AUTHOR,
+  SHARED_NOT_LOADED,
+  SHARED_SIGN_IN,
+} from "@starkeep/protocol-primitives";
 import { loadAppCredentials, type AppCredentials } from "./credentials";
 import { signedFetch, USER_TOKEN_HEADER } from "./sign";
 
@@ -23,15 +36,35 @@ export interface SharedDataCaller {
 }
 
 /**
- * Why the cloud refused a call.
+ * Why Starkeep refused a call.
  *
  * - `not-author`: another person added the entry, and the table's rule is "author".
  * - `changed`: the entry changed since the read that `ifUpdatedAt` names.
  * - `missing`: no entry has the key, or somebody deleted it.
  * - `too-large`: the entry would hold more than 16 KiB. `error` names the limit.
+ * - `not-allowed`: the person's account may not use the app.
+ * - `sign-in`: the person has to sign this computer in first.
+ * - `not-loaded`: this computer has not got the entries from the cloud yet.
  * - `other`: everything else. `status` and `error` say what.
  */
-export type SharedDataRefusal = "not-author" | "changed" | "missing" | "too-large" | "other";
+export type SharedDataRefusal =
+  | "not-author"
+  | "changed"
+  | "missing"
+  | "too-large"
+  | "not-allowed"
+  | "sign-in"
+  | "not-loaded"
+  | "other";
+
+/** The refusals that a code names, each with its status. */
+const REASONS: Readonly<Record<string, SharedDataRefusal>> = {
+  [`403 ${NOT_AUTHOR}`]: "not-author",
+  [`403 ${APP_NOT_ALLOWED}`]: "not-allowed",
+  [`400 ${ENTRY_TOO_LARGE}`]: "too-large",
+  [`401 ${SHARED_SIGN_IN}`]: "sign-in",
+  [`503 ${SHARED_NOT_LOADED}`]: "not-loaded",
+};
 
 /** How a call ended. */
 export type SharedDataResult<T> =
@@ -133,15 +166,11 @@ function refusalOf(status: number, body: unknown): SharedDataResult<never> {
     return { ok: false, cloudRequired: true };
   }
   const reason: SharedDataRefusal =
-    status === 403 && code === NOT_AUTHOR
-      ? "not-author"
-      : status === 409
-        ? "changed"
-        : skipped === "missing"
-          ? "missing"
-          : status === 400 && code === ENTRY_TOO_LARGE
-            ? "too-large"
-            : "other";
+    status === 409
+      ? "changed"
+      : skipped === "missing"
+        ? "missing"
+        : (REASONS[`${status} ${String(code)}`] ?? "other");
   return {
     ok: false,
     cloudRequired: false,
@@ -261,5 +290,47 @@ export async function listPeople(
   const search = ids ? `?ids=${ids.map(encodeURIComponent).join(",")}` : "";
   return call(appId, `${SET}/people${search}`, caller, (body) =>
     (body as { id: string; name?: string }[]).map(({ id, name }) => ({ id, name: name ?? null })),
+  );
+}
+
+/**
+ * The ID of the person who signed this computer in, as `created_by` names it.
+ * Null in the cloud, where the session of your app names the person.
+ */
+export async function signedInPerson(
+  appId: string,
+  caller: SharedDataCaller,
+): Promise<SharedDataResult<string | null>> {
+  return call(
+    appId,
+    "/app-data/sets",
+    caller,
+    (body) => (body as { personId?: string }).personId ?? null,
+  );
+}
+
+/** A change on this computer that the cloud did not take. The entry shows the cloud's values again. */
+export interface RefusedChange {
+  id: string;
+  table: string;
+  key: Key;
+  /** The values that the entry did not get. `deleted_at` stands for a deletion. */
+  changes: Readonly<Record<string, unknown>>;
+  /** Why, such as `not-author` or `entry-too-large`. */
+  code: string;
+  /** When this computer learned of it, in ISO 8601 and UTC. */
+  refusedAt: string;
+}
+
+/** The person's changes on this computer that the cloud did not take, the oldest first. */
+export async function listRefusedChanges(
+  appId: string,
+  caller: SharedDataCaller,
+): Promise<SharedDataResult<RefusedChange[]>> {
+  return call(
+    appId,
+    `${SET}/refused`,
+    caller,
+    (body) => (body as { refused: RefusedChange[] }).refused,
   );
 }

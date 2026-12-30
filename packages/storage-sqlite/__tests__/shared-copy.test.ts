@@ -64,7 +64,7 @@ beforeEach(() => {
 const openedBy = (writer: typeof ANNA, clock?: HLCClock): ReturnType<typeof entriesOf> =>
   new Proxy(entriesOf(db, writer, clock), {
     get(entries, name) {
-      openCopy(db, writer.personId);
+      openCopy(db, writer.personId, APP, writer.mayDeleteAny);
       return Reflect.get(entries, name) as unknown;
     },
   });
