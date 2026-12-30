@@ -1202,6 +1202,14 @@ async function updateApps(
         : `${t.appId}: the cloud already runs this folder.`,
     });
   }
+  // An app that updated may still wait for its move to the address.
+  const due = address ? toMove.approved : [];
+  const restOf = (left: string[]) => {
+    const apps = [...new Set([...due, ...left])];
+    // The folders hold the new code by now, and an update that finds nothing
+    // to pull skips an app whose manifest did not change.
+    return `${commandWithout(args, NOT_FOR_APPS, apps)} --redeploy-apps`;
+  };
   const outcome = {
     ...held,
     ...(await applyAll(
@@ -1217,9 +1225,7 @@ async function updateApps(
         held: plan ? heldBy(plan.before, plan.upstream) : null,
       },
       progress,
-      // The folders hold the new code by now, and an update that finds nothing
-      // to pull skips an app whose manifest did not change.
-      (left) => `${commandWithout(args, NOT_FOR_APPS, left)} --redeploy-apps`,
+      restOf,
     )),
   };
   if (scope.local && !scope.cloud) await warnCloudBehind(io, outcome, plan?.commit ?? null);
@@ -1424,7 +1430,7 @@ async function runParts(
   const updated = await updateApps(io, args, what, scope, to, address, progress);
   const { toMove, refused, ...apps } = updated;
   // Every app is updated by now, so only the moves are left.
-  if (address) progress.rest = commandWithout(args, NOT_FOR_APPS);
+  if (address) progress.rest = commandWithout(args, NOT_FOR_APPS, toMove.approved);
   const moved = address ? await moveApps(io, toMove.approved, address) : undefined;
   return {
     data: {
