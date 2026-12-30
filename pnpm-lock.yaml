@@ -1278,6 +1278,9 @@ importers:
       '@starkeep/admin-manifest':
         specifier: workspace:*
         version: link:../../packages/admin-manifest
+      '@starkeep/protocol-primitives':
+        specifier: workspace:*
+        version: link:../../packages/protocol-primitives
       '@starkeep/testkit':
         specifier: workspace:*
         version: link:../../packages/testkit
