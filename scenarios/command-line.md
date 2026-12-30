@@ -464,6 +464,36 @@ Scenario: [CLI-024] A local operator's script that needs an answer gets exit sta
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [CLI-1045] A local operator's script that updates everything without --yes stops before the cloud changes when an app asks for different access
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > from a script without a terminal > stops with status 3 before the cloud changes when an app asks for different access (CLI-1045)"
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > from a script without a terminal > leaves the access question to the new code when a pull comes first"
+  # Note: The new platform code decides what counts as different access, so the check follows the platform's pull. A person at a terminal gets the question after the platform's update, because the question names the cloud's apps.
+  Given the script runs with no terminal attached
+  And the "dice" repository's upstream holds a manifest that asks for different access
+  When the script runs "starkeep update --all"
+  Then the output says "dice asks for different access. No terminal is attached to answer. Pass --yes to approve."
+  And the bootstrap stack, the cloud data server and "dice" stay as they were
+  And the command exits with status 3
+```
+
+```gherkin
+@local @cloud
+Scenario: [CLI-1048] A local operator whose update fails late is told what finished and which command does the rest
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > that fails after a part finished > names the finished parts and the command for the rest (CLI-1048)"
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > that fails after a part finished > adds nothing when no part finished"
+  # Note: "--redeploy-apps" applies an app whose folder already holds the new code. After a failure in the platform's part, the message names the person's own command without "--bootstrap".
+  Given "dice" and "notes" are installed
+  And "starkeep update --all --bootstrap" updated the bootstrap stack, the platform and "dice"
+  When the update of "notes" fails
+  Then the output gives the reason
+  And the output says "Finished before that: the bootstrap stack, the platform, dice."
+  And the output says "To update the rest, run `starkeep update notes --redeploy-apps`."
+```
+
+```gherkin
 @local
 Scenario: [CLI-025] A local operator sees a step's own output only with --verbose
   # Intent: confirmed

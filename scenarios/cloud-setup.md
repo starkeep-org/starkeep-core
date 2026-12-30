@@ -1338,6 +1338,40 @@ Scenario: [CLOUD-SETUP-171] A cloud operator who asks for the bootstrap update w
 ```
 
 ```gherkin
+@local @cloud
+Scenario Outline: [CLOUD-SETUP-1046] A cloud operator who asks for the bootstrap update without AWS credentials or a cloud deployment is told before the checkout moves
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with --bootstrap > stops before the pull without AWS credentials or a cloud deployment (CLOUD-SETUP-1046)"
+  # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the check of the AWS credentials before an update (STA-629) > refuses missing and expired credentials"
+  # Test: packages/cli/__tests__/bootstrap-update.test.ts › "the check of the AWS credentials before an update (STA-629) > passes when AWS gives no answer about them"
+  # Note: A call that AWS never answered proves nothing, so the update goes on, and the bootstrap step decides.
+  Given <problem>
+  And the platform checkout's upstream holds new commits
+  When the cloud operator runs "starkeep update --platform --bootstrap"
+  Then the output says "<message>"
+  And the platform checkout stays at its commit, and no service restarts
+  And the command exits with status 1
+
+  Examples:
+    | problem                                                    | message                                                                          |
+    | the cloud operator's terminal holds no AWS credentials     | The bootstrap stack needs the account's AWS credentials: <reason>.               |
+    | this computer has no cloud deployment                      | This computer has no cloud deployment, so there is no bootstrap stack to update. |
+```
+
+```gherkin
+@local @cloud
+Scenario: [CLOUD-SETUP-1047] A cloud operator's script without an admin sign-in stops before the checkout or the cloud changes
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > from a script without a terminal > stops with status 3 before the pull without an admin sign-in (CLOUD-SETUP-1047)"
+  # Note: At a terminal, the update signs the cloud operator in when the cloud's part begins.
+  Given no admin session is open on this computer, and the script runs with no terminal attached
+  When the script runs "starkeep update --all --bootstrap --yes"
+  Then the output says "The cloud's update needs an admin sign-in. Run `starkeep login --admin` first, or pass --local to update only this computer."
+  And the platform checkout, the bootstrap stack, the cloud data server and every app stay as they were
+  And the command exits with status 3
+```
+
+```gherkin
 @cloud
 Scenario: [CLOUD-SETUP-163] A cloud operator who declines the bootstrap update stops the platform update before the cloud data server
   # Intent: confirmed

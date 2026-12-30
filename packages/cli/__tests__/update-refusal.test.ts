@@ -20,7 +20,7 @@ const installed = vi.hoisted(() => ({
 
 vi.mock("../src/app-steps", async (original) => ({
   ...(await original<typeof import("../src/app-steps")>()),
-  requireDataServer: async () => {},
+  ensureDataServer: async () => {},
 }));
 vi.mock("@starkeep/operator/apps", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/apps")>()),

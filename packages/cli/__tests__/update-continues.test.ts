@@ -76,11 +76,16 @@ vi.mock("../src/commands/platform", async (original) => ({
     };
   },
 }));
-// An app update on this computer first checks that the data server answers.
-// No data server runs here, so the check is stood in for.
+// The cloud's database is stood in for, so its admin sign-in is too.
+vi.mock("../src/cloud", async (original) => ({
+  ...(await original<typeof import("../src/cloud")>()),
+  adminSessionOpen: () => true,
+}));
+// An app update on this computer first starts a stopped data server. No data
+// server runs here, so the start is stood in for.
 vi.mock("../src/app-steps", async (original) => ({
   ...(await original<typeof import("../src/app-steps")>()),
-  requireDataServer: async () => {},
+  ensureDataServer: async () => {},
 }));
 vi.mock("@starkeep/operator/apps", async (original) => ({
   ...(await original<typeof import("@starkeep/operator/apps")>()),

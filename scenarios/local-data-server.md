@@ -504,6 +504,63 @@ Scenario: [LDS-128] A local operator whose platform checkout holds uncommitted c
 ```
 
 ```gherkin
+@local @cloud
+Scenario: [LDS-1040] A local operator whose data server is stopped updates everything, and the update starts the data server before the cloud changes
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with a stopped data server > starts it before any change to the cloud, and leaves it running (LDS-1040)"
+  # Test: packages/cli/__tests__/integration/local-scenarios.test.ts › "update > starts a stopped data server for the apps, and leaves it running (LDS-1040)"
+  # Coverage: partial. The cloud is a stand-in.
+  # Note: "starkeep update dice" and "starkeep update --apps" start a stopped data server the same way. A server that another terminal is starting gets time to answer, so no second one starts beside it.
+  Given the data server is stopped, and "dice" is installed on this computer
+  When the local operator runs "starkeep update --all --bootstrap"
+  Then the output says "Started data-server on http://localhost:<port>." before the bootstrap stack, the cloud data server or an app in the cloud changes
+  And the update goes on to the apps
+  And the local operator finds the data server running afterwards
+```
+
+```gherkin
+@local @cloud
+Scenario: [LDS-1041] A local operator whose data server does not start finds the cloud unchanged, and is told where the log is
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with a stopped data server > stops before the cloud when it does not start, and names the log (LDS-1041)"
+  # Test: packages/cli/__tests__/ensure-data-server.test.ts › "ensureDataServer > names the log of a server that did not start, or does not answer"
+  Given the data server is stopped and cannot start
+  When the local operator runs "starkeep update --all --bootstrap"
+  Then the output says why the data server did not start
+  And the output says "The data server did not start, so the update stopped. Its log: <path>"
+  And the bootstrap stack, the cloud data server and every app stay as they were
+  And the command exits with status 1
+```
+
+```gherkin
+@local
+Scenario: [LDS-1042] A local operator whose update pulls new platform code finds a stopped data server started once, on the new code
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with a stopped data server > starts it once after a pull, in the process that runs the new code (LDS-1042)"
+  # Coverage: partial. The services and the cloud are stand-ins, and no test runs the second process itself.
+  Given the data server is stopped, and the platform checkout's upstream holds new commits
+  When the local operator runs "starkeep update --all"
+  Then the output says "Installing the new platform code, then continuing the update with it…" before "Starting data-server…"
+  And the data server starts once, and runs the new code
+```
+
+```gherkin
+@local @cloud
+Scenario Outline: [LDS-1043] A local operator whose update needs no data server finds a stopped one still stopped
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with a stopped data server > leaves it stopped when nothing needs it (LDS-1043)"
+  Given the data server is stopped
+  When the local operator runs "<command>"
+  Then the update finishes, and the data server stays stopped
+
+  Examples:
+    | command                             |
+    | starkeep update --all --cloud       |
+    | starkeep update --platform          |
+    | starkeep update --platform --local  |
+```
+
+```gherkin
 @local
 Scenario: [LDS-129] A local operator whose platform update stopped before the restart finds the services restarted by the next update
   # Intent: confirmed

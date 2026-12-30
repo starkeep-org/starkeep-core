@@ -2009,6 +2009,41 @@ Scenario: [APP-LIFE-238] A local operator whose branch has diverged from its ups
 ```
 
 ```gherkin
+@local @cloud
+Scenario Outline: [APP-LIFE-1044] A local operator whose app cannot update is told before the platform or the cloud changes, with the command that updates the platform alone
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with an app that cannot update > stops before the cloud changes, and names the update of the platform alone (APP-LIFE-1044)"
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with an app that cannot update > stops before the platform's pull when the data server answers (APP-LIFE-1044)"
+  # Note: The suggested command keeps "--bootstrap", "--local", "--cloud" and "--force" when the person named them. A stopped data server starts only on the new code, so the check then follows the platform's pull and still comes before the cloud changes. A name that only the cloud can know passes this check while no admin session is open.
+  Given <problem>
+  And the data server runs
+  When the local operator runs "<command>"
+  Then the output says "<message>"
+  And the output says "To update only the platform, run `starkeep update --platform`."
+  And the platform checkout, the bootstrap stack, the cloud data server and every app stay as they were
+  And the command exits with status 1
+
+  Examples:
+    | problem                                                       | command                           | message                                                    |
+    | the "notes" repository holds uncommitted changes              | starkeep update --all             | <repository> has uncommitted changes to tracked files:     |
+    | the "notes" repository has diverged from its upstream         | starkeep update --platform notes  | <repository> has diverged from <upstream>                  |
+    | no app "ghost" is installed on this computer or in the cloud  | starkeep update --platform ghost  | ghost is not installed here or in the cloud.               |
+```
+
+```gherkin
+@local @cloud
+Scenario: [APP-LIFE-1049] A local operator whose app repository cannot be fetched is warned early, and the update tries again at the apps
+  # Intent: confirmed
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with an app that cannot update > warns about a repository that it cannot fetch, and goes on (APP-LIFE-1049)"
+  # Note: A failed fetch can pass, so it stops nothing early.
+  Given the "notes" repository's remote does not answer
+  When the local operator runs "starkeep update --all"
+  Then the output warns with git's own message and "The update tries again when it reaches the apps." before the cloud changes
+  And the platform updates
+  And the update fetches the "notes" repository again when it reaches the apps
+```
+
+```gherkin
 @local
 Scenario: [APP-LIFE-239] A local operator whose app folder is outside git updates the app from the folder as it is
   # Intent: confirmed
