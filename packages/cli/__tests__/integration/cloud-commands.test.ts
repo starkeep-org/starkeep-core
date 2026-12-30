@@ -85,6 +85,7 @@ vi.mock("../../src/cloud", async (original) => {
   return {
     ...real,
     cloudInstalled: () => true,
+    adminSessionOpen: () => cloud.signedIn,
     readCloudApps: async () => (cloud.signedIn ? cloud.apps : null),
     cloudStepsUnfinished: async (_io: unknown, appId: string) => cloud.unfinished.includes(appId),
     runCloud: async (io: { event: (e: unknown) => void }, run: Run) => {

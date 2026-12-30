@@ -161,6 +161,15 @@ starkeep update photos --to 1a2b3c4d   # move an app to an earlier commit
 
 The update pulls each repository with `git pull --ff-only`. The platform goes first: the update restarts the data server and Drive on this computer, then redeploys the cloud. The apps follow, each in the cloud first, then on this computer. An app's update redeploys only the surfaces the app already has, and skips a cloud install whose code matches the folder. Every question about an app's new access comes after the platform's update, and before any app's repository changes. The command refuses a repository with uncommitted changes to tracked files, or a branch that has diverged from its upstream. An app whose tables cannot follow its new version stays as it is, with every app in its repository. The update names the reason, goes on with the other apps and exits with status 1.
 
+Before the cloud changes, the update checks what the later steps need:
+
+- `--bootstrap` needs AWS credentials in your terminal.
+- A run without a terminal needs an admin sign-in, and `--yes` when an app asks for new access.
+- Each app's repository must be free of uncommitted changes to tracked files, and must not have diverged.
+- An update of apps on this computer needs the local data server. The update starts a stopped one, and the server keeps running afterwards.
+
+When a later step fails, the message names the finished parts and the command for the rest.
+
 - `--platform` pulls this checkout, installs and rebuilds it, restarts the data server and Drive, and redeploys the cloud data server and Drive when they differ from the checkout. With AWS credentials in your terminal, the command previews the bootstrap stack's update before the cloud redeploys. A pending bootstrap change holds back the cloud redeploys and the apps. Run the same command with `--bootstrap` to apply the change and finish the update. Without AWS credentials, the command prints a warning, skips the preview and continues.
 - `--apps` updates every installed app.
 - `--all` updates the platform and every installed app. `--all` never includes `--bootstrap`.

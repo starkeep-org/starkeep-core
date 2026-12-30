@@ -14,6 +14,11 @@
  * upstream or the named commit, so a "no" leaves the folder, the grants and
  * the running app as they were.
  *
+ * An update with several parts checks what the later parts need before the
+ * first part changes anything (`checkNeeds`, `checkApps`), and starts a stopped
+ * data server when the apps here need one. A part that still fails late says
+ * what finished before it, and which command does the rest (`Progress`).
+ *
  * Applying it to the cloud redeploys the surfaces the app has there, unless
  * the deployed manifest and web code already match the folder. Applying it
  * here stops a running app, runs the approved dependency install, reinstalls a
@@ -44,17 +49,17 @@ import { serviceStatus } from "@starkeep/operator/service-control";
 import type { CloudApp } from "@starkeep/operator/cloud-registry";
 import { manifestDigest } from "@starkeep/admin-installer/manifest-approval";
 import type { AppSurface } from "@starkeep/admin-installer/operations";
-import { cloudInstalled, readCloudApps, runCloud } from "../cloud";
+import { adminSessionOpen, cloudInstalled, readCloudApps, runCloud } from "../cloud";
 import { cleanUpOldFiles } from "./cloud-cleanup";
 import { checkMoveOfCloud } from "./cloud-database";
 import { flag, stringFlag, type Command, type ParsedArgs } from "../command";
 import { consentAddress, MOVE_ADDRESS_FLAGS, moveAddressOf } from "./apps";
-import { CliError, EXIT_FAILED, ReportedFailure, usageError } from "../errors";
+import { CliError, EXIT_FAILED, EXIT_NEEDS_INPUT, ReportedFailure, usageError } from "../errors";
 import { requireTerminal, type Io } from "../io";
 import {
+  ensureDataServer,
   installCommandFor,
   registerLocally,
-  requireDataServer,
   runDependencyInstall,
   type ResolvedApp,
 } from "../app-steps";
@@ -80,6 +85,7 @@ import { offerSharedAddress } from "../own-address-offer";
 import { repoRoot } from "@starkeep/operator/repo-root";
 import {
   applyPlatform,
+  checkBootstrapNeeds,
   continueAfterPull,
   markRestartPending,
   MOVED_FROM_ENV,
@@ -107,7 +113,17 @@ interface Scope {
   cloud: boolean;
 }
 
-async function installedTargets(io: Io, names: string[], scope: Scope): Promise<Target[]> {
+/**
+ * The installed apps that `names` picks, or all of them. With `early`, before
+ * the platform's update, the read never signs in, and a registry that does not
+ * answer leaves out what it alone knows instead of failing.
+ */
+async function installedTargets(
+  io: Io,
+  names: string[],
+  scope: Scope,
+  { early = false } = {},
+): Promise<Target[]> {
   for (const n of names) {
     if ((PLATFORM_SERVICES as readonly string[]).includes(serviceId(n))) {
       throw new CliError(`${n} is built in and updates with the platform.`);
@@ -115,14 +131,16 @@ async function installedTargets(io: Io, names: string[], scope: Scope): Promise<
   }
   const byId = new Map<string, Target>();
   const builtIn = new Set<string>();
+  let unread = false;
   if (scope.local) {
     const registry = await readRegistry();
-    if (registry === null) {
+    if (registry === null && early) unread = true;
+    else if (registry === null) {
       throw new CliError(
         "The local data server is not answering. Run `starkeep start data-server` first, or pass --cloud.",
       );
     }
-    for (const row of registry) {
+    for (const row of registry ?? []) {
       if (row.sourceDir === null) {
         builtIn.add(row.appId);
         continue;
@@ -138,7 +156,12 @@ async function installedTargets(io: Io, names: string[], scope: Scope): Promise<
     }
   }
   if (scope.cloud && cloudInstalled()) {
-    for (const app of (await readCloudApps(io, { signIn: true })) ?? []) {
+    const cloudApps = early
+      ? // Before an upgrade, this checkout's code may be unable to read the cloud.
+        await readCloudApps(io, { signIn: false, markUsed: false }).catch(() => null)
+      : await readCloudApps(io, { signIn: true });
+    if (cloudApps === null) unread = true;
+    for (const app of cloudApps ?? []) {
       const existing = byId.get(app.appId);
       if (existing) existing.cloud = app;
       else if (app.folder) {
@@ -157,9 +180,10 @@ async function installedTargets(io: Io, names: string[], scope: Scope): Promise<
     }
   }
   const chosen = names.length
-    ? names.map((n) => {
+    ? names.flatMap((n) => {
         const target = byId.get(n);
         if (!target) {
+          if (early && unread && !builtIn.has(n)) return [];
           throw new CliError(
             builtIn.has(n)
               ? `${n} is built in and updates with the platform.`
@@ -439,6 +463,16 @@ function consentQuestions(
   return out;
 }
 
+/** Stop with status 3 when nobody can answer `questions`. */
+function requireConsentTerminal(io: Io, questions: ConsentQuestion[], yes: boolean): void {
+  if (questions.length === 0 || yes) return;
+  requireTerminal(
+    io,
+    `${questions.map((q) => q.target.appId).join(", ")} ask${questions.length === 1 ? "s" : ""} for different access.`,
+    "--yes to approve",
+  );
+}
+
 /**
  * Ask every consent question before anything changes. A run that cannot ask
  * stops with status 3 first. Returns the approved manifests by app id and the
@@ -452,13 +486,7 @@ async function askConsents(
 ): Promise<{ approved: Map<string, AppManifest>; declined: Set<string> }> {
   const approved = new Map<string, AppManifest>();
   const declined = new Set<string>();
-  if (questions.length > 0 && !yes) {
-    requireTerminal(
-      io,
-      `${questions.map((q) => q.target.appId).join(", ")} ask${questions.length === 1 ? "s" : ""} for different access.`,
-      "--yes to approve",
-    );
-  }
+  requireConsentTerminal(io, questions, yes);
   for (const { target, next, local, cloud } of questions) {
     const { appId, dir } = target;
     const install = installCommandFor({ appId, appDir: dir, folder: next });
@@ -640,6 +668,29 @@ async function applyLocally(
 type Outcome = { cloud?: string; local?: string };
 
 /**
+ * What this update finished, and the command that does what is left. A later
+ * failure's message names both (CLI-1048).
+ */
+interface Progress {
+  finished: string[];
+  rest: string;
+}
+
+/** `err`, with what finished before it and the command for the rest. */
+function withProgress(err: unknown, { finished, rest }: Progress): unknown {
+  if (finished.length === 0 || err instanceof ReportedFailure) return err;
+  const cli = err instanceof CliError ? err : null;
+  return new CliError(
+    `${err instanceof Error ? err.message : String(err)}\n` +
+      `Finished before that: ${finished.join(", ")}.\nTo update the rest, run \`${rest}\`.`,
+    cli?.exitCode,
+    cli?.code,
+    cli?.logPath,
+    cli?.data,
+  );
+}
+
+/**
  * A failed cloud update, with what it means for this computer: the install
  * here stays on the old version, though the update may have moved the folder.
  */
@@ -664,9 +715,13 @@ async function applyAll(
   io: Io,
   targets: Target[],
   options: ApplyOptions,
+  progress: Progress,
+  /** The command that applies the apps that are left. */
+  restOf: (appIds: string[]) => string,
 ): Promise<Record<string, Outcome>> {
   const outcome: Record<string, Outcome> = {};
-  for (const t of targets) {
+  for (const [i, t] of targets.entries()) {
+    progress.rest = restOf(targets.slice(i).map((left) => left.appId));
     const lock = acquireLock(`app-${t.appId}`, `starkeep update ${t.appId}`);
     if (!lock.ok) {
       throw new CliError(
@@ -695,6 +750,9 @@ async function applyAll(
         );
       }
       outcome[t.appId] = result;
+      if (result.cloud === "updated" || result.local === "updated") {
+        progress.finished.push(t.appId);
+      }
     } finally {
       lock.release();
     }
@@ -810,12 +868,37 @@ function whatOf(args: ParsedArgs): What {
  * back come along.
  */
 function applyCommandOf(args: ParsedArgs): string {
-  const skip = new Set(["yes", "json", "after-platform-pull", "bootstrap"]);
-  const kept = {
-    ...args,
-    flags: Object.fromEntries(Object.entries(args.flags).filter(([n]) => !skip.has(n))),
-  };
-  return ["starkeep", ...argvOf(kept), "--bootstrap"].join(" ");
+  return `${commandWithout(args, ["bootstrap"])} --bootstrap`;
+}
+
+/** The person's command without `flags`, for `names` in place of its apps. */
+function commandWithout(args: ParsedArgs, flags: string[], names = args.positionals): string {
+  const skip = new Set(["yes", "json", "after-platform-pull", ...flags]);
+  const kept = Object.fromEntries(Object.entries(args.flags).filter(([n]) => !skip.has(n)));
+  return ["starkeep", ...argvOf({ ...args, positionals: names, flags: kept })].join(" ");
+}
+
+const NOT_FOR_APPS = ["all", "apps", "platform", "bootstrap", "redeploy-apps"];
+
+/** The command that updates the apps `args` names, and nothing else. */
+function appsAloneCommand(args: ParsedArgs, what: What): string {
+  const command = commandWithout(args, NOT_FOR_APPS);
+  const flags = [
+    ...(what.apps ? ["--apps"] : []),
+    ...(flag(args, "redeploy-apps") ? ["--redeploy-apps"] : []),
+  ];
+  return [command, ...flags].join(" ");
+}
+
+/** The command that updates what `args` names beside the apps. */
+function withoutAppsCommand(args: ParsedArgs, what: What): string {
+  const places = ["local", "cloud", "force"].filter((n) => flag(args, n)).map((n) => `--${n}`);
+  return [
+    "starkeep update",
+    ...(what.platform ? ["--platform"] : []),
+    ...(what.bootstrap ? ["--bootstrap"] : []),
+    ...places,
+  ].join(" ");
 }
 
 /** The arguments that run this command again. */
@@ -841,11 +924,29 @@ async function updatePlatform(
   what: What,
   scope: Scope,
   to: string | null,
+  later: {
+    /** Check the apps before the pull, as far as the code from before it can. */
+    beforePull: () => Promise<void>;
+    beforeCloud: () => Promise<void>;
+    bootstrapApplied: () => void;
+  },
 ): Promise<PlatformOutcome | "continued"> {
   const root = repoRoot();
   let held: string[] | null = null;
   if (!flag(args, "after-platform-pull")) {
-    let moved: RepoUpdate | null;
+    let moved: RepoUpdate | null = null;
+    let behind: string[] = [];
+    const nameAppsAlone = (err: unknown): unknown => {
+      const apps = what.apps ? "--apps" : what.names.join(" ");
+      if (!apps || !(err instanceof CliError)) return err;
+      // Keep a place the person named, so the suggestion never widens the update.
+      const where = scope.local && scope.cloud ? "" : scope.local ? " --local" : " --cloud";
+      return new CliError(
+        `${err.message}\nTo update only the apps, run \`starkeep update ${apps}${where}\`.`,
+        err.exitCode,
+        err.code,
+      );
+    };
     try {
       if (to !== null) {
         const plan = planMove(io, root, to, {
@@ -859,18 +960,18 @@ async function updatePlatform(
         moved = moveRepo(io, plan);
         held = heldBy(plan.before, plan.upstream);
       } else {
-        moved = pullRepos(io, checkRoots(io, [root]), platformCommand)[0] ?? null;
+        behind = checkRoots(io, [root]);
       }
     } catch (err) {
-      const apps = what.apps ? "--apps" : what.names.join(" ");
-      if (!apps || !(err instanceof CliError)) throw err;
-      // Keep a place the person named, so the suggestion never widens the update.
-      const where = scope.local && scope.cloud ? "" : scope.local ? " --local" : " --cloud";
-      throw new CliError(
-        `${err.message}\nTo update only the apps, run \`starkeep update ${apps}${where}\`.`,
-        err.exitCode,
-        err.code,
-      );
+      throw nameAppsAlone(err);
+    }
+    if (behind.length > 0) {
+      await later.beforePull();
+      try {
+        moved = pullRepos(io, behind, platformCommand)[0] ?? null;
+      } catch (err) {
+        throw nameAppsAlone(err);
+      }
     }
     if (moved) {
       markRestartPending();
@@ -891,7 +992,89 @@ async function updatePlatform(
     bootstrap: what.bootstrap,
     held,
     applyCommand: applyCommandOf(args),
+    beforeCloud: later.beforeCloud,
+    bootstrapApplied: later.bootstrapApplied,
   });
+}
+
+/**
+ * Stop before anything changes when a later part of this update cannot work:
+ * `--bootstrap` without AWS credentials or a cloud (CLOUD-SETUP-1046), or a
+ * run that would have to sign in and has no terminal (CLOUD-SETUP-1047).
+ */
+async function checkNeeds(io: Io, what: What, scope: Scope): Promise<void> {
+  if (what.bootstrap) await checkBootstrapNeeds();
+  if (scope.cloud && cloudInstalled() && !adminSessionOpen() && !io.interactive()) {
+    throw new CliError(
+      "The cloud's update needs an admin sign-in. Run `starkeep login --admin` first, or pass --local to update only this computer.",
+      EXIT_NEEDS_INPUT,
+      "NOT_SIGNED_IN",
+    );
+  }
+}
+
+/**
+ * Check the apps before the platform's update changes the cloud, and change
+ * nothing: their names, their repositories and, unless a pull of the platform
+ * follows, whether anybody can answer their questions (APP-LIFE-1044,
+ * CLI-1045). New platform code may judge different access otherwise, so only
+ * the code that applies the apps checks the questions. The questions
+ * themselves stay in the apps' own part. A check that cannot tell passes.
+ */
+async function checkApps(
+  io: Io,
+  args: ParsedArgs,
+  what: What,
+  scope: Scope,
+  address: MoveAddress | undefined,
+  { pullFollows }: { pullFollows: boolean },
+): Promise<void> {
+  io.event({ type: "progress", message: "Checking the apps first…" });
+  // The apps' own part prints these lines again.
+  const quiet: Io = { ...io, print: () => {}, event: () => {}, warn: () => {} };
+  try {
+    const found = await installedTargets(quiet, what.names, scope, { early: true });
+    const behind = new Set<string>();
+    const unfetched = new Set<string>();
+    for (const root of new Set(found.map((t) => t.repo))) {
+      if (root === null) continue;
+      try {
+        if (checkRoots(quiet, [root]).length > 0) behind.add(root);
+      } catch (err) {
+        if (err instanceof CliError) throw err;
+        unfetched.add(root);
+        io.warn(`${(err as Error).message}\nThe update tries again when it reaches the apps.`);
+      }
+    }
+    if (pullFollows || flag(args, "yes")) return;
+    const targets = found
+      .filter((t) => t.repo === null || !unfetched.has(t.repo))
+      // A cloud install without a stored manifest says nothing about its access.
+      .map((t) => (t.cloud?.manifest === null ? { ...t, cloud: null } : t));
+    const revOf = (t: Target) => (t.repo !== null && behind.has(t.repo) ? "@{u}" : null);
+    const { targets: possible } = holdBack(
+      quiet,
+      { roots: [], targets },
+      refusedApps(targets, revOf),
+      { outcome: "refused", sharedWith: "" },
+    );
+    requireConsentTerminal(io, consentQuestions(possible, revOf), false);
+    if (address) {
+      requireMoveTerminal(
+        io,
+        exposedMoves(possible, what.names, address, (t) => manifestAt(t, revOf(t))),
+        false,
+      );
+    }
+  } catch (err) {
+    // Any other error tells nothing about the apps, and their own part meets it again.
+    if (!(err instanceof CliError)) return;
+    throw new CliError(
+      `${err.message}\nTo update only ${what.platform ? "the platform" : "the bootstrap stack"}, run \`${withoutAppsCommand(args, what)}\`.`,
+      err.exitCode,
+      err.code,
+    );
+  }
 }
 
 /**
@@ -932,7 +1115,8 @@ async function updateApps(
   what: What,
   scope: Scope,
   to: string | null,
-  address?: "own" | "shared" | "default",
+  address: MoveAddress | undefined,
+  progress: Progress,
 ): Promise<{
   pulled: RepoUpdate[];
   moved: RepoUpdate | null;
@@ -943,7 +1127,7 @@ async function updateApps(
 }> {
   const yes = flag(args, "yes");
   const redeploy = flag(args, "redeploy-apps");
-  if (scope.local) await requireDataServer();
+  if (scope.local) await ensureDataServer(io);
   const targets = await installedTargets(io, what.names, scope);
   if (targets.length === 0) {
     io.print("No apps installed from a folder, here or in the cloud.");
@@ -1020,15 +1204,23 @@ async function updateApps(
   }
   const outcome = {
     ...held,
-    ...(await applyAll(io, toApply, {
-      yes,
-      force: flag(args, "force"),
-      redeploy,
-      approved,
-      movedFrom,
-      movedTo: plan !== null,
-      held: plan ? heldBy(plan.before, plan.upstream) : null,
-    })),
+    ...(await applyAll(
+      io,
+      toApply,
+      {
+        yes,
+        force: flag(args, "force"),
+        redeploy,
+        approved,
+        movedFrom,
+        movedTo: plan !== null,
+        held: plan ? heldBy(plan.before, plan.upstream) : null,
+      },
+      progress,
+      // The folders hold the new code by now, and an update that finds nothing
+      // to pull skips an app whose manifest did not change.
+      (left) => `${commandWithout(args, NOT_FOR_APPS, left)} --redeploy-apps`,
+    )),
   };
   if (scope.local && !scope.cloud) await warnCloudBehind(io, outcome, plan?.commit ?? null);
   return { pulled, moved, apps: outcome, toMove, refused };
@@ -1108,6 +1300,9 @@ export const updateCommand: Command = {
     "flag also restarts each running app here. A repository with uncommitted changes to tracked\n" +
     "files, or a branch that has diverged from its upstream, refuses the update.\n" +
     "Every question about an app's new access comes before any app's repository changes.\n" +
+    "Before the cloud changes, the update checks the apps' repositories, the AWS credentials for\n" +
+    "--bootstrap and, without a terminal, the admin sign-in and the need for --yes. An update of\n" +
+    "apps on this computer starts a stopped data server, which keeps running.\n" +
     "An app whose tables cannot follow its new version stays as it is, with every app in its\n" +
     "repository. The update names the reason, goes on with the other apps and exits 1.\n" +
     "\n" +
@@ -1135,53 +1330,23 @@ export const updateCommand: Command = {
     if (address && what.names.length === 0) {
       throw usageError(`Name the apps to move with --${address}-address.`);
     }
-    let platform: PlatformOutcome | undefined;
-    let bootstrap: string | undefined;
-    if (what.platform) {
-      const done = await updatePlatform(io, args, what, scope, to);
-      if (done === "continued") return;
-      platform = done;
-    } else if (what.bootstrap) {
-      bootstrap = await updateBootstrap(io, { apply: true, yes: flag(args, "yes") });
-    }
     const appsAsked = what.apps || what.names.length > 0;
-    // A pending bootstrap change holds back the cloud data server and Drive.
-    // An app's cloud redeploy may need what the change grants, such as the
-    // sign-in's callback address, and its local update waits for the cloud
-    // (see the top of this file). The update then did not do all it was
-    // asked, so it fails.
-    if (platform?.bootstrap === "previewed") {
-      throw new CliError(
-        "The cloud data server and Drive updates were not applied. " +
-          `Update the bootstrap first with \`${applyCommandOf(args)}\`.` +
-          (appsAsked ? "\nThe update leaves the apps alone until then." : ""),
-        EXIT_FAILED,
-        "BOOTSTRAP_PENDING",
-        undefined,
-        { platform, ...(appsAsked ? { apps: "held" } : {}) },
-      );
+    // A single part checks its own needs before its first change.
+    if (!flag(args, "after-platform-pull") && (what.platform || (what.bootstrap && appsAsked))) {
+      await checkNeeds(io, what, scope);
     }
-    if (!appsAsked) {
-      io.event({ type: "result", ok: true, data: { platform, bootstrap } });
-      return;
+    const progress: Progress = { finished: [], rest: "" };
+    let done: Finished | "continued";
+    try {
+      done = await runParts(io, args, what, scope, to, address, progress);
+    } catch (err) {
+      throw withProgress(err, progress);
     }
-    const { toMove, refused, ...apps } = await updateApps(io, args, what, scope, to, address);
-    const moved = address ? await moveApps(io, toMove.approved, address) : undefined;
-    const data = {
-      platform,
-      bootstrap,
-      ...apps,
-      ...(moved ? { moved } : {}),
-      ...(toMove.declined.length > 0 ? { notMoved: toMove.declined } : {}),
-    };
+    if (done === "continued") return;
+    const { data, refused } = done;
     if (refused.size > 0) {
-      const changed =
-        apps.pulled.length > 0 ||
-        apps.moved !== null ||
-        (moved ?? []).length > 0 ||
-        Object.values(apps.apps).some((o) => o.cloud === "updated" || o.local === "updated");
       throw new CliError(
-        changed ? `The update left out ${[...refused.keys()].join(", ")}.` : "No app changed.",
+        done.changed ? `The update left out ${[...refused.keys()].join(", ")}.` : "No app changed.",
         EXIT_FAILED,
         "UPDATE_REFUSED",
         undefined,
@@ -1192,6 +1357,95 @@ export const updateCommand: Command = {
   },
 };
 
+/** A finished update: the result's data, and the apps that could not follow their new version. */
+interface Finished {
+  data: Record<string, unknown>;
+  refused: Map<string, string[]>;
+  /** Whether any app changed. */
+  changed: boolean;
+}
+
+/** The update's parts in order: the platform, or the bootstrap stack alone, and then the apps. */
+async function runParts(
+  io: Io,
+  args: ParsedArgs,
+  what: What,
+  scope: Scope,
+  to: string | null,
+  address: MoveAddress | undefined,
+  progress: Progress,
+): Promise<Finished | "continued"> {
+  const appsAsked = what.apps || what.names.length > 0;
+  let platform: PlatformOutcome | undefined;
+  let bootstrap: string | undefined;
+  const beforeCloud = async () => {
+    if (!appsAsked) return;
+    if (scope.local) await ensureDataServer(io);
+    await checkApps(io, args, what, scope, address, { pullFollows: false });
+  };
+  const bootstrapApplied = () => {
+    progress.finished.push("the bootstrap stack");
+    progress.rest = commandWithout(args, ["bootstrap"]);
+  };
+  if (what.platform) {
+    const done = await updatePlatform(io, args, what, scope, to, {
+      beforePull: async () => {
+        if (appsAsked) await checkApps(io, args, what, scope, address, { pullFollows: true });
+      },
+      beforeCloud,
+      bootstrapApplied,
+    });
+    if (done === "continued") return done;
+    platform = done;
+  } else if (what.bootstrap) {
+    await beforeCloud();
+    bootstrap = await updateBootstrap(io, { apply: true, yes: flag(args, "yes") });
+    if (bootstrap === "applied") bootstrapApplied();
+  }
+  // A pending bootstrap change holds back the cloud data server and Drive.
+  // An app's cloud redeploy may need what the change grants, such as the
+  // sign-in's callback address, and its local update waits for the cloud
+  // (see the top of this file). The update then did not do all it was
+  // asked, so it fails.
+  if (platform?.bootstrap === "previewed") {
+    throw new CliError(
+      "The cloud data server and Drive updates were not applied. " +
+        `Update the bootstrap first with \`${applyCommandOf(args)}\`.` +
+        (appsAsked ? "\nThe update leaves the apps alone until then." : ""),
+      EXIT_FAILED,
+      "BOOTSTRAP_PENDING",
+      undefined,
+      { platform, ...(appsAsked ? { apps: "held" } : {}) },
+    );
+  }
+  if (!appsAsked) return { data: { platform, bootstrap }, refused: new Map(), changed: false };
+  if (platform) progress.finished.push("the platform");
+  progress.rest = appsAloneCommand(args, what);
+  const updated = await updateApps(io, args, what, scope, to, address, progress);
+  const { toMove, refused, ...apps } = updated;
+  // Every app is updated by now, so only the moves are left.
+  if (address) progress.rest = commandWithout(args, NOT_FOR_APPS);
+  const moved = address ? await moveApps(io, toMove.approved, address) : undefined;
+  return {
+    data: {
+      platform,
+      bootstrap,
+      ...apps,
+      ...(moved ? { moved } : {}),
+      ...(toMove.declined.length > 0 ? { notMoved: toMove.declined } : {}),
+    },
+    refused,
+    changed:
+      apps.pulled.length > 0 ||
+      apps.moved !== null ||
+      (moved ?? []).length > 0 ||
+      Object.values(apps.apps).some((o) => o.cloud === "updated" || o.local === "updated"),
+  };
+}
+
+/** Where `--own-address` and its siblings move an app's cloud web app. */
+type MoveAddress = "own" | "shared" | "default";
+
 /** The apps a move takes, and the ones the person kept where they are. */
 interface Moves {
   approved: string[];
@@ -1199,36 +1453,54 @@ interface Moves {
 }
 
 /**
- * Ask before a move to the shared address of an app that keeps offline copies
- * on its own address, because other apps on the shared address can read the
- * copies (APP-LIFE-312). The question reads the manifest the cloud runs and the
- * one this update deploys (`requested`, or null for an app the update holds
- * back), so an update that adds the offline flag and moves the app in one
- * command asks too. `--default-address` asks when the default is the shared
- * address. An app the cloud's registry does not show moves unasked, and the
- * move's own check reports it. Every question comes before the first change.
+ * The apps in `appIds` whose move to the shared address needs a question: the
+ * app keeps offline copies on its own address, and other apps on the shared
+ * address can read the copies (APP-LIFE-312). This reads the manifest the
+ * cloud runs and the one this update deploys (`requested`, or null for an app
+ * the update holds back), so an update that adds the offline flag and moves the
+ * app in one command asks too. `--default-address` asks when the default is the
+ * shared address.
  */
-async function askMoves(
-  io: Io,
+function exposedMoves(
   targets: Target[],
   appIds: readonly string[],
-  address: "own" | "shared" | "default",
-  yes: boolean,
+  address: MoveAddress,
   requested: (t: Target) => FolderManifest | null,
-): Promise<Moves> {
-  const all = { approved: [...appIds], declined: [] as string[] };
-  if (address === "own" || (address === "default" && consentAddress() === "own")) return all;
+): string[] {
+  if (address === "own" || (address === "default" && consentAddress() === "own")) return [];
   const offline = (m: unknown) =>
     (m as { infraRequirements?: { offline?: { replica?: boolean } } } | null | undefined)
       ?.infraRequirements?.offline?.replica === true;
-  const exposed = appIds.filter((appId) => {
+  return appIds.filter((appId) => {
     const target = targets.find((t) => t.appId === appId);
     if (!target?.cloud?.ownAddress) return false;
     const next = requested(target);
     return offline(target.cloud.manifest) || (next?.kind === "valid" && offline(next.manifest));
   });
-  if (exposed.length === 0) return all;
-  if (!yes) requireTerminal(io, `Move ${exposed.join(", ")} to the shared address?`, "--yes");
+}
+
+/** Stop with status 3 when nobody can answer the question of a move of `exposed`. */
+function requireMoveTerminal(io: Io, exposed: string[], yes: boolean): void {
+  if (exposed.length === 0 || yes) return;
+  requireTerminal(io, `Move ${exposed.join(", ")} to the shared address?`, "--yes");
+}
+
+/**
+ * Ask before each move that {@link exposedMoves} names. An app the cloud's
+ * registry does not show moves unasked, and the move's own check reports it.
+ * Every question comes before the first change.
+ */
+async function askMoves(
+  io: Io,
+  targets: Target[],
+  appIds: readonly string[],
+  address: MoveAddress,
+  yes: boolean,
+  requested: (t: Target) => FolderManifest | null,
+): Promise<Moves> {
+  const exposed = exposedMoves(targets, appIds, address, requested);
+  if (exposed.length === 0) return { approved: [...appIds], declined: [] };
+  requireMoveTerminal(io, exposed, yes);
   const declined: string[] = [];
   for (const appId of exposed) {
     if (!io.json) {
@@ -1249,7 +1521,7 @@ async function askMoves(
 async function moveApps(
   io: Io,
   appIds: readonly string[],
-  address: "own" | "shared" | "default",
+  address: MoveAddress,
 ): Promise<string[]> {
   const moved: string[] = [];
   for (const appId of appIds) {

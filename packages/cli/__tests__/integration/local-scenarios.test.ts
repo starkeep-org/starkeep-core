@@ -791,6 +791,16 @@ describe("update", () => {
     expect(portOf("dice")).toBe(port);
   });
 
+  it("starts a stopped data server for the apps, and leaves it running (LDS-1040)", () => {
+    expect(starkeep(["stop", "data-server"]).code).toBe(0);
+    expect(portOf("data-server")).toBeNull();
+    const run = starkeep(["update", "dice"]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.out).toMatch(/Started data-server on http:\/\/localhost:\d+\./);
+    expect(run.out).toContain("dice is up to date.");
+    expect(portOf("data-server")).not.toBeNull();
+  });
+
   it("pulls, applies, and restarts a running app on the new code (APP-LIFE-235, APP-LIFE-241)", async () => {
     const before = dice.head();
     dice.publish({ version: "v2" });

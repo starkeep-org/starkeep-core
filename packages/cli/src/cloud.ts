@@ -13,6 +13,7 @@ import { installerEnv } from "@starkeep/admin-installer/aws-env";
 import { exitCodeFor, type OperationErrorCode } from "@starkeep/admin-installer/operations/errors";
 import {
   adminCredentials,
+  adminSessionStatus,
   SignInRequired,
   type AdminCredentials,
 } from "@starkeep/operator/admin-session";
@@ -67,6 +68,11 @@ export async function adminCredentialsOrSignIn(io: Io): Promise<AdminCredentials
     await loginAdmin(io);
     return adminCredentials();
   }
+}
+
+/** Whether an admin session is open on this computer. Reads files only. */
+export function adminSessionOpen(): boolean {
+  return adminSessionStatus().signedIn;
 }
 
 export interface CloudRun {

@@ -11,7 +11,8 @@
  *    brought nothing.
  * 3. Restart the local services that were running. A pull whose restart
  *    never happened, because the continued process stopped first, leaves a
- *    marker, so the next update restarts them.
+ *    marker, so the next update restarts them. What the rest of the update
+ *    needs is then checked (`beforeCloud`), such as a data server for the apps.
  * 4. Preview the bootstrap stack's update, and under `--bootstrap` apply it
  *    after confirmation, with this terminal's AWS credentials. Without
  *    `--bootstrap`, a pending change waits for the owner, and so do the cloud
@@ -64,6 +65,7 @@ import type { Io } from "../io";
 import { displayName, PLATFORM_SERVICES } from "../names";
 import { backupBeforeUpgradeExists } from "./backup";
 import {
+  checkBootstrapAccount,
   readCloudDrive,
   readCloudPlatform,
   ReplacementRefused,
@@ -147,6 +149,14 @@ export interface PlatformOptions {
    * has no flag for it, so a real deployment never loses its protection here.
    */
   ephemeral?: boolean;
+  /**
+   * What the rest of the update needs, run after the local services restarted
+   * and before the bootstrap stack or the cloud changes. A failure stops the
+   * update there.
+   */
+  beforeCloud?: () => Promise<void>;
+  /** Called once this update applied a change to the bootstrap stack. */
+  bootstrapApplied?: () => void;
   /** How long to wait after holding the cloud upgrading. Tests shorten it. */
   upgradeWaitMs?: number;
 }
@@ -276,6 +286,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
     if (options.bootstrap) await updateBootstrap(io, { apply: true, yes: options.yes });
     return outcome;
   }
+  await options.beforeCloud?.();
   if (options.held !== null && !options.bootstrap) {
     io.event({
       type: "progress",
@@ -289,6 +300,7 @@ export async function applyPlatform(io: Io, options: PlatformOptions): Promise<P
       applyCommand: options.applyCommand ?? APPLY_BOOTSTRAP,
     });
     if (outcome.bootstrap === "previewed") return outcome;
+    if (outcome.bootstrap === "applied") options.bootstrapApplied?.();
   }
   // `--bootstrap` reaches the cloud under `--local` too, but nothing else does.
   if (!options.scope.cloud) return outcome;
@@ -547,6 +559,35 @@ async function ensureBackupsStep(
   return "unchanged";
 }
 
+const noDeployment = () =>
+  new CliError("This computer has no cloud deployment, so there is no bootstrap stack to update.");
+
+/** Why AWS turned the terminal's credentials down, or null when `err` says something else. */
+function credentialsReason(err: unknown): string | null {
+  const message = err instanceof Error ? err.message : String(err);
+  return /no working AWS credentials/.test(message) ? message.split(". Sign in")[0]! : null;
+}
+
+const credentialsNeeded = (reason: string) =>
+  new CliError(
+    `The bootstrap stack needs the account's AWS credentials: ${reason}.\n` +
+      "Sign in to the deployment's AWS account in this terminal, then run the update again.",
+  );
+
+/**
+ * What `--bootstrap` needs, checked before an update with other parts changes
+ * anything (CLOUD-SETUP-1046).
+ */
+export async function checkBootstrapNeeds(): Promise<void> {
+  if (!readConfig()?.userPoolId) throw noDeployment();
+  try {
+    await checkBootstrapAccount();
+  } catch (err) {
+    const reason = credentialsReason(err);
+    throw reason === null ? err : credentialsNeeded(reason);
+  }
+}
+
 /**
  * The bootstrap stack's step, in the owner lane. `apply` is `--bootstrap`:
  * apply the change after a question, and stop when the terminal has no AWS
@@ -558,11 +599,7 @@ export async function updateBootstrap(
   options: { apply: boolean; yes: boolean; applyCommand?: string },
 ): Promise<string> {
   if (!readConfig()?.userPoolId) {
-    if (options.apply) {
-      throw new CliError(
-        "This computer has no cloud deployment, so there is no bootstrap stack to update.",
-      );
-    }
+    if (options.apply) throw noDeployment();
     return "skipped";
   }
   if (!options.apply) {
@@ -594,16 +631,10 @@ export async function updateBootstrap(
           "`starkeep cloud bootstrap-update --apply --allow-replacement`, then run the update again.",
       );
     }
-    const message = err instanceof Error ? err.message : String(err);
-    if (!/no working AWS credentials/.test(message)) throw err;
-    const reason = message.split(". Sign in")[0];
-    if (options.apply) {
-      // The person asked for the bootstrap update by name, so the update stops.
-      throw new CliError(
-        `The bootstrap stack needs the account's AWS credentials: ${reason}.\n` +
-          "Sign in to the deployment's AWS account in this terminal, then run the update again.",
-      );
-    }
+    const reason = credentialsReason(err);
+    if (reason === null) throw err;
+    // The person asked for the bootstrap update by name, so the update stops.
+    if (options.apply) throw credentialsNeeded(reason);
     io.warn(
       `Skipped the bootstrap stack: ${reason}.\n` +
         `Sign in to the deployment's AWS account in this terminal, then run \`${options.applyCommand ?? APPLY_BOOTSTRAP}\`.`,
