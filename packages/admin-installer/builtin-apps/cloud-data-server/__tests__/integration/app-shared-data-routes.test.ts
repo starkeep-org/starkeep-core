@@ -1194,6 +1194,19 @@ describe("the copy on a signed-in computer", () => {
     expect(await seen("kim", "todos")).toEqual(["1 Milk (sam)"]);
   });
 
+  it("stays when the person has the app again, also while the cloud remembers the loss (ACCESS-1014)", async () => {
+    const [here, elsewhere] = [computerOf("sam"), computerOf("sam")];
+    await add("kim", "todos", { id: "1", title: "Buy milk" });
+    await here.sync();
+    await here.entries.updateRow("todos", { id: "1" }, { title: "Buy bread" });
+    await allow("sam", ["planner"]);
+    await expect(elsewhere.sync()).rejects.toThrow("APP_NOT_ALLOWED");
+    await state.pg.query(`INSERT INTO platform.app_entitlements VALUES ($1, $2)`, ["sam", APP]);
+    await here.sync();
+    expect(await here.shows()).toEqual(["1 Buy bread (kim)"]);
+    expect(await seen("kim", "todos")).toEqual(["1 Buy bread (kim)"]);
+  });
+
   it("stays with every waiting change while the cloud cannot answer (ACCESS-998)", async () => {
     await add("kim", "todos", { id: "1", title: "Milk" });
     const sam = computerOf("sam");
