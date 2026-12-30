@@ -58,6 +58,23 @@ export async function uninstallLocalApp(appId: string): Promise<LocalAppResult> 
 }
 
 /**
+ * How many changes to the app's shared entries on this machine have not
+ * reached the cloud, or null when the data server gives no count.
+ */
+export async function waitingSharedChanges(appId: string): Promise<number | null> {
+  try {
+    const path = `/admin/apps/${encodeURIComponent(appId)}/data-preview`;
+    const res = await fetch(`${localDataServerUrlFromEnv()}${path}`);
+    // 404 means that this machine holds no data of the app.
+    if (res.status === 404) return 0;
+    if (!res.ok) return null;
+    return ((await res.json()) as { waitingChanges?: number }).waitingChanges ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Delete the data an uninstall kept. `confirm` is the app id the person typed
  * back; the data server refuses a mismatch, an installed app and an app with
  * no kept data.

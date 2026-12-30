@@ -204,6 +204,53 @@ export function removeSharedCopies(
   });
 }
 
+/** Remove the copies of an app with their tables. A new install creates the tables again. */
+export function dropSharedCopies(db: RawDatabase, appId: string): void {
+  whole(db, () => {
+    removeSharedCopies(db, appId);
+    for (const table of storedCopyTables(db, appId)) {
+      run(db, qb.schema.dropTable(table).compile());
+    }
+  });
+}
+
+/** What the copies of an app hold, also after its uninstall. */
+export interface SharedCopyCounts {
+  /** Whether a person has a copy here. */
+  readonly kept: boolean;
+  /** Each table with its entries that nobody deleted. */
+  readonly tables: readonly { readonly name: string; readonly rowCount: number }[];
+  /** The entries with a change that has not reached the cloud. */
+  readonly waiting: number;
+}
+
+export function countSharedCopies(db: RawDatabase, appId: string): SharedCopyCounts {
+  const copies = qb
+    .selectFrom(LOCAL_TABLES.appSharedCopies)
+    .select("copy_id")
+    .where("app_id", "=", appId)
+    .where("not_allowed", "=", 0)
+    .compile();
+  const count = (table: string, column: string, is: "is" | "is not") => {
+    const query = qb
+      .selectFrom(table)
+      .select((eb) => eb.fn.countAll().as("n"))
+      .where(column, is, null)
+      .compile();
+    return Number(runAll(db, query)[0]!["n"]);
+  };
+  const stored = storedCopyTables(db, appId);
+  const prefix = sharedCopyTableName(appId, "");
+  return {
+    kept: runAll(db, copies).length > 0,
+    tables: stored.map((table) => ({
+      name: table.slice(prefix.length),
+      rowCount: count(table, "deleted_at", "is"),
+    })),
+    waiting: stored.reduce((sum, table) => sum + count(table, COPY_WAITING_COLUMN, "is not"), 0),
+  };
+}
+
 /** Remove the entries and the refused changes of every table but these. */
 export function keepOnlyTables(db: RawDatabase, appId: string, tables: readonly string[]): void {
   const kept = tables.map((table) => sharedCopyTableName(appId, table));

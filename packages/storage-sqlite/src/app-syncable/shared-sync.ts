@@ -34,6 +34,7 @@ import {
 } from "@starkeep/storage-adapter";
 import { compiler as qb } from "../query-builder.js";
 import { booleanColumnNames, fromSqliteRows } from "../row-values.js";
+import { getAppSyncableNamespace } from "./namespace.js";
 import {
   readHeldEntry,
   readWaiting,
@@ -79,6 +80,9 @@ export function buildSharedRequest(
 ): { readonly request: SharedExchangeRequest; readonly sent: SentSharedRequest } | null {
   const { appId, setId, personId } = owner;
   let copy = readSharedCopy(db, appId, setId);
+  // An uninstalled app keeps its copy and what waits. `rescan()` cannot
+  // wait for a sync under way, so a request can still come here.
+  if (getAppSyncableNamespace(db, appId) === null) return null;
   const tables = copiedTables(db, appId);
   if (tables.length === 0) {
     // An update of the app took the last mark away.
@@ -147,8 +151,9 @@ export interface SharedAnswerOutcome {
 const NOTHING: SharedAnswerOutcome = { changed: false, moved: false, more: false };
 
 /**
- * Lay an answer over the copy, whole or not at all. An answer for another copy,
- * and one that says that the cloud failed, change nothing.
+ * Lay an answer over the copy, whole or not at all. An answer for another copy
+ * or for an app that was uninstalled meanwhile, and one that says that the cloud
+ * failed, change nothing.
  */
 export function takeSharedAnswer(
   db: RawDatabase,
@@ -162,6 +167,7 @@ export function takeSharedAnswer(
   return whole(db, () => {
     const copy = readSharedCopy(db, appId, setId);
     if (copy?.copyId !== sent.copyId || copy.personId !== personId) return NOTHING;
+    if (getAppSyncableNamespace(db, appId) === null) return NOTHING;
     const member = answer.member.find(({ id }) => id === setId);
     if (member === undefined) {
       removeSharedCopies(db, appId);

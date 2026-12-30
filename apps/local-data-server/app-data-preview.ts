@@ -14,7 +14,11 @@
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { sql } from "kysely";
 import { compareHLC, deserializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
-import { appSyncableTableName, sqliteCompiler as qb } from "@starkeep/storage-sqlite";
+import {
+  appSyncableTableName,
+  countSharedCopies,
+  sqliteCompiler as qb,
+} from "@starkeep/storage-sqlite";
 import { FILE_RECORDS_TABLE, type AppSyncableTableInfo } from "@starkeep/common-data-api";
 import { perAppSyncStateKeys } from "./per-app-sync-state-store.js";
 
@@ -43,6 +47,8 @@ export interface AppDataPreview {
   /** Null when the app keeps no files. */
   files: { count: number; totalBytes: number } | null;
   cloudCopy: CloudCopy;
+  /** Shared entries with a change that has not reached the cloud. */
+  waitingChanges: number;
 }
 
 export function buildAppDataPreview(
@@ -57,16 +63,22 @@ export function buildAppDataPreview(
     rowCount: countLive(db, appSyncableTableName(appId, t.name)),
   }));
   const files = filesEnabled ? countFiles(db, appId) : null;
+  const shared = countSharedCopies(db, appId);
+  previewTables.push(...shared.tables);
+  const ofOwnRows = cloudCopyOf(
+    db,
+    appId,
+    tables.map((t) => t.name),
+  );
+  // Shared entries come from the cloud, so only a waiting change is missing there.
+  const others = tables.length === 0 && shared.kept ? "current" : ofOwnRows;
   return {
     appId,
     tables: previewTables,
     totalRows: previewTables.reduce((sum, t) => sum + t.rowCount, 0),
     files,
-    cloudCopy: cloudCopyOf(
-      db,
-      appId,
-      tables.map((t) => t.name),
-    ),
+    cloudCopy: others === "current" && shared.waiting > 0 ? "behind" : others,
+    waitingChanges: shared.waiting,
   };
 }
 

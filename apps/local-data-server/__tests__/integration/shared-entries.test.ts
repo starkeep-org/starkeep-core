@@ -56,7 +56,7 @@ interface Computer {
   readonly personId: string;
   readonly cloud: FakeCloud;
   server: LocalDataServer;
-  readonly app: InstalledApp;
+  app: InstalledApp;
 }
 
 let shared: FakeSharedEntries;
@@ -220,6 +220,61 @@ describe("an app on a computer without a connection", () => {
     await syncNow(sam);
     await syncNow(kim);
     expect(ours(await shows(kim))).toEqual(expected);
+  }, 60_000);
+
+  it("keeps its copy and what waits through an uninstall (APP-LIFE-1004)", async () => {
+    await online("kim").add("todos", { id: "u", title: "Umbrella" });
+    await sam.cloud.setReachable(true);
+    await syncNow(sam);
+    await sam.cloud.setReachable(false);
+    const before = callerOf(sam);
+    await changeSharedEntry(APP, "todos", { id: "u" }, { title: "Umbrellas" }, before);
+    await addSharedEntry(APP, "todos", { id: "v", title: "Vinegar" }, before);
+    const held = copyOf(sam);
+
+    const gone = await fetch(`${sam.server.url}/admin/apps/${APP}`, { method: "DELETE" });
+    expect(gone.status).toBe(200);
+    expect(copyOf(sam)).toEqual(held);
+    expect((await ask(sam, "/app-data/sets")).status).toBe(401);
+
+    sam.app = await installApp(sam.server, MANIFEST);
+    const ours = (titles: unknown[]) => titles.filter((one) => /^(U|V)/.test(String(one)));
+    expect(ours(await shows(sam))).toEqual(["Umbrellas", "Vinegar"]);
+    await sam.cloud.setReachable(true);
+    await syncNow(sam);
+    await syncNow(kim);
+    expect(ours(await shows(kim))).toEqual(["Umbrellas", "Vinegar"]);
+    expect(copyOf(sam).filter((row) => row["_starkeep_waiting"] !== null)).toEqual([]);
+  }, 60_000);
+
+  it("loses its copy and what waits by Delete data, and the cloud loses nothing (APP-LIFE-1012)", async () => {
+    await online("kim").add("todos", { id: "w", title: "Walnuts" });
+    await sam.cloud.setReachable(true);
+    await syncNow(sam);
+    await sam.cloud.setReachable(false);
+    await changeSharedEntry(APP, "todos", { id: "w" }, { title: "Wine" }, callerOf(sam));
+    const admin = (path: string, init?: RequestInit) =>
+      fetch(`${sam.server.url}/admin${path}`, init);
+    await admin(`/apps/${APP}`, { method: "DELETE" });
+
+    const todos = copyOf(sam).filter((row) => row["deleted_at"] === null).length;
+    const preview = (await (await admin(`/apps/${APP}/data-preview`)).json()) as {
+      tables: { name: string; rowCount: number }[];
+    };
+    expect(preview).toMatchObject({ retained: true, waitingChanges: 1, cloudCopy: "behind" });
+    expect(preview.tables).toContainEqual({ name: "todos", rowCount: todos });
+
+    const deleted = await admin(`/apps/${APP}/delete-data`, post({ confirm: APP }));
+    expect(deleted.status).toBe(200);
+    expect(() => copyOf(sam)).toThrow("no such table");
+    expect((await admin(`/apps/${APP}/data-preview`)).status).toBe(404);
+
+    sam.app = await installApp(sam.server, MANIFEST);
+    expect(copyOf(sam)).toEqual([]);
+    await sam.cloud.setReachable(true);
+    await syncNow(sam);
+    expect(await shows(sam)).toContain("Walnuts");
+    expect(await shows(sam)).not.toContain("Wine");
   }, 60_000);
 
   it("cannot change another member's result, and nothing waits (APP-DATA-982)", async () => {

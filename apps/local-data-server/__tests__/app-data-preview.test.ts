@@ -12,7 +12,10 @@ import { SqliteDatabaseAdapter } from "@starkeep/storage-sqlite";
 import type { RawDatabase } from "@starkeep/storage-adapter";
 import { serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
 import { nodeSqliteDriver } from "../../../packages/storage-sqlite/src/node-driver.js";
-import { getAppSyncableNamespace } from "../../../packages/storage-sqlite/src/index.js";
+import {
+  buildSharedRequest,
+  getAppSyncableNamespace,
+} from "../../../packages/storage-sqlite/src/index.js";
 import { createSqliteSyncStateStore } from "../../../packages/sync-engine/src/sync-state-sqlite.js";
 import { createSqliteUploadQueueStore } from "../../../packages/sync-engine/src/upload-queue-store.js";
 import { installLocal } from "../../../packages/admin-installer/src/local/installer.js";
@@ -122,6 +125,33 @@ describe("buildAppDataPreview's cloud copy", () => {
       tier: "full",
     });
     expect(preview().cloudCopy).toBe("behind");
+  });
+
+  // Shared entries come from the cloud, also when the app keeps no rows of its own.
+  it("counts shared entries, and is behind only for a change that waits", () => {
+    const columns = [{ name: "id", type: "text", primaryKey: true, notNull: true }];
+    installLocal(db as Parameters<typeof installLocal>[0], {
+      ...MANIFEST,
+      id: "league",
+      protocolMinVersion: "1.7.0",
+      targets: ["local", "cloud"],
+      infraRequirements: {
+        appSharedData: {
+          tables: [{ name: "todos", changeBy: "everyone", offline: true, columns }],
+        },
+      },
+    });
+    buildSharedRequest(db, { appId: "league", setId: "everyone", personId: "anna" });
+    const add = db.prepare(
+      `INSERT INTO league_syncable__starkeep_set_todos
+         (_starkeep_set_id, id, created_by, updated_at, node_id, _starkeep_waiting)
+       VALUES ('everyone', ?, 'anna', '1', 'n', ?)`,
+    );
+    const league = () => buildAppDataPreview(db, "league", [], false);
+    add.run("a", null);
+    expect(league()).toMatchObject({ totalRows: 1, cloudCopy: "current", waitingChanges: 0 });
+    add.run("b", '{"added":true,"fields":{"id":"1"}}');
+    expect(league()).toMatchObject({ totalRows: 2, cloudCopy: "behind", waitingChanges: 1 });
   });
 
   it("ignores another channel's queued uploads", async () => {
