@@ -19,8 +19,11 @@ import {
 } from "kysely";
 import { serializeHLC, type HLCTimestamp } from "@starkeep/protocol-primitives";
 import {
+  buildMeasureSinceForNode,
   buildNodeWatermarks,
+  buildReadThroughForNode,
   collectSince,
+  measureSince,
   planNodeScans,
   type NodeScan,
   type SinceDb,
@@ -267,16 +270,88 @@ describe("collectSince — a scan never stops inside one author's timestamp", ()
   });
 });
 
-describe("buildNodeWatermarks", () => {
-  const postgres = new Kysely<SinceDb>({
-    dialect: {
-      createAdapter: () => new PostgresAdapter(),
-      createDriver: () => new DummyDriver(),
-      createIntrospector: (db) => new PostgresIntrospector(db),
-      createQueryCompiler: () => new PostgresQueryCompiler(),
-    },
+const postgres = new Kysely<SinceDb>({
+  dialect: {
+    createAdapter: () => new PostgresAdapter(),
+    createDriver: () => new DummyDriver(),
+    createIntrospector: (db) => new PostgresIntrospector(db),
+    createQueryCompiler: () => new PostgresQueryCompiler(),
+  },
+});
+
+describe("measureSince", () => {
+  const scans: NodeScan[] = [{ nodeId: "A", since: null }];
+
+  /** An author with `count` rows of `bytes` each, at the times 1, 2, 3 and so on. */
+  function stored(count: number, bytes: number) {
+    const windows: number[] = [];
+    return {
+      windows,
+      read: async ({ nodeId, since }: NodeScan, window: number) => {
+        windows.push(window);
+        return Array.from({ length: count }, (_, i) => ({ at: hlc(i + 1, nodeId), bytes }))
+          .filter(({ at }) => since === null || serializeHLC(at) > since)
+          .slice(0, window + 1);
+      },
+    };
+  }
+
+  it("reads twice as many rows each time, and never above the limit", async () => {
+    const s = stored(1_000, 10);
+    const page = await measureSince(scans, 1_000, 1_000_000, s.read);
+    expect(s.windows).toEqual([25, 50, 100, 200, 400, 225]);
+    expect(page.rows.map((r) => r.at.wallTime)).toEqual(
+      Array.from({ length: 1_000 }, (_, i) => i + 1),
+    );
+    expect(page.truncated).toEqual({});
   });
 
+  it("stops once the sizes fill the room", async () => {
+    const s = stored(1_000, 60_000);
+    const page = await measureSince(scans, 1_000, 4_000_000, s.read);
+    expect(s.windows).toEqual([25, 50]);
+    expect(page.truncated).toEqual({ A: hlc(75, "A") });
+  });
+
+  it("reads once for an author with a few rows, and never for nobody", async () => {
+    const s = stored(3, 60_000);
+    expect((await measureSince(scans, 1_000, 1, s.read)).truncated).toEqual({});
+    expect(s.windows).toEqual([25]);
+    expect(await measureSince([], 1_000, 1, s.read)).toEqual({ rows: [], truncated: {} });
+    expect(s.windows).toEqual([25]);
+  });
+
+  it("splits the limit between the authors, and measures each up to the room", async () => {
+    const s = stored(1_000, 100);
+    const both = [...scans, { nodeId: "B", since: null }];
+    const page = await measureSince(both, 100, 1_000_000, s.read);
+    expect(s.windows).toEqual([25, 25, 25, 25]);
+    expect(page.truncated).toEqual({ A: hlc(50, "A"), B: hlc(50, "B") });
+  });
+
+  it("measures nothing for a limit of zero, and vouches for nobody", async () => {
+    const s = stored(3, 1);
+    const page = await measureSince(scans, 0, 1_000, s.read);
+    expect(page).toEqual({ rows: [], truncated: { A: null } });
+    expect(s.windows).toEqual([]);
+  });
+
+  it("leaves the values in the store, and reads a range that includes its last time", () => {
+    const scan = { nodeId: "A", since: "0001" };
+    const sizes = buildMeasureSinceForNode(postgres, "app_data.app__notes", scan, 25);
+    expect(sizes.sql).toBe(
+      `select "updated_at", octet_length(row_to_json("app_data"."app__notes".*)::text) as "_starkeep_row_bytes" from "app_data"."app__notes" where "node_id" = $1 and "updated_at" > $2 order by "updated_at" asc limit $3`,
+    );
+    expect(sizes.parameters).toEqual(["A", "0001", 26]);
+    const range = buildReadThroughForNode(postgres, "app_data.app__notes", scan, "0009");
+    expect(range.sql).toBe(
+      `select * from "app_data"."app__notes" where "node_id" = $1 and "updated_at" > $2 and "updated_at" <= $3 order by "updated_at" asc`,
+    );
+    expect(range.parameters).toEqual(["A", "0001", "0009"]);
+  });
+});
+
+describe("buildNodeWatermarks", () => {
   it("folds max(updated_at) per node over every row", () => {
     const q = buildNodeWatermarks(postgres, "common_data.record_labels");
     expect(q.sql).toMatch(/max\("updated_at"\)/);

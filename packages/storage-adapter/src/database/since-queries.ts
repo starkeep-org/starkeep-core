@@ -64,6 +64,7 @@
 import type { CompiledQuery, Kysely } from "kysely";
 import type { HLCTimestamp } from "@starkeep/protocol-primitives";
 import { compareHLC, serializeHLC } from "@starkeep/protocol-primitives";
+import { rowBytes } from "./app-syncable-rows.js";
 
 /** The dynamic (schema-less) row type both adapters' compilers are built on. */
 export type SinceDb = Record<string, Record<string, unknown>>;
@@ -148,14 +149,42 @@ export function buildScanSinceForNode(
   scan: NodeScan,
   limit: number,
 ): CompiledQuery {
-  let q = k.selectFrom(table).selectAll().where("node_id", "=", scan.nodeId);
-  if (scan.since !== null) {
-    q = q.where("updated_at", ">", scan.since);
-  }
-  return q
-    .orderBy("updated_at", "asc")
+  return rowsAbove(k, table, scan)
+    .selectAll()
     .limit(limit + 1)
     .compile();
+}
+
+/** One author's rows above `since`, oldest first. */
+function rowsAbove(k: Kysely<SinceDb>, table: string, { nodeId, since }: NodeScan) {
+  const rows = k.selectFrom(table).where("node_id", "=", nodeId).orderBy("updated_at", "asc");
+  return since === null ? rows : rows.where("updated_at", ">", since);
+}
+
+/** The times and sizes of the rows that {@link buildScanSinceForNode} brings. */
+export function buildMeasureSinceForNode(
+  k: Kysely<SinceDb>,
+  table: string,
+  scan: NodeScan,
+  limit: number,
+): CompiledQuery {
+  return rowsAbove(k, table, scan)
+    .select(["updated_at", rowBytes(table)])
+    .limit(limit + 1)
+    .compile();
+}
+
+/**
+ * One author's rows above `since` and up to `through`, a serialized HLC. A
+ * range, so every row that shares the last time comes along.
+ */
+export function buildReadThroughForNode(
+  k: Kysely<SinceDb>,
+  table: string,
+  scan: NodeScan,
+  through: string,
+): CompiledQuery {
+  return rowsAbove(k, table, scan).selectAll().where("updated_at", "<=", through).compile();
 }
 
 /**
@@ -290,4 +319,70 @@ export async function collectSince<TRow>(
     }
   }
   return { rows, hasMore, truncated };
+}
+
+/** The time and the size of a stored row. */
+export interface MeasuredRow {
+  readonly at: HLCTimestamp;
+  readonly bytes: number;
+}
+
+/** What {@link measureSince} found, with the ceilings of a {@link SincePage}. */
+export interface MeasuredPage {
+  readonly rows: MeasuredRow[];
+  readonly truncated: Record<string, HLCTimestamp | null>;
+}
+
+/**
+ * How many rows the first read of {@link measureSince} takes. The database
+ * reads a row whole to measure it, so a read of the whole page could cost it
+ * 60 MB for an answer of 4 MB.
+ */
+const FIRST_MEASURED_ROWS = 25;
+
+/**
+ * Measure what each author owes, oldest first, until its sizes reach `room` or
+ * its share of `limit` is full. Each read takes twice as many rows as the one
+ * before. `measure` answers one more row than asked when there is one.
+ *
+ * An author's ceiling is the last measured time. A read can stop between two
+ * rows of one time, and the next one then skips the rest of them. The ceiling
+ * holds all the same, because the rows are loaded as a range that includes its
+ * last time ({@link buildReadThroughForNode}). Only the size of the skipped
+ * rows is missing, so whoever loads the rows has to count them again.
+ */
+export async function measureSince(
+  scans: readonly NodeScan[],
+  limit: number,
+  room: number,
+  measure: (scan: NodeScan, window: number) => Promise<MeasuredRow[]>,
+): Promise<MeasuredPage> {
+  const rows: MeasuredRow[] = [];
+  const truncated: Record<string, HLCTimestamp | null> = {};
+  const share = Math.ceil(limit / scans.length);
+  for (const { nodeId, since: from } of scans) {
+    if (limit <= 0) {
+      truncated[nodeId] = null;
+      continue;
+    }
+    let since = from;
+    let left = share;
+    let bytes = 0;
+    for (let step = FIRST_MEASURED_ROWS; ; step *= 2) {
+      const window = Math.min(step, left);
+      const found = await measure({ nodeId, since }, window);
+      const page = found.slice(0, window);
+      rows.push(...page);
+      if (found.length <= window) break;
+      const last = page[page.length - 1]!.at;
+      left -= page.length;
+      bytes += page.reduce((sum, row) => sum + row.bytes, 0);
+      if (left <= 0 || bytes >= room) {
+        truncated[nodeId] = last;
+        break;
+      }
+      since = serializeHLC(last);
+    }
+  }
+  return { rows, truncated };
 }

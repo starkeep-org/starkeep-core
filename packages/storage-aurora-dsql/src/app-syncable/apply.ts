@@ -26,6 +26,8 @@ import {
   ROW_BYTES,
   arrivingRowOf,
   buildBucketDigest,
+  buildMeasureSinceForNode,
+  buildReadThroughForNode,
   buildRowProbe,
   buildScanSinceForNode,
   buildStoredRowRead,
@@ -34,6 +36,7 @@ import {
   collectSince,
   fieldHlcsToStore,
   keyedWhereFor,
+  measureSince,
   mergeAppRows,
   planNodeScans,
   probeKeyFor,
@@ -48,6 +51,8 @@ import {
   withoutUnknownFields,
   DEFAULT_BUCKET_PREFIX_LENGTH,
   type DigestBucket,
+  type MeasuredPage,
+  type NodeScan,
   type StoredAppRows,
   type StoredRow,
 } from "@starkeep/storage-adapter";
@@ -611,35 +616,71 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
         },
         (row) => deserializeHLC(row["updated_at"] as string),
       );
-      const declared = this.namespace.get(appId)?.tables.find((t) => t.name === table);
-      const names = new Set(rows.flatMap((row) => Object.keys(row)));
-      const info = declared && (await this.knowing(appId, declared, names));
-      const pkColumns = info?.pkColumns ?? [];
-      return {
-        // Converted before the row becomes a wire entry, exactly as the SQLite
-        // side converts its booleans: what goes on the wire is what the app
-        // sees. The driver returns a `bigint` as text, and a declared one
-        // travels as a number.
-        rows: fromPgRows(rows, this.convertersFor(appId, table))
-          .map((row) => rowToWireEntry(appId, table, row, pkColumns, deserializeHLC, info))
-          .filter((entry): entry is AppSyncableRowEntry => entry !== null),
-        hasMore,
-        truncated,
-      };
+      return { rows: await this.toEntries(appId, table, rows), hasMore, truncated };
     } catch (err) {
-      // A read that failed part-way has enumerated nothing it can vouch for,
-      // and `truncated: {}` is the wire value for the opposite — "every author
-      // complete, no ceiling". Returning that lets the round ship rows whose
-      // HLCs sit above the ones this scan never reached, which is the exact
-      // silent-loss shape `round-cut.ts` exists to prevent. Every planned
-      // author therefore gets a `null` ceiling.
-      console.warn(
-        `[app-syncable] scanSince failed for ${appId}.${table}: ${(err as Error).message}`,
-      );
-      const truncated: Record<string, HLCTimestamp | null> = {};
-      for (const scan of scans) truncated[scan.nodeId] = null;
-      return { rows: [], hasMore: true, truncated };
+      return { rows: [], hasMore: true, truncated: unread("scanSince", appId, table, scans, err) };
     }
+  }
+
+  /** See `ScanCapableApplier.measureSince`. Reads nothing when nothing waits. */
+  async measureSince(
+    appId: string,
+    table: string,
+    peerWatermarks: Record<string, HLCTimestamp>,
+    limit: number,
+    room: number,
+  ): Promise<MeasuredPage> {
+    const schemaTable = cloudAppTable(appId, table);
+    const scans = planNodeScans(await this.getNodeWatermarks(appId, table), peerWatermarks);
+    try {
+      return await measureSince(scans, limit, room, async (scan, window) => {
+        const { rows } = await this.run(
+          buildMeasureSinceForNode(this.qb, schemaTable, scan, window),
+        );
+        return rows.map((row) => ({
+          at: deserializeHLC(row["updated_at"] as string),
+          bytes: Number(row[ROW_BYTES]),
+        }));
+      });
+    } catch (err) {
+      return { rows: [], truncated: unread("measureSince", appId, table, scans, err) };
+    }
+  }
+
+  /** See `ScanCapableApplier.readThrough`. One statement for each author in `through`. */
+  async readThrough(
+    appId: string,
+    table: string,
+    peerWatermarks: Record<string, HLCTimestamp>,
+    through: Record<string, HLCTimestamp>,
+  ): Promise<AppSyncableRowEntry[]> {
+    const rows: Record<string, unknown>[] = [];
+    for (const scan of planNodeScans(through, peerWatermarks)) {
+      const last = serializeHLC(through[scan.nodeId]!);
+      const query = buildReadThroughForNode(this.qb, cloudAppTable(appId, table), scan, last);
+      rows.push(...(await this.run(query)).rows);
+    }
+    return this.toEntries(appId, table, rows);
+  }
+
+  /**
+   * Stored rows as they go on the wire. Converted before the row becomes a wire
+   * entry, exactly as the SQLite side converts its booleans: what goes on the
+   * wire is what the app sees. The driver returns a `bigint` as text, and a
+   * declared one travels as a number.
+   */
+  private async toEntries(
+    appId: string,
+    table: string,
+    rows: Record<string, unknown>[],
+  ): Promise<AppSyncableRowEntry[]> {
+    const declared = this.namespace.get(appId)?.tables.find((t) => t.name === table);
+    const names = new Set(rows.flatMap((row) => Object.keys(row)));
+    const info = declared && (await this.knowing(appId, declared, names));
+    const pkColumns = info?.pkColumns ?? [];
+    return fromPgRows(rows, this.convertersFor(appId, table))
+      .map((row) => rowToWireEntry(appId, table, row, pkColumns, deserializeHLC, info))
+      .filter((entry): entry is AppSyncableRowEntry => entry !== null);
   }
 
   /**
@@ -823,6 +864,25 @@ export class DsqlAppSyncableApplier implements AppSyncableApplier, ScanCapableAp
   private columnsOf(appId: string, table: string) {
     return this.namespace.get(appId)?.tables.find((t) => t.name === table)?.columns;
   }
+}
+
+/**
+ * The ceilings of a table whose read failed. A read that failed part-way has
+ * enumerated nothing it can vouch for, and `truncated: {}` is the wire value
+ * for the opposite — "every author complete, no ceiling". Returning that lets
+ * the round ship rows whose HLCs sit above the ones this read never reached,
+ * which is the exact silent-loss shape `round-cut.ts` exists to prevent. Every
+ * planned author therefore gets a `null` ceiling.
+ */
+function unread(
+  method: string,
+  appId: string,
+  table: string,
+  scans: readonly NodeScan[],
+  err: unknown,
+): Record<string, HLCTimestamp | null> {
+  console.warn(`[app-syncable] ${method} failed for ${appId}.${table}: ${(err as Error).message}`);
+  return Object.fromEntries(scans.map((scan) => [scan.nodeId, null]));
 }
 
 /**

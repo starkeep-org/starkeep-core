@@ -187,10 +187,15 @@ export {
 } from "./database/digest-queries.js";
 
 export {
+  buildMeasureSinceForNode,
   buildNodeWatermarks,
+  buildReadThroughForNode,
   buildScanSinceForNode,
   collectSince,
+  measureSince,
   planNodeScans,
+  type MeasuredPage,
+  type MeasuredRow,
   type NodeScan,
   type SinceDb,
   type SincePage,

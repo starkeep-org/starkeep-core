@@ -258,6 +258,10 @@ describe("app-specific rows", () => {
       "from B",
     ]);
     expect(Object.keys(await a.getNodeWatermarks(APP, "tasks"))).toEqual(["node-a"]);
+    const measured = await a.measureSince(APP, "tasks", {}, 100, 1_000);
+    expect(measured.rows.map((r) => r.at.wallTime)).toEqual([1]);
+    const upTo = { "node-a": { wallTime: 9, counter: 0, nodeId: "node-a" } };
+    expect(await a.readThrough(APP, "tasks", {}, upTo)).toEqual(scanA.rows);
 
     const query = await b.runQuery(APP, "tasks", {
       mode: "rows",
