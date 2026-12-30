@@ -16,7 +16,6 @@ import type {
   AppSyncableApplier,
   AppSyncableApplyOutcome,
   AppSyncableRowEntry,
-  AppSyncableTableInfo,
   AppSyncableWriteConditions,
 } from "@starkeep/common-data-api";
 import {
@@ -30,17 +29,18 @@ import {
   type ParsedQuery,
   type ParsedQueryResult,
   type RawDatabase,
-  type SharedEntryWriter,
   type StoredRow,
 } from "@starkeep/storage-adapter";
 import { compiler as qb } from "../query-builder.js";
 import { runSqliteAppQuery } from "./apply.js";
 import {
   copiedTables,
+  readSharedCopy,
   run,
   runAll,
   sharedCopyAccess,
   sharedCopyTableName,
+  type SharedCopy,
   type SharedCopyAccess,
 } from "./shared-copy.js";
 
@@ -132,7 +132,8 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
   constructor(
     private readonly db: RawDatabase,
     private readonly setId: string,
-    private readonly writer: SharedEntryWriter,
+    /** The signed-in person, or null, for whom every copy is closed. */
+    private readonly writer: { readonly personId: string | null },
     /** A clock for shared entries alone, because their times come from other people. */
     private readonly clock: HLCClock,
   ) {}
@@ -145,19 +146,24 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     entry: AppSyncableRowEntry,
     conditions: AppSyncableWriteConditions = {},
   ): AppSyncableApplyOutcome {
-    const table = this.tableOf(entry);
+    const { personId, mayDeleteAny } = this.openCopy(entry.appId, entry.table);
+    const table = copiedTables(this.db, entry.appId).find(({ name }) => name === entry.table)!;
     const key = sharedEntryKey(entry, table);
     const values = sharedEntryValues(entry, key);
     // SQLite takes `Title` for `title`, and the cloud does not.
     const unknown = Object.keys(values).find((n) => !table.columns.some((c) => c.name === n));
     if (unknown !== undefined) throw new Error(`"${unknown}" is not a column of "${table.name}"`);
 
-    this.mustBeOpen(entry.appId, table.name);
     const name = sharedCopyTableName(entry.appId, table.name);
     const stored = readHeldEntry(this.db, name, this.setId, key);
     const held = stored.row;
     const { op } = entry;
-    const skipped = judgeSharedWrite(table, { op, key, values, conditions }, this.writer, stored);
+    const skipped = judgeSharedWrite(
+      table,
+      { op, key, values, conditions },
+      { personId, mayDeleteAny },
+      stored,
+    );
     if (skipped !== null) return { changes: 0, skipped };
 
     const time = held
@@ -175,7 +181,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     ].filter(([, at]) => at === updatedAt);
     storeHeldEntry(this.db, name, this.setId, key, !held, {
       ...row,
-      ...(held ? {} : { [AUTHOR_COLUMN]: this.writer.personId }),
+      ...(held ? {} : { [AUTHOR_COLUMN]: personId }),
       node_id: time.nodeId,
       [FIELD_HLCS_COLUMN]: hlcs,
       [COPY_WAITING_COLUMN]: writeWaiting({
@@ -187,7 +193,7 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
   }
 
   async runQuery(appId: string, table: string, query: ParsedQuery): Promise<ParsedQueryResult> {
-    this.mustBeOpen(appId, table);
+    this.openCopy(appId, table);
     const tables = copiedTables(this.db, appId);
     const result = await runSqliteAppQuery(
       this.db,
@@ -205,15 +211,10 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
     return { ...result, rows };
   }
 
-  private mustBeOpen(appId: string, table: string): void {
+  private openCopy(appId: string, table: string): SharedCopy {
     const owner = { appId, setId: this.setId, personId: this.writer.personId };
     const access = sharedCopyAccess(this.db, owner, table);
     if (access !== "open") throw new SharedCopyClosedError(access, table);
-  }
-
-  private tableOf({ appId, table: name }: AppSyncableRowEntry): AppSyncableTableInfo {
-    const table = copiedTables(this.db, appId).find((t) => t.name === name);
-    if (!table) throw new Error(`App "${appId}" keeps no copy of a shared table "${name}"`);
-    return table;
+    return readSharedCopy(this.db, appId, this.setId)!;
   }
 }

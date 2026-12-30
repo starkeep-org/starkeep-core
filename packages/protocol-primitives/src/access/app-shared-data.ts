@@ -69,6 +69,12 @@ export function isTooFarAhead(at: string, now: number): boolean {
   return wallTime > now + SHARED_CHANGE_MAX_AHEAD_MS || counter > SHARED_CHANGE_MAX_COUNTER;
 }
 
+/** The code of a computer on which nobody is signed in, or somebody else than the copy's owner. */
+export const SHARED_SIGN_IN = "sign-in";
+
+/** The code of a computer that the cloud has not told about a shared table yet. */
+export const SHARED_NOT_LOADED = "not-loaded";
+
 /** The code of a refused change to an entry that the cloud does not hold. */
 export const SHARED_ENTRY_MISSING = "missing";
 
@@ -135,7 +141,12 @@ export type SharedExchangeAnswer =
   | { readonly error: string }
   | {
       /** Every set of the person. A copy of any other set leaves the computer. */
-      readonly member: readonly { readonly id: string; readonly kind: string }[];
+      readonly member: readonly {
+        readonly id: string;
+        readonly kind: string;
+        /** Whether the person may delete another person's entry, as an admin may. */
+        readonly mayDeleteAny?: boolean;
+      }[];
       readonly sets: readonly {
         readonly id: string;
         /** The tables of which computers keep a copy. Any other one leaves the computer. */

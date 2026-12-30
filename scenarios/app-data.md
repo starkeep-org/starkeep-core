@@ -1116,6 +1116,7 @@ Scenario: [APP-DATA-637] An app developer's app on a computer learns that a shar
   # Intent: unclear
   # Test: packages/app-client/__tests__/shared-data.test.ts › "an app on a computer > learns that shared entries need the cloud (APP-DATA-637)"
   # Test: apps/local-data-server/__tests__/integration/shared-data-cloud-required.test.ts › "shared entries on a computer > need the cloud, while personal rows work (APP-DATA-637)"
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > keeps personal rows and shared entries apart (APP-DATA-990, APP-DATA-637)"
   # Note: An app may hide some shared entries from some of its users. The author therefore marks each table whose entries may go to every user's computer.
   Given an app developer's app keeps personal rows and a shared table, and runs on a member's computer
   And the manifest does not mark the shared table for computers
@@ -1128,6 +1129,7 @@ Scenario: [APP-DATA-637] An app developer's app on a computer learns that a shar
 @local
 Scenario: [APP-DATA-980] A member reads and changes shared todos on a computer without a connection
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > reads and changes entries, also after a restart, and sends them later (APP-DATA-980, ACCESS-995)"
   Given a member's computer loaded the todos that all users of an app keep together
   And the computer has no connection
   When the member adds a todo, renames a todo of another member and deletes a third one
@@ -1158,6 +1160,7 @@ Scenario Outline: [APP-DATA-981] A member and another member who change one shar
 @local
 Scenario Outline: [APP-DATA-982] A member without a connection cannot change or delete a result that another member added
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > cannot change another member's result, and nothing waits (APP-DATA-982)"
   # Note: The computer checks the rule against its copy, so the member gets the answer of APP-DATA-626 at once and nothing waits.
   Given a member's computer holds a copy of a table with the rule "author" and has no connection
   And another member added the result "42 points"
@@ -1176,6 +1179,7 @@ Scenario Outline: [APP-DATA-982] A member without a connection cannot change or 
 Scenario: [APP-DATA-983] A member sees another member's true result again after the member's changed copy of Starkeep altered it offline
   # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > shows the true result again after a changed program altered it (APP-DATA-983)"
+  # Test: packages/storage-sqlite/__tests__/shared-sync.test.ts › "an answer > takes the true values after a refusal, also when a changed program altered no time (APP-DATA-983)"
   # Note: The cloud checks each change again, so a changed program on one computer reaches nobody else.
   Given another member added the result "42 points" to a table with the rule "author"
   And the member's computer runs a changed Starkeep that stores "7 points" for this result without a connection
@@ -1208,6 +1212,8 @@ Scenario Outline: [APP-DATA-984] An app developer's app learns which offline cha
 @local
 Scenario Outline: [APP-DATA-985] An app developer's app learns why a computer has no shared entries yet
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > says why it has no entries yet (APP-DATA-985)"
+  # Test: packages/app-client/__tests__/shared-data.test.ts › "an app on a computer > learns why the copy is closed (APP-DATA-985)"
   # Note: Without a sign-in, nobody knows who adds an entry.
   Given an app developer's app offers shared entries on computers
   And <situation>
@@ -1279,6 +1285,7 @@ Scenario Outline: [APP-DATA-989] A member sees another member's change to a shar
 @local
 Scenario: [APP-DATA-990] An app developer's app on a computer never finds personal rows among shared entries, or shared entries among personal rows
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > keeps personal rows and shared entries apart (APP-DATA-990, APP-DATA-637)"
   # Note: APP-DATA-625 states the same for the cloud.
   Given an app developer's app keeps personal rows in "drafts" and shared entries in "todos", and a member's computer holds both
   When the app asks for "todos" at the address of personal rows, for "drafts" at the address of shared entries, and for one table joined to the other
@@ -1303,6 +1310,8 @@ Scenario: [APP-DATA-991] A member without a connection reads who added each shar
 @local
 Scenario: [APP-DATA-992] An app developer's app cannot store a shared entry of more than 16 KiB on a computer
   # Intent: unclear
+  # Test: packages/storage-sqlite/__tests__/shared-copy.test.ts › "a write > keeps an entry below its limit, and names the columns exactly (APP-DATA-992)"
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > keeps each entry below 16 KiB (APP-DATA-992)"
   # Note: APP-DATA-745 states the limit in the cloud. Two changes on two computers can make an entry too large together. The cloud then refuses the later one, and the app finds it in its list of refused changes (APP-DATA-984).
   Given an app developer's app runs on a computer without a connection, and one shared todo holds almost 16 KiB
   When the app changes the todo so that it would hold more than 16 KiB

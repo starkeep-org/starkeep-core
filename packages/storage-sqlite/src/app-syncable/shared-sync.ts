@@ -162,10 +162,13 @@ export function takeSharedAnswer(
   return whole(db, () => {
     const copy = readSharedCopy(db, appId, setId);
     if (copy?.copyId !== sent.copyId || copy.personId !== personId) return NOTHING;
-    if (!answer.member.some(({ id }) => id === setId)) {
+    const member = answer.member.find(({ id }) => id === setId);
+    if (member === undefined) {
       removeSharedCopies(db, appId);
       return { changed: true, moved: false, more: false };
     }
+    const mayDeleteAny = member.mayDeleteAny === true;
+    if (mayDeleteAny !== copy.mayDeleteAny) updateSharedCopy(db, appId, setId, { mayDeleteAny });
     const part = answer.sets.find(({ id }) => id === setId);
     if (part === undefined) return NOTHING;
 
@@ -264,7 +267,8 @@ class AnswerTaker {
       );
     }
     if (entry !== null) {
-      this.lay(table, change.key, entry, held, { added: false, fields });
+      const refused = answer.result === "refused";
+      this.lay(table, change.key, entry, held, { added: false, fields }, refused);
     } else if (fields.size === 0) {
       const name = sharedCopyTableName(this.owner.appId, table.name);
       const whole = { [COPY_SET_COLUMN]: this.owner.setId, ...change.key };
@@ -319,14 +323,16 @@ class AnswerTaker {
     { row, fieldHlcs }: SharedEntry,
     held: HeldEntry,
     waiting: WaitingChanges,
+    refused = false,
   ): void {
     const cloudTime = String(row["updated_at"]);
     const hlcs = hlcOfEachField({ row, updatedAt: cloudTime, fieldHlcs }, table, table.name);
     for (const [name, at] of waiting.fields) hlcs.set(name, at);
     // The same times mean the same values, so `updated_at` stays, and a condition
     // of the app on the entry that it read still holds. A copy that asked for
-    // every entry may lack a field that its table has just gained.
-    if (held.row && !this.sent.all && held.row[AUTHOR_COLUMN] === row[AUTHOR_COLUMN]) {
+    // every entry may lack a field that its table has just gained. After a refusal
+    // the cloud's values count alone, because a changed program may alter no time.
+    if (held.row && !this.sent.all && !refused && held.row[AUTHOR_COLUMN] === row[AUTHOR_COLUMN]) {
       const now = hlcOfEachField(storedVersionOf(held.row), table, table.name);
       if ([...hlcs].every(([name, at]) => now.get(name) === at)) {
         return this.store(table, key, held, waiting, {});

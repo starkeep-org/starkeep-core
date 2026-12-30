@@ -3524,6 +3524,7 @@ Scenario: [ACCESS-994] A member who lost an app finds its shared entries gone fr
 @local
 Scenario: [ACCESS-995] A member who lost an app goes on reading its shared entries on a computer that stays offline
   # Intent: confirmed
+  # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > reads and changes entries, also after a restart, and sends them later (APP-DATA-980, ACCESS-995)"
   # Note: Nobody can take back what a member has seen. The copy has no time limit without contact.
   Given a member's computer holds the shared entries of an app and has no connection
   And a cloud operator removed the app from the member's apps 40 days ago

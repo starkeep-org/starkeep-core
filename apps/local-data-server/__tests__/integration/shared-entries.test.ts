@@ -7,7 +7,18 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  addSharedEntry,
+  changeSharedEntry,
+  deleteSharedEntry,
+  listPeople,
+  listRefusedChanges,
+  listSharedEntries,
+  signedFetch,
+  signedInPerson,
+} from "@starkeep/app-client";
 import type { DeclaredSharedTable } from "@starkeep/common-data-api";
+import { serializeHLC } from "@starkeep/protocol-primitives";
 import {
   startFakeCloud,
   startLocalDataServer,
@@ -15,7 +26,7 @@ import {
   type LocalDataServer,
 } from "@starkeep/testkit";
 import { createFakeSharedEntries, type FakeSharedEntries } from "@starkeep/testkit/shared-entries";
-import { eventually, installApp, testAppManifest, type InstalledApp } from "../helpers.js";
+import { eventually, installApp, openSse, testAppManifest, type InstalledApp } from "../helpers.js";
 
 const APP = "league";
 const columns = [
@@ -25,6 +36,7 @@ const columns = [
 const TABLES: DeclaredSharedTable[] = [
   { name: "todos", changeBy: "everyone", offline: true, columns },
   { name: "results", changeBy: "author", offline: true, columns },
+  { name: "polls", changeBy: "everyone", columns },
 ];
 const base = testAppManifest();
 const MANIFEST = {
@@ -43,7 +55,7 @@ const MANIFEST = {
 interface Computer {
   readonly personId: string;
   readonly cloud: FakeCloud;
-  readonly server: LocalDataServer;
+  server: LocalDataServer;
   readonly app: InstalledApp;
 }
 
@@ -77,8 +89,9 @@ afterAll(async () => {
   }
   await shared?.close();
 });
-beforeEach(() => {
+beforeEach(async () => {
   shared.failures.shared = false;
+  for (const { cloud } of [sam, kim]) await cloud.setReachable(true);
 });
 
 const post = (body?: unknown) => ({
@@ -86,11 +99,15 @@ const post = (body?: unknown) => ({
   headers: { "Content-Type": "application/json" },
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 });
-const syncNow = (computer: Computer) => computer.app.fetch("/sync/now", post());
+const hlcNow = () => serializeHLC({ wallTime: Date.now(), counter: 0, nodeId: "changed" });
+/** By the address that the server has now, which a restart changes. */
+const ask = ({ server, app }: Computer, path: string, init?: Parameters<typeof signedFetch>[2]) =>
+  signedFetch({ appId: APP, hmacSecret: app.hmacSecret, dataServerUrl: server.url }, path, init);
+const syncNow = (computer: Computer) => ask(computer, "/sync/now", post());
 const addDraft = (computer: Computer, id: string) =>
-  computer.app.fetch("/app-data/db/drafts", post({ row: { id, title: "mine" } }));
-const errorOf = async ({ app }: Computer): Promise<string | null> => {
-  const { perApp } = (await (await app.fetch("/sync/status")).json()) as {
+  ask(computer, "/app-data/db/drafts", post({ row: { id, title: "mine" } }));
+const errorOf = async (computer: Computer): Promise<string | null> => {
+  const { perApp } = (await (await ask(computer, "/sync/status")).json()) as {
     perApp: { appId: string; lastError: string | null }[];
   };
   return perApp.find(({ appId }) => appId === APP)!.lastError;
@@ -143,12 +160,212 @@ describe("the sync of an app with a copy", () => {
     kim.cloud.setAccountApps([]);
     await syncNow(kim);
     expect(copyOf(kim)).toEqual([]);
-    const drafts = (await (await kim.app.fetch("/app-data/db/drafts")).json()) as {
+    const drafts = (await (await ask(kim, "/app-data/db/drafts")).json()) as {
       rows: unknown[];
     };
     expect(drafts.rows).toMatchObject([{ id: "d2" }]);
     kim.cloud.setAccountApps("all");
     await syncNow(kim);
     expect(titles(kim)).toContain("Milk");
+  });
+});
+
+/** What the app's server on this computer sends for its person. */
+const callerOf = ({ server, app }: Computer) => ({
+  userToken: null,
+  creds: { appId: APP, hmacSecret: app.hmacSecret, dataServerUrl: server.url },
+});
+async function shows(computer: Computer, table = "todos"): Promise<unknown[]> {
+  const page = await listSharedEntries(APP, table, callerOf(computer), { order: [{ col: "id" }] });
+  if (!page.ok) throw new Error(JSON.stringify(page));
+  return page.value.entries.map((entry) => entry["title"]);
+}
+const notAuthor = { ok: false, reason: "not-author", status: 403 };
+
+describe("an app on a computer without a connection", () => {
+  beforeEach(async () => {
+    await online("kim").add("todos", { id: "a", title: "Apples" });
+    await online("kim").add("todos", { id: "b", title: "Butter" });
+    await online("kim").add("results", { id: "a", title: "42 points" });
+    await syncNow(sam);
+    await sam.cloud.setReachable(false);
+  });
+
+  it("reads and changes entries, also after a restart, and sends them later (APP-DATA-980, ACCESS-995)", async () => {
+    const caller = callerOf(sam);
+    expect(await signedInPerson(APP, caller)).toEqual({ ok: true, value: "sam" });
+    const events = openSse(`${sam.server.url}/events`);
+    await eventually(() => expect(events.comments).toContain("connected"));
+    expect(await addSharedEntry(APP, "todos", { id: "c", title: "Cheese" }, caller)).toMatchObject({
+      value: { added: true },
+    });
+    await changeSharedEntry(APP, "todos", { id: "a" }, { title: "Apricots" }, caller);
+    await deleteSharedEntry(APP, "todos", { id: "b" }, caller);
+    await eventually(() => expect(events.dataEvents.length).toBeGreaterThan(0));
+    await events.close();
+    const expected = ["Apricots", "Cheese"];
+    const ours = (titles: unknown[]) => titles.filter((one) => /^(A|B|C)/.test(String(one)));
+    expect(ours(await shows(sam))).toEqual(expected);
+
+    await sam.server.stopKeepData();
+    sam.server = await startLocalDataServer({
+      starkeepDir: sam.server.starkeepDir,
+      signIn: false,
+      env: { STARKEEP_COGNITO_ENDPOINT: sam.cloud.cognitoEndpoint },
+    });
+    expect(ours(await shows(sam))).toEqual(expected);
+    expect(await signedInPerson(APP, callerOf(sam))).toEqual({ ok: true, value: "sam" });
+
+    await sam.cloud.setReachable(true);
+    await syncNow(sam);
+    await syncNow(kim);
+    expect(ours(await shows(kim))).toEqual(expected);
+  }, 60_000);
+
+  it("cannot change another member's result, and nothing waits (APP-DATA-982)", async () => {
+    const caller = callerOf(sam);
+    const change = changeSharedEntry(APP, "results", { id: "a" }, { title: "7 points" }, caller);
+    expect(await change).toMatchObject(notAuthor);
+    expect(await deleteSharedEntry(APP, "results", { id: "a" }, caller)).toMatchObject(notAuthor);
+    expect(await shows(sam, "results")).toEqual(["42 points"]);
+    expect(copyOf(sam, "results")).toMatchObject([{ _starkeep_waiting: null }]);
+  });
+
+  it("keeps each entry below 16 KiB (APP-DATA-992)", async () => {
+    const caller = callerOf(sam);
+    const change = changeSharedEntry(
+      APP,
+      "todos",
+      { id: "a" },
+      { title: "x".repeat(16 * 1024) },
+      caller,
+    );
+    expect(await change).toMatchObject({ ok: false, reason: "too-large", status: 400 });
+    expect(copyOf(sam).find((row) => row["id"] === "a")).toMatchObject({ _starkeep_waiting: null });
+  });
+});
+
+describe("an app on a computer", () => {
+  it("lists what the cloud refused, for its own person alone (APP-DATA-984)", async () => {
+    await online("kim").add("results", { id: "r", title: "9 points" });
+    await syncNow(sam);
+    // A changed program stores a value past the check.
+    const db = new DatabaseSync(join(sam.server.starkeepDir, "data.db"), { timeout: 5_000 });
+    db.prepare(
+      `UPDATE "league_syncable__starkeep_set_results" SET title = '1 point', _starkeep_waiting = ?
+       WHERE id = 'r'`,
+    ).run(JSON.stringify({ added: false, fields: { title: hlcNow() } }));
+    db.close();
+    await syncNow(sam);
+    expect(await shows(sam, "results")).toContain("9 points");
+    const refused = await listRefusedChanges(APP, callerOf(sam));
+    expect(refused).toMatchObject({
+      ok: true,
+      value: [
+        { table: "results", key: { id: "r" }, changes: { title: "1 point" }, code: "not-author" },
+      ],
+    });
+    expect(await listRefusedChanges(APP, callerOf(kim))).toEqual({ ok: true, value: [] });
+  });
+
+  it("keeps personal rows and shared entries apart (APP-DATA-990, APP-DATA-637)", async () => {
+    const caller = callerOf(sam);
+    await addDraft(kim, "secret");
+    const at = (path: string) => signedFetch(caller.creds, path);
+    expect((await at("/app-data/db/todos")).status).toBe(400);
+    expect(await listSharedEntries(APP, "drafts", caller)).toMatchObject({
+      ok: false,
+      status: 400,
+    });
+    const joined = encodeURIComponent(JSON.stringify([{ table: "todos", on: { id: "id" } }]));
+    expect((await at(`/app-data/db/drafts?join=${joined}`)).status).toBe(400);
+    const joinedBack = encodeURIComponent(JSON.stringify([{ table: "drafts", on: { id: "id" } }]));
+    const set = "/app-data/sets/set-everyone";
+    expect((await at(`${set}/db/todos?join=${joinedBack}`)).status).toBe(400);
+    await syncNow(kim);
+    await syncNow(sam);
+    expect(JSON.stringify(await (await at("/app-data/db/drafts")).json())).not.toContain("secret");
+    // A table without the mark, and the people, need the cloud.
+    const required = { ok: false, cloudRequired: true };
+    expect(await listSharedEntries(APP, "polls", caller)).toEqual(required);
+    expect(await addSharedEntry(APP, "polls", { id: "1" }, caller)).toEqual(required);
+    expect(await listPeople(APP, caller)).toEqual(required);
+
+    const other = await installApp(sam.server, { ...MANIFEST, id: "other", name: "Other" });
+    const theirs = await listSharedEntries("other", "todos", {
+      userToken: null,
+      creds: { appId: "other", hmacSecret: other.hmacSecret, dataServerUrl: sam.server.url },
+    });
+    expect(JSON.stringify(theirs)).not.toContain("Apricots");
+    for (const path of [
+      set,
+      `${set}/files`,
+      `${set}/db/`,
+      `${set}/db/todos/x`,
+      "/app-data/sets/set-2/db/todos",
+    ]) {
+      expect((await at(path)).status, path).toBe(404);
+    }
+    const unsigned = await fetch(`${sam.server.url}${set}/db/todos`);
+    expect(unsigned.status).toBe(401);
+  });
+
+  it("counts no shared entry in the sync check (SYNC-1008)", async () => {
+    await sam.cloud.setReachable(false);
+    await addSharedEntry(APP, "todos", { id: "z", title: "Zest" }, callerOf(sam));
+    await sam.cloud.setReachable(true);
+    const res = await signedFetch(callerOf(sam).creds, "/sync/verify", post());
+    const { channels } = (await res.json()) as {
+      channels: { appId: string; result: Record<string, unknown> }[];
+    };
+    const { result } = channels.find(({ appId }) => appId === APP)!;
+    expect(result).toMatchObject({ missingLocally: 0, missingAtPeer: 0 });
+    const drafts = await signedFetch(callerOf(sam).creds, "/app-data/db/drafts");
+    const { rows } = (await drafts.json()) as { rows: unknown[] };
+    expect(result).toMatchObject({ localRows: rows.length, peerRows: rows.length });
+  });
+
+  it("says why it has no entries yet (APP-DATA-985)", async () => {
+    const quiet = await startFakeCloud({ person: { id: "leo" }, sharedEntries: shared });
+    quiet.installApp(MANIFEST);
+    const config = { apiGatewayUrl: quiet.url, pullIntervalMs: 600_000, pushDebounceMs: 50 };
+    try {
+      for (const [signIn, reason, status] of [
+        [false, "sign-in", 401],
+        [undefined, "not-loaded", 503],
+      ] as const) {
+        const server = await startLocalDataServer({
+          config,
+          ...(signIn === undefined ? {} : { signIn }),
+        });
+        try {
+          // The cloud goes before the app comes, so the app's sync never reaches it.
+          await quiet.setReachable(false);
+          const app = await installApp(server, MANIFEST);
+          const leo: Computer = { personId: "leo", cloud: quiet, server, app };
+          const answer = { ok: false, cloudRequired: false, reason, status };
+          const caller = callerOf(leo);
+          expect(await listSharedEntries(APP, "todos", caller)).toMatchObject(answer);
+          const added = await addSharedEntry(APP, "todos", { id: "1", title: "x" }, caller);
+          expect(added).toMatchObject(answer);
+          expect(copyOf(leo)).toEqual([]);
+          expect((await addDraft(leo, "d")).status).toBe(200);
+        } finally {
+          await server.stop();
+          await quiet.setReachable(true);
+        }
+      }
+    } finally {
+      await quiet.close();
+    }
+  }, 60_000);
+
+  it("says that the account may not use the app (ACCESS-994)", async () => {
+    kim.cloud.setAccountApps([]);
+    await syncNow(kim);
+    const page = await listSharedEntries(APP, "todos", callerOf(kim));
+    expect(page).toMatchObject({ ok: false, reason: "not-allowed", status: 403 });
+    expect(await listRefusedChanges(APP, callerOf(kim))).toEqual({ ok: true, value: [] });
+    kim.cloud.setAccountApps("all");
   });
 });

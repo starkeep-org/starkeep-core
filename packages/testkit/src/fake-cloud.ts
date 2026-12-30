@@ -285,6 +285,8 @@ export interface FakeCloud {
   hasBlob(key: string): Promise<boolean>;
   /** The public shares an app's owner routes hold. */
   publicShares(appId: string): FakePublicShare[];
+  /** While false, a computer meets a refused connection at the cloud's address. */
+  setReachable(reachable: boolean): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -1087,7 +1089,14 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
     sendJson(res, 404, { error: `no route: ${req.method} ${pathname}` });
   }
 
-  await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+  const listen = () =>
+    new Promise<void>((resolve) => server.listen(port, "127.0.0.1", () => resolve()));
+  const hangUp = () =>
+    new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  await listen();
 
   return {
     url,
@@ -1153,10 +1162,15 @@ export async function startFakeCloud(options: FakeCloudOptions = {}): Promise<Fa
     },
     hasBlob: (key) => objectStorage.has(key),
     publicShares: (appId) => [...publicSharesFor(appId).values()],
+    async setReachable(reachable) {
+      if (reachable !== server.listening) await (reachable ? listen() : hangUp());
+    },
     async close() {
-      await new Promise<void>((resolve, reject) =>
-        server.close((err) => (err ? reject(err) : resolve())),
-      );
+      if (server.listening) {
+        await new Promise<void>((resolve, reject) =>
+          server.close((err) => (err ? reject(err) : resolve())),
+        );
+      }
       await databaseAdapter.close();
       await rm(dir, { recursive: true, force: true });
     },

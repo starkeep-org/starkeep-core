@@ -164,6 +164,7 @@ import {
   withOccRetry,
 } from "@starkeep/storage-aurora-dsql";
 import {
+  answerRowRequest,
   createAppSpecificFactory,
   CorruptFileIndexRowError,
   appFileListingJson,
@@ -371,7 +372,6 @@ import {
 } from "./library-views.js";
 import { answerLibraryViewRoute, libraryViewRouteOf } from "./library-view-routes.js";
 import { setFilesSessionPolicy, setSessionPolicy, viewSessionPolicy } from "./view-session.js";
-import { answerRowRequest } from "./app-row-requests.js";
 import { answerSetRequest, answerSharedPart, setOf, sharedPartCounts } from "./app-shared-data.js";
 import {
   admit,
