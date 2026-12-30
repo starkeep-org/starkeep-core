@@ -69,6 +69,9 @@ function json(statusCode: number, body: Record<string, unknown>): ConnectRespons
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
       Pragma: "no-cache",
+      // A program may run in a web page. The gateway of connect.<domain> adds
+      // no such header by itself. The answer depends on no cookie.
+      "Access-Control-Allow-Origin": "*",
     },
     body: JSON.stringify(body),
   };
