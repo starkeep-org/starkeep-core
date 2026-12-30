@@ -394,9 +394,14 @@ class AnswerTaker {
   ): void {
     const fields = new Map(held.waiting.fields);
     const given = new Map<string, string>();
-    for (const [name, at] of [...fields].sort(([, a], [, b]) => (a < b ? -1 : 1))) {
-      const sentAt = Object.hasOwn(change.fields, name) ? change.fields[name]!.at : "";
-      if (at > sentAt || !isTooFarAhead(at, now)) continue;
+    const sent = [...fields]
+      .filter(([name, at]) => Object.hasOwn(change.fields, name) && at <= change.fields[name]!.at)
+      .sort(([, a], [, b]) => (a < b ? -1 : 1));
+    const far = sent.filter(([, at]) => isTooFarAhead(at, now));
+    // `now` lies after the entry's last change, which can be minutes ahead of the
+    // cloud's clock. No field then looks too far ahead, and the later ones are.
+    const late = far.length > 0 ? far : sent.filter(([, at]) => deserializeHLC(at).wallTime > now);
+    for (const [name, at] of late) {
       if (!given.has(at)) given.set(at, this.nextTime(now));
       fields.set(name, given.get(at)!);
     }
