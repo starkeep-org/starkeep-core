@@ -131,9 +131,9 @@ export interface DelegationClaims {
 // A hosted connector (claude.ai, ChatGPT) or Claude Code runs the OAuth
 // authorization code flow with PKCE instead of pasting a token. The host of
 // the consent pages is the authorization server's issuer: the gateway's
-// execute-api hostname, or `connect.<domain>`. The app's MCP endpoint, on the CloudFront host, is the
-// protected resource. The access token is the same `skd_` delegation token,
-// with a short life, and a refresh token renews it.
+// execute-api hostname, or `connect.<domain>`. The app's MCP endpoint, on the
+// CloudFront host, is the protected resource. The access token is the same
+// `skd_` delegation token, with a short life, and a refresh token renews it.
 
 /** The authorization endpoint. A browser starts the flow here. */
 export const CONNECT_AUTHORIZE_ROUTE = "/connect/authorize";
