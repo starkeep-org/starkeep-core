@@ -484,7 +484,10 @@ Scenario: [CLI-1048] A local operator whose update fails late is told what finis
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > that fails after a part finished > names the finished parts and the command for the rest (CLI-1048)"
   # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > that fails after a part finished > adds nothing when no part finished"
-  # Note: "--redeploy-apps" applies an app whose folder already holds the new code. After a failure in the platform's part, the message names the person's own command without "--bootstrap".
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > that fails after a part finished > names every app whose move to another address is still due (CLI-1048)"
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > that fails after a part finished > names the commit that a relative --to moved to, not a second step back (CLI-1048)"
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > that fails after a part finished > applies the repositories already pulled when a later pull fails (CLI-1048)"
+  # Note: "--redeploy-apps" applies an app whose folder already holds the new code. After a failure in the platform's part, the message names the person's own command without "--bootstrap". With "--own-address", "--shared-address" or "--default-address", the command also names each updated app whose move is still due. After a move with "--to HEAD~1", the command names the commit itself.
   Given "dice" and "notes" are installed
   And "starkeep update --all --bootstrap" updated the bootstrap stack, the platform and "dice"
   When the update of "notes" fails
