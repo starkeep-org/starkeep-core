@@ -447,6 +447,34 @@ describe("an answer", () => {
   });
 });
 
+describe("an update of the app that adds a field", () => {
+  const [results, todos] = TABLES;
+  const due = { name: "due", type: "text" } as const;
+  const addDue = () =>
+    installShared(db, [results!, { ...todos!, columns: [...todos!.columns, due] }]);
+  const withDue = (id: string) => cloudEntry(id, "Milk", { due: "tomorrow" });
+
+  it("fills the field in every part of a cut answer, and changes no time of an entry", () => {
+    const at = cloudTime();
+    take(answerWith({ news: [withDue("1"), withDue("2")] }));
+    addDue();
+    take(answerWith({ news: [withDue("1")], more: true }));
+    expect(take(answerWith({ news: [withDue("2")] })).changed).toBe(true);
+    expect(storedRow(db, "todos", "1")).toMatchObject({ due: "tomorrow", updated_at: at });
+    expect(storedRow(db, "todos", "2")).toMatchObject({ due: "tomorrow", updated_at: at });
+    expect(take(answerWith({ news: [withDue("2")] })).changed).toBe(false);
+  });
+
+  it("still asks for every entry when an answer was under way during the update", () => {
+    take(answerWith({ news: [withDue("1")] }));
+    const { sent } = request();
+    addDue();
+    take(answerWith({ news: [withDue("2")], mark: "m2" }), sent);
+    expect(storedRow(db, "todos", "2")).toMatchObject({ due: "tomorrow" });
+    expect(request().request.sets[0]!.mark).toBeNull();
+  });
+});
+
 describe("a refusal of the app", () => {
   it("takes the copy away once, and a later answer brings a new one (ACCESS-995)", async () => {
     take(answerWith({ news: [cloudEntry("1", "Milk")] }));
