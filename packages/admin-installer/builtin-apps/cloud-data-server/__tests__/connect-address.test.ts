@@ -489,6 +489,40 @@ describe("connect.<domain>", () => {
       }
     }
   });
+
+  // The gateway joins the values of a repeated name with a comma.
+  it("counts only the gateway's own mark, and names itself for any other (ACCESS-867)", async () => {
+    for (const [mark, issuer] of [
+      ["gateway", GATEWAY],
+      ["", CONNECT],
+      ["https://evil.example", CONNECT],
+      ["gateway,gateway", CONNECT],
+      ["other,gateway", CONNECT],
+    ] as const) {
+      const query = new URLSearchParams({
+        client_id: "https://client.example/metadata.json",
+        redirect_uri: REDIRECT,
+        response_type: "token",
+        starkeep_issuer: mark,
+      });
+      const res = await send(CONNECT, "/connect/authorize", { rawQueryString: `${query}` });
+      const answer = new URL(res.headers!.Location!);
+      expect(answer.origin, mark).toBe(new URL(REDIRECT).origin);
+      expect(answer.searchParams.get("error"), mark).toBe("unsupported_response_type");
+      expect(answer.searchParams.get("iss"), mark).toBe(`https://${issuer}`);
+    }
+  });
+
+  // The main gateway adds this header itself. The gateway of connect.<domain> adds none.
+  it("lets a program in a web page read the answer of the token address (ACCESS-867)", async () => {
+    const res = await send(CONNECT, "/connect/token", {
+      method: "POST",
+      headers: { origin: "https://program.example" },
+      body: "grant_type=refresh_token",
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.headers!["Access-Control-Allow-Origin"]).toBe("*");
+  });
 });
 
 describe("the sign-in that an app describes to a program", () => {
