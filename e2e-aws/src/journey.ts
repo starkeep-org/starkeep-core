@@ -2182,6 +2182,20 @@ export function defineCloudJourney(app: JourneyApp, options: CloudJourneyOptions
           try {
             const page = await browser.newPage();
             problemReport = watchPageProblems(page);
+            // Probe's page lists at most 200 records, by their random IDs, and a
+            // kept-up stack holds more. The page gets the newest 200 instead.
+            await page.route(/\/data\/records\?limit=200&/, async (route) => {
+              const url = new URL(route.request().url());
+              url.searchParams.set("limit", "1000");
+              const response = await route.fetch({ url: url.href });
+              if (!response.ok()) return route.fulfill({ response });
+              const list = (await response.json()) as { records: { created_at: string }[] };
+              list.records.sort((x, y) => (x.created_at < y.created_at ? 1 : -1));
+              await route.fulfill({
+                response,
+                json: { ...list, records: list.records.slice(0, 200) },
+              });
+            });
             await signInWithBrowser({
               page,
               appUrl,
