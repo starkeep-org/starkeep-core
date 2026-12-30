@@ -1257,9 +1257,16 @@ describe("the copy on a signed-in computer", () => {
     await add("kim", "todos", { id: "1", title: "Milk" });
     const sam = computerOf("sam");
     await sam.sync();
-    await rename("Bread")(sam);
     // An uninstall takes the row before the credential, and a reinstall writes it last.
     await state.pg.query("DELETE FROM platform.app_syncable_namespaces WHERE app_id = $1", [APP]);
+    // The first request holds no change, and the next one holds the change made meanwhile.
+    sam.network.answer = async (response) => {
+      await rename("Bread")(sam);
+      return response;
+    };
+    await sam.sync();
+    sam.network.answer = async (response) => response;
+    expect(await sam.shows()).toEqual(["1 Bread (kim)"]);
     await sam.sync();
     expect(await sam.shows()).toEqual(["1 Bread (kim)"]);
     expect([sam.waits(), sam.refused()]).toEqual([1, []]);
