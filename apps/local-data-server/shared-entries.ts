@@ -1,0 +1,52 @@
+/** This computer's copies of the shared entries of its apps, for the sync (STA-463). */
+import { EVERYONE_SET_ID, type HLCClock } from "@starkeep/protocol-primitives";
+import type { RawDatabase } from "@starkeep/storage-adapter";
+import {
+  buildSharedRequest,
+  takeSharedAnswer,
+  takeSharedRefusal,
+  type SentSharedRequest,
+  type SharedCopyOwner,
+} from "@starkeep/storage-sqlite";
+import type { SharedEntriesPart } from "@starkeep/sync-engine";
+
+export interface SharedEntriesOptions {
+  readonly db: RawDatabase;
+  /** The signed-in person whose library this computer holds, or null. */
+  readonly personId: () => string | null;
+  /** A clock for shared entries alone, because their times come from other people. */
+  readonly clock: HLCClock;
+  /** An app has something new to show. */
+  readonly onChange: (appId: string) => void;
+}
+
+interface Sent {
+  readonly owner: SharedCopyOwner;
+  readonly request: SentSharedRequest;
+}
+
+export function createSharedEntriesOf(options: SharedEntriesOptions) {
+  const { db, personId, clock, onChange } = options;
+  return (appId: string): SharedEntriesPart<Sent> => {
+    const ownerNow = (): SharedCopyOwner | null => {
+      const person = personId();
+      return person === null ? null : { appId, setId: EVERYONE_SET_ID, personId: person };
+    };
+    return {
+      request() {
+        const owner = ownerNow();
+        const built = owner && buildSharedRequest(db, owner);
+        return built && { request: built.request, sent: { owner, request: built.sent } };
+      },
+      take({ owner, request }, answer) {
+        const outcome = takeSharedAnswer(db, owner, request, answer, clock);
+        if (outcome.changed) onChange(appId);
+        return outcome;
+      },
+      refused() {
+        const owner = ownerNow();
+        if (owner && takeSharedRefusal(db, owner)) onChange(appId);
+      },
+    };
+  };
+}

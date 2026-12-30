@@ -8,6 +8,7 @@ import type { DeclaredSharedTable } from "@starkeep/common-data-api";
 import {
   SHARED_ENTRY_MAX_BYTES,
   createHLCClock,
+  deserializeHLC,
   serializeHLC,
   type SharedChange,
 } from "@starkeep/protocol-primitives";
@@ -375,9 +376,20 @@ describe("a change", () => {
 
   it("with a time too far ahead changes nothing and gets the cloud's time (APP-DATA-988)", async () => {
     await add("todos", "1", "Milk");
+    await sync([change("todos", "1", { done: true }, at(now + 4 * MINUTE))]);
+    const held = await rowOf("todos", "1");
+    const wallOf = (row: typeof held) => deserializeHLC(String(row!["updated_at"])).wallTime;
+    expect(wallOf(held)).toBeGreaterThan(now);
     for (const when of [at(now + 5 * MINUTE + 1), at(now, "computer", 0xf000)]) {
-      const { answers } = await sync([change("todos", "1", { title: "Later" }, when)]);
-      expect(answers).toEqual([{ table: "todos", key: { id: "1" }, result: "clock", now }]);
+      const { answers } = await sync([
+        change("todos", "1", { title: "Later" }, when),
+        fresh("todos", "2", { title: "Later" }, when),
+      ]);
+      // The change of an entry comes after the entry, also when that one's clock ran ahead.
+      expect(answers).toEqual([
+        { table: "todos", key: { id: "1" }, result: "clock", now: wallOf(held) + 1 },
+        { table: "todos", key: { id: "2" }, result: "clock", now },
+      ]);
     }
     expect(await rowOf("todos", "1")).toMatchObject({ title: "Milk" });
     const { answers } = await sync([change("todos", "1", { title: "x" }, at(now + 5 * MINUTE))]);

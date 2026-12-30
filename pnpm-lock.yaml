@@ -692,6 +692,9 @@ importers:
       '@noble/curves':
         specifier: ^2.2.0
         version: 2.2.0
+      '@starkeep/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../../storage-sqlite
       '@types/aws-lambda':
         specifier: ^8.10.0
         version: 8.10.161
@@ -1210,6 +1213,9 @@ importers:
 
   packages/testkit:
     dependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.5.4
+        version: 0.5.4
       '@starkeep/admin-installer':
         specifier: workspace:*
         version: link:../admin-installer
@@ -1225,6 +1231,9 @@ importers:
       '@starkeep/storage-adapter':
         specifier: workspace:*
         version: link:../storage-adapter
+      '@starkeep/storage-aurora-dsql':
+        specifier: workspace:*
+        version: link:../storage-aurora-dsql
       '@starkeep/storage-fs':
         specifier: workspace:*
         version: link:../storage-fs

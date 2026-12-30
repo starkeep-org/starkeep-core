@@ -1913,6 +1913,7 @@ Scenario: [APP-LIFE-784] A cloud operator who goes back to a version without sha
 @cloud @local
 Scenario: [APP-LIFE-1003] A member's computer deletes its copy of a shared table after an update takes the table's mark away
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > loses a table whose mark an update took away (APP-LIFE-1003)"
   # Note: A change that still waited on the computer goes with the copy.
   Given a member's computer holds the shared entries of "todos", which the app's manifest marks for computers
   And a cloud operator installed an update whose manifest no longer marks "todos"

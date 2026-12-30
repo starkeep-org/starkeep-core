@@ -3508,6 +3508,8 @@ Scenario: [ACCESS-779] A cloud operator who deletes a member's account leaves th
 @local @cloud
 Scenario: [ACCESS-994] A member who lost an app finds its shared entries gone from the computer after the next contact with the cloud
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the sync of a signed-in computer > opens for no other door, and for no person without the app (ACCESS-994)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > leaves with the app, and reaches nobody with what still waited (ACCESS-994)"
   # Note: The cloud refuses the member after about two minutes. A connected computer learns of it within about 17 minutes. ACCESS-267 states what happens to the member's personal rows.
   Given a member's computer holds the shared entries of an app, with a todo that waits for the cloud and personal rows of the member
   And a cloud operator removed the app from the member's apps more than two minutes ago
@@ -3561,6 +3563,8 @@ Scenario: [ACCESS-997] A member who gets an app back finds its shared entries on
 @local @cloud
 Scenario Outline: [ACCESS-998] A member keeps the shared entries and every waiting change while the cloud cannot answer
   # Intent: confirmed
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the sync of a signed-in computer > keeps the personal rows when the shared part fails (ACCESS-998)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > stays with every waiting change while the cloud cannot answer (ACCESS-998)"
   Given a member's computer holds the shared entries of an app, and a renamed todo waits for the cloud
   And <failure>
   When the computer tries to sync
@@ -3591,6 +3595,7 @@ Scenario: [ACCESS-999] An app developer's device learns from a notice about shar
 @local @cloud
 Scenario: [ACCESS-1000] An app developer's shared table without an offline copy never leaves the cloud through a computer's sign-in
   # Intent: unclear
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the copy on a signed-in computer > gets nothing of a table without a mark, also with a changed program (ACCESS-1000)"
   # Note: A member can change the program on the own computer. An app may hide some entries from some of its users, and only the app's server in the cloud does so.
   Given an app developer's app keeps shared entries in a table that the manifest does not mark for computers
   And a member who may use the app runs a changed Starkeep on a signed-in computer

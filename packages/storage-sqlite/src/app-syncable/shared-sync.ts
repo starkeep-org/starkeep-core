@@ -189,8 +189,8 @@ export function takeSharedAnswer(
       mark: part.mark,
       notAllowed: false,
       lastGivenTime: take.lastGivenTime,
-      // The list of an app is whole or not there yet.
-      loaded: part.more ? copy.loaded.filter((name) => tables.has(name)) : names,
+      // An app shows what has arrived, and hears of the rest.
+      loaded: names,
     });
     const waits = waitingChanges(db, owner, [...tables.values()]).length > 0;
     return {

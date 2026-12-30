@@ -9,6 +9,7 @@ export {
   FAKE_CLOUD_USER_ID,
   FAKE_CLOUD_ACCOUNT,
   type FakeCloud,
+  type FakeCloudOptions,
   type FakeCloudFailures,
   type FakeCloudPlatform,
   type FakeCloudExchangeLogEntry,
