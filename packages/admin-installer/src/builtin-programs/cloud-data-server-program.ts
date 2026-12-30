@@ -1347,7 +1347,8 @@ export function buildCloudDataServerProgram(
 
     // Discovery for MCP clients. No authorizer: the documents are public. The
     // broker answers the protected resource metadata through CloudFront only,
-    // and the authorization server metadata on the execute-api hostname only.
+    // and the authorization server metadata on this gateway's hostname and on
+    // connect.<domain>.
     const oauthRoutes = (
       [
         ["route-oauth-protected-resource", OAUTH_PRM_ROUTE_KEY],

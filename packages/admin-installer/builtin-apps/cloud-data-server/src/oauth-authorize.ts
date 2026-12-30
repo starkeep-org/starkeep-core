@@ -25,6 +25,7 @@ import {
   OAUTH_SCOPES,
   type DelegationMode,
 } from "@starkeep/protocol-primitives";
+import { FORWARDED_ISSUER } from "./connect-address.js";
 import {
   accountOf,
   admitHeld,
@@ -76,6 +77,7 @@ const PARAMS = [
   "resource",
   "scope",
   "state",
+  FORWARDED_ISSUER.name,
 ] as const;
 
 type AuthorizeParams = Partial<Record<(typeof PARAMS)[number], string>>;
@@ -123,11 +125,12 @@ export function readPendingOAuth(
 }
 
 /**
- * The issuer: the gateway's own host, which serves the authorization server
- * metadata. A client refuses an answer that names another issuer.
+ * The issuer whose metadata the client read: the host that it opened. `mark`
+ * is the value of {@link FORWARDED_ISSUER}, which says that the client opened
+ * the gateway's link. Any other value counts as none.
  */
-export function issuerOf(deps: Pick<ConnectDeps, "issuerHost">): string {
-  return `https://${deps.issuerHost}`;
+function issuerOf(deps: ConnectDeps, mark: string | null | undefined): string {
+  return `https://${mark === FORWARDED_ISSUER.value ? deps.gatewayHost : deps.host}`;
 }
 
 /** The client's redirect URI with an OAuth response's parameters added. */
@@ -143,7 +146,7 @@ export function clientRedirect(
 }
 
 function errorRedirect(
-  deps: ConnectDeps,
+  issuer: string,
   redirectUri: string,
   state: string | undefined,
   error: string,
@@ -155,7 +158,7 @@ function errorRedirect(
       error,
       error_description: description,
       state,
-      iss: issuerOf(deps),
+      iss: issuer,
     }),
   };
 }
@@ -180,7 +183,13 @@ async function checkRequest(params: AuthorizeParams, deps: ConnectDeps): Promise
 
   const state = params.state && params.state.length <= MAX_PARAM ? params.state : undefined;
   const fail = (error: string, description: string) =>
-    errorRedirect(deps, redirectUri, state, error, description);
+    errorRedirect(
+      issuerOf(deps, params[FORWARDED_ISSUER.name]),
+      redirectUri,
+      state,
+      error,
+      description,
+    );
   if (params.state && state === undefined) return fail("invalid_request", "state is too long");
   if (params.response_type !== "code") {
     return fail("unsupported_response_type", "Only response_type=code is supported");
@@ -246,6 +255,7 @@ function consentPage(
   row: AuthorizationRow,
   appName: string,
   cookies: string[],
+  forwarded: boolean,
 ): ConnectResponse {
   const { token, cookies: csrfCookies } = csrfFor(req);
   const clientHost = hostOf(row.client_id);
@@ -273,6 +283,9 @@ function consentPage(
         `from a program you trust.</p>`
       : "") +
     heldForm(row, token) +
+    (forwarded
+      ? `<input type="hidden" name="${FORWARDED_ISSUER.name}" value="${FORWARDED_ISSUER.value}">`
+      : "") +
     `<fieldset><legend>Access</legend>` +
     `<label><input type="radio" name="mode" value="read"${readwrite ? "" : " checked"}> ` +
     `Read, and add labels</label>` +
@@ -323,7 +336,9 @@ export async function oauthCallback(
     code_challenge: r.codeChallenge,
     requested_scope: r.requestedScope,
   });
-  return held.ok ? consentPage(req, deps, held.row, r.app.name, held.cookies) : held.page;
+  if (!held.ok) return held.page;
+  const forwarded = pending.params[FORWARDED_ISSUER.name] === FORWARDED_ISSUER.value;
+  return consentPage(req, deps, held.row, r.app.name, held.cookies, forwarded);
 }
 
 // ---------------------------------------------------------------------------
@@ -343,7 +358,7 @@ export async function approveAuthorization(
   const posted = await heldSignIn(req, deps, "Start the connection again from your program.");
   if (!posted.ok) return posted.page;
   const { form, row, db, clear, answered } = posted.held;
-  const issuer = issuerOf(deps);
+  const issuer = issuerOf(deps, form.get(FORWARDED_ISSUER.name));
   const state = row.state ?? undefined;
 
   if (form.get("decision") !== "approve") {

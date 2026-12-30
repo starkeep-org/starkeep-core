@@ -13,12 +13,14 @@ import {
   type MetadataDeps,
 } from "../src/oauth-metadata.js";
 
-const ISSUER = "https://abc123.execute-api.us-east-1.amazonaws.com";
+const GATEWAY = "abc123.execute-api.us-east-1.amazonaws.com";
+const ISSUER = `https://${GATEWAY}`;
 
 function deps(over: Partial<MetadataDeps> = {}): MetadataDeps {
   return {
     throughCloudFront: true,
-    issuer: ISSUER,
+    host: GATEWAY,
+    issuerHostFor: async () => GATEWAY,
     viewerBase: async () => "https://cloud.example.com",
     connectableApps: async () => [
       { appId: "probe", name: "Probe", delegatedPaths: ["/mcp", "/items/{id}"] },

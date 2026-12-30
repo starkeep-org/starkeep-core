@@ -45,7 +45,7 @@ export interface OAuthStepsContext {
   /** The app's MCP route, relative to its mount, declared `auth: "delegated"`. */
   readonly mcpPath: string;
   readonly admin: () => { email: string; password: string };
-  /** The host that serves the consent pages, by default the gateway's own. */
+  /** The host of the consent pages, which is also the sign-in's issuer. By default the gateway's. */
   readonly pagesHost?: () => string;
 }
 
@@ -102,8 +102,10 @@ export interface McpClientOptions {
   readonly serverUrl: string;
   /** The app's own address on the same host, which serves the client's document. */
   readonly appUrl: string;
-  /** The gateway's address, which every document names. */
+  /** The gateway's address, which an app's links to the connections page name. */
   readonly gatewayUrl: string;
+  /** The issuer that the app names: the gateway, or `connect.<domain>` for an app on the domain. */
+  readonly issuerUrl: string;
   /** The host that must show the consent and connections pages. */
   readonly pagesHost: string;
   readonly admin: Pick<AdminCredentials, "email" | "password">;
@@ -112,18 +114,25 @@ export interface McpClientOptions {
 /**
  * Connect an MCP client as a member does: the SDK finds the authorization
  * server, the browser signs in and approves, and the SDK exchanges the code.
- * `prepare` runs in the browser's page before the client opens its link.
+ * `prepare` runs in the browser's page before the client opens its link. With
+ * `earlier`, the client still holds a connection to another issuer, and must
+ * ask for a new approval.
  */
 export async function connectMcpClient(
-  options: McpClientOptions & { prepare?: (page: Page) => Promise<void> },
+  options: McpClientOptions & {
+    prepare?: (page: Page) => Promise<void>;
+    earlier?: MemoryProvider;
+  },
 ): Promise<MemoryProvider> {
-  const { browser, serverUrl, gatewayUrl, admin } = options;
+  const { browser, serverUrl, issuerUrl, admin } = options;
   const provider = new MemoryProvider(`${options.appUrl}${CLIENT_DOCUMENT_PATH}`);
+  provider.info = options.earlier?.info;
+  provider.saved = options.earlier?.saved;
   // No resource metadata URL: the gateway's 401 names none, so the SDK
   // takes the well-known fallback, as Claude Code would.
   expect(await auth(provider, { serverUrl })).toBe("REDIRECT");
   const authorizationUrl = provider.authorizationUrl!;
-  expect(authorizationUrl.origin).toBe(gatewayUrl);
+  expect(authorizationUrl.origin).toBe(issuerUrl);
   expect(authorizationUrl.searchParams.get("client_id")).toBe(provider.clientMetadataUrl);
   expect(authorizationUrl.searchParams.get("resource")).toBe(serverUrl);
 
@@ -152,7 +161,8 @@ export async function connectMcpClient(
   expect(landed.searchParams.get("code"), landed.href).toBeTruthy();
   await page.close();
 
-  expect(landed.searchParams.get("iss")).toBe(gatewayUrl);
+  // A client compares this address with the one in the metadata that it read.
+  expect(landed.searchParams.get("iss")).toBe(issuerUrl);
   expect(landed.searchParams.get("state")).toBe(authorizationUrl.searchParams.get("state"));
   const authorizationCode = landed.searchParams.get("code")!;
   expect(await auth(provider, { serverUrl, authorizationCode })).toBe("AUTHORIZED");
@@ -191,7 +201,7 @@ export async function revokeMcpClient(
   expect(new URL(page.url()).host).toBe(options.pagesHost);
   await page.close();
 
-  const res = await fetch(`${gatewayUrl}/connect/token`, {
+  const res = await fetch(`${options.issuerUrl}/connect/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -235,6 +245,8 @@ export function defineOAuthSteps(d: OAuthStepsContext): void {
   let provider: MemoryProvider;
   const edge = () => d.config().publicBaseUrl!.replace(/\/+$/, "");
   const gateway = () => d.config().apiGatewayUrl!.replace(/\/+$/, "");
+  const pagesHost = () => d.pagesHost?.() ?? new URL(gateway()).host;
+  const issuer = () => `https://${pagesHost()}`;
   const mcpUrl = () => `${edge()}/apps/${d.appId}${d.mcpPath}`;
 
   afterAll(async () => {
@@ -248,7 +260,8 @@ export function defineOAuthSteps(d: OAuthStepsContext): void {
     serverUrl: mcpUrl(),
     appUrl: `${edge()}/apps/${d.appId}`,
     gatewayUrl: gateway(),
-    pagesHost: d.pagesHost?.() ?? new URL(gateway()).host,
+    issuerUrl: issuer(),
+    pagesHost: pagesHost(),
     admin: d.admin(),
   });
 
@@ -262,12 +275,14 @@ export function defineOAuthSteps(d: OAuthStepsContext): void {
     expect(prm.status).toBe(200);
     const resource = (await prm.json()) as { resource: string; authorization_servers: string[] };
     expect(resource.resource).toBe(mcpUrl());
-    expect(resource.authorization_servers).toEqual([gateway()]);
+    expect(resource.authorization_servers).toEqual([issuer()]);
 
-    const as = await fetch(`${gateway()}/.well-known/oauth-authorization-server`);
+    const as = await fetch(`${issuer()}/.well-known/oauth-authorization-server`);
     expect(as.status).toBe(200);
     expect(await as.json()).toMatchObject({
-      issuer: gateway(),
+      issuer: issuer(),
+      authorization_endpoint: `${issuer()}/connect/authorize`,
+      token_endpoint: `${issuer()}/connect/token`,
       client_id_metadata_document_supported: true,
       code_challenge_methods_supported: ["S256"],
     });

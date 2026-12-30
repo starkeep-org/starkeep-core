@@ -109,8 +109,9 @@ Each run picks a random six-character id. The two test names are
    sign-in page on the same host; a sign-in finishes on the host it began on; a
    session refresh and a sign-out succeed on each host; a refresh with a foreign
    `Origin` returns 403.
-   The official MCP SDK then connects to the probe app through the domain, and
-   the member approves on `connect.<first name>`.
+   The official MCP SDK then connects to the probe app through the domain. Its
+   link, its token address and its issuer all name `connect.<first name>`, where
+   the member approves.
 5. **Signed bytes.** A signed URL names the custom host, serves the bytes, and
    CloudFront refuses a tampered or missing signature.
    Then **an app's own address**: the probe app, installed with
@@ -137,6 +138,7 @@ Each run picks a random six-character id. The two test names are
    the default to `<probe>.<second name>`. Afterwards the connections page answers on `connect.<second name>`, and nothing of
    `connect.<first name>` is left. AWS holds a certificate for some minutes
    after its last use, so the suite may run the update once or twice more.
+   A program from the first name asks for one new approval on the second.
 7. **Removal**: the second name's A records are gone, the distribution no longer
    answers on the name, and the public base URL returns to the
    `cloudfront.net` name. The distribution keeps the certificate with no
@@ -149,7 +151,8 @@ Each run picks a random six-character id. The two test names are
 8. **Teardown with a domain attached**: the run reattaches the first name,
    which swaps the kept certificate out and deletes it with its validation
    record. The program from step 7 renews its access without a new approval, and
-   the member ends it on `connect.<first name>`. The run then runs the teardown `STARKEEP_AWS_TEARDOWN` asks for.
+   the member ends it on `connect.<first name>`. Pointed at the first name, the
+   same program asks for one new approval there. The run then runs the teardown `STARKEEP_AWS_TEARDOWN` asks for.
    Afterwards no record and no certificate of this stack remains at either test
    name: deleting the distribution releases its certificate at once. No API,
    name, certificate or parameter of the consent pages' address remains. With

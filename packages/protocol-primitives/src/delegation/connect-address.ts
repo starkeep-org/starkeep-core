@@ -16,9 +16,9 @@ export function connectHostOf(domain: string): string {
 
 /** The parameter's value: the two hosts that serve the consent pages, and the forward. */
 export interface ConnectAddress {
-  /** The gateway's own execute-api host name: the OAuth issuer. */
+  /** The gateway's own execute-api host name, the OAuth issuer of apps on the cloudfront.net name. */
   readonly gatewayHost: string;
-  /** `connect.<domain>`. */
+  /** `connect.<domain>`, the OAuth issuer of apps on the domain while the links lead there. */
   readonly connectHost: string;
   /**
    * Whether the gateway's own links lead to `connectHost`, which answers in
