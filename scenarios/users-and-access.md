@@ -3377,7 +3377,7 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
   # Suboptimal: Phones, offline copies, jobs and outside clients gain access in later versions.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
-  # Note: ACCESS-994 to ACCESS-1001 and ACCESS-1014 state what a member's computer may keep.
+  # Note: ACCESS-994 to ACCESS-1000 and ACCESS-1014 state what a member's computer may keep.
   Given an app developer's app keeps shared entries that a member may read
   When <caller> asks for the shared entries or tries to change one
   Then the answer refuses the caller or says that no such address exists
@@ -3618,17 +3618,6 @@ Scenario: [ACCESS-1000] An app developer's shared table without an offline copy 
   When this computer asks the cloud for the entries of the table, or sends a change to one
   Then the computer receives no entry and no hint how many there are
   And no entry changes
-```
-
-```gherkin
-@local @cloud
-Scenario: [ACCESS-1001] A member without common data uses an app's shared entries in the browser and not on a computer
-  # Intent: unclear
-  # Note: A computer keeps a copy of the whole library, so the cloud refuses each sync of a computer whose account has no common data.
-  Given a member's account has no common data and may use an app that offers shared entries on computers
-  When the member opens the app on a computer that is signed in with this account
-  Then the app shows no shared entry and says that the account needs the app in the browser
-  And in a browser, the member reads and changes the shared entries
 ```
 
 ## Viewing another member's library
