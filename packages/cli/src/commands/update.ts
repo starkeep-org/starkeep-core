@@ -25,8 +25,7 @@
  * changed manifest and starts the app again.
  *
  * The cloud goes first because a device that runs a newer version than the
- * cloud can stall its uploads until the cloud catches up
- * (findings-app-table-version-skew-2026-11-13).
+ * cloud can stall its uploads until the cloud catches up.
  */
 import { realpathSync } from "node:fs";
 import { join, relative } from "node:path";
