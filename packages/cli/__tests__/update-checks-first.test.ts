@@ -409,6 +409,15 @@ describe("an update of the platform and the apps", () => {
         );
         expect(state.timeline).toEqual([]);
       });
+
+      it("warns about a repository that it cannot fetch, and tries again after the bootstrap stack", async () => {
+        git(dice.clone, "remote", "set-url", "origin", join(scratch, "gone.git"));
+        const { code, err } = await run([...argv, "--drop-unpushed"]);
+        expect(err).toContain(`git fetch failed in ${dice.clone}`);
+        expect(err).toContain("The update tries again when it reaches the apps.");
+        expect(state.timeline).toEqual(["bootstrap"]);
+        expect(code).toBe(1);
+      });
     });
 
     it("warns about a repository that it cannot fetch, and goes on (APP-LIFE-1049)", async () => {

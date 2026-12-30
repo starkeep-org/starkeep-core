@@ -1052,13 +1052,22 @@ async function checkApps(
   io.event({ type: "progress", message: "Checking the apps first…" });
   // The apps' own part prints these lines again.
   const quiet: Io = { ...io, print: () => {}, event: () => {}, warn: () => {} };
+  // A fetch that fails now can work later, so it only warns (APP-LIFE-1049).
+  const warnUnfetched = (err: unknown) => {
+    if (err instanceof CliError) throw err;
+    io.warn(`${(err as Error).message}\nThe update tries again when it reaches the apps.`);
+  };
   try {
     const found = await installedTargets(quiet, what.names, scope, { early: true });
     const to = stringFlag(args, "to");
     if (to !== undefined) {
       // Only `--bootstrap` goes with a move of apps. Without a terminal, it
       // changes the stack only with --yes, which answers the apps' questions too.
-      if (found.length > 0) planAppsMove(quiet, found, to, flag(args, "drop-unpushed"));
+      try {
+        if (found.length > 0) planAppsMove(quiet, found, to, flag(args, "drop-unpushed"));
+      } catch (err) {
+        warnUnfetched(err);
+      }
       return;
     }
     const behind = new Set<string>();
@@ -1068,9 +1077,8 @@ async function checkApps(
       try {
         if (checkRoots(quiet, [root]).length > 0) behind.add(root);
       } catch (err) {
-        if (err instanceof CliError) throw err;
+        warnUnfetched(err);
         unfetched.add(root);
-        io.warn(`${(err as Error).message}\nThe update tries again when it reaches the apps.`);
       }
     }
     if (pullFollows || flag(args, "yes")) return;

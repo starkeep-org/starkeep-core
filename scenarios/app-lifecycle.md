@@ -2035,6 +2035,7 @@ Scenario Outline: [APP-LIFE-1044] A local operator whose app cannot update is to
 Scenario: [APP-LIFE-1049] A local operator whose app repository cannot be fetched is warned early, and the update tries again at the apps
   # Intent: confirmed
   # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with an app that cannot update > warns about a repository that it cannot fetch, and goes on (APP-LIFE-1049)"
+  # Test: packages/cli/__tests__/update-checks-first.test.ts › "an update of the platform and the apps > with an app that cannot update > and a move with --to beside --bootstrap > warns about a repository that it cannot fetch, and tries again after the bootstrap stack"
   # Note: A failed fetch can pass, so it stops nothing early.
   Given the "notes" repository's remote does not answer
   When the local operator runs "starkeep update --all"
