@@ -1093,7 +1093,7 @@ Scenario: [APP-DATA-632] An app developer's app keeps the first of two results t
 ```gherkin
 @cloud
 Scenario: [APP-DATA-745] An app developer's app cannot store a shared entry of more than 16 KiB
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/storage-aurora-dsql/__tests__/integration/app-shared-entries.test.ts › "the size of one entry > ends at the limit, for a new entry and for one that several changes let grow"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "a write that the cloud cannot store > names the limit of one entry, and the limit keeps a list of 500 entries small (APP-DATA-745)"
   # Test: packages/app-client/__tests__/shared-data.test.ts › "what an app must tell apart > an entry that is too large, at once or after a small change (APP-DATA-745)"
@@ -1113,7 +1113,7 @@ An app that runs on a member's computer keeps a copy of its shared entries there
 ```gherkin
 @local
 Scenario: [APP-DATA-637] An app developer's app on a computer learns that a shared table without an offline copy needs the cloud
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/app-client/__tests__/shared-data.test.ts › "an app on a computer > learns that shared entries need the cloud (APP-DATA-637)"
   # Test: apps/local-data-server/__tests__/integration/shared-data-cloud-required.test.ts › "shared entries on a computer > need the cloud, while personal rows work (APP-DATA-637)"
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer > keeps personal rows and shared entries apart (APP-DATA-990, APP-DATA-637)"
@@ -1299,7 +1299,7 @@ Scenario: [APP-DATA-990] An app developer's app on a computer never finds person
 ```gherkin
 @local
 Scenario: [APP-DATA-991] A member without a connection reads who added each shared entry
-  # Intent: unclear
+  # Intent: confirmed
   # Note: The names are the ones that a cloud operator typed. A name that changed in the cloud changes on the computer after the next contact.
   Given a member's computer loaded the shared entries of an app, and the people who added them have names in the cloud
   And the computer has no connection
@@ -1311,7 +1311,7 @@ Scenario: [APP-DATA-991] A member without a connection reads who added each shar
 ```gherkin
 @local
 Scenario: [APP-DATA-992] An app developer's app cannot store a shared entry of more than 16 KiB on a computer
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/storage-sqlite/__tests__/shared-copy.test.ts › "a write > keeps an entry below its limit, and names the columns exactly (APP-DATA-992)"
   # Test: apps/local-data-server/__tests__/integration/shared-entries.test.ts › "an app on a computer without a connection > keeps each entry below 16 KiB (APP-DATA-992)"
   # Note: APP-DATA-745 states the limit in the cloud. Two changes on two computers can make an entry too large together. The cloud then refuses the later one, and the app finds it in its list of refused changes (APP-DATA-984).
