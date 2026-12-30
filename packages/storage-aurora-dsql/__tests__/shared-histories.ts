@@ -1,0 +1,757 @@
+/**
+ * Every short history of one cloud and the computers of two members and an
+ * admin, for one shared table (STA-463). The cloud and the copies run their real
+ * code on PGlite and SQLite. The clocks, the network and the order of the actions
+ * belong to the history.
+ *
+ * The second version of the truth is a plain list of actions. It knows no times
+ * of fields, no rows and no sync. A computer's list of actions that it has not
+ * told the cloud yet arrives whole with a sync, and the last action that the rule
+ * allows wins each field.
+ */
+import { DatabaseSync } from "node:sqlite";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  createAppSpecificFactory,
+  sharedTableInfo,
+  type DeclaredSharedTable,
+} from "@starkeep/common-data-api";
+import {
+  EVERYONE_SET_ID,
+  createHLCClock,
+  type ClockState,
+  type HLCClock,
+  type SharedExchangeAnswer,
+} from "@starkeep/protocol-primitives";
+import type { RawDatabase } from "@starkeep/storage-adapter";
+import {
+  LOCAL_MIGRATIONS,
+  SqliteSharedEntryApplier,
+  buildSharedRequest,
+  createSharedCopyTables,
+  getSharedNamespace,
+  listSharedRefusals,
+  migrateLocalStore,
+  sharedCopyAccess,
+  sharedCopyTableName,
+  takeSharedAnswer,
+  takeSharedRefusal,
+  upsertAppSyncableNamespace,
+  type SentSharedRequest,
+} from "@starkeep/storage-sqlite";
+import { DsqlSharedEntryApplier } from "../src/app-syncable/apply-shared.js";
+import { loadSharedNamespace } from "../src/app-syncable/namespace.js";
+import { answerSharedExchange } from "../src/app-syncable/shared-exchange.js";
+import type { DatabaseClient } from "../src/types.js";
+import {
+  guardedClient,
+  installSharedTables,
+  registerSharedTables,
+} from "./shared-entries-cloud.js";
+
+const APP = "league";
+const SET = EVERYONE_SET_ID;
+const MINUTE = 60_000;
+const START = 1_800_000_000_000;
+/** Minutes that a clock may run ahead before the cloud gives a change its own time. */
+const LIMIT = 5;
+const [A, B, C] = [0, 1, 2] as const;
+const PEOPLE = ["anna", "ben", "carla"] as const;
+const KEYS = ["1", "2", "3"] as const;
+
+type Person = 0 | 1 | 2;
+type Field = "x" | "y" | "d";
+type Row = Record<string, unknown>;
+
+/** What a person did, as the list of actions keeps it. */
+interface Action {
+  readonly id: number;
+  readonly by: Person;
+  readonly key: number;
+  /** The time that counts. */
+  readonly t: number;
+  /** Whether the clock ran so far ahead that the arrival gives the time. */
+  readonly far?: boolean;
+  readonly x?: number;
+  readonly y?: number;
+  readonly d?: 0 | 1;
+}
+
+/** Everything that a history changed, so that the next one can go on from here. */
+interface State {
+  readonly minute: number;
+  readonly step: number;
+  readonly rule: "author" | "everyone";
+  readonly access: readonly boolean[];
+  readonly cloud: { readonly entries: Row[]; readonly marks: Row[] };
+  readonly clocks: readonly (ClockState | undefined)[];
+  readonly copies: readonly (readonly Row[][])[];
+  readonly inFlight: readonly (Flight | null)[];
+  readonly truth: Truth;
+}
+interface Flight {
+  readonly sent: SentSharedRequest;
+  /** Null when the cloud refused the app. */
+  readonly answer: SharedExchangeAnswer | null;
+  /** The actions of the computer at the time of the request. */
+  readonly offered: readonly Action[];
+  readonly arrived: readonly number[];
+}
+interface Truth {
+  readonly authors: Readonly<Record<number, Person>>;
+  /** The actions that the cloud took. */
+  readonly taken: readonly Action[];
+  /** The actions that the rule refused, each with its computer. */
+  readonly refused: readonly Action[];
+  /** The actions that no sync has carried yet, by computer. */
+  readonly waiting: readonly (readonly Action[])[];
+  /** Every action on a computer, to know which one a later one replaced. */
+  readonly all: readonly Action[];
+  /** The computers that lost their copy once, and their list of refused changes with it. */
+  readonly lostCopy: readonly boolean[];
+}
+
+const table = (changeBy: string): DeclaredSharedTable => ({
+  name: "todos",
+  changeBy,
+  offline: true,
+  columns: [
+    { name: "id", type: "text", primaryKey: true, notNull: true },
+    { name: "x", type: "integer" },
+    { name: "y", type: "integer" },
+  ],
+});
+
+type ActionKind = "x" | "y" | "del" | "add";
+interface Step {
+  readonly name: string;
+  may(world: World): boolean | Promise<boolean>;
+  run(world: World): Promise<void>;
+}
+
+const LOCAL_TABLES = [
+  sharedCopyTableName(APP, "todos"),
+  "platform_app_shared_copies",
+  "platform_app_shared_refusals",
+];
+
+export class World {
+  private minute = 10;
+  private step = 0;
+  private rule: "author" | "everyone" = "everyone";
+  private access: boolean[] = [true, true, true];
+  private clocks: HLCClock[] = [];
+  private clockStates: (ClockState | undefined)[] = [];
+  private inFlight: (Flight | null)[] = [null, null, null];
+  private truth: Truth = {
+    authors: {},
+    taken: [],
+    refused: [],
+    waiting: [[], [], []],
+    all: [],
+    lostCopy: [false, false, false],
+  };
+  private readonly client: DatabaseClient;
+
+  private constructor(
+    private readonly pg: PGlite,
+    private readonly computers: readonly RawDatabase[],
+    private readonly offsets: readonly number[],
+  ) {
+    this.client = guardedClient(pg);
+  }
+
+  static async open(pg: PGlite, rule: World["rule"], offsets: readonly number[] = [0, 0, 0]) {
+    await installSharedTables(pg, APP, [table(rule)]);
+    const computers = PEOPLE.map(() => {
+      const db = new DatabaseSync(":memory:") as unknown as RawDatabase;
+      migrateLocalStore(db as never, { migrations: LOCAL_MIGRATIONS });
+      // A changed program follows no rule, so the copy knows none.
+      createSharedCopyTables(db, APP, [table("everyone")]);
+      upsertAppSyncableNamespace(db, APP, [], false, [sharedTableInfo(table("everyone"))]);
+      return db;
+    });
+    const world = new World(pg, computers, offsets);
+    world.rule = rule;
+    world.useClocks([]);
+    for (const key of [0, 1]) await world.online(A, key, "add", 0);
+    for (const who of [A, B, C]) await world.sync(who);
+    // The history begins here, with two entries that everybody has.
+    world.truth = {
+      ...world.truth,
+      authors: { 0: A, 1: A },
+      taken: [0, 1].map((key) => ({ id: -1 - key, by: A, key, t: 0, x: 0, y: 0, d: 0 as const })),
+    };
+    return world;
+  }
+
+  // ---- Going back to an earlier point ----
+
+  private useClocks(states: readonly (ClockState | undefined)[]): void {
+    const wallOf = [
+      ...this.offsets.map((offset) => () => START + (this.minute + offset) * MINUTE),
+      ...[0, 1].map(() => () => START + this.minute * MINUTE),
+    ];
+    this.clockStates = wallOf.map((_, i) => states[i]);
+    this.clocks = wallOf.map((wallClockFunction, i) =>
+      createHLCClock({
+        nodeId: i < 3 ? `computer-${i}` : `cloud-${i - 3}`,
+        wallClockFunction,
+        ...(states[i] ? { initialState: states[i] } : {}),
+        onTick: (state) => {
+          this.clockStates[i] = state;
+        },
+      }),
+    );
+  }
+
+  async save(): Promise<State> {
+    const rows = async (name: string) => (await this.pg.query<Row>(`SELECT * FROM ${name}`)).rows;
+    return {
+      minute: this.minute,
+      step: this.step,
+      rule: this.rule,
+      access: [...this.access],
+      cloud: {
+        entries: await rows("app_data.league___starkeep_set_todos"),
+        marks: await rows("app_data.league___starkeep_node_watermarks"),
+      },
+      clocks: [...this.clockStates],
+      copies: this.computers.map((db) =>
+        LOCAL_TABLES.map((name) => db.prepare(`SELECT * FROM "${name}"`).all() as Row[]),
+      ),
+      inFlight: [...this.inFlight],
+      truth: this.truth,
+    };
+  }
+
+  async load(state: State): Promise<void> {
+    this.minute = state.minute;
+    this.step = state.step;
+    this.access = [...state.access];
+    this.inFlight = [...state.inFlight];
+    this.truth = state.truth;
+    this.useClocks(state.clocks);
+    if (this.rule !== state.rule) await this.setRule(state.rule);
+    const text = (value: unknown) =>
+      value === null || typeof value === "number"
+        ? String(value)
+        : `'${String(value).replaceAll("'", "''")}'`;
+    const refill = (name: string, rows: Row[]) =>
+      `DELETE FROM ${name};` +
+      rows
+        .map(
+          (row) =>
+            `INSERT INTO ${name} (${Object.keys(row).join(", ")}) VALUES (${Object.values(row).map(text).join(", ")});`,
+        )
+        .join("");
+    await this.pg.exec(
+      refill("app_data.league___starkeep_set_todos", state.cloud.entries) +
+        refill("app_data.league___starkeep_node_watermarks", state.cloud.marks),
+    );
+    for (const [i, db] of this.computers.entries()) {
+      db.exec(LOCAL_TABLES.map((name, t) => refill(`"${name}"`, state.copies[i]![t]!)).join(""));
+    }
+  }
+
+  // ---- The cloud ----
+
+  private cloudClock(): HLCClock {
+    return this.clocks[3 + (this.step % 2)]!;
+  }
+
+  private async setRule(rule: World["rule"]): Promise<void> {
+    this.rule = rule;
+    await registerSharedTables(this.pg, APP, [table(rule)]);
+  }
+
+  private writer(who: Person) {
+    return { personId: PEOPLE[who], mayDeleteAny: who === C };
+  }
+
+  /** A change in the browser, which the cloud judges at once. */
+  private async online(who: Person, key: number, kind: ActionKind, value: number): Promise<void> {
+    const clock = this.cloudClock();
+    const namespace = (await loadSharedNamespace(this.client, APP))!;
+    const applier = new DsqlSharedEntryApplier(
+      this.client,
+      namespace,
+      SET,
+      this.writer(who),
+      clock,
+    );
+    const entries = createAppSpecificFactory({
+      namespace: { get: () => namespace, list: () => [namespace] },
+      applier,
+      clock,
+      userId: () => SET,
+    })({ subjectType: "app", subjectId: APP })!;
+    await write(entries, key, kind, value).catch(() => {});
+    this.arrive({ id: value, by: who, key, t: this.minute, ...effect(kind, value) });
+  }
+
+  private async exchange(who: Person, onlyOne = false): Promise<Flight | null> {
+    const owner = { appId: APP, setId: SET, personId: PEOPLE[who] };
+    const built = buildSharedRequest(this.computers[who]!, owner)!;
+    const changes = onlyOne ? built.sent.changes.slice(0, 1) : built.sent.changes;
+    const sent = { ...built.sent, changes };
+    const offered = this.truth.waiting[who]!;
+    if (!this.access[who]) return { sent, answer: null, offered, arrived: [] };
+    const answer = await answerSharedExchange(
+      JSON.parse(JSON.stringify({ sets: [{ ...built.request.sets[0], changes }] })),
+      {
+        appId: APP,
+        setId: SET,
+        writer: this.writer(who),
+        client: this.client,
+        clock: this.cloudClock(),
+        roomBytes: Infinity,
+        now: () => START + this.minute * MINUTE,
+      },
+    );
+    const landed = answer.sets[0]!.answers.filter(({ result }) => result !== "clock");
+    const keys = landed.map(({ key }) => KEYS.indexOf(key["id"] as never));
+    const arriving = offered.filter(({ key }) => keys.includes(key));
+    for (const action of arriving) this.arrive(action);
+    return { sent, answer, offered, arrived: arriving.map(({ id }) => id) };
+  }
+
+  // ---- A computer ----
+
+  private async edit(who: Person, key: number, kind: ActionKind, value: number): Promise<void> {
+    const db = this.computers[who]!;
+    const clock = this.clocks[who]!;
+    const entries = createAppSpecificFactory({
+      namespace: { get: (id) => getSharedNamespace(db, id), list: () => [] },
+      applier: new SqliteSharedEntryApplier(db, SET, this.writer(who), clock),
+      clock,
+      userId: () => SET,
+    })({ subjectType: "app", subjectId: APP })!;
+    await write(entries, key, kind, value);
+
+    const now: Action = {
+      id: value,
+      by: who,
+      key,
+      t: this.minute,
+      far: this.offsets[who]! > LIMIT,
+      ...effect(kind, value),
+    };
+    // A later action replaces the fields of one that has not left the computer.
+    const flown = this.inFlight[who]?.arrived ?? [];
+    const waiting = this.truth.waiting[who]!.flatMap((before) => {
+      if (before.key !== key || flown.includes(before.id)) return [before];
+      const left = Object.fromEntries(
+        Object.entries(before).filter(([f]) => !["x", "y", "d"].includes(f) || !(f in now)),
+      ) as unknown as Action;
+      return "x" in left || "y" in left || "d" in left ? [left] : [];
+    });
+    this.truth = {
+      ...this.truth,
+      all: [...this.truth.all, now],
+      waiting: this.truth.waiting.map((w, i) => (i === who ? [...waiting, now] : w)),
+    };
+  }
+
+  /** The answer arrives. The return value counts what moved. */
+  private take(who: Person, { sent, answer, offered, arrived }: Flight): number {
+    const db = this.computers[who]!;
+    const owner = { appId: APP, setId: SET, personId: PEOPLE[who] };
+    const setWaiting = (waiting: readonly Action[]) => {
+      this.truth = {
+        ...this.truth,
+        waiting: this.truth.waiting.map((w, i) => (i === who ? waiting : w)),
+      };
+    };
+    if (answer === null) {
+      takeSharedRefusal(db, owner);
+      setWaiting([]);
+      this.inFlight[who] = null;
+      const lostCopy = this.truth.lostCopy.map((lost, i) => lost || i === who);
+      this.truth = { ...this.truth, lostCopy };
+      return 0;
+    }
+    takeSharedAnswer(db, owner, sent, answer, this.clocks[who]!);
+    if ("error" in answer) throw new Error(answer.error);
+    const part = answer.sets[0]!;
+    const far = part.answers
+      .filter(({ result }) => result === "clock")
+      .map(({ key }) => KEYS.indexOf(key["id"] as never));
+    // The time of the cloud's answer counts from now on, and the order of the actions stays.
+    const cloudNow = part.answers.find(({ result }) => result === "clock")?.now ?? START;
+    const givenAt = (cloudNow - START) / MINUTE;
+    const given = offered.filter(({ key }) => far.includes(key)).map(({ id }) => id);
+    setWaiting(
+      this.truth.waiting[who]!.filter(({ id }) => !arrived.includes(id)).map((action) =>
+        action.far && given.includes(action.id)
+          ? { ...action, far: false, t: givenAt + action.t / 1e6 }
+          : action,
+      ),
+    );
+    return sent.changes.length + part.news.length;
+  }
+
+  private async sync(who: Person, onlyOne = false): Promise<number> {
+    this.inFlight[who] = null;
+    let moved = 0;
+    for (let round = 0; round < 2; round += 1) {
+      const flight = (await this.exchange(who, onlyOne))!;
+      moved += this.take(who, flight);
+      if (!flight.answer || "error" in flight.answer) break;
+      if (!flight.answer.sets[0]!.answers.some(({ result }) => result === "clock")) break;
+    }
+    return moved;
+  }
+
+  // ---- The list of actions ----
+
+  private arrive(action: Action): void {
+    // A change whose answer got lost goes again. One that the cloud refused may
+    // pass by then, because the rule changed, and the last judgment counts.
+    const refused = this.truth.refused.filter(({ id }) => id !== action.id);
+    const truth = { ...this.truth, refused };
+    const { key, by } = action;
+    if (truth.taken.some(({ id }) => id === action.id)) return;
+    const authors = key in truth.authors ? truth.authors : { ...truth.authors, [key]: by };
+    const allowed =
+      this.rule === "everyone" ||
+      authors[key] === by ||
+      (by === C && action.d === 1 && !("x" in action) && !("y" in action));
+    const counted = action.far ? { ...action, t: this.minute + action.t / 1e6 } : action;
+    this.truth = allowed
+      ? { ...truth, authors, taken: [...truth.taken, counted] }
+      : { ...truth, refused: [...truth.refused, action] };
+  }
+
+  /** What an entry must hold by the list of actions, or null for none. */
+  private expected(key: number) {
+    if (!(key in this.truth.authors)) return null;
+    const value: Record<Field, number | null> = { x: null, y: null, d: 0 };
+    const at: Record<Field, number> = { x: -1, y: -1, d: -1 };
+    for (const action of this.truth.taken.filter((a) => a.key === key)) {
+      for (const field of ["x", "y", "d"] as const) {
+        const set = action[field];
+        if (set === undefined || action.t < at[field]) continue;
+        at[field] = action.t;
+        value[field] = set;
+      }
+    }
+    return { ...value, by: PEOPLE[this.truth.authors[key]!] };
+  }
+
+  // ---- The checks ----
+
+  private view(rows: readonly Row[]) {
+    return KEYS.map((id) => {
+      const row = rows.find((r) => r["id"] === id);
+      return row
+        ? { x: row["x"], y: row["y"], d: row["deleted_at"] === null ? 0 : 1, by: row["created_by"] }
+        : null;
+    });
+  }
+  private copyOf(who: Person) {
+    const rows = this.computers[who]!.prepare(`SELECT * FROM "${LOCAL_TABLES[0]}"`).all() as Row[];
+    return this.view(rows);
+  }
+  private async cloudView() {
+    const { rows } = await this.pg.query<Row>("SELECT * FROM app_data.league___starkeep_set_todos");
+    return this.view(rows);
+  }
+
+  /** A value of a refused action, which nobody else may ever see. */
+  async refusedValueSeen(): Promise<string | null> {
+    const cloud = await this.cloudView();
+    for (const { by, x, y } of this.truth.refused) {
+      const places = [
+        cloud,
+        ...([A, B, C] as const).filter((p) => p !== by).map((p) => this.copyOf(p)),
+      ];
+      const seen = places.some((rows) =>
+        rows.some((r) => r && ((x !== undefined && r.x === x) || (y !== undefined && r.y === y))),
+      );
+      if (seen) return "somebody sees a refused value";
+    }
+    return null;
+  }
+
+  /** Let everybody sync until nothing moves, and compare. Null when all is right. */
+  async settle(loose: boolean): Promise<string | null> {
+    let moved = 0;
+    for (let round = 0; round < 3; round += 1) {
+      moved = 0;
+      for (const who of [A, B, C]) {
+        this.minute += 1;
+        this.step += 1;
+        moved += await this.sync(who);
+      }
+    }
+    if (moved > 0) return "the computers never come to rest";
+    const cloud = await this.cloudView();
+    for (const who of [A, B, C]) {
+      const want = this.access[who] ? cloud : [null, null, null];
+      const have = this.copyOf(who);
+      if (JSON.stringify(have) !== JSON.stringify(want)) {
+        return `${PEOPLE[who]}'s copy is ${JSON.stringify(have)}, and the cloud ${JSON.stringify(want)}`;
+      }
+    }
+    const lost = this.truth.waiting.flat().find(({ by }) => this.access[by]);
+    if (lost) return `a change of ${PEOPLE[lost.by]} never reached the cloud, and nobody says so`;
+    for (const [key] of KEYS.entries()) {
+      const want = this.expected(key);
+      const have = cloud[key];
+      // Nobody reads the values of a deleted entry.
+      const same = want?.d === 1 ? have?.d === 1 && have.by === want.by : equal(have, want);
+      if (!loose && !same) {
+        return `entry ${key + 1} is ${JSON.stringify(have)}, and the actions say ${JSON.stringify(want)}`;
+      }
+    }
+    return loose ? null : this.missingRefusal();
+  }
+
+  /** P2: a refused action stands in the list of its computer, unless a later one replaced it. */
+  private missingRefusal(): string | null {
+    for (const action of this.truth.refused) {
+      const { by, key } = action;
+      if (this.truth.lostCopy[by] || !this.truth.all.some(({ id }) => id === action.id)) continue;
+      const owner = { appId: APP, setId: SET, personId: PEOPLE[by] };
+      const listed = listSharedRefusals(this.computers[by]!, owner);
+      for (const field of ["x", "y"] as const) {
+        const value = action[field];
+        if (value === undefined || value === 0) continue;
+        const replaced = this.truth.all.some(
+          (a) => a.by === by && a.key === key && a.id > action.id && field in a,
+        );
+        if (!replaced && !listed.some(({ changes }) => changes[field] === value)) {
+          return `the refused ${field}=${value} stands in no list`;
+        }
+      }
+    }
+    return null;
+  }
+
+  // ---- The actions of a history ----
+
+  static readonly steps = {
+    computer: (who: Person, key: number, kind: ActionKind): Step => ({
+      name: `${PEOPLE[who]} ${kind} ${key + 1}`,
+      may: (world) => {
+        const owner = { appId: APP, setId: SET, personId: PEOPLE[who] };
+        if (sharedCopyAccess(world.computers[who]!, owner, "todos") !== "open") return false;
+        const row = world.copyOf(who)[key];
+        return kind === "add" ? row?.d === 1 || (key === 2 && !row) : row?.d === 0;
+      },
+      run: (world) => world.edit(who, key, kind, world.nextValue()),
+    }),
+    browser: (who: Person, key: number, kind: ActionKind): Step => ({
+      name: `${PEOPLE[who]} online ${kind} ${key + 1}`,
+      may: async (world) => {
+        const row = (await world.cloudView())[key];
+        return kind === "add" ? row?.d === 1 : row?.d === 0;
+      },
+      run: (world) => world.online(who, key, kind, world.nextValue()),
+    }),
+    sync: (who: Person): Step => ({
+      name: `${PEOPLE[who]} syncs`,
+      may: () => true,
+      run: async (world) => void (await world.sync(who)),
+    }),
+    syncOne: (who: Person): Step => ({
+      name: `${PEOPLE[who]} syncs one change`,
+      may: (world) => new Set(world.truth.waiting[who]!.map((a) => a.key)).size > 1,
+      run: async (world) => void (await world.sync(who, true)),
+    }),
+    /** The request arrives, and the answer may never come. */
+    send: (who: Person): Step => ({
+      name: `${PEOPLE[who]} sends`,
+      may: (world) => world.truth.waiting[who]!.length > 0,
+      run: async (world) => {
+        world.inFlight[who] = await world.exchange(who);
+      },
+    }),
+    answer: (who: Person): Step => ({
+      name: `${PEOPLE[who]} gets the answer`,
+      may: (world) => world.inFlight[who] !== null,
+      run: async (world) => {
+        const flight = world.inFlight[who]!;
+        world.inFlight[who] = null;
+        world.take(who, flight);
+      },
+    }),
+    rule: (rule: World["rule"]): Step => ({
+      name: `the rule becomes ${rule}`,
+      may: (world) => world.rule !== rule,
+      run: (world) => world.setRule(rule),
+    }),
+    access: (who: Person): Step => ({
+      name: `${PEOPLE[who]} loses or gets the app`,
+      may: () => true,
+      run: async (world) => {
+        world.access[who] = !world.access[who];
+      },
+    }),
+  };
+
+  private nextValue(): number {
+    return 100 + this.step;
+  }
+  async act(step: Step): Promise<void> {
+    this.minute += 1;
+    this.step += 1;
+    await step.run(this);
+  }
+}
+
+const equal = (a: unknown, b: unknown) =>
+  JSON.stringify(sorted(a as Row | null)) === JSON.stringify(sorted(b as Row | null));
+const sorted = (row: Row | null) => row && Object.entries(row).sort(([a], [b]) => (a < b ? -1 : 1));
+
+function effect(kind: ActionKind, value: number): Partial<Action> {
+  if (kind === "x") return { x: value };
+  if (kind === "y") return { y: value };
+  return kind === "del" ? { d: 1 } : { x: value, y: value, d: 0 };
+}
+
+async function write(
+  entries: NonNullable<ReturnType<ReturnType<typeof createAppSpecificFactory>>>,
+  key: number,
+  kind: ActionKind,
+  value: number,
+): Promise<void> {
+  const id = KEYS[key]!;
+  if (kind === "add") await entries.insertRow("todos", { id, x: value, y: value });
+  else if (kind === "del") await entries.deleteRow("todos", { id });
+  else await entries.updateRow("todos", { id }, { [kind]: value });
+}
+
+// ---- The sets of actions ------------------------------------------------------------
+
+const { computer, browser, sync, syncOne, send, answer, rule, access } = World.steps;
+const FAR = 1440;
+
+export const SETS: Record<
+  string,
+  { rule: "author" | "everyone"; offsets?: number[]; loose?: boolean; steps: Step[] }
+> = {
+  author: {
+    rule: "author",
+    steps: [
+      ...(["x", "y", "del", "add"] as const).map((kind) => computer(A, 0, kind)),
+      computer(A, 1, "x"),
+      ...(["x", "del", "add"] as const).map((kind) => computer(B, 0, kind)),
+      ...(["del", "x", "add"] as const).map((kind) => computer(C, 0, kind)),
+      browser(A, 0, "x"),
+      browser(C, 0, "del"),
+      browser(B, 0, "x"),
+      ...[sync(A), sync(B), sync(C), syncOne(A), send(A), send(B), answer(A), answer(B)],
+    ],
+  },
+  everyone: {
+    rule: "everyone",
+    steps: [
+      ...(["x", "y", "del", "add"] as const).map((kind) => computer(A, 0, kind)),
+      computer(A, 1, "x"),
+      ...(["x", "del", "add"] as const).map((kind) => computer(B, 0, kind)),
+      computer(B, 1, "x"),
+      computer(B, 2, "add"),
+      computer(A, 2, "add"),
+      browser(C, 0, "x"),
+      browser(C, 0, "del"),
+      ...[sync(A), sync(B), syncOne(A), syncOne(B), send(A), send(B), answer(A), answer(B)],
+    ],
+  },
+  "a changed rule": {
+    rule: "everyone",
+    steps: [
+      ...(["x", "del", "add"] as const).map((kind) => computer(A, 0, kind)),
+      ...(["x", "y", "del"] as const).map((kind) => computer(B, 0, kind)),
+      computer(B, 1, "x"),
+      computer(B, 2, "add"),
+      computer(C, 0, "del"),
+      rule("author"),
+      rule("everyone"),
+      ...[sync(A), sync(B), sync(C), syncOne(B), send(B), answer(B)],
+    ],
+  },
+  "a lost app": {
+    rule: "everyone",
+    steps: [
+      ...(["x", "del"] as const).map((kind) => computer(A, 0, kind)),
+      ...(["x", "y", "del", "add"] as const).map((kind) => computer(B, 0, kind)),
+      computer(B, 2, "add"),
+      browser(C, 0, "x"),
+      access(B),
+      ...[sync(A), sync(B), send(B), answer(B)],
+    ],
+  },
+  "a clock a day ahead": {
+    rule: "everyone",
+    offsets: [0, FAR, 0],
+    steps: [
+      ...(["x", "y", "del", "add"] as const).map((kind) => computer(A, 0, kind)),
+      ...(["x", "y", "del", "add"] as const).map((kind) => computer(B, 0, kind)),
+      computer(B, 1, "x"),
+      browser(C, 0, "x"),
+      ...[sync(A), sync(B), syncOne(B), send(B), answer(B)],
+    ],
+  },
+  "clocks three minutes apart": {
+    rule: "everyone",
+    offsets: [-3, 3, 0],
+    loose: true,
+    steps: [
+      ...(["x", "y", "del", "add"] as const).map((kind) => computer(A, 0, kind)),
+      ...(["x", "del", "add"] as const).map((kind) => computer(B, 0, kind)),
+      computer(B, 1, "x"),
+      browser(C, 0, "x"),
+      ...[sync(A), sync(B), syncOne(B), send(A), send(B), answer(A), answer(B)],
+    ],
+  },
+};
+
+export interface Wrong {
+  readonly history: string;
+  readonly what: string;
+}
+
+/** Every history of up to `depth` actions. */
+export async function everyHistory(world: World, set: (typeof SETS)[string], depth: number) {
+  const wrong: Wrong[] = [];
+  let histories = 0;
+  const walk = async (state: State, path: readonly string[]): Promise<void> => {
+    for (const step of set.steps) {
+      await world.load(state);
+      if (!(await step.may(world))) continue;
+      await world.act(step);
+      const history = [...path, step.name];
+      histories += 1;
+      const seen = await world.refusedValueSeen();
+      const after = history.length < depth ? await world.save() : null;
+      const what =
+        seen ?? (await world.settle(set.loose === true)) ?? (await world.refusedValueSeen());
+      if (what !== null) wrong.push({ history: history.join(", "), what });
+      if (after) await walk(after, history);
+    }
+  };
+  await walk(await world.save(), []);
+  return { histories, wrong };
+}
+
+/** One history of `length` actions, which `pick` chooses. */
+export async function longHistory(
+  world: World,
+  set: (typeof SETS)[string],
+  length: number,
+  pick: (below: number) => number,
+): Promise<Wrong | null> {
+  const path: string[] = [];
+  while (path.length < length) {
+    const step = set.steps[pick(set.steps.length)]!;
+    if (!(await step.may(world))) continue;
+    await world.act(step);
+    path.push(step.name);
+    const seen = await world.refusedValueSeen();
+    if (seen) return { history: path.join(", "), what: seen };
+  }
+  const what = await world.settle(set.loose === true);
+  return what === null ? null : { history: path.join(", "), what };
+}

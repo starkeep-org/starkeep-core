@@ -8,6 +8,7 @@ import {
   COPY_WAITING_COLUMN,
   SHARED_ENTRY_MAX_BYTES,
   createHLCClock,
+  type HLCClock,
   deserializeHLC,
 } from "@starkeep/protocol-primitives";
 import { queryParamsFrom } from "@starkeep/common-data-api";
@@ -37,6 +38,7 @@ import {
   SET,
   entriesOf,
   installShared,
+  openCopy,
   openStore,
   ownerOf,
   sharedTable,
@@ -58,6 +60,14 @@ beforeEach(() => {
   installShared(db, TABLES);
 });
 
+/** The four functions, on a copy that belongs to this person from each call on. */
+const openedBy = (writer: typeof ANNA, clock?: HLCClock): ReturnType<typeof entriesOf> =>
+  new Proxy(entriesOf(db, writer, clock), {
+    get(entries, name) {
+      openCopy(db, writer.personId);
+      return Reflect.get(entries, name) as unknown;
+    },
+  });
 const waitingOf = (table: string, id: string) =>
   JSON.parse(String(storedRow(db, table, id)![COPY_WAITING_COLUMN])) as {
     added: boolean;
@@ -90,6 +100,23 @@ describe("who may open the copy", () => {
     expect(access("anna")).toBe("not-allowed");
   });
 
+  it("is asked by each read and each write, and nothing lands on a closed copy", async () => {
+    const closed = async (writer: typeof ANNA, access: string) => {
+      const entries = entriesOf(db, writer);
+      const error = expect.objectContaining({ name: "SharedCopyClosedError", access }) as Error;
+      await expect(entries.insertRow("todos", { id: "1", title: "x" })).rejects.toEqual(error);
+      await expect(entries.updateRow("todos", { id: "1" }, { title: "y" })).rejects.toEqual(error);
+      await expect(entries.deleteRow("todos", { id: "1" })).rejects.toEqual(error);
+      await expect(entries.query("todos", {})).rejects.toEqual(error);
+    };
+    await closed(ANNA, "not-loaded");
+    openCopy(db, "anna");
+    await closed(BEN, "sign-in");
+    removeSharedCopies(db, APP, ownerOf("anna"));
+    await closed(ANNA, "not-allowed");
+    expect(storedRow(db, "todos", "1")).toBeUndefined();
+  });
+
   it("creates a table on this computer for a marked one alone", () => {
     const names = tablesNow();
     expect(names).toContain(sharedCopyTableName(APP, "todos"));
@@ -108,7 +135,7 @@ describe("who may open the copy", () => {
 
 describe("a write", () => {
   it("stores the values and the waiting fields together", async () => {
-    const anna = entriesOf(db, ANNA);
+    const anna = openedBy(ANNA);
     await anna.insertRow("todos", { id: "1", title: "Milk", done: true });
     const added = storedRow(db, "todos", "1")!;
     expect(added).toMatchObject({
@@ -127,7 +154,7 @@ describe("a write", () => {
     // Nobody set the size, so nothing about it waits.
     expect(first.fields).not.toHaveProperty("size");
 
-    await entriesOf(db, BEN).updateRow("todos", { id: "1" }, { title: "Bread" });
+    await openedBy(BEN).updateRow("todos", { id: "1" }, { title: "Bread" });
     const later = String(storedRow(db, "todos", "1")!["updated_at"]);
     expect(later > at).toBe(true);
     expect(waitingOf("todos", "1")).toMatchObject({
@@ -145,7 +172,7 @@ describe("a write", () => {
   });
 
   it("reads like the cloud, without the copy's own columns", async () => {
-    const anna = entriesOf(db, ANNA);
+    const anna = openedBy(ANNA);
     await anna.insertRow("todos", { id: "1", title: "Milk", done: false });
     const page = await anna.query("todos", queryParamsFrom({}));
     expect(page.mode === "rows" && page.rows).toEqual([
@@ -167,11 +194,11 @@ describe("a write", () => {
   });
 
   it("follows the rule of the table, and an admin deletes alone (APP-DATA-983, APP-DATA-993)", async () => {
-    await entriesOf(db, ANNA).insertRow("results", { id: "1", title: "42 points" });
+    await openedBy(ANNA).insertRow("results", { id: "1", title: "42 points" });
     const before = storedRow(db, "results", "1");
     const refused = { code: "not-author" };
-    const ben = entriesOf(db, BEN);
-    const admin = entriesOf(db, ADMIN);
+    const ben = openedBy(BEN);
+    const admin = openedBy(ADMIN);
     for (const write of [
       () => ben.updateRow("results", { id: "1" }, { title: "0" }),
       () => ben.deleteRow("results", { id: "1" }),
@@ -186,7 +213,7 @@ describe("a write", () => {
   });
 
   it("keeps an entry below its limit, and names the columns exactly (APP-DATA-992)", async () => {
-    const anna = entriesOf(db, ANNA);
+    const anna = openedBy(ANNA);
     const title = "x".repeat(SHARED_ENTRY_MAX_BYTES + 1);
     await expect(anna.insertRow("todos", { id: "1", title })).rejects.toMatchObject({
       code: "entry-too-large",
@@ -203,7 +230,7 @@ describe("a write", () => {
   });
 
   it("takes its conditions from the entry here", async () => {
-    const anna = entriesOf(db, ANNA);
+    const anna = openedBy(ANNA);
     await anna.insertRow("todos", { id: "1", title: "Milk" });
     const { updated_at: read } = storedRow(db, "todos", "1") as { updated_at: string };
     const patch = (ifUpdatedAt: string) =>
@@ -220,17 +247,17 @@ describe("a write", () => {
   });
 
   it("takes a time after the entry's last change, also with a slow clock", async () => {
-    await entriesOf(db, ANNA).insertRow("todos", { id: "1", title: "Milk" });
+    await openedBy(ANNA).insertRow("todos", { id: "1", title: "Milk" });
     const slow = createHLCClock({ nodeId: "slow", wallClockFunction: () => 1000 });
     const before = String(storedRow(db, "todos", "1")!["updated_at"]);
-    await entriesOf(db, BEN, slow).updateRow("todos", { id: "1" }, { title: "Bread" });
+    await openedBy(BEN, slow).updateRow("todos", { id: "1" }, { title: "Bread" });
     const after = String(storedRow(db, "todos", "1")!["updated_at"]);
     expect(after > before).toBe(true);
     expect(deserializeHLC(after).nodeId).toBe("slow");
   });
 
   it("never meets the tables that sync as the person's own rows (SYNC-1008)", async () => {
-    await entriesOf(db, ANNA).insertRow("todos", { id: "1", title: "Milk" });
+    await openedBy(ANNA).insertRow("todos", { id: "1", title: "Milk" });
     const namespaces = new SqliteAppSyncableNamespaceStore(db);
     expect(namespaces.get(APP)!.tables).toEqual([]);
     const personal = new SqliteAppSyncableApplier(db, namespaces);
@@ -259,8 +286,8 @@ describe("what leaves", () => {
 
   it("is every entry and every refused change of the app, and nothing of another app", async () => {
     installShared(db, TABLES, "other");
+    openCopy(db, "anna", "other");
     await entriesOf(db, ANNA, undefined, "other").insertRow("todos", { id: "1", title: "theirs" });
-    startSharedCopy(db, ownerOf("anna", "other"));
     const { copyId } = readSharedCopy(db, APP, SET)!;
     removeSharedCopies(db, APP, ownerOf("anna"));
     expect(storedRow(db, "todos", "1")).toBeUndefined();

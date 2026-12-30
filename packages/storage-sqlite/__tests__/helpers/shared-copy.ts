@@ -16,6 +16,11 @@ import {
   upsertAppSyncableNamespace,
   type SharedCopyOwner,
 } from "../../src/index.js";
+import {
+  copiedTables,
+  startSharedCopy,
+  updateSharedCopy,
+} from "../../src/app-syncable/shared-copy.js";
 
 export const APP = "league";
 export const SET = "set-everyone";
@@ -51,6 +56,14 @@ export function installShared(
 ): void {
   createSharedCopyTables(db, appId, tables);
   upsertAppSyncableNamespace(db, appId, [], false, tables.map(sharedTableInfo));
+}
+
+/** The person's copy, with every entry of its tables, as after the first sync. */
+export function openCopy(db: RawDatabase, personId: string, appId = APP): void {
+  db.prepare("DELETE FROM platform_app_shared_copies WHERE app_id = ?").run(appId);
+  startSharedCopy(db, ownerOf(personId, appId));
+  const loaded = copiedTables(db, appId).map(({ name }) => name);
+  updateSharedCopy(db, appId, SET, { mark: "m0", loaded });
 }
 
 export const ownerOf = (personId: string, appId = APP): SharedCopyOwner => ({

@@ -58,14 +58,14 @@ export function run(db: RawDatabase, query: CompiledQuery): void {
 
 /** Run `work` whole or not at all, also inside a transaction of the caller. */
 export function whole<T>(db: RawDatabase, work: () => T): T {
-  db.exec("SAVEPOINT shared_copy");
+  db.exec("SAVEPOINT copy_change");
   try {
     const result = work();
-    db.exec("RELEASE shared_copy");
+    db.exec("RELEASE copy_change");
     return result;
   } catch (error) {
-    db.exec("ROLLBACK TO shared_copy");
-    db.exec("RELEASE shared_copy");
+    db.exec("ROLLBACK TO copy_change");
+    db.exec("RELEASE copy_change");
     throw error;
   }
 }

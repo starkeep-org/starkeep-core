@@ -42,6 +42,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.4",
+    "@starkeep/storage-sqlite": "workspace:*",
     "@types/node": "^24.19.2",
     "tsup": "^8.0.0",
     "typescript": "^5.7.0",
