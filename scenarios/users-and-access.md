@@ -3843,7 +3843,7 @@ Scenario: [ACCESS-128] A member creates a read token for one app, with a 90-day 
 ```gherkin
 @cloud
 Scenario: [ACCESS-129] A member signs in on the managed login page, reads the account on the consent page, and sees the new token once after a click there
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > signs in first, through the connectors client, with PKCE"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > names the account and creates nothing before the member's click (ACCESS-885)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > creates one row with its own sealed refresh token and shows a token once"
@@ -4406,7 +4406,7 @@ Scenario: [ACCESS-865] A member's approval on the consent page ignores a cookie 
 ```gherkin
 @cloud
 Scenario Outline: [ACCESS-885] A member reads on <page> which account it acts for
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the consent flow > names the account and creates nothing before the member's click (ACCESS-885)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-routes.test.ts › "the connections list > names the account whose list it shows (ACCESS-885)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "the job consent page > shows the account, the job, its default time and the browser's zone (ACCESS-885)"

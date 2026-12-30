@@ -1640,7 +1640,7 @@ A background job is work an app runs for one member in the cloud without the mem
 ```gherkin
 @cloud
 Scenario: [APP-DATA-093] A member turns a job on at a daily time in their own zone and returns to the app
-  # Intent: unclear
+  # Intent: confirmed
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "the job consent page > shows the account, the job, its default time and the browser's zone (ACCESS-885)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/job-consent.test.ts › "turning a job on > writes the enrollment with the user's time and zone, and links back to the app"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > an app on its own address > creates a token and turns a job on at connect.<domain>, each on a page that names the account (ACCESS-129, APP-DATA-093)"
