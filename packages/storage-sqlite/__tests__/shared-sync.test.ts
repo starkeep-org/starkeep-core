@@ -337,10 +337,11 @@ describe("an answer", () => {
     take(answerWith({ news: [newer], mark: "m3" }));
     const before = everything();
     const older = cloudEntry("1", "Salt", { at: cloudTime(5000) });
+    // The overtaken sync goes on with a new request, because its change still waits.
     expect(take(answerWith({ news: [older], mark: "m2" }), sent)).toEqual({
       changed: false,
-      moved: false,
-      more: false,
+      moved: true,
+      more: true,
     });
     expect(everything()).toEqual(before);
     expect(waits()).toHaveLength(1);

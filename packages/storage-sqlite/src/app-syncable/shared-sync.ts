@@ -143,13 +143,15 @@ function waitingChanges(
 export interface SharedAnswerOutcome {
   /** Whether an entry or the list of refused changes differs from before. */
   readonly changed: boolean;
-  /** Whether the answer judged a change or brought an entry. */
+  /** Whether the answer judged a change or brought an entry, or a later answer overtook it. */
   readonly moved: boolean;
   /** Whether another request has something to send or to fetch. */
   readonly more: boolean;
 }
 
 const NOTHING: SharedAnswerOutcome = { changed: false, moved: false, more: false };
+/** The next request goes on from what the other answer brought. */
+const OVERTAKEN: SharedAnswerOutcome = { changed: false, moved: true, more: true };
 
 /**
  * Lay an answer over the copy, whole or not at all. An answer for another copy
@@ -172,7 +174,7 @@ export function takeSharedAnswer(
     // Another sync of this copy has got a later answer meanwhile, as after a quick
     // reinstall. This one would put older entries over newer ones for good. A mark
     // of null asks for every entry again, so nothing is lost then.
-    if (copy.mark !== null && copy.mark !== sent.mark) return NOTHING;
+    if (copy.mark !== null && copy.mark !== sent.mark) return OVERTAKEN;
     const member = answer.member.find(({ id }) => id === setId);
     if (member === undefined) {
       removeSharedCopies(db, appId);
