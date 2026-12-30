@@ -7,6 +7,7 @@ import {
   SHARED_EXCHANGE_MAX_CHANGES,
   createHLCClock,
   deserializeHLC,
+  isTooFarAhead,
   serializeHLC,
   type SharedAnswer,
   type SharedEntry,
@@ -290,9 +291,9 @@ describe("an answer", () => {
     await anna.updateRow("todos", { id: "2" }, { title: "Rice" });
     const { sent } = request();
     await anna.updateRow("todos", { id: "2" }, { done: false });
-    const clockAnswers = (now: number) =>
+    const clockAnswers = (now: number, ids = ["1", "2"]) =>
       answerWith({
-        answers: ["1", "2"].map((id) => ({ table: "todos", key: { id }, result: "clock", now })),
+        answers: ids.map((id) => ({ table: "todos", key: { id }, result: "clock", now })),
       });
     expect(take(clockAnswers(NOW), sent)).toMatchObject({ moved: true, more: true });
     const [first, second] = [waits()[0]!, waits()[1]!];
@@ -303,12 +304,28 @@ describe("an answer", () => {
     // Another container's clock may run behind, and a later change stays the later one.
     expect(second.fields["title"]!.at > done!.at).toBe(true);
     expect(deserializeHLC(second.fields["done"]!.at).wallTime).toBeGreaterThan(NOW + DAY - 1);
-    take(clockAnswers(NOW - 2000));
+    // It keeps the given time of the first entry, which is not too far ahead for it either.
+    take(clockAnswers(NOW - 2000, ["2"]));
     const again = waits();
     expect(again.find(({ key }) => key["id"] === "1")!.fields["title"]).toEqual(title);
     const late = again.find(({ key }) => key["id"] === "2")!.fields["done"]!.at;
     expect(late > second.fields["title"]!.at).toBe(true);
     expect(storedRow(db, "todos", "1")).toMatchObject({ title: "Bread", size: 1, done: 1 });
+  });
+
+  it("gives a time that the cloud takes, also when another member's clock runs ahead too", async () => {
+    const minute = 60_000;
+    // The entry took its time from a computer four minutes ahead, and this one runs six ahead.
+    take(answerWith({ news: [cloudEntry("1", "Milk", { at: cloudTime(4 * minute) })] }));
+    wall += 6 * minute;
+    await anna.updateRow("todos", { id: "1" }, { title: "Bread" });
+    const { at } = waits()[0]!.fields["title"]!;
+    expect(isTooFarAhead(at, NOW)).toBe(true);
+    // The cloud counts the change from just after the entry's last one.
+    take(answerTo({ result: "clock", now: NOW + 4 * minute + 1 }));
+    const given = waits()[0]!.fields["title"]!.at;
+    expect(isTooFarAhead(given, NOW)).toBe(false);
+    expect(given > cloudTime(4 * minute)).toBe(true);
   });
 
   it("changes nothing when a later answer has arrived before it", async () => {
