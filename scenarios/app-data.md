@@ -940,7 +940,7 @@ Scenario: [APP-DATA-068] A join never pairs one member's rows with another membe
 
 ## App shared data
 
-Some apps keep data that all their users read and change together, and the install says so. An app declares such tables under `infraRequirements.appSharedData` in its manifest and gives each table one rule. Under "author", the member who added an entry changes and deletes it, and a cloud operator who uses the app may delete it. Under "everyone", every user of the app changes and deletes each entry. The cloud holds the entries, and a page in the cloud shows other members' changes when it loads them. A computer can keep a copy (section "Shared entries on a computer"). The examples use an app called "league" that declares a `results` table with the rule "author" and a `todos` table with the rule "everyone". The refusals around these tables live in [users-and-access.md](users-and-access.md) (ACCESS-634 to ACCESS-636, ACCESS-643, ACCESS-994 to ACCESS-1000), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-638 to APP-LIFE-642). Files are a separate part of app shared data (section "Files that all users of an app keep together").
+Some apps keep data that all their users read and change together, and the install says so. An app declares such tables under `infraRequirements.appSharedData` in its manifest and gives each table one rule. Under "author", the member who added an entry changes and deletes it, and a cloud operator who uses the app may delete it. Under "everyone", every user of the app changes and deletes each entry. The cloud holds the entries, and a page in the cloud shows other members' changes when it loads them. A computer can keep a copy (section "Shared entries on a computer"). The examples use an app called "league" that declares a `results` table with the rule "author" and a `todos` table with the rule "everyone". The refusals around these tables live in [users-and-access.md](users-and-access.md) (ACCESS-634 to ACCESS-636, ACCESS-643, ACCESS-994 to ACCESS-1000), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-638 to APP-LIFE-642). The entries of a table belong to all users of the app unless the manifest puts the table into groups (section "Groups in app shared data"). Files are a separate part of app shared data (section "Files that all users of an app keep together").
 
 ### Reading and adding shared entries
 
@@ -1346,6 +1346,239 @@ Scenario: [APP-DATA-1009] An app developer's condition on an offline change hold
   When the app renames the todo a minute later, on the condition that nobody changed it since the read
   Then the app receives a success, and the computer shows the app's new name
   And after the computer connects, every user of the app sees the app's new name, because it is the later change
+```
+
+### Groups in app shared data
+
+A group is a part of an app's shared data for people whom a user picks, such as a project in a todo app. An app marks a shared table in its manifest when the table's entries belong to groups. Any user of the app creates a group and is its one owner. The owner gives other users of the app the right to read or to write, changes the right and takes it back, and deletes the group. Starkeep keeps the list of people and checks it at every request, so an app's own check only shapes the page. In a group, the rule "everyone" of a table means everyone who can write in the group, and under "author" the group's owner may delete another person's entry. Groups and their entries live in the cloud alone. The examples use a todo app whose projects are groups, with a `tasks` table under "everyone" and a `comments` table under "author". The refusals live in [users-and-access.md](users-and-access.md) (ACCESS-957 to ACCESS-961), and the install, the update and the uninstall in [app-lifecycle.md](app-lifecycle.md) (APP-LIFE-639, APP-LIFE-640, APP-LIFE-962 and APP-LIFE-963).
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-940] A member finds a project with its older tasks after the project's owner adds the member
+  # Intent: confirmed
+  Given another member created the project "Trip to Boston" with the task "Book hotel" and gave nobody else a right
+  And the member uses the same app and sees neither the project nor the task
+  When the other member gives the member the right to read, and the member's page loads again
+  Then the member sees "Trip to Boston" with "Book hotel"
+  And the member sees each task that somebody adds later at the next load
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-941] An app developer's app changes the entries of a group as far as the person's right and the table's rule allow
+  # Intent: confirmed
+  Given a group with entries in "tasks" under the rule "everyone" and in "comments" under the rule "author"
+  And the app acts for a person who <right>
+  When the app <change>
+  Then everybody in the group finds the change at the next load
+  And each entry still names the person who added it as its author
+
+  Examples:
+    | right                  | change                                              |
+    | can write in the group | adds a task                                         |
+    | can write in the group | changes and deletes tasks that others added         |
+    | can write in the group | adds, changes and deletes the person's own comments |
+    | owns the group         | changes and deletes tasks that others added         |
+    | owns the group         | deletes a comment that another person added         |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-942] An app developer's app gets a refusal for a change beyond the person's right in a group
+  # Intent: confirmed
+  # Note: The rule holds for every request, so a modified page meets the same refusal as the app's own buttons.
+  Given a group with entries in "tasks" under the rule "everyone" and in "comments" under the rule "author"
+  And the app acts for a person who <right>
+  When the app <attempt>
+  Then the app receives a forbidden answer with the code <code>
+  And everybody in the group still finds every entry as before
+
+  Examples:
+    | right                   | attempt                                                                | code         |
+    | can only read the group | adds, changes or deletes a task                                        | "read-only"  |
+    | can only read the group | changes or deletes a comment that the person added while able to write | "read-only"  |
+    | can write in the group  | changes or deletes a comment that another person added                 | "not-author" |
+    | owns the group          | changes a comment that another person added                            | "not-author" |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-943] An app developer's app gets a refusal when a person other than the owner manages a group
+  # Intent: confirmed
+  # Note: The platform takes the person from the sign-in, so the app's server cannot act as an owner who is not signed in.
+  Given the app acts for a person who <right> a group that another person owns
+  When the app <attempt>
+  Then the app receives a forbidden answer with the code "not-owner"
+  And the group, its people and their rights stay as before
+
+  Examples:
+    | right         | attempt                               |
+    | can write in  | gives another user of the app a right |
+    | can write in  | takes a person's right away           |
+    | can write in  | deletes the group                     |
+    | can only read | gives this person the right to write  |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-944] An app developer's app gets a refusal when a group's owner gives a right that cannot exist
+  # Intent: confirmed
+  Given the app acts for the owner of a group
+  When the app <attempt>
+  Then the app receives a bad-request answer that names the problem
+  And the people of the group and their rights stay as before
+
+  Examples:
+    | attempt                                              |
+    | gives a right to an account that may not use the app |
+    | gives a right to an id that no account has           |
+    | gives the owner the right to read                    |
+    | gives a person a right other than reading or writing |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-945] A member loses a right in a project with the first request after the owner took it
+  # Intent: confirmed
+  # Note: A request that Starkeep had already checked when the owner took the right may still finish. Nobody can take back what the member saw or saved before.
+  Given the member can write in another member's project, added a task to it, and has it open
+  When the other member <change>, and the member then <action>
+  Then the member <result>
+  And the others in the project still find the task that the member added
+
+  Examples:
+    | change                           | action                   | result                                                         |
+    | takes the member off the project | loads the page again     | no longer sees the project or any of its tasks                 |
+    | takes the member off the project | ticks a task on the page | learns that the project is not there, and the tick is not kept |
+    | sets the member to reading alone | ticks a task on the page | learns that the member can only read, and the tick is not kept |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-946] An app developer's app never gets a second group or another person's group for one id
+  # Intent: confirmed
+  # Note: The app picks a random id for each new group, so only a repeated request meets an id again. The conflict does not say whether a group has the id today or had it before its deletion.
+  Given the app asks for a new group with an id of its choice, for a signed-in person
+  When <situation>
+  Then the app receives <answer>
+  And no list of people and no entry changes
+
+  Examples:
+    | situation                                                            | answer                                                       |
+    | the app sends the request again after a lost answer                  | the group of the first request                               |
+    | another person's group has the id                                    | a conflict and no fact about the other group                 |
+    | the person or somebody else deleted a group with the id              | the same conflict                                            |
+    | another person's request with the same id arrives at the same moment | the new group for one person, and the conflict for the other |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-947] A member who deletes an own project removes it for everybody in one step
+  # Intent: confirmed
+  Given the member owns the projects "Trip to Boston" and "Garden", and another member can write in both
+  When the member deletes "Trip to Boston"
+  Then neither member sees the project, a task or a comment of it at the next load
+  And a task that the other member adds to it from an open page is not kept
+  And both members still find "Garden" with all its tasks
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-948] An app developer's app reads all groups of a person in one request
+  # Intent: confirmed
+  Given a person owns one group, can write in a second one and can only read a third one
+  And the app has a fourth group to which the person does not belong
+  When the app asks for the person's groups
+  Then the app receives the first three groups, each with its id, the person's right, the owner's id, and the id and the right of everybody else in it
+  And the answer gives no hint of the fourth group
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-949] An app developer's app reads one table over all groups of a person in one request
+  # Intent: confirmed
+  # Note: The address of this request takes no change, because a change names one group.
+  Given a person belongs to two groups with tasks, and a third group of the app has tasks too
+  When the app asks for the open tasks of all of the person's groups
+  Then the app receives the open tasks of the two groups, and each task names its group
+  And no task of the third group arrives
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-950] An app developer's app never touches an entry of one group with a request that names another
+  # Intent: confirmed
+  Given a person can write in two groups, and each group holds a task with the id "t1"
+  When the app, naming the first group, reads the task "t1", changes it, deletes it and adds it again
+  Then each answer holds the values of the first group's task alone
+  And the second group's task "t1" stays as before
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-951] An app developer's app never finds the entries of a group among the entries of all users, or the reverse
+  # Intent: confirmed
+  Given an app developer's app keeps "tasks" in groups and "labels" for all users of the app
+  When the app, acting for a person who can write in a group, <request>
+  Then the app receives a bad-request error that says the table was not declared
+  And no entry of "tasks" or "labels" changes
+
+  Examples:
+    | request                                                      |
+    | reads or writes "tasks" at the address of all users' entries |
+    | reads or writes "labels" at the address of the group         |
+    | reads "tasks" joined to "labels" at either address           |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-952] An app developer's app shows who added an entry after the person left the group
+  # Intent: confirmed
+  # Note: APP-DATA-633 states the same for the entries of all users.
+  Given a person with a name added a task to a group, and then lost the place in the group and the app
+  When the app asks, for somebody in the group, for the name behind the task
+  Then the app receives the name of the person who added the task
+  And the list of the group's people no longer holds this person
+```
+
+```gherkin
+@local
+Scenario: [APP-DATA-953] An app developer's app on a computer learns that groups need the cloud
+  # Intent: confirmed
+  Given an app developer's app keeps entries in groups and runs on a member's computer
+  When the app creates a group, changes its people or reads its entries through the app client
+  Then the app receives an error that says groups need the app in the cloud
+  And the app still reads and writes the member's personal rows
+```
+
+```gherkin
+@cloud
+Scenario Outline: [APP-DATA-954] A cloud operator who uses an app has no more rights in a group than its list gives
+  # Intent: unclear
+  # Note: The cloud operator still decides who may use the app, can delete all of the app's data, and can read the database with access to the AWS account.
+  Given another person owns the project "Diary", in which a third person wrote a comment
+  And the cloud operator is signed in to the app and <place>
+  When the cloud operator <attempt>
+  Then <result>
+  And the people of the project still find the comment
+
+  Examples:
+    | place                   | attempt                                      | result                                                             |
+    | has no right in "Diary" | looks for the project                        | the app shows no sign of the project                               |
+    | has no right in "Diary" | deletes the comment or the project by its id | the app says that no such project exists                           |
+    | can write in "Diary"    | deletes the comment                          | the app says that only its author or the project's owner may do so |
+```
+
+```gherkin
+@cloud
+Scenario: [APP-DATA-955] A cloud operator finds the entries of a deleted group in the database until the app's data goes
+  # Intent: unclear
+  # Note: Entries that a person deletes one by one stay in the database in the same way.
+  Given a person deleted the project "Diary" more than 30 days ago
+  When the cloud operator looks at the app's tables with access to the AWS account
+  Then the cloud operator finds the tasks of "Diary"
+  When the cloud operator uninstalls the app and deletes its kept data
+  Then the cloud holds no task of "Diary"
 ```
 
 ### Files that all users of an app keep together
