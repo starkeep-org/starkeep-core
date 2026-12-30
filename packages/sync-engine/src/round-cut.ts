@@ -67,11 +67,9 @@ export interface RoundItem<T> {
   readonly value: T;
   readonly hlc: HLCTimestamp;
   /**
-   * Blob bytes this item will transfer, or 0 when it carries none.
-   *
-   * Zero is not a rounding convenience — it is the reason one pair of budgets
-   * suits both a channel of photos and a channel of captions. A row with no blob
-   * costs nothing to move, so it is bounded by the item cap alone.
+   * The bytes this item spends of the round's budget. A responder charges what
+   * the row takes in its answer (`answer-size.ts`). A requester charges 0 for a
+   * row, whose file travels apart from the round, so its item cap alone binds.
    */
   readonly bytes: number;
 }
@@ -83,6 +81,8 @@ export interface RoundBudget {
 
 export interface CutResult<T> {
   readonly taken: RoundItem<T>[];
+  /** The bytes of `taken` together. */
+  readonly bytes: number;
   /**
    * Something was held back — by a ceiling, by the byte budget, or by the item
    * cap. The caller's signal to come back for another round, never a cursor:
@@ -169,11 +169,12 @@ function withinCeiling(
  * false claim.
  *
  * The budget is **bytes first, item count second**. An item count alone cannot
- * express what a round costs: six photos is ~18 MB and six labels is nothing.
+ * express what a round costs: 1,000 short rows take 0.5 MB and 1,000 long ones
+ * 60 MB.
  *
- * The first item is always taken, however large. Refusing a 400 MB video because
- * it exceeds the budget would not make rounds smaller, it would stall that
- * channel permanently.
+ * The first item is always taken, however large. Refusing a row because it
+ * exceeds the budget would not make rounds smaller, it would stall that channel
+ * permanently.
  *
  * ## One HLC is indivisible
  *
@@ -261,6 +262,7 @@ export function cutRound<T>(
   // still sitting in the table.
   return {
     taken,
+    bytes,
     hasMore: ceilings.size > 0 || heldByCeiling || heldByBudget,
   };
 }

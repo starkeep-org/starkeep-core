@@ -19,7 +19,7 @@ import {
   type ScanCapableApplier,
   type SyncExchangeRequest,
   type SyncExchangeResponse,
-} from "@starkeep/sync-engine";
+} from "../../sync-engine/src/index.js";
 import {
   SqliteAppSyncableApplier,
   SqliteAppSyncableNamespaceStore,
@@ -65,8 +65,8 @@ export interface Row {
 /** What the statements of the cloud brought and what its answers took. */
 export interface Seen {
   statements: string[];
-  /** The most bytes of the app's texts that one statement brought, and its rows. */
-  mostText: { bytes: number; rows: number };
+  /** The bytes of the app's texts that each statement brought, and its rows. */
+  loads: { bytes: number; rows: number }[];
   answers: { bytes: number; rows: AppSyncableRowEntry[]; more: boolean }[];
 }
 
@@ -100,7 +100,7 @@ export async function createWorld(pg: PGlite) {
   let now = 1_700_000_000_000;
   const clockOf = (nodeId: string) =>
     createHLCClock({ nodeId, wallClockFunction: () => (now += 10) });
-  const seen: Seen = { statements: [], mostText: { bytes: 0, rows: 0 }, answers: [] };
+  const seen: Seen = { statements: [], loads: [], answers: [] };
   /** Runs before each statement of the cloud, and may fail it. */
   const hooks = { before: async (_text: string): Promise<void> => {} };
 
@@ -118,7 +118,7 @@ export async function createWorld(pg: PGlite) {
             Buffer.byteLength(`${(r["title"] as string) ?? ""}${(r["note"] as string) ?? ""}`),
           0,
         );
-        if (bytes > seen.mostText.bytes) seen.mostText = { bytes, rows: rows.length };
+        seen.loads.push({ bytes, rows: rows.length });
         return { rows };
       },
       async end() {},

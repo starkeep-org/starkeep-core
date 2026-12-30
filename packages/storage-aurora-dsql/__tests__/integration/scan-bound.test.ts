@@ -185,9 +185,9 @@ async function createDevice() {
   };
 }
 
-/** Whether a statement scans `table` for rows. */
+/** Whether a statement scans `table` for rows. An app's table is measured first. */
 const scans = (table: string) => (text: string) =>
-  text.startsWith("select * from") && text.includes(`${table}"`);
+  /^select (\*|"updated_at", octet_length\()/.test(text) && text.includes(`${table}"`);
 
 /** Run `write` once, before the first statement that scans `second` after `first`. */
 function betweenScans(first: string, second: string, write: () => Promise<void>) {
