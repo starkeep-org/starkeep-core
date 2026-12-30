@@ -528,6 +528,28 @@ describe("an update of the platform and the apps", () => {
       );
     });
 
+    it("names the commit that a relative --to moved to, not a second step back (CLI-1048)", async () => {
+      dice.publish("code.txt", "two");
+      dice.publish("code.txt", "three");
+      git(dice.clone, "pull", "-q");
+      const target = git(dice.clone, "rev-parse", "HEAD~1").slice(0, 8);
+      state.cloudApps = [cloudRow("dice", dice)];
+      state.fail = "dice (web)";
+      const app = await run(["update", "dice", "--bootstrap", "--to", "HEAD~1", "--yes"]);
+      expect(dice.head().slice(0, 8)).toBe(target);
+      expect(app.err).toContain(
+        `To update the rest, run \`starkeep update dice --to ${target} --redeploy-apps\`.`,
+      );
+
+      // The process after the move: the checkout holds the commit already.
+      state.fail = PLATFORM_RUN;
+      const argv = ["update", "--platform", "--bootstrap", "--to", "HEAD~1", "--yes"];
+      const moved = await run([...argv, "--after-platform-pull"]);
+      expect(moved.err).toContain(
+        `To update the rest, run \`starkeep update --platform --to ${platform.head().slice(0, 8)}\`.`,
+      );
+    });
+
     it("adds nothing when no part finished", async () => {
       state.fail = PLATFORM_RUN;
       const { code, err } = await run(["update", "--all", "--yes"]);
