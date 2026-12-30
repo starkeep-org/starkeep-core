@@ -40,6 +40,7 @@ import {
   runAll,
   sharedCopyAccess,
   sharedCopyTableName,
+  whole,
   type SharedCopy,
   type SharedCopyAccess,
 } from "./shared-copy.js";
@@ -140,11 +141,20 @@ export class SqliteSharedEntryApplier implements AppSyncableApplier {
 
   /**
    * One write of the person. It takes a time after the entry's last change, so a
-   * computer with a slow clock loses to no change that the person has seen.
+   * computer with a slow clock loses to no change that the person has seen. When
+   * another process changes the entry between the read and the write, SQLite
+   * refuses the write, and that process's waiting change stays.
    */
   apply(
     entry: AppSyncableRowEntry,
     conditions: AppSyncableWriteConditions = {},
+  ): AppSyncableApplyOutcome {
+    return whole(this.db, () => this.write(entry, conditions));
+  }
+
+  private write(
+    entry: AppSyncableRowEntry,
+    conditions: AppSyncableWriteConditions,
   ): AppSyncableApplyOutcome {
     const { personId, mayDeleteAny } = this.openCopy(entry.appId, entry.table);
     const table = copiedTables(this.db, entry.appId).find(({ name }) => name === entry.table)!;
