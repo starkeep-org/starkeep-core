@@ -172,7 +172,7 @@ async function installedTargets(
           local: null,
           cloud: app,
         });
-      } else if (names.includes(app.appId)) {
+      } else if (names.includes(app.appId) && !(early && unread)) {
         throw new CliError(
           `${app.appId} is installed in the cloud, but no discovery folder holds it. Add its folder with \`starkeep source add <dir>\`.`,
         );

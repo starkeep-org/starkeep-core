@@ -317,6 +317,14 @@ describe("an update of the platform and the apps", () => {
       expect(state.timeline.filter((s) => s.startsWith("start"))).toHaveLength(1);
     });
 
+    it("leaves a folder that only the server knows to the process after the pull (LDS-1042)", async () => {
+      platform.publish("platform.txt", "two");
+      state.cloudApps = [{ ...cloudRow("dice", dice), folder: null }];
+      const { code, err } = await run(["update", "--platform", "dice", "--yes"]);
+      expect(code, err).toBe(0);
+      expect(state.timeline).toEqual(["continue"]);
+    });
+
     it("leaves it stopped when nothing needs it (LDS-1043)", async () => {
       for (const argv of [["--all", "--cloud"], ["--platform"], ["--platform", "--local"]]) {
         const { code, err } = await run(["update", ...argv, "--yes"]);
