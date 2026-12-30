@@ -1,0 +1,523 @@
+/**
+ * An app's long entries reach a device from a real cloud (STA-589):
+ *
+ * ```bash
+ * export STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=<prefix>
+ * export STARKEEP_RELEASED_PACKAGES=<folder with the packages of the last release>
+ * pnpm --filter @starkeep/e2e-aws answer-size-steps before
+ * pnpm --filter @starkeep/e2e-aws answer-size-steps after
+ * ```
+ *
+ * The test cloud needs Probe. `before` runs against a cloud of main, and `after`
+ * once the cloud alone runs this change. The steps hold what no local test can:
+ *
+ * - The function refuses an answer above 6 MB, and a device of the last release
+ *   gets its rows after the cloud's update alone (SYNC-1050, SYNC-1051,
+ *   SYNC-1054).
+ * - Texts of almost 1 MiB arrive whole, the largest that Aurora DSQL stores
+ *   (SYNC-1050, SYNC-1052).
+ * - The log names the seconds and the memory of each answer. The function has
+ *   256 MB and 30 seconds.
+ * - A check during the arrival names rows to download and none missing
+ *   (SYNC-1053).
+ * - EXPLAIN ANALYZE shows that the measuring uses the index of writer and time.
+ * - CloudWatch names the units of 100 answers with one new row each, before and
+ *   after the cloud's update.
+ *
+ * Each device is the sync engine and the SQLite store of its release, in this
+ * process. The rows of `before` stay for `after`. The member and the units of
+ * `before` are in `answer-size.json` in the run state of the prefix. `after` deletes the
+ * rows at its end, also when a step fails.
+ */
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
+import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
+import { signedFetch, USER_TOKEN_HEADER } from "@starkeep/app-client";
+import {
+  SYNC_PROTOCOL_VERSION,
+  SYNC_VERSION_HEADER,
+  cloudAppTable,
+  cloudAppTableName,
+  createHLCClock,
+  serializeHLC,
+  type HLCClock,
+} from "@starkeep/protocol-primitives";
+import { appTableObjectName } from "../../packages/admin-installer/src/cloud-app-tables.js";
+import { buildMeasureSinceForNode } from "../../packages/storage-adapter/src/index.js";
+import { ownerScopedCompiler } from "../../packages/storage-aurora-dsql/src/query-builder.js";
+import { MAX_ANSWER_BYTES } from "../../packages/sync-engine/src/answer-size.js";
+import type {
+  SyncEngine,
+  SyncExchangeRequest,
+  SyncExchangeResponse,
+} from "../../packages/sync-engine/src/index.js";
+import { createMemorySyncStateStore } from "../../packages/sync-engine/__tests__/sync-test-harness/memory-sync-state.js";
+import { cloudAppTokens } from "./cloud-app-session.js";
+import { asAppRole, type Sql } from "./cloud-database.js";
+import { REGION } from "./env.js";
+import { memoryUsed, readLogMessages } from "./lambda-durations.js";
+import { addAccount, onTestCloud } from "./library-view-steps.js";
+import type { RunPaths, TestStackConfig } from "./run-state.js";
+import { stackDatabase } from "./stack-database.js";
+
+const REPOSITORY = resolve(fileURLToPath(import.meta.url), "../../..");
+const APP = "probe";
+const TABLE = "probe_notes";
+const NOTES = cloudAppTable(APP, TABLE);
+const MARKS = cloudAppTable(APP, "_starkeep_node_watermarks");
+
+/** The goals of the plan. */
+const LONGEST_ANSWER_MS = 10_000;
+const MOST_MEMORY_MB = 240;
+const LONGEST_MEASURING_MS = 1_000;
+/** 0.12 units more for each answer would cost 10 cents a month at 100,000 answers. */
+const MOST_MORE_UNITS_PER_ANSWER = 0.02;
+/** A transaction of Aurora DSQL changes at most 10 MB. */
+const BYTES_AT_ONCE = 8_000_000;
+
+/** What the steps need of a cloud, so that a local store can stand in for one. */
+export interface Cloud {
+  readonly sub: string;
+  /** Sends one exchange of the app, and answers the status and the body. */
+  exchange(body: string): Promise<{ status: number; text: string }>;
+  /** Runs statements as the app's database role over one connection. */
+  database<T>(work: (sql: Sql) => Promise<T>): Promise<T>;
+}
+
+interface Answer {
+  readonly status: number;
+  readonly ms: number;
+  /** The bytes of the function's reply, which holds the answer as a text in JSON. */
+  readonly bytes: number;
+  readonly rows: number;
+}
+
+interface Writer {
+  readonly clock: HLCClock;
+  readonly prefix: string;
+}
+export const writer = (nodeId: string): Writer => ({
+  clock: createHLCClock({ nodeId }),
+  prefix: nodeId,
+});
+
+/** Stores `count` notes of `text`, each with a time of its own, and raises the writer's mark. */
+export async function plant(
+  cloud: Cloud,
+  { clock, prefix }: Writer,
+  count: number,
+  text: string,
+): Promise<void> {
+  const atOnce = Math.max(
+    1,
+    Math.min(1_000, Math.floor(BYTES_AT_ONCE / (Buffer.byteLength(text) + 200))),
+  );
+  await cloud.database(async (sql) => {
+    for (let from = 0; from < count; from += atOnce) {
+      const times = Array.from({ length: Math.min(atOnce, count - from) }, () => clock.now());
+      const stamps = times.map(serializeHLC);
+      const nodeId = times[0]!.nodeId;
+      await sql("BEGIN");
+      await sql(
+        `INSERT INTO ${NOTES} (user_id, record_id, note, updated_at, node_id)
+         SELECT $1, $2 || '-' || t.stamp, $3, t.stamp, $4
+         FROM unnest($5::text[]) AS t(stamp)`,
+        [cloud.sub, prefix, text, nodeId, stamps],
+      );
+      await sql(
+        `INSERT INTO ${MARKS} (user_id, table_name, node_id, updated_at) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id, table_name, node_id) DO UPDATE SET updated_at = excluded.updated_at`,
+        [cloud.sub, TABLE, nodeId, stamps.at(-1)],
+      );
+      await sql("COMMIT");
+    }
+  });
+}
+
+/** Deletes the member's notes and marks, in transactions within the database's limits. */
+export async function clear(cloud: Cloud): Promise<void> {
+  await cloud.database(async (sql) => {
+    for (let gone = 1; gone > 0; ) {
+      const rows = await sql(
+        `DELETE FROM ${NOTES} WHERE user_id = $1 AND record_id IN (
+           SELECT record_id FROM ${NOTES} WHERE user_id = $1 LIMIT 5)
+         RETURNING record_id`,
+        [cloud.sub],
+      );
+      gone = rows.length;
+    }
+    await sql(`DELETE FROM ${MARKS} WHERE user_id = $1`, [cloud.sub]);
+  });
+}
+
+const COLUMNS = [
+  { name: "record_id", type: "text", primaryKey: true, notNull: true },
+  { name: "note", type: "text", primaryKey: false, notNull: false },
+];
+const NAMESPACE = {
+  appId: APP,
+  filesEnabled: false,
+  tableNames: [TABLE],
+  tables: [{ name: TABLE, pkColumns: ["record_id"], columns: COLUMNS }],
+};
+
+/**
+ * A computer of the member: the sync engine and the store of one release.
+ * `packages` names the folder that holds the `@starkeep` packages of a release.
+ * Without it, the computer has the builds of this checkout.
+ */
+export async function computer(cloud: Cloud, nodeId: string, packages?: string) {
+  const load = (name: string, entry = "index.js") =>
+    import(
+      pathToFileURL(
+        packages
+          ? join(packages, "node_modules/@starkeep", name, "dist", entry)
+          : join(REPOSITORY, "packages", name, "dist", entry),
+      ).href
+    );
+  const { createSyncEngine } = await load("sync-engine");
+  const { MockObjectStorageAdapter } = await load("storage-adapter");
+  const sqlite = await load("storage-sqlite");
+  const { nodeSqliteDriver } = await load("storage-sqlite", "node-entry.js");
+
+  const db = new sqlite.SqliteDatabaseAdapter({ path: ":memory:", driver: nodeSqliteDriver });
+  await db.init();
+  const raw = db.getRawDatabase();
+  const table = sqlite.appSyncableTableName(APP, TABLE) as string;
+  raw.exec(`CREATE TABLE ${table} (record_id TEXT PRIMARY KEY, note TEXT, updated_at TEXT NOT NULL,
+    node_id TEXT NOT NULL, deleted_at TEXT)`);
+  const namespaces = { get: () => NAMESPACE, list: () => [NAMESPACE] };
+  const applier = new sqlite.SqliteAppSyncableApplier(raw, namespaces);
+  const clock = createHLCClock({ nodeId });
+  const answers: Answer[] = [];
+  const engine = createSyncEngine({
+    localDatabaseAdapter: db,
+    localObjectStorage: new MockObjectStorageAdapter(),
+    remoteObjectStorage: new MockObjectStorageAdapter(),
+    transport: {
+      async exchange(request: SyncExchangeRequest): Promise<SyncExchangeResponse> {
+        const started = performance.now();
+        const { status, text } = await cloud.exchange(JSON.stringify(request));
+        const answer = status === 200 ? (JSON.parse(text) as SyncExchangeResponse) : undefined;
+        answers.push({
+          status,
+          ms: Math.round(performance.now() - started),
+          bytes: Buffer.byteLength(JSON.stringify(text)),
+          rows: answer?.appSyncableRows?.length ?? 0,
+        });
+        if (!answer) throw new Error(`the cloud answered ${status}: ${text.slice(0, 200)}`);
+        return answer;
+      },
+    },
+    clock,
+    syncState: createMemorySyncStateStore(),
+    syncCommonRecords: false,
+    appSyncableSource: { namespaces, applier },
+  }) as SyncEngine;
+  return {
+    engine,
+    answers,
+    async add(id: string, note: string): Promise<void> {
+      const timestamp = clock.now();
+      const row = { record_id: id, note, updated_at: serializeHLC(timestamp), deleted_at: null };
+      await applier.apply({ timestamp, appId: APP, table: TABLE, op: "insert", row });
+    },
+    notes: () =>
+      new Map<string, string>(
+        (raw.prepare(`SELECT record_id, note FROM ${table}`).all() as Record<string, string>[]).map(
+          (r) => [r["record_id"]!, r["note"]!],
+        ),
+      ),
+  };
+}
+type Computer = Awaited<ReturnType<typeof computer>>;
+
+/** How many of the computer's notes hold `text`, compared whole. */
+const holding = (device: Computer, prefix: string, text: string) =>
+  [...device.notes()].filter(([id, note]) => id.startsWith(prefix) && note === text).length;
+
+const largest = (answers: readonly Answer[]) =>
+  `${answers.length} answers, the largest ${Math.max(...answers.map((a) => a.bytes))} bytes, ` +
+  `the slowest ${Math.max(...answers.map((a) => a.ms))} ms`;
+
+function expectWithinGoals(answers: readonly Answer[]): void {
+  for (const { status, ms, bytes } of answers) {
+    assert.equal(status, 200);
+    assert.ok(ms <= LONGEST_ANSWER_MS, `an answer took ${ms} ms`);
+    // The positions, the digest and the names travel beside the rows.
+    assert.ok(bytes <= MAX_ANSWER_BYTES + 100_000, `an answer of ${bytes} bytes`);
+  }
+}
+
+async function step(name: string, work: () => Promise<string | void>): Promise<void> {
+  const started = Date.now();
+  const said = await work();
+  console.log(`ok   ${name} (${Date.now() - started} ms)${said ? `: ${said}` : ""}`);
+}
+
+const LONG = "x".repeat(8_000);
+const LONGER = "y".repeat(60_000);
+/** Almost 1 MiB, the most that Aurora DSQL stores in one text. The emoji doubles its memory. */
+const LONGEST = `🏔${"z".repeat(950_000)}`;
+
+/** What only a real cloud can tell the steps. */
+export interface Measures {
+  /** The memory in MB of each request since a time, once the log holds `count` of them. */
+  memory(fromMs: number, count: number): Promise<number[]>;
+  /** The units of the database between two times. */
+  units(fromMs: number, toMs: number): Promise<number>;
+  /** Waits for the next whole minute, because CloudWatch counts by the minute. */
+  nextMinute(): Promise<number>;
+}
+
+/** The units of one answer with one new row, and of the row's storing, which stays the same. */
+async function unitsOfAnswer(cloud: Cloud, released: string, measures: Measures): Promise<number> {
+  const phone = await computer(cloud, "e2e-units", released);
+  await phone.engine.sync();
+  const news = writer("e2e-news");
+  const idleFrom = await measures.nextMinute();
+  const from = await measures.nextMinute();
+  const first = phone.answers.length;
+  for (let i = 0; i < 100; i += 1) {
+    await plant(cloud, news, 1, `news ${i}`);
+    await phone.engine.exchange({ push: false });
+  }
+  const to = await measures.nextMinute();
+  assert.equal(phone.answers.slice(first).filter((a) => a.rows === 1).length, 100);
+  const idle = (await measures.units(idleFrom, from)) / (from - idleFrom);
+  return ((await measures.units(from, to)) - idle * (to - from)) / 100;
+}
+
+/** Against a cloud of main: the failure that the change ends. Answers the units of one answer. */
+export async function stepsBefore(
+  cloud: Cloud,
+  released: string,
+  measures: Measures,
+): Promise<number> {
+  let units = 0;
+  await step("the units of an answer with one new row", async () => {
+    await clear(cloud);
+    units = await unitsOfAnswer(cloud, released, measures);
+    return units.toFixed(4);
+  });
+  await step("a computer of the last release gets nothing of 1,000 long rows", async () => {
+    // A second writer would halve the rows that main reads of the phone at once.
+    await clear(cloud);
+    await plant(cloud, writer("e2e-phone"), 1_000, LONG);
+    const laptop = await computer(cloud, "e2e-laptop-before", released);
+    await laptop.add("mine-before", "from the laptop");
+    await assert.rejects(laptop.engine.sync());
+    assert.equal(laptop.notes().size, 1);
+    return JSON.stringify(laptop.answers);
+  });
+  return units;
+}
+
+export async function stepsAfter(
+  cloud: Cloud,
+  released: string,
+  measures: Measures,
+  unitsBefore: number,
+): Promise<void> {
+  await step(
+    "the computer of the last release gets all 1,000 rows, and its change leaves it",
+    async () => {
+      const laptop = await computer(cloud, "e2e-laptop", released);
+      await laptop.add("mine", "from the laptop");
+      const { complete } = await laptop.engine.sync();
+      assert.ok(complete);
+      assert.equal(holding(laptop, "e2e-phone", LONG), 1_000);
+      expectWithinGoals(laptop.answers);
+      const desktop = await computer(cloud, "e2e-desktop");
+      await desktop.engine.sync();
+      assert.equal(desktop.notes().get("mine"), "from the laptop");
+      return largest(laptop.answers);
+    },
+  );
+
+  await step("rows of 60,000 letters and of almost 1 MiB arrive whole", async () => {
+    await plant(cloud, writer("e2e-longer"), 100, LONGER);
+    await plant(cloud, writer("e2e-longest"), 25, LONGEST);
+    const fromMs = Date.now();
+    const tablet = await computer(cloud, "e2e-tablet");
+    await tablet.engine.exchange({ push: false });
+    const during = await tablet.engine.verify();
+    assert.equal(during.settled, false);
+    assert.deepEqual([during.missingLocally, during.missingAtPeer], [0, 0]);
+    assert.ok(during.pendingDownload > 0, "the check names no row to download");
+    const { complete } = await tablet.engine.sync();
+    assert.ok(complete);
+    assert.equal(holding(tablet, "e2e-longer", LONGER), 100);
+    assert.equal(holding(tablet, "e2e-longest", LONGEST), 25);
+    const settled = await tablet.engine.verify();
+    assert.deepEqual(
+      [settled.settled, settled.missingLocally, settled.missingAtPeer],
+      [true, 0, 0],
+    );
+    // One container serves all of these, and its memory grows over the first ones.
+    for (const enough = tablet.answers.length + 15; tablet.answers.length < enough; ) {
+      const again = await computer(cloud, `e2e-again-${tablet.answers.length}`);
+      await again.engine.sync();
+      tablet.answers.push(...again.answers);
+    }
+    expectWithinGoals(tablet.answers);
+    const used = await measures.memory(fromMs, tablet.answers.length);
+    assert.ok(Math.max(...used) <= MOST_MEMORY_MB, `Max Memory Used: ${used.join(", ")} MB`);
+    return `${largest(tablet.answers)}, Max Memory Used: ${Math.max(...used)} MB, still to download during the arrival: ${during.pendingDownload}`;
+  });
+
+  await step("the measuring reads the index of writer and time", async () => {
+    await plant(cloud, writer("e2e-short"), 800, "short");
+    const index = appTableObjectName(
+      cloudAppTableName(APP, TABLE),
+      ...["user_id", "node_id", "updated_at"],
+    );
+    const said: string[] = [];
+    for (const [nodeId, window] of [
+      ["e2e-longest", 25],
+      ["e2e-short", 800],
+    ] as const) {
+      const scan = { nodeId, since: null };
+      const query = buildMeasureSinceForNode(ownerScopedCompiler(cloud.sub), NOTES, scan, window);
+      const plan = await cloud.database((sql) =>
+        sql<Record<string, string>>(`EXPLAIN ANALYZE ${query.sql}`, [...query.parameters]),
+      );
+      const text = plan.map((line) => Object.values(line)[0]).join("\n");
+      console.log(text);
+      const ms = Number(/Execution Time: ([\d.]+) ms/.exec(text)?.[1]);
+      assert.ok(ms <= LONGEST_MEASURING_MS, `the measuring of ${nodeId} took ${ms} ms`);
+      assert.ok(text.includes(index), `the plan does not name ${index}`);
+      said.push(`${nodeId} ${ms} ms`);
+    }
+    return said.join(", ");
+  });
+
+  await step("an answer with one new row costs no more than before", async () => {
+    const after = await unitsOfAnswer(cloud, released, measures);
+    assert.ok(after - unitsBefore <= MOST_MORE_UNITS_PER_ANSWER, `${unitsBefore}, then ${after}`);
+    return `${unitsBefore.toFixed(4)} units before the update, ${after.toFixed(4)} after it`;
+  });
+}
+
+/** The real cloud of the run, as a computer of `member` reaches it. */
+async function cloudOf(
+  config: TestStackConfig,
+  session: Parameters<Parameters<typeof onTestCloud>[0]>[2],
+  member: { email: string; password: string; sub: string },
+): Promise<Cloud> {
+  const { Parameter } = await new SSMClient({ region: REGION }).send(
+    new GetParameterCommand({
+      Name: `/${config.stackPrefix}/app-creds/${APP}`,
+      WithDecryption: true,
+    }),
+  );
+  const { hmacSecret } = JSON.parse(Parameter!.Value!) as { hmacSecret: string };
+  const dataServerUrl = `${config.apiGatewayUrl}/apps/${APP}`;
+  let token = { at: 0, id: "" };
+  return {
+    sub: member.sub,
+    async exchange(body) {
+      // The sign-in lasts an hour.
+      if (Date.now() - token.at > 30 * 60_000) {
+        const { idToken } = await cloudAppTokens(config, member.email, member.password);
+        token = { at: Date.now(), id: idToken };
+      }
+      const res = await signedFetch({ appId: APP, hmacSecret, dataServerUrl }, "/sync/exchange", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          [USER_TOKEN_HEADER]: token.id,
+          [SYNC_VERSION_HEADER]: String(SYNC_PROTOCOL_VERSION),
+        },
+        body,
+      });
+      return { status: res.status, text: await res.text() };
+    },
+    database: (work) => asAppRole({ config, region: REGION, session }, APP, work),
+  };
+}
+
+function measuresOf(config: TestStackConfig): Measures {
+  const minute = 60_000;
+  const pause = () => new Promise((done) => setTimeout(done, 5_000));
+  return {
+    async memory(fromMs, count) {
+      const logs = new CloudWatchLogsClient({ region: REGION });
+      const group = `/aws/lambda/${config.stackPrefix}-app-cloud-data-server-api`;
+      for (const deadline = Date.now() + 180_000; ; await pause()) {
+        const used = memoryUsed(await readLogMessages(logs, group, fromMs, Date.now(), "REPORT"));
+        if (used.length >= count) return used;
+        assert.ok(Date.now() < deadline, `the log names ${used.length} of ${count} requests`);
+      }
+    },
+    async nextMinute() {
+      const at = Math.ceil((Date.now() + 1) / minute) * minute;
+      await new Promise((done) => setTimeout(done, at - Date.now()));
+      return at;
+    },
+    async units(fromMs, toMs) {
+      const database = await stackDatabase(config.stackPrefix, REGION);
+      // CloudWatch shows a minute a few minutes later.
+      await new Promise((done) => setTimeout(done, 5 * minute));
+      const { stdout } = await promisify(execFile)("aws", [
+        ...["cloudwatch", "get-metric-statistics", "--region", REGION, "--output", "json"],
+        ...["--namespace", "AWS/AuroraDSQL", "--metric-name", "TotalDPU"],
+        ...["--dimensions", `Name=ResourceId,Value=${database!.identifier}`],
+        ...["--start-time", new Date(fromMs).toISOString()],
+        ...["--end-time", new Date(toMs).toISOString()],
+        ...["--period", "60", "--statistics", "Sum"],
+      ]);
+      const { Datapoints } = JSON.parse(stdout) as { Datapoints: { Sum: number }[] };
+      return Datapoints.reduce((sum, point) => sum + point.Sum, 0);
+    },
+  };
+}
+
+/** What `before` leaves for `after`. */
+interface Kept {
+  readonly member: Awaited<ReturnType<typeof addAccount>>;
+  readonly unitsBefore?: number;
+}
+const keptPath = (paths: RunPaths) => join(paths.dataDir, "answer-size.json");
+const keep = (paths: RunPaths, kept: Kept) =>
+  writeFileSync(keptPath(paths), JSON.stringify(kept, null, 2), { mode: 0o600 });
+
+async function keptOf(paths: RunPaths, config: TestStackConfig): Promise<Kept> {
+  if (existsSync(keptPath(paths)))
+    return JSON.parse(readFileSync(keptPath(paths), "utf-8")) as Kept;
+  const name = `answer-size-${randomBytes(2).toString("hex")}@starkeep.test`;
+  const kept = { member: await addAccount(config, name) };
+  keep(paths, kept);
+  return kept;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const phase = process.argv[2];
+  const released = process.env.STARKEEP_RELEASED_PACKAGES;
+  onTestCloud(async (paths, config, admin) => {
+    assert.ok(phase === "before" || phase === "after", "name the phase: before or after");
+    assert.ok(released, "STARKEEP_RELEASED_PACKAGES names no folder");
+    const kept = await keptOf(paths, config);
+    const cloud = await cloudOf(config, admin, kept.member);
+    const measures = measuresOf(config);
+    if (phase === "before") {
+      keep(paths, { ...kept, unitsBefore: await stepsBefore(cloud, released, measures) });
+      return;
+    }
+    assert.ok(kept.unitsBefore !== undefined, "run the phase before first");
+    try {
+      await stepsAfter(cloud, released, measures, kept.unitsBefore);
+    } finally {
+      await clear(cloud);
+    }
+  }).catch((err: unknown) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

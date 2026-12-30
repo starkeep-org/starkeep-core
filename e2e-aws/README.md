@@ -150,6 +150,30 @@ The steps create the accounts Sam and Kim on the first run and keep them. Their
 passwords are in `shared-data-accounts.json` in the run state of the prefix, for
 a try by hand. The steps delete the entries that they add.
 
+## An app's long entries (`src/answer-size-steps.ts`)
+
+A device gets an app's long entries from a real cloud, in answers that the
+function can send. The steps show the seconds and the memory of each answer, the
+query plan of the measuring on Aurora DSQL, and the units of an answer. They need
+a test cloud with Probe, first with the cloud data server of main and then with
+the one under test:
+
+```bash
+export STARKEEP_AWS_TESTS=1 STARKEEP_AWS_STACK_PREFIX=<prefix>
+export STARKEEP_RELEASED_PACKAGES=<empty folder>
+npm install --prefix "$STARKEEP_RELEASED_PACKAGES" \
+  @starkeep/sync-engine @starkeep/storage-sqlite @starkeep/storage-adapter
+pnpm --dir <core of main>/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir <core of main>/test-apps/probe
+pnpm --filter @starkeep/e2e-aws answer-size-steps before
+pnpm --dir <core>/e2e-aws exec tsx src/app-cloud-run.ts install --app-dir <core>/test-apps/probe
+pnpm --filter @starkeep/e2e-aws answer-size-steps after
+```
+
+The released packages act as a device from before the change. The steps create a
+member on the first run and keep the member, with the password, in
+`answer-size.json` in the run state of the prefix. `after` deletes the rows. Each
+phase waits some minutes for CloudWatch.
+
 ## What it does (ordered steps)
 
 1. Create-if-missing the bootstrap CloudFormation stack; read its outputs. Then
