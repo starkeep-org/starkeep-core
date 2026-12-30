@@ -410,6 +410,66 @@ Scenario: [SYNC-725] A laptop that sends the cloud 1,000 photos again changes no
   And the cloud library lists the same 1,000 photos as before
 ```
 
+### Entries with long texts
+
+The cloud's answer to one request holds only a few megabytes, so many long entries reach a device in several answers.
+
+```gherkin
+@local @cloud
+Scenario Outline: [SYNC-1050] A member's new computer shows every entry of an app, although the entries hold <texts>
+  # Intent: confirmed
+  Given an app of a member holds 1,000 entries with <texts> in the cloud
+  When the member signs a new computer in and installs the app there
+  Then the app on the new computer shows all 1,000 entries with their whole texts
+  And the member never has to start a sync by hand
+
+  Examples:
+    | texts                          |
+    | texts of 8,000 letters each    |
+    | texts of 60,000 letters each   |
+    | short texts and very long ones |
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1051] A member's new entry leaves the computer while many long entries wait in the cloud
+  # Intent: confirmed
+  Given 1,000 entries of an app with texts of 60,000 letters each wait in the cloud for a member's computer
+  When the member adds an entry on the computer
+  Then the app on the member's other computer shows the entry after both computers sync
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1052] An entry with the longest texts that the cloud stores holds back no other entry
+  # Intent: confirmed
+  # Note: Aurora DSQL stores at most 1 MiB in one text and 2 MiB in one entry.
+  Given an app holds an entry with two texts of about a million letters each, and 20 newer entries
+  When the member signs a new computer in and installs the app there
+  Then the app on the new computer shows the entry with both whole texts
+  And the app shows the 20 newer entries
+```
+
+```gherkin
+@local
+Scenario: [SYNC-1053] A local operator who checks while long entries still arrive reads work to download, not a loss
+  # Intent: confirmed
+  Given a local operator's computer has received a part of an app's 1,000 long entries
+  When the local operator clicks "Check now" in "Check sync integrity"
+  Then the app's line names the rest of the entries as "still to download"
+  And the line does not say "missing here"
+```
+
+```gherkin
+@local @cloud
+Scenario: [SYNC-1054] A member's computer with an earlier Starkeep version receives long entries after the cloud's update alone
+  # Intent: confirmed
+  # Note: The computer keeps the release from before this change. Every released version asks again when the cloud says that more waits.
+  Given an app's 1,000 entries with texts of 60,000 letters each never reached a member's computer
+  When the cloud operator updates the cloud, and nobody updates the computer
+  Then the app on the computer shows all 1,000 entries after the next sync
+```
+
 ### Change notices
 
 A cloud that offers change notices tells each connected device, a moment after a change lands in the cloud, which channel of the member's library changed. The device then asks for the change as it always does. A notice carries no records, rows, file names or types. A device holds one connection for its notices and renews it every fifteen minutes, and each renewal runs one catch-up exchange per channel. A device without the connection asks for changes on its usual timer (SYNC-010, SYNC-068).
