@@ -252,6 +252,7 @@ import {
   answersOnConnectAddress,
   arrivedOnConnectAddress,
   consentPlace,
+  issuerHostFor,
   readConnectAddress,
 } from "./connect-address.js";
 import { message } from "./connect-pages.js";
@@ -2268,6 +2269,9 @@ async function startManualRun(event: ManualRunEvent): Promise<void> {
   );
 }
 
+const liveConnectAddress = () =>
+  readConnectAddress(getSsmClient(), process.env.CONNECT_ADDRESS_PARAM);
+
 async function loadCloudFrontSigningConfig(): Promise<CloudFrontSigningConfig> {
   if (cloudFrontConfigCache && Date.now() - cloudFrontConfigCache.fetchedAt < HMAC_CACHE_TTL_MS) {
     return cloudFrontConfigCache.config;
@@ -4115,13 +4119,14 @@ async function handleEvent(
     }
 
     // OAuth discovery for MCP clients: the protected resource metadata on the
-    // CloudFront host, and the authorization server metadata on the
-    // execute-api hostname, the issuer. See oauth-metadata.ts.
+    // CloudFront host, and the authorization server metadata on each issuer's
+    // own hostname. See oauth-metadata.ts.
     if (method === "GET" && isOAuthMetadataPath(rawPath)) {
       const accountId = getAccountId(context.invokedFunctionArn);
       return await handleOAuthMetadata(rawPath, {
         throughCloudFront: carriesOriginHeader(event.headers ?? {}),
-        issuer: `https://${host}`,
+        host,
+        issuerHostFor: (viewerHost) => issuerHostFor(viewerHost, host, liveConnectAddress),
         viewerBase: async () =>
           viewerBaseUrl(event.headers ?? {}, await loadCloudFrontSigningConfig()),
         connectableApps: async () => loadConnectableApps(await platformClient(accountId, toClose)),
@@ -4140,7 +4145,7 @@ async function handleEvent(
       if (!isConnectRoute(method, rawPath)) return clientErr("Not found", 404);
       const place = await consentPlace(
         { host, method, rawPath, rawQuery: event.rawQueryString ?? "" },
-        () => readConnectAddress(getSsmClient(), process.env.CONNECT_ADDRESS_PARAM),
+        liveConnectAddress,
       );
       if (place.kind === "not-found") return clientErr("Not found", 404);
       if (place.kind === "forward") return place.answer;
@@ -4168,7 +4173,7 @@ async function handleEvent(
           pool: connectorsPoolConfig(),
           cognitoDomain,
           host,
-          issuerHost: place.issuerHost,
+          gatewayHost: place.gatewayHost,
           signingKey: loadDelegationSigningKey,
           db: () => platformClient(accountId, toClose),
           connectableApps: async () =>

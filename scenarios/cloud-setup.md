@@ -2972,6 +2972,8 @@ Scenario: [CLOUD-SETUP-105] An app developer sees OAuth discovery on each host n
   # Intent: confirmed
   # Review: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone" takes test names from parameters; rewrite the cases as one fixed-name test that loops over them.
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/oauth-metadata.test.ts › "protected resource metadata > names the resource on the viewer's host and the issuer"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names connect.<domain> alone on the domain, and no address of AWS (ACCESS-867)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names the gateway on the cloudfront.net address through every switch (ACCESS-866)"
   # Test: e2e-aws/src/journey.test.ts › "tier-3 cloud journey: probe, on a real AWS account > serves discovery: a bare 401, then both metadata documents"
   # Test: e2e-aws-custom-domain/src/custom-domain.test.ts › "custom domains on a dedicated, delegated test zone > serves OAuth discovery on the custom domain, naming that host"
   # Coverage: partial. `e2e-aws/src/journey.test.ts` › "serves discovery: a bare 401, then both metadata documents" (tier-3 AWS, cloud) on the cloudfront.net address only. `e2e-aws-custom-domain/src/custom-domain.test.ts` › "serves OAuth discovery on the custom domain, naming that host" (tier-3 AWS, cloud) covers the custom domain, but nobody has run the suite to confirm it passes.
@@ -2980,7 +2982,8 @@ Scenario: [CLOUD-SETUP-105] An app developer sees OAuth discovery on each host n
   When the app developer calls the route with no token from an outside client, on either host
   Then the client gets a bare 401
   And the protected-resource metadata on that host names the route on that same host
-  And the metadata names the gateway's own address as the authorization server
+  And the metadata on "photos.example.com" names "connect.photos.example.com" as the authorization server once that address serves the consent pages
+  And the metadata on the cloudfront.net address names the gateway's own address
 ```
 
 ```gherkin
@@ -3272,6 +3275,7 @@ Scenario Outline: [CLOUD-SETUP-862] A cloud operator finds the consent pages wor
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > names the obstacle, and offers the update that looks again (CLOUD-SETUP-862)"
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > shows the record for another provider, and offers the update once it exists (CLOUD-SETUP-862)"
   # Test: packages/cli/__tests__/cloud-domain.test.ts › "starkeep cloud domain and the consent pages' own address (STA-300) > refuses to apply before the record exists, and updates once it does (CLOUD-SETUP-862)"
+  # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/connect-address.test.ts › "the sign-in that an app describes to a program > names the gateway on the domain until connect.<domain> serves this domain (CLOUD-SETUP-862)"
   # Coverage: partial. The unit tests check the phase's message, that no link forwards, and that the section and the terminal show the message. No test meets an obstacle in AWS.
   # Note: An answer counts only when it comes from the gateway without passing CloudFront, because the wildcard record already leads every name under the domain to CloudFront.
   Given "photos.example.com" is the cloud's address
@@ -3347,7 +3351,7 @@ Scenario: [CLOUD-SETUP-870] A cloud operator whose "connect.<domain>" stopped an
   # Test: apps/admin-web/__tests__/custom-domain-section.test.tsx › "the consent pages' own address (STA-300) > says that a dead address does not answer, beside the record to restore (CLOUD-SETUP-870)"
   # Test: packages/admin-installer/__tests__/custom-domain-check.test.ts › "checkCustomDomain > the consent pages' own address (CLOUD-SETUP-870) > does not answer when the name is gone or leads to another cloud"
   # Coverage: partial. The unit tests check each part alone. No test deletes a real record.
-  # Note: Links to the pages lead to the dead address until the update. Outside programs that members connected before keep working, because they never use the address.
+  # Note: Links to the pages lead to the dead address until the update. Outside programs that members connected on the cloudfront.net address keep working. A program that a member connected on the domain cannot renew its access while the address is dead. The program goes on after the record is back, and asks for one new approval after an update without the record.
   Given the consent pages answered on "connect.photos.example.org", whose DNS lives at another provider
   And somebody deleted the record of "connect.photos.example.org"
   When the cloud operator runs "starkeep cloud domain"

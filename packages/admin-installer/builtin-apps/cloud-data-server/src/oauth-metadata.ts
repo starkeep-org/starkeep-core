@@ -8,11 +8,12 @@
  *   `delegated` route, so a client learns nothing about any other path.
  * - Authorization server metadata (RFC 8414), at
  *   `/.well-known/oauth-authorization-server` on the issuer's host: the
- *   gateway's execute-api hostname, beside the consent pages.
+ *   gateway's execute-api hostname or `connect.<domain>`, beside the consent
+ *   pages.
  *
- * The resource answers through CloudFront only, and the issuer on the
- * execute-api hostname only. The caller says which arrived, from the
- * CloudFront origin header.
+ * The resource answers through CloudFront only, and an issuer on its own
+ * hostname only. The caller says which arrived, from the CloudFront origin
+ * header.
  */
 import {
   CONNECT_AUTHORIZE_ROUTE,
@@ -117,8 +118,10 @@ export function authorizationServerMetadata(issuer: string): Record<string, unkn
 export interface MetadataDeps {
   /** True when the request came through CloudFront (it carries the origin header). */
   throughCloudFront: boolean;
-  /** `https://<execute-api host>`: the issuer. */
-  issuer: string;
+  /** The host the request arrived on, which describes itself as an issuer. */
+  host: string;
+  /** The host of the issuer that an app on `viewerHost` names. */
+  issuerHostFor(viewerHost: string): Promise<string>;
   /** `https://<viewer host>`: the host the client reached the app on. */
   viewerBase(): Promise<string>;
   connectableApps(): Promise<ConnectableApp[]>;
@@ -132,17 +135,18 @@ export async function handleOAuthMetadata(
   const notFound = json(404, { error: "Not found" }, false);
   if (rawPath === OAUTH_AS_METADATA_ROUTE) {
     if (deps.throughCloudFront) return notFound;
-    return json(200, authorizationServerMetadata(deps.issuer), true);
+    return json(200, authorizationServerMetadata(`https://${deps.host}`), true);
   }
   const named = resourceOfMetadataPath(rawPath);
   if (!named || !deps.throughCloudFront) return notFound;
   const app = (await deps.connectableApps()).find((a) => a.appId === named.appId);
   if (!app || !declaresPath(app.delegatedPaths, named.subPath)) return notFound;
+  const viewerBase = await deps.viewerBase();
   return json(
     200,
     {
-      resource: resourceUrl(await deps.viewerBase(), app.appId, named.subPath),
-      authorization_servers: [deps.issuer],
+      resource: resourceUrl(viewerBase, app.appId, named.subPath),
+      authorization_servers: [`https://${await deps.issuerHostFor(new URL(viewerBase).host)}`],
       // The minimum for basic use, which a client requests in full. The user
       // may raise the mode to `readwrite` on the consent page.
       scopes_supported: ["read"],
