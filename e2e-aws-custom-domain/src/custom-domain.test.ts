@@ -1967,16 +1967,16 @@ const EDGE_STEADY = 10;
         // member made there before connect.<domain> existed (ACCESS-889).
         await reconnect(FIRST, earlier!);
 
-        // With `apps`, the installer's own uninstall meets the addresses, and
-        // the script finds only what an uninstall leaves (CLOUD-SETUP-904).
-        if (TEARDOWN === "apps") {
-          await runInstaller("cli-uninstall-app", [probeApp.appId]);
-          await runInstaller("cli-uninstall-cloud-data-server");
-          await expectNoSignInAddress(FIRST);
-          expect(await namedSignInHost(STACK_PREFIX, REGION)).toBeNull();
-          await expectGone(FIRST);
-          await expectNoConnectAddress();
-        }
+        // With `apps`, the probe app goes first. The script then meets the domain
+        // with both addresses attached (CLOUD-SETUP-904).
+        if (TEARDOWN === "apps") await runInstaller("cli-uninstall-app", [probeApp.appId]);
+        // The same reads find everything now that must be gone afterwards.
+        expect(await signInAddress(signInHostOf(FIRST), REGION)).not.toBeNull();
+        expect(await namedSignInHost(STACK_PREFIX, REGION)).toBe(signInHostOf(FIRST));
+        expect(await stackCertificates(FIRST)).toHaveLength(1);
+        const { names, certificates } = await connectResources(STACK_PREFIX, REGION);
+        expect(names.map((n) => n.host)).toEqual([`connect.${FIRST}`]);
+        expect(certificates.map((c) => c.domain)).toEqual([`connect.${FIRST}`]);
         // The teardown deletes the sign-in page's address and the distribution,
         // then every certificate of the stack.
         await runTeardownScript(
@@ -1990,8 +1990,8 @@ const EDGE_STEADY = 10;
         // The consent pages' address goes with the stack (CLOUD-SETUP-871).
         await expectNoConnectAddress();
       },
-      // The limits of an install and of the two uninstalls, then the teardown's,
-      // with the teardown hook's headroom.
+      // The limits of the platform's install, the probe app's install and its
+      // uninstall, then the teardown's, with the teardown hook's headroom.
       3 * CLI_LIMIT.timeoutMs + TEARDOWN_HOOK_TIMEOUT_MS,
     );
 
