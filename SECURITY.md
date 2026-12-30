@@ -219,6 +219,7 @@ The current model assumes one operator who installs apps from trusted sources. T
 - **One transaction decides and writes.** The statement repeats the condition of the decision, and the database refuses the later of two changes that meet.
 - **Two names keep the data apart.** A shared table and a personal table have different stored names, owners and registry entries, so no address of one reaches the other.
 - **A closed list names the requests.** The broker answers the entries, the names of people and four requests about files. The AWS session of the entries opens the database alone.
+- **A mark opens a table to computers.** A signed-in computer gets the entries of marked tables alone, after the cloud has asked again whether the person may use the app. The cloud judges each change of a computer by the same rules. `docs/data-roles-and-permissions.md`, section "The copy of shared entries on a computer", names the callers and the remaining risks.
 
 **Stance: files that all users of an app keep together.** An app with shared tables can also keep shared files (STA-463). `docs/data-roles-and-permissions.md`, section "Files that all users of an app keep together", names each rule. These layers keep a personal file and a file of another app out of every such request:
 
