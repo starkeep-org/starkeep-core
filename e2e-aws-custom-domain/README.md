@@ -160,6 +160,9 @@ Each run picks a random six-character id. The two test names are
    `connect.<first name>` is left. AWS holds a certificate for some minutes
    after its last use, so the suite may run the update once or twice more.
    A program from the first name asks for one new approval on the second.
+   Before a program connects on another main address, here and in the next two
+   steps, the run installs the probe app again. The build writes the program's
+   client document for the address of that install.
 8. **Removal**: the second name's A records are gone, the distribution no longer
    answers on the name, and the public base URL returns to the
    `cloudfront.net` name. The distribution keeps the certificate with no
