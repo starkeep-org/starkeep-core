@@ -3332,7 +3332,7 @@ Scenario: [ACCESS-269] A member's browser keeps changes an offline-ready app mad
 
 Each member's common records, labels, metadata, app rows, and files form a library of the member's own. No user can see or change another user's data, unless that user gives them access. The one way to give access to a library is a view, which section "Viewing another member's library" specifies. Nothing crosses to a computer or a phone.
 
-Some apps keep data that all their users read and change together, and the install says so. [app-data.md](app-data.md), section "App shared data", specifies such entries. The scenarios of this section speak of common data and of personal app rows.
+Some apps keep data that all their users read and change together, and the install says so. In some apps, people choose who reads and changes a part of that data, such as a project. [app-data.md](app-data.md), section "App shared data", specifies such entries. The scenarios of this section speak of common data and of personal app rows.
 
 ### Common records
 
@@ -3495,8 +3495,9 @@ Scenario Outline: [ACCESS-635] Shared entries stay out of reach for everything e
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/integration/app-shared-data-routes.test.ts › "the way to an app's shared entries > leads another app to its own entries alone (ACCESS-635)"
   # Test: packages/admin-installer/builtin-apps/cloud-data-server/__tests__/every-route.test.ts › "a route of an app, below the address of the set of all users > answers no other door, also with the mark (ACCESS-635, ACCESS-777)"
   # Note: ACCESS-994 to ACCESS-1000 and ACCESS-1014 state what a member's computer may keep.
-  Given an app developer's app keeps shared entries that a member may read
-  When <caller> asks for the shared entries or tries to change one
+  # Coverage: partial. No test asks for a group.
+  Given an app developer's app keeps shared entries that a member may read, for all users and in a group that the member owns
+  When <caller> asks for the shared entries or the group, or tries to change one
   Then the answer refuses the caller or says that no such address exists
   And no shared entry arrives and none changes
 
@@ -3735,6 +3736,79 @@ Scenario: [ACCESS-1000] An app developer's shared table without an offline copy 
   When this computer asks the cloud for the entries of the table, or sends a change to one
   Then the computer receives no entry and no hint how many there are
   And no entry changes
+```
+
+### Groups in app shared data
+
+[app-data.md](app-data.md), section "Groups in app shared data", specifies what a group is and who changes it.
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-957] An app developer's app learns nothing about a group from a person who is not in it
+  # Intent: confirmed
+  Given an app developer's app acts for a member, and knows the id of <group>
+  When the app reads, adds, changes or deletes an entry of the group, asks for its people, changes them, or deletes the group
+  Then the app receives the same not-found answer to each request as for an id that no group ever had
+  And no entry, no group and no right changes
+
+  Examples:
+    | group                                                     |
+    | another person's group to which the member never belonged |
+    | a group whose owner took the member off the list          |
+    | a group that its owner deleted                            |
+    | a group of another app in which the member can write      |
+```
+
+```gherkin
+@cloud
+Scenario Outline: [ACCESS-958] A member's place in a project pauses while the member may not use the app
+  # Intent: confirmed
+  # Note: The app closes within two minutes, as ACCESS-263 states. The project's owner still sees the member on the list and can take the right away in the meantime.
+  Given a member <right> another member's project
+  When a cloud operator takes the app away from the member
+  Then within two minutes the member can load nothing more of the project
+  And the others in the project find everything that the member added
+  When the cloud operator gives the app back
+  Then the member <right> the project as before
+
+  Examples:
+    | right         |
+    | can only read |
+    | can write in  |
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-959] A cloud operator who deletes an account takes it off the list of every group and leaves its entries
+  # Intent: confirmed
+  Given a disabled member could write in another person's project and added tasks to it
+  When the cloud operator deletes the member's account and cloud library
+  Then the app no longer lists the member among the people of the project
+  And the others in the project still find the tasks
+  And a new account with the same email address does not see the project
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-960] A member goes on working in a project whose owner lost the app
+  # Intent: unclear
+  Given the member can write in a project, a second member can read it, and a cloud operator took the app away from its owner
+  When the member loads the page again
+  Then the member still sees the project and can add and change tasks, and the second member can still read it
+  And nobody can change the people of the project or delete it
+  When the cloud operator gives the app back to the owner
+  Then the owner manages the project as before
+```
+
+```gherkin
+@cloud
+Scenario: [ACCESS-961] A cloud operator who deletes the account of a group's owner leaves the group to its people
+  # Intent: unclear
+  Given a disabled member owns the project "Trip", in which another member can write, and the project "Diary" without other people
+  When the cloud operator deletes the disabled member's account and cloud library
+  Then the other member still sees "Trip" and can add and change tasks
+  And nobody can change the people of "Trip" or delete it
+  And nobody can open "Diary" in the app, and its tasks count in the confirmation before the cloud operator deletes the app's data
 ```
 
 ## Viewing another member's library
