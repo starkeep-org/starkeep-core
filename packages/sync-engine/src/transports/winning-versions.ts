@@ -11,19 +11,13 @@ import {
   type RecordLabel,
 } from "@starkeep/protocol-primitives";
 import type { DatabaseAdapter } from "@starkeep/storage-adapter";
+import { MAX_ANSWER_BYTES, bytesInReply } from "../answer-size.js";
 import type {
   AppSyncableRowEntry,
   ScanCapableApplier,
   SyncRecordItem,
   Watermarks,
 } from "../types.js";
-
-/**
- * The bytes that the rows of an answer may take before no winning version is
- * added. The cloud's function answers with at most 6 MB, and the rest of the
- * answer needs a place as well.
- */
-export const MAX_ANSWER_BYTES = 4_000_000;
 
 /** What this side did not take of a push. */
 export interface LostRows {
@@ -63,26 +57,6 @@ export function claimedBy(positions: Watermarks): (at: HLCTimestamp) => boolean 
     const position = positions[at.nodeId];
     return position !== undefined && compareHLC(at, position) <= 0;
   };
-}
-
-/**
- * The bytes of `rows` in the function's reply, which holds the answer's JSON as
- * a string inside JSON. The second JSON would only escape quotation marks and
- * backslashes, and a copy of a large row costs memory, so this counts instead.
- */
-export function bytesInReply(rows: unknown): number {
-  const json = JSON.stringify(rows);
-  let bytes = json.length + 2;
-  for (let i = 0; i < json.length; i += 1) {
-    const unit = json.charCodeAt(i);
-    if (unit === 0x22 || unit === 0x5c) bytes += 1;
-    else if (unit >= 0x80) {
-      // One of the two units of a character beyond the BMP takes two bytes.
-      const half = unit >= 0xd800 && unit <= 0xdfff;
-      bytes += unit < 0x800 || half ? 1 : 2;
-    }
-  }
-  return bytes;
 }
 
 /**
